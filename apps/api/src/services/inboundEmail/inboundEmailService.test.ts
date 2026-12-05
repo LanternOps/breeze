@@ -378,8 +378,9 @@ function email(overrides: Partial<NormalizedInboundEmail> = {}): NormalizedInbou
     messageId: '<msg-1@customer.com>',
     // Default to a VERIFIED sender so the existing happy-path assertions (which all
     // predate sender-auth gating) keep exercising the trusted match/create paths.
-    // The verdict is for the From address's own domain.
-    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: from.slice(from.lastIndexOf('@') + 1).toLowerCase() },
+    // The verdict is for the From address's own domain, read from the receiving
+    // provider's own stamp (a Mailgun-shaped email).
+    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'provider-stamp', authenticatedDomain: from.slice(from.lastIndexOf('@') + 1).toLowerCase() },
     attachments: [],
     raw: { recipient: 'acme@tickets.example.com' },
     ...overrides
@@ -2969,7 +2970,27 @@ describe('reply sender contact stamp (#4176 W05)', () => {
     expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: null })]);
   });
 
-  it.each(['exchange-online', 'trusted-arc-sealer'] as const)(
+  // #12388 round 2: the stamp rests only on a verdict whose provenance shows
+  // the receiving system authenticated the From domain. A Microsoft 365
+  // mailbox-domain Authentication-Results line (which the sender can write) and
+  // a verdict with no provenance at all both pass the R4 gate, and stamp nothing.
+  it.each([
+    ['mailbox-domain-stamp', { source: 'mailbox-domain-stamp' as const }],
+    ['no provenance', {}],
+  ])('a verified reply with %s whose From names a known contact stamps nothing', async (_label, provenance) => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', ...provenance },
+    }));
+
+    expect(matchContactByEmailMock).not.toHaveBeenCalled();
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: null })]);
+  });
+
+  it.each(['provider-stamp', 'exchange-online', 'trusted-arc-sealer'] as const)(
     'a verified %s reply (a verdict for the From domain itself) still stamps the contact',
     async (source) => {
       replyFixture();

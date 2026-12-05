@@ -7,11 +7,20 @@
  * Read under the CALLER's request context (RLS stays on). Every read is pinned
  * to the ticket's own org, the ticket and the `ticket_work` profile, so a run
  * id of another ticket or another org reads as nothing.
+ *
+ * The route's ticket gate checks the caller's site axis against the ticket's
+ * CURRENT device, which can since have been relinked or cleared. So each read
+ * also applies the caller's site and exact-device axes to the RUN's own
+ * device, with the predicate `GET /ai/agents/runs` uses: a device-less run, or
+ * one whose device left the caller's sites, reads as nothing to a restricted
+ * caller (Strix r4813639379).
  */
 import type { AiAgentRunStatus, TicketWorkSource, TicketWorkTriggerGround } from '@breeze/shared';
-import { and, desc, eq, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
+import type { AuthContext } from '../../middleware/auth';
+import { runSiteScopeCondition } from '../aiAgentRunSiteScope';
 import { readRunProgress, type RunProgressEntry } from './runProgress';
 import { selectRunIntentsForCaller } from './runIntentsForCaller';
 import { projectRunTraceIntents } from './runTrace';
@@ -40,14 +49,36 @@ function chainOf(triggerRef: unknown): number {
   return typeof chain === 'number' && Number.isInteger(chain) && chain > 0 ? chain : 0;
 }
 
-const ticketWorkRunOf = (orgId: string, ticketId: string) => and(
+/** The caller's sub-org axes (AuthContext); both undefined = unrestricted. */
+export type TicketWorkReadCaller = Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>;
+
+/**
+ * The caller's site and exact-device axes on the run's OWN device. The two are
+ * independent (siteScope.ts `deviceInSiteScope`): a site-restricted person
+ * carries only the first, a device-bound agent run only the second. An empty
+ * device allowlist reads nothing; a NULL run device never matches either.
+ */
+function runDeviceScope(caller: TicketWorkReadCaller): SQL | undefined {
+  const devices = caller.allowedDeviceIds;
+  const deviceAxis = devices === undefined
+    ? undefined
+    : devices.length === 0 ? sql`false` : inArray(aiAgentRuns.deviceId, [...devices]);
+  return and(runSiteScopeCondition(caller), deviceAxis);
+}
+
+const ticketWorkRunOf = (orgId: string, ticketId: string, caller: TicketWorkReadCaller) => and(
   eq(aiAgentRuns.orgId, orgId),
   eq(aiAgentRuns.ticketId, ticketId),
   eq(aiAgentRuns.profile, TICKET_WORK_PROFILE),
+  runDeviceScope(caller),
 );
 
 /** Newest first; at most the per-ticket ceiling. The trigger ref's seed and goal never leave the server here. */
-export async function listTicketWorkRuns(input: { orgId: string; ticketId: string }): Promise<TicketWorkRunListItem[]> {
+export async function listTicketWorkRuns(input: {
+  orgId: string;
+  ticketId: string;
+  caller: TicketWorkReadCaller;
+}): Promise<TicketWorkRunListItem[]> {
   const rows = await db
     .select({
       id: aiAgentRuns.id,
@@ -58,7 +89,7 @@ export async function listTicketWorkRuns(input: { orgId: string; ticketId: strin
       triggerRef: aiAgentRuns.triggerRef,
     })
     .from(aiAgentRuns)
-    .where(ticketWorkRunOf(input.orgId, input.ticketId))
+    .where(ticketWorkRunOf(input.orgId, input.ticketId, input.caller))
     .orderBy(desc(aiAgentRuns.queuedAt), desc(aiAgentRuns.id))
     .limit(MAX_TICKET_WORK_RUNS_PER_TICKET);
   return rows.map((row) => {
@@ -101,6 +132,8 @@ export async function loadTicketWorkRunForTicket(input: {
   userId: string;
   /** The caller's org condition on action_intents.org_id (auth.orgCondition); undefined = none. */
   orgCondition: SQL | undefined;
+  /** The caller's site and device axes, applied to the run's own device. */
+  caller: TicketWorkReadCaller;
 }): Promise<TicketWorkRunDto | null> {
   const [run] = await db
     .select({
@@ -112,7 +145,7 @@ export async function loadTicketWorkRunForTicket(input: {
       computeCents: aiAgentRuns.computeCents,
     })
     .from(aiAgentRuns)
-    .where(and(eq(aiAgentRuns.id, input.runId), ticketWorkRunOf(input.orgId, input.ticketId)))
+    .where(and(eq(aiAgentRuns.id, input.runId), ticketWorkRunOf(input.orgId, input.ticketId, input.caller)))
     .limit(1);
   if (!run) return null;
   const progress = await readRunProgress(run.id);

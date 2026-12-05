@@ -415,11 +415,13 @@ export async function processInboundEmail(
     // known-portal-user match must NOT be trusted to append a PUBLIC comment, reopen a
     // ticket, or create a ticket as a trusted sender unless the sender's domain is
     // authenticated. We rely on the verdicts the provider already computed at its MX
-    // boundary (aligned SPF+DKIM, or DMARC pass). On a Microsoft 365 mailbox three more
-    // sources count (senderAuth.source, normalizeGraphMessage): Exchange's intra-tenant
-    // stamp ('exchange-internal', #8299), Exchange's own DMARC stamp on external mail
+    // boundary (aligned SPF+DKIM, or DMARC pass). On a Microsoft 365 mailbox four more
+    // sources count (senderAuth.source, normalizeGraphMessage): a mailbox-domain
+    // stamp ('mailbox-domain-stamp'), Exchange's intra-tenant stamp
+    // ('exchange-internal', #8299), Exchange's own DMARC stamp on external mail
     // ('exchange-online') and a trusted ARC sealer's verdict ('trusted-arc-sealer',
-    // #10862). When NOT verified, route the
+    // #10862). Passing this gate is not proof of WHO sent it: only the sources in
+    // `senderAuthNamesSender` may identify a contact or requester. When NOT verified, route the
     // message to the EXISTING quarantine/review path instead of auto-acting — mail is
     // never dropped.
     //
@@ -1111,15 +1113,17 @@ function warnLostClaim(
  * matched ticket's org, or null. Read-only: a reply never creates a contact
  * (so never `resolveEmailRequester`). Only a `verified` verdict is stamped; the
  * caller is already past the R4 gate, and this re-checks it so the stamp can
- * never ride on an unauthenticated From, nor on an `exchange-internal` verdict
- * that names no sender (`senderAuthNamesSender`). One exact contact only: a shared
- * mailbox, no match or an unusable address stamps null.
+ * never ride on an unauthenticated From. The stamp also needs a verdict whose
+ * provenance shows the receiving system authenticated the From domain
+ * (`senderAuthNamesSender`): an `exchange-internal` or `mailbox-domain-stamp`
+ * verdict, or one with no provenance, stamps null. One exact contact only: a
+ * shared mailbox, no match or an unusable address stamps null.
  */
 async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string): Promise<string | null> {
   if (senderVerdictFor(n) !== 'verified') return null;
-  // The R4 gate admits an `exchange-internal` verdict, but it proves only that
-  // the mail came from inside the tenant, not who sent it: never a requester
-  // identity (the same rule the ticket's requester verification applies).
+  // The R4 gate admits verdicts that prove where the mail came from but not who
+  // sent it: never a requester identity (the same rule the ticket's requester
+  // verification applies). Unknown provenance fails closed.
   if (!senderAuthNamesSender(n.senderAuth?.source)) return null;
   const match = await matchContactByEmail(db, ticketOrgId, n.from);
   return match.kind === 'contact' ? match.contactId : null;

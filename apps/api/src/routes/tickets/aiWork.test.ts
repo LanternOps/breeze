@@ -205,7 +205,24 @@ describe('GET /tickets/:id/ai-work and /ai-work/runs/:runId (#4176 W05)', () => 
     const res = await get(`/tickets/${TICKET_ID}/ai-work`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: [{ id: RUN_ID, status: 'completed' }] });
-    expect(h.listTicketWorkRuns).toHaveBeenCalledWith({ orgId: 'org-1', ticketId: TICKET_ID });
+    expect(h.listTicketWorkRuns).toHaveBeenCalledWith({
+      orgId: 'org-1', ticketId: TICKET_ID, caller: { allowedSiteIds: undefined, allowedDeviceIds: undefined },
+    });
+  });
+
+  // Strix r4813639379: the ticket's CURRENT device is not the device a run
+  // worked on, so both reads (the list and the run card's poll) take the
+  // caller's site and exact-device axes to apply to each run's own device.
+  it('passes the caller\'s site and device axes to the list and the polled run read', async () => {
+    h.authRef.current = { ...session('user_session'), scope: 'organization', orgId: 'org-1', allowedSiteIds: ['site-2'], allowedDeviceIds: ['dev-2'] };
+    expect((await get(`/tickets/${TICKET_ID}/ai-work`)).status).toBe(200);
+    expect(h.listTicketWorkRuns).toHaveBeenCalledWith(expect.objectContaining({
+      caller: { allowedSiteIds: ['site-2'], allowedDeviceIds: ['dev-2'] },
+    }));
+    expect((await get(`/tickets/${TICKET_ID}/ai-work/runs/${RUN_ID}`)).status).toBe(200);
+    expect(h.loadTicketWorkRunForTicket).toHaveBeenCalledWith(expect.objectContaining({
+      runId: RUN_ID, caller: { allowedSiteIds: ['site-2'], allowedDeviceIds: ['dev-2'] },
+    }));
   });
 
   it('an API key may read too (reads need no interactive session)', async () => {

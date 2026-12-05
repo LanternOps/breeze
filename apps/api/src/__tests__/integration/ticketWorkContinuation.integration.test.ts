@@ -80,7 +80,7 @@ async function scenario(opts: { requesterVerification?: string } = {}) {
     requesterContactId: requester.id, submitterEmail: requester.email,
     requesterVerification: opts.requesterVerification ?? 'matched_contact',
   } as typeof tickets.$inferInsert).returning());
-  return { partner, org, d1, tech: tech.id, agentId, requester, cc, ticket: ticket! };
+  return { partner, org, site, d1, tech: tech.id, agentId, requester, cc, ticket: ticket! };
 }
 type Scenario = Awaited<ReturnType<typeof scenario>>;
 
@@ -205,6 +205,9 @@ describe('requester reply continuation (#12388)', () => {
   });
 });
 
+type Caller = Parameters<typeof listTicketWorkRuns>[0]['caller'];
+const UNRESTRICTED: Caller = { allowedSiteIds: undefined, allowedDeviceIds: undefined };
+
 describe('ticket-scoped run reads (#12388)', () => {
   const asOrg = (s: Scenario) => buildDbAccessContext({
     scope: 'organization', orgId: s.org.id, accessibleOrgIds: [s.org.id], partnerId: null, userId: s.tech,
@@ -216,7 +219,7 @@ describe('ticket-scoped run reads (#12388)', () => {
     const r0 = await seedPriorRun(s);
     const otherRun = await seedPriorRun(other);
     const read = (orgId: string, ticketId: string, runId: string) => withDbAccessContext(asOrg(s), () =>
-      loadTicketWorkRunForTicket({ orgId, ticketId, runId, userId: s.tech, orgCondition: undefined }));
+      loadTicketWorkRunForTicket({ orgId, ticketId, runId, userId: s.tech, orgCondition: undefined, caller: UNRESTRICTED }));
 
     expect(await read(s.org.id, s.ticket.id, r0)).toMatchObject({ id: r0, profile: 'ticket_work', status: 'awaiting_approval' });
     // Another org's run through this ticket's URL.
@@ -230,9 +233,47 @@ describe('ticket-scoped run reads (#12388)', () => {
     } as never).returning({ id: aiAgentRuns.id }));
     expect(await read(s.org.id, s.ticket.id, triage!.id)).toBeNull();
 
-    const list = await withDbAccessContext(asOrg(s), () => listTicketWorkRuns({ orgId: s.org.id, ticketId: s.ticket.id }));
+    const list = await withDbAccessContext(asOrg(s), () => listTicketWorkRuns({ orgId: s.org.id, ticketId: s.ticket.id, caller: UNRESTRICTED }));
     expect(list.map((r) => r.id)).toEqual([r0]);
     expect(JSON.stringify(list)).not.toContain('goal');
+  });
+
+  // Strix r4813639379: the route's ticket gate checks the ticket's CURRENT
+  // device. A run is read on its OWN device's site, so relinking (or clearing)
+  // the ticket's device never shows a site-restricted caller a run on a device
+  // outside its sites, and never hides one inside them.
+  runDb('a run is read on its own device\'s site and device, whatever the ticket links now', async () => {
+    const s = await scenario();
+    const r0 = await seedPriorRun(s); // on d1, in s.site
+    const site2 = (await createSite({ orgId: s.org.id }))!;
+    const d2 = (await createDevice({ orgId: s.org.id, siteId: site2.id })).id;
+    const ids = (caller: Caller) => withDbAccessContext(asOrg(s), async () =>
+      (await listTicketWorkRuns({ orgId: s.org.id, ticketId: s.ticket.id, caller })).map((r) => r.id));
+    const card = (caller: Caller) => withDbAccessContext(asOrg(s), () =>
+      loadTicketWorkRunForTicket({ orgId: s.org.id, ticketId: s.ticket.id, runId: r0, userId: s.tech, orgCondition: undefined, caller }));
+    const site2Only: Caller = { allowedSiteIds: [site2.id], allowedDeviceIds: undefined };
+    const site1Only: Caller = { allowedSiteIds: [s.site.id], allowedDeviceIds: undefined };
+
+    for (const relinkTo of [d2, null]) {
+      await withSystemDbAccessContext(() => db.update(tickets).set({ deviceId: relinkTo }).where(eq(tickets.id, s.ticket.id)));
+      expect(await ids(site2Only)).toEqual([]);
+      expect(await card(site2Only)).toBeNull();
+      expect(await ids(site1Only)).toEqual([r0]);
+      expect(await card(site1Only)).toMatchObject({ id: r0 });
+      expect(await ids({ allowedSiteIds: undefined, allowedDeviceIds: [d2] })).toEqual([]);
+      expect(await card({ allowedSiteIds: undefined, allowedDeviceIds: [d2] })).toBeNull();
+      expect(await ids({ allowedSiteIds: undefined, allowedDeviceIds: [s.d1] })).toEqual([r0]);
+      expect(await ids(UNRESTRICTED)).toEqual([r0]);
+    }
+
+    // A device-less run fails closed for a site-restricted caller.
+    const [deviceless] = await withSystemDbAccessContext(() => db.insert(aiAgentRuns).values({
+      agentId: s.agentId, orgId: s.org.id, triggerKind: 'ticket', dedupeKey: `twk-nodev-${randomUUID()}`,
+      modeAtStart: 'shadow', policySnapshot: {}, profile: 'ticket_work', ticketId: s.ticket.id, status: 'completed',
+      triggerRef: { ticketId: s.ticket.id, source: 'technician' },
+    } as never).returning({ id: aiAgentRuns.id }));
+    expect(await ids(site1Only)).toEqual([r0]);
+    expect((await ids(UNRESTRICTED)).sort()).toEqual([r0, deviceless!.id].sort());
   });
 });
 

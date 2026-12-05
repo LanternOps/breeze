@@ -300,6 +300,14 @@ export function dmarcAuthenticatedDomain(
 }
 
 /**
+ * `auth` with its provenance recorded when it is verified (SenderAuth.source);
+ * an unverified verdict is returned unchanged, carrying no source.
+ */
+export function withVerdictSource(auth: SenderAuth, source: NonNullable<SenderAuth['source']>): SenderAuth {
+  return auth.verified ? { ...auth, source } : auth;
+}
+
+/**
  * Always returns a full SenderAuth (fail-closed). verified iff DMARC passed;
  * when verified, authenticatedDomain is the From domain it passed for, or null.
  */

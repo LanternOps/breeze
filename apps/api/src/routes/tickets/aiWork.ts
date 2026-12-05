@@ -4,7 +4,7 @@ import { ERROR_CODES, ticketWorkGoalSchema } from '@breeze/shared';
 import { runOutsideDbContext, withDbAccessContext } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { zValidator } from '../../lib/validation';
-import { dbAccessContextFromAuth, requireInteractiveSession, requirePermission, requireScope } from '../../middleware/auth';
+import { dbAccessContextFromAuth, requireInteractiveSession, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { confirmTicketDevice } from '../../services/ticketDeviceConfirm';
 import { actorFrom, getScopedTicketOr404, handleServiceError } from './tickets';
@@ -86,9 +86,17 @@ ticketAiWorkRoutes.post(
 
 // GET /tickets/:id/ai-work — the ticket's diagnosis runs, newest first (AI-run
 // helpdesk loop W05, #4176). Gated like the ticket's AI drafts (aiDrafts.ts):
-// tickets:read and the scoped ticket, which also applies the caller's site
-// axis. Not ai_agents:read: a technician who can read the ticket sees its
+// tickets:read and the scoped ticket, which applies the caller's site axis to
+// the ticket's CURRENT device. Each run is then read on its OWN device's site
+// and device (ticketWorkReads `caller`), since the ticket may since have been
+// relinked. Not ai_agents:read: a technician who can read the ticket sees its
 // diagnosis and decides its cards from the ticket.
+
+/** The caller's site and exact-device axes, applied to each run's own device. */
+function readCaller(auth: Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>) {
+  return { allowedSiteIds: auth.allowedSiteIds, allowedDeviceIds: auth.allowedDeviceIds };
+}
+
 ticketAiWorkRoutes.get(
   '/:id/ai-work',
   requireScope('organization', 'partner', 'system'),
@@ -104,14 +112,15 @@ ticketAiWorkRoutes.get(
     if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
     // Lazy: keeps the run-trace graph off the ticket router's import path.
     const { listTicketWorkRuns } = await import('../../services/aiAgents/ticketWorkReads');
-    return c.json({ data: await listTicketWorkRuns({ orgId: ticket.orgId, ticketId: id }) });
+    return c.json({ data: await listTicketWorkRuns({ orgId: ticket.orgId, ticketId: id, caller: readCaller(auth) }) });
   },
 );
 
 // GET /tickets/:id/ai-work/runs/:runId — one diagnosis run, in the shape the
-// run card polls. The run must be on THIS ticket, in the ticket's org, and a
-// ticket_work run; any miss is a bare 404, so a URL carrying another org's
-// or another ticket's run id learns nothing.
+// run card polls. The run must be on THIS ticket, in the ticket's org, a
+// ticket_work run, and on a device inside the caller's site and device axes;
+// any miss is a bare 404, so a URL carrying another org's or another ticket's
+// run id, or a run on a device the caller cannot read, learns nothing.
 ticketAiWorkRoutes.get(
   '/:id/ai-work/runs/:runId',
   requireScope('organization', 'partner', 'system'),
@@ -132,6 +141,7 @@ ticketAiWorkRoutes.get(
       runId,
       userId: auth.user.id,
       orgCondition: auth.orgCondition(actionIntents.orgId),
+      caller: readCaller(auth),
     });
     if (!run) return c.json({ error: 'Run not found', code: ERROR_CODES.NOT_FOUND }, 404);
     return c.json({ data: run });

@@ -31,6 +31,8 @@ const DEV = '00000000-0000-4000-8000-0000000000e4';
 const Q = new Date('2026-12-01T10:00:00Z');
 
 const lastWhere = () => new PgDialect().sqlToQuery(h.where[h.where.length - 1]!);
+const UNRESTRICTED = { allowedSiteIds: undefined, allowedDeviceIds: undefined };
+const SITE = '00000000-0000-4000-8000-0000000000e5';
 
 beforeEach(() => {
   h.rows = [];
@@ -46,7 +48,7 @@ describe('listTicketWorkRuns', () => {
       id: RUN, status: 'awaiting_approval', deviceId: DEV, queuedAt: Q, finishedAt: null,
       triggerRef: { source: 'requester_reply', ground: 'technician_attestation', goal: 'g', commentId: 'c', continuation: { fromRunId: 'r0', chain: 1, seed: 'SECRET SEED' } },
     }];
-    const list = await listTicketWorkRuns({ orgId: ORG, ticketId: T });
+    const list = await listTicketWorkRuns({ orgId: ORG, ticketId: T, caller: UNRESTRICTED });
     expect(list).toEqual([{
       id: RUN, status: 'awaiting_approval', source: 'requester_reply', ground: 'technician_attestation',
       deviceId: DEV, chain: 1, queuedAt: Q.toISOString(), finishedAt: null,
@@ -59,14 +61,53 @@ describe('listTicketWorkRuns', () => {
 
   it('unknown source or ground project as null, a missing chain as 0', async () => {
     h.rows = [{ id: RUN, status: 'completed', deviceId: null, queuedAt: Q, finishedAt: Q, triggerRef: { source: 'evil', ground: 7 } }];
-    expect(await listTicketWorkRuns({ orgId: ORG, ticketId: T })).toEqual([{
+    expect(await listTicketWorkRuns({ orgId: ORG, ticketId: T, caller: UNRESTRICTED })).toEqual([{
       id: RUN, status: 'completed', source: null, ground: null, deviceId: null, chain: 0, queuedAt: Q.toISOString(), finishedAt: Q.toISOString(),
     }]);
   });
 });
 
+// Strix r4813639379: visibility follows the RUN's own device, never the
+// ticket's current link, on the same predicate `GET /ai/agents/runs` applies.
+describe('caller scope on the run\'s own device', () => {
+  const reads = [
+    ['list', (caller: Parameters<typeof listTicketWorkRuns>[0]['caller']) => listTicketWorkRuns({ orgId: ORG, ticketId: T, caller })],
+    ['polled run', (caller: Parameters<typeof listTicketWorkRuns>[0]['caller']) =>
+      loadTicketWorkRunForTicket({ orgId: ORG, ticketId: T, runId: RUN, userId: 'u-1', orgCondition: undefined, caller })],
+  ] as const;
+
+  it.each(reads)('%s: a site-restricted caller sees a run only while its device is in an allowed site', async (_n, read) => {
+    await read({ allowedSiteIds: [SITE], allowedDeviceIds: undefined });
+    const { sql, params } = lastWhere();
+    expect(sql).toContain('"run_scope_device"."site_id" IN');
+    expect(sql).toContain('"run_scope_device"."id" = "ai_agent_runs"."device_id"');
+    expect(params).toContain(SITE);
+  });
+
+  it.each(reads)('%s: a device-bound caller sees only runs on its devices', async (_n, read) => {
+    await read({ allowedSiteIds: undefined, allowedDeviceIds: [DEV] });
+    const { sql, params } = lastWhere();
+    expect(sql).toContain('"ai_agent_runs"."device_id" in');
+    expect(params).toContain(DEV);
+  });
+
+  it.each(reads)('%s: an empty allowlist on either axis reads nothing', async (_n, read) => {
+    await read({ allowedSiteIds: [], allowedDeviceIds: undefined });
+    expect(lastWhere().sql).toContain('false');
+    await read({ allowedSiteIds: undefined, allowedDeviceIds: [] });
+    expect(lastWhere().sql).toContain('false');
+  });
+
+  it.each(reads)('%s: an unrestricted caller adds no device predicate', async (_n, read) => {
+    await read(UNRESTRICTED);
+    const { sql } = lastWhere();
+    expect(sql).not.toContain('run_scope_device');
+    expect(sql).not.toContain('"ai_agent_runs"."device_id" in');
+  });
+});
+
 describe('loadTicketWorkRunForTicket', () => {
-  const caller = { userId: 'u-1', orgCondition: undefined };
+  const caller = { userId: 'u-1', orgCondition: undefined, caller: UNRESTRICTED };
 
   it('filters by run id, ticket, org and profile; a miss is null', async () => {
     h.rows = [];
