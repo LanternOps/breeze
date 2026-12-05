@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Package,
   Search,
@@ -10,12 +10,17 @@ import {
   ArrowUpCircle,
   Trash2,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  CheckCircle2
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { outcomeFromCommand, uninstallKey, type UninstallOutcome } from './softwareUninstallOutcome';
+
+// Uninstalls can run for many minutes (server timeout is 30), so poll gently.
+const UNINSTALL_POLL_MS = 5_000;
 
 // Mirrors the API's softwareActions packageId regex. Used to decide whether a
 // correlated update's packageId can be sent to the winget-only `--id` path.
@@ -145,6 +150,11 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
   // queues directly, since the worst case is a silent no-op when the package
   // is already current.
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  // Real outcome of device-page uninstalls, keyed by name+version. Seeded from
+  // the stored command queue on mount so it survives a reload.
+  const [uninstalls, setUninstalls] = useState<Record<string, UninstallOutcome>>({});
+  const uninstallsRef = useRef(uninstalls);
+  uninstallsRef.current = uninstalls;
   const pageSize = 25;
 
   // Use provided timezone, fetched siteTimezone, or browser default
@@ -159,8 +169,8 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
     return () => clearTimeout(timer);
   }, [search]);
 
-  const fetchSoftware = useCallback(async () => {
-    setLoading(true);
+  const fetchSoftware = useCallback(async (silent?: boolean) => {
+    if (silent !== true) setLoading(true);
     setError(undefined);
     try {
       // Fetch all software (use high limit since we're doing client-side filtering)
@@ -184,6 +194,64 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
   useEffect(() => {
     fetchSoftware();
   }, [fetchSoftware]);
+
+  // Restore in-flight uninstalls after a reload from the stored command queue.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (loading || restored.current) return;
+    restored.current = true;
+    void (async () => {
+      const found: Record<string, UninstallOutcome> = {};
+      for (const status of ['pending', 'sent']) {
+        try {
+          const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=${status}&limit=50`);
+          if (!res?.ok) continue;
+          const json = await res.json();
+          for (const cmd of Array.isArray(json?.data) ? json.data : []) {
+            if (cmd?.type !== 'software_uninstall' || typeof cmd?.payload?.name !== 'string') continue;
+            const outcome = outcomeFromCommand(cmd);
+            if (outcome) found[uninstallKey(cmd.payload.name, cmd.payload.version ?? '')] = outcome;
+          }
+        } catch (err) {
+          console.error('[DeviceSoftwareInventory] failed to restore running uninstalls', err);
+        }
+      }
+      if (Object.keys(found).length > 0) setUninstalls((prev) => ({ ...found, ...prev }));
+    })();
+  }, [loading, deviceId]);
+
+  // Poll each running uninstall via the existing single-command endpoint.
+  const hasRunning = Object.values(uninstalls).some((u) => u.state === 'running');
+  useEffect(() => {
+    if (!hasRunning) return;
+    let cancelled = false;
+    const tick = async () => {
+      for (const [key, current] of Object.entries(uninstallsRef.current)) {
+        if (current.state !== 'running') continue;
+        try {
+          const res = await fetchWithAuth(`/devices/${deviceId}/commands/${current.commandId}`);
+          if (cancelled || !res?.ok) continue;
+          const next = outcomeFromCommand((await res.json())?.data);
+          if (cancelled || !next || next.state === 'running') continue;
+          setUninstalls((prev) => ({ ...prev, [key]: next }));
+          const name = key.split('\u0001')[0];
+          if (next.state === 'succeeded') {
+            showToast({ message: t('deviceSoftwareInventory.toasts.uninstallSucceeded', { name }), type: 'success' });
+            void fetchSoftware(true);
+          } else {
+            showToast({ message: t('deviceSoftwareInventory.toasts.uninstallFailed', { name }), type: 'error' });
+          }
+        } catch (err) {
+          console.error('[DeviceSoftwareInventory] failed to read uninstall result', err);
+        }
+      }
+    };
+    const timer = setInterval(() => void tick(), UNINSTALL_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [hasRunning, deviceId, fetchSoftware, t]);
 
   const queueSoftwareAction = useCallback(
     async (
@@ -215,7 +283,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
           ? t('deviceSoftwareInventory.toasts.updateVersionQueued', { version: opts.availableVersion, name })
           : t('deviceSoftwareInventory.toasts.actionQueued', { action: verb, name });
       try {
-        await runAction({
+        const queued = await runAction<{ commandId?: string }>({
           request: () =>
             fetchWithAuth(`/devices/${deviceId}/software/${action}`, {
               method: 'POST',
@@ -224,6 +292,12 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
           errorFallback: t('deviceSoftwareInventory.toasts.couldNotQueue', { action: verb }),
           successMessage,
         });
+        if (action === 'uninstall' && typeof queued?.commandId === 'string') {
+          setUninstalls((prev) => ({
+            ...prev,
+            [uninstallKey(name, version)]: { commandId: queued.commandId as string, state: 'running' },
+          }));
+        }
       } catch (err) {
         if (err instanceof ActionError && err.status === 401) {
           return;
@@ -239,7 +313,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         });
       }
     },
-    [deviceId]
+    [deviceId, t]
   );
 
   // Get unique publishers for filter dropdown
@@ -338,7 +412,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchSoftware}
+          onClick={() => fetchSoftware()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('common:actions.retry')}
@@ -361,7 +435,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         </div>
         <button
           type="button"
-          onClick={fetchSoftware}
+          onClick={() => fetchSoftware()}
           className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <RefreshCw className="h-3.5 w-3.5" />
@@ -487,7 +561,9 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                   const pendingAction = pendingActions[item.id];
                   const isUpdatePending = pendingAction === 'update';
                   const isUninstallPending = pendingAction === 'uninstall';
-                  const anyPending = pendingAction !== undefined;
+                  const outcome = uninstalls[uninstallKey(item.name, item.rawVersion)];
+                  const uninstallRunning = outcome?.state === 'running';
+                  const anyPending = pendingAction !== undefined || uninstallRunning;
                   return (
                     <tr key={item.id} className="text-sm hover:bg-muted/30">
                       <td className="px-4 py-3 font-medium">
@@ -499,6 +575,35 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                           )}
                           {item.name}
                         </span>
+                        {outcome && (
+                          <div className="mt-1 text-xs font-normal">
+                            <span
+                              data-testid={`software-uninstall-status-${item.id}`}
+                              className={`inline-flex items-center gap-1 ${
+                                outcome.state === 'failed'
+                                  ? 'text-destructive'
+                                  : outcome.state === 'succeeded'
+                                    ? 'text-emerald-600'
+                                    : 'text-muted-foreground'
+                              }`}
+                            >
+                              {outcome.state === 'running' && <Loader2 className="h-3 w-3 animate-spin" />}
+                              {outcome.state === 'succeeded' && <CheckCircle2 className="h-3 w-3" />}
+                              {outcome.state === 'failed' && <AlertTriangle className="h-3 w-3" />}
+                              {t(`deviceSoftwareInventory.uninstallState.${outcome.state}`)}
+                            </span>
+                            {outcome.state === 'failed' && (
+                              <div className="mt-0.5 text-muted-foreground">
+                                {outcome.hintKey && (
+                                  <p>{t(`deviceSoftwareInventory.failureHints.${outcome.hintKey}`)}</p>
+                                )}
+                                <p data-testid={`software-uninstall-error-${item.id}`} className="break-words whitespace-pre-wrap font-mono">
+                                  {outcome.error ?? t('deviceSoftwareInventory.uninstallState.noReason')}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                         {item.updateAvailable && item.availableVersion ? (
@@ -545,7 +650,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                             }
                             className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            {isUninstallPending ? (
+                            {isUninstallPending || uninstallRunning ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
                               <Trash2 className="h-3.5 w-3.5" />
