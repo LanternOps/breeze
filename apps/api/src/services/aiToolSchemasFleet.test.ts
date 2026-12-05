@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { describeGroupRule } from './deviceGroupRuleText';
 import {
   fleetToolInputSchemas,
   MAX_GROUP_RULE_CONDITIONS,
@@ -342,6 +344,22 @@ describe('manage_groups rule values: object values are strict', () => {
     expect(parse('manage_groups', rule('lastSeenAt', 'withinLast', { amount: 7, unit: 'days' })).success).toBe(true);
     expect(parse('manage_groups', rule('metrics.cpuPercent', 'between', { from: 0, to: 100 })).success).toBe(true);
     expect(parse('manage_groups', rule('software.version', 'atLeast', { name: '7-Zip', version: '23.1' })).success).toBe(true);
+  });
+
+  it('accepts a date range and keeps the dates as the text the assistant sent', () => {
+    const parsed = parse('manage_groups', rule('lastSeenAt', 'between', { from: '2026-01-01', to: '2026-02-01T12:00:00Z' }));
+    expect(parsed.success).toBe(true);
+    const condition = (parsed.data as any).filterConditions.conditions[0];
+    expect(condition.value).toEqual({ from: '2026-01-01', to: '2026-02-01T12:00:00Z' });
+    expect(describeGroupRule((parsed.data as any).filterConditions).text).toContain('"2026-01-01" and "2026-02-01T12:00:00Z"');
+  });
+
+  it('refuses a range whose ends are text that is not a date', () => {
+    expect(parse('manage_groups', rule('lastSeenAt', 'between', { from: 'yesterday', to: 'today' })).success).toBe(false);
+  });
+
+  it('can be stated as JSON Schema, which is how the assistant is shown it', () => {
+    expect(() => z.toJSONSchema(fleetToolInputSchemas.manage_groups!)).not.toThrow();
   });
 });
 

@@ -65,7 +65,14 @@ function measureRule(node: unknown, depth: number, size: RuleSize): void {
  * object value is strict: a key the value's shape does not have is refused
  * instead of dropped, so the approver reads every key the request carries.
  * The REST schema stays as it is, so stored rules keep validating.
+ *
+ * A date range keeps its ends as the text sent (each must read as a date):
+ * the approval text shows them as sent, the filter engine compares them as
+ * dates, and the schema can be stated as JSON Schema for the assistant.
  */
+const dateText = z.string().trim().min(1).max(100)
+  .refine((text) => !Number.isNaN(Date.parse(text)), { message: 'A date range end must be a date' });
+
 const toolFilterValueSchema = z.union([
   z.string(),
   z.number(),
@@ -73,7 +80,7 @@ const toolFilterValueSchema = z.union([
   z.array(z.string()),
   z.array(z.number()),
   z.strictObject({ from: z.number(), to: z.number() }),
-  z.strictObject({ from: z.coerce.date(), to: z.coerce.date() }),
+  z.strictObject({ from: dateText, to: dateText }),
   z.strictObject({ amount: z.number().positive(), unit: z.enum(['minutes', 'hours', 'days', 'weeks', 'months']) }),
   z.strictObject({ name: z.string().trim().min(1).max(500), version: z.string().trim().min(1).max(100) }),
 ]);
