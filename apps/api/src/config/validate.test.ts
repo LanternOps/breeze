@@ -57,6 +57,54 @@ const validEnv = {
 };
 
 describe('validateConfig', () => {
+  describe('BREEZE_PREVIEW_FEATURES (feature maturity registry)', () => {
+    const previewWarnings = (spy: ReturnType<typeof vi.spyOn>) =>
+      spy.mock.calls
+        .flat()
+        .filter((m): m is string => typeof m === 'string' && m.includes('BREEZE_PREVIEW_FEATURES'));
+
+    it('emits no preview warning when unset', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(0);
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns once, naming the key, for a hidden feature key', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'asset_circuits' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('Unsupported preview features enabled: asset_circuits');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns about unknown and non-hidden tokens without refusing boot', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'nope,dr_plans' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('nope');
+        expect(w[0]).toContain('dr_plans');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('still boots and warns on a hosted deployment', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, IS_HOSTED: 'true', BREEZE_PREVIEW_FEATURES: 'asset_circuits,nope' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(2);
+      });
+      warnSpy.mockRestore();
+    });
+  });
+
   afterEach(() => {
     // Reset singleton between tests by reimporting is not practical,
     // but validateConfig() can be called multiple times safely

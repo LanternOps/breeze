@@ -1,0 +1,40 @@
+---
+title: Beta and preview features
+description: What the Beta label means, why some features are not shown yet, and how to turn one on for testing with BREEZE_PREVIEW_FEATURES.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+## The Beta label
+
+A feature marked **Beta** works and is supported, but it may still change, and it has not been tested on every configuration. The label appears beside the feature in the sidebar, in settings, on tabs, in page headers and in these docs.
+
+## Features that are not shown yet
+
+Some features are not shown until they are ready. While a feature is hidden:
+
+- Its pages and navigation entries are absent.
+- Its API routes answer 404.
+- AI chat and the MCP server do not offer its tools.
+
+## Turning one on for testing
+
+Set `BREEZE_PREVIEW_FEATURES` to a comma-separated list of feature keys:
+
+```bash
+BREEZE_PREVIEW_FEATURES=first_key,second_key
+```
+
+The keys are defined in the feature maturity registry, `packages/shared/src/featureMaturity.ts`. Use the entries marked `'hidden'`.
+
+For Docker Compose, put the variable in `.env`. Compose passes it to the API and the worker. Restart both for the change to take effect. The web app reads the list from the server's `/config`, so a prebuilt web image follows it with no rebuild.
+
+<Aside type="caution">
+Previewing a hidden feature is unsupported. No help is offered for problems with a previewed feature.
+</Aside>
+
+The variable lifts only the hidden state. Permissions, MFA and the feature's other switches still apply.
+
+Unknown keys and keys that are not hidden are ignored, and the API logs a warning at boot. A key for a feature that no longer exists, because the feature graduated, is harmless: leave it or remove it.
+
+See also [Environment Variables](/deploy/environment/).
