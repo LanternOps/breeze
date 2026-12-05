@@ -184,6 +184,11 @@ type HeartbeatPayload struct {
 	// installed helper reports, under the same rules.
 	BackupIntegrityProtocolVersion *int `json:"backupIntegrityProtocolVersion"`
 	BackupWriteProtocolVersion     *int `json:"backupWriteProtocolVersion"`
+	// BackupHypervCheckpointProtocolVersion is the installed helper's Hyper-V
+	// checkpoint capability (#13125 W06), under the same rules: a number when
+	// the helper answered (absent in an older helper's answer = 0), null
+	// when the probe got no answer. A server that predates it strips the key.
+	BackupHypervCheckpointProtocolVersion *int `json:"backupHypervCheckpointProtocolVersion"`
 	// ServerURL is the control-plane base URL this heartbeat is POSTed to
 	// (#2288). Set per-attempt in postHeartbeat, so a backup probe reports
 	// the backup URL and the device row shows real fleet position.

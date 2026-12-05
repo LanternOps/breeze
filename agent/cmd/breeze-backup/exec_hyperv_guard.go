@@ -182,6 +182,10 @@ func finishHypervStaging(res *backupipc.BackupCommandResult, dir string, stops .
 	for _, stop := range stops {
 		stop()
 	}
+	if hypervStagingDirPinned(dir) {
+		slog.Warn("hyperv: staging dir is pinned by the restore journal; kept", "dir", dir)
+		return
+	}
 	if err := removeHypervStagingDir(dir); err != nil {
 		slog.Warn("failed to clean up Hyper-V staging dir", "dir", dir, "error", err.Error())
 		if !res.Success {

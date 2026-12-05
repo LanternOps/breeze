@@ -18,13 +18,23 @@ import (
 // Seams over the Hyper-V PowerShell calls and the disk query, so the command
 // handlers are testable off Windows.
 var (
-	exportHypervVM        = hyperv.ExportVM
-	importHypervVM        = hyperv.ImportVM
-	estimateHypervExport  = hyperv.EstimateExport
-	hypervImportTargetDir = hyperv.DefaultVirtualHardDiskPath
+	exportHypervVM       = hyperv.ExportVM
+	importHypervVM       = hyperv.ImportVM
+	estimateHypervExport = hyperv.EstimateExport
+	// hypervImportTargetDir is the host's virtual machine path: a restore's
+	// folder is created there and Import-VM -Copy writes the disks under it
+	// (#13125 W06; it was the virtual hard disk path, which the import never
+	// writes to).
+	hypervImportTargetDir = hyperv.DefaultVirtualMachinePath
 	hypervVolumeSpace     = volinfo.Space
 	hypervIsSystemVolume  = volinfo.IsSystemVolume
 	hypervVolumeKey       = stagingVolumeKey
+
+	// The checkpoint restore's import runners (#13125 W06).
+	importCheckpointTree   = hyperv.ImportCheckpointTree
+	finishCheckpointImport = hyperv.FinishCheckpointImport
+	removeImportedVM       = hyperv.RemoveImportedVM
+	findVMsUnder           = hyperv.FindVMsUnder
 )
 
 // Headroom required on top of every estimate: the export's configuration
@@ -391,6 +401,11 @@ func sweepOrphanedHypervStaging(bases []string, minAge, legacyMinAge time.Durati
 				continue
 			}
 			dir := filepath.Join(base, entry.Name())
+			// A checkpoint restore's staging stays while the restore
+			// journal pins it: a registered VM may still use its files.
+			if hypervStagingDirPinned(dir) {
+				continue
+			}
 			var lastAlive time.Time
 			maxAge := minAge
 			if info, err := os.Stat(filepath.Join(dir, hypervStagingAliveMarker)); err == nil {
