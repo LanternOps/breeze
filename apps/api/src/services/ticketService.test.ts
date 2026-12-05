@@ -309,7 +309,7 @@ import {
   listActiveTicketDrafts, sendTicketDraft, discardTicketDraft,
   postProposalNote, addAiTriageNote, applyAiFieldUpdates, addCallerVerificationSystemComment,
   actorUserFk, actorAuditIdentity, actorAuditDetails, actorEventIdentity, actorAuthorFields, actorOwnsComment, humanUserId,
-  actorProvenance,
+  actorProvenance, countsAsFirstResponse,
   TicketServiceError, TICKET_STATUS_TRANSITIONS, SYSTEM_COMMENT_TYPES
 } from './ticketService';
 import { TicketMoveCurrencyBlockedError } from './ticketMoveCurrencyGuard';
@@ -6501,5 +6501,112 @@ describe('createTicket — routing rules (#8883 W5 T5.3)', () => {
     routingMocks.evaluate.mockRejectedValueOnce(new Error('connection reset'));
     await expect(createTicket({ orgId: 'o-1', subject: 'x', source: 'manual' }, actor)).rejects.toThrow('connection reset');
     expect(valuesMock).not.toHaveBeenCalled();
+  });
+});
+
+// AI-run helpdesk loop W06 (#4176, W00 C8): the reply plumbing in
+// addTicketComment, the first-response predicate every stamp writer uses, and
+// the edit freeze on a sent AI reply.
+describe('W06: AI reply authorisation in the comment writers', () => {
+  const INTENT = '0f1e2d3c-4b5a-4968-8776-655443322110';
+  const aiActor = { kind: 'ai_agent' as const, agentId: 'agent-1', runId: 'run-1', name: 'Helpdesk' };
+  const userActor = { kind: 'user' as const, userId: 'tech-1', name: 'Tech' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    valuesMock.mockClear();
+    setMock.mockClear();
+  });
+
+  it('countsAsFirstResponse: public human yes, public AI no, private never', () => {
+    expect(countsAsFirstResponse({ isPublic: true, originPrincipalKind: 'user' })).toBe(true);
+    expect(countsAsFirstResponse({ isPublic: true, originPrincipalKind: 'service_principal' })).toBe(true);
+    expect(countsAsFirstResponse({ isPublic: true, originPrincipalKind: 'ai_agent' })).toBe(false);
+    expect(countsAsFirstResponse({ isPublic: false, originPrincipalKind: 'user' })).toBe(false);
+    expect(countsAsFirstResponse({ isPublic: false, originPrincipalKind: 'ai_agent' })).toBe(false);
+  });
+
+  it.each<[string, Parameters<typeof addTicketComment>[2], Partial<Parameters<typeof addTicketComment>[1]>]>([
+    ['a user actor', userActor, { isPublic: true }],
+    ['a private AI comment', aiActor, { isPublic: false }],
+    ['an AI actor without runId', { kind: 'ai_agent', agentId: 'agent-1', name: 'Helpdesk' }, { isPublic: true }],
+    ['attachments', aiActor, { isPublic: true, attachmentIds: ['11111111-2222-4333-8444-555555555555'] }],
+  ])('replyIntentId with %s is 400 REPLY_INTENT_NOT_ALLOWED before any write', async (_n, actor, extra) => {
+    const err = await addTicketComment('t-1', { content: 'Hi\n\nAI', isPublic: true, replyIntentId: INTENT, ...extra }, actor).catch((e) => e);
+    expect(err).toBeInstanceOf(TicketServiceError);
+    expect(err).toMatchObject({ status: 400, code: 'REPLY_INTENT_NOT_ALLOWED' });
+    expect(valuesMock).not.toHaveBeenCalled();
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('a public AI comment without replyIntentId is 400 REPLY_INTENT_REQUIRED before any write', async () => {
+    const err = await addTicketComment('t-1', { content: 'Hi', isPublic: true }, aiActor).catch((e) => e);
+    expect(err).toMatchObject({ status: 400, code: 'REPLY_INTENT_REQUIRED' });
+    expect(valuesMock).not.toHaveBeenCalled();
+  });
+
+  it('an AI reply inserts the intent reference and its run, and never stamps first response', async () => {
+    dbMocks.selectResult.mockResolvedValue([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'new', firstResponseAt: null }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic: true, originPrincipalKind: 'ai_agent', originPrincipalId: 'agent-1' }]);
+
+    const result = await addTicketComment('t-1', { content: 'Hi\n\nAI', isPublic: true, replyIntentId: INTENT }, aiActor);
+
+    expect(result.firstResponseStamped).toBe(false);
+    expect(setMock).not.toHaveBeenCalled();
+    expect(valuesMock.mock.calls[0]![0]).toMatchObject({
+      replyIntentId: INTENT, agentRunId: 'run-1', isPublic: true, originPrincipalKind: 'ai_agent', originPrincipalId: 'agent-1', userId: null,
+    });
+  });
+
+  it('a technician comment carries no reply reference and still stamps first response', async () => {
+    dbMocks.selectResult.mockResolvedValue([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'new', firstResponseAt: null }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic: true, originPrincipalKind: 'user', originPrincipalId: null }]);
+    const result = await addTicketComment('t-1', { content: 'On it', isPublic: true }, userActor);
+    expect(result.firstResponseStamped).toBe(true);
+    expect(valuesMock.mock.calls[0]![0]).not.toHaveProperty('replyIntentId');
+  });
+
+  it('editing a row with replyIntentId is 409 AI_REPLY_IMMUTABLE before any write', async () => {
+    const sent = { ...BASE_COMMENT, replyIntentId: INTENT, originPrincipalKind: 'ai_agent', userId: null };
+    dbMocks.selectResult.mockResolvedValueOnce([sent]).mockResolvedValueOnce([BASE_TICKET]);
+    const err = await editTicketComment('c1', { content: 'edited' }, userActor, { canManageAny: true }).catch((e) => e);
+    expect(err).toMatchObject({ status: 409, code: 'AI_REPLY_IMMUTABLE' });
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('the freeze is re-checked on the locked row (a reply that became sent between read and lock)', async () => {
+    const sent = { ...BASE_COMMENT, replyIntentId: INTENT, originPrincipalKind: 'ai_agent', userId: null };
+    dbMocks.selectResult
+      .mockResolvedValueOnce([BASE_COMMENT])
+      .mockResolvedValueOnce([BASE_TICKET])
+      .mockResolvedValueOnce([BASE_TICKET])
+      .mockResolvedValueOnce([sent]);
+    const err = await editTicketComment('c1', { content: 'edited' }, userActor, { canManageAny: true }).catch((e) => e);
+    expect(err).toMatchObject({ status: 409, code: 'AI_REPLY_IMMUTABLE' });
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('a technician sending an AI draft as themselves still stamps first response (sendTicketDraft uses the same predicate)', async () => {
+    dbMocks.selectResult
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'open', firstResponseAt: null }])
+      .mockResolvedValueOnce([{ id: 'draft-1', ticketId: 't-1', kind: 'reply', state: 'active', content: 'Draft body' }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', originPrincipalKind: 'user', originPrincipalId: null }]);
+    dbMocks.updateReturning.mockResolvedValue([{ id: 'draft-1' }]);
+    const result = await sendTicketDraft('t-1', 'draft-1', undefined, userActor);
+    expect(result.firstResponseStamped).toBe(true);
+    expect(setMock.mock.calls.some(([payload]) => payload?.firstResponseAt instanceof Date)).toBe(true);
+  });
+
+  it('soft-deleting a sent AI reply is allowed', async () => {
+    const sent = { ...BASE_COMMENT, replyIntentId: INTENT, originPrincipalKind: 'ai_agent', userId: null };
+    dbMocks.selectResult
+      .mockResolvedValueOnce([sent])
+      .mockResolvedValueOnce([BASE_TICKET])
+      .mockResolvedValueOnce([BASE_TICKET])
+      .mockResolvedValueOnce([sent]);
+    dbMocks.txUpdateReturning.mockResolvedValue([{ id: 'c1' }]);
+    const res = await deleteTicketComment('c1', userActor, { canManageAny: true });
+    expect(res.id).toBe('c1');
+    expect(setMock.mock.calls[0]![0].deletedAt).toBeInstanceOf(Date);
   });
 });
