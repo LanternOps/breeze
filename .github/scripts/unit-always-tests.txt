@@ -551,6 +551,7 @@ apps/api/src/services/backupStorageWriteSessions.test.ts
 apps/api/src/services/bareMetalRebuildSchemas.test.ts
 apps/api/src/services/billableMinutes.moneyReaderSweep.test.ts
 apps/api/src/services/binaryStores.contract.test.ts
+apps/api/src/services/binaryStores.versionWindow.test.ts
 apps/api/src/services/binarySync.redirect.test.ts
 apps/api/src/services/builtinDeploymentPackages.test.ts
 apps/api/src/services/builtinProviderCheck.test.ts

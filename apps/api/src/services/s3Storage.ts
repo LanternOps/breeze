@@ -566,6 +566,8 @@ export interface SyncResult {
    * its previous object is deleted best-effort. Callers should alert on it.
    */
   failedKeys: string[];
+  /** True when the directory itself could not be read, so nothing was synced. */
+  readFailed?: boolean;
 }
 
 export interface SyncDirectoryOptions {
@@ -573,6 +575,15 @@ export interface SyncDirectoryOptions {
   attempts?: number;
   /** Delay between attempts (default 1000 ms). */
   retryDelayMs?: number;
+  /**
+   * What a key whose upload failed does with the object already there.
+   * true (the default): tombstone and delete it, because under an
+   * unversioned key it is a previous release's object (#7574). false: keep
+   * it, for keys that only ever hold one release's bytes (the kept
+   * `<prefix>/versions/<version>/` copies, #12843), where the existing object
+   * is the only copy of that release and a transient fault must not destroy it.
+   */
+  evictOnFailure?: boolean;
 }
 
 // #7574: keys whose S3 object is known NOT to hold the bytes staged on disk —
@@ -612,6 +623,7 @@ export async function syncDirectory(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     result.errors.push(`Failed to read directory ${localDir}: ${msg}`);
+    result.readFailed = true;
     return result;
   }
 
@@ -650,12 +662,17 @@ export async function syncDirectory(
     }
     if (synced) continue;
 
+    result.failedKeys.push(s3Key);
+    const reason = lastError instanceof Error ? lastError.message : String(lastError);
+    if (options.evictOnFailure === false) {
+      result.errors.push(`${entry.name}: upload failed after ${fileAttempts} attempt(s): ${reason}; existing object kept`);
+      continue;
+    }
+
     // The key may still hold a previous release's object. Tombstone it first
     // (cannot fail), then try to remove the object so other replicas — and
     // this one after a restart — miss in S3 and serve from disk too.
     staleObjectKeys.add(s3Key);
-    result.failedKeys.push(s3Key);
-    const reason = lastError instanceof Error ? lastError.message : String(lastError);
     let deleteNote = 'previous object deleted';
     try {
       await deleteBinary(s3Key);

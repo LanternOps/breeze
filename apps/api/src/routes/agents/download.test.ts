@@ -584,6 +584,143 @@ describe('component downloads honour an explicit ?version= pin (issue #5159)', (
     );
 
     expect(res.status).toBe(409);
+    // No object storage, so there is nowhere a kept copy could live: the
+    // guard answers without a registry lookup.
+    expect(getRegisteredComponentVersion).not.toHaveBeenCalled();
+  });
+
+  describe('local mode with object storage keeps every synced release (#12843)', () => {
+    const DEPLOYED = '0.130.0';
+    const PROMOTED = '0.129.0';
+
+    beforeEach(() => {
+      vi.mocked(getBinarySource).mockReturnValue('local');
+      vi.mocked(getGithubReleaseVersion).mockReturnValue(DEPLOYED);
+      vi.mocked(isS3Configured).mockReturnValue(true);
+      vi.mocked(getRegisteredComponentVersion).mockResolvedValue(PROMOTED);
+      vi.mocked(getPresignedUrl).mockReset();
+      vi.mocked(getObjectStream).mockReset();
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      vi.mocked(isS3Configured).mockReturnValue(false);
+      vi.mocked(getPresignedUrl).mockReset();
+      vi.mocked(getObjectStream).mockReset();
+    });
+
+    it('redirects to the versioned object for the registered requested version', async () => {
+      vi.mocked(getPresignedUrl).mockImplementation(async (key: string) => `https://bucket.test/${key}`);
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(302);
+      expect(getRegisteredComponentVersion).toHaveBeenCalledWith('agent', 'windows', 'amd64', PROMOTED);
+      expect(getPresignedUrl).toHaveBeenCalledTimes(1);
+      expect(getPresignedUrl).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-agent-windows-amd64.exe`);
+      expect(res.headers.get('location')).toBe(
+        `https://bucket.test/agent/versions/${PROMOTED}/breeze-agent-windows-amd64.exe`,
+      );
+    });
+
+    it('streams the versioned object for a stream-delivery component', async () => {
+      const bytes = Buffer.from('watchdog 0.129.0');
+      vi.mocked(getObjectStream).mockResolvedValue({ body: Readable.from(bytes), contentLength: bytes.length });
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(200);
+      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`);
+      expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
+    });
+
+    it('409s when no copy of the requested version was kept, and never falls back to the disk build', async () => {
+      vi.mocked(getPresignedUrl).mockRejectedValue(Object.assign(new Error('missing'), { name: 'NotFound' }));
+      // A disk build exists for the DEPLOYED version; serving it here would be
+      // the #5159 substitution.
+      const dir = mkdtempSync(join(tmpdir(), 'breeze-12843-disk-'));
+      const savedDir = process.env.AGENT_BINARY_DIR;
+      process.env.AGENT_BINARY_DIR = dir;
+      writeFileSync(join(dir, 'breeze-agent-windows-amd64.exe'), 'deployed build');
+      try {
+        const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+        expect(res.status).toBe(409);
+        expect(getPresignedUrl).toHaveBeenCalledTimes(1);
+      } finally {
+        if (savedDir === undefined) delete process.env.AGENT_BINARY_DIR;
+        else process.env.AGENT_BINARY_DIR = savedDir;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('409s a stream-delivery component whose kept copy is missing', async () => {
+      vi.mocked(getObjectStream).mockResolvedValue({ body: null, contentLength: null });
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(409);
+      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`);
+    });
+
+    it('500s a stream-delivery kept copy on an object-storage fault', async () => {
+      vi.mocked(getObjectStream).mockRejectedValue(new Error('socket hang up'));
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(500);
+    });
+
+    it('409s an unregistered version without touching object storage', async () => {
+      vi.mocked(getRegisteredComponentVersion).mockResolvedValue(null);
+
+      const res = await downloadRoutes.request('/download/windows/amd64?version=9.9.9');
+
+      expect(res.status).toBe(409);
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+      expect(getObjectStream).not.toHaveBeenCalled();
+    });
+
+    it('409s a registered version string that is not a release version, without building a key', async () => {
+      // agent_versions.version has no format constraint; a row value must
+      // never become an object key unchecked.
+      vi.mocked(getRegisteredComponentVersion).mockResolvedValue('../agent');
+
+      const res = await downloadRoutes.request('/download/windows/amd64?version=..%2Fagent');
+
+      expect(res.status).toBe(409);
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+    });
+
+    it('503s when the registry lookup faults', async () => {
+      vi.mocked(getRegisteredComponentVersion).mockRejectedValue(new Error('connection terminated'));
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('30');
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+    });
+
+    it('500s on an object-storage transport fault instead of masking it as 409', async () => {
+      vi.mocked(getPresignedUrl).mockRejectedValue(
+        Object.assign(new Error('credentials expired'), { name: 'CredentialsProviderError' }),
+      );
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(500);
+    });
+
+    it('serves the deployed build through the unversioned key when the pin matches it', async () => {
+      vi.mocked(getPresignedUrl).mockImplementation(async (key: string) => `https://bucket.test/${key}`);
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${DEPLOYED}`);
+
+      expect(res.status).toBe(302);
+      expect(getRegisteredComponentVersion).not.toHaveBeenCalledWith('agent', 'windows', 'amd64', DEPLOYED);
+      expect(getPresignedUrl).toHaveBeenCalledWith('agent/breeze-agent-windows-amd64.exe');
+    });
   });
 
   it('warns instead of silently serving when local mode cannot tell which build it holds', async () => {
