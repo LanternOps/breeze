@@ -888,3 +888,5 @@ packages/shared/src/validators/softwareDownloadPolicy.parity.test.ts
 packages/shared/src/validators/wakeStatus.observation.test.ts
 packages/shared/src/zodJitlessEntry.test.ts
 packages/shared/src/zodJitlessShim.test.ts
+apps/api/src/db/ticketReplyReviewSend.migration.test.ts
+apps/api/src/services/approvals/preverifiedAssurance.contract.test.ts
