@@ -132,7 +132,9 @@ CREATE TRIGGER breeze_policy_predicate_ledger_truncate_guard
 --     those two lookups (spacing and an optional AS <name> aside) becomes
 --     public.breeze_has_org_access(<first argument>).
 -- Returns NULL when the text holds no call to change. Text outside the
--- replaced calls is copied unchanged.
+-- replaced calls is copied unchanged. 'per_row' does not check the first
+-- argument, so it may produce a one-argument call that 'per_statement' would
+-- refuse (a first argument that is not a plain column reference).
 --
 -- One left-to-right pass marks each character as code or as part of a '...'
 -- string ('' escape), an E'...' string (backslash escape) or a "..."
