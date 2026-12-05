@@ -12,15 +12,17 @@
  */
 import './setup';
 
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroupMemberships, deviceGroups } from '../../db/schema';
 import {
-  WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, members, runDb, runTool, setup, sorted, toolAuth, unique, type Fixture,
+  WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, members, HAS_DB, runTool, setup, sorted, toolAuth, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
+
+const runDb = it.runIf(HAS_DB);
 import type { AuthContext } from '../../middleware/auth';
 
 const DB_RULE = { operator: 'AND' as const, conditions: [{ field: 'hostname', operator: 'startsWith', value: 'db-' }] };

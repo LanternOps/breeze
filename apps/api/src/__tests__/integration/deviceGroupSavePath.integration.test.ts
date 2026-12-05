@@ -20,16 +20,17 @@
  */
 import './setup';
 
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroups } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import {
-  BAD_VERSION_RULE, LONG_PATTERN_RULE, WEB_RULE, WINDOWS_RULE, call, groupByName, groupRow, memberOf, members,
-  removals, runDb, runTool, setup, sorted, toolAuth, unique, type Fixture,
+  BAD_VERSION_RULE, LONG_PATTERN_RULE, WEB_RULE, WINDOWS_RULE, call, groupByName, groupRow, memberOf, members, removals, HAS_DB, runTool, setup, sorted, toolAuth, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
+
+const runDb = it.runIf(HAS_DB);
 
 describe('device group save path: assistant and API parity', () => {
   runDb('a create stores the same field list and members through the assistant as through the API', async () => {

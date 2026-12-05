@@ -4,7 +4,6 @@
  * routes and the legacy `/devices/groups` routes mounted, an MFA token, and
  * the assistant's `manage_groups` tool run under a matching auth context.
  */
-import { it } from 'vitest';
 import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -18,7 +17,8 @@ import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { setupTestEnvironment, type TestEnvironment } from './db-utils';
 
-export const runDb = it.runIf(!!process.env.DATABASE_URL);
+/** Whether a database is configured; each test file builds its own `it.runIf(HAS_DB)`. */
+export const HAS_DB = !!process.env.DATABASE_URL;
 
 export const WEB_RULE = {
   operator: 'AND' as const,

@@ -17,15 +17,17 @@
  */
 import './setup';
 
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroupMemberships, deviceGroups, groupMembershipLog } from '../../db/schema';
 import {
-  WEB_RULE, call, groupRow, memberOf, members, runDb, runTool, setup, sorted, unique, type Fixture,
+  WEB_RULE, call, groupRow, memberOf, members, HAS_DB, runTool, setup, sorted, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
+
+const runDb = it.runIf(HAS_DB);
 
 type Source = 'manual' | 'dynamic_rule';
 
