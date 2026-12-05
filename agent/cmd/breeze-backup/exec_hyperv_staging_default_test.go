@@ -68,7 +68,7 @@ func TestExecHypervBackup_NoConfiguredDirStagesOnChosenVolumeAndRecordsIt(t *tes
 	ensured := recordEnsure(t, nil)
 	stubEstimate(t, hyperv.ExportEstimate{Bytes: 40 * gib, VHDPaths: []string{filepath.Join(h.root("D"), "VMs", "acct.vhdx")}}, nil, nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
@@ -105,7 +105,7 @@ func TestExecHypervBackup_AgentYAMLDirIsNeverRelocated(t *testing.T) {
 	}
 	t.Cleanup(func() { hypervVolumeSpace = prevSpace })
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success || rec.exportCalls != 0 {
 		t.Fatalf("want W01's refusal before Export-VM, got success=%t exports=%d", result.Success, rec.exportCalls)
@@ -130,7 +130,7 @@ func TestExecHypervBackup_AgentYAMLDirIsUsedAndRecorded(t *testing.T) {
 		})
 	ensured := recordEnsure(t, nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
@@ -151,7 +151,7 @@ func TestEnsureDefaultStagingDir_FailureFailsTheRun(t *testing.T) {
 	recordEnsure(t, errors.New("private staging path is a reparse point"))
 	stubEstimate(t, hyperv.ExportEstimate{Bytes: 40 * gib}, nil, nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success || rec.exportCalls != 0 {
 		t.Fatalf("want the run refused before Export-VM, got success=%t exports=%d", result.Success, rec.exportCalls)
@@ -187,7 +187,7 @@ func TestEnsureDefaultStagingDir_FailureFallsThroughToTheNextVolume(t *testing.T
 	})
 	stubEstimate(t, hyperv.ExportEstimate{Bytes: 40 * gib}, nil, nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
@@ -210,7 +210,7 @@ func TestExecHypervBackup_DefaultStagingRefusalNamesEveryVolume(t *testing.T) {
 	ensured := recordEnsure(t, nil)
 	stubEstimate(t, hyperv.ExportEstimate{Bytes: 40 * gib}, nil, nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success || rec.exportCalls != 0 || len(*ensured) != 0 {
 		t.Fatalf("want a refusal before any directory or export, got success=%t exports=%d ensured=%v", result.Success, rec.exportCalls, *ensured)
@@ -231,7 +231,7 @@ func TestExecHypervBackup_DefaultStagingVMFactIsNotAStagingRefusal(t *testing.T)
 	ensured := recordEnsure(t, nil)
 	stubEstimate(t, hyperv.ExportEstimate{}, &selectionError{"no VM with this name exists on this host", hyperv.ErrVMNotFound}, nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success || rec.exportCalls != 0 || len(*ensured) != 0 {
 		t.Fatalf("want a VM failure before staging, got success=%t exports=%d ensured=%v", result.Success, rec.exportCalls, *ensured)
@@ -254,7 +254,7 @@ func TestExecHypervBackup_DefaultStagingUnknownSizeWarns(t *testing.T) {
 	recordEnsure(t, nil)
 	stubEstimate(t, hyperv.ExportEstimate{}, errors.New("Get-VHD : access denied"), nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)

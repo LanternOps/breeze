@@ -19,7 +19,8 @@ import (
 // none can be listed, so the helper stages in the OS temp dir as before W02.
 //
 // The remembered policy staging locations (#13125 W03) go to a file in a
-// temp dir, never the agent's real data directory.
+// temp dir, never the agent's real data directory. So do the Hyper-V
+// checkpoint journal and the per-VM locks (#13227).
 func TestMain(m *testing.M) {
 	rebuild.SetHostPlatformForTest("linux")
 	hypervFixedVolumes = func() ([]string, error) {
@@ -30,6 +31,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	hypervPolicyStagingStatePath = func() string { return filepath.Join(stateDir, "hyperv-policy-staging-dirs.json") }
+	hypervCheckpointStateDir = func() string { return filepath.Join(stateDir, "hyperv-checkpoints") }
 	code := m.Run()
 	_ = os.RemoveAll(stateDir)
 	os.Exit(code)
