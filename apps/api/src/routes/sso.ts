@@ -266,7 +266,15 @@ const createProviderSchema = z.object({
   ownerScope: z.enum(['organization', 'partner']).default('organization'),
   orgId: z.string().guid().optional(),
   name: z.string().min(1).max(255),
-  type: z.enum(['oidc', 'saml']),
+  // Providers are set up with OpenID Connect only. SAML sign-in is not
+  // implemented (login, link, re-auth and test all refuse a SAML row), so a
+  // `saml` provider could never be used; reject it explicitly instead of
+  // storing a dead row. Rows already stored as `saml` (the DB enum keeps the
+  // value) stay listable, readable and deletable. The update schema derives
+  // from this, so PATCH rejects `type: 'saml'` too.
+  type: z.literal('oidc', {
+    error: 'Only OIDC providers can be created; SAML is not supported.'
+  }),
   preset: presetSchema,
   issuer: nullableOptional(z.string().url()),
   clientId: z.string().optional(),

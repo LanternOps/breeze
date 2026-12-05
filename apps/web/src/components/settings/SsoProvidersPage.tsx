@@ -387,6 +387,10 @@ export default function SsoProvidersPage() {
         if (!payload.clientSecret) delete payload.clientSecret;
         // ownerScope is create-only (the update schema omits it); never PATCH it.
         delete payload.ownerScope;
+        // The provider type is set at creation (always OIDC) and never PATCHed:
+        // a provider stored as SAML before SAML setup was removed must stay
+        // editable without its type being sent back (refused) or flipped.
+        delete payload.type;
         // #4068: confirm-through for the API's lockout guard. Only PATCH (and
         // the status route) accept it — a create can't lock anyone out because
         // providers are born inactive.
@@ -556,7 +560,6 @@ export default function SsoProvidersPage() {
                 selectedProviderDetails
                   ? {
                       name: selectedProviderDetails.name,
-                      type: selectedProviderDetails.type,
                       preset: selectedProviderDetails.preset || '',
                       issuer: selectedProviderDetails.issuer || '',
                       clientId: selectedProviderDetails.clientId || '',

@@ -190,6 +190,65 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     });
   });
 
+  // Providers are set up with OpenID Connect only; the API rejects
+  // `type: "saml"` on create and update. A provider stored as `saml` before
+  // that change is still listed and editable (e.g. renamed), so the edit form
+  // must never send `type` at all: sending the row's `saml` back would be
+  // refused, and sending `oidc` would silently change the stored type.
+  it('PATCHes an edited legacy SAML provider without a type in the body', async () => {
+    const SAML_PROVIDER: Provider = { ...PARTNER_PROVIDER, id: 'sp-1', name: 'Old SAML', type: 'saml', status: 'inactive' };
+    fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
+      if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [SAML_PROVIDER] }));
+      if (url === '/sso/providers?scope=partner') return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/sso/presets') return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/roles') return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/sso/providers/sp-1' && (!opts || !opts.method)) {
+        return Promise.resolve(
+          jsonRes({
+            data: {
+              name: 'Old SAML',
+              type: 'saml',
+              status: 'inactive',
+              preset: '',
+              issuer: 'https://saml.example.com',
+              clientId: '',
+              scopes: 'openid profile email',
+              attributeMapping: { email: 'email', name: 'name' },
+              autoProvision: true,
+              defaultRoleId: '',
+              allowedDomains: '',
+              enforceSSO: false,
+              hasClientSecret: false,
+            },
+          })
+        );
+      }
+      if (url === '/sso/providers/sp-1' && opts?.method === 'PATCH') {
+        return Promise.resolve(jsonRes({ data: SAML_PROVIDER }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+
+    render(<SsoProvidersPage />);
+
+    await waitFor(() => expect(screen.getByText('Old SAML')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const nameInput = await screen.findByDisplayValue('Old SAML');
+    fireEvent.change(nameInput, { target: { value: 'Old SAML (retired)' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/sp-1' && (c[1] as { method?: string })?.method === 'PATCH'
+      );
+      expect(patchCall).toBeTruthy();
+      const body = JSON.parse((patchCall![1] as { body: string }).body);
+      expect(body).toMatchObject({ name: 'Old SAML (retired)' });
+      expect(body).not.toHaveProperty('type');
+    });
+  });
+
   // #4018: sso_providers.trustsIdpMfa lets an org opt into treating the IdP's
   // own MFA assertion as satisfying Breeze's MFA-gated routes. Off by default.
   function routeEditableProvider(trustsIdpMfa: boolean) {
@@ -772,7 +831,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       fireEvent.click(screen.getByRole('button', { name: /create provider/i }));
 
       await waitFor(() => expect(postBody()).toBeTruthy());
-      expect(postBody()).toMatchObject({ ownerScope: 'partner' });
+      expect(postBody()).toMatchObject({ ownerScope: 'partner', type: 'oidc' });
     });
 
     it('treats an absent canManagePartnerWide (pre-/users/me session) as capable', async () => {
