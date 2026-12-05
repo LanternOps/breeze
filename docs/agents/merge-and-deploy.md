@@ -147,6 +147,21 @@ ssh root@<droplet> "cd /opt/breeze && set -a && . ./.env && set +a && \
 # every line must be OK; any SKEW means that service was never rolled.
 ```
 
+**Assert every promoted agent slot is still downloadable (#12843).** Hosted runs `AGENT_AUTO_PROMOTE=false`, so after a deploy the promoted release is the *previous* one while the binaries volume holds only the new build. The Windows install command pins its download to the promoted version, so that download must be served from the kept copy in object storage (`agent/versions/<version>/`). A release synced before the kept copies existed has none, and new installs 409 until you promote. Run from anywhere:
+
+```bash
+U=https://<region>.2breeze.app/api/v1
+for slot in windows/amd64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+  os=${slot%/*}; arch=${slot#*/}; p=$os; [ "$os" = darwin ] && p=macos
+  v=$(curl -sf "$U/agent-versions/latest?platform=$p&arch=$arch&component=agent" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+  [ -n "$v" ] || { echo "FAIL  $slot: no promoted version"; continue; }
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$U/agents/download/$os/$arch?version=$v")
+  case $code in 200|302) echo "OK    $slot $v ($code)";; *) echo "FAIL  $slot $v ($code)";; esac
+done
+# every line must be OK. FAIL with 409 = the promoted release's bytes are gone:
+# promote the deployed release, or roll back, before new installs are attempted.
+```
+
 **The proxy config is not part of the image roll — check it for drift on every deploy (#11647).** The droplets run their own copy of `Caddyfile.prod`, not the repo file, so a route added in the repo never reaches production unless someone carries it over. `@webBillingAutopay` (added in v0.122.0) was missing from both regions for weeks, and `/billing/autopay` served the billing sidecar instead of the Autopay page. Run from a repo checkout (the script is pinned to the release's file by `--repo`):
 
 ```bash

@@ -549,10 +549,12 @@ function buildServerRelativeAgentDownloadUrl(
 
 // Which version (if any) to pin the server-relative download URL to.
 //
-// Only BINARY_SOURCE=github can honour a pin: that branch of the download
-// route builds a per-tag GitHub asset URL. Local mode streams the single
-// build baked into the binaries volume and has nothing to select from, so
-// passing a version there would only turn a working download into a 409.
+// Only BINARY_SOURCE=github is pinned here: that branch of the download
+// route builds a per-tag GitHub asset URL. Local mode serves the build baked
+// into the binaries volume; it can serve another release only from a kept
+// object-storage copy (#12843), which a deployment without S3, or a release
+// synced before kept copies existed, does not have. Pinning there could turn
+// a working download into a 409, so the agent update path stays unpinned.
 // The "unknown" sentinel (binarySync's locally-registered rows with no
 // version file) is not a release tag either — see getRegisteredComponentVersion.
 function downloadUrlVersionPin(version: string): string | undefined {

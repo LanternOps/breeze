@@ -18,6 +18,10 @@ import { resolve } from 'node:path';
  * streamed through the API process from disk, and hand-copied objects under
  * those prefixes went stale on the next deploy — the #7516 checksum loop.)
  *
+ * Each file is also kept at `<prefix>/versions/<version>/<file>` (#12843, see
+ * binaryVersionedS3Key), so a release that is still promoted after a deploy
+ * replaced the volume stays downloadable for a `?version=` pin.
+ *
  * Never hard-code an S3 prefix at a call site; add a store here instead.
  */
 export type BinaryStore = 'agent' | 'viewer' | 'helper';
