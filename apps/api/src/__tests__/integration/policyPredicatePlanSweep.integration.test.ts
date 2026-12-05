@@ -14,6 +14,7 @@ import {
   PLAN_SWEEP_ORG_ID,
   planOnlySweep,
   planSweepRegressions,
+  repeatPasses,
   unexpectedPlanErrors,
   type PlanSweepRow,
 } from '../../db/policyPredicatePlanSweep';
@@ -166,6 +167,13 @@ const everyRow = (tables: string[], sqlstate: (table: string) => string | null, 
     [`public.${t}`, command, context, sqlstate(t), unplanned])));
 
 const seconds = (since: number) => Number(((performance.now() - since) / 1000).toFixed(1));
+
+// The procedure gives up on a table it cannot lock within its short waits,
+// for example one that autovacuum holds for a moment, so a conversion or a
+// restore runs again over what it left.
+const CONVERT_PASSES = 2;
+const RESTORE_PASSES = 5;
+const PASS_PAUSE_MS = 1_000;
 
 function tally(rows: PlanSweepRow[]): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -389,16 +397,28 @@ describe('plan-only sweep of every command on every table with row security', ()
       return oneArgBefore.filter((r) => !stillOneArg.has(r.oid));
     };
 
+    // The tables of oneArgBefore the conversion has not changed yet.
+    const unconverted = async (): Promise<Relation[]> => {
+      const changed = new Set((await changedRelations()).map((r) => r.oid));
+      return oneArgBefore.filter((r) => !changed.has(r.oid));
+    };
+
     let converted: Relation[] = [];
     let failure: unknown;
     const timings: Record<string, number> = { sweepBefore: beforeSeconds };
     try {
       started = performance.now();
-      await converge('NULL', 'per_statement');
+      // The whole catalog, then once more over the tables it skipped.
+      const conversion = await repeatPasses({
+        left: unconverted,
+        pass: (left, index) => converge(index === 0 ? 'NULL' : oidArray(left), 'per_statement'),
+        maxPasses: CONVERT_PASSES,
+        pauseMs: PASS_PAUSE_MS,
+      });
       timings.convert = seconds(started);
+      timings.convertPasses = conversion.passes;
       converted = await changedRelations();
-      const convertedOids = new Set(converted.map((r) => r.oid));
-      const notConverted = oneArgBefore.filter((r) => !convertedOids.has(r.oid)).map((r) => r.name);
+      const notConverted = conversion.left.map((r) => r.name);
 
       started = performance.now();
       const after = await planOnlySweep(owner, { appRole: APP_ROLE });
@@ -437,14 +457,20 @@ describe('plan-only sweep of every command on every table with row security', ()
     try {
       // Read again, in case the conversion stopped part way.
       converted = await changedRelations();
-      if (converted.length > 0) {
-        started = performance.now();
-        await converge(oidArray(converted), 'per_row');
-        timings.restore = seconds(started);
-      }
-      const deleted = await deleteLedgerRowsExcept(owner, initialLedgerKeys);
       const convertedOids = new Set(converted.map((r) => r.oid));
-      const leftConverted = (await dependentRelations(owner, THREE_ARG)).filter((r) => convertedOids.has(r.oid));
+      const stillConverted = async (): Promise<Relation[]> =>
+        (await dependentRelations(owner, THREE_ARG)).filter((r) => convertedOids.has(r.oid));
+      started = performance.now();
+      const restore = await repeatPasses({
+        left: stillConverted,
+        pass: (left) => converge(oidArray(left), 'per_row'),
+        maxPasses: RESTORE_PASSES,
+        pauseMs: PASS_PAUSE_MS,
+      });
+      timings.restore = seconds(started);
+      timings.restorePasses = restore.passes;
+      const deleted = await deleteLedgerRowsExcept(owner, initialLedgerKeys);
+      const leftConverted = await stillConverted();
       const final = await catalogState(owner);
       summary.restore = { timings, ledgerRowsDeleted: deleted, restored: converted.length };
       if (leftConverted.length > 0) {

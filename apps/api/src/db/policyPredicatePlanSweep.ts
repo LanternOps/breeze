@@ -279,3 +279,34 @@ export function planSweepRegressions(before: PlanSweepRow[], after: PlanSweepRow
   for (const a of after) if (!beforeKeys.has(key(a))) differ(undefined, a, a);
   return regressions;
 }
+
+export interface RepeatPassesOptions<T> {
+  /** What is still to do. */
+  left: () => Promise<T[]>;
+  /** One pass over what is left; index counts from 0. */
+  pass: (left: T[], index: number) => Promise<void>;
+  maxPasses: number;
+  /** Pause before every pass but the first. */
+  pauseMs: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Runs pass over what is left until nothing is left or maxPasses passes have
+ * run, and returns the number of passes and what is still left after them.
+ * For a conversion pass that skips a table another session holds for a
+ * moment.
+ */
+export async function repeatPasses<T>(options: RepeatPassesOptions<T>): Promise<{ passes: number; left: T[] }> {
+  if (!(options.maxPasses >= 1)) throw new PolicyPredicateCheckError('repeatPasses needs at least one pass');
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
+  let left = await options.left();
+  let passes = 0;
+  while (left.length > 0 && passes < options.maxPasses) {
+    if (passes > 0) await sleep(options.pauseMs);
+    await options.pass(left, passes);
+    passes += 1;
+    left = await options.left();
+  }
+  return { passes, left };
+}
