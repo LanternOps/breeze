@@ -1136,6 +1136,7 @@
       "history": "Last 28 days",
       "errors": "Errors",
       "verifiedBootable": "Verified bootable",
+      "lastTestRestore": "Last test restore",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1143,6 +1144,14 @@
       "failed": "Failed",
       "never_run": "Never run",
       "not_applicable": "n/a"
+    },
+    "testRestore": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "partial": "Partial",
+      "pending": "Pending",
+      "running": "Running",
+      "never": "Never"
     },
     "dataSource": {
       "files": "Files & folders",
