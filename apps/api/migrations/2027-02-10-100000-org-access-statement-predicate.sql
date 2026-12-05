@@ -686,10 +686,11 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 --   3. on 55P03 again, sleeps 0.2 s and makes one last 250 ms attempt;
 --   4. calls breeze_policy_predicates_set(table, form).
 -- Every attempted table is counted once: converted when the call changed at
--- least one policy, otherwise skipped. An error in those steps, including a
--- cancelled statement (57014), undoes the table's changes and is recorded:
--- each policy on the table still depending on the source function gets
--- ledger state lock_skipped (55P03), verify_failed (PPV01), conflict (PPC01)
+-- least one policy, otherwise skipped (a table on which it changed no policy
+-- gets a NOTICE and no ledger write from here). An error in those steps,
+-- including a cancelled statement (57014), undoes the table's changes and is
+-- recorded: each policy on the table still depending on the source function
+-- gets ledger state lock_skipped (55P03), verify_failed (PPV01), conflict (PPC01)
 -- or error (anything else), attempts + 1 and the SQLSTATE. Only those columns
 -- and updated_at are written; a new row has no original text and no hash.
 -- Each skip is sent as a NOTICE with its SQLSTATE and message, and a skip
@@ -698,9 +699,10 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- at most once per pass.
 --
 -- The pass stops when no table is left, when p_max_tables tables were
--- attempted, after a cancelled statement, when the catalog read for the
--- next table fails (sent as a NOTICE), or, after at least one table, when
--- more than p_budget has passed since the call began. It ends with a NOTICE
+-- attempted, after a cancelled statement (in a table's steps or while its
+-- skip is recorded), when the catalog read for the next table fails (sent
+-- as a NOTICE), or, after at least one table, when more than p_budget has
+-- passed since the call began. It ends with a NOTICE
 -- giving the number of tables converted, skipped and still holding a
 -- dependent policy (or saying that last number could not be read), then
 -- puts the caller's search_path, scope and lock_timeout back. No error in
@@ -829,9 +831,9 @@ BEGIN
     IF failed_code IS NULL AND changed > 0 THEN
       converted := converted + 1;
     ELSIF failed_code IS NULL THEN
-      -- The rewriter has recorded why (unsupported_argument).
+      -- The rewriter changed no policy on the table.
       skipped := skipped + 1;
-      RAISE NOTICE 'breeze_policy_predicates_converge: skipped %; none of its policies could be changed', t;
+      RAISE NOTICE 'breeze_policy_predicates_converge: skipped %; it changed no policy', t;
     ELSE
       skipped := skipped + 1;
       failed_state := CASE failed_code
@@ -861,9 +863,14 @@ BEGIN
               attempts = l.attempts + 1,
               last_sqlstate = EXCLUDED.last_sqlstate,
               updated_at = EXCLUDED.updated_at;
-      EXCEPTION WHEN query_canceled OR OTHERS THEN
-        RAISE NOTICE 'breeze_policy_predicates_converge: could not record the skip of % in the ledger (SQLSTATE %: %)',
-          t, SQLSTATE, SQLERRM;
+      EXCEPTION
+        WHEN query_canceled THEN
+          cancelled := true;
+          RAISE NOTICE 'breeze_policy_predicates_converge: could not record the skip of % in the ledger (SQLSTATE %: %)',
+            t, SQLSTATE, SQLERRM;
+        WHEN OTHERS THEN
+          RAISE NOTICE 'breeze_policy_predicates_converge: could not record the skip of % in the ledger (SQLSTATE %: %)',
+            t, SQLSTATE, SQLERRM;
       END;
     END IF;
 

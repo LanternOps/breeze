@@ -244,11 +244,14 @@ describe('converge procedure', () => {
     const released = new Promise<void>((resolve) => { release = resolve; });
     let locked!: () => void;
     const isLocked = new Promise<void>((resolve) => { locked = resolve; });
-    const holding = holder.begin(async (tx) => {
+    // The server ends the hold itself if this process stops before releasing
+    // it, and the holder does not queue for long behind another session.
+    const holding = holder.unsafe(`SET idle_in_transaction_session_timeout = '15s'`).then(() => holder.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL lock_timeout = '2s'`);
       await tx.unsafe(`LOCK TABLE ONLY ${qualified(table)} IN ${mode} MODE`);
       locked();
       await released;
-    });
+    }));
     try {
       await Promise.race([isLocked, holding]);
     } catch (err) {
@@ -554,6 +557,23 @@ describe('converge procedure', () => {
     },
   );
 
+  it('refusing a repeatable read transaction leaves the caller\'s search path as it was', async () => {
+    const notices: string[] = [];
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(n.message); } });
+    try {
+      const seen = await client.begin('isolation level repeatable read', async (tx) => {
+        await tx.unsafe(`SET LOCAL search_path = public, pg_catalog`);
+        await tx.unsafe(callSql(FIXTURES));
+        const [row] = await tx<{ search_path: string }[]>`SELECT current_setting('search_path') AS search_path`;
+        return row;
+      });
+      expect(seen).toEqual({ search_path: 'public, pg_catalog' });
+      expect(notices).toEqual([ISOLATION_NOTICE]);
+    } finally {
+      await client.end();
+    }
+  });
+
   it('inside an outer transaction block it fails with PostgreSQL\'s own error and changes nothing', async () => {
     const ledgerBefore = await ledgerRows(LEDGER_NAMES);
     const client = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
@@ -577,13 +597,15 @@ describe('converge procedure', () => {
       const seen = await client.begin(async (tx) => {
         await tx.unsafe(`SET LOCAL breeze.scope = 'organization'`);
         await tx.unsafe(`SET LOCAL lock_timeout = '5s'`);
+        await tx.unsafe(`SET LOCAL search_path = public, pg_catalog`);
         await tx.unsafe(callSql(FIXTURES, { maxTables: 0 }));
-        const [row] = await tx<{ scope: string; lock_timeout: string }[]>`
-          SELECT current_setting('breeze.scope') AS scope, current_setting('lock_timeout') AS lock_timeout
+        const [row] = await tx<{ scope: string; lock_timeout: string; search_path: string }[]>`
+          SELECT current_setting('breeze.scope') AS scope, current_setting('lock_timeout') AS lock_timeout,
+                 current_setting('search_path') AS search_path
         `;
         return row;
       });
-      expect(seen).toEqual({ scope: 'organization', lock_timeout: '5s' });
+      expect(seen).toEqual({ scope: 'organization', lock_timeout: '5s', search_path: 'public, pg_catalog' });
     } finally {
       await client.end();
     }
@@ -832,7 +854,7 @@ describe('converge procedure', () => {
       expect(seen).toEqual({ converted: FIXTURES.length, skipped: 1, remaining: 1 });
       expect(seen.converted + seen.skipped).toBe(FIXTURES.length + 1);
       expect(notices).toContain(
-        'breeze_policy_predicates_converge: skipped public.ppc_unsupported; none of its policies could be changed',
+        'breeze_policy_predicates_converge: skipped public.ppc_unsupported; it changed no policy',
       );
       expect((await ledgerStates('ppc_unsupported')).map((r) => r.state)).toEqual(['unsupported_argument']);
     } finally {
@@ -886,17 +908,112 @@ describe('converge procedure', () => {
   });
 
   it('waits for a held table only in the designed steps: no lock wait first, two timed waits', async () => {
-    // NOWAIT, 0.1 s, 250 ms, 0.2 s, 250 ms: at least 0.8 s. A timed first
-    // attempt or a third timed attempt adds at least 250 ms.
+    // NOWAIT (never queued), 0.1 s, a 250 ms wait, 0.2 s, a 250 ms wait. The
+    // queued waits are read from pg_locks while the call runs.
     const hold = await holdLock('public.ppc_b', 'ACCESS SHARE');
     const timing = { ms: 0 };
+    let pid: number | undefined;
+    let startedMs: number | undefined;
+    let finished = false;
+    const waitStarts = new Set<number>();
+    let running: Promise<string[]> | undefined;
     try {
-      await call(['public.ppc_b'], { timing });
+      running = call(['public.ppc_b'], {
+        timing,
+        beforeCall: async (client) => {
+          const [row] = await client<{ pid: number; ms: number }[]>`
+            SELECT pg_backend_pid() AS pid, (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms
+          `;
+          pid = row!.pid;
+          startedMs = row!.ms;
+        },
+      }).finally(() => { finished = true; });
+      const deadline = Date.now() + 5_000;
+      while (!finished && Date.now() < deadline) {
+        if (pid !== undefined) {
+          const rows = await owner<{ ms: number }[]>`
+            SELECT (extract(epoch FROM waitstart) * 1000)::float8 AS ms
+              FROM pg_locks
+             WHERE pid = ${pid} AND relation = 'public.ppc_b'::regclass AND NOT granted AND waitstart IS NOT NULL
+          `;
+          for (const r of rows) waitStarts.add(r.ms);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await running;
     } finally {
       await hold.release();
+      await running?.catch(() => undefined);
     }
-    expect(timing.ms).toBeGreaterThanOrEqual(780);
-    expect(timing.ms).toBeLessThan(1_000);
+    const waits = [...waitStarts].sort((a, b) => a - b);
+    expect(waits).toHaveLength(2);
+    expect(waits[0]! - startedMs!).toBeGreaterThanOrEqual(90);
+    expect(waits[1]! - waits[0]!).toBeGreaterThanOrEqual(400);
+    expect(timing.ms).toBeLessThan(2_000);
+  });
+
+  it('a cancel while it records a skip ends the pass', async () => {
+    // ppc_a gets ledger rows, then is held so that it is skipped; another
+    // session holds those ledger rows, so recording the skip waits, and the
+    // call is cancelled during that wait.
+    await call(['public.ppc_a']);
+    await call(['public.ppc_a'], { form: 'per_row' });
+    const tableHold = await holdLock('public.ppc_a', 'ACCESS SHARE');
+    const rowHolder = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    let releaseRows!: () => void;
+    const rowsReleased = new Promise<void>((resolve) => { releaseRows = resolve; });
+    let rowsLocked!: () => void;
+    const rowsAreLocked = new Promise<void>((resolve) => { rowsLocked = resolve; });
+    const holdingRows = rowHolder.unsafe(`SET idle_in_transaction_session_timeout = '15s'`).then(() => rowHolder.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      await tx`
+        SELECT 1 FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = 'ppc_a' FOR UPDATE
+      `;
+      rowsLocked();
+      await rowsReleased;
+    }));
+    let pid: number | undefined;
+    let running: Promise<string[]> | undefined;
+    let cancelled = false;
+    try {
+      await Promise.race([rowsAreLocked, holdingRows]);
+      running = call(FIXTURES, {
+        beforeCall: async (client) => {
+          pid = (await client<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+        },
+      });
+      const deadline = Date.now() + 5_000;
+      while (!cancelled && Date.now() < deadline) {
+        if (pid !== undefined) {
+          // A row lock wait: the only transaction-id wait the call makes.
+          const rows = await owner`
+            SELECT 1 FROM pg_locks WHERE pid = ${pid} AND locktype = 'transactionid' AND NOT granted
+          `;
+          if (rows.length > 0) {
+            await owner`SELECT pg_cancel_backend(${pid})`;
+            cancelled = true;
+          }
+        }
+        if (!cancelled) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(cancelled).toBe(true);
+      const notices = await running;
+      expect(notices).toEqual([
+        skipNotice('public.ppc_a', '55P03'),
+        'breeze_policy_predicates_converge: could not record the skip of public.ppc_a in the ledger'
+          + ' (SQLSTATE 57014: canceling statement due to user request)',
+        expect.stringMatching(SUMMARY),
+      ]);
+      expect(summary(notices)).toEqual({ converted: 0, skipped: 1, remaining: FIXTURES.length });
+      expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+    } finally {
+      releaseRows();
+      await holdingRows.catch(() => undefined);
+      await rowHolder.end();
+      await tableHold.release();
+      await running?.catch(() => undefined);
+    }
   });
 
   it('is invoker-rights, has no SET clause, and grants no execute to the request role', async () => {
