@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupProfilesTab from './BackupProfilesTab';
@@ -75,13 +75,37 @@ describe('BackupProfilesTab Hyper-V backup method (#13125 W07b)', () => {
     HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
-  it('hides the method select while the method is unavailable', async () => {
+  it('hides the method select while the method is unavailable, with no note for export', async () => {
     setup(profile({}), false);
     await openEditor();
     await screen.findByTestId('backup-profile-hyperv-consistency');
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`${AVAILABILITY}?orgId=org-1`));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
     expect(screen.queryByTestId('backup-profile-hyperv-method')).toBeNull();
     expect(screen.queryByTestId('backup-profile-hyperv-method-off-note')).toBeNull();
+  });
+
+  it('says the check failed, not that the method is off, when the availability call fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    setup(profile({ method: 'checkpoint' }), true);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).startsWith(AVAILABILITY) ? makeJsonResponse({}, false, 500) : base(input, init),
+    );
+    await openEditor();
+    expect(await screen.findByTestId('backup-profile-hyperv-method-check-failed-note')).toBeTruthy();
+    expect(screen.queryByTestId('backup-profile-hyperv-method-off-note')).toBeNull();
+    expect((await patchedHyperv()).method).toBe('checkpoint');
+  });
+
+  it('saves export when a stored checkpoint is switched back', async () => {
+    setup(profile({ method: 'checkpoint' }), true);
+    await openEditor();
+    const select = await screen.findByTestId('backup-profile-hyperv-method');
+    fireEvent.change(select, { target: { value: 'export' } });
+    expect(await patchedHyperv()).not.toHaveProperty('method');
   });
 
   it("asks availability for the profile's org", async () => {

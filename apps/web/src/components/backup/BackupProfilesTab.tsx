@@ -338,11 +338,11 @@ function HypervMethodFields({
   consistencyType: string;
   onChange: (patch: { method?: HypervBackupMethod; consistencyType?: string }) => void;
 }) {
-  const checkpointAvailable = useHypervCheckpointAvailability(orgId);
-  const checkpointSelected = checkpointAvailable && method === "checkpoint";
+  const status = useHypervCheckpointAvailability(orgId);
+  const checkpointSelected = status === "available" && method === "checkpoint";
   return (
     <>
-      {checkpointAvailable ? (
+      {status === "available" ? (
         <div>
           <label
             htmlFor="backup-profile-hyperv-method"
@@ -370,12 +370,19 @@ function HypervMethodFields({
             {i18n.t("backup:profiles.hypervMethodHelp")}
           </p>
         </div>
-      ) : method === "checkpoint" ? (
+      ) : method === "checkpoint" && status === "unavailable" ? (
         <p
           data-testid="backup-profile-hyperv-method-off-note"
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
         >
           {i18n.t("backup:profiles.hypervMethodOffNote")}
+        </p>
+      ) : method === "checkpoint" && status === "error" ? (
+        <p
+          data-testid="backup-profile-hyperv-method-check-failed-note"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
+        >
+          {i18n.t("backup:profiles.hypervMethodCheckFailedNote")}
         </p>
       ) : null}
       <div>

@@ -235,6 +235,7 @@
         "hypervMethodCheckpoint": "Ponto de verificação (sem cópia local)",
         "hypervMethodHelp": "O ponto de verificação cria um ponto de verificação de produção e envia os discos da VM de onde eles estão. Algumas VMs não podem usá-lo (discos pass-through ou compartilhados, Hyper-V Replica); esses backups falham informando o motivo.",
         "hypervMethodOffNote": "O método de ponto de verificação está definido, mas o servidor o desativou para esta organização. A configuração é mantida, e os backups do Hyper-V usam o método de exportação até que ele seja ativado.",
+        "hypervMethodCheckFailedNote": "Não foi possível verificar se o método de ponto de verificação está disponível. A configuração salva é mantida; reabra esta página para verificar novamente.",
         "hypervConsistencyCheckpointNote": "O método de ponto de verificação sempre tenta primeiro um ponto de verificação consistente com os aplicativos.",
         "stagingLocation": "Local de preparação",
         "stagingLocationHelp": "Opcional. Onde o host Hyper-V guarda a cópia temporária de cada VM antes do envio. Deixe em branco para que o Breeze escolha um volume local com espaço. Use um caminho local como D:\\BackupStaging; caminhos de rede não são compatíveis. Se o local não tiver espaço, o backup falha em vez de ser preparado em outro lugar.",

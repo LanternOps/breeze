@@ -37,9 +37,8 @@ import {
   deriveS3RegionFromEndpoint,
   hypervStagingDirSchema,
   HYPERV_STAGING_DIR_MAX_LENGTH,
-  HYPERV_BACKUP_METHODS,
 } from "@breeze/shared";
-import { useHypervCheckpointAvailability } from "../../../hooks/useHypervCheckpointAvailability";
+import HypervMethodFields from "./HypervMethodFields";
 import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { useTranslation } from "react-i18next";
@@ -729,13 +728,6 @@ export default function BackupTab({
   );
   // Set while a type switch would discard edited mode-specific targets
   const [pendingMode, setPendingMode] = useState<string | null>(null);
-  // Whether the server allows the Hyper-V checkpoint method for the policy's
-  // organization (a partner-wide policy asks without an org).
-  const checkpointAvailable = useHypervCheckpointAvailability(
-    typeof orgId === "string" ? orgId : null,
-  );
-  const hypervMethod: (typeof HYPERV_BACKUP_METHODS)[number] =
-    targets.method === "checkpoint" ? "checkpoint" : "export";
 
   // ── Fetch existing configs ─────────────────────────────────────────────────
   const fetchConfigs = useCallback(async () => {
@@ -1797,97 +1789,11 @@ export default function BackupTab({
                   "policies:configurationPolicies.featureTabs.backupTab.backupsAreStoredInTheConfiguredStorage",
                 )}
               </p>
-              {checkpointAvailable ? (
-                <div>
-                  <label
-                    htmlFor="backup-hyperv-method"
-                    className="text-sm font-medium text-foreground"
-                  >
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.hypervMethod",
-                    )}
-                  </label>
-                  <select
-                    id="backup-hyperv-method"
-                    data-testid="backup-hyperv-method"
-                    value={hypervMethod}
-                    aria-describedby="backup-hyperv-method-help"
-                    onChange={(e) =>
-                      setTargets({ ...targets, method: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  >
-                    <option value="export">
-                      {i18n.t(
-                        "policies:configurationPolicies.featureTabs.backupTab.hypervMethodExport",
-                      )}
-                    </option>
-                    <option value="checkpoint">
-                      {i18n.t(
-                        "policies:configurationPolicies.featureTabs.backupTab.hypervMethodCheckpoint",
-                      )}
-                    </option>
-                  </select>
-                  <p
-                    id="backup-hyperv-method-help"
-                    className="mt-1 chart-legend-xs text-muted-foreground"
-                  >
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.hypervMethodHelp",
-                    )}
-                  </p>
-                </div>
-              ) : hypervMethod === "checkpoint" ? (
-                <p
-                  data-testid="backup-hyperv-method-off-note"
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
-                >
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.backupTab.hypervMethodOffNote",
-                  )}
-                </p>
-              ) : null}
-              <div>
-                <label
-                  htmlFor="backup-hyperv-consistency"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.backupTab.consistencyType",
-                  )}
-                </label>
-                <select
-                  id="backup-hyperv-consistency"
-                  data-testid="backup-hyperv-consistency"
-                  disabled={checkpointAvailable && hypervMethod === "checkpoint"}
-                  value={(targets.consistencyType as string) ?? "application"}
-                  onChange={(e) =>
-                    setTargets({ ...targets, consistencyType: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="application">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.applicationConsistentVSS",
-                    )}
-                  </option>
-                  <option value="crash">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.crashConsistent",
-                    )}
-                  </option>
-                </select>
-                {checkpointAvailable && hypervMethod === "checkpoint" && (
-                  <p
-                    data-testid="backup-hyperv-consistency-checkpoint-note"
-                    className="mt-1 chart-legend-xs text-muted-foreground"
-                  >
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.hypervConsistencyCheckpointNote",
-                    )}
-                  </p>
-                )}
-              </div>
+              <HypervMethodFields
+                orgId={typeof orgId === "string" ? orgId : null}
+                targets={targets}
+                setTargets={setTargets}
+              />
               <div>
                 <label className="text-sm font-medium text-foreground">
                   {i18n.t(

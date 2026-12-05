@@ -235,6 +235,7 @@
         "hypervMethodCheckpoint": "Checkpoint (keine lokale Kopie)",
         "hypervMethodHelp": "Checkpoint erstellt einen Produktionscheckpoint und lädt die Datenträger der VM von ihrem aktuellen Speicherort hoch. Einige VMs können ihn nicht verwenden (Pass-through- oder freigegebene Datenträger, Hyper-V Replica); diese Sicherungen schlagen mit Angabe des Grundes fehl.",
         "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
+        "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
         "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
         "stagingLocation": "Staging-Speicherort",
         "stagingLocationHelp": "Optional. Der Ort, an dem der Hyper-V-Host vor dem Hochladen eine temporäre Kopie jeder VM ablegt. Leer lassen, damit Breeze ein lokales Volume mit genügend Platz wählt. Verwenden Sie einen lokalen Pfad wie D:\\BackupStaging; Netzwerkpfade werden nicht unterstützt. Ist an diesem Ort nicht genug Platz, schlägt die Sicherung fehl, statt an einem anderen Ort zwischenzuspeichern.",
