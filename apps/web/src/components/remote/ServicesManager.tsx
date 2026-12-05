@@ -6,7 +6,6 @@ import {
   Square,
   ChevronDown,
   ChevronRight,
-  AlertTriangle,
   AlertCircle,
   Loader2,
   Monitor,
@@ -35,6 +34,7 @@ export type WindowsService = {
 export type ServicesManagerProps = {
   deviceId: string;
   deviceName?: string;
+  /** Accepted for callers; the view is the same on every OS. */
   deviceOs?: 'windows' | 'macos' | 'linux';
   services?: WindowsService[];
   loading?: boolean;
@@ -86,7 +86,6 @@ export function isAgentService(name: string): boolean {
 export default function ServicesManager({
   deviceId,
   deviceName = 'Unknown Device',
-  deviceOs = 'windows',
   services = [],
   loading = false,
   loadError,
@@ -220,23 +219,6 @@ export default function ServicesManager({
       </div>
     </th>
   );
-
-  // Show Windows-only alert for non-Windows devices
-  if (deviceOs !== 'windows') {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-center gap-3 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-4">
-          <AlertTriangle className="h-5 w-5 text-yellow-600" />
-          <div>
-            <h3 className="font-medium text-yellow-700">{t('servicesManager.windowsOnlyTitle')}</h3>
-            <p className="text-sm text-yellow-600">
-              {t('servicesManager.windowsOnlyDescription', { device: deviceName, os: deviceOs === 'macos' ? 'macOS' : 'Linux' })}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">

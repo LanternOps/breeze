@@ -1260,11 +1260,7 @@
         "sections": {
           "basicInformation": "Información básica",
           "connectionDetails": "Detalles de conexión",
-          "credentials": "Credenciales",
-          "syncSettings": "Sincronización de tickets"
-        },
-        "sync": {
-          "unavailable": "La sincronización de tickets aún no está disponible. Las conexiones se pueden probar y usar para importar empresas como organizaciones; no se transfieren datos de tickets entre Breeze y su PSA."
+          "credentials": "Credenciales"
         },
         "testDirtyHint": "Guarde primero: la prueba verifica las credenciales almacenadas, no sus ediciones sin guardar.",
         "validation": {

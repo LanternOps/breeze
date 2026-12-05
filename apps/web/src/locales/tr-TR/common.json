@@ -1260,11 +1260,7 @@
         "sections": {
           "basicInformation": "Temel Bilgiler",
           "connectionDetails": "Bağlantı Detayları",
-          "credentials": "Kimlik Bilgileri",
-          "syncSettings": "Bilet Senkronizasyonu"
-        },
-        "sync": {
-          "unavailable": "Bilet senkronizasyonu henüz kullanılamıyor. Bağlantılar test edilebilir ve şirketleri kuruluş olarak içe aktarmak için kullanılabilir; Breeze ile PSA'nız arasında bilet verisi aktarılmaz."
+          "credentials": "Kimlik Bilgileri"
         },
         "testDirtyHint": "Önce kaydet — Test, kaydedilmemiş düzenlemelerinizi değil, depolanan kimlik bilgilerini kontrol eder.",
         "validation": {

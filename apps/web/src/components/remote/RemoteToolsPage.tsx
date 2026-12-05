@@ -47,7 +47,7 @@ type ToolTab = 'processes' | 'services' | 'registry' | 'eventlog' | 'tasks' | 't
 
 const tabs: { id: ToolTab; label: string; icon: typeof Activity; windowsOnly?: boolean }[] = [
   { id: 'processes', label: 'Processes', icon: Activity },
-  { id: 'services', label: 'Services', icon: Settings2, windowsOnly: true },
+  { id: 'services', label: 'Services', icon: Settings2 },
   { id: 'registry', label: 'Registry', icon: Database, windowsOnly: true },
   { id: 'eventlog', label: 'Event Log', icon: FileText, windowsOnly: true },
   { id: 'tasks', label: 'Scheduled Tasks', icon: Clock, windowsOnly: true },
@@ -1010,7 +1010,7 @@ export default function RemoteToolsPage({
         fetchProcesses();
         break;
       case 'services':
-        if (isWindows) fetchServices();
+        fetchServices();
         break;
       case 'eventlog':
         if (isWindows) fetchEventLogs();
@@ -1119,11 +1119,10 @@ export default function RemoteToolsPage({
             </div>
           </div>
         )}
-        {activeTab === 'services' && isWindows && (
+        {activeTab === 'services' && (
           <ServicesManager
             deviceId={deviceId}
             deviceName={resolvedDeviceName}
-            deviceOs={resolvedDeviceOs}
             services={services}
             loading={serviceLoading}
             loadError={serviceError}

@@ -442,19 +442,6 @@ export default function PsaConnectionForm({
         </div>
       </div>
 
-      {/* #9655/#9947: no PSA ticket sync worker exists (POST /psa/connections/:id/sync
-          returns 501), so the form neither renders nor submits sync settings.
-          Sync keys already stored on a connection are left as-is: PATCH merges
-          `settings`, so omitting them does not clear them. */}
-      <div className="space-y-2 border-t pt-6">
-        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          {t('longTail.psa.PsaConnectionForm.sections.syncSettings')}
-        </h3>
-        <p className="text-sm text-muted-foreground" data-testid="psa-ticket-sync-unavailable">
-          {t('longTail.psa.PsaConnectionForm.sync.unavailable')}
-        </p>
-      </div>
-
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row sm:justify-between">
         <div className="flex flex-col gap-1">
         <button
