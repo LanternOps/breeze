@@ -239,4 +239,29 @@ describe('disallowedReplyLink (W07 #4176)', () => {
     expect(disallowedReplyLink('visit WWW.example.com today', HREF)).toBe('foreign_link');
     expect(disallowedReplyLink('img data:image/png;base64,AAAA', HREF)).toBe('data_uri');
   });
+
+  it('fails closed on spans a mail client could link (security review)', () => {
+    for (const text of [
+      'see_https://evil.example.com now',
+      'ftp://files.example.com/x',
+      'mailto:someone@example.com',
+      'javascript:alert(1)',
+      'go to evil.com to reset',
+      'go to login.evil.io/reset',
+      'portal at intranet.corp/reset',
+      `${HREF}.evil.com`,
+    ]) {
+      expect(disallowedReplyLink(text, HREF), text).not.toBeNull();
+    }
+  });
+
+  it('does not flag ordinary prose', () => {
+    for (const text of [
+      'Please restart Outlook and try again, e.g. after lunch.',
+      'Version 1.2 fixed it. Thanks!',
+      'Is it the printer by reception?',
+    ]) {
+      expect(disallowedReplyLink(text, HREF), text).toBeNull();
+    }
+  });
 });

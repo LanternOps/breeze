@@ -82,8 +82,26 @@ export interface GateDraft {
 
 const hold = (code: TicketReplyHoldCode, detail: string): ReleaseGateResult => ({ ok: false, hold: code, detail });
 
-/** Every URL-ish span: http(s), www. and data: URIs. */
-const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+|\bdata:[^\s<>"'`]*/gi;
+/**
+ * Every span a mail client could turn into a link, matched without a leading
+ * word boundary (`_https://…` is still a link) and failing closed:
+ *   - any `scheme://…`;
+ *   - the colon schemes clients act on without `//` (mailto, javascript,
+ *     data, vbscript, file, tel, sms);
+ *   - `www.…`;
+ *   - a bare host on a common TLD, or any bare host followed by a path.
+ * A false positive only holds the reply for a technician to send.
+ */
+const LINK_PATTERN = new RegExp(
+  [
+    String.raw`[a-z][a-z0-9+.\-]*:\/\/[^\s<>"'\`]*`,
+    String.raw`(?:mailto|javascript|data|vbscript|file|tel|sms):[^\s<>"'\`]*`,
+    String.raw`www\.[^\s<>"'\`]+`,
+    String.raw`(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|co|info|biz|us|uk|ca|au|de|fr|it|es|nl|br|tr|eu|me|ly|gl|app|dev|ai|xyz|cloud|online|site|link|click|top|ru|cn)(?![a-z0-9-])(?:[/:?#][^\s<>"'\`]*)?`,
+    String.raw`(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\/[^\s<>"'\`]*`,
+  ].join('|'),
+  'gi',
+);
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}]+$/;
 
 function inboundDomainOrUndefined(): string | undefined {
@@ -96,8 +114,7 @@ function inboundDomainOrUndefined(): string | undefined {
 
 /**
  * `reply_content_disallowed` when the content carries any link other than
- * this ticket's portal link, or a data: URI. A bare `www.` link counts: mail
- * clients turn it into one. Pure; exported for tests.
+ * this ticket's portal link, or a data: URI. Pure; exported for tests.
  */
 export function disallowedReplyLink(content: string, ticketPortalHref: string): string | null {
   for (const match of content.matchAll(LINK_PATTERN)) {
@@ -124,7 +141,7 @@ export interface ContentCheckInput {
  * offered (no intent yet) and again at release.
  */
 export async function evaluateAiReplyContentChecks(tx: Tx, input: ContentCheckInput): Promise<ReleaseGateResult> {
-  const { ticket, replyClass, body, content } = input;
+  const { ticket, replyClass, body } = input;
 
   // 3. Review cards exist only for the unattended-eligible classes; `other`
   // stays a technician draft (spec table).
@@ -167,8 +184,10 @@ export async function evaluateAiReplyContentChecks(tx: Tx, input: ContentCheckIn
   const channel = await aiReplyChannelHold(ticket);
   if (channel) return hold(channel, 'connected mailbox recipients are not pinned');
 
-  // 8. No link except the ticket's own portal link, no data: URI.
-  const link = disallowedReplyLink(content, `${portalBase()}/tickets/${ticket.id}`);
+  // 8. No link except the ticket's own portal link, no data: URI. The body
+  // only: the disclosure line is the partner's own configured wording (a
+  // partner named "Acme.io" must not hold every reply), validated on save.
+  const link = disallowedReplyLink(body, `${portalBase()}/tickets/${ticket.id}`);
   if (link) return hold('reply_content_disallowed', link);
 
   // 9. Never answer automatic mail. A ticket with inbound mail must have
