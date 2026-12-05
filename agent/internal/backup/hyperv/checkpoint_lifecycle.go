@@ -81,6 +81,11 @@ var checkpointTypesForCreate = map[string]bool{"ProductionOnly": true, "Standard
 // original setting being put back.
 var checkpointTypesForRestore = map[string]bool{"Disabled": true, "Production": true, "ProductionOnly": true, "Standard": true}
 
+// ValidRestoreCheckpointType reports whether t is one of the checkpoint types
+// a VM's own setting can be restored to, in Hyper-V's canonical spelling
+// (case-sensitive): Disabled, Production, ProductionOnly or Standard.
+func ValidRestoreCheckpointType(t string) bool { return checkpointTypesForRestore[t] }
+
 // CheckpointRequest asks for one backup checkpoint of the VM with id VMID.
 type CheckpointRequest struct {
 	VMID string
@@ -738,34 +743,92 @@ type CheckpointDeletion struct {
 	Absent  bool
 }
 
+// psRoundTripUTC formats a time as .NET's round-trip ("o") form of a UTC
+// DateTime, which [DateTime]::Parse reads back exactly, whatever the host's
+// culture, with InvariantCulture and RoundtripKind.
+const psRoundTripUTC = "2006-01-02T15:04:05.0000000Z"
+
 // buildDeleteBackupCheckpointScript removes checkpoint checkpointID of VM vmID,
-// by id only: it is looked up among the VM's checkpoints by id, fetched with
-// Get-VMSnapshot -Id, and refused unless its VMId is vmID. Only that
-// checkpoint is removed (never -IncludeAllChildSnapshots: a checkpoint an
-// operator took after ours keeps its own state).
-func buildDeleteBackupCheckpointScript(vmID, checkpointID string) (string, error) {
+// by id only: it is looked up among the VM's checkpoints by id and fetched
+// with Get-VMSnapshot -Id. A journal entry is never enough by itself: the
+// checkpoint is removed only when its VMId is vmID, its name is exactly
+// expectedName (-ceq) and its creation time (UTC) is not before notBefore.
+// Otherwise the script reports which of "vm", "name" or "creationTime" did
+// not match, and deletes nothing; a checkpoint with the id that is on another
+// VM is a "vm" mismatch, not absent. Only that checkpoint is removed (never
+// -IncludeAllChildSnapshots: a checkpoint an operator took after ours keeps
+// its own state).
+func buildDeleteBackupCheckpointScript(vmID, checkpointID, expectedName string, notBefore time.Time) (string, error) {
 	if err := requireVMID(vmID); err != nil {
 		return "", err
 	}
 	if err := requireCheckpointID(checkpointID); err != nil {
 		return "", err
 	}
+	if err := requireBackupCheckpointName(expectedName); err != nil {
+		return "", err
+	}
+	if notBefore.IsZero() {
+		return "", errors.New("no lower bound on the checkpoint's creation time; refusing to delete")
+	}
 	return lifecycleScript(vmID,
 		fmt.Sprintf("$cpId = %s\n", psQuote(strings.ToLower(checkpointID))),
+		fmt.Sprintf("$expectedName = %s\n", psQuote(expectedName)),
+		fmt.Sprintf("$notBefore = [DateTime]::Parse(%s, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)\n",
+			psQuote(notBefore.UTC().Format(psRoundTripUTC))),
 		psVMOrReport("deleted = $false; absent = $true; vmFound = $false"),
-		`if (@(Get-VMSnapshot -VM $vm | Where-Object { $_.Id.Guid -eq $cpId }).Count -eq 0) { [pscustomobject]@{ deleted = $false; absent = $true; vmFound = $true } | ConvertTo-Json -Compress; return }
+		`if (@(Get-VMSnapshot -VM $vm | Where-Object { $_.Id.Guid -eq $cpId }).Count -eq 0) {
+  $elsewhere = @()
+  try { $elsewhere = @(Get-VMSnapshot -Id $cpId -ErrorAction SilentlyContinue) } catch { $elsewhere = @() }
+  if ($elsewhere.Count -gt 0) { [pscustomobject]@{ deleted = $false; absent = $false; vmFound = $true; mismatch = 'vm' } | ConvertTo-Json -Compress; return }
+  [pscustomobject]@{ deleted = $false; absent = $true; vmFound = $true } | ConvertTo-Json -Compress; return
+}
 $cp = @(Get-VMSnapshot -Id $cpId)
 if ($cp.Count -ne 1) { throw ("found {0} checkpoints with id {1}" -f $cp.Count, $cpId) }
 $cp = $cp[0]
-if ([string]$cp.VMId.Guid -ne $vmId) { throw ("checkpoint {0} belongs to VM {1}, not {2}; refusing to delete it" -f $cpId, [string]$cp.VMId.Guid, $vmId) }
+$mismatch = $null
+if ([string]$cp.VMId.Guid -ne $vmId) { $mismatch = 'vm' } elseif (-not ([string]$cp.Name -ceq $expectedName)) { $mismatch = 'name' } elseif (-not ($cp.CreationTime.ToUniversalTime() -ge $notBefore)) { $mismatch = 'creationTime' }
+if ($null -ne $mismatch) { [pscustomobject]@{ deleted = $false; absent = $false; vmFound = $true; mismatch = $mismatch } | ConvertTo-Json -Compress; return }
 Remove-VMSnapshot -VMSnapshot $cp -Confirm:$false
 [pscustomobject]@{ deleted = $true; absent = $false; vmFound = $true } | ConvertTo-Json -Compress
 `), nil
 }
 
+// ErrCheckpointNotOurs: the checkpoint with the journaled id is not the one
+// the journal describes (another VM's, another name, or created before the
+// intent), so it was not deleted. *CheckpointNotOursError wraps it.
+var ErrCheckpointNotOurs = errors.New("hyperv: the checkpoint is not the one this helper created")
+
+// CheckpointNotOursError is the delete script's refusal; Mismatch is "vm",
+// "name" or "creationTime".
+type CheckpointNotOursError struct{ Mismatch string }
+
+func (e *CheckpointNotOursError) Error() string {
+	return fmt.Sprintf("%s (%s), so it was not deleted", ErrCheckpointNotOurs.Error(), e.Reason())
+}
+
+func (e *CheckpointNotOursError) Unwrap() error { return ErrCheckpointNotOurs }
+
+// Reason says, in a few words, what did not match.
+func (e *CheckpointNotOursError) Reason() string {
+	switch e.Mismatch {
+	case "vm":
+		return "Hyper-V reports the checkpoint with the journaled id on another VM"
+	case "name":
+		return "Hyper-V reports another name for the checkpoint with the journaled id"
+	case "creationTime":
+		return "Hyper-V reports the checkpoint with the journaled id was created before this helper set out to create it"
+	}
+	return "it does not match the journal"
+}
+
+// checkpointDeleteMismatches are the delete script's mismatch reasons.
+var checkpointDeleteMismatches = map[string]bool{"vm": true, "name": true, "creationTime": true}
+
 type checkpointDeletionJSON struct {
-	Deleted bool `json:"deleted"`
-	Absent  bool `json:"absent"`
+	Deleted  bool   `json:"deleted"`
+	Absent   bool   `json:"absent"`
+	Mismatch string `json:"mismatch"`
 }
 
 func parseCheckpointDeletion(out string) (CheckpointDeletion, error) {
@@ -777,10 +840,16 @@ func parseCheckpointDeletion(out string) (CheckpointDeletion, error) {
 	if err := json.Unmarshal(line, &raw); err != nil {
 		return CheckpointDeletion{}, fmt.Errorf("parse delete backup checkpoint report: %w", err)
 	}
+	if raw.Mismatch != "" {
+		if raw.Deleted || raw.Absent || !checkpointDeleteMismatches[raw.Mismatch] {
+			return CheckpointDeletion{}, fmt.Errorf("delete backup checkpoint reported an inconsistent mismatch: %s", line)
+		}
+		return CheckpointDeletion{}, &CheckpointNotOursError{Mismatch: raw.Mismatch}
+	}
 	if raw.Deleted == raw.Absent {
 		return CheckpointDeletion{}, fmt.Errorf("delete backup checkpoint reported neither deleted nor absent: %s", line)
 	}
-	return CheckpointDeletion(raw), nil
+	return CheckpointDeletion{Deleted: raw.Deleted, Absent: raw.Absent}, nil
 }
 
 // CheckpointMergeStatus is whether the merge a delete started is still
@@ -857,7 +926,7 @@ func buildRestoreCheckpointTypeScript(vmID, checkpointType string) (string, erro
 	if err := requireVMID(vmID); err != nil {
 		return "", err
 	}
-	if !checkpointTypesForRestore[checkpointType] {
+	if !ValidRestoreCheckpointType(checkpointType) {
 		return "", fmt.Errorf("invalid checkpoint type %q to restore", checkpointType)
 	}
 	return lifecycleScript(vmID,
@@ -955,8 +1024,8 @@ func captureCheckpointWith(ctx context.Context, run psContextRunner, vmID, check
 	return parseCapturedCheckpoint(out)
 }
 
-func deleteBackupCheckpointWith(ctx context.Context, run psContextRunner, vmID, checkpointID string) (CheckpointDeletion, error) {
-	script, err := buildDeleteBackupCheckpointScript(vmID, checkpointID)
+func deleteBackupCheckpointWith(ctx context.Context, run psContextRunner, vmID, checkpointID, expectedName string, notBefore time.Time) (CheckpointDeletion, error) {
+	script, err := buildDeleteBackupCheckpointScript(vmID, checkpointID, expectedName, notBefore)
 	if err != nil {
 		return CheckpointDeletion{}, err
 	}

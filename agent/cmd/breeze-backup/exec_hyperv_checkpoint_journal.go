@@ -104,20 +104,39 @@ type checkpointJournalFile struct {
 	Entries []checkpointJournalEntry `json:"entries"`
 }
 
-// hypervCheckpointJournalPath is the journal file. Seam for tests.
-var hypervCheckpointJournalPath = func() string {
-	return filepath.Join(config.GetDataDir(), "backup", "hyperv-checkpoint-journal.json")
+// hypervCheckpointStateDir is the folder that holds every state file of the
+// checkpoint backup, and nothing else: the journal (journal.json), the
+// journal's lock (journal.json.lock) and temp files, and the per-VM locks
+// (vm-<vmId>.lock). It must be private to SYSTEM and Administrators
+// (backup.TrustedStateDir): the journal is what lets this SYSTEM helper delete
+// a checkpoint and set a VM's checkpoint type. Seam for tests.
+//
+// The checkpoint method has not been released, so files at the paths an
+// earlier build of this wave used (<dataDir>/backup/hyperv-checkpoint-
+// journal.json, hyperv-vm-*.lock) are not migrated.
+var hypervCheckpointStateDir = defaultHypervCheckpointStateDir
+
+func defaultHypervCheckpointStateDir() string {
+	return filepath.Join(config.GetDataDir(), "backup", "hyperv-checkpoints")
+}
+
+// checkpointJournalFileName is the journal's name in hypervCheckpointStateDir.
+const checkpointJournalFileName = "journal.json"
+
+// hypervCheckpointJournalPath is the journal file.
+func hypervCheckpointJournalPath() string {
+	return filepath.Join(hypervCheckpointStateDir(), checkpointJournalFileName)
 }
 
 // hypervVMLockFileName names a VM's lock file.
 func hypervVMLockFileName(vmID string) string {
-	return "hyperv-vm-" + strings.ToLower(vmID) + ".lock"
+	return "vm-" + strings.ToLower(vmID) + ".lock"
 }
 
-// hypervVMLockPath is the per-VM lock file. Seam for tests. Callers pass only
-// a hyperv.ValidGUID id.
-var hypervVMLockPath = func(vmID string) string {
-	return filepath.Join(config.GetDataDir(), "backup", hypervVMLockFileName(vmID))
+// hypervVMLockPath is the per-VM lock file. Callers pass only a
+// hyperv.ValidGUID id.
+func hypervVMLockPath(vmID string) string {
+	return filepath.Join(hypervCheckpointStateDir(), hypervVMLockFileName(vmID))
 }
 
 // Seams over the Hyper-V lifecycle runners and the lock, for tests.
@@ -152,6 +171,8 @@ func validateCheckpointJournalEntry(e checkpointJournalEntry) error {
 		return fmt.Errorf("invalid state %q", e.State)
 	case e.IntentAt.IsZero():
 		return errors.New("no intent time")
+	case e.OriginalCheckpointType != "" && !hyperv.ValidRestoreCheckpointType(e.OriginalCheckpointType):
+		return fmt.Errorf("invalid original checkpoint type %q", e.OriginalCheckpointType)
 	}
 	for _, p := range e.LeafPaths {
 		if strings.TrimSpace(p) == "" {
@@ -161,6 +182,73 @@ func validateCheckpointJournalEntry(e checkpointJournalEntry) error {
 	return nil
 }
 
+// trustCheckpointStateFile is the check before any read, write, lock or temp
+// file of the checkpoint state: the folder holding path is private
+// (backup.TrustedStateDir creates it private when missing and only verifies,
+// never repairs, one that exists) and path is a regular file or missing.
+// Every refusal wraps backup.ErrUntrustedStateDir, and nothing at the path is
+// changed.
+func trustCheckpointStateFile(path string) error {
+	if _, err := backup.TrustedStateDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	_, err := backup.LstatRegularOrMissing(path)
+	return err
+}
+
+// checkCheckpointState is a checkpoint backup's check before it probes or
+// locks anything: the state folder (created private when missing), the
+// journal and the journal's lock.
+func checkCheckpointState() error {
+	journal := hypervCheckpointJournalPath()
+	for _, p := range []string{journal, journal + ".lock"} {
+		if err := trustCheckpointStateFile(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkpointStateRecoverable is recovery's check before it acts: a missing
+// state folder holds nothing to recover (and is not created); an existing one
+// must be private, with a regular (or no) journal and journal lock.
+func checkpointStateRecoverable() error {
+	if _, err := os.Lstat(hypervCheckpointStateDir()); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return checkCheckpointState()
+}
+
+// checkpointStateReason is why an untrusted-state error refused: the reason
+// alone when the folder was refused, the file's name and reason when a file
+// in it was.
+func checkpointStateReason(err error) string {
+	se, ok := errors.AsType[*backup.StateDirError](err)
+	if !ok {
+		return err.Error()
+	}
+	if filepath.Clean(se.Path) == filepath.Clean(hypervCheckpointStateDir()) {
+		return se.Reason
+	}
+	return filepath.Base(se.Path) + ": " + se.Reason
+}
+
+// checkpointStateRefusal is a checkpoint backup's refusal when the state
+// folder or a file in it cannot be trusted.
+func checkpointStateRefusal(err error) string {
+	return fmt.Sprintf(checkpointStateUntrustedFormat, hypervCheckpointStateDir(), checkpointStateReason(err))
+}
+
+// acquireVMLock takes VM vmID's lock after checking the state folder and the
+// lock file (never following or removing a non-regular one).
+func acquireVMLock(vmID string) (func(), error) {
+	path := hypervVMLockPath(vmID)
+	if err := trustCheckpointStateFile(path); err != nil {
+		return nil, err
+	}
+	return acquireFileLock(path)
+}
+
 // checkpointJournalMu serializes this process's journal updates; the file
 // lock beside the journal serializes them with other processes.
 var checkpointJournalMu sync.Mutex
@@ -168,6 +256,9 @@ var checkpointJournalMu sync.Mutex
 // lockCheckpointJournal takes the journal's own file lock, waiting briefly
 // for another process to release it.
 func lockCheckpointJournal(path string) (func(), error) {
+	if err := trustCheckpointStateFile(path + ".lock"); err != nil {
+		return nil, fmt.Errorf("lock the Hyper-V checkpoint journal: %w", err)
+	}
 	deadline := time.Now().Add(checkpointJournalLockWait)
 	for {
 		release, err := backup.AcquireFileLock(path + ".lock")
@@ -183,8 +274,13 @@ func lockCheckpointJournal(path string) (func(), error) {
 
 // readCheckpointJournal reads the journal; a missing file is empty. A file
 // that does not parse is an error and is never overwritten: it may hold the
-// only proof that a checkpoint is ours.
+// only proof that a checkpoint is ours. A journal that is not a regular file,
+// or in a folder that is not private, is refused (untrusted-state error) and
+// never read.
 func readCheckpointJournal(path string) ([]checkpointJournalEntry, error) {
+	if err := trustCheckpointStateFile(path); err != nil {
+		return nil, fmt.Errorf("read the Hyper-V checkpoint journal: %w", err)
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -212,11 +308,11 @@ func writeCheckpointJournal(path string, entries []checkpointJournalEntry) error
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create the Hyper-V checkpoint journal directory: %w", err)
+	// The folder is created private, or verified, before the temp file.
+	if err := trustCheckpointStateFile(path); err != nil {
+		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, ".hyperv-checkpoint-journal-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".journal-*.tmp")
 	if err != nil {
 		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
 	}
@@ -265,11 +361,18 @@ func updateCheckpointJournal(fn func([]checkpointJournalEntry) []checkpointJourn
 }
 
 // readCheckpointJournalLocked reads the journal under both locks. A journal
-// that does not exist is read without creating its lock file.
+// that does not exist is read without creating its lock file, and a state
+// folder that does not exist is not created.
 func readCheckpointJournalLocked() ([]checkpointJournalEntry, error) {
 	checkpointJournalMu.Lock()
 	defer checkpointJournalMu.Unlock()
 	path := hypervCheckpointJournalPath()
+	if _, err := os.Lstat(filepath.Dir(path)); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err := trustCheckpointStateFile(path); err != nil {
+		return nil, fmt.Errorf("read the Hyper-V checkpoint journal: %w", err)
+	}
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -359,6 +462,19 @@ func checkpointOwnedByIntent(e checkpointJournalEntry, c hyperv.CheckpointCandid
 			c.CreationTime.UTC().Format(time.RFC3339), e.IntentAt.UTC().Format(time.RFC3339))
 	}
 	return true, ""
+}
+
+// deleteJournaledCheckpoint deletes e's checkpoint by its GUID, and only if
+// Hyper-V still reports it on e's VM, named exactly e.CheckpointName, created
+// no earlier than e's intent minus checkpointIntentClockTolerance: a journal
+// entry alone is never enough to delete a checkpoint. A mismatch, and an
+// entry without an intent time (no script runs), is a
+// *hyperv.CheckpointNotOursError.
+func deleteJournaledCheckpoint(ctx context.Context, e checkpointJournalEntry) (hyperv.CheckpointDeletion, error) {
+	if e.IntentAt.IsZero() {
+		return hyperv.CheckpointDeletion{}, &hyperv.CheckpointNotOursError{Mismatch: "creationTime"}
+	}
+	return deleteBackupCheckpoint(ctx, e.VMID, e.CheckpointID, e.CheckpointName, e.IntentAt.Add(-checkpointIntentClockTolerance))
 }
 
 // checkpointLabel names an entry's checkpoint in messages.
@@ -460,8 +576,15 @@ func recoverCheckpointEntry(ctx context.Context, e checkpointJournalEntry) error
 		}
 	}
 	if deletable && e.CheckpointID != "" {
-		res, err := deleteBackupCheckpoint(ctx, e.VMID, e.CheckpointID)
+		res, err := deleteJournaledCheckpoint(ctx, e)
+		notOurs, isNotOurs := errors.AsType[*hyperv.CheckpointNotOursError](err)
 		switch {
+		case isNotOurs:
+			// The checkpoint with the journaled id does not match the entry:
+			// exactly the not-provable outcome of rule (b).
+			slog.Warn("hyperv: left a checkpoint that is not provably this helper's", "vmId", e.VMID, "checkpointId", e.CheckpointID, "reason", notOurs.Reason())
+			notProvable = &checkpointNotProvableError{Name: e.CheckpointName, VMID: e.VMID, Why: notOurs.Reason()}
+			failures = append(failures, errors.New(notProvable.Error()))
 		case err != nil:
 			failures = append(failures, fmt.Errorf("could not delete backup checkpoint %s of VM %s: %w", checkpointLabel(e), e.VMID, err))
 		case res.Deleted:
@@ -522,7 +645,7 @@ func recoverCheckpointJournal(ctx context.Context) (recovered int, err error) {
 			failures = append(failures, fmt.Errorf("the Hyper-V checkpoint journal holds an entry with an invalid VM id %q", e.VMID))
 			continue
 		}
-		release, lerr := acquireFileLock(hypervVMLockPath(e.VMID))
+		release, lerr := acquireVMLock(e.VMID)
 		if errors.Is(lerr, backup.ErrLockBusy) {
 			continue
 		}
@@ -612,6 +735,13 @@ func (r *checkpointCleanupRetrier) run(ctx context.Context, vmID string) {
 			slog.Info("hyperv: backup checkpoint cleanup finished", "vmId", vmID)
 			return
 		}
+		if errors.Is(err, backup.ErrUntrustedStateDir) {
+			// Nothing in an untrusted folder is acted on, so retrying only
+			// repeats the refusal: say so once and stop.
+			slog.Error("hyperv: the checkpoint state folder is not private to SYSTEM and Administrators or holds a state file that is not a regular file; stopped retrying a backup checkpoint cleanup",
+				"vmId", vmID, "folder", hypervCheckpointStateDir(), "reason", checkpointStateReason(err))
+			return
+		}
 		if err != nil {
 			slog.Warn("hyperv: backup checkpoint cleanup failed; will retry", "vmId", vmID, "error", err.Error())
 		}
@@ -624,7 +754,7 @@ func (r *checkpointCleanupRetrier) run(ctx context.Context, vmID string) {
 
 // attempt reports done when the VM has no entry left.
 func (r *checkpointCleanupRetrier) attempt(ctx context.Context, vmID string) (bool, error) {
-	release, err := acquireFileLock(hypervVMLockPath(vmID))
+	release, err := acquireVMLock(vmID)
 	if errors.Is(err, backup.ErrLockBusy) {
 		return false, nil // a run of this VM holds it
 	}
@@ -649,8 +779,12 @@ func (r *checkpointCleanupRetrier) attempt(ctx context.Context, vmID string) (bo
 // entry still there (failed, or held by a live run) to the retrier. retrying
 // is true when entries are left and every one of them has a retrier; it is
 // false when the journal could not be read afterwards or an entry left has
-// no valid VM id.
+// no valid VM id. A state folder or journal that cannot be trusted is acted
+// on not at all: the untrusted-state error, no retrier.
 func runStartupCheckpointRecovery(ctx context.Context, r *checkpointCleanupRetrier) (n int, retrying bool, err error) {
+	if err := checkpointStateRecoverable(); err != nil {
+		return 0, false, err
+	}
 	n, err = recoverCheckpointJournal(ctx)
 	left, lerr := journalEntries()
 	if lerr != nil {
@@ -682,8 +816,14 @@ func startHypervCheckpointRecoveryAtStartup(log *slog.Logger) {
 }
 
 // recoverHypervCheckpointsAtStartup runs the start-up recovery and logs what
-// it achieved.
+// it achieved. It runs once per helper process; a state folder that cannot be
+// trusted is logged once, at Error, and nothing is acted on.
 func recoverHypervCheckpointsAtStartup(ctx context.Context, log *slog.Logger, r *checkpointCleanupRetrier) {
+	if err := checkpointStateRecoverable(); err != nil {
+		log.Error("Hyper-V checkpoint state folder is not private to SYSTEM and Administrators or holds a state file that is not a regular file; checkpoint recovery acts on nothing until it is",
+			"folder", hypervCheckpointStateDir(), "reason", checkpointStateReason(err))
+		return
+	}
 	n, retrying, err := runStartupCheckpointRecovery(ctx, r)
 	if n > 0 {
 		log.Info("recovered Hyper-V backup checkpoints left by an earlier run", "count", n)

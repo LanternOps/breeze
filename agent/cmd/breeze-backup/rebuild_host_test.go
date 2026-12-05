@@ -31,8 +31,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	hypervPolicyStagingStatePath = func() string { return filepath.Join(stateDir, "hyperv-policy-staging-dirs.json") }
-	hypervCheckpointJournalPath = func() string { return filepath.Join(stateDir, "hyperv-checkpoint-journal.json") }
-	hypervVMLockPath = func(vmID string) string { return filepath.Join(stateDir, hypervVMLockFileName(vmID)) }
+	hypervCheckpointStateDir = func() string { return filepath.Join(stateDir, "hyperv-checkpoints") }
 	code := m.Run()
 	_ = os.RemoveAll(stateDir)
 	os.Exit(code)

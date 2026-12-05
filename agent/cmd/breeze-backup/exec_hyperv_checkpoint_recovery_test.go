@@ -55,6 +55,8 @@ func TestRecoverCheckpointEntry_InvalidEntryTouchesNothing(t *testing.T) {
 			`{"vmId":"` + jVMA + `","checkpointName":"` + jName(1) + `","checkpointId":"x","originalCheckpointType":"Production","state":"live","intentAt":"` + intent + `"}`},
 		{"name is not a backup checkpoint name", checkpointJournalEntry{VMID: jVMA, CheckpointName: "nightly", OriginalCheckpointType: "Production", State: checkpointStateCreating},
 			`{"vmId":"` + jVMA + `","checkpointName":"nightly","originalCheckpointType":"Production","state":"creating","intentAt":"` + intent + `"}`},
+		{"original checkpoint type is not one of the four", checkpointJournalEntry{VMID: jVMA, CheckpointName: jName(1), CheckpointID: jCPA, OriginalCheckpointType: "production", State: checkpointStateLive},
+			`{"vmId":"` + jVMA + `","checkpointName":"` + jName(1) + `","checkpointId":"` + jCPA + `","originalCheckpointType":"production","state":"live","intentAt":"` + intent + `"}`},
 		{"unknown state", checkpointJournalEntry{VMID: jVMA, CheckpointName: jName(1), CheckpointID: jCPA, OriginalCheckpointType: "Production", State: "done"},
 			`{"vmId":"` + jVMA + `","checkpointName":"` + jName(1) + `","checkpointId":"` + jCPA + `","originalCheckpointType":"Production","state":"done","intentAt":"` + intent + `"}`},
 	} {

@@ -2,7 +2,10 @@
 
 package hyperv
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Non-Windows stubs of the checkpoint backup runners (checkpoint_run_windows.go).
 
@@ -27,7 +30,7 @@ func CaptureCheckpoint(ctx context.Context, vmID, checkpointID string) (Captured
 }
 
 // DeleteBackupCheckpoint is a stub for non-Windows platforms.
-func DeleteBackupCheckpoint(ctx context.Context, vmID, checkpointID string) (CheckpointDeletion, error) {
+func DeleteBackupCheckpoint(ctx context.Context, vmID, checkpointID, expectedName string, notBefore time.Time) (CheckpointDeletion, error) {
 	return CheckpointDeletion{}, ErrHyperVNotSupported
 }
 

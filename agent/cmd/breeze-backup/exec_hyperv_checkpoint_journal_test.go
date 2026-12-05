@@ -14,6 +14,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/hyperv"
+	"github.com/breeze-rmm/agent/internal/config"
 )
 
 const (
@@ -65,7 +66,10 @@ func (h *checkpointHost) find(_ context.Context, vmID, name string) (hyperv.Chec
 	return c, nil
 }
 
-func (h *checkpointHost) del(_ context.Context, vmID, cpID string) (hyperv.CheckpointDeletion, error) {
+// del is the delete script: by GUID, and only when the checkpoint is on vmID,
+// named exactly name, created no earlier than notBefore; otherwise the
+// script's mismatch, and nothing is deleted.
+func (h *checkpointHost) del(_ context.Context, vmID, cpID, name string, notBefore time.Time) (hyperv.CheckpointDeletion, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.deleteCalls = append(h.deleteCalls, vmID+"/"+cpID)
@@ -76,10 +80,18 @@ func (h *checkpointHost) del(_ context.Context, vmID, cpID string) (hyperv.Check
 			return hyperv.CheckpointDeletion{}, err
 		}
 	}
+	if notBefore.IsZero() || !hyperv.ValidBackupCheckpointName(name) {
+		return hyperv.CheckpointDeletion{}, errors.New("stub: delete without a name or a creation-time bound")
+	}
 	for i, cp := range h.checkpoints {
 		if strings.EqualFold(cp.id, cpID) {
-			if !strings.EqualFold(cp.vmID, vmID) {
-				return hyperv.CheckpointDeletion{}, errors.New("checkpoint belongs to another VM")
+			switch {
+			case !strings.EqualFold(cp.vmID, vmID):
+				return hyperv.CheckpointDeletion{}, &hyperv.CheckpointNotOursError{Mismatch: "vm"}
+			case cp.name != name:
+				return hyperv.CheckpointDeletion{}, &hyperv.CheckpointNotOursError{Mismatch: "name"}
+			case cp.created.Before(notBefore):
+				return hyperv.CheckpointDeletion{}, &hyperv.CheckpointNotOursError{Mismatch: "creationTime"}
 			}
 			h.checkpoints = append(h.checkpoints[:i], h.checkpoints[i+1:]...)
 			return hyperv.CheckpointDeletion{Deleted: true}, nil
@@ -116,16 +128,20 @@ func (h *checkpointHost) calls() (finds, deletes, restores []string) {
 	return append([]string(nil), h.findCalls...), append([]string(nil), h.deleteCalls...), append([]string(nil), h.restores...)
 }
 
-// installCheckpointHost points the journal and VM locks at a temp dir and the
-// lifecycle seams at h, with a short merge wait.
+// installCheckpointHost points the checkpoint state folder at a private temp
+// dir and the lifecycle seams at h, with a short merge wait.
 func installCheckpointHost(t *testing.T, h *checkpointHost) string {
 	t.Helper()
-	dir := t.TempDir()
-	oldJournal, oldLock := hypervCheckpointJournalPath, hypervVMLockPath
+	// t.TempDir() is 0755 under the usual umask; the state folder must be
+	// private, as the agent creates it.
+	dir := filepath.Join(t.TempDir(), "hyperv-checkpoints")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldStateDir := hypervCheckpointStateDir
 	oldFind, oldDel, oldRestore, oldMerge := findOwnedCheckpoint, deleteBackupCheckpoint, restoreCheckpointType, checkpointMerging
 	oldWait, oldPoll := checkpointMergeWait, checkpointMergePollInterval
-	hypervCheckpointJournalPath = func() string { return filepath.Join(dir, "hyperv-checkpoint-journal.json") }
-	hypervVMLockPath = func(vmID string) string { return filepath.Join(dir, "hyperv-vm-"+strings.ToLower(vmID)+".lock") }
+	hypervCheckpointStateDir = func() string { return dir }
 	findOwnedCheckpoint = h.find
 	deleteBackupCheckpoint = h.del
 	restoreCheckpointType = h.restore
@@ -133,7 +149,7 @@ func installCheckpointHost(t *testing.T, h *checkpointHost) string {
 	checkpointMergeWait = 200 * time.Millisecond
 	checkpointMergePollInterval = 5 * time.Millisecond
 	t.Cleanup(func() {
-		hypervCheckpointJournalPath, hypervVMLockPath = oldJournal, oldLock
+		hypervCheckpointStateDir = oldStateDir
 		findOwnedCheckpoint, deleteBackupCheckpoint, restoreCheckpointType, checkpointMerging = oldFind, oldDel, oldRestore, oldMerge
 		checkpointMergeWait, checkpointMergePollInterval = oldWait, oldPoll
 	})
@@ -600,8 +616,19 @@ func TestCheckpointRecoveryDefaults(t *testing.T) {
 	if checkpointCleanupRetries.interval != 5*time.Minute || checkpointCleanupRetries.maxDuration != 2*time.Hour {
 		t.Fatalf("retrier = every %s for %s, want every 5m for 2h", checkpointCleanupRetries.interval, checkpointCleanupRetries.maxDuration)
 	}
-	if got := hypervVMLockFileName(strings.ToUpper(jVMA)); got != "hyperv-vm-"+jVMA+".lock" {
+	// Every state file lives in its own private folder under the data dir.
+	if got, want := defaultHypervCheckpointStateDir(), filepath.Join(config.GetDataDir(), "backup", "hyperv-checkpoints"); got != want {
+		t.Fatalf("state folder = %q, want %q", got, want)
+	}
+	if got := hypervVMLockFileName(strings.ToUpper(jVMA)); got != "vm-"+jVMA+".lock" {
 		t.Fatalf("VM lock file = %q", got)
+	}
+	dir := hypervCheckpointStateDir()
+	if got := hypervCheckpointJournalPath(); got != filepath.Join(dir, "journal.json") {
+		t.Fatalf("journal = %q, want journal.json in %s", got, dir)
+	}
+	if got := hypervVMLockPath(jVMA); got != filepath.Join(dir, "vm-"+jVMA+".lock") {
+		t.Fatalf("VM lock = %q, want it in %s", got, dir)
 	}
 }
 

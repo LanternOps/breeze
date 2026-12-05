@@ -224,7 +224,14 @@ func breakJournalLock(t *testing.T) {
 // could be proved ours later.
 func TestExecHypervCheckpointBackup_IntentNotJournaledMeansNoCreate(t *testing.T) {
 	h := newCPHarness(t)
-	breakJournalLock(t)
+	// Broken after the run's state check (which would refuse it before the
+	// probe, TestExecHypervCheckpointBackup_UntrustedStateRefusesBeforeProbing),
+	// so the intent itself is what cannot be journaled.
+	probe := probeCheckpointVM // newCPHarness puts the seam back
+	probeCheckpointVM = func(ctx context.Context, name string) (hyperv.CheckpointProbe, error) {
+		breakJournalLock(t)
+		return probe(ctx, name)
+	}
 	ok, _, stderr := h.run(context.Background(), nil)
 	if ok || !strings.HasPrefix(stderr, `the checkpoint backup of VM "Accounting VM" did not start: lock the Hyper-V checkpoint journal: `) {
 		t.Fatalf("got success=%v %q", ok, stderr)

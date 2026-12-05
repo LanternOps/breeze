@@ -69,22 +69,35 @@ func TestAcquireFileLock_CreatesPrivateParentDir(t *testing.T) {
 	}
 }
 
-func TestAcquireFileLock_ReplacesANonRegularFile(t *testing.T) {
+// TestAcquireFileLock_RefusesANonRegularFile runs in Windows CI (ci.yml
+// names it): a non-regular file where the lock file belongs (a directory, a
+// symlink) is refused and left in place, never removed, replaced or followed.
+// A privileged helper must not delete whatever another principal planted.
+func TestAcquireFileLock_RefusesANonRegularFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "x.lock")
-	// An empty directory where the lock file belongs is removed and replaced.
 	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if release, err := AcquireFileLock(path); err == nil {
+		release()
+		t.Fatal("AcquireFileLock over a directory: want an error")
+	} else if errors.Is(err, ErrLockBusy) {
+		t.Fatalf("AcquireFileLock over a directory = %v; want a refusal, not ErrLockBusy", err)
+	}
+	if fi, err := os.Lstat(path); err != nil || !fi.IsDir() {
+		t.Fatalf("the directory at the lock path was removed or replaced: %v %v", fi, err)
+	}
+	// The refusal released the process-local claim: a regular lock file at
+	// the path can be taken afterwards.
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	release, err := AcquireFileLock(path)
 	if err != nil {
-		t.Fatalf("AcquireFileLock over an empty directory: %v", err)
+		t.Fatalf("AcquireFileLock after the directory was removed: %v", err)
 	}
 	release()
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() {
-		t.Fatalf("lock path is not a regular file afterwards: %v %v", fi, err)
-	}
 
 	if runtime.GOOS == "windows" {
 		return // creating a symlink needs a privilege CI may not hold
@@ -97,13 +110,12 @@ func TestAcquireFileLock_ReplacesANonRegularFile(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	release, err = AcquireFileLock(link)
-	if err != nil {
-		t.Fatalf("AcquireFileLock over a symlink: %v", err)
+	if release, err := AcquireFileLock(link); err == nil {
+		release()
+		t.Fatal("AcquireFileLock over a symlink: want an error")
 	}
-	release()
-	if fi, err := os.Lstat(link); err != nil || !fi.Mode().IsRegular() {
-		t.Fatalf("symlink was not replaced by a regular file: %v %v", fi, err)
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the symlink was removed or replaced: %v %v", fi, err)
 	}
 	if b, _ := os.ReadFile(target); string(b) != "keep" {
 		t.Fatalf("the symlink's target was touched: %q", b)

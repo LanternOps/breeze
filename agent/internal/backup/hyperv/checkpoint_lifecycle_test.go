@@ -430,8 +430,11 @@ func TestParseCapturedCheckpoint(t *testing.T) {
 	}
 }
 
+// lcNotBefore is a delete's lower bound on the checkpoint's creation time.
+var lcNotBefore = time.Date(2026, 12, 4, 9, 59, 0, 0, time.UTC)
+
 func TestBuildDeleteBackupCheckpointScript_ByGUIDOnly(t *testing.T) {
-	s, err := buildDeleteBackupCheckpointScript(lcVMID, lcCPID)
+	s, err := buildDeleteBackupCheckpointScript(lcVMID, lcCPID, lcCPName, lcNotBefore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,8 +462,67 @@ func TestBuildDeleteBackupCheckpointScript_ByGUIDOnly(t *testing.T) {
 		}
 	}
 	for _, tc := range [][2]string{{"", lcCPID}, {lcVMID, ""}, {lcVMID, CheckpointNamePrefix + "0123456789abcdef0123456789abcdef"}, {"x'; Remove-VM; '", lcCPID}} {
-		if _, err := buildDeleteBackupCheckpointScript(tc[0], tc[1]); err == nil {
+		if _, err := buildDeleteBackupCheckpointScript(tc[0], tc[1], lcCPName, lcNotBefore); err == nil {
 			t.Fatalf("build(%q, %q): want an error", tc[0], tc[1])
+		}
+	}
+}
+
+// A journal entry alone never deletes a checkpoint: the script deletes the
+// checkpoint with the journaled id only when Hyper-V still reports it on the
+// journaled VM, with exactly the journaled name, created no earlier than
+// notBefore. Any mismatch is reported, and nothing is deleted.
+func TestBuildDeleteBackupCheckpointScript_ChecksNameAndCreationTimeBeforeDeleting(t *testing.T) {
+	// notBefore in another zone is written as the same instant in UTC.
+	local := lcNotBefore.In(time.FixedZone("UTC+5", 5*3600))
+	s, err := buildDeleteBackupCheckpointScript(lcVMID, lcCPID, lcCPName, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := []string{
+		"$expectedName = '" + lcCPName + "'",
+		"$notBefore = [DateTime]::Parse('2026-12-04T09:59:00.0000000Z', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)",
+		"[string]$cp.VMId.Guid -ne $vmId",
+		"[string]$cp.Name -ceq $expectedName",
+		"$cp.CreationTime.ToUniversalTime() -ge $notBefore",
+	}
+	remove := strings.Index(s, "Remove-VMSnapshot")
+	for _, want := range checks {
+		i := strings.Index(s, want)
+		if i < 0 {
+			t.Fatalf("script lacks %q:\n%s", want, s)
+		}
+		if i > remove {
+			t.Fatalf("%q must come before Remove-VMSnapshot:\n%s", want, s)
+		}
+	}
+	report := "[pscustomobject]@{ deleted = $false; absent = $false; vmFound = $true; mismatch = $mismatch } | ConvertTo-Json -Compress; return"
+	for _, want := range []string{"$mismatch = 'vm'", "$mismatch = 'name'", "$mismatch = 'creationTime'", report} {
+		if i := strings.Index(s, want); i < 0 || i > remove {
+			t.Fatalf("script lacks %q before Remove-VMSnapshot:\n%s", want, s)
+		}
+	}
+	// A checkpoint with the id that is not on this VM is another VM's: a
+	// mismatch, never "absent".
+	if !strings.Contains(s, "Get-VMSnapshot -Id $cpId -ErrorAction SilentlyContinue") ||
+		!strings.Contains(s, "[pscustomobject]@{ deleted = $false; absent = $false; vmFound = $true; mismatch = 'vm' }") {
+		t.Fatalf("script does not report another VM's checkpoint as a mismatch:\n%s", s)
+	}
+	if strings.Count(s, "Remove-VMSnapshot") != 1 {
+		t.Fatalf("script removes more than once:\n%s", s)
+	}
+
+	for name, tc := range map[string]struct {
+		name      string
+		notBefore time.Time
+	}{
+		"empty name":        {"", lcNotBefore},
+		"not a backup name": {"nightly", lcNotBefore},
+		"quote in name":     {"breeze-backup-'; Remove-VM; '", lcNotBefore},
+		"zero notBefore":    {lcCPName, time.Time{}},
+	} {
+		if got, err := buildDeleteBackupCheckpointScript(lcVMID, lcCPID, tc.name, tc.notBefore); err == nil {
+			t.Fatalf("%s: want an error, got a script:\n%s", name, got)
 		}
 	}
 }
@@ -482,6 +544,31 @@ func TestParseCheckpointDeletion(t *testing.T) {
 	for _, bad := range []string{`{"deleted":false}`, `{}`, ``, `{"deleted":true,"absent":true}`} {
 		if _, err := parseCheckpointDeletion(bad); err == nil {
 			t.Fatalf("parse %q: want an error", bad)
+		}
+	}
+}
+
+// Each mismatch the delete script reports is a *CheckpointNotOursError
+// carrying its reason; an inconsistent or unknown one is a plain error.
+func TestParseCheckpointDeletion_Mismatch(t *testing.T) {
+	for _, reason := range []string{"vm", "name", "creationTime"} {
+		got, err := parseCheckpointDeletion(`{"deleted":false,"absent":false,"vmFound":true,"mismatch":"` + reason + `"}`)
+		var no *CheckpointNotOursError
+		if !errors.As(err, &no) || no.Mismatch != reason || !errors.Is(err, ErrCheckpointNotOurs) {
+			t.Fatalf("mismatch %q: got %+v, %v; want a CheckpointNotOursError", reason, got, err)
+		}
+		if got.Deleted || got.Absent {
+			t.Fatalf("mismatch %q reported %+v", reason, got)
+		}
+	}
+	for _, bad := range []string{
+		`{"deleted":true,"absent":false,"mismatch":"name"}`,
+		`{"deleted":false,"absent":true,"mismatch":"vm"}`,
+		`{"deleted":false,"absent":false,"mismatch":"other"}`,
+	} {
+		_, err := parseCheckpointDeletion(bad)
+		if err == nil || errors.Is(err, ErrCheckpointNotOurs) {
+			t.Fatalf("parse %s = %v; want a malformed-report error", bad, err)
 		}
 	}
 }
@@ -571,6 +658,24 @@ func TestBuildRestoreCheckpointTypeScript(t *testing.T) {
 	}
 }
 
+// Only the four canonical Hyper-V checkpoint types, spelled exactly, are ever
+// restored.
+func TestValidRestoreCheckpointType(t *testing.T) {
+	for _, ok := range []string{"Disabled", "Production", "ProductionOnly", "Standard"} {
+		if !ValidRestoreCheckpointType(ok) {
+			t.Fatalf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"", "production", "PRODUCTIONONLY", "Standard ", "Other", "Production; Remove-VM"} {
+		if ValidRestoreCheckpointType(bad) {
+			t.Fatalf("%q accepted", bad)
+		}
+		if _, err := buildRestoreCheckpointTypeScript(lcVMID, bad); err == nil {
+			t.Fatalf("buildRestoreCheckpointTypeScript(%q): want an error", bad)
+		}
+	}
+}
+
 func TestParseCheckpointTypeRestore(t *testing.T) {
 	got, err := parseCheckpointTypeRestore(`{"vmFound":true,"changed":true,"previous":"ProductionOnly"}`)
 	if err != nil || got != (CheckpointTypeRestore{VMFound: true, Changed: true, Previous: "ProductionOnly"}) {
@@ -615,7 +720,7 @@ func TestCheckpointRunners_TimeoutsAndCancellation(t *testing.T) {
 		t.Fatal("create ran on a cancellable context")
 	}
 	del := &fakePSRunner{out: `{"deleted":true}`}
-	if _, err := deleteBackupCheckpointWith(ctx, del.run, lcVMID, lcCPID); err != nil || del.cancellable {
+	if _, err := deleteBackupCheckpointWith(ctx, del.run, lcVMID, lcCPID, lcCPName, lcNotBefore); err != nil || del.cancellable {
 		t.Fatalf("delete: %v (cancellable %v)", err, del.cancellable)
 	}
 	restore := &fakePSRunner{out: `{"vmFound":true,"changed":false,"previous":"Standard"}`}
@@ -665,8 +770,19 @@ func TestCheckpointRunners_TimeoutsAndCancellation(t *testing.T) {
 
 	// Script errors are returned wrapped.
 	boom := &fakePSRunner{err: errors.New("powershell failed: boom")}
-	if _, err := deleteBackupCheckpointWith(context.Background(), boom.run, lcVMID, lcCPID); err == nil || !strings.Contains(err.Error(), "boom") {
+	if _, err := deleteBackupCheckpointWith(context.Background(), boom.run, lcVMID, lcCPID, lcCPName, lcNotBefore); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("delete error = %v", err)
+	}
+
+	// A mismatch the script reports reaches the caller as ErrCheckpointNotOurs.
+	notOurs := &fakePSRunner{out: `{"deleted":false,"absent":false,"vmFound":true,"mismatch":"creationTime"}`}
+	if _, err := deleteBackupCheckpointWith(context.Background(), notOurs.run, lcVMID, lcCPID, lcCPName, lcNotBefore); !errors.Is(err, ErrCheckpointNotOurs) {
+		t.Fatalf("delete of a checkpoint that is not ours = %v, want ErrCheckpointNotOurs", err)
+	}
+	// Without a creation-time bound no script runs.
+	unbounded := &fakePSRunner{out: `{"deleted":true}`}
+	if _, err := deleteBackupCheckpointWith(context.Background(), unbounded.run, lcVMID, lcCPID, lcCPName, time.Time{}); err == nil || unbounded.calls != 0 {
+		t.Fatalf("delete without notBefore: err %v, calls %d", err, unbounded.calls)
 	}
 }
 

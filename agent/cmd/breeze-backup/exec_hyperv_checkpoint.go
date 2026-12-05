@@ -62,6 +62,13 @@ const (
 	checkpointLeftInPlace         = "The backup checkpoint %q was left in place (%s). Delete it in Hyper-V Manager; this VM's next backup waits until it is gone."
 	checkpointLeftoverNotProvable = "the previous backup checkpoint %q of VM %q was left in place because it is not provably this helper's (%s). Delete it in Hyper-V Manager; this VM's next backup waits until it is gone."
 
+	// The state folder (journal, locks) or a file in it cannot be trusted:
+	// %s is the folder, the second %s why. The main agent's start-up
+	// ProgramData repair does not reach this folder (it sweeps only the data
+	// folder's direct entries unless the data folder itself drifted), so a
+	// restart is not offered as the fix.
+	checkpointStateUntrustedFormat = "hyperv_checkpoint_unsupported: the agent's Hyper-V checkpoint state folder %s is not private to SYSTEM and Administrators (%s), so checkpoint backups are refused until it is. Remove the folder (it holds only checkpoint backup state) or restrict it to SYSTEM and Administrators; back this VM up with the export method meanwhile."
+
 	checkpointWindowsFix = "Check that the Hyper-V Volume Shadow Copy Requestor integration service is enabled for the VM and running in the guest."
 	checkpointLinuxFix   = "Install and start hv_vss_daemon in the guest (on Ubuntu, the linux-cloud-tools package for the running kernel)."
 )
@@ -145,6 +152,14 @@ func execHypervCheckpointBackup(ctx context.Context, p hypervBackupPayload, payl
 	}
 	stoppedBefore := fmt.Sprintf(checkpointStoppedFormat, p.VMName) + " before a checkpoint was taken"
 
+	// The journal and the locks must be trustworthy before anything acts on
+	// them: the folder is created private when missing, refused (never
+	// repaired) when it is not private.
+	if err := checkCheckpointState(); err != nil {
+		slog.Error("hyperv: refusing a checkpoint backup: the checkpoint state folder cannot be trusted", "folder", hypervCheckpointStateDir(), "reason", checkpointStateReason(err))
+		return fail(checkpointStateRefusal(err))
+	}
+
 	probe, err := probeCheckpointVM(ctx, p.VMName)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -160,9 +175,13 @@ func execHypervCheckpointBackup(ctx context.Context, p hypervBackupPayload, payl
 		return fail(fmt.Sprintf("the probe of VM %q reported an invalid VM id %q", p.VMName, probe.VMID))
 	}
 
-	release, err := acquireFileLock(hypervVMLockPath(vmID))
+	release, err := acquireVMLock(vmID)
 	if errors.Is(err, backup.ErrLockBusy) {
 		return fail(fmt.Sprintf(checkpointBusyFormat, p.VMName))
+	}
+	if errors.Is(err, backup.ErrUntrustedStateDir) {
+		slog.Error("hyperv: refusing a checkpoint backup: its VM lock cannot be trusted", "folder", hypervCheckpointStateDir(), "reason", checkpointStateReason(err))
+		return fail(checkpointStateRefusal(err))
 	}
 	if err != nil {
 		return fail(fmt.Sprintf("could not take the backup lock of VM %q: %v", p.VMName, err))

@@ -173,11 +173,11 @@ func newCPHarness(t *testing.T) *cpHarness {
 		}
 		return h.capture, nil
 	}
-	deleteBackupCheckpoint = func(ctx context.Context, vmID, cpID string) (hyperv.CheckpointDeletion, error) {
+	deleteBackupCheckpoint = func(ctx context.Context, vmID, cpID, name string, notBefore time.Time) (hyperv.CheckpointDeletion, error) {
 		h.mu.Lock()
 		h.deleteCtxErrs = append(h.deleteCtxErrs, ctx.Err())
 		h.mu.Unlock()
-		return h.host.del(ctx, vmID, cpID)
+		return h.host.del(ctx, vmID, cpID, name, notBefore)
 	}
 
 	h.retrier = newCheckpointCleanupRetrier(5*time.Millisecond, 300*time.Millisecond)

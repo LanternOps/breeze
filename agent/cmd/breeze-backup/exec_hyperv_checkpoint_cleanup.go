@@ -94,9 +94,17 @@ func (r *checkpointRun) cleanupAttempt(restoreType, createUnknown bool) checkpoi
 		if err := journalPut(e); err != nil {
 			slog.Warn("hyperv: could not journal a backup checkpoint as merging", "vmId", e.VMID, "error", err.Error())
 		}
-		if _, err := deleteBackupCheckpoint(ctx, e.VMID, e.CheckpointID); err != nil {
-			slog.Warn("hyperv: could not delete a backup checkpoint", "vmId", e.VMID, "checkpointId", e.CheckpointID, "error", err.Error())
-			out.DeleteErr = err
+		if _, err := deleteJournaledCheckpoint(ctx, e); err != nil {
+			if notOurs, ok := errors.AsType[*hyperv.CheckpointNotOursError](err); ok {
+				// The checkpoint with the id does not match the entry: the
+				// not-provable outcome; no retry can delete it.
+				slog.Warn("hyperv: left a checkpoint that is not provably this helper's", "vmId", e.VMID, "checkpointId", e.CheckpointID, "reason", notOurs.Reason())
+				out.DeleteErr = fmt.Errorf("the checkpoint with its id is not provably this helper's: %s", notOurs.Reason())
+				out.NotProvable = true
+			} else {
+				slog.Warn("hyperv: could not delete a backup checkpoint", "vmId", e.VMID, "checkpointId", e.CheckpointID, "error", err.Error())
+				out.DeleteErr = err
+			}
 		} else {
 			out.Deleted = true
 		}

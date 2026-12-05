@@ -48,9 +48,11 @@ package main
 //
 //	BREEZE_LAB_HV_VM          VM name to back up (required)
 //	BREEZE_LAB_HV_STORE       local storage directory the snapshot is written to (required)
-//	BREEZE_LAB_HV_DATA_DIR    required: directory the test points the checkpoint journal and
-//	                          the per-VM lock files into, so the agent's own data dir is
-//	                          never touched; reuse it for TestLabHypervCheckpointRecovery
+//	BREEZE_LAB_HV_DATA_DIR    required: directory under which the test puts the checkpoint
+//	                          state folder (hyperv-checkpoints: the journal and the per-VM
+//	                          lock files; created private by the agent), so the agent's own
+//	                          data dir is never touched; reuse it for
+//	                          TestLabHypervCheckpointRecovery
 //	BREEZE_LAB_HV_EXPECT      success | hyperv_checkpoint_unsupported |
 //	                          hyperv_checkpoint_consistency | staging_volume_low | stopped |
 //	                          busy | refused_leftover (required)
@@ -471,17 +473,19 @@ func labHVBase(p string) string {
 	return strings.ToLower(p[strings.LastIndex(p, "/")+1:])
 }
 
-// labHVPointJournal points the journal and the per-VM lock files into dir for
-// the test and restores the seams afterwards.
+// labHVPointJournal points the checkpoint state folder (journal, its lock,
+// the per-VM lock files) at dir\hyperv-checkpoints for the test and restores
+// the seam afterwards. The agent creates that folder private to SYSTEM and
+// Administrators on first use and refuses it when it is not, as in
+// production; dir itself may be any folder.
 func labHVPointJournal(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prevJournal, prevLock := hypervCheckpointJournalPath, hypervVMLockPath
-	hypervCheckpointJournalPath = func() string { return filepath.Join(dir, "hyperv-checkpoint-journal.json") }
-	hypervVMLockPath = func(vmID string) string { return filepath.Join(dir, hypervVMLockFileName(vmID)) }
-	t.Cleanup(func() { hypervCheckpointJournalPath, hypervVMLockPath = prevJournal, prevLock })
+	prev := hypervCheckpointStateDir
+	hypervCheckpointStateDir = func() string { return filepath.Join(dir, "hyperv-checkpoints") }
+	t.Cleanup(func() { hypervCheckpointStateDir = prev })
 }
 
 func labHVSortedKeys(m map[string]bool) []string {

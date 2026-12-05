@@ -54,8 +54,8 @@ func CaptureCheckpoint(ctx context.Context, vmID, checkpointID string) (Captured
 
 // DeleteBackupCheckpoint removes checkpoint checkpointID of VM vmID by id. Not
 // killed by ctx once started.
-func DeleteBackupCheckpoint(ctx context.Context, vmID, checkpointID string) (CheckpointDeletion, error) {
-	return deleteBackupCheckpointWith(ctx, runPSContext, vmID, checkpointID)
+func DeleteBackupCheckpoint(ctx context.Context, vmID, checkpointID, expectedName string, notBefore time.Time) (CheckpointDeletion, error) {
+	return deleteBackupCheckpointWith(ctx, runPSContext, vmID, checkpointID, expectedName, notBefore)
 }
 
 // CheckpointMerging reports whether the merge of a deleted checkpoint whose

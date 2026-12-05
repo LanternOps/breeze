@@ -19,8 +19,11 @@ var (
 
 // AcquireFileLock takes an exclusive, non-blocking lock on the file at path,
 // creating its parent directory (0700) and the file (0600) when missing. A
-// non-regular file at path (a symlink, an empty directory) is removed and
-// replaced first, as acquireJournalLock does.
+// non-regular file at path (a symlink, a reparse point, a directory) is
+// refused with an error wrapping ErrUntrustedStateDir and left in place:
+// never removed, replaced or followed (the only callers are SYSTEM helpers
+// keeping their locks in a private state folder, where such a file means
+// someone else wrote there).
 //
 // The lock is both a process-local claim (a second caller in this process
 // gets ErrLockBusy) and an operating-system lock (LockFileEx on Windows,
@@ -51,16 +54,24 @@ func AcquireFileLock(path string) (release func(), err error) {
 		unclaim()
 		return nil, fmt.Errorf("create the directory of lock %s: %w", path, err)
 	}
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		if rmErr := os.Remove(path); rmErr != nil {
-			unclaim()
-			return nil, fmt.Errorf("remove non-regular lock file %s: %w", path, rmErr)
-		}
+	if _, err := LstatRegularOrMissing(path); err != nil {
+		unclaim()
+		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|lockOpenNoFollow, 0o600)
 	if err != nil {
 		unclaim()
 		return nil, fmt.Errorf("open lock %s: %w", path, err)
+	}
+	// The path is checked again through the open handle: what was opened is
+	// a regular file, whatever happened between the check and the open.
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		_ = f.Close()
+		unclaim()
+		if err == nil {
+			err = &StateDirError{Path: path, Reason: "it is not a regular file (left as is)"}
+		}
+		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
 	if err := lockJournalFile(f); err != nil {
 		_ = f.Close()
