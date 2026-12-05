@@ -29,3 +29,41 @@ func ProbeCheckpointVM(ctx context.Context, vmName string) (CheckpointProbe, err
 	}
 	return parseCheckpointProbe(out)
 }
+
+// CreateBackupCheckpoint creates the backup checkpoint r (see
+// buildCreateBackupCheckpointScript). It does not start once ctx is done and,
+// once started, is not killed by ctx (runUncancelled). A
+// *CheckpointCreateIncompleteError carries the id of a checkpoint that exists
+// but must be deleted.
+func CreateBackupCheckpoint(ctx context.Context, r CheckpointRequest) (CreatedCheckpoint, error) {
+	return createBackupCheckpointWith(ctx, runPSContext, r)
+}
+
+// FindOwnedCheckpoint counts VM vmID's checkpoints named exactly name and
+// reports the first; the caller decides whether it is provably its own.
+func FindOwnedCheckpoint(ctx context.Context, vmID, name string) (CheckpointCandidate, error) {
+	return findOwnedCheckpointWith(ctx, runPSContext, vmID, name)
+}
+
+// CaptureCheckpoint reads the upload set of checkpoint checkpointID of VM vmID.
+func CaptureCheckpoint(ctx context.Context, vmID, checkpointID string) (CapturedCheckpoint, error) {
+	return captureCheckpointWith(ctx, runPSContext, vmID, checkpointID)
+}
+
+// DeleteBackupCheckpoint removes checkpoint checkpointID of VM vmID by id. Not
+// killed by ctx once started.
+func DeleteBackupCheckpoint(ctx context.Context, vmID, checkpointID string) (CheckpointDeletion, error) {
+	return deleteBackupCheckpointWith(ctx, runPSContext, vmID, checkpointID)
+}
+
+// CheckpointMerging reports whether the merge of a deleted checkpoint whose
+// differencing disks were leafPaths is still running on VM vmID.
+func CheckpointMerging(ctx context.Context, vmID string, leafPaths []string) (CheckpointMergeStatus, error) {
+	return checkpointMergingWith(ctx, runPSContext, vmID, leafPaths)
+}
+
+// RestoreCheckpointType puts VM vmID's checkpoint type back to checkpointType
+// when it differs. Not killed by ctx once started.
+func RestoreCheckpointType(ctx context.Context, vmID, checkpointType string) (CheckpointTypeRestore, error) {
+	return restoreCheckpointTypeWith(ctx, runPSContext, vmID, checkpointType)
+}

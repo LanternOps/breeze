@@ -1,0 +1,642 @@
+package main
+
+// The Hyper-V backup checkpoint ownership journal and its recovery.
+//
+// Ownership: this helper deletes a checkpoint only if (a) its GUID is in the
+// journal, or (b) the journal holds a create intent for that VM without a
+// GUID, the checkpoint's name equals the intent's name exactly, exactly one
+// checkpoint of the VM has that name, and its creation time is not earlier
+// than the intent's time minus 60 s. Nothing else, whatever its name: an
+// operator can create a checkpoint with any name, ours included. Checkpoints
+// are never listed by a name pattern.
+//
+// Liveness: one exclusive OS file lock per VM (hypervVMLockPath), held by a
+// run for its whole life. An entry is recovered only by a caller that
+// obtains that VM's lock, so a crashed run's entry is recovered by the next
+// caller and a live run's entry is never touched (no PID check: PIDs are
+// reused, and processAlive cannot tell on Windows).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/hyperv"
+	"github.com/breeze-rmm/agent/internal/config"
+)
+
+// hypervCheckpointMergeWait bounds how long a deleted backup checkpoint's
+// merge is waited for before its journal entry is left for a later attempt.
+const hypervCheckpointMergeWait = 30 * time.Minute
+
+var (
+	// checkpointMergeWait is hypervCheckpointMergeWait; tests shorten it.
+	checkpointMergeWait = hypervCheckpointMergeWait
+	// checkpointMergePollInterval is how often the merge is checked.
+	checkpointMergePollInterval = 5 * time.Second
+)
+
+const (
+	// checkpointCleanupRetryInterval and checkpointCleanupRetryMax: after a
+	// failed cleanup, this helper retries every 5 minutes for 2 hours.
+	checkpointCleanupRetryInterval = 5 * time.Minute
+	checkpointCleanupRetryMax      = 2 * time.Hour
+	// hypervCheckpointStartupRecoveryTimeout bounds the start-up recovery
+	// (one merge wait plus the PowerShell steps around it).
+	hypervCheckpointStartupRecoveryTimeout = 45 * time.Minute
+	// checkpointIntentClockTolerance: a checkpoint found by an intent's name
+	// may report a creation time up to this much before the intent (the
+	// host's and Hyper-V's clocks are read separately).
+	checkpointIntentClockTolerance = 60 * time.Second
+	// checkpointJournalLockWait bounds the wait for the journal's own lock
+	// held by another process.
+	checkpointJournalLockWait = 10 * time.Second
+	checkpointJournalVersion  = 1
+)
+
+// Journal entry states.
+const (
+	// checkpointStateCreating: the intent is written, the checkpoint may or
+	// may not exist; CheckpointID is empty until create reports it.
+	checkpointStateCreating = "creating"
+	// checkpointStateLive: the checkpoint exists and its GUID is recorded.
+	checkpointStateLive = "live"
+	// checkpointStateMerging: the checkpoint was deleted (or is gone); the
+	// entry lives until the merge is over.
+	checkpointStateMerging = "merging"
+)
+
+// checkpointJournalEntry is one VM's backup checkpoint of ours. A VM has at
+// most one.
+type checkpointJournalEntry struct {
+	VMID           string `json:"vmId"`
+	VMName         string `json:"vmName,omitempty"`
+	CheckpointName string `json:"checkpointName"`
+	CheckpointID   string `json:"checkpointId,omitempty"`
+	// OriginalCheckpointType is the VM's own checkpoint type before the
+	// create script changed it. Recovery restores it when the VM's type
+	// differs, then clears it, so a later attempt never overrides a change
+	// the operator made meanwhile.
+	OriginalCheckpointType string    `json:"originalCheckpointType,omitempty"`
+	State                  string    `json:"state"`
+	IntentAt               time.Time `json:"intentAt"`
+	// LeafPaths are the differencing disks the checkpoint created (the live
+	// drive paths after it), watched by the merge check.
+	LeafPaths []string `json:"leafPaths,omitempty"`
+}
+
+type checkpointJournalFile struct {
+	Version int                      `json:"version"`
+	Entries []checkpointJournalEntry `json:"entries"`
+}
+
+// hypervCheckpointJournalPath is the journal file. Seam for tests.
+var hypervCheckpointJournalPath = func() string {
+	return filepath.Join(config.GetDataDir(), "backup", "hyperv-checkpoint-journal.json")
+}
+
+// hypervVMLockFileName names a VM's lock file.
+func hypervVMLockFileName(vmID string) string {
+	return "hyperv-vm-" + strings.ToLower(vmID) + ".lock"
+}
+
+// hypervVMLockPath is the per-VM lock file. Seam for tests. Callers pass only
+// a hyperv.ValidGUID id.
+var hypervVMLockPath = func(vmID string) string {
+	return filepath.Join(config.GetDataDir(), "backup", hypervVMLockFileName(vmID))
+}
+
+// Seams over the Hyper-V lifecycle runners and the lock, for tests.
+var (
+	createBackupCheckpoint = hyperv.CreateBackupCheckpoint
+	findOwnedCheckpoint    = hyperv.FindOwnedCheckpoint
+	captureCheckpoint      = hyperv.CaptureCheckpoint
+	deleteBackupCheckpoint = hyperv.DeleteBackupCheckpoint
+	checkpointMerging      = hyperv.CheckpointMerging
+	restoreCheckpointType  = hyperv.RestoreCheckpointType
+	probeCheckpointVM      = hyperv.ProbeCheckpointVM
+	acquireFileLock        = backup.AcquireFileLock
+)
+
+func normalizeCheckpointJournalEntry(e checkpointJournalEntry) checkpointJournalEntry {
+	e.VMID = strings.ToLower(e.VMID)
+	e.CheckpointID = strings.ToLower(e.CheckpointID)
+	e.IntentAt = e.IntentAt.UTC()
+	e.LeafPaths = append([]string(nil), e.LeafPaths...)
+	return e
+}
+
+func validateCheckpointJournalEntry(e checkpointJournalEntry) error {
+	switch {
+	case !hyperv.ValidGUID(e.VMID):
+		return fmt.Errorf("invalid VM id %q", e.VMID)
+	case !hyperv.ValidBackupCheckpointName(e.CheckpointName):
+		return fmt.Errorf("invalid backup checkpoint name %q", e.CheckpointName)
+	case e.CheckpointID != "" && !hyperv.ValidGUID(e.CheckpointID):
+		return fmt.Errorf("invalid checkpoint id %q", e.CheckpointID)
+	case e.State != checkpointStateCreating && e.State != checkpointStateLive && e.State != checkpointStateMerging:
+		return fmt.Errorf("invalid state %q", e.State)
+	case e.IntentAt.IsZero():
+		return errors.New("no intent time")
+	}
+	for _, p := range e.LeafPaths {
+		if strings.TrimSpace(p) == "" {
+			return errors.New("empty leaf path")
+		}
+	}
+	return nil
+}
+
+// checkpointJournalMu serializes this process's journal updates; the file
+// lock beside the journal serializes them with other processes.
+var checkpointJournalMu sync.Mutex
+
+// lockCheckpointJournal takes the journal's own file lock, waiting briefly
+// for another process to release it.
+func lockCheckpointJournal(path string) (func(), error) {
+	deadline := time.Now().Add(checkpointJournalLockWait)
+	for {
+		release, err := backup.AcquireFileLock(path + ".lock")
+		if err == nil {
+			return release, nil
+		}
+		if !errors.Is(err, backup.ErrLockBusy) || !time.Now().Before(deadline) {
+			return nil, fmt.Errorf("lock the Hyper-V checkpoint journal: %w", err)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// readCheckpointJournal reads the journal; a missing file is empty. A file
+// that does not parse is an error and is never overwritten: it may hold the
+// only proof that a checkpoint is ours.
+func readCheckpointJournal(path string) ([]checkpointJournalEntry, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the Hyper-V checkpoint journal: %w", err)
+	}
+	var f checkpointJournalFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("the Hyper-V checkpoint journal %s is malformed (left as is): %w", path, err)
+	}
+	if f.Version != checkpointJournalVersion {
+		return nil, fmt.Errorf("the Hyper-V checkpoint journal %s has unknown version %d (left as is)", path, f.Version)
+	}
+	return f.Entries, nil
+}
+
+// writeCheckpointJournal replaces the journal through a 0600 temp file and a
+// rename, so a crash leaves the old or the new journal, never half of one.
+func writeCheckpointJournal(path string, entries []checkpointJournalEntry) error {
+	if entries == nil {
+		entries = []checkpointJournalEntry{}
+	}
+	data, err := json.MarshalIndent(checkpointJournalFile{Version: checkpointJournalVersion, Entries: entries}, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create the Hyper-V checkpoint journal directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".hyperv-checkpoint-journal-*.tmp")
+	if err != nil {
+		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
+	}
+	tmpName := tmp.Name()
+	fail := func(err error) error {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
+	}
+	if err := tmp.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
+		return fail(err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("replace the Hyper-V checkpoint journal: %w", err)
+	}
+	return nil
+}
+
+// updateCheckpointJournal runs fn on the journal's entries under both locks
+// and writes back what it returns.
+func updateCheckpointJournal(fn func([]checkpointJournalEntry) []checkpointJournalEntry) error {
+	checkpointJournalMu.Lock()
+	defer checkpointJournalMu.Unlock()
+	path := hypervCheckpointJournalPath()
+	release, err := lockCheckpointJournal(path)
+	if err != nil {
+		return err
+	}
+	defer release()
+	entries, err := readCheckpointJournal(path)
+	if err != nil {
+		return err
+	}
+	return writeCheckpointJournal(path, fn(entries))
+}
+
+// readCheckpointJournalLocked reads the journal under both locks. A journal
+// that does not exist is read without creating its lock file.
+func readCheckpointJournalLocked() ([]checkpointJournalEntry, error) {
+	checkpointJournalMu.Lock()
+	defer checkpointJournalMu.Unlock()
+	path := hypervCheckpointJournalPath()
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	release, err := lockCheckpointJournal(path)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return readCheckpointJournal(path)
+}
+
+// journalPut records e as its VM's only entry, replacing any earlier one.
+func journalPut(e checkpointJournalEntry) error {
+	e = normalizeCheckpointJournalEntry(e)
+	if err := validateCheckpointJournalEntry(e); err != nil {
+		return fmt.Errorf("refusing to journal a Hyper-V backup checkpoint: %w", err)
+	}
+	return updateCheckpointJournal(func(entries []checkpointJournalEntry) []checkpointJournalEntry {
+		out := make([]checkpointJournalEntry, 0, len(entries)+1)
+		for _, x := range entries {
+			if !strings.EqualFold(x.VMID, e.VMID) {
+				out = append(out, x)
+			}
+		}
+		return append(out, e)
+	})
+}
+
+// journalRemove drops the VM's entry; removing an absent entry is not an
+// error.
+func journalRemove(vmID string) error {
+	return updateCheckpointJournal(func(entries []checkpointJournalEntry) []checkpointJournalEntry {
+		out := make([]checkpointJournalEntry, 0, len(entries))
+		for _, x := range entries {
+			if !strings.EqualFold(x.VMID, vmID) {
+				out = append(out, x)
+			}
+		}
+		return out
+	})
+}
+
+// journalGet returns the VM's entry.
+func journalGet(vmID string) (checkpointJournalEntry, bool, error) {
+	entries, err := readCheckpointJournalLocked()
+	if err != nil {
+		return checkpointJournalEntry{}, false, err
+	}
+	for _, x := range entries {
+		if strings.EqualFold(x.VMID, vmID) {
+			return normalizeCheckpointJournalEntry(x), true, nil
+		}
+	}
+	return checkpointJournalEntry{}, false, nil
+}
+
+// journalEntries returns every entry.
+func journalEntries() ([]checkpointJournalEntry, error) {
+	entries, err := readCheckpointJournalLocked()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]checkpointJournalEntry, 0, len(entries))
+	for _, x := range entries {
+		out = append(out, normalizeCheckpointJournalEntry(x))
+	}
+	return out, nil
+}
+
+// checkpointOwnedByIntent applies ownership rule (b) to what
+// findOwnedCheckpoint saw for an entry without a GUID. It returns why not
+// when the checkpoint is not provably ours.
+func checkpointOwnedByIntent(e checkpointJournalEntry, c hyperv.CheckpointCandidate) (bool, string) {
+	switch {
+	case c.Count == 0:
+		return false, "no checkpoint has that name"
+	case c.Count != 1:
+		return false, fmt.Sprintf("%d checkpoints have that name", c.Count)
+	case c.Name != e.CheckpointName:
+		return false, fmt.Sprintf("its name %q is not exactly %q", c.Name, e.CheckpointName)
+	case !hyperv.ValidGUID(c.CheckpointID):
+		return false, fmt.Sprintf("it reported an invalid id %q", c.CheckpointID)
+	case e.IntentAt.IsZero() || c.CreationTime.IsZero():
+		return false, "its creation time or the intent's time is unknown"
+	case c.CreationTime.Before(e.IntentAt.Add(-checkpointIntentClockTolerance)):
+		return false, fmt.Sprintf("it was created at %s, before this helper set out to create it at %s",
+			c.CreationTime.UTC().Format(time.RFC3339), e.IntentAt.UTC().Format(time.RFC3339))
+	}
+	return true, ""
+}
+
+// checkpointLabel names an entry's checkpoint in messages.
+func checkpointLabel(e checkpointJournalEntry) string {
+	if e.CheckpointID != "" {
+		return fmt.Sprintf("%q (%s)", e.CheckpointName, e.CheckpointID)
+	}
+	return fmt.Sprintf("%q", e.CheckpointName)
+}
+
+// waitForCheckpointMerge polls checkpointMerging until the merge after a
+// delete is over, for up to checkpointMergeWait.
+func waitForCheckpointMerge(ctx context.Context, e checkpointJournalEntry) error {
+	deadline := time.Now().Add(checkpointMergeWait)
+	for {
+		st, err := checkpointMerging(ctx, e.VMID, e.LeafPaths)
+		if err != nil {
+			return fmt.Errorf("could not tell whether the merge after deleting backup checkpoint %s of VM %s is over: %w", checkpointLabel(e), e.VMID, err)
+		}
+		if !st.Merging {
+			return nil
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("the merge after deleting backup checkpoint %s of VM %s was still running after %s (VM status %q)", checkpointLabel(e), e.VMID, checkpointMergeWait, st.Status)
+		}
+		t := time.NewTimer(min(checkpointMergePollInterval, remaining))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return fmt.Errorf("stopped waiting for the merge after deleting backup checkpoint %s of VM %s: %w", checkpointLabel(e), e.VMID, context.Cause(ctx))
+		case <-t.C:
+		}
+	}
+}
+
+// recoverCheckpointEntry cleans up after one journaled backup checkpoint. The
+// caller must hold the VM's lock (hypervVMLockPath).
+//
+// Order: delete our checkpoint (by the journaled GUID, or the one the intent
+// proves ours; an absent checkpoint is already gone) → restore the VM's
+// original checkpoint type when one is journaled → record the entry as
+// merging → wait for the merge → remove the entry. Any failure keeps the
+// entry (with whatever was learned: a proven GUID, a restored type) and
+// returns an error naming what failed.
+func recoverCheckpointEntry(ctx context.Context, e checkpointJournalEntry) error {
+	e = normalizeCheckpointJournalEntry(e)
+	if err := validateCheckpointJournalEntry(e); err != nil {
+		return fmt.Errorf("the Hyper-V checkpoint journal entry of VM %s is invalid: %w", e.VMID, err)
+	}
+	var failures []error
+
+	deletable := true
+	if e.CheckpointID == "" {
+		c, err := findOwnedCheckpoint(ctx, e.VMID, e.CheckpointName)
+		switch {
+		case err != nil:
+			deletable = false
+			failures = append(failures, fmt.Errorf("could not look up backup checkpoint %q of VM %s: %w", e.CheckpointName, e.VMID, err))
+		case c.Count == 0:
+			// Never created, or already gone.
+		default:
+			if owned, why := checkpointOwnedByIntent(e, c); owned {
+				e.CheckpointID = strings.ToLower(c.CheckpointID)
+			} else {
+				deletable = false
+				slog.Warn("hyperv: left a checkpoint that is not provably this helper's", "vmId", e.VMID, "checkpointName", e.CheckpointName, "reason", why)
+				failures = append(failures, fmt.Errorf("backup checkpoint %q of VM %s is not provably this helper's (%s), so it was left in place; delete it in Hyper-V Manager if it is not needed", e.CheckpointName, e.VMID, why))
+			}
+		}
+	}
+	if deletable && e.CheckpointID != "" {
+		res, err := deleteBackupCheckpoint(ctx, e.VMID, e.CheckpointID)
+		switch {
+		case err != nil:
+			failures = append(failures, fmt.Errorf("could not delete backup checkpoint %s of VM %s: %w", checkpointLabel(e), e.VMID, err))
+		case res.Deleted:
+			slog.Info("hyperv: deleted a backup checkpoint", "vmId", e.VMID, "checkpointId", e.CheckpointID)
+		}
+	}
+
+	if e.OriginalCheckpointType != "" {
+		res, err := restoreCheckpointType(ctx, e.VMID, e.OriginalCheckpointType)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("could not restore the checkpoint type of VM %s to %s: %w", e.VMID, e.OriginalCheckpointType, err))
+		} else {
+			if res.Changed {
+				slog.Info("hyperv: restored a VM's checkpoint type", "vmId", e.VMID, "checkpointType", e.OriginalCheckpointType, "was", res.Previous)
+			}
+			e.OriginalCheckpointType = ""
+		}
+	}
+
+	if len(failures) > 0 {
+		if err := journalPut(e); err != nil {
+			failures = append(failures, err)
+		}
+		return errors.Join(failures...)
+	}
+
+	e.State = checkpointStateMerging
+	if err := journalPut(e); err != nil {
+		return err
+	}
+	if err := waitForCheckpointMerge(ctx, e); err != nil {
+		return err
+	}
+	if err := journalRemove(e.VMID); err != nil {
+		return fmt.Errorf("the backup checkpoint of VM %s is cleaned up, but its journal entry could not be removed: %w", e.VMID, err)
+	}
+	return nil
+}
+
+// recoverCheckpointJournal recovers every journal entry whose VM lock it
+// obtains; an entry whose lock is held belongs to a live run and is skipped.
+// The entry is re-read under the lock (its run may have finished meanwhile).
+func recoverCheckpointJournal(ctx context.Context) (recovered int, err error) {
+	entries, err := journalEntries()
+	if err != nil {
+		return 0, err
+	}
+	var failures []error
+	for _, e := range entries {
+		if ctx.Err() != nil {
+			failures = append(failures, context.Cause(ctx))
+			break
+		}
+		if !hyperv.ValidGUID(e.VMID) {
+			failures = append(failures, fmt.Errorf("the Hyper-V checkpoint journal holds an entry with an invalid VM id %q", e.VMID))
+			continue
+		}
+		release, lerr := acquireFileLock(hypervVMLockPath(e.VMID))
+		if errors.Is(lerr, backup.ErrLockBusy) {
+			continue
+		}
+		if lerr != nil {
+			failures = append(failures, fmt.Errorf("VM %s: %w", e.VMID, lerr))
+			continue
+		}
+		cur, ok, gerr := journalGet(e.VMID)
+		switch {
+		case gerr != nil:
+			failures = append(failures, gerr)
+		case !ok:
+			// Its run finished between the listing and the lock.
+		default:
+			if rerr := recoverCheckpointEntry(ctx, cur); rerr != nil {
+				failures = append(failures, rerr)
+			} else {
+				recovered++
+			}
+		}
+		release()
+	}
+	return recovered, errors.Join(failures...)
+}
+
+// checkpointCleanupRetrier retries a failed cleanup in this process: every
+// interval, for up to maxDuration, at most one goroutine per VM. Each attempt
+// takes the VM's lock (skipping the attempt while another holder has it) and
+// holds no lock between attempts. It stops when the entry is gone or
+// recovered, at the cap, or when its context ends (helper exit).
+type checkpointCleanupRetrier struct {
+	interval    time.Duration
+	maxDuration time.Duration
+
+	mu     sync.Mutex
+	active map[string]bool
+	wg     sync.WaitGroup
+}
+
+func newCheckpointCleanupRetrier(interval, maxDuration time.Duration) *checkpointCleanupRetrier {
+	return &checkpointCleanupRetrier{interval: interval, maxDuration: maxDuration, active: map[string]bool{}}
+}
+
+// checkpointCleanupRetries is the helper's retrier.
+var checkpointCleanupRetries = newCheckpointCleanupRetrier(checkpointCleanupRetryInterval, checkpointCleanupRetryMax)
+
+// start begins retrying the VM's cleanup; false when a retrier for it is
+// already running (or the id is invalid).
+func (r *checkpointCleanupRetrier) start(ctx context.Context, vmID string) bool {
+	if !hyperv.ValidGUID(vmID) {
+		return false
+	}
+	key := strings.ToLower(vmID)
+	r.mu.Lock()
+	if r.active[key] {
+		r.mu.Unlock()
+		return false
+	}
+	r.active[key] = true
+	r.wg.Add(1)
+	r.mu.Unlock()
+	go r.run(ctx, key)
+	return true
+}
+
+// wait blocks until every running retrier has stopped (tests).
+func (r *checkpointCleanupRetrier) wait() { r.wg.Wait() }
+
+func (r *checkpointCleanupRetrier) run(ctx context.Context, vmID string) {
+	defer func() {
+		r.mu.Lock()
+		delete(r.active, vmID)
+		r.mu.Unlock()
+		r.wg.Done()
+	}()
+	end := time.Now().Add(r.maxDuration)
+	for {
+		t := time.NewTimer(r.interval)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		done, err := r.attempt(ctx, vmID)
+		if done {
+			slog.Info("hyperv: backup checkpoint cleanup finished", "vmId", vmID)
+			return
+		}
+		if err != nil {
+			slog.Warn("hyperv: backup checkpoint cleanup failed; will retry", "vmId", vmID, "error", err.Error())
+		}
+		if !time.Now().Before(end) {
+			slog.Warn("hyperv: gave up retrying a backup checkpoint cleanup in this process; the next run of the VM or the next helper start retries it", "vmId", vmID, "after", r.maxDuration.String())
+			return
+		}
+	}
+}
+
+// attempt reports done when the VM has no entry left.
+func (r *checkpointCleanupRetrier) attempt(ctx context.Context, vmID string) (bool, error) {
+	release, err := acquireFileLock(hypervVMLockPath(vmID))
+	if errors.Is(err, backup.ErrLockBusy) {
+		return false, nil // a run of this VM holds it
+	}
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	e, ok, err := journalGet(vmID)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
+	}
+	if err := recoverCheckpointEntry(ctx, e); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// runStartupCheckpointRecovery recovers the journal once and hands every
+// entry still there (failed, or held by a live run) to the retrier.
+func runStartupCheckpointRecovery(ctx context.Context, r *checkpointCleanupRetrier) (int, error) {
+	n, err := recoverCheckpointJournal(ctx)
+	left, lerr := journalEntries()
+	if lerr != nil {
+		return n, errors.Join(err, lerr)
+	}
+	for _, e := range left {
+		r.start(context.Background(), e.VMID)
+	}
+	return n, err
+}
+
+// startHypervCheckpointRecoveryAtStartup recovers, in the background, the
+// backup checkpoints a killed run of this helper left behind. Windows only.
+func startHypervCheckpointRecoveryAtStartup(log *slog.Logger) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), hypervCheckpointStartupRecoveryTimeout)
+		defer cancel()
+		n, err := runStartupCheckpointRecovery(ctx, checkpointCleanupRetries)
+		if n > 0 {
+			log.Info("recovered Hyper-V backup checkpoints left by an earlier run", "count", n)
+		}
+		if err != nil {
+			log.Warn("Hyper-V backup checkpoint recovery incomplete; retrying in the background", "recovered", n, "error", err.Error())
+		}
+	}()
+}
