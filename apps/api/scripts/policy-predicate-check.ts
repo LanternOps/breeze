@@ -5,7 +5,13 @@
  * once per statement, and back, byte for byte. Every transaction is rolled
  * back; nothing persists.
  *
- *   DATABASE_URL=postgresql://... npx tsx scripts/policy-predicate-check.ts --round-trip [--tables a,b]
+ * It takes an exclusive lock on every tenant table in turn, one short
+ * transaction per table. It is for a test database or a restored copy, not
+ * for a database serving traffic. It therefore reads its own variable, never
+ * the API's DATABASE_URL, and needs an explicit flag:
+ *
+ *   POLICY_CHECK_DATABASE_URL=postgresql://... npx tsx scripts/policy-predicate-check.ts \
+ *     --round-trip --allow-table-locks [--tables a,b]
  *
  * Connect as the owner of the tenant tables. Prints the report as JSON. Exit
  * codes and output rules: runPolicyPredicateCheck in
