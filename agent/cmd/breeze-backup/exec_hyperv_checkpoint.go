@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -78,10 +79,44 @@ func checkpointGuestFix(guestOS string) string {
 	return checkpointWindowsFix + " If it is a Linux guest: " + checkpointLinuxFix
 }
 
-// checkpointCause is the first meaningful line of a create error, without a
-// trailing period or colon (the copy adds its own period).
+// checkpointCausePSWrapper matches the Go and PowerShell wrappers in front of
+// a script's own error text ("... powershell.exe failed: exit status 1: ").
+var checkpointCausePSWrapper = regexp.MustCompile(`(?s)^.*?failed: exit status \d+: `)
+
+// checkpointCauseCmdlet matches the "Checkpoint-VM : " prefix PowerShell puts
+// on a cmdlet's error.
+var checkpointCauseCmdlet = regexp.MustCompile(`^[A-Z][A-Za-z]*-[A-Za-z]+ : `)
+
+// checkpointCause is Hyper-V's own reason for a failed create: the first two
+// meaningful lines of the script's error text (lab: "Checkpoint operation
+// failed." then "Production checkpoints cannot be created."), without the Go
+// and PowerShell wrappers and without a trailing period or colon (the copy
+// adds its own). An error without a PowerShell wrapper keeps its first
+// meaningful line.
 func checkpointCause(err error) string {
-	cause := strings.TrimRight(firstMeaningfulLine(err.Error()), ".: ")
+	msg := err.Error()
+	cause := firstMeaningfulLine(msg)
+	if loc := checkpointCausePSWrapper.FindStringIndex(msg); loc != nil {
+		var kept []string
+		for line := range strings.SplitSeq(msg[loc[1]:], "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "At line:") || strings.HasPrefix(line, "+") || strings.HasPrefix(line, "#< CLIXML") {
+				continue
+			}
+			line = checkpointCauseCmdlet.ReplaceAllString(line, "")
+			if !strings.HasSuffix(line, ".") {
+				line += "."
+			}
+			kept = append(kept, line)
+			if len(kept) == 2 {
+				break
+			}
+		}
+		if len(kept) > 0 {
+			cause = strings.Join(kept, " ")
+		}
+	}
+	cause = strings.TrimRight(cause, ".: ")
 	if cause == "" {
 		return "no reason was given"
 	}

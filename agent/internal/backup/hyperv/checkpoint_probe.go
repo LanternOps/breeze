@@ -176,6 +176,10 @@ foreach ($d in $chainDrives) {
   $disks += [pscustomobject]@{ path = [string]$d.Path; chain = $chain }
 }
 $writeRates = $null
+if ([string]$vm.State -eq 'Off') {
+  $writeRates = @{}
+  foreach ($d in $disks) { $writeRates[$d.path] = [double]0 }
+} else {
 try {
   $sum = @{}
   $cnt = @{}
@@ -198,6 +202,7 @@ try {
   }
   if ($matchedAll) { $writeRates = $rates }
 } catch { $writeRates = $null }
+}
 [pscustomobject]@{
   vmId = $vmId
   name = [string]$vm.Name

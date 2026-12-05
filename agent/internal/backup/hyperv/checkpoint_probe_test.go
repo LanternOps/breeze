@@ -125,6 +125,25 @@ func TestBuildCheckpointProbeScript_CounterInstanceRuleWalksTheChain(t *testing.
 	}
 }
 
+// An Off VM has no storage-device counter instances (lab, 2026-12-04: the
+// counter read failed at once and the preflight refused every Off VM on the
+// system volume). Its guest writes nothing, so its rate is a known 0 for
+// every disk, without sampling; the live guard still covers a VM started
+// during the backup.
+func TestBuildCheckpointProbeScript_OffVMReportsZeroRatesWithoutSampling(t *testing.T) {
+	s, err := buildCheckpointProbeScript("APP01")
+	if err != nil {
+		t.Fatalf("buildCheckpointProbeScript: %v", err)
+	}
+	off := "if ([string]$vm.State -eq 'Off') {\n  $writeRates = @{}\n  foreach ($d in $disks) { $writeRates[$d.path] = [double]0 }\n} else {\ntry {"
+	if !strings.Contains(s, off) {
+		t.Fatalf("probe script lacks the Off-VM zero-rate branch %q", off)
+	}
+	if strings.Index(s, off) > strings.Index(s, "Get-Counter -Counter") {
+		t.Error("the Off-VM branch must come before (and skip) the counter sampling")
+	}
+}
+
 const probeVMID = "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 
 func TestParseCheckpointProbe(t *testing.T) {

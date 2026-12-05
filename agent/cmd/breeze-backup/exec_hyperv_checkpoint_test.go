@@ -1239,3 +1239,27 @@ func TestExecHypervBackup_ExportMethodUnchanged(t *testing.T) {
 		}
 	})
 }
+
+// The cause in the consistency copy is Hyper-V's own reason, not the Go and
+// PowerShell wrappers around it. The error text below is what a
+// ProductionOnly create returned on the lab host for a running VM whose guest
+// has no VSS path (2026-12-04, nested).
+func TestCheckpointCause_IsHyperVsReasonNotTheWrapper(t *testing.T) {
+	labErr := errors.New("create backup checkpoint breeze-backup-4cde5f0c9af952ab987dcd0f19c26d01 of VM 066d7220-33f9-407f-99d7-f69ff68fadc7: " +
+		`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe failed: exit status 1: Checkpoint-VM : Checkpoint operation failed.` + "\r\n" +
+		"Production checkpoints cannot be created.\r\n" +
+		"Checkpoint operation for 'APP01' failed. (Virtual machine ID \r\n066D7220-33F9-407F-99D7-F69FF68FADC7)\r\n" +
+		"Production checkpoints cannot be created for 'APP01'. (Virtual machine ID \r\n066D7220-33F9-407F-99D7-F69FF68FADC7)\r\n" +
+		"At line:11 char:3\r\n+   Checkpoint-VM -VM $vm -SnapshotName $cpName\r\n+   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n" +
+		"    + CategoryInfo          : InvalidOperation: (:) [Checkpoint-VM], VirtualizationException\r\n \r\n")
+	if got, want := checkpointCause(labErr), "Checkpoint operation failed. Production checkpoints cannot be created"; got != want {
+		t.Fatalf("checkpointCause = %q, want %q", got, want)
+	}
+	// An error with no PowerShell wrapper keeps its first meaningful line.
+	if got, want := checkpointCause(errors.New("hyperv: not supported on this platform")), "hyperv: not supported on this platform"; got != want {
+		t.Fatalf("checkpointCause = %q, want %q", got, want)
+	}
+	if got := checkpointCause(errors.New("  \n")); got != "no reason was given" {
+		t.Fatalf("checkpointCause(blank) = %q", got)
+	}
+}
