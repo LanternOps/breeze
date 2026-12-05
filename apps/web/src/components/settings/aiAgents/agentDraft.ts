@@ -10,6 +10,7 @@ import {
 } from '@breeze/shared';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { isWithinCeiling } from './capabilityModel';
+import type { AgentCeilingState } from './useAgentToolCatalog';
 
 /**
  * Task 13 (#5051), Order-of-work step 1: extracted from `AiAgentForm.tsx` so
@@ -176,6 +177,11 @@ export interface Draft {
   offeringId: string | null;
   /** Update sends offeringId only when the user changed it. */
   offeringIdTouched: boolean;
+  /** #13236 W2: the capability ids the operator chose in full, kept live by
+   *  the capability picker (`CapabilityPicker`'s `onChosenChange`). A picker
+   *  record with no effect on authority; sent only through
+   *  `toolCapabilitiesChosenToSend`. */
+  toolCapabilitiesChosen: string[];
 }
 
 export function draftFrom(
@@ -223,7 +229,27 @@ export function draftFrom(
     ticketWorkRuns: agent?.triggers?.ticketWorkRuns ?? false,
     offeringId: agent?.offeringId ?? null,
     offeringIdTouched: false,
+    toolCapabilitiesChosen: agent?.toolCapabilitiesChosen ?? [],
   };
+}
+
+/**
+ * #13236 W2: the value a save sends as
+ * `toolCapabilitiesChosen` — the draft's live chosen set, which changes only
+ * when the operator acts on a capability in the picker, so an unrelated save
+ * sends the stored list unchanged. Sent only when the picker could judge it:
+ * the catalog is loaded and the ceiling question is settled (a partner draft,
+ * or an organization draft whose baseline resolved). Otherwise `undefined`,
+ * the key stays out of the body and the stored value stays.
+ */
+export function toolCapabilitiesChosenToSend(
+  draft: Pick<Draft, 'toolCapabilitiesChosen'>,
+  picker: { catalogLoaded: boolean; ceilingState: AgentCeilingState; ceiling: AgentCeilingDto | null },
+): string[] | undefined {
+  if (!picker.catalogLoaded) return undefined;
+  const settled =
+    picker.ceilingState === 'not_applicable' || (picker.ceilingState === 'resolved' && picker.ceiling !== null);
+  return settled ? draft.toolCapabilitiesChosen : undefined;
 }
 
 /** Whether the draft's tool allowlist admits the bare `run_script` entry —
@@ -289,7 +315,14 @@ export function buildResearchSaveBody(
  */
 export function buildAgentSaveBody(
   draft: Draft,
-  opts: { isCreate: boolean; orgId: string | null },
+  opts: {
+    isCreate: boolean;
+    orgId: string | null;
+    /** #13236 W2: added to the body only when defined (see
+     *  `toolCapabilitiesChosenToSend`). Research and troubleshoot bodies
+     *  never carry it. */
+    toolCapabilitiesChosen?: string[];
+  },
 ): Record<string, unknown> {
   if (draft.kind === 'research') return buildResearchSaveBody(draft, opts);
   // The built-in troubleshoot agent accepts only enabled and name on PATCH;
@@ -385,6 +418,7 @@ export function buildAgentSaveBody(
     ? (draft.offeringId ? { offeringId: draft.offeringId } : {})
     : (draft.offeringIdTouched ? { offeringId: draft.offeringId } : {});
   Object.assign(policy, modelPart);
+  if (opts.toolCapabilitiesChosen !== undefined) policy.toolCapabilitiesChosen = opts.toolCapabilitiesChosen;
 
   if (!opts.isCreate) return policy;
 

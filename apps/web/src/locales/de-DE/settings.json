@@ -2916,6 +2916,8 @@
       "label": "Inaktiv",
       "hint": "Für diese Art existiert noch keine partnerweite Grundlinie. Ein rein organisationseigener Agent überschreibt nur eine Grundlinie, daher hat er keine Wirkung, bis eine erstellt wird."
     },
+    "ungrantedOperationsBadge_one": "{{count}} nicht gewährter Vorgang zu prüfen",
+    "ungrantedOperationsBadge_other": "{{count}} nicht gewährte Vorgänge zu prüfen",
     "lastRun": {
       "never": "Nie ausgeführt",
       "at": "Letzte Ausführung {{at}}"
@@ -5172,6 +5174,12 @@
       "capabilityCount_other": "{{count}} Fähigkeiten",
       "allowlistCapRefused_one": "Damit käme {{count}} Werkzeugberechtigung hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
       "allowlistCapRefused_other": "Damit kämen {{count}} Werkzeugberechtigungen hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "ungrantedOperations_one": "{{count}} nicht gewährter Vorgang zu prüfen",
+      "ungrantedOperations_other": "{{count}} nicht gewährte Vorgänge zu prüfen",
+      "ungrantedOperationsReview": "Prüfen",
+      "ungrantedOperationsHint": "Diese Fähigkeit wurde vollständig gewählt, aber dieser Agent hat diese Vorgänge nicht. Haken Sie die an, die er haben soll, und speichern Sie dann. „Nicht mehr verfolgen“ entfernt diesen Hinweis und gewährt nichts.",
+      "ungrantedOperationTag": "Nicht gewährt",
+      "ungrantedOperationsStopTracking": "Nicht mehr verfolgen",
       "highImpactConfirm": {
         "title": "Vorgänge aus „{{capability}}“ gewähren?",
         "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",

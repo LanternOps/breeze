@@ -798,3 +798,41 @@ describe('actAssets Wisp restart fields (W03b, C6)', () => {
     expect('wispRestartServiceNames' in full).toBe(false);
   });
 });
+
+describe('toolCapabilitiesChosen (agent tool grants W2, #13236)', () => {
+  const base = { kind: 'triage' as const, name: 'Triage' };
+  const ids = (n: number) =>
+    Array.from({ length: n }, (_, i) => `cap_${String.fromCharCode(97 + (i % 26))}${'x'.repeat(Math.floor(i / 26))}`);
+
+  it('create without the field defaults to []', () => {
+    expect(createAiAgentSchema.parse(base).toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('update without the field leaves it undefined (absent key)', () => {
+    const parsed = updateAiAgentSchema.parse({ name: 'x' });
+    expect(parsed.toolCapabilitiesChosen).toBeUndefined();
+    expect('toolCapabilitiesChosen' in parsed).toBe(false);
+  });
+
+  it('accepts capability-shaped ids on create, update and preview', () => {
+    expect(
+      createAiAgentSchema.parse({ ...base, toolCapabilitiesChosen: ['tickets', 'alerts_monitoring'] }).toolCapabilitiesChosen,
+    ).toEqual(['tickets', 'alerts_monitoring']);
+    expect(updateAiAgentSchema.parse({ toolCapabilitiesChosen: [] }).toolCapabilitiesChosen).toEqual([]);
+    expect(previewAiAgentSchema.safeParse({ kind: 'triage', toolCapabilitiesChosen: ['tickets'] }).success).toBe(true);
+  });
+
+  it("refuses 'Tickets', 'tickets-1' and '' on create and update", () => {
+    for (const bad of ['Tickets', 'tickets-1', '']) {
+      expect(createAiAgentSchema.safeParse({ ...base, toolCapabilitiesChosen: [bad] }).success).toBe(false);
+      expect(updateAiAgentSchema.safeParse({ toolCapabilitiesChosen: [bad] }).success).toBe(false);
+    }
+  });
+
+  it('accepts 64 ids and refuses 65', () => {
+    expect(createAiAgentSchema.safeParse({ ...base, toolCapabilitiesChosen: ids(64) }).success).toBe(true);
+    expect(createAiAgentSchema.safeParse({ ...base, toolCapabilitiesChosen: ids(65) }).success).toBe(false);
+    expect(updateAiAgentSchema.safeParse({ toolCapabilitiesChosen: ids(64) }).success).toBe(true);
+    expect(updateAiAgentSchema.safeParse({ toolCapabilitiesChosen: ids(65) }).success).toBe(false);
+  });
+});

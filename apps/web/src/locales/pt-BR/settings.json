@@ -2916,6 +2916,8 @@
       "label": "Inativo",
       "hint": "Ainda não existe uma linha de base em todo o parceiro para este tipo. Um agente exclusivo da organização apenas substitui uma linha de base, portanto não tem efeito até que uma seja criada."
     },
+    "ungrantedOperationsBadge_one": "{{count}} operação não concedida para revisar",
+    "ungrantedOperationsBadge_other": "{{count}} operações não concedidas para revisar",
     "lastRun": {
       "never": "Nunca executado",
       "at": "Última execução {{at}}"
@@ -5172,6 +5174,12 @@
       "capabilityCount_other": "{{count}} capacidades",
       "allowlistCapRefused_one": "Isso adicionaria {{count}} permissão de ferramenta, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
       "allowlistCapRefused_other": "Isso adicionaria {{count}} permissões de ferramentas, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
+      "ungrantedOperations_one": "{{count}} operação não concedida para revisar",
+      "ungrantedOperations_other": "{{count}} operações não concedidas para revisar",
+      "ungrantedOperationsReview": "Revisar",
+      "ungrantedOperationsHint": "Esta capacidade foi escolhida por completo, mas este agente não tem estas operações. Marque as que ele deve ter e depois salve. “Parar de acompanhar” remove este aviso e não concede nada.",
+      "ungrantedOperationTag": "Não concedida",
+      "ungrantedOperationsStopTracking": "Parar de acompanhar",
       "highImpactConfirm": {
         "title": "Conceder operações de {{capability}}?",
         "message_one": "{{capability}} é uma capacidade de alto impacto. Isso adiciona {{count}} operação que este agente pode usar.",

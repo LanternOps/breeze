@@ -1851,6 +1851,37 @@ describe('AiAgentsPage findings-to-review badge (#4187 UI critique 3, P0)', () =
   });
 });
 
+// #13236 W2 (T2.13) — the API counts, per list row, the operations of
+// capabilities the operator chose in full that the agent does not hold
+// (`ungrantedOperationCount`; null = not computed). The row says so.
+describe('AiAgentsPage ungranted operations badge (#13236 W2)', () => {
+  it('a row with ungrantedOperationCount 2 reads exactly "2 ungranted operations to review"', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, toolCapabilitiesChosen: ['tickets'], ungrantedOperationCount: 2 }]);
+    render(<AiAgentsPage />);
+
+    const badge = await screen.findByTestId('ai-agent-ungranted-ops-badge-a1');
+    expect(badge.textContent).toBe('2 ungranted operations to review');
+    expect(within(screen.getByTestId('ai-agent-row-a1')).getByTestId('ai-agent-ungranted-ops-badge-a1')).toBe(badge);
+  });
+
+  it('a row with ungrantedOperationCount 1 uses the singular', async () => {
+    mockEndpoints([{ ...ORG_AGENT, hasPartnerBaseline: true, ungrantedOperationCount: 1 }]);
+    render(<AiAgentsPage />);
+    expect((await screen.findByTestId('ai-agent-ungranted-ops-badge-a2')).textContent).toBe('1 ungranted operation to review');
+  });
+
+  it.each([
+    ['0', { ungrantedOperationCount: 0 }],
+    ['null', { ungrantedOperationCount: null }],
+    ['absent', {}],
+  ])('no badge when the count is %s', async (_label, extra) => {
+    mockEndpoints([{ ...PARTNER_AGENT, ...extra }]);
+    render(<AiAgentsPage />);
+    await screen.findByTestId('ai-agent-row-a1');
+    expect(screen.queryByTestId('ai-agent-ungranted-ops-badge-a1')).toBeNull();
+  });
+});
+
 describe('AiAgentsPage all-disabled primary CTA (#4187 UI critique 3)', () => {
   it('focuses the first Re-enable button rather than pointing straight at "New agent"', async () => {
     mockEndpoints([DISABLED_AGENT]);

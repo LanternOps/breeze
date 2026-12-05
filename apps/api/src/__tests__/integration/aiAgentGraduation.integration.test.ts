@@ -281,6 +281,10 @@ async function seedScenario(): Promise<Scenario> {
         // THE CEILING. Not a grant: with no org row, the effective
         // supervisedActionKeys is `[]` (C3, Task 11).
         actAssets: { supervisedActionKeys: [OP_KEY] },
+        // Agent tool grants W2 (#13236), T2.14: the partner operator's picker
+        // record. The promotion clone must NOT copy it (no org operator chose
+        // anything); see the clone assertions below.
+        toolCapabilitiesChosen: ['tickets'],
         createdBy: requester.id,
       })
       .returning({ id: aiAgents.id }),
@@ -715,6 +719,11 @@ describe('P2-5 graduation — ceiling, promote, grant, demote (real Postgres)', 
         'the rendered [partner guidance] block must not become the org row\'s own instructions',
       ).toBeNull();
       expect(cloned!.actAssets?.supervisedActionKeys).toEqual([OP_KEY]);
+      // Agent tool grants W2 (#13236), T2.14: the clone leaves the picker
+      // record at its default. Control: the partner row still carries
+      // '{tickets}' in this same test, so a clone that copied it would fail.
+      expect(cloned!.toolCapabilitiesChosen).toEqual([]);
+      expect((await partnerAgentRow())?.toolCapabilitiesChosen).toEqual(['tickets']);
 
       const promoted = await graduationRow();
       expect(promoted?.state).toBe('promoted');

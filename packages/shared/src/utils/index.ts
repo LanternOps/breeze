@@ -30,6 +30,7 @@ export * from './softwareFileType';
 export * from './cron';
 export * from './approvalBatchGrouping';
 export * from './agentOutcome';
+export * from './agentToolGrants';
 export * from './agentUpdateAttempt';
 export * from './aiToolHandoff';
 export * from './aiToolOutputTombstone';
