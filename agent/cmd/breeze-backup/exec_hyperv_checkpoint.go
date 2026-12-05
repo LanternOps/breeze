@@ -33,9 +33,17 @@ import (
 
 // checkpointCrashConsistentRestorable gates the Standard (crash-consistent)
 // fallback together with the payload's allowCrashConsistent. A package
-// variable so tests can set it; production code never assigns it (W06
-// decides its initial value; overview decision 3).
+// variable so tests can set it; production code never assigns it. It stays
+// false: the W06 lab (Step 0a) showed Compare-VM refuses a Standard
+// checkpoint's configuration without its .VMRS, and the restore refuses a
+// crash-consistent manifest (checkpointNotRestorable).
 var checkpointCrashConsistentRestorable = false
+
+// hypervCheckpointProtocolVersion is the Hyper-V checkpoint capability the
+// helper advertises in --protocol-info: 1 = backs up with backupMethod
+// "checkpoint" and restores hyperv_checkpoint snapshots (#13125 W06, only
+// after both passed in the lab through this code).
+const hypervCheckpointProtocolVersion = 1
 
 // hypervCheckpointCleanupTimeout bounds the PowerShell steps of a cleanup
 // beyond its merge wait.

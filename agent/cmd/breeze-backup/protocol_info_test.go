@@ -54,4 +54,21 @@ func TestProtocolVersionsThisBuildImplements(t *testing.T) {
 	if storagesession.WriteProtocolVersion != 2 {
 		t.Fatalf("WriteProtocolVersion = %d, want 2", storagesession.WriteProtocolVersion)
 	}
+	// The Hyper-V checkpoint capability is its own field (#13125 W06): 1 =
+	// backs up with backupMethod "checkpoint" and restores
+	// hyperv_checkpoint snapshots. The write protocol stays 2.
+	if hypervCheckpointProtocolVersion != 1 {
+		t.Fatalf("hypervCheckpointProtocolVersion = %d, want 1", hypervCheckpointProtocolVersion)
+	}
+	var buf bytes.Buffer
+	if err := printProtocolInfo(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatalf("decode --protocol-info output %q: %v", buf.String(), err)
+	}
+	if got["backupHypervCheckpointProtocolVersion"] != float64(1) || got["backupWriteProtocolVersion"] != float64(2) {
+		t.Fatalf("--protocol-info = %s, want backupHypervCheckpointProtocolVersion 1 and backupWriteProtocolVersion 2", buf.String())
+	}
 }
