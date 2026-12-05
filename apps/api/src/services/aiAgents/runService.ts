@@ -276,6 +276,11 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
 
 export interface CreateAgentRunInput {
   orgId: string;
+  /**
+   * Prompt template version stamped on `ai_agent_runs.prompt_version` for runs
+   * that are not task continuations (e.g. triage). `task.promptVersion` wins.
+   */
+  promptVersion?: string;
   kind: AiAgentKind;
   triggerKind: AiAgentTriggerKind;
   deviceId: string | null;
@@ -2353,7 +2358,7 @@ export async function createAndEnqueueAgentRun(
         taskId: input.task?.taskId ?? null,
         taskStepKey: input.task?.taskStepKey ?? null,
         taskAttemptOrdinal: input.task?.attemptOrdinal ?? null,
-        promptVersion: input.task?.promptVersion ?? null,
+        promptVersion: input.task?.promptVersion ?? input.promptVersion ?? null,
         // Wisp W02: both or none (`ai_agent_runs_grant_link_chk`).
         grantId: grantCeiling ? input.grant!.grantId : null,
         grantRevisionId: grantCeiling ? input.grant!.grantRevisionId : null,
