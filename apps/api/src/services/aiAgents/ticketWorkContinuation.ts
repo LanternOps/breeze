@@ -22,6 +22,7 @@ import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { ticketComments, tickets } from '../../db/schema';
 import { loadRunContinuationSteps } from './runContinuationSteps';
 import { TICKET_WORK_PROFILE } from './ticketWorkAdmission';
+import { ACTIVE_TICKET_WORK_RUN_STATUSES } from './ticketWorkRunCounts';
 import { renderRunContinuationSeed, type ContinuationStep } from './troubleshootProfile';
 
 /** A continuation of a continuation, at most: the prior run's chain must be below it. */
@@ -31,8 +32,13 @@ export const TICKET_WORK_CONTINUATION_SEED_MAX_BYTES = 12_288;
 /** The fence label of a ticket-work seed. Fixed. */
 export const TICKET_WORK_SEED_FENCE_LABEL = 'prior_ticket_work_run';
 
-/** A prior run may be continued only once it has settled (the troubleshoot set). */
-const SETTLED: ReadonlySet<string> = new Set(['completed', 'failed', 'awaiting_approval', 'cancelled']);
+/**
+ * A prior run may be continued once it is no longer active. Active is exactly
+ * W00 C6's set (`queued`, `running`), the same set run admission binds on, so
+ * a run that ended any other way (`expired`, `skipped`, `blocked` included)
+ * never reads as in progress and never blocks the ticket.
+ */
+const ACTIVE: ReadonlySet<string> = new Set<string>(ACTIVE_TICKET_WORK_RUN_STATUSES);
 
 /** `goal` is the prior run's own stored goal (never raw ticket text), or null. */
 export type TicketWorkPrior = { runId: string; chain: number; queuedAt: Date; goal: string | null };
@@ -56,6 +62,7 @@ function chainOf(triggerRef: unknown): number {
  * The newest `ticket_work` run on (orgId, ticketId), whatever its device.
  *  - none on the ticket: `none` (the launcher starts a fresh run);
  *  - still `queued` or `running`: `not_settled` (one active run per ticket);
+ *    every other status is settled;
  *  - on another device (the technician relinked): `other_device`, and the
  *    launcher starts a fresh run with no seed;
  *  - its chain at the cap: `chain_limit`.
@@ -80,7 +87,7 @@ export async function findTicketWorkPrior(input: { orgId: string; ticketId: stri
     .orderBy(desc(aiAgentRuns.queuedAt), desc(aiAgentRuns.id))
     .limit(1));
   if (!newest) return { ok: false, detail: 'none' };
-  if (!SETTLED.has(newest.status)) return { ok: false, detail: 'not_settled' };
+  if (ACTIVE.has(newest.status)) return { ok: false, detail: 'not_settled' };
   if (newest.deviceId !== input.deviceId) return { ok: false, detail: 'other_device' };
   const chain = chainOf(newest.triggerRef);
   if (chain >= TICKET_WORK_MAX_CONTINUATION_CHAIN) return { ok: false, detail: 'chain_limit' };
@@ -129,8 +136,16 @@ const withoutTrailingPeriod = (claim: string) => claim.trim().replace(/\.+$/, ''
  * no longer parse. The renderer caps and neutralizes it.
  */
 export function flattenFindingsForSeed(f: TicketWorkFindings | null, summaryColumn: string | null): string | null {
-  const parsed = f === null ? null : ticketWorkFindingsSchema.safeParse(f);
-  if (!parsed?.success) return summaryColumn;
+  if (f === null) return summaryColumn;
+  const parsed = ticketWorkFindingsSchema.safeParse(f);
+  if (!parsed.success) {
+    // Stored findings were validated when written; one that no longer parses
+    // (schema drift) degrades the seed to the summary column, visibly.
+    console.warn('[ticketWorkContinuation] stored ticket-work findings no longer parse; seeding from the run summary', {
+      issues: parsed.error.issues.length,
+    });
+    return summaryColumn;
+  }
   const { summary, findings } = parsed.data;
   const parts = [summary.trim()];
   for (const basis of ['observed', 'inferred'] as const) {

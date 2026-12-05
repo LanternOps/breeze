@@ -20,7 +20,9 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, asc, eq } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { buildDbAccessContext } from '../../middleware/auth';
+import { listTicketWorkRuns, loadTicketWorkRunForTicket } from '../../services/aiAgents/ticketWorkReads';
 import { actionIntents, aiAgentRuns, aiAgents, contacts, tickets } from '../../db/schema';
 import { registerAgentRunEnqueuer } from '../../services/aiAgents/runService';
 import { handleTicketCommentedEvent } from '../../services/aiAgents/ticketHelpdeskSubscriber';
@@ -83,11 +85,11 @@ async function scenario(opts: { requesterVerification?: string } = {}) {
 type Scenario = Awaited<ReturnType<typeof scenario>>;
 
 /** The prior run, settled as `finishRun` leaves a run that proposed a card, queued an hour ago. */
-async function seedPriorRun(s: Scenario, chain = 0) {
+async function seedPriorRun(s: Scenario, chain = 0, queuedAt = new Date(Date.now() - HOUR)) {
   const [run] = await withSystemDbAccessContext(() => db.insert(aiAgentRuns).values({
     agentId: s.agentId, orgId: s.org.id, triggerKind: 'ticket', dedupeKey: `twk-${randomUUID()}`,
     modeAtStart: 'shadow', policySnapshot: {}, profile: 'ticket_work', ticketId: s.ticket.id, deviceId: s.d1,
-    status: 'awaiting_approval', queuedAt: new Date(Date.now() - HOUR), outcome: { ticketWorkFindings: FINDINGS },
+    status: 'awaiting_approval', queuedAt, outcome: { ticketWorkFindings: FINDINGS },
     triggerRef: { ticketId: s.ticket.id, deviceId: s.d1, ground: 'technician_attestation', goal: 'Find why the spooler stops', source: 'technician',
       ...(chain > 0 ? { continuation: { fromRunId: randomUUID(), chain, seed: 'earlier seed' } } : {}) },
   } as never).returning({ id: aiAgentRuns.id }));
@@ -185,6 +187,53 @@ describe('requester reply continuation (#12388)', () => {
     await deliver(s, commentId);
     expect(await ticketWorkRuns(s.ticket.id)).toHaveLength(2);
   });
+
+  runDb('the same reply delivered twice IN PARALLEL admits one run', async () => {
+    const s = await scenario();
+    await seedPriorRun(s);
+    const commentId = await emailReply(s, s.requester.id);
+    await Promise.all([deliver(s, commentId), deliver(s, commentId)]);
+    expect(await ticketWorkRuns(s.ticket.id)).toHaveLength(2);
+  });
+
+  runDb('a reply written before the prior run was queued continues nothing (reply_predates_run)', async () => {
+    const s = await scenario();
+    const commentId = await emailReply(s, s.requester.id);
+    await seedPriorRun(s, 0, new Date(Date.now() + 60_000));
+    await deliver(s, commentId);
+    expect(await ticketWorkRuns(s.ticket.id)).toHaveLength(1);
+  });
+});
+
+describe('ticket-scoped run reads (#12388)', () => {
+  const asOrg = (s: Scenario) => buildDbAccessContext({
+    scope: 'organization', orgId: s.org.id, accessibleOrgIds: [s.org.id], partnerId: null, userId: s.tech,
+  });
+
+  runDb('a run is read only through its own ticket, its own org and the ticket_work profile', async () => {
+    const s = await scenario();
+    const other = await scenario();
+    const r0 = await seedPriorRun(s);
+    const otherRun = await seedPriorRun(other);
+    const read = (orgId: string, ticketId: string, runId: string) => withDbAccessContext(asOrg(s), () =>
+      loadTicketWorkRunForTicket({ orgId, ticketId, runId, userId: s.tech, orgCondition: undefined }));
+
+    expect(await read(s.org.id, s.ticket.id, r0)).toMatchObject({ id: r0, profile: 'ticket_work', status: 'awaiting_approval' });
+    // Another org's run through this ticket's URL.
+    expect(await read(s.org.id, s.ticket.id, otherRun)).toBeNull();
+    // This run through another ticket.
+    expect(await read(s.org.id, other.ticket.id, r0)).toBeNull();
+    // A triage run on the same ticket.
+    const [triage] = await withSystemDbAccessContext(() => db.insert(aiAgentRuns).values({
+      agentId: s.agentId, orgId: s.org.id, triggerKind: 'ticket', dedupeKey: `twk-tri-${randomUUID()}`,
+      modeAtStart: 'shadow', policySnapshot: {}, profile: 'triage', ticketId: s.ticket.id, status: 'completed',
+    } as never).returning({ id: aiAgentRuns.id }));
+    expect(await read(s.org.id, s.ticket.id, triage!.id)).toBeNull();
+
+    const list = await withDbAccessContext(asOrg(s), () => listTicketWorkRuns({ orgId: s.org.id, ticketId: s.ticket.id }));
+    expect(list.map((r) => r.id)).toEqual([r0]);
+    expect(JSON.stringify(list)).not.toContain('goal');
+  });
 });
 
 describe('technician retry continuation (#12388)', () => {
@@ -204,10 +253,17 @@ describe('technician retry continuation (#12388)', () => {
     const approvedRow = await intentRow(approved);
     expect(approvedRow.status).toBe('approved');
     expect(approvedRow.approvalExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+  });
 
-    // A card the NEW run proposes is not expired by anything above.
-    const newCard = await mintCard(s, runs[1]!.id);
-    expect((await intentRow(newCard)).approvalExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+  runDb('an executing card of the prior run keeps running through a continuation', async () => {
+    const s = await scenario();
+    const r0 = await seedPriorRun(s);
+    const executing = await mintCard(s, r0, 'executing');
+    expect(await launchTicketWorkRun({ orgId: s.org.id, ticketId: s.ticket.id, trigger: { kind: 'technician', userId: s.tech } }))
+      .toMatchObject({ launched: true });
+    const row = await intentRow(executing);
+    expect(row.status).toBe('executing');
+    expect(row.approvalExpiresAt!.getTime()).toBeGreaterThan(Date.now());
   });
 
   runDb('a continuation of a continuation stops at the chain cap', async () => {

@@ -64,16 +64,25 @@ export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Prop
     try {
       const res = await fetchWithAuth(`/tickets/${ticketId}/ai-work`);
       if (seq !== loadSeq.current) return;
-      if (!res.ok) {
-        // 403/404 (no read access, or the surface is off): the panel is not for this viewer.
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        // No read access, or the ticket is gone: the panel is not for this viewer.
         setRuns(null);
+        return;
+      }
+      if (!res.ok) {
+        // A transient failure keeps what is shown (and the refresh running).
+        console.error('[TicketWorkPanel] loading diagnosis runs failed', { status: res.status });
         return;
       }
       const body = (await res.json().catch(() => null)) as { data?: TicketWorkRun[] } | null;
       if (seq !== loadSeq.current) return;
-      setRuns(Array.isArray(body?.data) ? body.data : null);
-    } catch {
-      if (seq === loadSeq.current) setRuns(null);
+      if (!Array.isArray(body?.data)) {
+        console.error('[TicketWorkPanel] diagnosis runs response was not a list');
+        return;
+      }
+      setRuns(body.data);
+    } catch (err) {
+      console.error('[TicketWorkPanel] loading diagnosis runs failed', err);
     }
   }, [ticketId]);
 

@@ -87,6 +87,30 @@ describe('TicketWorkPanel', () => {
     }
   });
 
+  it('a transient failure on refresh keeps the runs shown and keeps refreshing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let mode: 'running' | 'fail' | 'done' = 'running';
+      fetchWithAuth.mockImplementation(async (url: string) => {
+        if (/\/ai-work\/runs\//.test(url)) {
+          return json(200, { data: { status: 'running', summary: null, computeCents: 0, costCents: 0, artifacts: [] } });
+        }
+        if (mode === 'fail') return json(500, { error: 'boom' });
+        return json(200, { data: [run('R1', mode === 'done' ? 'completed' : 'running')] });
+      });
+      render(<TicketWorkPanel ticketId="T" canEdit canDiagnose />);
+      expect(await screen.findByTestId('ticket-work-try-again')).toBeDisabled();
+      mode = 'fail';
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(screen.getByTestId('ticket-work-run-R1')).toBeInTheDocument();
+      mode = 'done';
+      await vi.advanceTimersByTimeAsync(16_000);
+      await waitFor(() => expect(screen.getByTestId('ticket-work-try-again')).toBeEnabled());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('enables Try again when the newest run is finished', async () => {
     route({ list: [run('R1', 'completed')] });
     render(<TicketWorkPanel ticketId="T" canEdit canDiagnose />);
