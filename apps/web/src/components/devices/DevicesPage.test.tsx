@@ -876,6 +876,32 @@ describe('DevicesPage — multi-select run script keeps its target devices', () 
     expect(toastTypes).toContain('error');
     expect(toastTypes).not.toContain('success');
   });
+
+  // #12887 review: the partial-success toast was a hardcoded English string.
+  it('toasts the translated partial-admission copy when some targets are refused', async () => {
+    const { executeScript } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'queued',
+      targets: [
+        { requestedDeviceId: DEV_1, admission: 'admitted', executionId: 'execution-1' },
+        { requestedDeviceId: DEV_2, admission: 'admitted', executionId: 'execution-2' },
+        { requestedDeviceId: DEV_3, admission: 'denied', reasonCode: 'site_access_denied' },
+      ],
+    } as never);
+
+    await renderAgentFleet();
+    fireEvent.click(screen.getByTestId('bulk-run-script'));
+    fireEvent.click(await screen.findByTestId('pick-script'));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^2 of 3 devices queued; 1 not admitted \(.+\)\.$/) }),
+    ));
+    const warning = vi.mocked(showToast).mock.calls.find(([toast]) => toast.type === 'warning')![0];
+    expect(warning.message).not.toContain('site_access_denied');
+  });
 });
 
 // #1322 specialist-panel HIGH: network rows (deviceClass='network', whose id is

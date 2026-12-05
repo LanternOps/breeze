@@ -36,6 +36,7 @@ import {
   type DeviceGroupRule,
 } from "./deviceGroupMatching";
 import { useTranslation } from "react-i18next";
+import { admissionReasonsSummary } from "../scripts/admissionReason";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
 
@@ -925,9 +926,7 @@ export default function DeviceGroupsPage() {
       const targets = Array.isArray(result?.targets) ? result.targets : [];
       const admitted = targets.filter((target) => target.admission === "admitted");
       const refused = targets.filter((target) => target.admission !== "admitted");
-      const reasons = Array.from(
-        new Set(refused.map((target) => target.reasonCode ?? target.admission)),
-      ).join(", ");
+      const reasons = admissionReasonsSummary(t, refused);
 
       if (admitted.length === 0) {
         setFormError(
