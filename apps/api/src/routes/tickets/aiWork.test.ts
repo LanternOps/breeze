@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   getScopedTicketOr404: vi.fn(),
   confirmTicketDevice: vi.fn(),
   launchTicketWorkRun: vi.fn(),
+  verifyDeviceAccess: vi.fn(),
   order: [] as string[],
   contexts: [] as string[],
 }));
@@ -40,6 +41,7 @@ vi.mock('./tickets', async () => {
 });
 vi.mock('../../services/ticketDeviceConfirm', () => ({ confirmTicketDevice: h.confirmTicketDevice }));
 vi.mock('../../services/aiAgents/ticketWorkLauncher', () => ({ launchTicketWorkRun: h.launchTicketWorkRun }));
+vi.mock('../../services/aiTools', () => ({ verifyDeviceAccess: h.verifyDeviceAccess }));
 
 import { ticketAiWorkRoutes } from './aiWork';
 import { TicketServiceError } from '../../services/ticketService';
@@ -86,13 +88,14 @@ describe('POST /tickets/:id/ai-work (#4176 W04)', () => {
     h.getScopedTicketOr404.mockResolvedValue({ id: TICKET_ID, orgId: 'org-1', deviceId: DEVICE_ID });
     h.confirmTicketDevice.mockImplementation(async () => { h.order.push('confirm'); return {}; });
     h.launchTicketWorkRun.mockImplementation(async () => { h.order.push('launch'); return { launched: true, runId: 'run-1' }; });
+    h.verifyDeviceAccess.mockImplementation(async (deviceId: string) => { h.order.push('verify'); return { device: { id: deviceId } }; });
   });
 
   it('confirms the device link in its own context, then launches as the technician: 202', async () => {
     const res = await post({ goal: '  Spooler stops  ' });
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ data: { runId: 'run-1' } });
-    expect(h.order).toEqual(['confirm', 'launch']);
+    expect(h.order).toEqual(['verify', 'confirm', 'launch']);
     expect(h.confirmTicketDevice).toHaveBeenCalledWith(TICKET_ID, { deviceId: DEVICE_ID }, expect.objectContaining({ kind: 'user', userId: 'u-1' }));
     expect(h.contexts.slice(0, 2)).toEqual(['outside', 'access']);
     expect(h.launchTicketWorkRun).toHaveBeenCalledWith({
@@ -107,6 +110,7 @@ describe('POST /tickets/:id/ai-work (#4176 W04)', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'TICKET_WORK_REFUSED', reason: 'no_device' });
     expect(h.confirmTicketDevice).not.toHaveBeenCalled();
+    expect(h.verifyDeviceAccess).not.toHaveBeenCalled();
   });
 
   it('maps a refusal to 409 TICKET_WORK_REFUSED with the reason', async () => {
@@ -146,5 +150,33 @@ describe('POST /tickets/:id/ai-work (#4176 W04)', () => {
   it('refuses without tickets:write', async () => {
     h.permsRef.current = [{ resource: 'tickets', action: 'read' }];
     expect((await post({})).status).toBe(403);
+  });
+
+  // The run reads the linked device and writes its findings onto the ticket,
+  // so the press needs the caller's own device read, not just ticket write.
+  it('refuses tickets:write without devices:read: 403, no confirm and no run', async () => {
+    h.permsRef.current = [{ resource: 'tickets', action: 'write' }];
+    expect((await post({})).status).toBe(403);
+    expect(h.confirmTicketDevice).not.toHaveBeenCalled();
+    expect(h.launchTicketWorkRun).not.toHaveBeenCalled();
+  });
+
+  it('refuses a device outside the caller\'s device scope (e.g. its site): 403, no confirm and no run', async () => {
+    h.permsRef.current = [{ resource: 'tickets', action: 'write' }, { resource: 'devices', action: 'read' }];
+    h.verifyDeviceAccess.mockResolvedValue({ error: 'Device not found or access denied' });
+    const res = await post({});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(h.verifyDeviceAccess).toHaveBeenCalledWith(DEVICE_ID, h.authRef.current);
+    expect(h.confirmTicketDevice).not.toHaveBeenCalled();
+    expect(h.launchTicketWorkRun).not.toHaveBeenCalled();
+  });
+
+  it('with tickets:write and devices:read on an in-scope device it checks the device, then confirms and launches: 202', async () => {
+    h.permsRef.current = [{ resource: 'tickets', action: 'write' }, { resource: 'devices', action: 'read' }];
+    const res = await post({});
+    expect(res.status).toBe(202);
+    expect(h.verifyDeviceAccess).toHaveBeenCalledWith(DEVICE_ID, h.authRef.current);
+    expect(h.order).toEqual(['verify', 'confirm', 'launch']);
   });
 });

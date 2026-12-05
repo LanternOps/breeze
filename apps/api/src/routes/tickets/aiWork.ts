@@ -22,10 +22,18 @@ export const ticketAiWorkRoutes = new Hono();
 // which passes no attestedBy) sees it; then it launches a ticket_work run as
 // the technician. If the launch is refused the confirmation stands: the
 // technician did confirm the device.
+//
+// The run reads the linked device and writes what it found onto the ticket,
+// so the press also needs the caller's own read access to that device:
+// devices:read, plus the same org/site device gate the AI chat tools apply
+// (verifyDeviceAccess). Both refuse with 403 before the confirm or any run
+// row is written. The automatic launch from a triage proposal has no human
+// caller and does not pass through this route.
 ticketAiWorkRoutes.post(
   '/:id/ai-work',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action),
+  requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action),
   requireInteractiveSession(),
   zValidator('param', idParam),
   zValidator('json', bodySchema),
@@ -40,6 +48,15 @@ ticketAiWorkRoutes.post(
     // Also applies the caller's site axis to the ticket's current device.
     const ticket = await getScopedTicketOr404(auth, id);
     if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
+
+    if (ticket.deviceId) {
+      // Lazy, like the launcher below: keeps the AI tool graph off this router's import path.
+      const { verifyDeviceAccess } = await import('../../services/aiTools');
+      const access = await verifyDeviceAccess(ticket.deviceId, auth);
+      if ('error' in access) {
+        return c.json({ error: 'Device access denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
+      }
+    }
 
     const actor = actorFrom(c);
     try {
