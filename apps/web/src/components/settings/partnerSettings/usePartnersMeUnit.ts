@@ -268,18 +268,23 @@ function tabValidity(invalidFieldIds: string[]): TabValidity {
 export function partnersMeValidity(
   state: PartnersMeState,
   serverErrors: SecurityServerErrors = {},
+  baseline?: PartnersMeState | null,
 ): Partial<Record<TabKey, TabValidity>> {
   const website = state.contact.website.trim();
   const mw = state.defaults.maintenanceWindow;
   const raw = state.aiBudgetsThresholdsRaw;
   const rejected = activeSecurityServerErrors(state.security, serverErrors);
   const invalidLimits = new Set([...invalidSecurityLimits(state.security), ...(Object.keys(rejected) as SecurityLimitKey[])]);
-  // #11823: same rules as the API (shared portal validators); empty = not set.
+  // #11823: same rules as the API, applied only to a value the user changed; a legacy
+  // stored value must not block saving an unrelated tab (the API likewise accepts it).
   const b = state.branding;
+  const was = baseline?.branding ?? {};
+  const bad = (v: string | undefined, prev: string | undefined, ok: (x: string) => boolean) => !!v && v !== prev && !ok(v);
+  const isHex = (x: string) => PORTAL_PRIMARY_COLOR_PATTERN.test(x);
   const brandingInvalid = [
-    ...(b.primaryColor && !PORTAL_PRIMARY_COLOR_PATTERN.test(b.primaryColor) ? [PARTNERS_ME_FIELD_IDS.brandingPrimaryColor] : []),
-    ...(b.secondaryColor && !PORTAL_PRIMARY_COLOR_PATTERN.test(b.secondaryColor) ? [PARTNERS_ME_FIELD_IDS.brandingSecondaryColor] : []),
-    ...(b.logoUrl && !isPortalLogoUrl(b.logoUrl) ? [PARTNERS_ME_FIELD_IDS.brandingLogoUrl] : []),
+    ...(bad(b.primaryColor, was.primaryColor, isHex) ? [PARTNERS_ME_FIELD_IDS.brandingPrimaryColor] : []),
+    ...(bad(b.secondaryColor, was.secondaryColor, isHex) ? [PARTNERS_ME_FIELD_IDS.brandingSecondaryColor] : []),
+    ...(bad(b.logoUrl, was.logoUrl, isPortalLogoUrl) ? [PARTNERS_ME_FIELD_IDS.brandingLogoUrl] : []),
   ];
   return {
     branding: tabValidity(brandingInvalid),
@@ -489,7 +494,7 @@ export function usePartnersMeUnit() {
     return dirty;
   }, [state, baseline]);
 
-  const validity = useMemo(() => (state ? partnersMeValidity(state, serverErrors) : {}), [state, serverErrors]);
+  const validity = useMemo(() => (state ? partnersMeValidity(state, serverErrors, baseline) : {}), [state, serverErrors, baseline]);
   const securityServerErrors = useMemo(
     () => (state ? activeSecurityServerErrors(state.security, serverErrors) : {}),
     [state, serverErrors],

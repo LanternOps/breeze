@@ -60,6 +60,13 @@ describe('partners/me unit', () => {
     expect(partnersMeValidity({ ...base, branding: {} }).branding?.isValid).toBe(true);
   });
 
+  it('does not flag a legacy branding value the user has not changed (#11823)', () => {
+    const base = { ...fixtureState(), branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } };
+    expect(partnersMeValidity(base, {}, base).branding?.isValid).toBe(true);
+    const edited = { ...base, branding: { ...base.branding, primaryColor: 'blue' } };
+    expect(partnersMeValidity(edited, {}, base).branding?.firstInvalidFieldId).toBe('partner-branding-primary-color');
+  });
+
   it('unparseable threshold text makes the AI budgets tab dirty without touching the ladder', () => {
     const base = fixtureState();
     const edited = { ...base, aiBudgetsThresholdsRaw: '50,abc' };
