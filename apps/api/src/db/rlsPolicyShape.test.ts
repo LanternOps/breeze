@@ -272,6 +272,22 @@ describe('org-access call: what the statement-context form must look like', () =
     expect(predicateCoversOrgAxis(pred, 'devices', false)).toBe(false);
     expect(predicateCallsOrgAccessOn(pred, 'org_id')).toBe(false);
   });
+  it('accepts the helper only bare or qualified by public', () => {
+    for (const form of [(a: string) => `breeze_has_org_access(${a})`, NEW]) {
+      expect(predicateCallsOrgAccessOn(form('org_id'), 'org_id')).toBe(true);
+      expect(predicateCallsOrgAccessOn(`(${form('org_id')})`, 'org_id')).toBe(true);
+      expect(predicateCallsOrgAccessOn(`public.${form('org_id')}`, 'org_id')).toBe(true);
+      expect(predicateCallsOrgAccessOn(`evil.${form('org_id')}`, 'org_id')).toBe(false);
+      expect(predicateCallsOrgAccessOn(`x.public.${form('org_id')}`, 'org_id')).toBe(false);
+      expect(predicateCallsOrgAccessOn(`my_${form('org_id')}`, 'org_id')).toBe(false);
+      expect(predicateCoversOrgAxis(`evil.${form('org_id')}`, 'devices', false)).toBe(false);
+      const parent = (prefix: string) => `(EXISTS ( SELECT 1 FROM devices d WHERE ((d.id = t.device_id) AND ${prefix}${form('d.org_id')})))`;
+      expect(predicateCoversParent(parent('public.'), 'devices')).toBe(true);
+      expect(predicateCoversParent(parent('evil.'), 'devices')).toBe(false);
+      expect(predicateHasParentOrgCheck(parent('public.'))).toBe(true);
+      expect(predicateHasParentOrgCheck(parent('evil.'))).toBe(false);
+    }
+  });
   it('the partner-access call counts only in its one-argument form in both parent matchers', () => {
     const threeArgPartner = `(EXISTS ( SELECT 1 FROM devices d WHERE ((d.id = t.device_id) AND breeze_has_partner_access(d.partner_id, ${SCOPE}, ${IDS}))))`;
     expect(predicateCoversParent(threeArgPartner, 'devices')).toBe(false);

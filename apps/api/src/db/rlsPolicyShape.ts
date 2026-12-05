@@ -89,14 +89,16 @@ function contextLookupSource(fn: string): string {
  *                                         (SELECT breeze_accessible_org_ids()))
  * The second form evaluates the caller's tenant context once per statement;
  * it counts only with exactly those two lookups. Spacing, the `public.`
- * prefixes and each lookup's ` AS <name>` are optional. Adds no capture
- * groups of its own, so a caller's groups in `argSource` keep their numbers.
+ * prefixes and each lookup's ` AS <name>` are optional. The helper itself is
+ * accepted only bare or qualified by `public.`: it may not follow a dot or an
+ * identifier character. Adds no capture groups of its own, so a caller's
+ * groups in `argSource` keep their numbers.
  */
 export function orgAccessCallSource(argSource: string): string {
   const lookups =
     `\\s*,\\s*${contextLookupSource('breeze_current_scope')}` +
     `\\s*,\\s*${contextLookupSource('breeze_accessible_org_ids')}`;
-  return `\\b(?:public\\.)?breeze_has_org_access\\(\\s*(?:${argSource})(?:${lookups})?\\s*\\)`;
+  return `(?<![.\\w$])(?:public\\.)?breeze_has_org_access\\(\\s*(?:${argSource})(?:${lookups})?\\s*\\)`;
 }
 
 /** True when `pred` calls breeze_has_org_access(<column>) in either stored form. */
