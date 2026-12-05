@@ -242,4 +242,42 @@ describe('org-access call in either stored form', () => {
     expect(predicateCallsOrgAccessOn(NEW('org_id'), 'org_id')).toBe(true);
     expect(predicateCallsOrgAccessOn(NEW('partner_id'), 'org_id')).toBe(false);
   });
+  it('predicateCallsOrgAccessOn accepts the form stored under the pinned search path', () => {
+    expect(predicateCallsOrgAccessOn(NEW_PINNED('org_id'), 'org_id')).toBe(true);
+    expect(predicateCallsOrgAccessOn('public.breeze_has_org_access(org_id)', 'org_id')).toBe(true);
+  });
+});
+
+describe('org-access call: what the statement-context form must look like', () => {
+  const SCOPE = '( SELECT breeze_current_scope() AS breeze_current_scope)';
+  const IDS = '( SELECT breeze_accessible_org_ids() AS breeze_accessible_org_ids)';
+
+  it('rejects the two lookups in swapped order', () => {
+    const pred = `breeze_has_org_access(org_id, ${IDS}, ${SCOPE})`;
+    expect(predicateCoversOrgAxis(pred, 'devices', false)).toBe(false);
+    expect(predicateCallsOrgAccessOn(pred, 'org_id')).toBe(false);
+  });
+  it('rejects a fourth argument', () => {
+    const pred = `breeze_has_org_access(org_id, ${SCOPE}, ${IDS}, NULL)`;
+    expect(predicateCoversOrgAxis(pred, 'devices', false)).toBe(false);
+    expect(predicateCallsOrgAccessOn(pred, 'org_id')).toBe(false);
+  });
+  it('rejects a lookup function in a schema other than public', () => {
+    const pred = `breeze_has_org_access(org_id, ( SELECT evil.breeze_current_scope() AS breeze_current_scope), ${IDS})`;
+    expect(predicateCoversOrgAxis(pred, 'devices', false)).toBe(false);
+    expect(predicateCallsOrgAccessOn(pred, 'org_id')).toBe(false);
+  });
+  it('rejects a lookup subquery that carries a trailing clause', () => {
+    const pred = `breeze_has_org_access(org_id, ( SELECT breeze_current_scope() AS x WHERE false), ${IDS})`;
+    expect(predicateCoversOrgAxis(pred, 'devices', false)).toBe(false);
+    expect(predicateCallsOrgAccessOn(pred, 'org_id')).toBe(false);
+  });
+  it('the partner-access call counts only in its one-argument form in both parent matchers', () => {
+    const threeArgPartner = `(EXISTS ( SELECT 1 FROM devices d WHERE ((d.id = t.device_id) AND breeze_has_partner_access(d.partner_id, ${SCOPE}, ${IDS}))))`;
+    expect(predicateCoversParent(threeArgPartner, 'devices')).toBe(false);
+    expect(predicateHasParentOrgCheck(threeArgPartner)).toBe(false);
+    const oneArgPartner = '(EXISTS ( SELECT 1 FROM devices d WHERE ((d.id = t.device_id) AND breeze_has_partner_access(d.partner_id))))';
+    expect(predicateCoversParent(oneArgPartner, 'devices')).toBe(true);
+    expect(predicateHasParentOrgCheck(oneArgPartner)).toBe(true);
+  });
 });
