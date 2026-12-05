@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next';
 import MfaPolicyOffBanner from '../auth/MfaPolicyOffBanner';
 import { isTabVisible } from './sendingDomains/domainView';
 import { TAB_BY_KEY, tabFromHash, visibleTabGroups, type TabKey } from './partnerSettings/tabRegistry';
+import { isFeatureHiddenForViewer } from '../../lib/featureMaturity';
 import { usePartnersMeUnit } from './partnerSettings/usePartnersMeUnit';
 import { isUnitValid, type SaveUnit } from './partnerSettings/saveUnits';
 import { usePartnerSettingsSave } from './partnerSettings/usePartnerSettingsSave';
@@ -59,7 +60,15 @@ export default function PartnerSettingsPage() {
   const { currentPartnerId, isLoading: contextLoading, adoptPartnerId } = useOrgStore();
   const me = usePartnersMeUnit();
   const { partner, state, update, loading, error } = me;
-  const [activeTab, setActiveTab] = useState<TabKey>('company');
+  const [requestedTab, setActiveTab] = useState<TabKey>('company');
+  // Hidden features the server previews. A tab of a hidden, un-previewed
+  // feature never renders, whether reached from the rail or a `#hash` deep
+  // link: the page shows the default tab instead (derived, so its panel never
+  // mounts even for one render).
+  const previewFeatures = useFeaturesStore(s => s.previewFeatures);
+  const requestedFeature = TAB_BY_KEY[requestedTab].feature;
+  const activeTab: TabKey =
+    requestedFeature && isFeatureHiddenForViewer(requestedFeature, previewFeatures) ? 'company' : requestedTab;
   // A status-line link asks for a field to be focused once its tab has rendered.
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide) !== false;
@@ -160,8 +169,6 @@ export default function PartnerSettingsPage() {
 
   const callerVerificationVisible = useCallerVerificationEnabled();
   const callerVerificationSettled = useFeaturesStore(s => s.loaded);
-  // Hidden features the server previews: their tabs (if any) stay off the rail otherwise.
-  const previewFeatures = useFeaturesStore(s => s.previewFeatures);
 
   // Registry hash resolution is independent of visibility, so `#sending-domains`
   // and `#caller-verification` keep resolving; visibility trims the rendered nav.
