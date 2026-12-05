@@ -114,6 +114,80 @@ async function policyText(tx: TransactionSql, relation: string): Promise<string[
   return rows.map((r) => r.line);
 }
 
+type PolicyTexts = Record<string, { qual: string | null; withCheck: string | null }>;
+const POLICY_NAMES = [
+  'breeze_org_isolation_delete', 'breeze_org_isolation_insert', 'breeze_org_isolation_select', 'breeze_org_isolation_update',
+];
+const ROUND_TRIP_OK = { perRowChanged: 4, threeArgAfterPerRow: 0, perStatementChanged: 4, sameTextAgain: true };
+
+// Each policy's stored text by name and slot, read under a pinned search_path
+// (the caller's search_path is put back afterwards).
+async function pinnedText(tx: TransactionSql, relation: string): Promise<PolicyTexts> {
+  const [saved] = await tx<{ path: string }[]>`SELECT current_setting('search_path') AS path`;
+  await tx`SELECT set_config('search_path', 'pg_catalog, pg_temp', true)`;
+  const rows = await tx<{ name: string; qual: string | null; with_check: string | null }[]>`
+    SELECT p.polname AS name, pg_get_expr(p.polqual, p.polrelid) AS qual,
+           pg_get_expr(p.polwithcheck, p.polrelid) AS with_check
+      FROM pg_catalog.pg_policy p
+     WHERE p.polrelid = ${relation}::regclass
+     ORDER BY p.polname
+  `;
+  await tx`SELECT set_config('search_path', ${saved!.path}, true)`;
+  return Object.fromEntries(rows.map((r) => [r.name, { qual: r.qual, withCheck: r.with_check }]));
+}
+
+// The text the rewriter stores for a relation's policies: brought to the
+// one-argument form, then converted, inside the caller's transaction.
+async function rewriterText(tx: TransactionSql, relation: string): Promise<PolicyTexts> {
+  await tx`SELECT public.breeze_policy_predicates_set(${relation}::regclass, 'per_row')`;
+  const [row] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_set(${relation}::regclass, 'per_statement') AS n`;
+  expect(row!.n).toBe(4);
+  return pinnedText(tx, relation);
+}
+
+// A born relation goes back to the one-argument form and returns to the same text.
+async function bornRoundTrip(tx: TransactionSql, relation: string) {
+  const born = await pinnedText(tx, relation);
+  const [perRow] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_set(${relation}::regclass, 'per_row') AS n`;
+  const afterPerRow = await policyForms(tx, [relation]);
+  const [perStatement] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_set(${relation}::regclass, 'per_statement') AS n`;
+  const again = await pinnedText(tx, relation);
+  return {
+    perRowChanged: perRow!.n, threeArgAfterPerRow: afterPerRow.threeArg, perStatementChanged: perStatement!.n,
+    sameTextAgain: JSON.stringify(again) === JSON.stringify(born),
+  };
+}
+
+// An existing bucket leaf of metric_rollups outside the given month.
+async function existingMetricLeaf(tx: TransactionSql, notMonth: string | null): Promise<string> {
+  const [leaf] = await tx<{ name: string }[]>`
+    SELECT format('%I.%I', n.nspname, c.relname) AS name
+      FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind = 'r'
+       AND c.relname ~ '^metric_rollups_y[0-9]{4}m[0-9]{2}_(5m|1h|1d)$'
+       AND (${notMonth}::text IS NULL OR c.relname NOT LIKE ${`${notMonth ?? ''}\\_%`})
+     ORDER BY c.relname
+     LIMIT 1
+  `;
+  expect(leaf).toBeDefined();
+  return leaf!.name;
+}
+
+// An existing raw interface sample leaf other than the given one.
+async function existingSampleLeaf(tx: TransactionSql, notName: string | null): Promise<string> {
+  const [leaf] = await tx<{ name: string }[]>`
+    SELECT format('%I.%I', n.nspname, c.relname) AS name
+      FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind = 'r'
+       AND c.relname ~ '^topology_interface_samples_raw_p[0-9]{8}$'
+       AND c.relname IS DISTINCT FROM ${notName}::text
+     ORDER BY c.relname
+     LIMIT 1
+  `;
+  expect(leaf).toBeDefined();
+  return leaf!.name;
+}
+
 interface Snapshot {
   metricTree: number;
   sampleTree: number;
@@ -214,7 +288,16 @@ describe('policy predicate canary list and new partitions', () => {
             CROSS JOIN LATERAL unnest(c.reloptions) AS o
            WHERE c.relkind = 'r'
         `;
-        return { relations: tree.length, oneArgPolicies: forms.oneArg, threeArgPolicies: forms.threeArg, leafReloptions: opts!.leaf_reloptions };
+        // The text the rewriter stores, from an existing leaf of the same table.
+        const existing = await existingMetricLeaf(tx, name);
+        const expected = await rewriterText(tx, existing);
+        const born: Record<string, PolicyTexts> = {};
+        for (const relation of tree) born[relation] = await pinnedText(tx, relation);
+        const roundTrip = await bornRoundTrip(tx, `public.${name}_5m`);
+        return {
+          relations: tree.length, oneArgPolicies: forms.oneArg, threeArgPolicies: forms.threeArg,
+          leafReloptions: opts!.leaf_reloptions, expected, born, roundTrip,
+        };
       },
     );
     // The month and its three bucket leaves.
@@ -222,6 +305,9 @@ describe('policy predicate canary list and new partitions', () => {
     expect(r.oneArgPolicies).toBe(0);
     expect(r.threeArgPolicies).toBe(4 * r.relations);
     expect(r.leafReloptions).toEqual(expect.arrayContaining([expect.stringMatching(/^autovacuum_/)]));
+    expect(Object.keys(r.expected).sort()).toEqual(POLICY_NAMES);
+    for (const texts of Object.values(r.born)) expect(texts).toEqual(r.expected);
+    expect(r.roundTrip).toEqual(ROUND_TRIP_OK);
   });
 
   it('a new topology interface sample partition is born in the statement-context form', async () => {
@@ -252,30 +338,28 @@ describe('policy predicate canary list and new partitions', () => {
       },
       async (tx, name) => {
         const forms = await policyForms(tx, [`public.${name}`]);
-        return { oneArgPolicies: forms.oneArg, threeArgPolicies: forms.threeArg };
+        const expected = await rewriterText(tx, await existingSampleLeaf(tx, name));
+        const born = await pinnedText(tx, `public.${name}`);
+        const roundTrip = await bornRoundTrip(tx, `public.${name}`);
+        return { oneArgPolicies: forms.oneArg, threeArgPolicies: forms.threeArg, expected, born, roundTrip };
       },
     );
-    expect(r).toEqual({ oneArgPolicies: 0, threeArgPolicies: 4 });
+    expect({ oneArgPolicies: r.oneArgPolicies, threeArgPolicies: r.threeArgPolicies })
+      .toEqual({ oneArgPolicies: 0, threeArgPolicies: 4 });
+    expect(Object.keys(r.expected).sort()).toEqual(POLICY_NAMES);
+    expect(r.born).toEqual(r.expected);
+    expect(r.roundTrip).toEqual(ROUND_TRIP_OK);
   });
 
-  it('an existing partition keeps its stored text when its function runs again', async () => {
+  it('an existing metric_rollups partition keeps its stored text when its function runs again', async () => {
     const r = await inRolledBack(
       owner,
       async (tx) => {
-        const [leaf] = await tx<{ name: string }[]>`
-          SELECT c.relname AS name
-            FROM pg_catalog.pg_partition_tree(${METRIC_ROOT}::regclass) t
-            JOIN pg_catalog.pg_class c ON c.oid = t.relid
-           WHERE c.relkind = 'r' AND c.relname ~ '^metric_rollups_y[0-9]{4}m[0-9]{2}_(5m|1h|1d)$'
-           ORDER BY c.relname
-           LIMIT 1
-        `;
-        expect(leaf).toBeDefined();
-        const qualified = `public.${leaf!.name}`;
+        const qualified = await existingMetricLeaf(tx, null);
         await tx`SELECT public.breeze_policy_predicates_set(${qualified}::regclass, 'per_row')`;
         const forms = await policyForms(tx, [qualified]);
         const text = await policyText(tx, qualified);
-        await tx`SELECT public.breeze_converge_metric_rollup_rls(${leaf!.name})`;
+        await tx`SELECT public.breeze_converge_metric_rollup_rls(${qualified.replace(/^public\./, '')})`;
         return { qualified, forms, text };
       },
       async (tx, before) => ({
@@ -288,6 +372,69 @@ describe('policy predicate canary list and new partitions', () => {
     expect(r.after.forms).toEqual(r.before.forms);
     expect(r.after.text).toEqual(r.before.text);
   });
+
+  it('an existing topology interface sample partition keeps its stored text when its function runs again', async () => {
+    const r = await inRolledBack(
+      owner,
+      async (tx) => {
+        const qualified = await existingSampleLeaf(tx, null);
+        await tx`SELECT public.breeze_policy_predicates_set(${qualified}::regclass, 'per_row')`;
+        const forms = await policyForms(tx, [qualified]);
+        const text = await policyText(tx, qualified);
+        await tx`SELECT public.breeze_converge_topology_interface_sample_rls(${qualified.replace(/^public\./, '')})`;
+        return { qualified, forms, text };
+      },
+      async (tx, before) => ({
+        before,
+        after: { forms: await policyForms(tx, [before.qualified]), text: await policyText(tx, before.qualified) },
+      }),
+    );
+    expect(r.before.forms).toEqual({ oneArg: 4, threeArg: 0 });
+    expect(r.before.text).toHaveLength(4);
+    expect(r.after.forms).toEqual(r.before.forms);
+    expect(r.after.text).toEqual(r.before.text);
+  });
+
+  it('the canary list does not wait for a lock held on a metric_rollups partition', async () => {
+    const [leaf] = await owner<{ name: string }[]>`
+      SELECT format('%I.%I', n.nspname, c.relname) AS name
+        FROM pg_catalog.pg_inherits i
+        JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE i.inhparent = ${METRIC_ROOT}::regclass
+       ORDER BY 1
+       LIMIT 1
+    `;
+    expect(leaf).toBeDefined();
+    const holder = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    // The server ends the hold itself if this process stops before releasing it.
+    const holding = holder.unsafe(`SET idle_in_transaction_session_timeout = '15s'`).then(() => holder.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL lock_timeout = '2s'`);
+      await tx.unsafe(`LOCK TABLE ONLY ${leaf!.name} IN ACCESS EXCLUSIVE MODE`);
+      locked();
+      await released;
+    }));
+    try {
+      await Promise.race([isLocked, holding]);
+      const outcome = await owner.begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL lock_timeout = '200ms'`);
+        await tx.unsafe(`SET LOCAL statement_timeout = '5s'`);
+        return canaryNames(tx);
+      }).then((names) => ({ names, error: null as string | null }), (err: { code?: string; message?: string }) => ({
+        names: [] as string[], error: `${err.code ?? ''} ${err.message ?? String(err)}`,
+      }));
+      expect(outcome.error).toBeNull();
+      expect(outcome.names).toContain(leaf!.name);
+    } finally {
+      release();
+      await holding.catch(() => undefined);
+      await holder.end();
+    }
+  }, 30_000);
 
   it('leaves the partition trees, the stored policies and the ledger as it found them', async () => {
     expect(await snapshot(owner)).toEqual(start);

@@ -7,7 +7,9 @@
 --    public.snmp_metrics, public.software_inventory and every member of the
 --    public.metric_rollups partition tree (the root included), each only if
 --    it exists, without duplicates, ordered by name. It returns an empty
---    array, never NULL, and does not raise when a table is missing.
+--    array, never NULL, and does not raise when a table is missing. The tree
+--    is read from pg_inherits, which takes no lock on the partitions, so a
+--    lock held on one of them does not make the function wait.
 -- 2. public.breeze_converge_metric_rollup_rls(text) and
 --    public.breeze_converge_topology_interface_sample_rls(text) are
 --    redefined with their latest bodies, changed only in the three policy
@@ -33,25 +35,28 @@ LANGUAGE sql
 STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
+  WITH RECURSIVE tree(rel) AS (
+    SELECT pg_catalog.to_regclass('public.metric_rollups')
+    UNION
+    SELECT i.inhrelid::regclass
+      FROM pg_catalog.pg_inherits i
+      JOIN tree ON i.inhparent = tree.rel::oid
+  ),
+  listed(rel) AS (
+    SELECT pg_catalog.to_regclass(root)
+      FROM unnest(ARRAY[
+        'public.devices',
+        'public.device_metrics',
+        'public.audit_logs',
+        'public.device_event_logs',
+        'public.snmp_metrics',
+        'public.software_inventory'
+      ]) AS root
+    UNION ALL
+    SELECT tree.rel FROM tree
+  )
   SELECT coalesce(array_agg(t.rel ORDER BY t.rel::text COLLATE "C"), '{}'::regclass[])
-    FROM (
-      SELECT DISTINCT r.rel
-        FROM (
-          SELECT pg_catalog.to_regclass(root) AS rel
-            FROM unnest(ARRAY[
-              'public.devices',
-              'public.device_metrics',
-              'public.audit_logs',
-              'public.device_event_logs',
-              'public.snmp_metrics',
-              'public.software_inventory'
-            ]) AS root
-          UNION ALL
-          SELECT tree.relid::regclass
-            FROM pg_catalog.pg_partition_tree(pg_catalog.to_regclass('public.metric_rollups')) AS tree
-        ) AS r
-       WHERE r.rel IS NOT NULL
-    ) AS t
+    FROM (SELECT DISTINCT listed.rel FROM listed WHERE listed.rel IS NOT NULL) AS t
 $$;
 REVOKE ALL ON FUNCTION public.breeze_policy_predicate_canary_tables() FROM PUBLIC;
 
