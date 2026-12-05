@@ -9,7 +9,8 @@
  *
  * W2 #11085 — the run card decides a pending step inline (Wisp delegation),
  * so each intent carries the caller's OWN pending, unexpired approval row: its
- * id (the decide endpoint's handle) and the card's label. LEFT JOIN on the
+ * id (the decide endpoint's handle), the card's label and the impact text the
+ * Approvals inbox shows for that row. LEFT JOIN on the
  * caller's user id, so another approver's row is never exposed (RLS on
  * approval_requests is user-scoped too); a caller with no row gets nulls.
  * The decide route re-checks everything.
@@ -37,6 +38,7 @@ export async function selectRunIntentsForCaller(args: {
       decidedVia: actionIntents.decidedVia,
       approvalRequestId: approvalRequests.id,
       actionLabel: approvalRequests.actionLabel,
+      riskSummary: approvalRequests.riskSummary,
     })
     .from(actionIntents)
     .leftJoin(approvalRequests, and(

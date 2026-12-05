@@ -75,6 +75,8 @@ interface PolledIntent {
   actionLabel?: string | null;
   /** The CALLER's own pending approval_requests row; null when they cannot decide it. */
   approvalRequestId?: string | null;
+  /** That row's impact text, as the Approvals inbox shows it; null alongside approvalRequestId. */
+  riskSummary?: string | null;
 }
 
 interface AiRunCardProps {
@@ -438,6 +440,14 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
                   </span>
                 )}
               </div>
+              {intent.riskSummary && (
+                <p
+                  data-testid={`ai-run-card-step-impact-${intent.id}`}
+                  className="mt-1 whitespace-pre-wrap break-words text-foreground/80"
+                >
+                  {intent.riskSummary}
+                </p>
+              )}
               {intent.approvalRequestId ? (
                 <div className="mt-1.5 flex gap-1.5">
                   <button
