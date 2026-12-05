@@ -16,23 +16,25 @@ const (
 	// aptIndexMaxAge is how old the package index may be before a scan
 	// refreshes it. Scans run on a schedule and on demand; an hour keeps
 	// results current without sending every scan to the mirrors.
+	//
+	// Freshness is judged only by this provider's own last refresh that it
+	// verified as clean. Neither apt's success stamp
+	// (/var/lib/apt/periodic/update-success-stamp) nor the mtime of
+	// /var/lib/apt/lists is trusted: the stamp is touched by a
+	// Post-Invoke-Success hook that also fires when `apt-get update` exits 0
+	// after a failed fetch, and a failed update can still rewrite some lists.
+	// The cost is one refresh per agent start.
 	aptIndexMaxAge = time.Hour
-
-	// aptUpdateStampPath is touched by apt's Post-Invoke-Success hook
-	// (/etc/apt/apt.conf.d/15update-stamp on Ubuntu, used by
-	// apt.systemd.daily) after every successful `apt-get update`, by anyone.
-	// Hosts without the hook simply never look fresh here, and the provider
-	// falls back to its own record of its last successful refresh. The
-	// mtime of /var/lib/apt/lists is deliberately not used: a failed update
-	// can still rewrite some lists and would make a stale index look fresh.
-	aptUpdateStampPath = "/var/lib/apt/periodic/update-success-stamp"
 
 	// aptUpdateTimeout bounds the whole refresh, lock wait included. It is
 	// shorter than patchScanTimeout so the listing that follows still runs.
 	aptUpdateTimeout = 90 * time.Second
 
-	// aptUpdateLockWaitSeconds is how long `apt-get update` waits for the
-	// apt/dpkg lock (unattended-upgrades, another apt run) before failing.
+	// aptUpdateLockWaitSeconds is passed as DPkg::Lock::Timeout to
+	// `apt-get update`. That key governs the dpkg frontend lock; whether a
+	// given apt release also waits on the lists lock is unverified. If it does
+	// not, a refresh that collides with unattended-upgrades fails at once and
+	// the scan is reported degraded, never clean.
 	aptUpdateLockWaitSeconds = 60
 
 	// aptMutateLockWaitSeconds is the same wait for install and remove,
@@ -60,9 +62,8 @@ type aptRunner func(aptExec) ([]byte, error)
 // portable lets its tests run on every CI platform. Only defaults_linux.go
 // registers it.
 type AptProvider struct {
-	run       aptRunner
-	now       func() time.Time
-	statMtime func(path string) (time.Time, error)
+	run aptRunner
+	now func() time.Time
 
 	refreshMu   sync.Mutex
 	lastRefresh time.Time // last successful index refresh by this provider
@@ -70,16 +71,12 @@ type AptProvider struct {
 
 // NewAptProvider creates a new AptProvider.
 func NewAptProvider() *AptProvider {
-	return &AptProvider{run: runAptExec, now: time.Now, statMtime: fileMtime}
+	return &AptProvider{run: runAptExec, now: time.Now}
 }
 
-func fileMtime(path string) (time.Time, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return info.ModTime(), nil
-}
+// aptParseEnv pins the locale for commands whose output the provider parses:
+// apt translates its messages, and the failure detection matches English.
+var aptParseEnv = []string{"LC_ALL=C", "LANGUAGE=C"}
 
 // runAptExec runs e with argv kept as a slice (never a shell string) and stdin
 // left nil, which os/exec connects to the null device.
@@ -92,6 +89,9 @@ func runAptExec(e aptExec) ([]byte, error) {
 		cmd.Env = append(os.Environ(), e.Env...)
 	}
 	cmd.Stdin = nil
+	// apt's fetch helpers inherit the output pipe; do not let one that
+	// outlives a killed apt-get hold the call past its timeout.
+	cmd.WaitDelay = 10 * time.Second
 	var output []byte
 	var err error
 	if e.Combined {
@@ -99,7 +99,7 @@ func runAptExec(e aptExec) ([]byte, error) {
 	} else {
 		output, err = cmd.Output()
 	}
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return output, fmt.Errorf("%s timed out after %s: %w", e.Name, e.Timeout, ctx.Err())
 	}
 	return output, err
@@ -127,7 +127,7 @@ func (a *AptProvider) Name() string {
 func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 	refreshErr := a.refreshIndex()
 
-	output, err := a.run(aptExec{Timeout: patchScanTimeout, Name: "apt", Args: []string{"list", "--upgradable"}})
+	output, err := a.run(aptExec{Timeout: patchScanTimeout, Env: aptParseEnv, Name: "apt", Args: []string{"list", "--upgradable"}})
 	if err != nil {
 		if refreshErr != nil {
 			return nil, fmt.Errorf("apt list failed: %w (index refresh also failed: %v)", err, refreshErr)
@@ -181,24 +181,27 @@ func (a *AptProvider) refreshIndex() error {
 	if indexFresh(a.lastRefresh, now) {
 		return nil
 	}
-	if stamp, err := a.statMtime(aptUpdateStampPath); err == nil && indexFresh(stamp, now) {
-		return nil
-	}
 
 	args := append([]string{"-q"}, aptenv.LockTimeoutOption(aptUpdateLockWaitSeconds)...)
 	args = append(args, "update")
 	output, err := a.run(aptExec{
 		Timeout:  aptUpdateTimeout,
-		Env:      aptenv.NoninteractiveEnv(nil),
+		Env:      aptenv.NoninteractiveEnv(aptParseEnv),
 		Combined: true,
 		Name:     "apt-get",
 		Args:     args,
 	})
+	problem := aptUpdateProblem(output)
 	if err != nil {
-		return fmt.Errorf("apt-get update failed, package index may be stale: %w: %s", err, truncatePatchOutput(output))
+		detail := problem
+		if detail == "" {
+			// The reason is at the end, after the Hit:/Get: lines.
+			detail = tailPatchOutput(output)
+		}
+		return fmt.Errorf("apt-get update failed, package index may be stale: %w: %s", err, tailPatchOutput([]byte(detail)))
 	}
-	if problem := aptUpdateProblem(output); problem != "" {
-		return fmt.Errorf("apt-get update could not refresh every index, package index may be stale: %s", truncatePatchOutput([]byte(problem)))
+	if problem != "" {
+		return fmt.Errorf("apt-get update could not refresh every index, package index may be stale: %s", tailPatchOutput([]byte(problem)))
 	}
 
 	a.lastRefresh = now
@@ -206,7 +209,7 @@ func (a *AptProvider) refreshIndex() error {
 }
 
 // indexFresh reports whether a refresh at t is recent enough to skip another.
-// A time in the future (clock moved backwards, bad stamp) is not trusted.
+// A time in the future (the clock moved backwards) is not trusted.
 func indexFresh(t, now time.Time) bool {
 	if t.IsZero() || t.After(now.Add(time.Minute)) {
 		return false
@@ -215,10 +218,12 @@ func indexFresh(t, now time.Time) bool {
 }
 
 // aptUpdateProblem returns the lines of `apt-get update` output that mean the
-// index was not fully refreshed even though apt exited 0. apt only warns
-// ("W: Failed to fetch ...", "W: Some index files failed to download") when a
-// mirror is unreachable and keeps the old lists. Other warnings, such as a
-// source configured twice, do not affect freshness and are ignored.
+// index was not fully refreshed. apt exits 0 and only warns ("W: Failed to
+// fetch ...", "W: Some index files failed to download", "W: GPG error ...")
+// when a mirror is unreachable or a signature does not verify, and keeps the
+// old lists. apt <= 1.4 prints "Err http://..." with no colon. Other warnings,
+// such as a source configured twice, do not affect freshness and are ignored.
+// The command runs with LC_ALL=C so these strings are not translated.
 func aptUpdateProblem(output []byte) string {
 	var problems []string
 	scanner := newPatchScanner(output)
@@ -227,7 +232,10 @@ func aptUpdateProblem(output []byte) string {
 		switch {
 		case strings.HasPrefix(line, "E:"),
 			strings.HasPrefix(line, "Err:"),
+			strings.HasPrefix(line, "Err "),
 			strings.Contains(line, "Failed to fetch"),
+			strings.Contains(line, "GPG error"),
+			strings.Contains(line, "signature verification"),
 			strings.Contains(line, "Some index files failed to download"):
 			problems = append(problems, line)
 		}

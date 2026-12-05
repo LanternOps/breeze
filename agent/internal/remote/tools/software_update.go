@@ -206,6 +206,9 @@ func updateSoftwareLinux(name, version string) error {
 	if isProtectedLinuxPackage(name) {
 		return fmt.Errorf("refusing to update protected package %q", name)
 	}
+	if err := validateLinuxPackageTarget(name); err != nil {
+		return err
+	}
 
 	if err := runUpdateAttempts(name, buildLinuxUpdateAttempts(name, version)); err != nil {
 		return err

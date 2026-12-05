@@ -307,7 +307,21 @@ func uninstallSoftwareLinux(name string) error {
 		return fmt.Errorf("refusing to uninstall protected package %q", name)
 	}
 
+	if err := validateLinuxPackageTarget(name); err != nil {
+		return err
+	}
 	return runUninstallAttempts(name, buildLinuxUninstallAttempts(name))
+}
+
+// validateLinuxPackageTarget rejects a name apt-get would not read literally.
+// validateSoftwareName already refuses a leading "-"; a trailing "-" is apt's
+// "remove this package" modifier even inside `install`, so "libc6-" sent as an
+// update would remove libc6 (#13263).
+func validateLinuxPackageTarget(name string) error {
+	if strings.HasSuffix(strings.TrimSpace(name), "-") {
+		return fmt.Errorf("invalid package name %q: must not end with '-'", name)
+	}
+	return nil
 }
 
 // aptGetLockWaitSeconds is how long an apt-get attempt waits for the dpkg

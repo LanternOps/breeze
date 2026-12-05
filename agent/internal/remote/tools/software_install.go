@@ -896,12 +896,6 @@ func (b *lockedBuffer) Bytes() []byte {
 	return append([]byte(nil), b.buf.Bytes()...)
 }
 
-// runInstallerCommand runs one installer command. Its third return says the
-// installer's descendants were still holding the output pipes when the wrapper
-// exited — i.e. the real setup is probably still running, which post-install
-// detection must account for before declaring the rule unsatisfied.
-// successExitCodes extends the built-in success codes for this one command
-// (see installerExitIndicatesSuccess); nil means the defaults only.
 // debInstallerArgs is the dpkg argv for installing a downloaded .deb. A changed
 // conffile keeps the admin's version instead of prompting (#13263).
 func debInstallerArgs(localPath string) []string {
@@ -918,6 +912,12 @@ func installerEnv(fileType string, base []string) []string {
 	return base
 }
 
+// runInstallerCommand runs one installer command. Its third return says the
+// installer's descendants were still holding the output pipes when the wrapper
+// exited — i.e. the real setup is probably still running, which post-install
+// detection must account for before declaring the rule unsatisfied.
+// successExitCodes extends the built-in success codes for this one command
+// (see installerExitIndicatesSuccess); nil means the defaults only.
 func runInstallerCommand(ctx context.Context, cmd *exec.Cmd, fileType string, successExitCodes []uint32) (int, string, bool, error) {
 	cmd.Env = installerEnv(fileType, procoutput.ApplyEnv(os.Environ()))
 	// EXE installers are typically wrappers: they spawn the real setup (which

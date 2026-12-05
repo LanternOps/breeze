@@ -90,3 +90,14 @@ func TestDebInstallerNoninteractive(t *testing.T) {
 		t.Fatalf("msi env got apt vars: %v", env)
 	}
 }
+
+// apt reads a trailing "-" as "remove this package" even inside install, so a
+// name like "libc6-" must not reach apt-get through update or uninstall.
+func TestLinuxSoftwareRejectsTrailingDashNames(t *testing.T) {
+	if err := updateSoftwareLinux("libc6-", ""); err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Errorf("updateSoftwareLinux(libc6-) err = %v, want rejection", err)
+	}
+	if err := uninstallSoftwareLinux("firefox-"); err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Errorf("uninstallSoftwareLinux(firefox-) err = %v, want rejection", err)
+	}
+}

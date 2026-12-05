@@ -3,7 +3,6 @@ package patching
 import (
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -54,18 +53,14 @@ var aptTestNow = time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 
 const aptUpgradableOutput = "Listing... Done\nopenssl/jammy-updates 3.0.2-0ubuntu1.18 amd64 [upgradable from: 3.0.2-0ubuntu1.17]\ncurl/jammy-security 7.81.0-1ubuntu1.20 amd64 [upgradable from: 7.81.0-1ubuntu1.19]\n"
 
-// newTestApt builds a provider whose stamp file is absent unless stamp is set.
-func newTestApt(f *fakeApt, stamp *time.Time) *AptProvider {
-	return &AptProvider{
-		run: f.run,
-		now: func() time.Time { return aptTestNow },
-		statMtime: func(string) (time.Time, error) {
-			if stamp == nil {
-				return time.Time{}, os.ErrNotExist
-			}
-			return *stamp, nil
-		},
+// newTestApt builds a provider with a fixed clock. lastRefresh, when set, is
+// the provider's own last clean refresh.
+func newTestApt(f *fakeApt, lastRefresh *time.Time) *AptProvider {
+	a := &AptProvider{run: f.run, now: func() time.Time { return aptTestNow }}
+	if lastRefresh != nil {
+		a.lastRefresh = *lastRefresh
 	}
+	return a
 }
 
 func envHas(env []string, kv string) bool { return slices.Contains(env, kv) }
@@ -97,8 +92,10 @@ func TestAptScanRefreshesIndexBeforeListing(t *testing.T) {
 	if update.Timeout <= 0 || update.Timeout > patchScanTimeout {
 		t.Errorf("update timeout = %s, want bounded within the scan timeout", update.Timeout)
 	}
-	if !envHas(update.Env, "DEBIAN_FRONTEND=noninteractive") {
-		t.Errorf("update env %v missing DEBIAN_FRONTEND", update.Env)
+	for _, kv := range []string{"DEBIAN_FRONTEND=noninteractive", "LC_ALL=C", "LANGUAGE=C"} {
+		if !envHas(update.Env, kv) {
+			t.Errorf("update env %v missing %s (output is matched in English)", update.Env, kv)
+		}
 	}
 	if len(patches) != 2 || patches[0].ID != "openssl" || patches[1].ID != "curl" {
 		t.Fatalf("patches = %+v", patches)
@@ -111,6 +108,10 @@ func TestAptScanRefreshFailureIsNotAClean(t *testing.T) {
 		// apt-get update exits 0 when a mirror is unreachable and only warns.
 		"fetch warnings, exit 0": {out: []byte("Err:1 http://archive.example.invalid jammy InRelease\n  Temporary failure resolving 'archive.example.invalid'\nW: Failed to fetch http://archive.example.invalid/dists/jammy/InRelease  Temporary failure resolving\nW: Some index files failed to download. They have been ignored, or old ones used instead.\n")},
 		"error line, exit 0":     {out: []byte("E: The repository 'http://archive.example.invalid jammy Release' is not signed.\n")},
+		// apt <= 1.4 (Ubuntu 16.04, Debian 9) has no colon after Err.
+		"old apt Err line":       {out: []byte("Err http://archive.example.invalid xenial InRelease\n  Could not resolve\n")},
+		"gpg error":              {out: []byte("W: GPG error: http://archive.example.invalid jammy InRelease: The following signatures were invalid: EXPKEYSIG 0123456789ABCDEF\n")},
+		"signature verification": {out: []byte("W: An error occurred during the signature verification. The repository is not updated and the previous index files will be used.\n")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Empty list: without the fix this is reported as "up to date".
@@ -164,18 +165,18 @@ func TestAptScanListFailureIsAnError(t *testing.T) {
 func TestAptScanRefreshFreshness(t *testing.T) {
 	cases := []struct {
 		name        string
-		stamp       *time.Time
+		last        *time.Time
 		wantRefresh bool
 	}{
-		{"no stamp", nil, true},
-		{"stamp recent", ptrTime(aptTestNow.Add(-10 * time.Minute)), false},
-		{"stamp old", ptrTime(aptTestNow.Add(-aptIndexMaxAge - time.Minute)), true},
-		{"stamp in the future", ptrTime(aptTestNow.Add(time.Hour)), true},
+		{"never refreshed", nil, true},
+		{"refreshed recently", ptrTime(aptTestNow.Add(-10 * time.Minute)), false},
+		{"refreshed too long ago", ptrTime(aptTestNow.Add(-aptIndexMaxAge - time.Minute)), true},
+		{"refresh time in the future", ptrTime(aptTestNow.Add(time.Hour)), true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeApt{responses: map[string]fakeAptResponse{"list": {out: []byte(aptUpgradableOutput)}}}
-			if _, err := newTestApt(f, tc.stamp).Scan(); err != nil {
+			if _, err := newTestApt(f, tc.last).Scan(); err != nil {
 				t.Fatalf("Scan() error = %v", err)
 			}
 			refreshed := slices.Contains(f.callKeys(), "update")
@@ -297,3 +298,51 @@ func TestParseAptUpgradable(t *testing.T) {
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }
+
+func TestAptUpdateErrorKeepsTheReasonFromTheTail(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 2000; i++ {
+		fmt.Fprintf(&b, "Hit:%d http://archive.example.invalid/repo%d jammy InRelease\n", i, i)
+	}
+	b.WriteString("E: Could not get lock /var/lib/apt/lists/lock. It is held by process 4242 (apt-get)\n")
+	f := &fakeApt{responses: map[string]fakeAptResponse{
+		"update": {out: []byte(b.String()), err: errors.New("exit status 100")},
+		"list":   {out: []byte("Listing... Done\n")},
+	}}
+	_, err := newTestApt(f, nil).Scan()
+	if err == nil || !strings.Contains(err.Error(), "held by process 4242") {
+		t.Fatalf("error lost the E: reason at the end of the output: %.300v", err)
+	}
+}
+
+func TestAptDegradedErrorNamesTheProblemOnce(t *testing.T) {
+	f := &fakeApt{responses: map[string]fakeAptResponse{"update": {err: errors.New("exit status 100")}}}
+	_, err := NewPatchManager(newTestApt(f, nil)).Scan()
+	if err == nil || strings.Count(err.Error(), "degraded") != 1 {
+		t.Fatalf("err = %v, want exactly one 'degraded'", err)
+	}
+}
+
+// apt reads a trailing "-" on an install target as "remove this package" (and
+// a trailing "+" on a remove target as "install"), so a server-supplied name
+// like "libc6-" must never reach apt-get.
+func TestAptRejectsTrailingModifierNames(t *testing.T) {
+	for _, name := range []string{"libc6-", "openssh-server-"} {
+		f := &fakeApt{}
+		a := newTestApt(f, nil)
+		if _, err := a.Install(name); err == nil {
+			t.Errorf("Install(%q) accepted", name)
+		}
+		if err := a.Uninstall(name); err == nil {
+			t.Errorf("Uninstall(%q) accepted", name)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%q reached apt: %v", name, f.callKeys())
+		}
+	}
+	// Real package names end in "+" (g++, libstdc++6 is fine either way).
+	f := &fakeApt{}
+	if _, err := newTestApt(f, nil).Install("g++"); err != nil {
+		t.Errorf("Install(g++) rejected: %v", err)
+	}
+}

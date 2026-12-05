@@ -4556,7 +4556,7 @@ func (h *Heartbeat) collectPatchInventory() ([]map[string]any, []map[string]any,
 		}
 
 		if scanErr != nil && installedErr != nil {
-			return pendingItems, installedItems, coveredSources, fmt.Errorf("patch scan failed: %v; installed scan failed: %v", scanErr, installedErr)
+			return pendingItems, installedItems, coveredSources, fmt.Errorf("patch scan failed: %w; installed scan failed: %w", scanErr, installedErr)
 		}
 		if scanErr != nil {
 			return pendingItems, installedItems, coveredSources, scanErr

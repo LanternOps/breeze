@@ -65,7 +65,7 @@ func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 		if errors.As(err, &degraded) {
 			// Report what was found, but do not count the provider as
 			// covered and keep the error with the result (#13263).
-			errs = append(errs, fmt.Errorf("%s scan degraded: %w", provider.ID(), err))
+			errs = append(errs, fmt.Errorf("%s %w", provider.ID(), err))
 			patches = append(patches, m.decorateAvailable(provider.ID(), providerPatches)...)
 			continue
 		}
