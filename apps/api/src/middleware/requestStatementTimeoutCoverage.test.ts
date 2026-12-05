@@ -125,6 +125,36 @@ function isInsideCallArgument(inner: ts.Node, wrapper: string): boolean {
   return false;
 }
 
+/** The function declaration, method or constructor (`'constructor'`) named `name` in `source`. */
+function declarationNamed(source: ts.SourceFile, name: string): ts.Node {
+  let found: ts.Node | undefined;
+  const visit = (n: ts.Node): void => {
+    if (found) return;
+    if (
+      (name === 'constructor' && ts.isConstructorDeclaration(n))
+      || ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && n.name !== undefined && n.name.getText() === name)
+    ) {
+      found = n;
+      return;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(source);
+  expect(found, `${name} in ${source.fileName}`).toBeDefined();
+  return found!;
+}
+
+/** Every call under `node` whose callee is written exactly `callee` (e.g. `task.run`, `this.foo`, `bar`). */
+function callsWithCallee(node: ts.Node, callee: string): ts.CallExpression[] {
+  const out: ts.CallExpression[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && n.expression.getText() === callee) out.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(node);
+  return out;
+}
+
 /** Every `….get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY)` call under `node`. */
 function mcpSkipChecks(node: ts.Node): ts.CallExpression[] {
   const out: ts.CallExpression[] = [];
@@ -376,9 +406,39 @@ describe('request statement limit coverage', () => {
       expect(filesCalling(BUDGET_EXIT)).toEqual(Object.keys(DETACHED).sort());
     });
 
-    it('deferred after-exit work starts detached from it (startAfterContextExitTask)', () => {
-      const fn = functionNamed(parse('db/index.ts'), 'startAfterContextExitTask');
-      expect(countCalls(fn, BUDGET_EXIT)).toBe(1);
+    /**
+     * Each detached site, pinned at the exact work it detaches: the named call
+     * (inside the named function or method) must sit inside the argument of
+     * `runDetachedFromRequest`, so moving the exit elsewhere in the same file
+     * fails here.
+     */
+    const DETACHED_SITES: ReadonlyArray<readonly [file: string, scope: string | null, callee: string, what: string]> = [
+      ['db/index.ts', 'startAfterContextExitTask', 'task.run', 'deferred after-exit / after-commit work'],
+      ['services/streamingSessionManager.ts', null, 'this.runBackgroundProcessor', 'the AI chat turn processor start'],
+      ['services/streamingSessionManager.ts', 'constructor', 'setInterval', 'the session eviction timer'],
+      ['services/streamingSessionManager.ts', 'markSessionsExpired', 'dbWriteExpectingRows', 'the session expiry writes'],
+      ['services/wisp/turnEnd.ts', 'scheduleWispTurnEndAfterDone', 'scheduleDetached', 'post-turn work'],
+      ['routes/officeAddin/tickets.ts', null, 'draftPromise.then', 'late draft settlement'],
+      ['routes/portal/agreements.ts', 'fireAndForget', 'work', 'agreement notification and signed-copy delivery'],
+      ['services/trustPage/servingSet.ts', 'scheduleServingSetRebuild', 'rebuildServingSetFromDb', 'the serving-set self-heal rebuild'],
+    ];
+
+    it.each(DETACHED_SITES)('%s detaches exactly at %s → %s() (%s)', (file, scope, callee, _what) => {
+      const source = parse(file);
+      const root = scope === null ? source : declarationNamed(source, scope);
+      const calls = callsWithCallee(root, callee);
+      expect(calls.length, `${file}: ${callee}() in ${scope ?? 'the file'}`).toBeGreaterThan(0);
+      for (const call of calls) {
+        expect(isInsideCallArgument(call, BUDGET_EXIT), `${file}: ${callee}() inside ${BUDGET_EXIT}`).toBe(true);
+      }
+    });
+
+    it('every file that detaches has its sites pinned above', () => {
+      expect([...new Set(DETACHED_SITES.map(([file]) => file))].sort()).toEqual(Object.keys(DETACHED).sort());
+    });
+
+    it('scheduleDetached (the Wisp post-turn body) is only ever called through the detached entry point', () => {
+      expect(countCalls(parse('services/wisp/turnEnd.ts'), 'scheduleDetached')).toBe(1);
     });
 
     it('the AI chat turn processor starts detached from it, so its tool calls carry no request limit', () => {
