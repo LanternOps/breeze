@@ -1607,6 +1607,28 @@ describe('BackupTab', () => {
       expect(screen.queryByTestId('backup-hyperv-consistency-checkpoint-note')).toBeNull();
     });
 
+    it('keeps a stored crashConsistentFallback untouched and renders no control for it', async () => {
+      answers({ 'org-1': true });
+      renderTab(
+        hypervLink({
+          consistencyType: 'application',
+          method: 'checkpoint',
+          crashConsistentFallback: true,
+        }),
+      );
+      await screen.findByTestId('backup-hyperv-method');
+      expect(screen.queryByTestId('backup-hyperv-crash-fallback')).toBeNull();
+      expect(screen.queryByText(/crash-consistent backup instead/i)).toBeNull();
+      expect((await savedTargets()).crashConsistentFallback).toBe(true);
+    });
+
+    it('never adds crashConsistentFallback to a policy that did not have it', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByTestId('backup-hyperv-method');
+      expect(await savedTargets()).not.toHaveProperty('crashConsistentFallback');
+    });
+
     it('drops method when the type switch is confirmed (same as consistencyType)', async () => {
       answers({ 'org-1': true });
       renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));

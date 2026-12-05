@@ -62,6 +62,9 @@ type DraftSelections = {
     consistencyType: string;
     // #13125: `checkpoint` uploads a production checkpoint's disks in place.
     method: HypervBackupMethod;
+    // Stored by the API but not editable here: carried through load → save
+    // untouched so saving a profile never drops it. The UI never sets it.
+    crashConsistentFallback?: true;
     excludeVms: string[];
   };
 };
@@ -117,6 +120,7 @@ function inflateSelections(stored: Record<string, unknown> | null | undefined): 
       consistencyType:
         typeof s.hyperv.consistencyType === "string" ? s.hyperv.consistencyType : "application",
       method: s.hyperv.method === "checkpoint" ? "checkpoint" : "export",
+      ...(s.hyperv.crashConsistentFallback === true ? { crashConsistentFallback: true as const } : {}),
       excludeVms: Array.isArray(s.hyperv.excludeVms) ? (s.hyperv.excludeVms as string[]) : [],
     };
   }
@@ -273,6 +277,9 @@ function buildSelectionsPayload(selections: DraftSelections): Record<string, unk
       // Export is the server default: leave it off the wire so a profile that
       // never had a method is saved exactly as before.
       ...(selections.hyperv.method === "checkpoint" ? { method: "checkpoint" } : {}),
+      ...(selections.hyperv.crashConsistentFallback === true
+        ? { crashConsistentFallback: true }
+        : {}),
       excludeVms: selections.hyperv.excludeVms,
     },
   };

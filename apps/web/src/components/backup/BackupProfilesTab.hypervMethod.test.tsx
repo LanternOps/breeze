@@ -154,6 +154,22 @@ describe('BackupProfilesTab Hyper-V backup method (#13125 W07b)', () => {
     expect(await patchedHyperv()).not.toHaveProperty('method');
   });
 
+  it('keeps a stored crashConsistentFallback untouched and renders no control for it', async () => {
+    setup(profile({ method: 'checkpoint', crashConsistentFallback: true }), true);
+    await openEditor();
+    await screen.findByTestId('backup-profile-hyperv-method');
+    expect(screen.queryByTestId('backup-profile-hyperv-crash-fallback')).toBeNull();
+    expect(screen.queryByText(/crash-consistent backup instead/i)).toBeNull();
+    expect((await patchedHyperv()).crashConsistentFallback).toBe(true);
+  });
+
+  it('never adds crashConsistentFallback to a profile that did not have it', async () => {
+    setup(profile({ method: 'checkpoint' }), true);
+    await openEditor();
+    await screen.findByTestId('backup-profile-hyperv-method');
+    expect(await patchedHyperv()).not.toHaveProperty('crashConsistentFallback');
+  });
+
   it('disables the consistency select with the checkpoint method', async () => {
     setup(profile({ method: 'checkpoint', consistencyType: 'crash' }), true);
     await openEditor();
