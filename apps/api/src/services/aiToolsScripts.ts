@@ -95,20 +95,6 @@ const REGISTRY_HIVE_PREFIXES = [
  * when the path carries no recognized hive prefix, mirroring the agent's own
  * `GetPayloadString(payload, "hive", "HKLM")` default.
  */
-/**
- * #13159 — a run cancelled while still pending/queued never reached the device.
- * Its startedAt→completedAt span is queue time to cancel time, not a runtime, so
- * say so explicitly instead of letting a model read it as "ran for 23s".
- */
-function neverReachedDeviceFields(status: string, cancelPrevStatus: string | null | undefined) {
-  return isCancelledBeforeDelivery(status, cancelPrevStatus)
-    ? {
-        reachedDevice: false,
-        note: 'Cancelled before it reached the device: the script never started. startedAt/completedAt are queue and cancel times, not a runtime; there is no duration or exit code.',
-      }
-    : {};
-}
-
 export function splitRegistryKeyPath(keyPath: string): { hive: string; path: string } {
   const upper = keyPath.toUpperCase();
   for (const prefix of REGISTRY_HIVE_PREFIXES) {
@@ -2082,4 +2068,18 @@ function executionStatusCountColumns(): Record<string, SQL<number>> {
       sql<number>`count(*) filter (where ${scriptExecutions.status} = ${status})::int`,
     ]),
   );
+}
+
+/**
+ * #13159 — a run cancelled while still pending/queued never reached the device.
+ * Its startedAt→completedAt span is queue time to cancel time, not a runtime, so
+ * say so explicitly instead of letting a model read it as "ran for 23s".
+ */
+function neverReachedDeviceFields(status: string, cancelPrevStatus: string | null | undefined) {
+  return isCancelledBeforeDelivery(status, cancelPrevStatus)
+    ? {
+        reachedDevice: false,
+        note: 'Cancelled before it reached the device: the script never started. startedAt/completedAt are queue and cancel times, not a runtime; there is no duration or exit code.',
+      }
+    : {};
 }
