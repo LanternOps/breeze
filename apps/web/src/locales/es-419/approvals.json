@@ -207,5 +207,6 @@
       "expired": "Vencida",
       "cancelled": "Cancelada"
     }
-  }
+  },
+  "ticketLink": "Ticket n.º {{number}}"
 }
