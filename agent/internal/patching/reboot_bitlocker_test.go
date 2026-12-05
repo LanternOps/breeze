@@ -177,7 +177,7 @@ func TestRefusedSuspendsAreNotCircuitBreakerAttempts(t *testing.T) {
 	v := pinVolumeFake()
 	v.statusErr = errors.New("access denied")
 	rm.beforeRestart = blGuard(v).BeforeRestart
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if err := rm.ScheduleWithOptions(10*time.Minute, time.Time{}, "Patch", "patch_job", suspendOpts("cmd-7")); err != nil {
 			t.Fatal(err)
 		}

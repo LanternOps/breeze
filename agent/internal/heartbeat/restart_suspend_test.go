@@ -107,7 +107,7 @@ func TestHeartbeatCarriesPendingRestartBitLockerEventsOldestFirst(t *testing.T) 
 	if strings.Contains(string(b), "restartBitLockerEvents") {
 		t.Fatalf("the key must be absent with no events: %s", b)
 	}
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		ticket, _, _ := g.BeforeRestart(context.Background(), fmt.Sprintf("cmd-%02d", i), "reboot", 0)
 		ticket.Issued()
 	}
@@ -123,7 +123,7 @@ func TestHeartbeatCarriesPendingRestartBitLockerEventsOldestFirst(t *testing.T) 
 
 func TestServerAcknowledgementDeletesEvents(t *testing.T) {
 	g := useRestartSuspend(t, &rsVolume{st: restartsuspend.Status{Installed: false}})
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		ticket, _, _ := g.BeforeRestart(context.Background(), fmt.Sprintf("cmd-%d", i), "reboot", 0)
 		ticket.Issued()
 	}

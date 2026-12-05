@@ -27,6 +27,11 @@ const (
 // errNoVolume: the provider answered but lists no volume for the system drive.
 var errNoVolume = errors.New("no Win32_EncryptableVolume for the system drive")
 
+// errBusy is returned while an earlier call that was given up on is still
+// running: COM calls cannot be cancelled, and a second one would only queue
+// behind the wedged one.
+var errBusy = errors.New("an earlier BitLocker WMI call has not returned; not starting another")
+
 type wmiVolume struct {
 	// mu is taken with TryLock: a call the guard gave up on may still be
 	// running, and a second call would only queue behind it.
@@ -148,7 +153,7 @@ func (v *wmiVolume) run(fn func(c volumeCtx) error) error {
 }
 
 // dispatchCall calls a method that returns an object.
-func dispatchCall(d *ole.IDispatch, name string, args ...interface{}) (*ole.IDispatch, error) {
+func dispatchCall(d *ole.IDispatch, name string, args ...any) (*ole.IDispatch, error) {
 	v, err := oleutil.CallMethod(d, name, args...)
 	if err != nil {
 		return nil, err
@@ -226,7 +231,7 @@ func stringsProperty(d *ole.IDispatch, name string) ([]string, error) {
 // checking ReturnValue. The caller releases it.
 func execMethod(c volumeCtx, method string, in map[string]int32) (*ole.IDispatch, error) {
 	vol := c.vol
-	args := []interface{}{method}
+	args := []any{method}
 	if len(in) > 0 {
 		inst, err := inParameters(c.services, method, in)
 		if err != nil {

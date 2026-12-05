@@ -9,14 +9,14 @@ import (
 // Review fix: WMI hands CIM string arrays to scripting clients as arrays of
 // VARIANTs, so the protector ids are read element by element and checked.
 func TestStringsFromValues(t *testing.T) {
-	got, err := stringsFromValues([]interface{}{"{a}", "{b}"})
+	got, err := stringsFromValues([]any{"{a}", "{b}"})
 	if err != nil || len(got) != 2 || got[0] != "{a}" || got[1] != "{b}" {
 		t.Fatalf("got (%v, %v)", got, err)
 	}
 	if got, err := stringsFromValues(nil); err != nil || len(got) != 0 {
 		t.Fatalf("empty: got (%v, %v)", got, err)
 	}
-	if _, err := stringsFromValues([]interface{}{"{a}", int32(4)}); err == nil {
+	if _, err := stringsFromValues([]any{"{a}", int32(4)}); err == nil {
 		t.Fatal("a non-string element must be an error, not a guess")
 	}
 }

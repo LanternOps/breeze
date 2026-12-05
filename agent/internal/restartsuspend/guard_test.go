@@ -725,7 +725,7 @@ func TestRecordAndOutboxSurviveNewGuard(t *testing.T) {
 
 func TestOutboxAcknowledgeOldestFirstNeverEvicts(t *testing.T) {
 	h := newHarness(t, &volume{st: Status{Installed: true}})
-	for i := 0; i < 250; i++ {
+	for i := range 250 {
 		ticket, _, _ := h.g.BeforeRestart(context.Background(), fmt.Sprintf("cmd-%d", i), "reboot", 0)
 		ticket.Issued()
 	}
