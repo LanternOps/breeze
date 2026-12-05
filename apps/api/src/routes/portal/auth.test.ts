@@ -236,6 +236,30 @@ describe('portalAuthMiddleware request statement budget', () => {
       else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
     }
   });
+
+  it('runs the inactive-account sign-out continuation with the same budget', async () => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      seedSession();
+      portalUserRow.current = { ...portalUserRow.current!, status: 'disabled' };
+      const app = new Hono();
+      app.use('*', portalAuthMiddleware);
+      app.post('/auth/logout', (c) => c.json({ budget: getRequestStatementBudgetMs() ?? null }));
+
+      const res = await app.request('/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ budget: 4321 });
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
+  });
 });
 
 describe('POST /auth/logout — disabled portal user', () => {

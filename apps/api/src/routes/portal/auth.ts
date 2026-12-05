@@ -351,7 +351,9 @@ export async function portalAuthMiddleware(c: Context, next: Next) {
     if (authMethod === 'cookie') {
       setPortalSessionCookies(c, token);
     }
-    return next();
+    // Like every other authenticated continuation, it runs under the request's
+    // default per-statement limit (requestStatementBudget.ts).
+    return runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => next());
   }
 
   // Org-status gate. Portal sessions live in Redis and were validated against

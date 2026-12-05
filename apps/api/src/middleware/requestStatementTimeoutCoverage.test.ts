@@ -341,7 +341,11 @@ describe('request statement limit coverage', () => {
     const SKIP_BRANCH: ReadonlyArray<readonly [string, (source: ts.SourceFile) => ts.Node[]]> = [
       ['middleware/auth.ts', (s) => callsNamed(s, 'isSelfManagedDbContextRoute')],
       ['middleware/clientAiAuth.ts', (s) => callsNamed(functionNamed(s, 'clientAiAuthMiddleware'), 'isSelfManagedDbContextRoute')],
-      ['routes/portal/auth.ts', (s) => callsNamed(s, 'isSelfManagedDbContextRoute')],
+      // Every authenticated continuation, the inactive-account sign-out included.
+      ['routes/portal/auth.ts', (s) => [
+        ...callsNamed(s, 'isSelfManagedDbContextRoute'),
+        ...callsNamed(functionNamed(s, 'portalAuthMiddleware'), 'next'),
+      ]],
       ...(['middleware/apiKeyAuth.ts', 'middleware/bearerTokenAuth.ts', 'middleware/partnerServicePrincipalMcpAuth.ts'] as const)
         .map((file) => [file, (s: ts.SourceFile) => mcpSkipChecks(s)] as const),
       // Reads and writes: every continuation of the partner API middleware.
