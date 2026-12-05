@@ -8,7 +8,13 @@ import { db, withSystemDbAccessContext } from "../db";
 import { agentVersions } from "../db/schema";
 import { isReadOnlyProbeResult, isReadOnlySqlError, TRANSACTION_READ_ONLY_PROBE_SQL } from "../db/readOnlyDatabase";
 import { isS3Configured, syncDirectory } from "./s3Storage";
-import { binaryStoreDir, RELEASE_MANIFEST_PAIR_DOCS_URL, s3SyncTargets } from "./binaryStores";
+import {
+  binaryStoreDir,
+  isRetainableReleaseVersion,
+  RELEASE_MANIFEST_PAIR_DOCS_URL,
+  s3SyncTargets,
+  versionedS3Prefix,
+} from "./binaryStores";
 import {
   getBinarySource,
   getAgentAutoPromote,
@@ -1111,8 +1117,22 @@ async function reportServerOnlyBoot(paired: string): Promise<void> {
 // so a component can never be uploaded under one prefix and read from another
 // (#7515) — and because every deploy re-runs this, no S3 object a download
 // reads can outlive the release it was staged with.
-async function syncBinaryDirsToS3(): Promise<void> {
+//
+// #12843: each directory is ALSO mirrored to `<prefix>/versions/<version>/`,
+// keyed by the volume's VERSION file (the same version the files are
+// registered under). The unversioned keys follow the volume, which a deploy
+// overwrites in place; the versioned ones are never overwritten by a later
+// release, so a promoted release stays downloadable for a `?version=` pin
+// (install.ps1 always pins) through the deploy -> promote window.
+async function syncBinaryDirsToS3(version: string): Promise<void> {
   if (!isS3Configured()) return;
+  const retainVersion = isRetainableReleaseVersion(version);
+  if (!retainVersion) {
+    console.warn(
+      `[binarySync] not keeping a versioned S3 copy of the binaries: volume version ${JSON.stringify(version)} is not a release version (set BINARY_VERSION_FILE to the volume's VERSION file). ` +
+        "Until it is, a download pinned to an earlier promoted release (the Windows install command always pins) fails after the next deploy until that deploy is promoted (#12843).",
+    );
+  }
   for (const { dir, s3Prefix } of s3SyncTargets()) {
     const result = await syncDirectory(dir, s3Prefix);
     console.log(
@@ -1140,6 +1160,36 @@ async function syncBinaryDirsToS3(): Promise<void> {
         { binary_s3_sync: "upload_failed", binary_s3_prefix: s3Prefix },
       );
     }
+
+    if (retainVersion) {
+      await syncVersionedCopy(dir, versionedS3Prefix(s3Prefix, version));
+    }
+  }
+}
+
+// The kept copy is a second, independent mirror: a failure here never touches
+// the unversioned keys the current release serves. A key that could not be
+// written is tombstoned and deleted by syncDirectory, so a pinned download of
+// this release 409s (as before #12843) rather than serving a partial object.
+async function syncVersionedCopy(dir: string, prefix: string): Promise<void> {
+  const result = await syncDirectory(dir, prefix);
+  console.log(
+    `[binarySync] S3 ${prefix} (kept copy) sync: ${result.uploaded} uploaded, ${result.skipped} skipped` +
+      (result.errors.length > 0 ? `, ${result.errors.length} errors` : ""),
+  );
+  for (const err of result.errors) {
+    console.error(`[binarySync] S3 ${prefix} sync error: ${err}`);
+  }
+  if (result.failedKeys.length > 0) {
+    console.error(
+      `[binarySync] S3_VERSIONED_COPY_FAILED prefix=${prefix} keys=${result.failedKeys.join(",")} — ` +
+        "a download pinned to this release fails after the next deploy until that deploy is promoted",
+    );
+    captureException(
+      new Error(`binary S3 kept-copy sync: ${result.failedKeys.length} upload(s) failed under ${prefix}/`),
+      undefined,
+      { binary_s3_sync: "versioned_copy_failed", binary_s3_prefix: prefix },
+    );
   }
 }
 
@@ -1620,7 +1670,7 @@ export async function syncBinaries(): Promise<void> {
   // server-only (paired) path below writes nothing, so it is left alone.
   if (!pairedBinariesVersion && (await databaseIsReadOnly())) {
     await syncLocalBinariesReadOnly({ agentBinaryDir, version, expectedVersion });
-    await syncBinaryDirsToS3();
+    await syncBinaryDirsToS3(version);
     return;
   }
 
@@ -1681,7 +1731,7 @@ export async function syncBinaries(): Promise<void> {
 
   if (pairedBinariesVersion) {
     await reportServerOnlyBoot(pairedBinariesVersion);
-    await syncBinaryDirsToS3();
+    await syncBinaryDirsToS3(version);
     return;
   }
 
@@ -2077,7 +2127,7 @@ export async function syncBinaries(): Promise<void> {
   await ensureCurrentVersionRegistered();
 
   // Sync to S3 if configured (runs regardless of whether agent binaries were found)
-  await syncBinaryDirsToS3();
+  await syncBinaryDirsToS3(version);
 }
 
 /**
