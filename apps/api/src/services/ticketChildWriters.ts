@@ -297,6 +297,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   // consumes the draft; the comment itself goes through addTicketComment.
   'services/ticketReply/releaseReply.ts::releaseInTransaction': PRE(['ticket_drafts']),
   'services/ticketReply/offerReviewReply.ts::offerReviewReply': PRE(['ticket_drafts']),
+  'services/ticketReply/sendAsAi.ts::saveEdit': PRE(['ticket_drafts']),
 
   // ── Movers ──────────────────────────────────────────────────────────────
   'services/ticketService.ts::moveTicketOrg': {
