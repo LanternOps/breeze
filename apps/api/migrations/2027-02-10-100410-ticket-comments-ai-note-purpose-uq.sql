@@ -1,6 +1,6 @@
 -- @no-transaction
 -- ticket_comments: one AI note per run PER PURPOSE (#4176 W04, sub-issue
--- #12387; column from 2027-02-09-100400-ticket-work-profile.sql).
+-- #12387; column from 2027-02-10-100400-ticket-work-profile.sql).
 --
 --   * ticket_comments_one_ai_note_per_run_purpose_uq
 --       (agent_run_id, COALESCE(ai_note_purpose, 'triage'))

@@ -19,10 +19,10 @@
 -- transaction reads no existing ticket_comments row (ticket_comments is
 -- written by every reply, note, inbound email and import). The per-purpose
 -- unique index is built CONCURRENTLY in
--- 2027-02-09-100410-ticket-comments-ai-note-purpose-uq.sql, which drops the
+-- 2027-02-10-100410-ticket-comments-ai-note-purpose-uq.sql, which drops the
 -- old one-note-per-run index only once the new index is valid, so there is no
 -- window without a constraint. The CHECK is validated in
--- 2027-02-09-100420-ticket-comments-ai-note-purpose-validate.sql. A NOT VALID
+-- 2027-02-10-100420-ticket-comments-ai-note-purpose-validate.sql. A NOT VALID
 -- CHECK is still enforced for every row inserted or updated after this file.
 --
 -- Tenancy: no new table and no policy change. ticket_comments has no org_id

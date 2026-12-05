@@ -502,7 +502,7 @@ export const ticketComments = pgTable('ticket_comments', {
   // (agent_run_id, COALESCE(ai_note_purpose, 'triage')) WHERE agent_run_id IS
   // NOT NULL AND origin_principal_kind = 'ai_agent' — at most one AI-authored
   // comment per run PER PURPOSE (#4176 W04,
-  // 2027-02-09-100410-ticket-comments-ai-note-purpose-uq.sql). It replaced
+  // 2027-02-10-100410-ticket-comments-ai-note-purpose-uq.sql). It replaced
   // P2-4's one-note-per-run `ticket_comments_one_ai_note_per_run_uq`
   // (#4191). Not modeled in Drizzle for the same "partial index" reason as
   // ticketDrafts.ts's ticket_drafts_active_uq.

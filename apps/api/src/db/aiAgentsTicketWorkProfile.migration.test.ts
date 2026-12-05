@@ -8,9 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { AI_AGENT_RUN_PROFILES, AI_NOTE_PURPOSES } from '@breeze/shared';
 
-const FILE = '2027-02-09-100400-ticket-work-profile.sql';
-const INDEX_FILE = '2027-02-09-100410-ticket-comments-ai-note-purpose-uq.sql';
-const VALIDATE_FILE = '2027-02-09-100420-ticket-comments-ai-note-purpose-validate.sql';
+const FILE = '2027-02-10-100400-ticket-work-profile.sql';
+const INDEX_FILE = '2027-02-10-100410-ticket-comments-ai-note-purpose-uq.sql';
+const VALIDATE_FILE = '2027-02-10-100420-ticket-comments-ai-note-purpose-validate.sql';
 const NEWEST_ON_BASE = '2027-02-08-100320-ticket-link-provenance-validate.sql';
 const DIR = new URL('../../migrations/', import.meta.url);
 const read = (f: string) => readFileSync(new URL(f, DIR), 'utf8');

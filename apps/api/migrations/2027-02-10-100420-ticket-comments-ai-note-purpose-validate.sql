@@ -1,5 +1,5 @@
 -- #4176 W04 (sub-issue #12387): validates ticket_comments_ai_note_purpose_chk,
--- which 2027-02-09-100400-ticket-work-profile.sql added NOT VALID. A separate
+-- which 2027-02-10-100400-ticket-work-profile.sql added NOT VALID. A separate
 -- file, so the scan of ticket_comments runs in this file's own short
 -- transaction under SHARE UPDATE EXCLUSIVE, which does not conflict with the
 -- ROW EXCLUSIVE lock writers take: ticket replies, notes, inbound email and
