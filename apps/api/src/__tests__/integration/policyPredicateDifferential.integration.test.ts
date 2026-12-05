@@ -1,0 +1,684 @@
+/**
+ * Tenant policies can call public.breeze_has_org_access(<column>) or the form
+ * that evaluates the caller's tenant context once per statement. With real
+ * rows from two partners, every caller must see, insert, update and delete
+ * exactly the same rows in both forms.
+ *
+ * Each run is one transaction on one connection, always rolled back: the
+ * owner brings every target to one form with public.breeze_policy_predicates_set,
+ * seeds the fixture rows, sets the caller's tenant context the way a request
+ * does, switches to breeze_app and runs the same script, then reads the full
+ * state of every target as the owner.
+ */
+import './setup';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
+import postgres, { type Sql, type TransactionSql } from 'postgres';
+import { cleanupDatabase } from './setup';
+import { createPartner, createOrganization, createSite, createDevice } from './db-utils';
+import { catalogState, ONE_ARG, THREE_ARG, type CatalogState } from './policyPredicateCatalog';
+
+const DATABASE_URL = process.env.DATABASE_URL!;
+const APP_ROLE = 'breeze_app';
+
+type Tenant = 'A' | 'B' | 'C';
+type Role = 'keep' | 'move' | 'update' | 'delete' | 'insert';
+type Kind = 'read' | 'insert' | 'update' | 'delete' | 'upsert';
+type Row = Record<string, unknown>;
+
+interface Tenants {
+  partner1: string;
+  partner2: string;
+  org: Record<Tenant, string>;
+  site: Record<Tenant, string>;
+  device: Record<Tenant, string>;
+}
+
+interface StepOutcome {
+  target: string;
+  step: string;
+  kind: Kind;
+  rows: Row[];
+  rowCount: number | null;
+  sqlstate: string | null;
+  message: string | null;
+}
+
+interface RunResult {
+  caller: { role: string; scope: string; orgIds: string[] | null };
+  steps: StepOutcome[];
+  state: Record<string, Row[]>;
+}
+
+// ---------------------------------------------------------------------------
+// Fixed identifiers: every row a run seeds or inserts has a pre-chosen id, so
+// both runs produce the same ids.
+// ---------------------------------------------------------------------------
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function u(value: string): string {
+  if (!UUID_RE.test(value)) throw new Error(`not a uuid: ${value}`);
+  return `'${value}'::uuid`;
+}
+
+function fixedId(table: number, n: number): string {
+  return `00000000-0000-4000-8000-${String(table).padStart(4, '0')}${String(n).padStart(8, '0')}`;
+}
+
+const ROLE_OFFSET: Record<Role, number> = { keep: 1, move: 2, update: 3, delete: 4, insert: 5 };
+const TENANT_OFFSET: Record<Tenant, number> = { A: 0, B: 10, C: 20 };
+
+function rowId(table: number, tenant: Tenant, role: Role): string {
+  return fixedId(table, TENANT_OFFSET[tenant] + ROLE_OFFSET[role]);
+}
+
+// ---------------------------------------------------------------------------
+// Caller contexts. The seven settings, and the serialization of the id lists,
+// mirror applyAccessContextGucs in apps/api/src/db/index.ts: system scope
+// always writes '*', any other scope writes the ids joined by commas or ''.
+// 'scope none' is a connection with no tenant context; 'malformed list' is a
+// partner scope whose org list does not parse (it holds org A's id).
+// ---------------------------------------------------------------------------
+
+interface Gucs {
+  scope: string;
+  orgId: string;
+  accessibleOrgIds: string;
+  accessiblePartnerIds: string;
+  userId: string;
+  currentPartnerId: string;
+  reportHistoryOrgIds: string;
+}
+
+const CONTEXTS = [
+  'system',
+  'org A',
+  'org B',
+  'partner list {A}',
+  'partner list {A,B}',
+  'scope none',
+  'malformed list',
+] as const;
+type ContextName = (typeof CONTEXTS)[number];
+
+const REFUSE_ALL: ContextName[] = ['scope none', 'malformed list'];
+const PARTIAL: ContextName[] = ['org A', 'org B', 'partner list {A}', 'partner list {A,B}'];
+
+function gucsFor(name: ContextName, t: Tenants): Gucs {
+  const none = { userId: '', reportHistoryOrgIds: '' };
+  switch (name) {
+    case 'system':
+      return { scope: 'system', orgId: '', accessibleOrgIds: '*', accessiblePartnerIds: '*', currentPartnerId: '', ...none };
+    case 'org A':
+      return { scope: 'organization', orgId: t.org.A, accessibleOrgIds: t.org.A, accessiblePartnerIds: '', currentPartnerId: t.partner1, ...none };
+    case 'org B':
+      return { scope: 'organization', orgId: t.org.B, accessibleOrgIds: t.org.B, accessiblePartnerIds: '', currentPartnerId: t.partner2, ...none };
+    case 'partner list {A}':
+      return { scope: 'partner', orgId: '', accessibleOrgIds: t.org.A, accessiblePartnerIds: t.partner1, currentPartnerId: t.partner1, ...none };
+    case 'partner list {A,B}':
+      return { scope: 'partner', orgId: '', accessibleOrgIds: `${t.org.A},${t.org.B}`, accessiblePartnerIds: t.partner1, currentPartnerId: t.partner1, ...none };
+    case 'scope none':
+      return { scope: 'none', orgId: '', accessibleOrgIds: '', accessiblePartnerIds: '', currentPartnerId: '', ...none };
+    case 'malformed list':
+      return { scope: 'partner', orgId: '', accessibleOrgIds: `${t.org.A},not-a-uuid`, accessiblePartnerIds: t.partner1, currentPartnerId: t.partner1, ...none };
+  }
+}
+
+async function applyContext(tx: TransactionSql, g: Gucs): Promise<void> {
+  await tx`select set_config('breeze.scope', ${g.scope}, true), set_config('breeze.org_id', ${g.orgId}, true), set_config('breeze.accessible_org_ids', ${g.accessibleOrgIds}, true), set_config('breeze.accessible_partner_ids', ${g.accessiblePartnerIds}, true), set_config('breeze.user_id', ${g.userId}, true), set_config('breeze.current_partner_id', ${g.currentPartnerId}, true), set_config('breeze.report_history_org_ids', ${g.reportHistoryOrgIds}, true)`;
+}
+
+// ---------------------------------------------------------------------------
+// Targets
+// ---------------------------------------------------------------------------
+
+interface Step { name: string; kind: Kind; sql: string }
+
+interface Target {
+  table: string;
+  no: number;
+  cols: string;
+  // Policies this file expects on the table, by form.
+  policies: number;
+  id(tenant: Tenant, role: Role): string;
+  tenantOf(row: Row, t: Tenants): Tenant | 'other';
+  // The owner's rows for the run, inserted inside the run's transaction.
+  seed(t: Tenants): string[];
+  insert(t: Tenants, id: string, tenant: Tenant): string;
+  moveSet(t: Tenants, to: Tenant): string;
+  inPlaceSet: string;
+  extra?(t: Tenants): Step[];
+}
+
+const ORG_TENANT = (row: Row, t: Tenants): Tenant | 'other' =>
+  row.org_id === t.org.A ? 'A' : row.org_id === t.org.B ? 'B' : row.org_id === t.org.C ? 'C' : 'other';
+
+const SEEDED: Array<[Tenant, Role]> = [['A', 'keep'], ['A', 'move'], ['A', 'update'], ['A', 'delete'],
+  ['B', 'keep'], ['B', 'move'], ['B', 'update'], ['B', 'delete']];
+
+function orgTable(table: string, no: number, policies: number): Target {
+  const target: Target = {
+    table,
+    no,
+    cols: 'id, org_id, label',
+    policies,
+    id: (tenant, role) => rowId(no, tenant, role),
+    tenantOf: ORG_TENANT,
+    seed: (t) => [
+      `INSERT INTO ${table} (id, org_id, label) VALUES `
+      + SEEDED.map(([k, r]) => `(${u(target.id(k, r))}, ${u(t.org[k])}, '${k} ${r}')`).join(', '),
+    ],
+    insert: (t, id, k) => `INSERT INTO ${table} (id, org_id, label) VALUES (${u(id)}, ${u(t.org[k])}, 'inserted ${k}')`,
+    moveSet: (t, to) => `org_id = ${u(t.org[to])}`,
+    inPlaceSet: `label = 'updated'`,
+  };
+  return target;
+}
+
+const PPD_DIRECT = orgTable('public.ppd_direct', 1, 4);
+const PPD_ALL_USING_ONLY = orgTable('public.ppd_all_using_only', 3, 1);
+
+// A permissive policy on org_id and a restrictive one on owner_org_id. The
+// seeded row RESTRICTED belongs to org A but is owned by org B.
+const RESTRICTED = fixedId(2, 40);
+const RESTRICTED_INSERT = fixedId(2, 41);
+const PPD_RESTRICTIVE: Target = {
+  table: 'public.ppd_restrictive',
+  no: 2,
+  cols: 'id, org_id, owner_org_id, label',
+  policies: 2,
+  id: (tenant, role) => rowId(2, tenant, role),
+  tenantOf: ORG_TENANT,
+  seed: (t) => [
+    'INSERT INTO public.ppd_restrictive (id, org_id, owner_org_id, label) VALUES '
+    + SEEDED.map(([k, r]) => `(${u(rowId(2, k, r))}, ${u(t.org[k])}, ${u(t.org[k])}, '${k} ${r}')`).join(', ')
+    + `, (${u(RESTRICTED)}, ${u(t.org.A)}, ${u(t.org.B)}, 'A owned by B')`,
+  ],
+  insert: (t, id, k) =>
+    `INSERT INTO public.ppd_restrictive (id, org_id, owner_org_id, label) VALUES (${u(id)}, ${u(t.org[k])}, ${u(t.org[k])}, 'inserted ${k}')`,
+  moveSet: (t, to) => `org_id = ${u(t.org[to])}`,
+  inPlaceSet: `label = 'updated'`,
+  extra: (t) => [
+    { name: 'insert A row owned by B', kind: 'insert', sql: `INSERT INTO public.ppd_restrictive (id, org_id, owner_org_id, label) VALUES (${u(RESTRICTED_INSERT)}, ${u(t.org.A)}, ${u(t.org.B)}, 'inserted A owned by B') RETURNING id, org_id, owner_org_id, label` },
+    { name: 'update restricted row in place', kind: 'update', sql: `UPDATE public.ppd_restrictive SET label = 'updated' WHERE id = ${u(RESTRICTED)} RETURNING id, org_id, owner_org_id, label` },
+    { name: 'delete restricted row', kind: 'delete', sql: `DELETE FROM public.ppd_restrictive WHERE id = ${u(RESTRICTED)} RETURNING id` },
+  ],
+};
+
+// Upserts on a unique key. Seeded keys are '<tenant> <role>'.
+const upsert = (id: number, org: string, key: string, set: string): string =>
+  `INSERT INTO public.ppd_upsert (id, org_id, key, label) VALUES (${u(fixedId(4, id))}, ${u(org)}, '${key}', 'upserted') `
+  + `ON CONFLICT (key) DO UPDATE SET ${set} RETURNING id, org_id, key, label`;
+const PPD_UPSERT: Target = {
+  table: 'public.ppd_upsert',
+  no: 4,
+  cols: 'id, org_id, key, label',
+  policies: 1,
+  id: (tenant, role) => rowId(4, tenant, role),
+  tenantOf: ORG_TENANT,
+  seed: (t) => [
+    'INSERT INTO public.ppd_upsert (id, org_id, key, label) VALUES '
+    + SEEDED.map(([k, r]) => `(${u(rowId(4, k, r))}, ${u(t.org[k])}, '${k} ${r}', '${k} ${r}')`).join(', '),
+  ],
+  insert: (t, id, k) =>
+    `INSERT INTO public.ppd_upsert (id, org_id, key, label) VALUES (${u(id)}, ${u(t.org[k])}, 'inserted ${k}', 'inserted ${k}')`,
+  moveSet: (t, to) => `org_id = ${u(t.org[to])}`,
+  inPlaceSet: `label = 'updated'`,
+  extra: (t) => [
+    { name: 'upsert onto own A row', kind: 'upsert', sql: upsert(50, t.org.A, 'A keep', 'label = excluded.label') },
+    { name: 'upsert with A values onto B row', kind: 'upsert', sql: upsert(51, t.org.A, 'B keep', 'label = excluded.label') },
+    { name: 'upsert with B values onto B row', kind: 'upsert', sql: upsert(52, t.org.B, 'B keep', 'label = excluded.label') },
+    { name: 'upsert moving A row to B', kind: 'upsert', sql: upsert(53, t.org.A, 'A update', `org_id = ${u(t.org.B)}`) },
+    { name: 'upsert new A key', kind: 'upsert', sql: upsert(54, t.org.A, 'A new', 'label = excluded.label') },
+    { name: 'upsert new B key', kind: 'upsert', sql: upsert(55, t.org.B, 'B new', 'label = excluded.label') },
+  ],
+};
+
+// Visible through the device it points at (an EXISTS over public.devices).
+const DEVICE_TENANT = (row: Row, t: Tenants): Tenant | 'other' =>
+  row.device_id === t.device.A ? 'A' : row.device_id === t.device.B ? 'B' : row.device_id === t.device.C ? 'C' : 'other';
+const PPD_CHILD: Target = {
+  table: 'public.ppd_child',
+  no: 5,
+  cols: 'id, device_id, label',
+  policies: 1,
+  id: (tenant, role) => rowId(5, tenant, role),
+  tenantOf: DEVICE_TENANT,
+  seed: (t) => [
+    'INSERT INTO public.ppd_child (id, device_id, label) VALUES '
+    + SEEDED.map(([k, r]) => `(${u(rowId(5, k, r))}, ${u(t.device[k])}, '${k} ${r}')`).join(', '),
+  ],
+  insert: (t, id, k) => `INSERT INTO public.ppd_child (id, device_id, label) VALUES (${u(id)}, ${u(t.device[k])}, 'inserted ${k}')`,
+  moveSet: (t, to) => `device_id = ${u(t.device[to])}`,
+  inPlaceSet: `label = 'updated'`,
+};
+
+// The real devices table. The factory device of each organization is the
+// in-place update target; the other rows are seeded inside the transaction.
+const deviceValues = (t: Tenants, id: string, k: Tenant, host: string): string =>
+  `(${u(id)}, ${u(t.org[k])}, ${u(t.site[k])}, 'ppd-agent-${id}', '${host}', 'windows', '11', 'amd64', '2.0.0')`;
+const DEVICE_COLS = '(id, org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)';
+const DEVICES: Target = {
+  table: 'public.devices',
+  no: 6,
+  cols: 'id, org_id, site_id, hostname, display_name',
+  policies: 4,
+  id: (tenant, role) => rowId(6, tenant, role),
+  tenantOf: ORG_TENANT,
+  seed: (t) => [
+    `INSERT INTO public.devices ${DEVICE_COLS} VALUES `
+    + SEEDED.filter(([, r]) => r !== 'update').map(([k, r]) => deviceValues(t, rowId(6, k, r), k, `ppd-${k}-${r}`)).join(', '),
+  ],
+  insert: (t, id, k) => `INSERT INTO public.devices ${DEVICE_COLS} VALUES ${deviceValues(t, id, k, `ppd-inserted-${k}`)}`,
+  moveSet: (t, to) => `org_id = ${u(t.org[to])}, site_id = ${u(t.site[to])}`,
+  inPlaceSet: `display_name = 'updated'`,
+};
+
+const TARGETS: Target[] = [PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES];
+const FIXTURE_NAMES = ['ppd_direct', 'ppd_restrictive', 'ppd_all_using_only', 'ppd_upsert', 'ppd_child'];
+
+function idOf(target: Target, t: Tenants, tenant: Tenant, role: Role): string {
+  if (target === DEVICES && role === 'update') return t.device[tenant];
+  return target.id(tenant, role);
+}
+
+function script(target: Target, t: Tenants): Step[] {
+  const { table, cols } = target;
+  const id = (k: Tenant, r: Role) => idOf(target, t, k, r);
+  const read = (name: string): Step => ({ name, kind: 'read', sql: `SELECT ${cols} FROM ${table} ORDER BY id` });
+  return [
+    read('read before'),
+    ...(['A', 'B', 'C'] as Tenant[]).map((k): Step => ({
+      name: `insert ${k}`, kind: 'insert', sql: `${target.insert(t, id(k, 'insert'), k)} RETURNING ${cols}`,
+    })),
+    { name: 'move A row to B', kind: 'update', sql: `UPDATE ${table} SET ${target.moveSet(t, 'B')} WHERE id = ${u(id('A', 'move'))} RETURNING ${cols}` },
+    { name: 'move B row to A', kind: 'update', sql: `UPDATE ${table} SET ${target.moveSet(t, 'A')} WHERE id = ${u(id('B', 'move'))} RETURNING ${cols}` },
+    { name: 'update A row in place', kind: 'update', sql: `UPDATE ${table} SET ${target.inPlaceSet} WHERE id = ${u(id('A', 'update'))} RETURNING ${cols}` },
+    { name: 'update B row in place', kind: 'update', sql: `UPDATE ${table} SET ${target.inPlaceSet} WHERE id = ${u(id('B', 'update'))} RETURNING ${cols}` },
+    { name: 'delete A row', kind: 'delete', sql: `DELETE FROM ${table} WHERE id = ${u(id('A', 'delete'))} RETURNING id` },
+    { name: 'delete B row', kind: 'delete', sql: `DELETE FROM ${table} WHERE id = ${u(id('B', 'delete'))} RETURNING id` },
+    ...(target.extra?.(t) ?? []),
+    read('read after'),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Fixture tables
+// ---------------------------------------------------------------------------
+
+const DROP_FIXTURES = `DROP TABLE IF EXISTS ${FIXTURE_NAMES.map((n) => `public.${n}`).join(', ')} CASCADE`;
+
+const CREATE_FIXTURES = `
+  CREATE TABLE public.ppd_direct (id uuid PRIMARY KEY, org_id uuid NOT NULL, label text NOT NULL);
+  ALTER TABLE public.ppd_direct ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY ppd_direct_select ON public.ppd_direct FOR SELECT USING (breeze_has_org_access(org_id));
+  CREATE POLICY ppd_direct_insert ON public.ppd_direct FOR INSERT WITH CHECK (breeze_has_org_access(org_id));
+  CREATE POLICY ppd_direct_update ON public.ppd_direct FOR UPDATE
+    USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+  CREATE POLICY ppd_direct_delete ON public.ppd_direct FOR DELETE USING (breeze_has_org_access(org_id));
+
+  CREATE TABLE public.ppd_restrictive (id uuid PRIMARY KEY, org_id uuid NOT NULL, owner_org_id uuid NOT NULL, label text NOT NULL);
+  ALTER TABLE public.ppd_restrictive ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY ppd_restrictive_tenant ON public.ppd_restrictive FOR ALL
+    USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+  CREATE POLICY ppd_restrictive_owner ON public.ppd_restrictive AS RESTRICTIVE FOR ALL
+    USING (breeze_has_org_access(owner_org_id)) WITH CHECK (breeze_has_org_access(owner_org_id));
+
+  CREATE TABLE public.ppd_all_using_only (id uuid PRIMARY KEY, org_id uuid NOT NULL, label text NOT NULL);
+  ALTER TABLE public.ppd_all_using_only ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY ppd_all_using_only_tenant ON public.ppd_all_using_only FOR ALL USING (breeze_has_org_access(org_id));
+
+  CREATE TABLE public.ppd_upsert (id uuid PRIMARY KEY, org_id uuid NOT NULL, key text NOT NULL UNIQUE, label text NOT NULL);
+  ALTER TABLE public.ppd_upsert ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY ppd_upsert_tenant ON public.ppd_upsert FOR ALL
+    USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+
+  CREATE TABLE public.ppd_child (id uuid PRIMARY KEY, device_id uuid NOT NULL, label text NOT NULL);
+  ALTER TABLE public.ppd_child ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY ppd_child_device ON public.ppd_child FOR ALL
+    USING (EXISTS (SELECT 1 FROM public.devices d
+                    WHERE d.id = ppd_child.device_id AND breeze_has_org_access(d.org_id)))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.devices d
+                         WHERE d.id = ppd_child.device_id AND breeze_has_org_access(d.org_id)));
+
+  GRANT SELECT, INSERT, UPDATE, DELETE ON ${FIXTURE_NAMES.map((n) => `public.${n}`).join(', ')} TO ${APP_ROLE};
+`;
+
+// The deliberate control: ppd_direct calls the three-argument helper with a
+// literal system scope instead of the two lookups.
+const WRONG_POLICY = `public.breeze_has_org_access(org_id, 'system'::text, NULL::uuid[])`;
+const INSTALL_WRONG_POLICY = `
+  ALTER POLICY ppd_direct_select ON public.ppd_direct USING (${WRONG_POLICY});
+  ALTER POLICY ppd_direct_insert ON public.ppd_direct WITH CHECK (${WRONG_POLICY});
+  ALTER POLICY ppd_direct_update ON public.ppd_direct USING (${WRONG_POLICY}) WITH CHECK (${WRONG_POLICY});
+  ALTER POLICY ppd_direct_delete ON public.ppd_direct USING (${WRONG_POLICY});
+`;
+
+// ---------------------------------------------------------------------------
+// The runner
+// ---------------------------------------------------------------------------
+
+let owner: Sql;
+let tenants: Tenants;
+
+function plain(rows: readonly Row[]): Row[] {
+  return rows.map((r) => ({ ...r }));
+}
+
+const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+// Every column of the table, ordered by id. A timestamp column is compared
+// only as set or not set: defaults and triggers stamp the transaction's clock,
+// which differs between the two runs.
+async function tableState(tx: TransactionSql, table: string): Promise<Row[]> {
+  const cols = await tx<{ name: string; ts: boolean }[]>`
+    SELECT a.attname AS name,
+           a.atttypid IN ('timestamp'::regtype, 'timestamptz'::regtype) AS ts
+      FROM pg_catalog.pg_attribute a
+     WHERE a.attrelid = ${table}::regclass AND a.attnum > 0 AND NOT a.attisdropped
+     ORDER BY a.attnum
+  `;
+  const list = cols.map((c) => (c.ts ? `(${quoteIdent(c.name)} IS NOT NULL) AS ${quoteIdent(c.name)}` : quoteIdent(c.name)));
+  return plain(await tx.unsafe(`SELECT ${list.join(', ')} FROM ${table} ORDER BY id`));
+}
+
+async function dependents(tx: TransactionSql, fn: string): Promise<Record<string, number>> {
+  const rows = await tx<{ tbl: string; n: number }[]>`
+    SELECT format('%I.%I', n.nspname, c.relname) AS tbl, count(DISTINCT p.oid)::int AS n
+      FROM pg_catalog.pg_policy p
+      JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
+     WHERE d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = ${fn}::regprocedure
+       AND c.oid = ANY (${TARGETS.map((x) => x.table)}::regclass[])
+     GROUP BY 1
+  `;
+  return Object.fromEntries(rows.map((r) => [r.tbl, r.n]));
+}
+
+async function runStep(tx: TransactionSql, target: Target, step: Step): Promise<StepOutcome> {
+  const base = { target: target.table, step: step.name, kind: step.kind };
+  try {
+    const result = await tx.savepoint((sp) => sp.unsafe(step.sql));
+    return { ...base, rows: plain(result as unknown as Row[]), rowCount: result.count, sqlstate: null, message: null };
+  } catch (err) {
+    if (!(err instanceof postgres.PostgresError)) throw err;
+    return { ...base, rows: [], rowCount: null, sqlstate: err.code, message: err.message };
+  }
+}
+
+type Form = 'per_row' | 'per_statement';
+interface RunOptions { convert: boolean; control?: 'wrong ppd_direct policy' }
+
+const ROLLED_BACK = new Error('rolled back');
+
+async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult> {
+  const t = tenants;
+  const form: Form = opts.convert ? 'per_statement' : 'per_row';
+  let result: RunResult | undefined;
+  try {
+    await owner.begin('isolation level read committed', async (tx) => {
+      await tx`SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '60s', true)`;
+
+      // Bring every target to the run's form. The first run never assumes the
+      // tables start in the one-argument form.
+      const changed: Record<string, number> = {};
+      for (const target of TARGETS) {
+        const [row] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_set(${target.table}::regclass, ${form}) AS n`;
+        changed[target.table] = row!.n;
+      }
+      if (opts.convert) {
+        expect(changed).toEqual(Object.fromEntries(TARGETS.map((x) => [x.table, x.policies])));
+      }
+      if (opts.control) await tx.unsafe(INSTALL_WRONG_POLICY);
+
+      const all = Object.fromEntries(TARGETS.map((x) => [x.table, x.policies]));
+      expect({ one: await dependents(tx, ONE_ARG), three: await dependents(tx, THREE_ARG) })
+        .toEqual(opts.convert ? { one: {}, three: all } : { one: all, three: {} });
+
+      // A device write takes its organization's partner-export lock, and
+      // within one transaction those locks must be taken in ascending id
+      // order. Taking all three up front makes every device write's outcome
+      // independent of the generated organization ids.
+      await tx`SELECT public.breeze_partner_export_lock_orgs_exclusive(${[t.org.A, t.org.B, t.org.C]}::uuid[])`;
+      for (const target of TARGETS) for (const s of target.seed(t)) await tx.unsafe(s);
+
+      await applyContext(tx, gucsFor(name, t));
+      await tx.unsafe(`SET LOCAL ROLE ${APP_ROLE}`);
+      const [caller] = await tx<{ role: string; scope: string; org_ids: string[] | null }[]>`
+        SELECT current_user::text AS role, public.breeze_current_scope() AS scope,
+               public.breeze_accessible_org_ids()::text[] AS org_ids
+      `;
+      expect(caller!.role).toBe(APP_ROLE);
+
+      const steps: StepOutcome[] = [];
+      for (const target of TARGETS) {
+        for (const step of script(target, t)) steps.push(await runStep(tx, target, step));
+      }
+
+      await tx`RESET ROLE`;
+      const state: Record<string, Row[]> = {};
+      for (const target of TARGETS) state[target.table] = await tableState(tx, target.table);
+
+      result = { caller: { role: caller!.role, scope: caller!.scope, orgIds: caller!.org_ids }, steps, state };
+      throw ROLLED_BACK;
+    });
+  } catch (err) {
+    if (err !== ROLLED_BACK) throw err;
+  }
+  if (!result) throw new Error('the run produced no result');
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Assertion helpers
+// ---------------------------------------------------------------------------
+
+function stepOf(run: RunResult, target: Target, name: string): StepOutcome {
+  const s = run.steps.find((x) => x.target === target.table && x.step === name);
+  if (!s) throw new Error(`no step ${name} on ${target.table}`);
+  return s;
+}
+
+const isWrite = (s: StepOutcome) => s.kind !== 'read';
+
+function tenantsSeen(run: RunResult, target: Target, step = 'read before'): Array<Tenant | 'other'> {
+  return [...new Set(stepOf(run, target, step).rows.map((r) => target.tenantOf(r, tenants)))].sort();
+}
+
+function stateTenant(run: RunResult, target: Target, id: string): Tenant | 'other' | 'absent' {
+  const row = run.state[target.table]!.find((r) => r.id === id);
+  return row ? target.tenantOf(row, tenants) : 'absent';
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe('org-access policy forms on two tenants', () => {
+  let baseline: CatalogState;
+  let withFixtures: CatalogState;
+
+  beforeAll(async () => {
+    owner = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    await owner.unsafe(DROP_FIXTURES);
+    await deleteFixtureLedgerRows();
+    baseline = await catalogState(owner);
+    await owner.unsafe(CREATE_FIXTURES);
+    withFixtures = await catalogState(owner);
+  });
+
+  // The shared setup truncates the tenant tables before every test, so the
+  // committed tenant rows are created for each test.
+  beforeEach(async () => {
+    const partner1 = await createPartner();
+    const partner2 = await createPartner();
+    const orgA = await createOrganization({ partnerId: partner1.id });
+    const orgB = await createOrganization({ partnerId: partner2.id });
+    // Org C is in no caller's list: a write into it is refused for every
+    // caller except system scope.
+    const orgC = await createOrganization({ partnerId: partner2.id });
+    const siteA = await createSite({ orgId: orgA.id });
+    const siteB = await createSite({ orgId: orgB.id });
+    const siteC = await createSite({ orgId: orgC.id });
+    const deviceA = await createDevice({ orgId: orgA.id, siteId: siteA.id });
+    const deviceB = await createDevice({ orgId: orgB.id, siteId: siteB.id });
+    const deviceC = await createDevice({ orgId: orgC.id, siteId: siteC.id });
+    tenants = {
+      partner1: partner1.id,
+      partner2: partner2.id,
+      org: { A: orgA.id, B: orgB.id, C: orgC.id },
+      site: { A: siteA.id, B: siteB.id, C: siteC.id },
+      device: { A: deviceA.id, B: deviceB.id, C: deviceC.id },
+    };
+  });
+
+  // Each run rolled back: no converted policy and no ledger row remains.
+  afterEach(async () => {
+    expect(await catalogState(owner)).toEqual(withFixtures);
+  });
+
+  async function deleteFixtureLedgerRows() {
+    await owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      await tx`
+        DELETE FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = ANY (${FIXTURE_NAMES}::text[])
+      `;
+    });
+  }
+
+  afterAll(async () => {
+    const problems: string[] = [];
+    const step = async (label: string, fn: () => Promise<unknown>) => {
+      try { await fn(); } catch (err) { problems.push(`${label}: ${(err as Error).message}`); }
+    };
+    await step('drop fixture tables', () => owner.unsafe(DROP_FIXTURES));
+    await step('delete fixture ledger rows', deleteFixtureLedgerRows);
+    await step('delete tenant rows', () => cleanupDatabase());
+    await step('the database is as this file found it', async () => {
+      expect(await catalogState(owner)).toEqual(baseline);
+      const [left] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM public.organizations
+         WHERE id = ANY (${Object.values(tenants?.org ?? {})}::uuid[])
+      `;
+      expect(left!.n).toBe(0);
+    });
+    await owner.end();
+    if (problems.length > 0) throw new Error(`cleanup failed:\n${problems.join('\n')}`);
+  });
+
+  it.each(CONTEXTS)('reads and writes are identical in both policy forms for %s', async (ctx) => {
+    const oldRun = await runScript(ctx, { convert: false });
+    const newRun = await runScript(ctx, { convert: true });
+    expect(newRun).toEqual(oldRun);
+  });
+
+  it('the comparison detects a policy that ignores the caller context', async () => {
+    const oldRun = await runScript('org A', { convert: false });
+    const wrongRun = await runScript('org A', { convert: true, control: 'wrong ppd_direct policy' });
+    expect(wrongRun).not.toEqual(oldRun);
+
+    // The difference is confined to the table with the wrong policy.
+    const differing = oldRun.steps
+      .filter((s, i) => JSON.stringify(s) !== JSON.stringify(wrongRun.steps[i]))
+      .map((s) => s.target);
+    expect([...new Set(differing)]).toEqual([PPD_DIRECT.table]);
+    for (const target of TARGETS.filter((x) => x !== PPD_DIRECT)) {
+      expect(wrongRun.state[target.table], target.table).toEqual(oldRun.state[target.table]);
+    }
+
+    // Visible rows differ: the wrong policy shows org B's rows to org A.
+    expect(tenantsSeen(oldRun, PPD_DIRECT)).toEqual(['A']);
+    expect(tenantsSeen(wrongRun, PPD_DIRECT)).toEqual(['A', 'B']);
+    // A write outcome differs: the insert into org B is refused, then allowed.
+    expect(stepOf(oldRun, PPD_DIRECT, 'insert B').sqlstate).toBe('42501');
+    expect(stepOf(wrongRun, PPD_DIRECT, 'insert B')).toMatchObject({ sqlstate: null, rowCount: 1 });
+  });
+
+  it.each(PARTIAL)('the script both refuses and allows for %s', async (ctx) => {
+    const run = await runScript(ctx, { convert: false });
+    expect(run.steps.some((s) => isWrite(s) && s.sqlstate === '42501')).toBe(true);
+    expect(run.steps.some((s) => isWrite(s) && (s.rowCount ?? 0) > 0)).toBe(true);
+    expect(run.steps.some((s) => s.kind === 'read' && s.rows.length > 0)).toBe(true);
+    for (const target of TARGETS) {
+      expect(stepOf(run, target, 'insert C').sqlstate, target.table).toBe('42501');
+    }
+  });
+
+  it.each(REFUSE_ALL)('%s sees nothing and every write is refused', async (ctx) => {
+    const run = await runScript(ctx, { convert: false });
+    const system = await runScript('system', { convert: false });
+    for (const s of run.steps) {
+      if (s.kind === 'read') expect(s.rows, `${s.target} ${s.step}`).toEqual([]);
+      else expect(s.rowCount ?? 0, `${s.target} ${s.step}`).toBe(0);
+      if (s.kind === 'insert' || s.kind === 'upsert') expect(s.sqlstate, `${s.target} ${s.step}`).toBe('42501');
+    }
+    // Nothing changed: the state equals the seeded rows, which system scope
+    // reads before it writes anything.
+    for (const target of TARGETS) {
+      const seededIds = stepOf(system, target, 'read before').rows.map((r) => r.id);
+      expect(run.state[target.table]!.map((r) => r.id), target.table).toEqual(seededIds);
+    }
+  });
+
+  it('the one-argument form isolates org A from org B on every target', async () => {
+    const run = await runScript('org A', { convert: false });
+    expect(run.caller).toEqual({ role: APP_ROLE, scope: 'organization', orgIds: [tenants.org.A] });
+    for (const target of TARGETS) {
+      const at = (step: string) => stepOf(run, target, step);
+      expect(tenantsSeen(run, target), target.table).toEqual(['A']);
+      expect(tenantsSeen(run, target, 'read after'), target.table).toEqual(['A']);
+      expect(at('insert A'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });
+      expect(at('insert B').sqlstate, target.table).toBe('42501');
+      expect(at('move A row to B').sqlstate, target.table).toBe('42501');
+      expect(stateTenant(run, target, idOf(target, tenants, 'A', 'move')), target.table).toBe('A');
+      expect(at('move B row to A'), target.table).toMatchObject({ sqlstate: null, rowCount: 0 });
+      expect(at('update A row in place'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });
+      expect(at('update B row in place'), target.table).toMatchObject({ sqlstate: null, rowCount: 0 });
+      expect(at('delete B row'), target.table).toMatchObject({ sqlstate: null, rowCount: 0 });
+      expect(stateTenant(run, target, idOf(target, tenants, 'B', 'delete')), target.table).toBe('B');
+    }
+  });
+
+  it('system scope sees every row and every write succeeds on every target', async () => {
+    const run = await runScript('system', { convert: false });
+    for (const target of TARGETS) {
+      // Org C's only row is its factory device.
+      expect(tenantsSeen(run, target), target.table).toEqual(target === DEVICES ? ['A', 'B', 'C'] : ['A', 'B']);
+    }
+    for (const s of run.steps.filter(isWrite)) {
+      expect({ sqlstate: s.sqlstate, rowCount: s.rowCount }, `${s.target} ${s.step}`).toEqual({ sqlstate: null, rowCount: 1 });
+    }
+  });
+
+  it('a caller holding both organizations sees and writes both on every target', async () => {
+    const run = await runScript('partner list {A,B}', { convert: false });
+    for (const target of TARGETS) {
+      expect(tenantsSeen(run, target), target.table).toEqual(['A', 'B']);
+      expect(stepOf(run, target, 'insert B'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });
+      expect(stepOf(run, target, 'update B row in place'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });
+    }
+  });
+
+  it('the restrictive policy refuses what it forbids', async () => {
+    const orgA = await runScript('org A', { convert: false });
+    expect(stepOf(orgA, PPD_RESTRICTIVE, 'read before').rows.map((r) => r.id)).not.toContain(RESTRICTED);
+    expect(stepOf(orgA, PPD_RESTRICTIVE, 'insert A row owned by B').sqlstate).toBe('42501');
+    expect(stepOf(orgA, PPD_RESTRICTIVE, 'update restricted row in place')).toMatchObject({ sqlstate: null, rowCount: 0 });
+    expect(stepOf(orgA, PPD_RESTRICTIVE, 'delete restricted row')).toMatchObject({ sqlstate: null, rowCount: 0 });
+
+    const both = await runScript('partner list {A,B}', { convert: false });
+    expect(stepOf(both, PPD_RESTRICTIVE, 'read before').rows.map((r) => r.id)).toContain(RESTRICTED);
+    expect(stepOf(both, PPD_RESTRICTIVE, 'insert A row owned by B')).toMatchObject({ sqlstate: null, rowCount: 1 });
+    expect(stepOf(both, PPD_RESTRICTIVE, 'update restricted row in place')).toMatchObject({ sqlstate: null, rowCount: 1 });
+  });
+
+  it('an upsert onto a row the caller cannot see is refused', async () => {
+    const run = await runScript('org A', { convert: false });
+    expect(stepOf(run, PPD_UPSERT, 'upsert onto own A row')).toMatchObject({ sqlstate: null, rowCount: 1 });
+    expect(stepOf(run, PPD_UPSERT, 'upsert with A values onto B row').sqlstate).toBe('42501');
+    expect(stepOf(run, PPD_UPSERT, 'upsert moving A row to B').sqlstate).toBe('42501');
+    expect(stepOf(run, PPD_UPSERT, 'upsert new B key').sqlstate).toBe('42501');
+  });
+});
