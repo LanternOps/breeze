@@ -250,6 +250,7 @@ apps/api/src/db/aiAgentsAssessmentProfile.migration.test.ts
 apps/api/src/db/aiAgentsPatchProfile.migration.test.ts
 apps/api/src/db/aiAgentsResearchKind.migration.test.ts
 apps/api/src/db/aiAgentsTicketWorkProfile.migration.test.ts
+apps/api/src/db/aiAgentsToolCapabilitiesChosen.migration.test.ts
 apps/api/src/db/aiAgentsTroubleshootKind.migration.test.ts
 apps/api/src/db/aiModelsPremiumPermissionMigration.test.ts
 apps/api/src/db/aiToolStatusRefused.migration.test.ts
@@ -465,6 +466,7 @@ apps/api/src/services/aiAgents/runFinishedNotify.test.ts
 apps/api/src/services/aiAgents/runService.terminalization.contract.test.ts
 apps/api/src/services/aiAgents/ticketAutonomousNote.contract.test.ts
 apps/api/src/services/aiAgents/ticketContext.test.ts
+apps/api/src/services/aiAgents/toolCapabilitiesChosenReaders.contract.test.ts
 apps/api/src/services/aiAgents/verdictProfile.contract.test.ts
 apps/api/src/services/aiDevicePathPolicy.reachability.contract.test.ts
 apps/api/src/services/aiDispatch.contract.test.ts
