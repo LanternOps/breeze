@@ -725,11 +725,13 @@
       "queuedAwaitingPickup": "No active agent session has picked this up yet. The script is delivered when the device's agent next checks in.",
       "deviceOffline": "The device is offline. The script is delivered when it reconnects.",
       "cancelling": "Stop requested — waiting for the device to confirm.",
-      "cancelled": "Script was stopped on the device"
+      "cancelled": "Script was stopped on the device",
+      "cancelledBeforeDelivery": "Cancelled before it reached the device — nothing ran"
     },
     "fields": {
       "startedAt": "Started At",
       "duration": "Duration",
+      "durationNotRun": "Did not run",
       "exitCode": "Exit Code",
       "completedAt": "Completed At",
       "runAs": "Run context"

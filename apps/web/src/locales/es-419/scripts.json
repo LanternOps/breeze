@@ -725,11 +725,13 @@
       "queuedAwaitingPickup": "Ninguna sesión activa del agente lo ha recogido todavía. El script se entregará cuando el agente del dispositivo se reporte de nuevo.",
       "deviceOffline": "El dispositivo está sin conexión. El script se entregará cuando se vuelva a conectar.",
       "cancelling": "Detención solicitada; esperando confirmación del dispositivo.",
-      "cancelled": "El script se detuvo en el dispositivo"
+      "cancelled": "El script se detuvo en el dispositivo",
+      "cancelledBeforeDelivery": "Cancelado antes de llegar al dispositivo: no se ejecutó nada"
     },
     "fields": {
       "startedAt": "Comenzó en",
       "duration": "Duración",
+      "durationNotRun": "No se ejecutó",
       "exitCode": "Código de salida",
       "completedAt": "Completado en",
       "runAs": "Contexto de ejecución"

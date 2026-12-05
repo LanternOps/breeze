@@ -725,11 +725,13 @@
       "queuedAwaitingPickup": "Henüz etkin bir ajan oturumu bunu almadı. Betik, cihazın ajanı bir sonraki bağlantısında teslim edilir.",
       "deviceOffline": "Cihaz çevrimdışı. Betik, cihaz yeniden bağlandığında teslim edilir.",
       "cancelling": "Durdurma istendi — cihazdan onay bekleniyor.",
-      "cancelled": "Komut dosyası cihazda durduruldu"
+      "cancelled": "Komut dosyası cihazda durduruldu",
+      "cancelledBeforeDelivery": "Cihaza ulaşmadan iptal edildi — hiçbir şey çalışmadı"
     },
     "fields": {
       "startedAt": "Başlangıç Tarihi",
       "duration": "Süre",
+      "durationNotRun": "Çalışmadı",
       "exitCode": "Çıkış Kodu",
       "completedAt": "Tamamlanma Tarihi",
       "runAs": "Çalıştırma Bağlamı"

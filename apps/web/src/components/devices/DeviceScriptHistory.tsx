@@ -27,7 +27,7 @@ import {
 } from '../scripts/executionStatus';
 import type { Script } from '../scripts/ScriptList';
 import type { ScriptParameter } from '../scripts/ScriptForm';
-import type { CancelState, ExecutionStatus } from '@breeze/shared';
+import { isCancelledBeforeDelivery, type CancelState, type ExecutionStatus } from '@breeze/shared';
 import { RunContextChip, type RunContextValue } from '../common/RunContext';
 import { AiInitiatorChip } from '../common/AiInitiatorChip';
 import type { AiInitiatorKind, AiOriginSummaryDto } from '@breeze/shared';
@@ -68,6 +68,8 @@ type ScriptExecution = {
   // ("your stop request arrived too late" / "stop failed"). Absent/null means
   // no cancel was ever requested.
   cancelState?: CancelState | null;
+  // #13159 — status held when the stop was requested; pending/queued + cancelled = never delivered.
+  cancelPrevStatus?: ExecutionStatus | null;
   // #5022 W02 — who DECIDED this run, projected by GET /devices/:id/scripts.
   // null/absent means "AI initiation not recorded", never "a human did this".
   aiInitiatorKind?: AiInitiatorKind | null;
@@ -438,11 +440,13 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         executionStatus,
         startedAt: formatDateTime(item.startedAt ?? item.createdAt, effectiveTimezone),
         completedAt: formatDateTime(item.completedAt, effectiveTimezone),
-        duration: formatDuration(item.durationMs, item.durationSeconds ?? duration),
+        duration: isCancelledBeforeDelivery(status, item.cancelPrevStatus)
+          ? tScripts('executionDetails.fields.durationNotRun')
+          : formatDuration(item.durationMs, item.durationSeconds ?? duration),
         raw: item,
       };
     });
-  }, [executions, effectiveTimezone]);
+  }, [executions, effectiveTimezone, tScripts]);
 
   // #7413 — one entry per script (latest run + full history), as formatted rows.
   const scriptGroups = useMemo(() => {
@@ -804,6 +808,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
       {/* Execution Details Modal */}
       {selectedExecution && (() => {
         const selectedStatus = toExecutionStatus(selectedExecution.status) ?? 'pending';
+        const neverRan = isCancelledBeforeDelivery(selectedStatus, selectedExecution.cancelPrevStatus);
         const purgedNote = selectedExecution.outputPurgedAt
           ? tScripts('executionDetails.output.purged', { date: formatDateTime(selectedExecution.outputPurgedAt, effectiveTimezone) })
           : undefined;
@@ -846,7 +851,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                     <p className="text-sm text-muted-foreground">
                       {selectedStatus === 'failed' && selectedExecution.errorMessage
                         ? selectedExecution.errorMessage
-                        : tScripts(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(selectedStatus, deviceStatus)}`)}
+                        : tScripts(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(selectedStatus, deviceStatus, selectedExecution.cancelPrevStatus)}`)}
                     </p>
                   </div>
                 </div>
@@ -857,7 +862,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                 <div className="rounded-md border bg-muted/20 p-4">
                   <p className="text-xs font-medium text-muted-foreground">{t('deviceScriptHistory.metadata.startedAt')}</p>
                   <p className="text-sm font-medium mt-1">
-                    {formatDateTime(selectedExecution.startedAt ?? selectedExecution.createdAt, effectiveTimezone)}
+                    {neverRan ? '—' : formatDateTime(selectedExecution.startedAt ?? selectedExecution.createdAt, effectiveTimezone)}
                   </p>
                 </div>
                 <div className="rounded-md border bg-muted/20 p-4">
@@ -869,7 +874,9 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                 <div className="rounded-md border bg-muted/20 p-4">
                   <p className="text-xs font-medium text-muted-foreground">{t('deviceScriptHistory.metadata.duration')}</p>
                   <p className="text-sm font-medium mt-1">
-                    {selectedStatus === 'running' ? (
+                    {neverRan ? (
+                      tScripts('executionDetails.fields.durationNotRun')
+                    ) : selectedStatus === 'running' ? (
                       <span className="flex items-center gap-1">
                         <Loader2 className="h-3 w-3 animate-spin" />
                         {t('deviceScriptHistory.running')}
@@ -885,7 +892,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                 <div className="rounded-md border bg-muted/20 p-4">
                   <p className="text-xs font-medium text-muted-foreground">{t('deviceScriptHistory.metadata.exitCode')}</p>
                   <p className="text-sm font-medium mt-1">
-                    {selectedExecution.exitCode !== undefined && selectedExecution.exitCode !== null ? (
+                    {!neverRan && selectedExecution.exitCode !== undefined && selectedExecution.exitCode !== null ? (
                       <span className={cn(
                         'inline-flex items-center rounded px-2 py-0.5 font-mono',
                         selectedExecution.exitCode === 0

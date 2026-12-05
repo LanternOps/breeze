@@ -725,11 +725,13 @@
       "queuedAwaitingPickup": "Nenhuma sessão ativa do agente o retirou ainda. O script será entregue quando o agente do dispositivo fizer o próximo check-in.",
       "deviceOffline": "O dispositivo está offline. O script será entregue quando ele se reconectar.",
       "cancelling": "Interrupção solicitada — aguardando confirmação do dispositivo.",
-      "cancelled": "O script foi interrompido no dispositivo"
+      "cancelled": "O script foi interrompido no dispositivo",
+      "cancelledBeforeDelivery": "Cancelado antes de chegar ao dispositivo: nada foi executado"
     },
     "fields": {
       "startedAt": "Iniciado em",
       "duration": "Duração",
+      "durationNotRun": "Não executado",
       "exitCode": "Código de saída",
       "completedAt": "Concluído em",
       "runAs": "Contexto de execução"

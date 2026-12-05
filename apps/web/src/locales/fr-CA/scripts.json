@@ -725,11 +725,13 @@
       "queuedAwaitingPickup": "Aucune session d'agent active ne l'a encore récupéré. Le script sera livré lors du prochain contact de l'agent de l'appareil.",
       "deviceOffline": "L'appareil est hors ligne. Le script sera livré lorsqu'il se reconnectera.",
       "cancelling": "Arrêt demandé — en attente de confirmation de l'appareil.",
-      "cancelled": "Le script a été arrêté sur l'appareil"
+      "cancelled": "Le script a été arrêté sur l'appareil",
+      "cancelledBeforeDelivery": "Annulé avant d’atteindre l’appareil – rien n’a été exécuté"
     },
     "fields": {
       "startedAt": "Démarré le",
       "duration": "Durée",
+      "durationNotRun": "Non exécuté",
       "exitCode": "Code de sortie",
       "completedAt": "Terminé le",
       "runAs": "Contexte d’exécution"
