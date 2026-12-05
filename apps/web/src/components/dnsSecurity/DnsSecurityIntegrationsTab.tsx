@@ -351,9 +351,10 @@ export default function DnsSecurityIntegrationsTab() {
                         {it.lastSyncStatus === 'truncated' && t('dnsSecurityDnsSecurityIntegrationsTab.lastSyncTruncatedSuffix')}
                       </span>
                     )}
-                    {/* A first sync that failed has no timestamp to hang the failure on, so the
-                        provider's (server-sanitised) message is shown inline, as text only (#12783). */}
-                    {!isDeleting(it) && !it.lastSync && it.lastSyncStatus === 'error' && it.lastSyncError && (
+                    {/* A failed latest attempt shows the provider's (server-sanitised) message
+                        inline, as text only, whether or not an earlier sync succeeded (#12783).
+                        partial/truncated keep their message on hover. */}
+                    {!isDeleting(it) && it.lastSyncStatus === 'error' && it.lastSyncError && (
                       <div
                         data-testid={`dns-integration-last-sync-error-${it.id}`}
                         className="mt-0.5 max-w-xs truncate text-xs text-destructive"

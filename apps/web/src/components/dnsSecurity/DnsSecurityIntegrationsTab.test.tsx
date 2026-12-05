@@ -203,7 +203,21 @@ describe('DnsSecurityIntegrationsTab', () => {
       expect(screen.queryByTestId('dns-integration-last-sync-error-int-1')).toBeNull();
     });
 
-    it('synced before + error: date, destructive styling and failed suffix are unchanged', async () => {
+    it('healthy integration (success, stale error cleared): no failure text or error line', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({
+          data: [row({ lastSync: '2026-10-22T06:00:00.000Z', lastSyncStatus: 'success', lastSyncError: null })],
+        }),
+      );
+      render(<DnsSecurityIntegrationsTab />);
+      await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
+      const cell = screen.getByTestId('dns-integration-last-sync-int-1');
+      expect(cell).not.toHaveTextContent(/failed/);
+      expect(cell).not.toHaveClass('text-destructive');
+      expect(screen.queryByTestId('dns-integration-last-sync-error-int-1')).toBeNull();
+    });
+
+    it('synced before + error: keeps the date, marks failed, and shows the stored provider message', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(
         makeJsonResponse({
           data: [row({ lastSync: '2026-10-22T06:00:00.000Z', lastSyncStatus: 'error', lastSyncError: keyMessage })],
@@ -215,6 +229,9 @@ describe('DnsSecurityIntegrationsTab', () => {
       expect(cell).toHaveClass('text-destructive');
       expect(cell).toHaveTextContent(/failed/);
       expect(cell).not.toHaveTextContent('Never');
+      const err = screen.getByTestId('dns-integration-last-sync-error-int-1');
+      expect(err).toHaveTextContent(keyMessage);
+      expect(err).toHaveAttribute('title', keyMessage);
     });
   });
 
