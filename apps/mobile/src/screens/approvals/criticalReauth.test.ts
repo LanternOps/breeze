@@ -51,6 +51,19 @@ describe('criticalReauth (#4052)', () => {
     expect(secondFactorErrorMessage('STEP_UP_DEVICE_NOT_ATTESTED')).toBe(unattested);
   });
 
+  // #13278 follow-up: fresh_mfa_required needs a hardware-key assertion made for
+  // THIS request (>= L3). A password or code cannot satisfy it, and the phone
+  // may be registered and attested, so it must not be told to register.
+  it('gives a fresh-factor refusal its own message', () => {
+    const fresh = reauthErrorMessage('STEP_UP_FRESH_FACTOR_REQUIRED')!;
+    expect(fresh).toMatch(/Face ID or fingerprint/i);
+    expect(fresh).toMatch(/not a password or code/i);
+    expect(fresh).not.toMatch(/register/i);
+    expect(fresh).not.toBe(reauthErrorMessage('STEP_UP_REQUIRED'));
+    expect(fresh).not.toBe(reauthErrorMessage('STEP_UP_DEVICE_NOT_ATTESTED'));
+    expect(secondFactorErrorMessage('STEP_UP_FRESH_FACTOR_REQUIRED')).toBe(fresh);
+  });
+
   it('leaves unrelated decision errors to the caller', () => {
     expect(reauthErrorMessage('ALREADY_DECIDED')).toBeUndefined();
     expect(reauthErrorMessage('STEP_UP_FAILED')).toBeUndefined();

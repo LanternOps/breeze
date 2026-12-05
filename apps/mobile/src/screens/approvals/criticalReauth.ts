@@ -48,6 +48,10 @@ export function reauthErrorMessage(code: string): string | undefined {
       // #13278: this phone IS registered, so never send the approver to
       // register again. The server will not take this key for critical requests.
       return "This phone is already registered, but its approver key is not hardware-attested, so it can't approve critical requests. Approve this from a device with a hardware-attested approver key, or ask another approver.";
+    case 'STEP_UP_FRESH_FACTOR_REQUIRED':
+      // The server needs a hardware-key approval made for THIS request
+      // (mobile_hw_key / WebAuthn, >= L3); a password or code cannot satisfy it.
+      return 'This request needs a fresh approval confirmed with your phone (Face ID or fingerprint), not a password or code. Approve again and confirm when prompted.';
     default:
       return undefined;
   }

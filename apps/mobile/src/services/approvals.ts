@@ -223,7 +223,10 @@ async function approveForbiddenCode(res: Response, reauth: ReauthFactor | undefi
     // #13278: `reason` is additive. A registered phone whose key the server
     // does not trust for critical requests must not be told to register. An
     // older server sends no reason, and an unknown reason stays generic.
-    return data.reason === 'device_not_attested' ? 'STEP_UP_DEVICE_NOT_ATTESTED' : 'STEP_UP_REQUIRED';
+    if (data.reason === 'device_not_attested') return 'STEP_UP_DEVICE_NOT_ATTESTED';
+    // The server wants a hardware-key assertion made for this very request.
+    if (data.reason === 'fresh_mfa_required') return 'STEP_UP_FRESH_FACTOR_REQUIRED';
+    return 'STEP_UP_REQUIRED';
   }
   // The code check's own refusal carries `code: 'mfa_method_not_permitted'`.
   // A server that predates that code sends `error` and `message` as the same

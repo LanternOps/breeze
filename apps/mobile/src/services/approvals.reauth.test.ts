@@ -143,6 +143,13 @@ describe('approveRequest critical-tier re-auth (#4052)', () => {
     ).rejects.toThrow('STEP_UP_DEVICE_NOT_ATTESTED');
   });
 
+  it('maps a fresh-factor step-up refusal to STEP_UP_FRESH_FACTOR_REQUIRED (#13278)', async () => {
+    fetchWithAuthRefreshMock.mockResolvedValue(
+      jsonResponse(403, { error: 'step_up_required', requiredLevel: 3, reason: 'fresh_mfa_required' }),
+    );
+    await expect(approveRequest('a1')).rejects.toThrow('STEP_UP_FRESH_FACTOR_REQUIRED');
+  });
+
   it('keeps an unknown step-up reason on the generic STEP_UP_REQUIRED (newer server, older app)', async () => {
     fetchWithAuthRefreshMock.mockResolvedValue(
       jsonResponse(403, { error: 'step_up_required', requiredLevel: 4, reason: 'something_new' }),
