@@ -972,6 +972,138 @@ describe('hyperv routes', () => {
     expect(opts.buildPayload('restore-job-1')).not.toHaveProperty('providerConfig');
   });
 
+  describe('restore routing by kind (#13229)', () => {
+    const SOURCE_DEVICE_ID = '77777777-7777-4777-8777-777777777777';
+    const VTPM_WARNING =
+      "This VM has a virtual TPM and is being restored to a different Hyper-V host. It starts only if that host trusts the source host's guardian key; this is not yet certified.";
+    function snapshotRow(metadata: Record<string, unknown>, deviceId: string | null = DEVICE_ID) {
+      return {
+        id: '55555555-5555-4555-8555-555555555555',
+        providerSnapshotId: 'hyperv-accounting-1',
+        deviceId,
+        metadata,
+        configId: 'config-1',
+      };
+    }
+    async function postRestore(row: Record<string, unknown>) {
+      selectMock.mockReturnValueOnce(chainMock([row]));
+      queueDestinationConfigSelect();
+      dispatchTrackedDbRestoreMock.mockResolvedValueOnce({
+        ok: true,
+        command: { id: 'command-1', status: 'sent' },
+        restoreJobId: 'restore-job-1',
+      });
+      return app.request('/backup/hyperv/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          deviceId: DEVICE_ID,
+          snapshotId: '55555555-5555-4555-8555-555555555555',
+          vmName: 'Recovered VM',
+          generateNewId: true,
+        }),
+      });
+    }
+    function sentPayload() {
+      const opts = dispatchTrackedDbRestoreMock.mock.lastCall?.[0] as any;
+      return opts.buildPayload('restore-job-1') as Record<string, unknown>;
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('restores a hyperv_checkpoint snapshot with backupKind in the payload', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      const res = await postRestore(snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' }));
+      expect(res.status).toBe(202);
+      expect(sentPayload()).toMatchObject({ snapshotId: 'hyperv-accounting-1', backupKind: 'hyperv_checkpoint' });
+      expect((await res.json()).data).not.toHaveProperty('warnings');
+    });
+
+    it('restores a hyperv_checkpoint snapshot with the flag off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      const res = await postRestore(snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' }));
+      expect(res.status).toBe(202);
+      expect(sentPayload()).toMatchObject({ backupKind: 'hyperv_checkpoint' });
+    });
+
+    it('still restores hyperv_export with the payload unchanged', async () => {
+      const res = await postRestore(snapshotRow({ backupKind: 'hyperv_export', vmName: 'APP01', vtpm: true }, SOURCE_DEVICE_ID));
+      expect(res.status).toBe(202);
+      expect(sentPayload()).toStrictEqual({
+        restoreJobId: 'restore-job-1',
+        snapshotId: 'hyperv-accounting-1',
+        vmName: 'Recovered VM',
+        generateNewId: true,
+        provider: 'local',
+        providerConfigRef: { configId: 'config-1', orgId: ORG_ID },
+      });
+      expect((await res.json()).data).not.toHaveProperty('warnings');
+    });
+
+    it.each([
+      ['an mssql snapshot', { backupKind: 'mssql_database' }],
+      ['a file snapshot', {}],
+      ['an unknown Hyper-V kind', { backupKind: 'hyperv_future' }],
+    ])('rejects %s', async (_label, metadata) => {
+      selectMock.mockReturnValueOnce(chainMock([snapshotRow(metadata)]));
+      const res = await app.request('/backup/hyperv/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceId: DEVICE_ID, snapshotId: '55555555-5555-4555-8555-555555555555' }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Snapshot is not a Hyper-V backup' });
+      expect(dispatchTrackedDbRestoreMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 for a checkpoint restore to a helper without the capability', async () => {
+      selectMock.mockReturnValueOnce(chainMock([snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' })]));
+      queueDestinationConfigSelect();
+      dispatchTrackedDbRestoreMock.mockResolvedValueOnce({ ok: false, error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE });
+      const res = await app.request('/backup/hyperv/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceId: DEVICE_ID, snapshotId: '55555555-5555-4555-8555-555555555555' }),
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE });
+    });
+
+    it('warns when a vTPM checkpoint snapshot is restored to another device', async () => {
+      const res = await postRestore(
+        snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true }, SOURCE_DEVICE_ID),
+      );
+      expect(res.status).toBe(202);
+      expect((await res.json()).data.warnings).toEqual([VTPM_WARNING]);
+      expect(sentPayload()).toMatchObject({ backupKind: 'hyperv_checkpoint' });
+    });
+
+    it('does not warn for a vTPM checkpoint snapshot restored to its own host', async () => {
+      const res = await postRestore(snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true }));
+      expect((await res.json()).data).not.toHaveProperty('warnings');
+    });
+
+    it('warns for a vTPM snapshot adopted by reconciliation', async () => {
+      // The metadata shape W05a's reconcile writes for an adopted checkpoint
+      // snapshot (reconciledHypervIdentity + reconciledFromStorage), on a row
+      // whose source device is unknown.
+      const res = await postRestore(snapshotRow({
+        backupKind: 'hyperv_checkpoint',
+        vmName: 'APP01',
+        vmId: '8e3c1d2a-4b5f-4c6d-9e7f-0a1b2c3d4e5f',
+        vtpm: true,
+        checkpointSchemaVersion: 1,
+        reconciledFromStorage: true,
+        reconciledAt: '2026-12-04T00:00:00.000Z',
+        reconcileMatchedBy: 'storage_identity',
+      }, null));
+      expect(res.status).toBe(202);
+      expect((await res.json()).data.warnings).toEqual([VTPM_WARNING]);
+    });
+  });
+
   it('reports a 502 when Hyper-V restore fails to dispatch for a non-offline reason', async () => {
     selectMock.mockReturnValueOnce(
       chainMock([

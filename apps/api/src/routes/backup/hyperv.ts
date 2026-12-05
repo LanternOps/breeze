@@ -20,6 +20,7 @@ import {
   type HypervMethodFields,
   type HypervMethodPayload,
 } from '../../services/hypervBackupMethod';
+import { hypervRestoreRouting } from '../../services/hypervRestoreRouting';
 import {
   resolveAllBackupAssignedDevices,
   resolveBackupConfigForDevice,
@@ -629,6 +630,7 @@ hypervRoutes.post(
       .select({
         id: backupSnapshots.id,
         providerSnapshotId: backupSnapshots.snapshotId,
+        deviceId: backupSnapshots.deviceId,
         metadata: backupSnapshots.metadata,
         configId: backupSnapshots.configId,
       })
@@ -645,12 +647,11 @@ hypervRoutes.post(
       return c.json({ error: 'Snapshot not found' }, 404);
     }
 
-    const metadata =
-      snapshot.metadata && typeof snapshot.metadata === 'object' && !Array.isArray(snapshot.metadata)
-        ? snapshot.metadata as Record<string, unknown>
-        : {};
-    if (metadata.backupKind !== 'hyperv_export') {
-      return c.json({ error: 'Snapshot is not a Hyper-V export artifact' }, 400);
+    // Either Hyper-V kind restores, whatever the checkpoint rollout flag says
+    // (#13125 W07a); a checkpoint restore carries its kind for the helper gate.
+    const routing = hypervRestoreRouting(snapshot, payload.deviceId);
+    if (!routing.ok) {
+      return c.json({ error: routing.error }, 400);
     }
 
     // D20b item D: the helper builds its read provider from the RESTORE
@@ -714,6 +715,7 @@ hypervRoutes.post(
         generateNewId: payload.generateNewId,
         ...backupReadCredentialPayload(snapshot.configId!, orgId, backupProviderConfig.provider),
         ...(stagingDir ? { stagingDir } : {}),
+        ...routing.kindPayload,
       }),
     });
 
@@ -731,6 +733,7 @@ hypervRoutes.post(
         vmName: payload.vmName,
         commandId: queued.command.id,
         restoreJobId: queued.restoreJobId,
+        ...(routing.kindPayload.backupKind ? { backupKind: routing.backupKind } : {}),
       },
     });
 
@@ -742,6 +745,7 @@ hypervRoutes.post(
         deviceId: payload.deviceId,
         snapshotId: snapshot.id,
         vmName: payload.vmName,
+        ...(routing.warnings.length > 0 ? { warnings: routing.warnings } : {}),
       },
     }, 202);
   }

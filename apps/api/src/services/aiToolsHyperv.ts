@@ -15,6 +15,7 @@ import { CommandTypes } from './commandQueue';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { hypervStagingDirFromSettings, resolveBackupConfigForDevice } from './featureConfigResolver';
 import { hypervMethodFromResolvedConfig, hypervMethodPayload } from './hypervBackupMethod';
+import { hypervRestoreRouting } from './hypervRestoreRouting';
 import { deviceSiteDenied, deviceIdSiteDenied, resolveSiteAllowedDeviceIds, runFrozenDeviceIds } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore } from './aiToolsRestoreAuthorization';
@@ -460,13 +461,10 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
       const snapshotResult = await loadSnapshotWithSiteAccess(auth, snapshotId);
       if ('error' in snapshotResult) return JSON.stringify({ error: snapshotResult.error });
       const snapshot = snapshotResult.snapshot;
-      const metadata =
-        snapshot.metadata && typeof snapshot.metadata === 'object' && !Array.isArray(snapshot.metadata)
-          ? snapshot.metadata as Record<string, unknown>
-          : {};
-      if (metadata.backupKind !== 'hyperv_export') {
-        return JSON.stringify({ error: 'Snapshot is not a Hyper-V export artifact' });
-      }
+      // Either Hyper-V kind restores, whatever the checkpoint rollout flag
+      // says (#13125 W07a); same routing as POST /backup/hyperv/restore.
+      const routing = hypervRestoreRouting(snapshot, deviceId);
+      if (!routing.ok) return JSON.stringify({ error: routing.error });
       // The host must be in the snapshot's org (a multi-org caller can reach
       // both), and a host at another site than the backup source needs
       // backup:cross_site_restore — the same check as POST /backup/hyperv/restore.
@@ -515,6 +513,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
               : true,
           ...backupReadCredentialPayload(snapshot.configId!, snapshot.orgId, backupProviderConfig.provider),
           ...(stagingDir ? { stagingDir } : {}),
+          ...routing.kindPayload,
         },
         { userId: auth.user?.id }
       );
@@ -528,6 +527,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
         deviceId,
         snapshotId: snapshot.id,
         providerSnapshotId: snapshot.providerSnapshotId,
+        ...(routing.warnings.length > 0 ? { warnings: routing.warnings } : {}),
       });
     }),
   });

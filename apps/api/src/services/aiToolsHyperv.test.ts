@@ -550,6 +550,82 @@ describe('aiToolsHyperv handlers', () => {
     });
   });
 
+  describe('restore_hyperv_vm routing by kind (#13229)', () => {
+    const SNAPSHOT_ID = '66666666-6666-4666-8666-666666666666';
+    const SOURCE_DEVICE_ID = '77777777-7777-4777-8777-777777777777';
+    function withSnapshot(metadata: Record<string, unknown>, deviceId: string | null = DEVICE_ID) {
+      mockSelectSequence([
+        [{ id: DEVICE_ID }],
+        [{ id: SNAPSHOT_ID, orgId: ORG_ID, providerSnapshotId: 'hyperv-accounting-1', deviceId, configId: CONFIG_ID, metadata }],
+        [DESTINATION_CONFIG_ROW],
+      ]);
+      vi.mocked(aiQueueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-1', status: 'pending' }, error: undefined } as never);
+    }
+    async function restore() {
+      return JSON.parse(
+        await toolMap.get('restore_hyperv_vm')!.handler({ deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID }, makeAuth()),
+      );
+    }
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('restores a hyperv_checkpoint snapshot with backupKind in the payload, with the flag off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' });
+      const result = await restore();
+      expect(result.success).toBe(true);
+      expect(result).not.toHaveProperty('warnings');
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({ backupKind: 'hyperv_checkpoint' });
+    });
+
+    it('still restores hyperv_export with no backupKind in the payload', async () => {
+      withSnapshot({ backupKind: 'hyperv_export', vmName: 'APP01' });
+      expect((await restore()).success).toBe(true);
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).not.toHaveProperty('backupKind');
+    });
+
+    it('rejects an mssql snapshot', async () => {
+      withSnapshot({ backupKind: 'mssql_database' });
+      expect(await restore()).toEqual({ error: 'Snapshot is not a Hyper-V backup' });
+      expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+    });
+
+    it('returns the update-the-agent message for a checkpoint restore to a helper without the capability', async () => {
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' });
+      vi.mocked(aiQueueCommandForExecution).mockResolvedValueOnce({
+        command: null,
+        error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+      } as never);
+      expect(await restore()).toEqual({ error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE });
+    });
+
+    it('warns when a vTPM checkpoint snapshot is restored to another device', async () => {
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true }, SOURCE_DEVICE_ID);
+      const result = await restore();
+      expect(result.success).toBe(true);
+      expect(result.warnings).toEqual([
+        "This VM has a virtual TPM and is being restored to a different Hyper-V host. It starts only if that host trusts the source host's guardian key; this is not yet certified.",
+      ]);
+    });
+
+    it('warns for a vTPM snapshot adopted by reconciliation', async () => {
+      withSnapshot({
+        backupKind: 'hyperv_checkpoint',
+        vmName: 'APP01',
+        vtpm: true,
+        checkpointSchemaVersion: 1,
+        reconciledFromStorage: true,
+      }, null);
+      expect((await restore()).warnings).toHaveLength(1);
+    });
+
+    it('does not warn for a vTPM checkpoint snapshot restored to its own host', async () => {
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true });
+      expect(await restore()).not.toHaveProperty('warnings');
+    });
+  });
+
   it('refuses an AI Hyper-V restore of a snapshot without an integrity attestation, before queueing anything', async () => {
     prepareHandlerMocks('restore_hyperv_vm');
     actorGate.refusal.mockResolvedValueOnce({
