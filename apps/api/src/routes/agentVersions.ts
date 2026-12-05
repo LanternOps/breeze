@@ -98,7 +98,14 @@ const effectiveVersionsQuerySchema = z.object({
 });
 
 const downloadParamsSchema = z.object({
-  version: z.string().min(1).max(20),
+  // Public route: refuse control characters before the agent_versions query.
+  // Postgres rejects a NUL byte outright, which turned a malformed request
+  // into a database fault. No registered version contains one.
+  version: z
+    .string()
+    .min(1)
+    .max(20)
+    .regex(/^[^\x00-\x1f\x7f]+$/, "Invalid version"),
 });
 
 const downloadQuerySchema = z.object({

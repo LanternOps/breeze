@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { VALID_OS, VALID_ARCH } from './schemas';
 import { isS3Configured, getPresignedUrl, getObjectStream, isS3NotFound } from '../../services/s3Storage';
 import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, type BinaryStore } from '../../services/binaryStores';
-import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl, getGithubRecoveryIsoUrl, HELPER_FILENAMES } from '../../services/binarySource';
+import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl, getGithubRecoveryIsoUrl, HELPER_FILENAMES, isServableGithubReleaseVersion } from '../../services/binarySource';
 import { getPromotedComponentVersion, getRegisteredComponentVersion, type PromotedComponent } from '../../services/promotedAgentVersion';
 import { fetchVerifiedMacosPkg, fetchVerifiedHelperInstaller } from '../../services/installerBuilder';
 import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
@@ -251,6 +251,18 @@ async function serveKeptReleaseCopy(
     return notAvailable();
   }
 
+  // A caller's string that is not a release version can never name a kept
+  // copy, so refuse it before the registry lookup: these routes are public,
+  // and a control character (a NUL byte, which Postgres rejects) must not turn
+  // a refusal into a database fault, an error log and a Sentry capture.
+  if (!isRetainableReleaseVersion(requestedVersion)) {
+    console.warn(
+      `[${config.logTag}] refusing to serve ${filename}: requested version is not a release version`,
+      { localVersion, component: config.component, os, arch },
+    );
+    return notAvailable();
+  }
+
   // The key is built from the agent_versions row, never from the caller's raw
   // string: these routes are public, and only a release this server registered
   // may name an object.
@@ -359,6 +371,25 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
     const requestedVersion = c.req.query('version')?.trim() || undefined;
 
     if (getBinarySource() === 'github') {
+      const versionNotFound = () =>
+        c.json(
+          {
+            error: 'Version not found',
+            message: `${config.entityLabel} for the requested version is not available.`,
+          },
+          404,
+        );
+      // Same answer as an unregistered version, decided before the registry
+      // lookup: a value no release URL can carry is never servable, and a
+      // control character (a NUL byte, which Postgres rejects) must not turn
+      // this refusal into a 503 and a Sentry capture on a public route.
+      if (requestedVersion && !isServableGithubReleaseVersion(requestedVersion)) {
+        console.warn(
+          `[${config.logTag}] refusing to serve ${filename}: requested version is not a release version`,
+          { os, arch, component: config.component },
+        );
+        return versionNotFound();
+      }
       let redirectUrl: string;
       try {
         let resolvedVersion: string | null;
@@ -378,13 +409,7 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
               `[${config.logTag}] refusing to serve ${filename}: no registered agent_versions row for requested version`,
               { requestedVersion, os, arch, component: config.component },
             );
-            return c.json(
-              {
-                error: 'Version not found',
-                message: `${config.entityLabel} for the requested version is not available.`,
-              },
-              404,
-            );
+            return versionNotFound();
           }
         } else {
           resolvedVersion = await getPromotedComponentVersion(

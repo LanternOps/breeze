@@ -21,7 +21,12 @@ vi.mock('../../services/s3Storage', () => ({
   },
 }));
 
-vi.mock('../../services/binarySource', () => ({
+vi.mock('../../services/binarySource', async (importOriginal) => ({
+  // The real validator: the route's malformed-version refusals must be
+  // tested against the rule the URL builder actually enforces.
+  isServableGithubReleaseVersion: (
+    await importOriginal<typeof import('../../services/binarySource')>()
+  ).isServableGithubReleaseVersion,
   getBinarySource: vi.fn(() => 'local'),
   getGithubReleaseVersion: vi.fn(() => 'latest'),
   getGithubAgentUrl: vi.fn(),
@@ -720,6 +725,53 @@ describe('component downloads honour an explicit ?version= pin (issue #5159)', (
       expect(res.status).toBe(302);
       expect(getRegisteredComponentVersion).not.toHaveBeenCalledWith('agent', 'windows', 'amd64', DEPLOYED);
       expect(getPresignedUrl).toHaveBeenCalledWith('agent/breeze-agent-windows-amd64.exe');
+    });
+
+    // A NUL byte made Postgres reject the registry lookup, so a public,
+    // unauthenticated caller turned a refusal into a 503 + error log + Sentry
+    // capture. A requested version that is not a release version can never
+    // name a kept copy, so it is refused before any database read.
+    it.each([
+      ['a NUL byte', '0.131.0%00'],
+      ['a NUL byte mid-string', '0.13%001.0'],
+      ['a control character', '0.131.0%01'],
+      ['an escape sequence', '0.131.0%1B%5B31m'],
+      ['DEL', '0.131.0%7F'],
+      ['a non-release version', '0.131'],
+      ['a path', '..%2F..%2Fetc%2Fpasswd'],
+    ])('409s %s without a registry lookup or an error log', async (_label, query) => {
+      vi.mocked(getRegisteredComponentVersion).mockClear();
+      const error = vi.mocked(console.error);
+      error.mockClear();
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${query}`);
+
+      expect(res.status).toBe(409);
+      expect(getRegisteredComponentVersion).not.toHaveBeenCalled();
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+      expect(getObjectStream).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('github mode refuses a malformed ?version= before the registry lookup', () => {
+    it.each([
+      ['a NUL byte', '0.131.0%00'],
+      ['a control character', '0.131.0%01'],
+      ['DEL', '0.131.0%7F'],
+      ['a path', '..%2F..%2Fetc%2Fpasswd'],
+      ['a space inside', '0.131.0%20x'],
+    ])('404s %s without a registry lookup or an error log', async (_label, query) => {
+      vi.mocked(getRegisteredComponentVersion).mockClear();
+      vi.mocked(getGithubAgentUrl).mockClear();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${query}`);
+
+      expect(res.status).toBe(404);
+      expect(getRegisteredComponentVersion).not.toHaveBeenCalled();
+      expect(getGithubAgentUrl).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
     });
   });
 
