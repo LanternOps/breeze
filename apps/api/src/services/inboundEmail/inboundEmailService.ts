@@ -83,7 +83,12 @@ async function logInbound(
     ticketId,
     error: error ?? null,
     raw: n.raw,
-    loopHeaders: loopFactsOf(n)
+    loopHeaders: loopFactsOf(n),
+    // The sender gate's own verdict, recorded on EVERY row (including the
+    // Message-ID fast path, which runs before the gate), so a row is never
+    // mistaken for authenticated evidence: the AI reply release gate trusts the
+    // newest inbound row only when this is true.
+    senderVerified: senderVerdictFor(n) === 'verified'
   });
 }
 
@@ -129,7 +134,8 @@ async function logInboundFailedDurable(
           ticketId: null,
           error: message,
           raw: n.raw,
-          loopHeaders: loopFactsOf(n)
+          loopHeaders: loopFactsOf(n),
+          senderVerified: senderVerdictFor(n) === 'verified'
         })
       )
     );

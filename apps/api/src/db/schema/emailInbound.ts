@@ -32,6 +32,10 @@ export const ticketEmailInbound = pgTable('ticket_email_inbound', {
   // W07 (#4176): normalized loop signals {v:1,...} kept at intake; NULL =
   // ingested before W07, which an AI reply treats as unknown (a hold).
   loopHeaders: jsonb('loop_headers').$type<InboundLoopFacts | null>(),
+  // W07 (#4176): the intake sender verdict (true = authenticated for the From
+  // domain). NULL = not recorded, which an AI reply treats as unknown (a hold).
+  // 2027-02-11-100730-ticket-email-inbound-sender-verified.sql
+  senderVerified: boolean('sender_verified'),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (t) => [
   uniqueIndex('ticket_email_inbound_provider_msg_uq').on(t.partnerId, t.providerMessageId),

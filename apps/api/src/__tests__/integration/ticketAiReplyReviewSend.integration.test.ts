@@ -122,7 +122,11 @@ function inboundFacts(over: Record<string, unknown> = {}) {
   };
 }
 
-async function insertInbound(w: ReviewWorld, ticketId: string, o: { from: string; loopHeaders: unknown | null; parseStatus?: string }) {
+async function insertInbound(
+  w: ReviewWorld,
+  ticketId: string,
+  o: { from: string; loopHeaders: unknown | null; parseStatus?: string; senderVerified?: boolean | null },
+) {
   await getTestDb().insert(ticketEmailInbound).values({
     partnerId: w.partner.id,
     provider: 'mailgun',
@@ -134,6 +138,7 @@ async function insertInbound(w: ReviewWorld, ticketId: string, o: { from: string
     ticketId,
     raw: {},
     loopHeaders: o.loopHeaders as never,
+    senderVerified: o.senderVerified === undefined ? true : o.senderVerified,
   });
 }
 
@@ -330,6 +335,38 @@ describe('W07 reviewed AI replies: release gate holds', () => {
     expect(await aiReplyComments(w.ticketB.id)).toHaveLength(0);
     expect((await commentsOf(w.ticket.id)).filter((c) => c.originPrincipalKind === 'ai_agent')).toHaveLength(0);
     expect((await commentsOf(w.ticketB.id)).filter((c) => c.originPrincipalKind === 'ai_agent')).toHaveLength(0);
+  });
+
+  // Strix r4810246399: a matched row whose sender did not authenticate (the
+  // Message-ID fast path writes one before the sender gate) or whose verdict
+  // was never recorded is not evidence, even when it names the requester and
+  // carries clean loop facts.
+  it('an unauthenticated or unrecorded newest inbound holds reply_requester_unverified; no comment row', async () => {
+    const w = await seedReviewWorld();
+
+    const a = await offerOne(w, w.ticket.id);
+    if (!a.offer.offered) throw new Error(`not offered: ${a.offer.reason}`);
+    await approveIntent(a.offer.intentId, w.approver.id);
+    await insertInbound(w, w.ticket.id, { from: REQUESTER, loopHeaders: inboundFacts(), senderVerified: false });
+    const heldA = await releaseApproved(a.offer.intentId);
+    expectHold(heldA, 'reply_requester_unverified');
+    expect((heldA as { error: string }).error).toContain('not authenticated');
+
+    const b = await offerOne(w, w.ticketB.id);
+    if (!b.offer.offered) throw new Error(`not offered: ${b.offer.reason}`);
+    await approveIntent(b.offer.intentId, w.approver.id);
+    await insertInbound(w, w.ticketB.id, { from: REQUESTER, loopHeaders: inboundFacts(), senderVerified: null });
+    expectHold(await releaseApproved(b.offer.intentId), 'reply_requester_unverified');
+
+    expect(await aiReplyComments(w.ticket.id)).toHaveLength(0);
+    expect(await aiReplyComments(w.ticketB.id)).toHaveLength(0);
+
+    // The offer applies the same check.
+    await discardDraft(a.draftId);
+    expect((await offerOne(w, w.ticket.id, 'A second draft after the unauthenticated message.')).offer).toEqual({
+      offered: false,
+      reason: 'reply_requester_unverified',
+    });
   });
 
   it('org A intent on org B ticket: reply_intent_invalid, zero comments', async () => {

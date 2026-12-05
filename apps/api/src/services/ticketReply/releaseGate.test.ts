@@ -113,7 +113,7 @@ beforeEach(() => {
   h.checkToolPermission.mockResolvedValue(null);
   h.deviceInSiteScope.mockResolvedValue(true);
   h.resolveTicketReplyMode.mockResolvedValue({ mode: 'review', agentId: AGENT, reason: 'ok' });
-  h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', facts: clean }, text: 'It jams again.' });
+  h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', senderVerified: true, facts: clean }, text: 'It jams again.' });
   h.loadReplyMergeSet.mockResolvedValue({ requesterPartyCount: 2, deviceNames: ['PRN-01', 'prn-01.example.local'] });
   h.screenReplyAlwaysHuman.mockReturnValue(null);
   h.customerReplyRecipient.mockResolvedValue('requester@example.com');
@@ -141,7 +141,7 @@ const HOLD_CASES: Array<[string, () => Partial<Parameters<typeof input>[0]> | vo
   ['reply_recipient_mismatch', () => ({ recipientEmail: 'someone-else@example.com' })],
   ['reply_recipient_mismatch', () => { h.customerReplyRecipient.mockResolvedValue(null); }],
   ['reply_channel_unpinned', () => { h.aiReplyChannelHold.mockResolvedValue('reply_channel_unpinned'); }],
-  ['reply_loop_suspected', () => { h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', facts: { ...clean, autoSubmitted: 'auto-generated' } }, text: 'x' }); }],
+  ['reply_loop_suspected', () => { h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', senderVerified: true, facts: { ...clean, autoSubmitted: 'auto-generated' } }, text: 'x' }); }],
   ['reply_consecutive_limit', () => { h.countConsecutiveAiReplies.mockResolvedValue(2); }],
   ['reply_daily_cap', () => { h.countDailyAiReplies.mockResolvedValue({ org: 200, requester: 0 }); }],
   ['reply_daily_cap', () => { h.countDailyAiReplies.mockResolvedValue({ org: 10, requester: 6 }); }],
@@ -181,12 +181,27 @@ describe('evaluateAiReplyRelease (W07 #4176, W00 C9/C10)', () => {
   });
 
   it('a Cc participant as the newest inbound sender holds as unverified', async () => {
-    h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'colleague@example.com', facts: clean }, text: 'any update?' });
+    h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'colleague@example.com', senderVerified: true, facts: clean }, text: 'any update?' });
     expect(await evaluateAiReplyRelease(tx, input())).toMatchObject({ hold: 'reply_requester_unverified' });
   });
 
+  // Strix r4810246399: the newest inbound row is evidence only when its sender
+  // authenticated. A row written for an unauthenticated message (the
+  // Message-ID fast path runs before the sender gate; a technician can convert
+  // a quarantined message) and a row with no recorded verdict both hold.
+  it.each([
+    ['not authenticated', false],
+    ['no recorded verdict (ingested before the verdict was kept)', null],
+  ])('a newest inbound whose sender is %s holds as unverified, even from the requester\'s address', async (_label, senderVerified) => {
+    h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', senderVerified, facts: clean }, text: 'x' });
+    expect(await evaluateAiReplyRelease(tx, input())).toMatchObject({
+      hold: 'reply_requester_unverified',
+      detail: 'newest inbound sender was not authenticated',
+    });
+  });
+
   it('missing loop facts on the newest inbound hold; a portal ticket with no inbound mail does not need them', async () => {
-    h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', facts: null }, text: 'x' });
+    h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', senderVerified: true, facts: null }, text: 'x' });
     expect(await evaluateAiReplyRelease(tx, input())).toMatchObject({ hold: 'reply_loop_suspected', detail: 'facts_missing' });
     h.loadLatestCustomerMessage.mockResolvedValue({ inbound: null, text: 'from the portal' });
     expect(await evaluateAiReplyRelease(tx, input())).toEqual({ ok: true, recipient: 'requester@example.com' });
@@ -198,7 +213,7 @@ describe('evaluateAiReplyRelease (W07 #4176, W00 C9/C10)', () => {
     [{ xLoop: 'gw' }, 'x-loop'],
     [{ outboundMarker: '1' }, 'outbound-marker'],
   ])('each loop signal holds (%o)', async (over, detail) => {
-    h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', facts: { ...clean, ...over } }, text: 'x' });
+    h.loadLatestCustomerMessage.mockResolvedValue({ inbound: { fromAddress: 'requester@example.com', senderVerified: true, facts: { ...clean, ...over } }, text: 'x' });
     expect(await evaluateAiReplyRelease(tx, input())).toMatchObject({ hold: 'reply_loop_suspected', detail });
   });
 

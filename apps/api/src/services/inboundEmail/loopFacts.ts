@@ -89,7 +89,12 @@ export function aiReplyLoopReason(facts: InboundLoopFacts | null, inboundDomain:
   return ticketCreationLoopReason(n) ?? ownOutboundReason(n, inboundDomain) ?? autoresponseSuppressionReason(n, inboundDomain);
 }
 
-/** The ticket's inbound mail that reached it: created or matched (not quarantined/ignored/failed). */
+/**
+ * The ticket's inbound mail that reached it: created or matched (not
+ * quarantined/ignored/failed). Deliberately NOT filtered on sender_verified:
+ * the newest such row is the evidence, and an unauthenticated newest row must
+ * hold the reply (releaseGate check 5), not be skipped in favour of an older one.
+ */
 export function latestCustomerInboundWhere(ticketId: string): SQL {
   return and(eq(ticketEmailInbound.ticketId, ticketId), inArray(ticketEmailInbound.parseStatus, ['created', 'matched']))!;
 }
@@ -109,6 +114,10 @@ export interface LatestCustomerMessage {
   inbound: {
     /** Lower-cased From address. */
     fromAddress: string | null;
+    /** Whether the sender authenticated for its From domain at intake. False or
+     *  null (not recorded) means fromAddress and facts are unauthenticated
+     *  claims, and an AI reply holds. */
+    senderVerified: boolean | null;
     /** Its stored loop facts; null for a row ingested before W07. */
     facts: InboundLoopFacts | null;
   } | null;
@@ -126,7 +135,11 @@ export async function loadLatestCustomerMessage(
   ticketId: string,
 ): Promise<LatestCustomerMessage> {
   const [inbound] = await tx
-    .select({ fromAddress: ticketEmailInbound.fromAddress, loopHeaders: ticketEmailInbound.loopHeaders })
+    .select({
+      fromAddress: ticketEmailInbound.fromAddress,
+      senderVerified: ticketEmailInbound.senderVerified,
+      loopHeaders: ticketEmailInbound.loopHeaders,
+    })
     .from(ticketEmailInbound)
     .where(latestCustomerInboundWhere(ticketId))
     .orderBy(desc(ticketEmailInbound.createdAt), desc(ticketEmailInbound.id))
@@ -141,6 +154,7 @@ export async function loadLatestCustomerMessage(
     inbound: inbound
       ? {
           fromAddress: inbound.fromAddress?.trim().toLowerCase() ?? null,
+          senderVerified: inbound.senderVerified ?? null,
           facts: (inbound.loopHeaders as InboundLoopFacts | null) ?? null,
         }
       : null,

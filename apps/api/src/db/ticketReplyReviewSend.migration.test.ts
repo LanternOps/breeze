@@ -82,3 +82,22 @@ describe(VALIDATE_FILE, () => {
     expect(c).not.toMatch(/\b(INSERT|UPDATE|DELETE|MERGE)\b/i);
   });
 });
+
+const SENDER_FILE = '2027-02-11-100730-ticket-email-inbound-sender-verified.sql';
+
+describe(SENDER_FILE, () => {
+  it('runs after the validate file', () => {
+    const all = files();
+    expect(all).toContain(SENDER_FILE);
+    expect(all.indexOf(SENDER_FILE)).toBeGreaterThan(all.indexOf(VALIDATE_FILE));
+  });
+
+  it('adds sender_verified nullable, with no default and no backfill (NULL = unknown, an AI reply holds)', () => {
+    const raw = code(SENDER_FILE);
+    expect(flat(SENDER_FILE)).toContain('ALTER TABLE public.ticket_email_inbound ADD COLUMN IF NOT EXISTS sender_verified boolean;');
+    expect(raw).not.toMatch(/sender_verified boolean (NOT NULL|DEFAULT)/i);
+    expect(raw).not.toMatch(/\b(INSERT|UPDATE|DELETE|MERGE)\b/i);
+    expect(raw).not.toMatch(/^\s*(BEGIN|COMMIT)\s*;/im);
+    expect(raw).toContain("SELECT set_config('breeze.scope', 'system', true);");
+  });
+});
