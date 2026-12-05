@@ -17,7 +17,12 @@ export interface HiddenFeatureOwnership {
   readonly apiRoutes: readonly string[];
   /** Web page paths (Astro routes, `[id]` written as `:id`), same prefix rule. Also drives palette recents/quick-action filtering. */
   readonly webPaths: readonly string[];
-  /** Repo-relative web files that render a sub-surface; each must contain the gate. */
+  /**
+   * Web files that render a sub-surface, relative to the web app root (`apps/web`), e.g.
+   * `src/components/devices/Foo.tsx`; each must contain the gate. Never a repo path: this
+   * package is reachable from the API's integration suite, and CI would then treat the web
+   * file as integration input.
+   */
   readonly webComponents: readonly string[];
   /** Registered AI tool names of this feature. Drives the AI/MCP maturity filter. */
   readonly aiTools: readonly string[];

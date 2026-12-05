@@ -33,7 +33,8 @@ import { QUICK_ACTIONS } from '../../components/layout/CommandPalette';
 import { ENABLE_EDR_INTEGRATIONS } from '../featureFlags';
 
 const WEB_SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../..'); // apps/web/src
-const REPO_ROOT = resolve(WEB_SRC, '../../..');
+// Manifest `webComponents` entries are relative to the web app root (apps/web).
+const WEB_ROOT = resolve(WEB_SRC, '..');
 const LOCALES = ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'];
 
 const ENFORCED: readonly HiddenFeatureOwnership[] = Object.values(HIDDEN_FEATURE_OWNERSHIP).filter((m) => m.enforced);
@@ -367,7 +368,7 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
     for (const file of SOURCE_FILES) {
       const src = readFileSync(file, 'utf-8');
       if (!src.includes('fetchWithAuth')) continue;
-      const rel = relative(REPO_ROOT, file).split(sep).join('/');
+      const rel = relative(WEB_ROOT, file).split(sep).join('/');
       for (const key of hiddenKeysCalled(src, ENFORCED, file)) {
         const listed = HIDDEN_FEATURE_OWNERSHIP[key].webComponents.includes(rel);
         if (!listed && !hasEffectiveGate(src, key)) problems.push(`${rel} calls ${key} API routes ungated`);
@@ -376,16 +377,23 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
     expect(problems).toEqual([]);
   });
 
-  it('the API caller scan is not vacuous: it finds the circuits card', () => {
-    const src = readFileSync(join(WEB_SRC, 'components/devices/AssetCircuitCard.tsx'), 'utf-8');
-    expect(hiddenKeysCalled(src, [HIDDEN_FEATURE_OWNERSHIP.asset_circuits])).toEqual(['asset_circuits']);
+  it('the API caller scan is not vacuous: it finds the circuits card, including its WAN-role write', () => {
+    const file = join(WEB_SRC, 'components/devices/AssetCircuitCard.tsx');
+    const src = readFileSync(file, 'utf-8');
+    expect(hiddenKeysCalled(src, [HIDDEN_FEATURE_OWNERSHIP.asset_circuits], file)).toEqual(['asset_circuits']);
+    const role = '/api/v1/topology/interfaces/:id/role';
+    expect(HIDDEN_FEATURE_OWNERSHIP.asset_circuits.apiRoutes).toContain(role);
+    const calls = scanApiCalls(src, file).paths;
+    expect(calls.some((c) => underPattern(c, stripApiPrefix(role)))).toBe(true);
+    // Every listed component path resolves from the web app root.
+    expect(HIDDEN_FEATURE_OWNERSHIP.asset_circuits.webComponents).toContain('src/components/devices/AssetCircuitCard.tsx');
   });
 
   it('every API call in a hidden feature\'s listed components is one the scanner can resolve', () => {
     const problems: string[] = [];
     for (const m of ENFORCED) {
       for (const rel of m.webComponents) {
-        const full = join(REPO_ROOT, rel);
+        const full = join(WEB_ROOT, rel);
         if (!existsSync(full)) continue;
         for (const call of scanApiCalls(readFileSync(full, 'utf-8'), full).unresolved) {
           problems.push(
@@ -401,7 +409,7 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
     const problems: string[] = [];
     for (const m of ENFORCED) {
       for (const rel of m.webComponents) {
-        const full = join(REPO_ROOT, rel);
+        const full = join(WEB_ROOT, rel);
         if (!existsSync(full)) problems.push(`${m.key}: ${rel} does not exist`);
         else if (!hasEffectiveGate(readFileSync(full, 'utf-8'), m.key)) problems.push(`${m.key}: ${rel} has no gate`);
       }
