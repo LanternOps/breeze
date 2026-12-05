@@ -9,6 +9,8 @@ import {
   withResolvedRequestDbAccessContext,
   withSystemDbAccessContext,
 } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import {
   organizations,
   partnerServicePrincipalKeys,
@@ -320,7 +322,10 @@ export async function partnerApiAuthMiddleware(c: Context, next: Next): Promise<
       );
       principal = { ...bootstrap, accessibleOrgIds };
       c.set('partnerApiPrincipal', principal);
-      await next();
+      // Write handlers open their own partner contexts (inPartnerContext);
+      // each carries the request's default per-statement limit
+      // (requestStatementBudget.ts).
+      await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => next());
     } catch (error) {
       downstreamError = error;
     }
@@ -333,34 +338,37 @@ export async function partnerApiAuthMiddleware(c: Context, next: Next): Promise<
   }
 
   try {
-    await withResolvedRequestDbAccessContext(async () => {
-      // Hold partner discovery shared from allowlist discovery through the
-      // route query. Organization visibility writers take the exclusive form,
-      // so a newly-active org cannot be stamped before this request's
-      // watermark yet remain absent from its discovered allowlist.
-      await db.execute(sql`SELECT public.breeze_partner_export_lock_partners_shared(
+    // The read transaction already carries the limit explicitly; the budget
+    // also covers any context a read handler opens beside it.
+    await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () =>
+      withResolvedRequestDbAccessContext(async () => {
+        // Hold partner discovery shared from allowlist discovery through the
+        // route query. Organization visibility writers take the exclusive form,
+        // so a newly-active org cannot be stamped before this request's
+        // watermark yet remain absent from its discovered allowlist.
+        await db.execute(sql`SELECT public.breeze_partner_export_lock_partners_shared(
         ARRAY[${bootstrap.partnerId}::uuid]
       )`);
-      const resolvedPrincipal: PartnerApiPrincipalContext = {
-        ...bootstrap,
-        accessibleOrgIds: await discoverAccessibleOrgIds(bootstrap.partnerId),
-      };
-      return {
-        context: {
-          scope: 'partner' as const,
-          orgId: null,
-          accessibleOrgIds: resolvedPrincipal.accessibleOrgIds,
-          accessiblePartnerIds: [bootstrap.partnerId],
-          currentPartnerId: bootstrap.partnerId,
-          userId: null,
-        },
-        value: resolvedPrincipal,
-      };
-    }, async (resolvedPrincipal) => {
-      principal = resolvedPrincipal;
-      c.set('partnerApiPrincipal', resolvedPrincipal);
-      await next();
-    });
+        const resolvedPrincipal: PartnerApiPrincipalContext = {
+          ...bootstrap,
+          accessibleOrgIds: await discoverAccessibleOrgIds(bootstrap.partnerId),
+        };
+        return {
+          context: {
+            scope: 'partner' as const,
+            orgId: null,
+            accessibleOrgIds: resolvedPrincipal.accessibleOrgIds,
+            accessiblePartnerIds: [bootstrap.partnerId],
+            currentPartnerId: bootstrap.partnerId,
+            userId: null,
+          },
+          value: resolvedPrincipal,
+        };
+      }, async (resolvedPrincipal) => {
+        principal = resolvedPrincipal;
+        c.set('partnerApiPrincipal', resolvedPrincipal);
+        await next();
+      }));
   } catch (error) {
     downstreamError = error;
   }
