@@ -22,7 +22,7 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 | **Grafana** | 3000 (localhost) | Dashboards and visualization |
 | **Alertmanager** | 9093 (localhost) | Alert routing and notifications |
 | **Loki** | 3100 (localhost) | Log aggregation and querying |
-| **Promtail** | 9080 (localhost) | Log shipping from Docker containers to Loki |
+| **Alloy** | none | Log shipping from Docker log files to Loki |
 | **Redis Exporter** | 9121 (internal) | Exports Redis metrics for Prometheus |
 | **Postgres Exporter** | 9187 (internal) | Exports PostgreSQL metrics for Prometheus |
 
@@ -45,7 +45,7 @@ If `REDIS_METRICS_PASSWORD` is unset or empty, Redis and the rest of the stack s
 
 ### Image versions
 
-From v0.128.0 every image in `docker-compose.monitoring.yml` is pinned by digest, and each can be overridden with its own variable: `PROMETHEUS_IMAGE_REF`, `GRAFANA_IMAGE_REF`, `ALERTMANAGER_IMAGE_REF`, `LOKI_IMAGE_REF`, `PROMTAIL_IMAGE_REF`, `REDIS_EXPORTER_IMAGE_REF` and `POSTGRES_EXPORTER_IMAGE_REF`. Leave them empty to use the pinned defaults.
+From v0.128.0 every image in `docker-compose.monitoring.yml` is pinned by digest, and each can be overridden with its own variable: `PROMETHEUS_IMAGE_REF`, `GRAFANA_IMAGE_REF`, `ALERTMANAGER_IMAGE_REF`, `LOKI_IMAGE_REF`, `ALLOY_IMAGE_REF`, `REDIS_EXPORTER_IMAGE_REF` and `POSTGRES_EXPORTER_IMAGE_REF`. Leave them empty to use the pinned defaults.
 
 <Aside type="caution" title="v0.128.0 moves the overlay up one to three major versions">
   The v0.128.0 monitoring file moves Prometheus from 2 to 3, Grafana from 10 to 13, and Loki and Promtail from 2.9 to 3.6, and updates Alertmanager and both exporters. `docker compose pull` does not change your monitoring file, so this applies only when you take the new one. Before you do, read the upstream upgrade notes for Prometheus, Grafana and Loki and back up their volumes. To stay on the images you run now, set the `*_IMAGE_REF` variables to them.
@@ -280,52 +280,32 @@ protected traffic and needs capacity. In `observe` mode, compare
 
 ## Log Aggregation with Loki
 
-Promtail scrapes Docker container logs and ships them to Loki. Loki stores logs for 14 days by default (configurable via `retention_period` in `monitoring/loki-config.yml`).
+Grafana Alloy tails the Docker JSON log files under `/var/lib/docker/containers` and ships them to Loki. It does not use the Docker socket. Loki stores logs for 14 days by default (configurable via `retention_period` in `monitoring/loki-config.yml`).
+
+Every stream has three labels: `job="docker"`, `stream` (`stdout` or `stderr`), and `filename`, the container's log file, which contains the container ID. There is no container-name label.
 
 ### Querying Logs in Grafana
 
 Open the **Explore** page in Grafana, select the **Loki** data source, and enter LogQL queries.
 
-#### Basic Queries
-
 ```logql
-# All API logs
-{container="breeze-api"}
+# All container logs
+{job="docker"}
 
-# API errors only
-{container="breeze-api"} |= "error"
+# Errors written to stderr
+{job="docker", stream="stderr"} |= "error"
 
-# Structured JSON logs — filter by level
-{container="breeze-api"} | json | level = "error"
+# Structured JSON logs, filtered by level
+{job="docker"} | json | level = "error"
 
-# Logs from a specific container
-{container="breeze-web"}
-```
-
-#### Filtering and Searching
-
-```logql
-# Search for a specific device ID
-{container="breeze-api"} |= "device_id=abc123"
+# One container, by ID (docker inspect --format '{{.Id}}' breeze-api)
+{job="docker", filename=~".*/<container-id>/.*"}
 
 # Exclude health check noise
-{container="breeze-api"} != "/health"
+{job="docker"} != "/health"
 
-# Filter by HTTP status code in structured logs
-{container="breeze-api"} | json | status >= 500
-
-# Rate of errors over time (useful for dashboards)
-rate({container="breeze-api"} |= "error" [5m])
-```
-
-#### Time-Based Queries
-
-```logql
-# Logs from the last hour containing "timeout"
-{container="breeze-api"} |= "timeout"
-
-# Count log lines per minute
-sum(rate({container="breeze-api"} [1m])) by (container)
+# Error rate over time
+sum(rate({job="docker"} |= "error" [5m]))
 ```
 
 <Aside type="tip">
