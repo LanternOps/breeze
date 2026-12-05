@@ -31,7 +31,7 @@ export async function ticketReplyApprovalDetail(intentId: string, orgId: string)
         .where(and(eq(actionIntents.id, intentId), eq(actionIntents.orgId, orgId)))
         .limit(1);
       if (!intent || intent.orgId !== orgId || intent.actionName !== TICKET_REPLY_INTENT_ACTION) return UNREADABLE;
-      const args = intent.arguments as TicketReplyIntentArguments | null;
+      const args = intent.arguments as unknown as TicketReplyIntentArguments | null;
       if (!args || typeof args.contentDigest !== 'string') return UNREADABLE;
 
       const [draft] = await db

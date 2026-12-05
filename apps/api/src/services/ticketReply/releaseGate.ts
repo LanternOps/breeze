@@ -145,7 +145,7 @@ export async function evaluateAiReplyContentChecks(tx: Tx, input: ContentCheckIn
 
   // 3. Review cards exist only for the unattended-eligible classes; `other`
   // stays a technician draft (spec table).
-  if (replyClass === null || !UNATTENDED_ELIGIBLE_REPLY_CLASSES.includes(replyClass)) {
+  if (replyClass === null || !(UNATTENDED_ELIGIBLE_REPLY_CLASSES as readonly string[]).includes(replyClass)) {
     return hold('reply_class_not_allowed', `class ${replyClass ?? 'none'}`);
   }
 
