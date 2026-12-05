@@ -661,6 +661,13 @@ const envObjectSchema = z
       .string()
       .optional()
       .describe('Set to true to let directory deprovisioning disable customer-portal sign-ins; unset = report only.'),
+    // Retention jobs that ENFORCE by default (retentionEnforceFromEnv with a
+    // true code default): operational telemetry only. Declared so
+    // collectWarnings() can tell the operator at boot what an unset flag does.
+    AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
+    SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
+    FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
+    USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -3330,6 +3337,40 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       message:
         `"${env.PORTAL_DIRECTORY_DEPROVISION_ENFORCE}" is not true/1 or false/0; directory deprovisioning ` +
         'runs report-only (nothing is disabled).',
+    });
+  }
+
+  // Retention jobs that ENFORCE by default. Each reads its flag through
+  // retentionEnforceFromEnv(..., true): unset or empty enforces, false/0 opts
+  // out, and any other value runs report-only (deletion cannot be undone, so an
+  // ambiguous value fails toward counting). Say so once at boot.
+  const enforcingRetentionFlags = [
+    'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
+    'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
+    'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+    'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+  ] as const;
+  const retentionOnDefault: string[] = [];
+  for (const key of enforcingRetentionFlags) {
+    const raw = (env[key] ?? '').trim();
+    const value = raw.toLowerCase();
+    if (value === '') {
+      retentionOnDefault.push(key);
+    } else if (!['true', '1', 'false', '0'].includes(value)) {
+      warnings.push({
+        key,
+        message:
+          `"${raw}" is not true/1 or false/0; this retention job runs report-only ` +
+          '(it counts what it would delete and deletes nothing) although its default is to enforce.',
+      });
+    }
+  }
+  if (retentionOnDefault.length > 0) {
+    warnings.push({
+      key: 'RETENTION_ENFORCE_DEFAULTS',
+      message:
+        `${retentionOnDefault.join(', ')} not set: these retention jobs ENFORCE by default and delete rows past ` +
+        'their retention window (operational telemetry only). Set <NAME>=false to keep that job report-only.',
     });
   }
 
