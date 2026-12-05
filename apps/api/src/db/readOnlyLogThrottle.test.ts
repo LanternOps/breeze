@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isPoolObservedReadOnly, notePoolReadOnly, notePoolWritable } from './readOnlyDatabase';
+import { getDiskFullErrorsLogged, isPoolObservedReadOnly, notePoolReadOnly, notePoolWritable } from './readOnlyDatabase';
 import {
   createReadOnlyLogThrottle,
   installReadOnlyLogThrottle,
@@ -325,5 +325,38 @@ describe('installReadOnlyLogThrottle', () => {
       restore();
     }
     expect(console.error).toBe(stub);
+  });
+});
+
+describe('disk-full error counting (#11732)', () => {
+  function diskFullError(): Error {
+    return Object.assign(new Error('could not extend file "base/16384/2619": No space left on device'), {
+      code: '53100',
+    });
+  }
+
+  it('reports each console call that carries a SQLSTATE 53100 error, also when wrapped on cause', () => {
+    const { sink, lines } = fakeConsole();
+    const onDiskFullError = vi.fn();
+    const throttle = createReadOnlyLogThrottle(sink, { poolReadOnly: () => false, onDiskFullError });
+
+    throttle.console.error('[W] Job 1 failed:', diskFullError());
+    throttle.console.warn('[ingest] insert failed', new Error('Failed query', { cause: diskFullError() }));
+    throttle.console.error('[W] Job 2 failed:', readOnlyError());
+    throttle.console.error('[W] plain', Object.assign(new Error('dup'), { code: '23505' }));
+    throttle.console.log('[W] No space left on device (a string is not an error)');
+
+    expect(onDiskFullError).toHaveBeenCalledTimes(2);
+    // Counting never swallows or rewrites the line.
+    expect(lines).toHaveLength(5);
+    expect(lines[0]!.args[0]).toBe('[W] Job 1 failed:');
+  });
+
+  it('defaults to the process-wide counter', () => {
+    const { sink } = fakeConsole();
+    const before = getDiskFullErrorsLogged();
+    const throttle = createReadOnlyLogThrottle(sink, { poolReadOnly: () => false });
+    throttle.console.error('[W] Job 1 failed:', diskFullError());
+    expect(getDiskFullErrorsLogged()).toBe(before + 1);
   });
 });

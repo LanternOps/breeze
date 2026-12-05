@@ -93,3 +93,30 @@ export function observeReadOnlyProbeResult(result: unknown): boolean {
 export function isReadOnlySqlError(error: unknown): boolean {
   return pgErrorCode(error) === '25006';
 }
+
+/**
+ * #11732: SQLSTATE 53100 (`disk_full`, "could not extend file ... No space left
+ * on device") is what a self-hosted Postgres returns when its volume fills; a
+ * managed provider usually switches the database to read-only first instead.
+ * Also when wrapped on `cause`.
+ */
+export function isDiskFullSqlError(error: unknown): boolean {
+  return pgErrorCode(error) === '53100';
+}
+
+let diskFullErrorsLogged = 0;
+
+/**
+ * Counted by the console throttle (readOnlyLogThrottle.ts), the one place every
+ * worker, route and ingest error path already goes through, and published as
+ * `breeze_db_disk_full_errors_total` (metricsRuntime.ts). One per console call
+ * that carries such an error, so a failure logged twice counts twice: the alert
+ * only asks whether the count moved.
+ */
+export function noteDiskFullErrorLogged(): void {
+  diskFullErrorsLogged += 1;
+}
+
+export function getDiskFullErrorsLogged(): number {
+  return diskFullErrorsLogged;
+}

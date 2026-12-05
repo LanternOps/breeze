@@ -1,4 +1,4 @@
-import { isPoolObservedReadOnly, isReadOnlySqlError } from './readOnlyDatabase';
+import { isDiskFullSqlError, isPoolObservedReadOnly, isReadOnlySqlError, noteDiskFullErrorLogged } from './readOnlyDatabase';
 
 /**
  * #11741 item 1: one log line per source per minute for SQLSTATE 25006.
@@ -219,10 +219,17 @@ export function createReadOnlyLogThrottle(
     maxSources?: number;
     /** Throttle only while this is true; defaults to the process-wide pool flag. */
     poolReadOnly?: () => boolean;
+    /**
+     * #11732: called once per console call that carries a SQLSTATE 53100 error;
+     * defaults to the process-wide counter behind breeze_db_disk_full_errors_total.
+     * Counting never changes what is written.
+     */
+    onDiskFullError?: () => void;
   } = {},
 ): ReadOnlyLogThrottle {
   const now = options.now ?? Date.now;
   const poolReadOnly = options.poolReadOnly ?? isPoolObservedReadOnly;
+  const onDiskFullError = options.onDiskFullError ?? noteDiskFullErrorLogged;
   const windowMs = options.windowMs ?? READ_ONLY_LOG_WINDOW_MS;
   const maxSources = options.maxSources ?? DEFAULT_MAX_SOURCES;
   const sources = new Map<string, SourceState>();
@@ -270,6 +277,9 @@ export function createReadOnlyLogThrottle(
     wrapped[level] = (...args: unknown[]): void => {
       let handled = false;
       try {
+        if (args.some((arg) => arg !== null && typeof arg === 'object' && isDiskFullSqlError(arg))) {
+          onDiskFullError();
+        }
         handled = handle(level, args);
       } catch {
         // A log call must never throw because of the throttle; fall through
