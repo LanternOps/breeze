@@ -16,9 +16,8 @@ type downloadProgressKey struct{}
 // caller uses it to tell a slow but progressing transfer from a stalled one
 // when the object's size, and so a sensible total deadline, is not known in
 // advance (the snapshot manifest, #6929). fn may be called from a goroutine
-// other than the caller's and, for providers that download ranges in
-// parallel (Azure), from several at once, so it must be safe for concurrent
-// use.
+// other than the caller's and, for a provider that downloads ranges in
+// parallel, from several at once, so it must be safe for concurrent use.
 func WithDownloadProgress(ctx context.Context, fn func(n int64)) context.Context {
 	if fn == nil {
 		return ctx

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -463,15 +462,12 @@ func providerFromAuthenticatedConfig(targetConfig map[string]any) (providers.Bac
 			provider = "local"
 		case details["bucket"] != nil || details["bucketName"] != nil:
 			provider = "s3"
-		case details["container"] != nil || details["containerName"] != nil:
-			provider = "azure_blob"
-		case details["credentialsJson"] != nil || details["credentials"] != nil:
-			provider = "google_cloud"
-		case details["appKey"] != nil || details["applicationKey"] != nil || details["keyId"] != nil || details["keyID"] != nil:
-			provider = "backblaze"
 		}
 	}
 
+	// A backup destination is a local path or S3-compatible storage
+	// (Backblaze B2 and other S3-compatible services go through "s3" with an
+	// endpoint). Any other provider name is refused here.
 	switch provider {
 	case "local":
 		basePath := firstString(details["path"], details["basePath"])
@@ -490,23 +486,6 @@ func providerFromAuthenticatedConfig(targetConfig map[string]any) (providers.Bac
 			return nil, fmt.Errorf("s3 bucket and region are required")
 		}
 		return providers.NewS3ProviderWithEndpoint(bucket, region, endpoint, accessKey, secretKey, sessionToken), nil
-	case "azure_blob", "azure":
-		accountName := firstString(details["accountName"], details["account"])
-		accountKey := firstString(details["accountKey"], details["key"])
-		container := firstString(details["container"], details["containerName"])
-		return providers.NewAzureProvider(accountName, accountKey, container)
-	case "google_cloud", "gcs":
-		bucket := firstString(details["bucket"], details["bucketName"])
-		credentialsJSON, err := bytesFromConfig(details["credentialsJson"], details["credentials"])
-		if err != nil {
-			return nil, err
-		}
-		return providers.NewGCSProvider(bucket, credentialsJSON)
-	case "backblaze", "b2":
-		keyID := firstString(details["keyId"], details["keyID"])
-		appKey := firstString(details["applicationKey"], details["appKey"])
-		bucket := firstString(details["bucket"], details["bucketName"])
-		return providers.NewB2Provider(keyID, appKey, bucket)
 	default:
 		return nil, fmt.Errorf("unsupported backup provider %q", provider)
 	}
@@ -552,31 +531,4 @@ func firstString(values ...any) string {
 		}
 	}
 	return ""
-}
-
-func bytesFromConfig(values ...any) ([]byte, error) {
-	for _, value := range values {
-		switch typed := value.(type) {
-		case string:
-			if strings.TrimSpace(typed) == "" {
-				continue
-			}
-			trimmed := strings.TrimSpace(typed)
-			if json.Valid([]byte(trimmed)) {
-				return []byte(trimmed), nil
-			}
-			decoded, err := base64.StdEncoding.DecodeString(trimmed)
-			if err != nil {
-				return nil, fmt.Errorf("invalid encoded credentials payload")
-			}
-			return decoded, nil
-		case map[string]any:
-			data, err := json.Marshal(typed)
-			if err != nil {
-				return nil, fmt.Errorf("invalid encoded credentials payload: %w", err)
-			}
-			return data, nil
-		}
-	}
-	return nil, nil
 }
