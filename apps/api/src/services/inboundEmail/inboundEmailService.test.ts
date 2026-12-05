@@ -298,6 +298,17 @@ vi.mock('../ticketEvents', () => ({ emitTicketEvent: emitMock }));
 // that a ticket was created + the inbound row logged.
 const { maybeSendAutoresponseMock } = vi.hoisted(() => ({ maybeSendAutoresponseMock: vi.fn() }));
 vi.mock('./autoresponder', () => ({ maybeSendAutoresponse: maybeSendAutoresponseMock }));
+
+// #4176 W05: the reply path's read-only sender-contact match (stamp only).
+const { matchContactByEmailMock, createContactMock } = vi.hoisted(() => ({
+  matchContactByEmailMock: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ kind: 'no-match' })),
+  createContactMock: vi.fn(),
+}));
+vi.mock('../contacts/crud', () => ({
+  matchContactByEmail: matchContactByEmailMock,
+  createContact: createContactMock,
+  normalizeContactEmail: (e: string | null | undefined) => (e ? e.trim().toLowerCase() : null),
+}));
 // Flood protection is the global BullMQ per-second queue limiter configured on the
 // worker (INBOUND_QUEUE_MAX_PER_SEC); there is no per-sender Redis cap in the
 // pipeline, so nothing flood-cap-related is mocked here.
@@ -2878,5 +2889,76 @@ describe('sender identity is bound to the authenticated From domain', () => {
       expect(comments()[0]!.values).toMatchObject({ portalUserId: 'pu-1' });
       expect(inboundOf()[0]!.parseStatus).toBe('matched');
     });
+  });
+});
+
+// #4176 W05 (sub-issue #12388): a verified reply stamps the contact its
+// authenticated sender matched (ticket_comments.sender_contact_id), through a
+// read-only match that never creates a contact. ticketWorkRequester.ts reads
+// the stamp to decide whether a reply is the verified requester's.
+describe('reply sender contact stamp (#4176 W05)', () => {
+  const C1 = 'c0000000-0000-4000-8000-000000000001';
+
+  function replyFixture() {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    state.selectRows['tickets'] = [{
+      id: 't-1', partnerId: 'p-1', orgId: 'o-1', status: 'open',
+      emailThreadKey: '<msg-1@tickets.example.com>', internalNumber: 'T-2026-0001',
+    }];
+    // A thread match is bound to the sender: the From address is the ticket's portal user.
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1' }];
+  }
+  const commentRows = () => state.inserts.filter((i) => i.table === 'ticket_comments').map((i) => i.values);
+
+  beforeEach(() => {
+    matchContactByEmailMock.mockReset();
+    createContactMock.mockReset();
+  });
+
+  it('a verified reply from a known contact stamps sender_contact_id from the ticket\'s org', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(matchContactByEmailMock).toHaveBeenCalledWith(expect.anything(), 'o-1', 'jane@customer.com');
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: C1 })]);
+  });
+
+  it.each([
+    ['no-match', { kind: 'no-match' }],
+    ['a shared mailbox', { kind: 'none', reason: 'shared-mailbox' }],
+    ['an unusable address', { kind: 'none', reason: 'unusable-address' }],
+  ])('%s stamps null', async (_n, match) => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue(match);
+
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: null })]);
+  });
+
+  it('a reply whose From names the requester but fails authentication stamps nothing', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { spf: 'fail', dkim: 'none', dmarc: 'fail', verified: false },
+    }));
+
+    expect(matchContactByEmailMock).not.toHaveBeenCalled();
+    expect(commentRows()).toHaveLength(0);
+  });
+
+  it('never creates a contact on the reply path', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'no-match' });
+
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(createContactMock).not.toHaveBeenCalled();
+    expect(resolveRequesterMock).not.toHaveBeenCalled();
   });
 });

@@ -21,6 +21,7 @@ import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { maybeSendAutoresponse } from './autoresponder';
 import { applyDefaultInboundAssignee } from './defaultAssignee';
 import { insertEmailAuthoredComment } from './emailComments';
+import { matchContactByEmail } from '../contacts/crud';
 import { hasStoredAttachments, persistInboundAttachments, withInboundAttachmentNote } from './inboundAttachments';
 import { captureException, captureMessage } from '../sentry';
 import { getConfig } from '../../config/validate';
@@ -483,7 +484,7 @@ export async function processInboundEmail(
       }
 
       // Append a public inbound comment, then reopen if resolved.
-      const commentId = await appendInboundComment(matched.id, n, partnerId, senderResolver);
+      const commentId = await appendInboundComment(matched.id, matched.orgId, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
       if (matched.status === 'resolved') {
         await reopenResolvedTicket(matched.id, partnerId);
@@ -1105,8 +1106,23 @@ function warnLostClaim(
   );
 }
 
+/**
+ * #4176 W05 (W00 C5): the contact the reply's authenticated sender is, in the
+ * matched ticket's org, or null. Read-only: a reply never creates a contact
+ * (so never `resolveEmailRequester`). Only a `verified` verdict is stamped; the
+ * caller is already past the R4 gate, and this re-checks it so the stamp can
+ * never ride on an unauthenticated From. One exact contact only: a shared
+ * mailbox, no match or an unusable address stamps null.
+ */
+async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string): Promise<string | null> {
+  if (senderVerdictFor(n) !== 'verified') return null;
+  const match = await matchContactByEmail(db, ticketOrgId, n.from);
+  return match.kind === 'contact' ? match.contactId : null;
+}
+
 async function appendInboundComment(
   ticketId: string,
+  ticketOrgId: string,
   n: NormalizedInboundEmail,
   partnerId: string,
   senderResolver: SenderResolver
@@ -1117,9 +1133,11 @@ async function appendInboundComment(
   // STORED name over the spoofable From display name. Fall back to the header only
   // when the sender isn't a known portal user (still verified by SPF/DKIM/DMARC).
   const authorName = sender?.name ?? n.fromName ?? n.from;
+  const senderContactId = await senderContactIdFor(n, ticketOrgId);
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
     senderPortalUserId: sender?.id ?? null,
+    senderContactId,
     authorName,
     content: withInboundAttachmentNote(n.text, n)
   });
