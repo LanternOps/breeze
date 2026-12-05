@@ -9,7 +9,7 @@
 // keep the web from linking to or mounting a surface that would 404.
 import { useEffect } from 'react';
 import { isFeatureAvailable, type FeatureKey, type HiddenFeatureKey } from '@breeze/shared';
-import { hiddenFeatureForWebPath } from '@breeze/shared/featureOwnership';
+import { AI_TOOL_FEATURE, hiddenFeatureForWebPath } from '@breeze/shared/featureOwnership';
 import { useFeaturesStore } from '../stores/featuresStore';
 
 const NONE: readonly string[] = [];
@@ -25,6 +25,16 @@ export function isFeatureHiddenForViewer(
 /** True when `href` falls under a hidden, un-previewed feature's web paths. Hash and query are ignored. */
 export function isHrefHidden(href: string, previewed: readonly string[] | undefined): boolean {
   const key = hiddenFeatureForWebPath(href);
+  return key !== undefined && isFeatureHiddenForViewer(key, previewed);
+}
+
+/**
+ * True when the AI tool belongs to a hidden, un-previewed feature. Accepts the
+ * AI governance catalogue's `tool_name (action/action)` form; only the tool
+ * name before the first space is looked up.
+ */
+export function isToolHiddenForViewer(toolName: string, previewed: readonly string[] | undefined): boolean {
+  const key = AI_TOOL_FEATURE.get(toolName.trim().split(/\s/, 1)[0] ?? '');
   return key !== undefined && isFeatureHiddenForViewer(key, previewed);
 }
 
