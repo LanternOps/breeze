@@ -188,24 +188,23 @@ function ruleClause(filter: unknown): string {
 
 /**
  * Approval headline for the assistant's group create or update: the action
- * and the group, never the rule. The headline is cut to fit a notification,
- * so the rule is in the impact text (`describeGroupSaveImpact`), which every
- * approval surface shows in full; the headline says so.
+ * and the group, never the rule. Some surfaces show only the headline and cut
+ * it (a push notification keeps 60 characters, the stored label 140), so the
+ * notice of where the rule is comes before the group name: a cut removes the
+ * end of the name, never the notice. The rule itself is in the impact text
+ * (`describeGroupSaveImpact`).
  */
 export function describeGroupSaveHeadline(action: 'create' | 'update', input: Record<string, unknown>): string {
   const filter = input.filterConditions;
   if (action === 'create') {
-    const type = input.type === 'dynamic' ? 'dynamic' : 'static';
-    const head = `Create ${type} device group ${groupNameText(input.name)}`;
-    if (type === 'static') return head;
-    return filter === undefined || filter === null ? `${head} with no rule` : `${head} with the rule shown below`;
+    const name = groupNameText(input.name);
+    if (input.type !== 'dynamic') return `Create static device group: ${name}`;
+    const notice = filter === undefined || filter === null ? '(no rule)' : '(see request for rule)';
+    return `Create dynamic device group ${notice}: ${name}`;
   }
-  const parts = [`Update device group ${groupIdText(input.groupId)}`];
-  if (present(input.name)) parts.push(`rename to ${groupNameText(input.name)}`);
-  if (filter === undefined) parts.push('rule unchanged');
-  else if (filter === null) parts.push('clear its rule');
-  else parts.push('replace its rule with the rule shown below');
-  return parts.join('; ');
+  const notice = filter === undefined ? '(rule unchanged)' : filter === null ? '(clears its rule)' : '(see request for new rule)';
+  const head = `Update device group ${groupIdText(input.groupId)} ${notice}`;
+  return present(input.name) ? `${head}: rename to ${groupNameText(input.name)}` : head;
 }
 
 /**

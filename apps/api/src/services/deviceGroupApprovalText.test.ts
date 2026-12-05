@@ -45,37 +45,54 @@ function shownInFullOrRefused(input: Record<string, unknown>, expected: string[]
 }
 
 describe('manage_groups approval headline names the action and the group, not the rule', () => {
-  it('a dynamic create names the group and says the rule follows', () => {
+  it('a dynamic create says where the rule is, before the name', () => {
     const input = { action: 'create', name: 'Web servers', type: 'dynamic', filterConditions: RULE };
     const text = headline(input);
-    expect(text).toContain('Create dynamic device group "Web servers"');
-    expect(text).toMatch(/rule shown below/);
+    expect(text).toBe('Create dynamic device group (see request for rule): "Web servers"');
     expect(text).not.toContain('Hostname');
     expect(text).not.toContain('windows');
     expect(label(input)).not.toContain('Hostname');
   });
 
-  it('an update that sets a rule names the group and says the rule follows', () => {
+  it('a dynamic create with no rule says so, before the name', () => {
+    expect(headline({ action: 'create', name: 'Empty', type: 'dynamic' })).toBe('Create dynamic device group (no rule): "Empty"');
+  });
+
+  it('an update that sets a rule says where the new rule is', () => {
     const text = headline({ action: 'update', groupId: GROUP_ID, filterConditions: RULE });
-    expect(text).toContain('0123abcd');
-    expect(text).toMatch(/rule shown below/);
+    expect(text).toBe('Update device group 0123abcd... (see request for new rule)');
     expect(text).not.toContain('Hostname');
   });
 
-  it('a rename-only update says the rule is unchanged', () => {
-    const text = headline({ action: 'update', groupId: GROUP_ID, name: 'Renamed' });
-    expect(text).toContain('"Renamed"');
-    expect(text).toContain('rule unchanged');
+  it('a rename-only update says the rule is unchanged, before the new name', () => {
+    expect(headline({ action: 'update', groupId: GROUP_ID, name: 'Renamed' }))
+      .toBe('Update device group 0123abcd... (rule unchanged): rename to "Renamed"');
   });
 
-  it('an update that clears the rule says so', () => {
-    expect(headline({ action: 'update', groupId: GROUP_ID, filterConditions: null })).toMatch(/clear its rule/);
+  it('an update that clears the rule says so, before the new name', () => {
+    expect(headline({ action: 'update', groupId: GROUP_ID, filterConditions: null })).toBe('Update device group 0123abcd... (clears its rule)');
+    expect(headline({ action: 'update', groupId: GROUP_ID, filterConditions: null, name: 'R' }))
+      .toBe('Update device group 0123abcd... (clears its rule): rename to "R"');
   });
 
   it('a static create carries no rule wording', () => {
-    const text = headline({ action: 'create', name: 'Static', type: 'static' });
-    expect(text).toBe('Create static device group "Static"');
+    expect(headline({ action: 'create', name: 'Static', type: 'static' })).toBe('Create static device group: "Static"');
   });
+
+  // Push notifications keep the first 60 characters, and the stored label the first 140.
+  for (const [what, input, notice] of [
+    ['a dynamic create', { action: 'create', type: 'dynamic', filterConditions: RULE }, '(see request for rule)'],
+    ['a dynamic create with no rule', { action: 'create', type: 'dynamic' }, '(no rule)'],
+    ['an update that sets a rule', { action: 'update', groupId: GROUP_ID, filterConditions: RULE }, '(see request for new rule)'],
+    ['a rename', { action: 'update', groupId: GROUP_ID }, '(rule unchanged)'],
+    ['an update that clears the rule', { action: 'update', groupId: GROUP_ID, filterConditions: null }, '(clears its rule)'],
+  ] as const) {
+    it(`${what}: a cut at 60 or 140 characters keeps the notice and drops only the name's tail`, () => {
+      const text = headline({ ...input, name: 'N'.repeat(300) });
+      expect(text.slice(0, 60)).toContain(notice);
+      expect(label({ ...input, name: 'N'.repeat(300) })).toContain(notice);
+    });
+  }
 });
 
 describe('manage_groups approval impact shows the whole rule', () => {
