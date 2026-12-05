@@ -437,6 +437,9 @@ function makeActiveSession(overrides: Record<string, unknown> = {}) {
     eventBus: { publish: vi.fn() },
     abortController: new AbortController(),
     activePlanId: null,
+    // The approval request a 'plan-1' plan was approved on, at medium risk
+    // (a Tier 2 step). Applies only while activePlanId is 'plan-1'.
+    planApproval: { planId: 'plan-1', executionId: 'exec-plan-1', approvalRequestId: 'req-plan-1', riskTier: 'medium', approved: true },
     approvedPlanSteps: new Map(),
     currentPlanStepIndex: 0,
     toolUseIdQueue: ['tool-use-1'],
@@ -2194,7 +2197,7 @@ describe('createSessionPreToolUse', () => {
         reason: 'Execute command',
         orgId: 'org-1',
       }));
-      // The ledger row is stamped with the intent id so handleApproval can
+      // The ledger row is stamped with the intent id so the chat decision can
       // detect it's intent-backed (CRITICAL-3).
       expect(mockSet).toHaveBeenCalledWith({ intentId: 'intent-1' });
       expect(session.eventBus.publish).toHaveBeenCalledWith(expect.objectContaining({
@@ -3947,6 +3950,7 @@ describe('createSessionPreToolUse', () => {
       approvalMode: 'action_plan',
       auditSnapshot: {},
       activePlanId: 'plan-live-deny',
+      planApproval: { planId: 'plan-live-deny', executionId: 'exec-plan', approvalRequestId: 'req-plan', riskTier: 'medium', approved: true },
       approvedPlanSteps: new Map([[0, { toolName: 'take_screenshot', input: { deviceId: 'd-1' } }]]),
     });
 
@@ -6759,6 +6763,14 @@ describe('intentCreationRefusal — device-group run_script refusals', () => {
     expect(text).not.toContain('target_absent');
     expect(text).not.toContain('Failed to create approval record');
     expect(intentCreationRefusal('manage_ai_agent_schedules', {}, refusal('effect_digest_unresolvable', 'x'))).toBe('Failed to create approval record');
+  });
+
+  // #12956 W03a (review B-1): a Wisp promotion is requested only on the Impact
+  // page; the person is told where, not that something failed.
+  it('a Wisp promotion filed from chat says where it is requested', () => {
+    const message = 'A Wisp promotion is requested by a person on the Breeze AI Impact page.';
+    expect(intentCreationRefusal('manage_ai_agents', { lane: 'wisp' }, refusal('wisp_promotion_route_only', message)))
+      .toBe(`wisp_promotion_route_only: ${message}`);
   });
 
   it('keeps the generic message for any other code or tool', () => {

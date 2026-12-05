@@ -51,7 +51,7 @@ const EXPECTED_WORKER_NAMES = [
   'reliabilityWorker', 'userRiskWorker', 'abuseSignalsWorker', 'userRiskRetention',
   'backupVerificationJobs', 'eventLogRetention', 'hardwareHealthRetention', 'timeSyncRetention', 'logCorrelationWorker', 'agentLogRetention',
   'ticketOutboxRetention', 'intentOutboxRetention', 'metricAnomalyIncidentRetention', 'wispConcernRetention', 'aiChatSessionExpirySweep', 'wispNudgeDigest',
-  'ipHistoryRetention', 'reliabilityRetention', 'processSampleRetention', 'deviceMetricsRetention',
+  'ipHistoryRetention', 'deviceVolumeUsageRetention', 'volumeForecast', 'reliabilityRetention', 'processSampleRetention', 'deviceMetricsRetention',
   'm365SyncRetention',
   'serviceProcessCheckRetention', 'changeLogRetention',
   // Disk Cleanup v2 W03 (#6329) — daily sweep of the cleanup-run table.
@@ -103,8 +103,8 @@ const EXPECTED_WORKER_NAMES = [
   'intentOutboxPublisher', 'aiOperatorTaskOutboxPublisher', 'aiOperatorTaskWorker',
   'pamActuationWorker', 'intentExpiryReaper', 'intentReleaseWorker', 'stripeReconcileSweep', 'stripeSessionRevocationSweep',
   'ticketAttachmentReaper', 'quoteExpiryReaper', 'agreementRequestExpiryReaper',
-  // Portal registration W3 — daily portal identity drift report.
-  'portalIdentityReconcile',
+  // Retired BullMQ queue cleanup (portal registration W10 retired the W3 drift report).
+  'retiredQueueCleanup',
   // Portal registration W8 — directory deprovisioning.
   'portalDirectoryWorker',
   'agreementRequestAutoReminder', 'suppressionExpiryReaper', 'ticketNotifyWorker', 'ticketOutboxPublisher',
@@ -159,6 +159,8 @@ const EXPECTED_WORKER_NAMES = [
   'portalSelfRegistrationWorker',
   // Observation retention (#11737) — report-only.
   'observationRetention',
+  // Network printer daily readings retention (#13018 W01b) — report-only.
+  'networkPrinterReadingsRetention',
   // High-volume table retention W1 (#4342, #11588) — report-only.
   'deviceCommandRetention', 'filesystemSnapshotRetention', 'networkMonitorResultRetention', 'deviceSessionRetention',
   // Learned networks W01b (#12369).

@@ -140,6 +140,7 @@
         "weeklySunday": "Semanalmente (domingo)",
         "deviceOffline": "Dispositivo offline",
         "deviceOnline": "Dispositivo online",
+        "deviceEnrolled": "Dispositivo registrado",
         "alertTriggered": "Alerta disparado",
         "alertResolved": "Alerta resolvido",
         "complianceFailed": "Conformidade Falhou",
@@ -229,6 +230,10 @@
         "allDiscoveredVMsAreBackedUpAutomatically": "Todas as VMs descobertas são incluídas automaticamente no backup. Exclua abaixo as que desejar.",
         "backupsAreStoredInTheConfiguredStorage": "Os backups são armazenados no destino configurado. O agente prepara os arquivos localmente e os envia automaticamente.",
         "consistencyType": "Tipo de consistência",
+        "stagingLocation": "Local de preparação",
+        "stagingLocationHelp": "Opcional. Onde o host Hyper-V guarda a cópia temporária de cada VM antes do envio. Deixe em branco para que o Breeze escolha um volume local com espaço. Use um caminho local como D:\\BackupStaging; caminhos de rede não são compatíveis. Se o local não tiver espaço, o backup falha em vez de ser preparado em outro lugar.",
+        "stagingLocationPlaceholder": "D:\\BackupStaging",
+        "stagingLocationInvalid": "Insira um caminho local do Windows como D:\\BackupStaging. Caminhos de rede (UNC) não são compatíveis, e o caminho pode ter no máximo 260 caracteres.",
         "applicationConsistentVSS": "Consistente com a aplicação (VSS)",
         "crashConsistent": "Consistente após falha",
         "excludeVMs": "Excluir VMs",
@@ -1701,6 +1706,13 @@
     }
   },
   "software": {
+    "uploadFailure": {
+      "stepCreate": "Iniciando o envio",
+      "stepChunk": "Enviando o arquivo",
+      "stepComplete": "Finalizando o envio",
+      "failedHttp": "{{step}} falhou (HTTP {{status}})",
+      "failedReason": "{{step}} falhou: {{reason}}"
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Falha ao criar pacote",
       "missingPackageId": "ID do pacote ausente",
@@ -1828,7 +1840,6 @@
       "issueArgsUnsupportedForFileType": "Os argumentos de instalação silenciosa não são compatíveis com este tipo de instalador."
     },
     "builtinPackageDetail": {
-      "managedBuiltIn": "Integrado gerenciado",
       "website": "site",
       "checkingSetup": "Verificando a configuração…",
       "couldnTVerifySetupDeployWillConfirm": "Não foi possível verificar a configuração — a implantação confirmará no servidor.",
@@ -2458,27 +2469,21 @@
     },
     "builtinPackagesPanel": {
       "title": "Pacotes integrados",
-      "description": "Clientes de filtragem de DNS fixados e verificados pelo Breeze. Adicione um ao seu catálogo, defina a variável dele para cada organização e depois implante-o como qualquer outro pacote.",
-      "colPackage": "Pacote",
-      "colPlatform": "Plataforma",
-      "colPinnedVersion": "Versão fixada",
-      "colRequiredVariables": "Variáveis obrigatórias",
-      "colUninstallCommand": "Comando de desinstalação",
-      "colStatus": "Status",
+      "description": "Pacotes que o Breeze mantém para você. Adicione um ao seu catálogo ou conecte a integração dele e depois implante-o como qualquer outro pacote.",
       "addToCatalog": "Adicionar ao catálogo",
       "adding": "Adicionando…",
-      "inCatalog": "No catálogo",
       "archived": "Arquivado",
       "restoreToCatalog": "Restaurar",
       "addedToCatalog": "{{name}} adicionado ao catálogo",
       "couldNotAddToCatalog": "Não foi possível adicionar {{name}} ao catálogo",
       "couldNotLoadBuiltinPackages": "Não foi possível carregar os pacotes integrados",
-      "loadingBuiltinPackages": "Carregando pacotes integrados…",
       "setVariablesPerOrganization": "Defina por organização em Configurações → Variáveis",
       "copyUninstallCommand": "Copiar comando de desinstalação",
       "uninstallCommandCopied": "Comando de desinstalação copiado",
       "breezeDoesNotUninstall": "O Breeze não desinstala esses clientes. Execute o comando no dispositivo para remover um.",
-      "copyFailed": "Falha ao copiar. Selecione o comando e copie-o manualmente."
+      "copyFailed": "Falha ao copiar. Selecione o comando e copie-o manualmente.",
+      "addedWhenConnected": "Adicionado ao seu catálogo quando você conecta {{provider}}.",
+      "connectInIntegrations": "Conectar em Integrações"
     },
     "policyCoverage": {
       "appliesTo_one": "Aplica-se a {{count}} dispositivo",

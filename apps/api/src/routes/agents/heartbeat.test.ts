@@ -594,10 +594,11 @@ function buildDrainingApp(role: 'agent' | 'watchdog' = 'agent'): Hono {
 // Distinct from buildDrainingApp (a healthy device on an OFFBOARDING TENANT):
 // this one is the machine itself being uninstalled, and it gets the minimal
 // drain beat rather than a full heartbeat.
-function buildDeviceDrainApp(): Hono {
+function buildDeviceDrainApp(opts: { isPreAssignment?: boolean } = {}): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('agent', {
+      ...(opts.isPreAssignment ? { isPreAssignment: true } : {}),
       installIncarnation: 1,
       deviceId: 'device-1',
       agentId: 'agent-1',
@@ -791,6 +792,9 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
     const update = (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
     expect(update.status).toBe('online');
     expect(update.lastSeenAt).toBeInstanceOf(Date);
+    // #8318 D-1a: the full beat never carries the parked signal — its
+    // absence is how the agent learns it was assigned.
+    expect(await response.json()).not.toHaveProperty('parked');
   });
 
   it('records valid v1 health only after the main heartbeat DB context is released', async () => {
@@ -4490,7 +4494,8 @@ describe('outboundNetworkPolicyVersion capability handshake (Wave 6)', () => {
     { name: 'recognized versions', extra: { backupIntegrityProtocolVersion: 2, backupWriteProtocolVersion: 1 }, integrity: 2, write: 1 },
     { name: 'integrity version 1', extra: { backupIntegrityProtocolVersion: 1 }, integrity: 1, write: 0 },
     { name: 'omitted (older helper or agent)', extra: {}, integrity: 0, write: 0 },
-    { name: 'unknown future versions', extra: { backupIntegrityProtocolVersion: 3, backupWriteProtocolVersion: 2 }, integrity: 0, write: 0 },
+    { name: 'write version 2 (honours a Hyper-V staging location, #13128)', extra: { backupWriteProtocolVersion: 2 }, integrity: 0, write: 2 },
+    { name: 'unknown future versions', extra: { backupIntegrityProtocolVersion: 3, backupWriteProtocolVersion: 3 }, integrity: 0, write: 0 },
     { name: 'fractional and string versions', extra: { backupIntegrityProtocolVersion: 1.5, backupWriteProtocolVersion: '1' }, integrity: 0, write: 0 },
     { name: 'negative versions', extra: { backupIntegrityProtocolVersion: -1, backupWriteProtocolVersion: -1 }, integrity: 0, write: 0 },
     {
@@ -7404,6 +7409,71 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       });
     });
 
+    // #13125 W05a — the Hyper-V checkpoint capability is its own field and
+    // column. Unlike the protocols above, a null beat never keeps a stored
+    // positive value: a downgraded helper whose probe fails must not keep it.
+    describe('Hyper-V checkpoint capability', () => {
+      function arrangeCapturing(deviceOverrides: Record<string, unknown>) {
+        arrange(deviceOverrides);
+        const setSpy = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
+        updateMock.mockReturnValue({ set: setSpy });
+        return () => (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+      }
+
+      it.each([
+        { name: '1', reported: 1, expected: 1 },
+        { name: '0', reported: 0, expected: 0 },
+        { name: 'an unknown future version', reported: 2, expected: 0 },
+        { name: 'a string', reported: '1', expected: 0 },
+      ])('writes backupHypervCheckpointProtocolVersion from the beat: $name', async ({ reported, expected }) => {
+        const update = arrangeCapturing({ backupHypervCheckpointProtocolVersion: null });
+        const resp = await beat({ ...minimalHeartbeatBody, backupHypervCheckpointProtocolVersion: reported });
+        expect(resp.status).toBe(200);
+        expect(update().backupHypervCheckpointProtocolVersion).toBe(expected);
+      });
+
+      it('never keeps a stored capability across a null beat', async () => {
+        const update = arrangeCapturing({
+          backupWriteProtocolVersion: 2,
+          backupHypervCheckpointProtocolVersion: 1,
+        });
+        const resp = await beat({
+          ...minimalHeartbeatBody,
+          backupWriteProtocolVersion: null,
+          backupHypervCheckpointProtocolVersion: null,
+          backupVersion: '0.130.0',
+        });
+        expect(resp.status).toBe(200);
+        const updateArg = update();
+        expect(Object.hasOwn(updateArg, 'backupHypervCheckpointProtocolVersion')).toBe(true);
+        expect(updateArg.backupHypervCheckpointProtocolVersion).toBeNull();
+        // The write protocol keeps its last known value across the same beat.
+        expect(Object.hasOwn(updateArg, 'backupWriteProtocolVersion')).toBe(false);
+        // Unknown is not a regression; the move to unreported is a state change.
+        expect(await regressionAudits()).toEqual([]);
+        const changes = (await auditCalls()).flatMap((c) => (c[1] as unknown as { details: { changes: any[] } }).details.changes);
+        expect(changes).toContainEqual({ field: 'backupHypervCheckpointProtocolVersion', before: 1, after: null });
+      });
+
+      it('writes 0 when an older agent omits the field, and audits the drop', async () => {
+        const update = arrangeCapturing({ backupHypervCheckpointProtocolVersion: 1 });
+        const resp = await beat({ ...minimalHeartbeatBody });
+        expect(resp.status).toBe(200);
+        expect(update().backupHypervCheckpointProtocolVersion).toBe(0);
+        expect((await regressionAudits()).map((a) => a.details)).toEqual([
+          { capability: 'hyperv_checkpoint', before: 1, after: 0 },
+        ]);
+        expect(regressed).toHaveBeenCalledWith('hyperv_checkpoint', 1);
+      });
+
+      it('a first report of 1 is not a regression', async () => {
+        arrangeCapturing({ backupHypervCheckpointProtocolVersion: null });
+        const resp = await beat({ ...minimalHeartbeatBody, backupHypervCheckpointProtocolVersion: 1 });
+        expect(resp.status).toBe(200);
+        expect(await regressionAudits()).toEqual([]);
+      });
+    });
+
     it('a write the status guard rejected is never audited as a regression', async () => {
       arrange({ backupIntegrityProtocolVersion: 2 });
       updateMock.mockReturnValue({
@@ -7883,6 +7953,76 @@ describe('POST /agents/:id/heartbeat — agentRuntime gauges (#2389)', () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+});
+
+describe('POST /agents/:id/heartbeat — the carrying beat hands its Hyper-V checkpoint capability to delivery (#13125 W05a)', () => {
+  const claimedAt = new Date('2026-07-13T00:00:00Z');
+  const checkpointBackup = {
+    id: 'cmd-hv',
+    type: 'hyperv_backup',
+    payload: { vmName: 'vm-a', backupMethod: 'checkpoint' },
+    executedAt: claimedAt,
+  };
+  let seen: Array<Record<string, unknown>> = [];
+  let original: Record<string, unknown>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    seen = [];
+    const { deliveryRefreshers } = await import('../../services/commandDelivery');
+    original = { ...deliveryRefreshers };
+    deliveryRefreshers.hyperv_backup = async (p, ctx) => {
+      seen.push(ctx as unknown as Record<string, unknown>);
+      return p;
+    };
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+    updateMock.mockReturnValue({
+      set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })),
+    });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+  });
+
+  afterEach(async () => {
+    const { deliveryRefreshers } = await import('../../services/commandDelivery');
+    for (const key of Object.keys(deliveryRefreshers)) delete deliveryRefreshers[key];
+    Object.assign(deliveryRefreshers, original);
+  });
+
+  it.each([
+    { name: 'reported 1', extra: { backupHypervCheckpointProtocolVersion: 1 }, expected: 1 },
+    { name: 'reported null (probe got no answer)', extra: { backupHypervCheckpointProtocolVersion: null }, expected: null },
+    { name: 'absent (older agent)', extra: {}, expected: 0 },
+  ])('$name', async ({ extra, expected }) => {
+    selectMock.mockReturnValueOnce(
+      selectChainResolving([
+        {
+          id: 'device-1',
+          orgId: 'org-1',
+          siteId: 'site-1',
+          hostname: 'host-1',
+          osType: 'windows',
+          architecture: 'amd64',
+          agentVersion: '0.65.10',
+          agentTokenHash: 'hash',
+          tokenIssuedAt: new Date(),
+          backupHypervCheckpointProtocolVersion: 1,
+        },
+      ]),
+    );
+    selectMock.mockReturnValue(selectChainResolving([]));
+    claimPendingCommandsForDeviceMock.mockResolvedValueOnce([checkpointBackup]);
+
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, ...extra }),
+    });
+
+    expect(resp.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(Object.hasOwn(seen[0]!, 'reportedBackupHypervCheckpointProtocolVersion')).toBe(true);
+    expect(seen[0]!.reportedBackupHypervCheckpointProtocolVersion).toBe(expected);
   });
 });
 
@@ -8625,6 +8765,21 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
 
     expect(resp.status).toBe(200);
     expect(await resp.json()).toEqual({ commands: [], containment: { networkIsolation: null } });
+  });
+
+  // #8318 D-1a: a removed device that is parked keeps the parked signal, so
+  // its agent does not read the minimal beat as an assignment and resume
+  // loops every route of which is refused. A regular device's drain beat
+  // never carries it (exact key set above).
+  it('a parked device in the drain window keeps `parked: true`', async () => {
+    const resp = await buildDeviceDrainApp({ isPreAssignment: true }).request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(richHeartbeatBody),
+    });
+
+    expect(resp.status).toBe(200);
+    expect(await resp.json()).toEqual({ commands: [], containment: { networkIsolation: null }, parked: true });
   });
 
   it('a TENANT drain still gets the full heartbeat (the minimal branch is device-scoped only)', async () => {
@@ -9535,8 +9690,8 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
   // delegations (so it can verify the signed `rebind` directive) and, while
   // the device is the source of an open reattach intent, the directive.
   const PARKED_ALLOWED_KEYS: Record<'agent' | 'watchdog', string[]> = {
-    agent: ['commands', 'containment', 'renewCert', 'rotateToken', 'confirmTokenRotation', 'manifestTrustKeys', 'manifestKeyDelegations', 'rebind', 'configUpdate'],
-    watchdog: ['commands', 'containment', 'renewCert', 'rotateToken', 'confirmTokenRotation'],
+    agent: ['parked', 'commands', 'containment', 'renewCert', 'rotateToken', 'confirmTokenRotation', 'manifestTrustKeys', 'manifestKeyDelegations', 'rebind', 'configUpdate'],
+    watchdog: ['parked', 'commands', 'containment', 'renewCert', 'rotateToken', 'confirmTokenRotation'],
   };
   const TRUST_KEYS = ['manifestTrustKeys', 'manifestKeyDelegations'];
   const FORBIDDEN_KEYS = [
@@ -9681,6 +9836,15 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       if (role === 'agent') expect(body.configUpdate).toEqual({ tpm_attestation_enabled: false });
     });
 
+    // #8318 D-1a: the explicit parked signal the agent suspends its loops on.
+    // The full beat never carries it (asserted in the normal-path tests below).
+    it(`${role}: carries parked: true`, async () => {
+      const resp = await parkedBeat(role);
+
+      expect(resp.status).toBe(200);
+      expect(((await resp.json()) as Record<string, unknown>).parked).toBe(true);
+    });
+
     it(`${role}: claims only self_uninstall`, async () => {
       await parkedBeat(role);
 
@@ -9743,11 +9907,13 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     manifestKeyDelegations: [{ keyId: 'k-1' }],
   };
 
-  it('agent: still delivers certificate renewal and token rotation', async () => {
+  it('agent: still delivers token rotation, never certificate renewal (#8318 spec §10.4)', async () => {
+    // The fixture's certificate is past two thirds of its lifetime: the full
+    // beat would ask for renewal, the parked beat does not.
     const resp = await parkedBeat('agent');
 
     const body = (await resp.json()) as Record<string, unknown>;
-    expect(body).toEqual({ containment: { networkIsolation: null }, commands: [], renewCert: true, rotateToken: true, ...PARKED_TRUST, ...PARKED_CONFIG });
+    expect(body).toEqual({ parked: true, containment: { networkIsolation: null }, commands: [], rotateToken: true, ...PARKED_TRUST, ...PARKED_CONFIG });
   });
 
   it('agent: a superseded-token caller is not asked to rotate (request flags reach the shared helper)', async () => {
@@ -9757,7 +9923,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       body: JSON.stringify(richHeartbeatBody),
     });
 
-    expect(await resp.json()).toEqual({ containment: { networkIsolation: null }, commands: [], renewCert: true, ...PARKED_TRUST, ...PARKED_CONFIG });
+    expect(await resp.json()).toEqual({ parked: true, containment: { networkIsolation: null }, commands: [], ...PARKED_TRUST, ...PARKED_CONFIG });
   });
 
   it('agent (#8318 §6.2): records the declared rebind capability and returns the signed directive', async () => {
@@ -9806,7 +9972,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       body: JSON.stringify(richHeartbeatBody),
     });
 
-    expect(await resp.json()).toEqual({ containment: { networkIsolation: null }, commands: [], renewCert: true, confirmTokenRotation: true, ...PARKED_TRUST, ...PARKED_CONFIG });
+    expect(await resp.json()).toEqual({ parked: true, containment: { networkIsolation: null }, commands: [], confirmTokenRotation: true, ...PARKED_TRUST, ...PARKED_CONFIG });
     // Promotion was attempted for exactly the staged hash the caller presented.
     expect(promotePendingAgentCredentialsMock).toHaveBeenCalledWith(expect.objectContaining({
       agent: expect.objectContaining({ deviceId: 'device-1' }),
@@ -9845,7 +10011,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     const resp = await parkedBeat('watchdog');
 
     const body = (await resp.json()) as Record<string, unknown>;
-    expect(body).toEqual({ commands: [], containment: { networkIsolation: null } });
+    expect(body).toEqual({ parked: true, commands: [], containment: { networkIsolation: null } });
     expect(setSpy).toHaveBeenCalledTimes(1);
     const written = setSpy.mock.calls[0]![0] as Record<string, unknown>;
     // #4297 — watchdogEdition rides with watchdogVersion so the pair always

@@ -5,6 +5,7 @@ import { organizations, partners } from './orgs';
 import { devices } from './devices';
 import { users } from './users';
 import { businessCalendarRevisions } from './businessCalendars';
+import type { AiNotePurpose, DeviceLinkSource, RequesterVerification } from '@breeze/shared';
 
 export const ticketStatusEnum = pgEnum('ticket_status', ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPriorityEnum = pgEnum('ticket_priority', ['low', 'normal', 'high', 'urgent']);
@@ -136,13 +137,12 @@ export const portalUsers = pgTable('portal_users', {
   email: varchar('email', { length: 255 }).notNull(),
   name: varchar('name', { length: 255 }),
   passwordHash: text('password_hash'),
-  // Entra ID (AI for Office) identity. Partial unique index
-  // portal_users_entra_identity_uniq on (entra_tenant_id, entra_oid)
-  // WHERE entra_oid IS NOT NULL is created via SQL migration
-  // (2026-06-12-b-client-ai-foundation.sql), mirroring the ai_sessions
-  // partial-index convention.
-  entraOid: text('entra_oid'),
-  entraTenantId: text('entra_tenant_id'),
+  // The legacy Entra columns `entra_oid` / `entra_tenant_id` (and their
+  // partial unique index portal_users_entra_identity_uniq) are deliberately
+  // NOT declared: external identity lives only in portal_user_identities
+  // (portal registration W10, identities release C). Release N stopped every
+  // read and write; the drop migration follows one release later. Do not
+  // re-add them — __tests__/portalIdentityFacts.contract.test.ts pins raw SQL.
   authMethod: text('auth_method').notNull().default('password'), // 'password' | 'entra' | 'google' (SQL CHECK portal_users_auth_method_check); only 'password' is password-eligible
   // Durable generation snapshotted by portal and client-AI sessions. Redis
   // deletion is cleanup; live authorization compares this column instead.
@@ -181,14 +181,14 @@ export const portalUsers = pgTable('portal_users', {
   // status='active' AND browser_access='granted'; an add-in (AI for Office)
   // session never grants it (spec §6 invariant 9).
   //
-  // The DB has NO column default. The BEFORE INSERT trigger
-  // `portal_users_browser_access_fill` (2027-01-22-211700-portal-account-
-  // foundations.sql) derives it from auth_method when an insert omits it, so an
-  // older API binary inserting during a rolling deploy cannot grant browser
-  // access to an add-in row. `.default` here only makes the field optional in
-  // Drizzle insert types (Drizzle emits DEFAULT, the trigger fills it).
-  // Production writers pass it explicitly via services/portalAccountState.ts.
-  browserAccess: text('browser_access').$type<PortalBrowserAccess>().notNull().default('none'),
+  // The DB has NO column default, and no Drizzle `.default` either, so every
+  // insert must name it (tsc refuses one that does not). Production writers
+  // pass it via services/portalAccountState.ts. The W2 BEFORE INSERT fill
+  // trigger `portal_users_browser_access_fill` (2027-01-22-230200-portal-
+  // account-foundations.sql), which served pre-W2 binaries during a rolling
+  // deploy, is dropped by W10 PR-B; after it an omitted value is a NOT NULL
+  // error, never a default grant.
+  browserAccess: text('browser_access').$type<PortalBrowserAccess>().notNull(),
   // Who disabled the account (portal registration W8, plan D2): set iff
   // status = 'disabled' (SQL CHECK portal_users_disabled_by_status_chk, plus
   // portal_users_disabled_by_chk for the values). Every status writer goes
@@ -212,8 +212,9 @@ export const portalUsers = pgTable('portal_users', {
  *
  * Release A (W2): backfilled from portal_users.entra_* and dual-written by the
  * AI for Office exchange. Release B (W3): every read of external identity
- * comes from this table (services/portalUserIdentities.ts); writers still
- * dual-write portal_users.entra_* until release C drops them.
+ * comes from this table (services/portalUserIdentities.ts). Release C (W10):
+ * nothing reads or writes the legacy columns any more, and they are dropped
+ * one release later.
  *
  * The real tenancy constraint lives in SQL only — the composite FK
  * `portal_user_identities_user_org_fk` (portal_user_id, org_id) →
@@ -401,6 +402,21 @@ export const tickets = pgTable('tickets', {
   // Null for a machine principal (AI on approval, Partner API); the audit row
   // carries the full actor identity.
   mergedByUserId: uuid('merged_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  // AI-run helpdesk loop W03 (W00 C5): how device_id was chosen and how the
+  // requester was identified (2027-02-08-100300-ticket-link-provenance.sql).
+  // SQL-only: tickets_device_link_source_chk, tickets_requester_verification_chk,
+  // tickets_device_link_needs_device_chk, tickets_device_link_confirmed_at_chk,
+  // and the BEFORE INSERT OR UPDATE trigger breeze_tickets_link_provenance,
+  // which clears a confirmation and downgrades a trusted source when the
+  // device changes without a restamp, refuses a verified requester value on
+  // UPDATE, and demotes one when the requester person changes. Writers stamp
+  // these through services/ticketLinkProvenance.ts; confirmations are written
+  // only by services/ticketDeviceConfirm.ts.
+  deviceLinkSource: text('device_link_source').$type<DeviceLinkSource>(),
+  // FK tickets_device_link_confirmed_by_fk (ON DELETE SET NULL).
+  deviceLinkConfirmedBy: uuid('device_link_confirmed_by').references(() => users.id, { onDelete: 'set null' }),
+  deviceLinkConfirmedAt: timestamp('device_link_confirmed_at', { withTimezone: true }),
+  requesterVerification: text('requester_verification').$type<RequesterVerification>(),
 }, (table) => ({
   mergedIntoOrgFk: foreignKey({
     columns: [table.mergedIntoTicketId, table.orgId],
@@ -481,13 +497,21 @@ export const ticketComments = pgTable('ticket_comments', {
   // established pattern as this table's own categoryId/statusId columns
   // above, for the identical reason.
   //
-  // P2-4 (#4191, 2026-09-25-ai-agents-ticket-triage.sql): also carries a
-  // partial unique index, `ticket_comments_one_ai_note_per_run_uq` ON
-  // ticket_comments (agent_run_id) WHERE agent_run_id IS NOT NULL AND
-  // origin_principal_kind = 'ai_agent' — at most one AI-authored comment per
-  // run. Not modeled in Drizzle for the same "partial index" reason as
+  // Carries a partial unique expression index,
+  // `ticket_comments_one_ai_note_per_run_purpose_uq` ON ticket_comments
+  // (agent_run_id, COALESCE(ai_note_purpose, 'triage')) WHERE agent_run_id IS
+  // NOT NULL AND origin_principal_kind = 'ai_agent' — at most one AI-authored
+  // comment per run PER PURPOSE (#4176 W04,
+  // 2027-02-10-100410-ticket-comments-ai-note-purpose-uq.sql). It replaced
+  // P2-4's one-note-per-run `ticket_comments_one_ai_note_per_run_uq`
+  // (#4191). Not modeled in Drizzle for the same "partial index" reason as
   // ticketDrafts.ts's ticket_drafts_active_uq.
   agentRunId: uuid('agent_run_id'),
+  // #4176 W04 (W00 C7): what an AI-origin note is for. NULL on legacy rows,
+  // which the unique index above counts as 'triage'. CHECK
+  // ticket_comments_ai_note_purpose_chk admits it only on ai_agent rows.
+  // Written only by addAiTicketNote (services/ticketService.ts).
+  aiNotePurpose: text('ai_note_purpose').$type<AiNotePurpose>(),
   // #4211 (W01): the agent run whose ticketProposal.summary a TECHNICIAN chose
   // to post under their own identity. Distinct from agentRunId above, which
   // means "an agent run wrote this row". A row with proposedByRunId set is
@@ -500,7 +524,7 @@ export const ticketComments = pgTable('ticket_comments', {
   // (proposed_by_run_id) WHERE proposed_by_run_id IS NOT NULL AND
   // origin_principal_kind = 'user' — at most one technician-posted proposal
   // note per run, same idempotency shape as agent_run_id's own
-  // ticket_comments_one_ai_note_per_run_uq. Not modeled in Drizzle for the
+  // ticket_comments_one_ai_note_per_run_purpose_uq. Not modeled in Drizzle for the
   // same "partial index" reason as that index and ticketDrafts.ts's
   // ticket_drafts_active_uq.
   proposedByRunId: uuid('proposed_by_run_id'),
@@ -521,6 +545,28 @@ export const ticketComments = pgTable('ticket_comments', {
   // from, set only when null so a comment merged twice keeps its earliest
   // origin. Plain FK, ON DELETE SET NULL.
   mergedFromTicketId: uuid('merged_from_ticket_id').references(() => tickets.id, { onDelete: 'set null' }),
+  // AI-run helpdesk loop W01 (#4176, 2027-02-05-100000): the AI draft this
+  // comment was sent from. FK ticket_comments_source_draft_fk -> ticket_drafts
+  // (ON DELETE SET NULL; added NOT VALID, validated by
+  // 2027-02-05-100200-ticket-comments-source-draft-fk-validate.sql) and the partial unique index
+  // ticket_comments_source_draft_uq (one comment per draft, built CONCURRENTLY
+  // by 2027-02-05-100100-ticket-comments-source-draft-uq.sql) are SQL-only:
+  // ticketDrafts.ts imports `tickets` from this file, the same circular-import
+  // reason as agentRunId above.
+  sourceDraftId: uuid('source_draft_id'),
+  // AI-run helpdesk loop W06 (#4176, W00 C8, 2027-02-09-100600): the approved
+  // `ticket_ai_reply` intent this AI reply consumed. Set only on an AI-origin
+  // public row (CHECK ticket_comments_reply_intent_shape_chk), and required
+  // there (ticket_comments_agent_public_needs_reply_intent_chk). A bare uuid
+  // with NO foreign key: the intent stays with its org on a ticket move,
+  // ticket merge or org merge while the comment follows its ticket, so every
+  // FK action fails one lifecycle (SET NULL breaks the CHECK, RESTRICT blocks
+  // erasure, CASCADE deletes a sent reply). The trigger
+  // ticket_comments_ai_reply_guard checks the intent at INSERT and freezes
+  // the row on UPDATE; same no-FK precedent as action_intents.tool_source_tool_id.
+  // The partial unique index ticket_comments_reply_intent_uq (built
+  // CONCURRENTLY by 2027-02-09-100610) is SQL-only, like the others above.
+  replyIntentId: uuid('reply_intent_id'),
 });
 
 export const assetCheckouts = pgTable('asset_checkouts', {

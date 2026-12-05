@@ -58,6 +58,7 @@ import { captureException } from './sentry';
 import { z } from 'zod';
 import {
   backupExcludePatternsSchema,
+  hypervStagingDirSchema,
   complianceItemName,
   configFeatureInlineSettingsSchema,
   duplicateComplianceItemNameMessage,
@@ -1172,6 +1173,7 @@ async function decomposeInlineSettings(
         // Persist the stripped/validated list, not the raw one.
         targets = { ...rawTargets, excludes: parsed.data };
       }
+      targets = withBackupStagingDir(s, targets);
 
       // #6001: `paths` and `targets.paths` are BOTH written for a file-mode
       // custom selection (the Backup tab sends the same array in both fields),
@@ -1436,6 +1438,30 @@ async function deleteNormalizedRows(
 }
 
 /**
+ * Hyper-V staging location (#13125 W03). The inline field is top-level
+ * (`stagingDir`, on both backup inline-settings shapes) and is stored as
+ * `targets.stagingDir`, where the resolver and the worker read it. Any raw
+ * `targets.stagingDir` is dropped: the top-level field is the only input, so
+ * an AI/MCP caller hand-building `targets` cannot persist an unvalidated path.
+ * Validated here as well as in the route schema because the AI/MCP
+ * `manage_policy_feature_link` tool reaches decomposeInlineSettings with
+ * inlineSettings unvalidated. Absent or empty clears it.
+ */
+function withBackupStagingDir(
+  s: Record<string, unknown>,
+  targets: Record<string, unknown>,
+): Record<string, unknown> {
+  const { stagingDir: _raw, ...rest } = targets;
+  if (s.stagingDir === undefined || s.stagingDir === null) return rest;
+  const parsed = hypervStagingDirSchema.safeParse(s.stagingDir);
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((i) => i.message).join('; ');
+    throw new Error(`Invalid backup staging location: ${detail}`);
+  }
+  return parsed.data === undefined ? rest : { ...rest, stagingDir: parsed.data };
+}
+
+/**
  * Assemble inlineSettings from normalized per-feature table rows.
  * Returns the reconstructed settings object, or null if the feature type has
  * no normalized table. Most normalized-table feature types also return null
@@ -1654,12 +1680,16 @@ async function assembleInlineSettings(
         .where(eq(configPolicyBackupSettings.featureLinkId, linkId))
         .limit(1);
       if (!row) return null;
+      // The staging location is stored as targets.stagingDir and edited as a
+      // top-level field (#13125 W03): lift it back out for the form.
+      const { stagingDir, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
       return {
         schedule: row.schedule,
         retention: row.retention,
         paths: row.paths,
         backupMode: row.backupMode,
-        targets: row.targets,
+        targets,
+        ...(typeof stagingDir === 'string' ? { stagingDir } : {}),
         ...(row.backupProfileId ? { backupProfileId: row.backupProfileId } : {}),
         ...(row.destinationConfigId ? { destinationConfigId: row.destinationConfigId } : {}),
       };

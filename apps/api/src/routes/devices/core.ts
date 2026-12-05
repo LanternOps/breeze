@@ -123,6 +123,7 @@ import { deriveLogShipping } from '../../services/logShippingHealth';
 import { logsNotArriving as checkLogsNotArriving } from '../../services/logsNotArriving';
 import { deriveWatchdogInstallBanner } from '../../services/watchdogInstallHealth';
 import { deriveControlPlaneBlockListView, deriveControlPlaneBlockNotice } from '../../services/controlPlaneBlockHealth';
+import { readPlaintextServerConnection, type PlaintextServerConnectionNotice } from '../../services/agentHealthObservations';
 import { readPromptHostObservation } from '../../services/promptHostObservation';
 import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColumns';
 
@@ -181,17 +182,32 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * under different partners — the same reason recorded in the
  * orgMergeRegistry entry for this table. It is listed in
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
+ * The database's generic restamp loop re-stamped it anyway until #13040
+ * (so a cross-partner move failed with 23503 on
+ * ai_unattended_exposure_org_partner_fk, which is NOT DEFERRABLE, and a
+ * same-partner move carried the rows into the new org); it is now
+ * excluded from breeze_device_child_orgid_tables()
+ * (2027-02-05-110000-ai-unattended-exposure-device-move.sql), and a device
+ * move leaves its ledger rows with the source org and partner.
  *
- * ai_agent_fix_watches is deliberately ABSENT too (wave 6 PR 2, #3828): it
- * has both org_id and device_id columns but is cascade-deleted, not moved —
- * identical reasoning to ai_unattended_exposure above, transplanted to
- * watch history: (a) a fix-held watch's org attribution stays with the run
- * it watches, which itself never follows a device move (ai_agent_runs is
+ * ai_agent_fix_watches is deliberately ABSENT too (wave 6 PR 2, #3828,
+ * #13033): it has both org_id and device_id columns but stays with its org on
+ * a device move (and is erased with that org), never re-stamped:
+ * (a) a fix-held watch's org attribution stays with the run and the intent
+ * it watches, neither of which follows a device move (ai_agent_runs is
  * ABSENT from this same list, above), so re-stamping the watch's org_id
- * while its run stays under the old org would split one remediation's
- * story across two orgs; (b) the same (org_id, partner_id) composite FK
- * fragility applies the moment the two orgs sit under different partners.
+ * would split one remediation's story across two orgs, and for an
+ * intent-anchored watch fail with 23503 on ai_agent_fix_watches_intent_org_fk;
+ * (b) the (org_id, partner_id) composite FK would fail the moment the two
+ * orgs sit under different partners.
  * It is listed in INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
+ * The database's generic restamp loop re-stamped it anyway until #13033;
+ * it is now excluded from breeze_device_child_orgid_tables(), and the
+ * breeze_device_moved_fix_watches trigger on devices
+ * (2027-02-02-135000-fix-watch-device-move.sql) ends any watch still live as
+ * 'inconclusive' and clears alert pointers that followed the device. The
+ * trigger covers every path (this move, the org merge and a raw UPDATE), so
+ * the move has no statement of its own for it.
  *
  * fix_outcomes is deliberately ABSENT too (AI Suggested Fixes W1): it has
  * org_id and device_id but is cascade-deleted, not moved — identical
@@ -259,7 +275,7 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'audit_baseline_results', 'audit_policy_states',
   'automation_action_results', 'automation_run_device_results',
   'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
-  'backup_snapshot_retirements', 'backup_snapshots', 'backup_storage_session_uploads', 'backup_storage_sessions',
+  'backup_snapshot_retirements', 'backup_snapshots', 'backup_storage_session_uploads', 'backup_storage_sessions', 'backup_tree_checkpoints',
   'backup_verifications', 'bare_metal_recoveries',
   'brain_device_context', 'browser_extensions', 'browser_policy_violations',
   'capacity_predictions',
@@ -282,6 +298,10 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // #11068 — vendor update status; restamped by its composite FK's ON UPDATE
   // CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
   'device_oem_update_status',
+  // #13090 — per-volume disk history and its catalog; restamped by their composite
+  // FKs' ON UPDATE CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
+  'device_volume_usage_daily',
+  'device_volumes',
   // #4755 — restore-checkpoint attempt ledger; restamped by its composite FK's
   // ON UPDATE CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
   'device_restore_point_attempts',
@@ -394,6 +414,9 @@ export const DEVICE_ORG_FK_CASCADE_TABLES: readonly string[] = [
   'device_oem_update_status',
   // #11242 — composite (device_id, org_id) FK ON UPDATE CASCADE.
   'device_oem_policy_side',
+  // #13090 — composite (device_id, org_id) FK ON UPDATE CASCADE on both.
+  'device_volume_usage_daily',
+  'device_volumes',
   'device_wake_attempts',
   'device_wake_status',
 ];
@@ -422,6 +445,12 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // the next attachment report rebuilds the memberships in the target org. The BEFORE UPDATE OF org_id trigger
   // breeze_learned_networks_device_moved deletes them first; this loop is the fallback.
   'learned_network_devices',
+  // #11736: (config_id, org_id) names a SOURCE-org backup config, so a restamp would 23503; the device's moved
+  // snapshots re-hydrate and build a new checkpoint in the target org. The header is excluded from
+  // breeze_device_child_orgid_tables(), so the database never restamps it. The AFTER UPDATE OF org_id trigger
+  // breeze_device_moved_backup_tree_checkpoints deletes it once the devices UPDATE's database cascade has
+  // restamped backup_snapshots (whose tenancy reset clears every pointer to it), so this loop is the fallback.
+  'backup_tree_checkpoints',
 ];
 
 export function getDeviceOrgMoveDeleteTables(): readonly string[] {
@@ -1578,6 +1607,22 @@ coreRoutes.get(
       }
     }
 
+    // #12729 — the agent's own report that it reaches the server over plain
+    // http:// / ws:// to a non-loopback host (its server_connection health
+    // component). Read after the chokepoint above; observational, so a failure
+    // degrades to null, and the savepoint keeps a Postgres error from aborting
+    // the request transaction.
+    let plaintextServerConnection: PlaintextServerConnectionNotice | null = null;
+    try {
+      plaintextServerConnection = await withDbTransaction(() => readPlaintextServerConnection({
+        id: device.id,
+        orgId: device.orgId,
+      }));
+    } catch (err) {
+      captureException(err, c);
+      console.error(`[DeviceDetail] Failed to read server connection health for ${deviceId}:`, err);
+    }
+
     let hasRemoteAccessLauncher = false;
     let remoteAccessLaunchSkipReason: RemoteAccessLaunchSkipReason | 'config_error' | null = null;
     // #10922: the tools the Connect menu may offer for this device, and the one
@@ -1636,6 +1681,7 @@ coreRoutes.get(
       // #8868 — derived notice only (clamped times, no server bookkeeping);
       // the raw control_plane_block* columns are not in PUBLIC_DEVICE_FIELDS.
       controlPlaneBlock: deriveControlPlaneBlockNotice(device, new Date()),
+      plaintextServerConnection,
       promptHost,
       wakeAvailability,
       hardware: hardware || null,

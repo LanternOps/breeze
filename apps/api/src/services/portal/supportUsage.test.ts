@@ -378,3 +378,22 @@ describe('block hours coverage (block hours W04)', () => {
     expect(withSystemDbAccessContext).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('support usage names each ticket by its customer number (#12865)', () => {
+  beforeEach(() => {
+    state.rows = [];
+    state.columns = undefined;
+  });
+
+  it('shows the T-number, falling back to the 10-character code, one row per ticket', async () => {
+    state.rows = [
+      { ticketNumber: 'KQ04YOHZ-N', internalNumber: 'T-2026-0003', title: 'Visible', durationMinutes: 30, billableMinutes: null, billingStatus: 'billed', isApproved: true },
+      { ticketNumber: 'KQ04YOHZ-N', internalNumber: 'T-2026-0003', title: 'Visible', durationMinutes: 15, billableMinutes: null, billingStatus: 'billed', isApproved: true },
+      { ticketNumber: 'LEGACY0001', internalNumber: null, title: null, durationMinutes: 10, billableMinutes: null, billingStatus: 'billed', isApproved: true },
+    ];
+    const result = await supportUsageForOrg(args);
+    expect(state.columns).toHaveProperty('internalNumber');
+    expect(result.tickets.map((t) => [t.ticketNumber, t.billedMinutes])).toEqual([['T-2026-0003', 45], ['LEGACY0001', 10]]);
+    expect(JSON.stringify(result)).not.toContain('KQ04YOHZ-N');
+  });
+});

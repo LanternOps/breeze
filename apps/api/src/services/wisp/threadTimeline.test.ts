@@ -71,6 +71,7 @@ const PO3 = 'b3333333-3333-4333-8333-333333333333';
 const N1 = 'e1111111-1111-4111-8111-111111111111';
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: G1, revisionId: R1, partnerId: P1, grantorUserId: U1, scopeOrgId: null, partnerWide: false,
   orgIds: new Set([O1]), siteIds: null, permissionKeys: new Set(), toolAllowlist: null,
   deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...over,

@@ -1,7 +1,7 @@
 /**
  * #12084 review follow-up: the approval-wait close-out (`waitForApproval`'s
  * `closeOutApprovalWait`) against the REAL click paths on a real database:
- * the chat Approve (`handleApproval` + the route's `getDecidedExecutionOutcome`
+ * the chat Approve (`decideChatToolExecution` + the route's `getDecidedExecutionOutcome`
  * 409), the mobile decide (`decideApprovalRequest`), and a decide holding its
  * locks while the close-out runs. Also: a zero wait budget never honours an
  * approval, a stop that beats an approval is recorded on the mobile request
@@ -18,11 +18,11 @@ import type { AuthContext } from '../../middleware/auth';
 import {
   AI_APPROVAL_STOPPED_AFTER_APPROVAL_MESSAGE,
   getDecidedExecutionOutcome,
-  handleApproval,
   waitForApproval,
   type ApprovalWaitDetail,
 } from '../../services/aiAgent';
 import { decideApprovalRequest } from '../../services/approvals/decideApprovalRequest';
+import { decideChatToolExecution } from '../../services/approvals/chatToolApproval';
 import { inLastSleep } from './aiApprovalWaitFixtures';
 import { orgContext, tenant, toolAuth, type Tenant } from './caughtQueryFixtures';
 import { getTestDb } from './setup';
@@ -117,7 +117,9 @@ async function stopAuditRows(executionId: string) {
 const mobileDecide = (requestId: string, status: 'approved' | 'denied' = 'approved') =>
   asUser(() => decideApprovalRequest({ auth, id: requestId, status }));
 
-const chatApprove = (executionId: string) => asUser(() => handleApproval(executionId, true, auth, sessionId));
+/** The chat approve route's decision: true when the click decided the execution. */
+const chatApprove = (executionId: string) =>
+  asUser(async () => (await decideChatToolExecution({ executionId, approved: true, auth, sessionId })).outcome === 'decided');
 
 /** The backend pid of a transaction, so lock waits can be traced back to it. */
 async function backendPid(tx: { execute: (q: ReturnType<typeof sql>) => Promise<unknown> }): Promise<number> {

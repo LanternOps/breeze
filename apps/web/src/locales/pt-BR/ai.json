@@ -61,6 +61,10 @@
     "expired": "Esta solicitação expirou antes de ser decidida.",
     "notSoleApprover": "Agora é necessário outro aprovador — você não pode mais aprovar a sua própria solicitação.",
     "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a sites específicos — outro aprovador precisa decidir esta solicitação.",
+    "mfaRequired": "Aprovar esta ação exige um segundo fator. Saia e entre novamente com o seu segundo fator, ou aprove na página Aprovações com um código do seu app autenticador.",
+    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações.",
+    "openInApprovals": "Abrir em Aprovações",
+    "codeRejected": "Esse código não foi aceito. Cada código funciona uma única vez; aguarde o próximo código do seu app autenticador e tente novamente.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
     "noApproverDevice": "Aprovar a sua própria solicitação requer Touch ID / Windows Hello.",
     "freshFactorRequired": "Esta verificação exige uma nova confirmação com passkey (Touch ID, Windows Hello ou chave de hardware) feita para esta aprovação. Tente novamente.",
@@ -196,7 +200,8 @@
     "stepCount_one": "{{count}} etapa",
     "stepCount_other": "{{count}} etapas",
     "approveAll": "Aprovar tudo",
-    "reject": "Negar"
+    "reject": "Negar",
+    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar este plano. Ele continua pendente: aprove-o na página Aprovações."
   },
   "aiToolCallCard": {
     "running": "Executando...",
@@ -715,7 +720,12 @@
       "open": "Abrir",
       "opening": "Abrindo…",
       "grantEnded": "O Wisp não está mais ativado para este escopo. Confirme que é você para ativá-lo novamente.",
-      "unattendedReadsTitle": "Ativar leituras sem supervisão"
+      "unattendedReadsTitle": "Ativar leituras sem supervisão",
+      "actingTitle": "Deixar o Wisp agir dentro da política",
+      "actingExplain": "Isso permite que o Wisp reinicie um serviço parado sem perguntar, mas somente onde sua política de agentes de IA permitir e duas pessoas tiverem promovido esse tipo de reinício. Você pode diminuir esse nível a qualquer momento.",
+      "actingNeedsFactor": "Para ativar, é preciso uma passkey ou um app autenticador. Configure um primeiro no seu perfil.",
+      "levelNotAvailable": "Agir dentro da política não está ativado para esta organização.",
+      "grantChanged": "Esta permissão do Wisp mudou durante a confirmação. Feche isto e tente novamente."
     },
     "header": {
       "scopeAll": "Todas as organizações",
@@ -756,6 +766,18 @@
         "securityLog": "Pesquisar no log de eventos de segurança",
         "deviceNote": "Salvar uma nota sobre um dispositivo",
         "applies": "Aplica-se a novas conversas e a novas execuções em segundo plano."
+      },
+      "autonomy": {
+        "title": "Quando o Wisp encontra algo para corrigir",
+        "description": "Escolha o que acontece com as correções que as verificações em segundo plano do Wisp propõem.",
+        "record_only": "Só registrar: o Wisp registra o que faria e não envia nada",
+        "ask": "Perguntar antes: cada correção vira um cartão de aprovação para uma pessoa",
+        "act_within_policy": "Agir dentro da política: a política do Breeze pode aceitar correções que ganharam confiança",
+        "full_auto": "Automático total: a política do Breeze pode aceitar toda correção qualificada que você mesmo poderia fazer",
+        "notAvailable": "Ainda não disponível",
+        "applies": "Vale a partir da próxima verificação. Pendências, lembretes e resumos continuam em todos os níveis.",
+        "actingUnavailable": "Ainda não está ativado para esta organização.",
+        "actingHelp": "O Wisp pode reiniciar por conta própria um serviço parado, somente onde sua política permitir e duas pessoas tiverem promovido esse tipo de reinício. Ativar isso pede que você confirme que é você."
       },
       "summaryRefine": {
         "title": "Notas de sessão escritas pelo modelo",
@@ -808,7 +830,11 @@
       "unattendedReadsOffFailed": "Não foi possível desativar as leituras sem supervisão",
       "summaryRefineOn": "Notas de sessão ativadas",
       "summaryRefineOff": "Notas de sessão desativadas",
-      "summaryRefineFailed": "Não foi possível alterar as notas de sessão"
+      "summaryRefineFailed": "Não foi possível alterar as notas de sessão",
+      "autonomySaved": "Salvo. Vale a partir da próxima verificação.",
+      "autonomyFailed": "Não foi possível alterar até onde o Wisp pode agir",
+      "actingOn": "O Wisp agora pode agir dentro da sua política",
+      "actingOnFailed": "Não foi possível deixar o Wisp agir dentro da política"
     },
     "spend": {
       "meter": "{{spent}} de {{budget}} hoje",
@@ -965,7 +991,10 @@
       "unread": "Não lido",
       "specialistResult": "Relatório do especialista",
       "firstLook": "Primeira olhada",
-      "couldntLook": "Ainda sem olhada"
+      "couldntLook": "Ainda sem olhada",
+      "actionReport": "Relatório de ação",
+      "unknownKind": "Atualização",
+      "unknownBody": "O Wisp publicou uma atualização que esta versão do app ainda não consegue exibir."
     },
     "checkIn": {
       "runNow": "Executar agora",
@@ -1076,6 +1105,8 @@
     "snoozeWeek": "7 dias",
     "dismiss": "Dispensar",
     "resolve": "Resolver",
+    "discuss": "Conversar",
+    "discussDraft": "Vamos trabalhar nesta pendência: {{summary}}",
     "resolveOutcomePlaceholder": "O que aconteceu?",
     "resolveSubmit": "Marcar como resolvida",
     "snoozed": "Adiada",
@@ -1109,6 +1140,12 @@
       "readiness": "Prontidão"
     },
     "reviewApproval": "Revisar aprovação",
+    "ack": {
+      "button": "Reconhecer",
+      "notFound": "Esta tentativa não está mais aguardando reconhecimento.",
+      "lookupFailed": "Não foi possível ler a tentativa. Tente novamente.",
+      "withheld": "Você vê apenas parte desta organização, então não pode reconhecer isto aqui."
+    },
     "openLink": "Abrir",
     "useful": "Útil",
     "notUseful": "Não útil",
@@ -1116,7 +1153,95 @@
     "feedbackSend": "Enviar",
     "feedbackGivenUseful": "Você marcou isto como útil",
     "feedbackGivenNotUseful": "Você marcou isto como não útil",
-    "feedbackSaved": "Obrigado. O Wisp vai se lembrar disso."
+    "feedbackSaved": "Obrigado. O Wisp vai se lembrar disso.",
+    "proposal": {
+      "would_do": "O Wisp faria isto (não enviado): {{target}}",
+      "refused": "O Wisp queria fazer isto: {{target}}",
+      "awaiting_approval": "O Wisp propõe: {{target}}",
+      "accepted": "Aprovado, em execução: {{target}}",
+      "done": "O Wisp fez: {{target}}",
+      "failed": "Falhou: {{target}}",
+      "not_run": {
+        "service_running": "Não executado: {{target}}. O serviço estava em execução quando foi aprovado.",
+        "unconfirmed": "Não executado: {{target}}. O monitoramento não conseguiu confirmar que o serviço estava parado logo antes da execução.",
+        "other": "Não executado: {{target}}. O Breeze interrompeu antes da execução, então nada foi enviado.",
+        "withdrawn": "Não executado: {{target}}. O Wisp o retirou antes do envio, então nada foi enviado.",
+        "not_sent": "Não executado: {{target}}. Não foi possível entregá-lo, então nada foi enviado."
+      },
+      "declined": "Recusado: {{target}}",
+      "expired": "Não decidido a tempo: {{target}}",
+      "withdrawn": "Retirado: {{target}}",
+      "notSent": "Não enviado: {{reason}}",
+      "refusal": {
+        "propose_cap": "O Wisp propôs, em uma verificação, mais correções do que pode.",
+        "concern_not_in_org": "A pendência citada não está nesta organização.",
+        "tier_not_proposable": "Isto apenas lê dados, então não há nada a aprovar.",
+        "tool_blocked": "O Wisp nunca propõe este tipo de ação.",
+        "not_tier3": "Esta ação não pode ir em um cartão de aprovação.",
+        "unknown_arguments": "A proposta tinha configurações que esta ação não aceita.",
+        "outside_ceiling": "Isto está fora do que sua permissão autoriza.",
+        "standing_instruction": "Uma instrução permanente diz para não fazer isto.",
+        "standing_instruction_unverified": "Não foi possível verificar as instruções permanentes, por isso foi retido.",
+        "target_unresolved": "Ele não indicou exatamente um dispositivo.",
+        "target_indirect": "Esta ação não pode ser ligada a um único dispositivo.",
+        "target_not_in_org": "O dispositivo não está nesta organização.",
+        "target_outside_reach": "O dispositivo está fora dos locais que sua permissão abrange.",
+        "scope_argument_mismatch": "O dispositivo indicado não correspondia à ação.",
+        "agent_policy_denied": "A política de agentes de IA não permite que o Wisp proponha isto.",
+        "effect_unpinnable": "Não foi possível determinar o que isto alteraria.",
+        "script_not_runnable": "O script proposto não pode ser executado.",
+        "create_refused": "O Breeze se recusou a criar a aprovação."
+      },
+      "verification": {
+        "checking": "O Wisp fez isto: {{target}}. Verificando se funcionou.",
+        "held": "O Wisp fez isto: {{target}}. Funcionou.",
+        "did_not_hold": "O Wisp fez isto: {{target}}. Não funcionou: o problema voltou.",
+        "unknown": "O Wisp fez isto: {{target}}. O Breeze não conseguiu saber se funcionou.",
+        "not_checked": "O Wisp fez isto: {{target}}. O Breeze não consegue verificar esse tipo de correção."
+      },
+      "attempt": {
+        "inProgress": "Tratado pelo Wisp conforme sua política, em andamento.",
+        "done": "O Wisp fez isto por conta própria conforme sua política: {{target}}.",
+        "restarted": {
+          "checking": "O Wisp fez isto por conta própria conforme sua política: {{target}}. Verificando se funcionou.",
+          "held": "O Wisp fez isto por conta própria conforme sua política: {{target}}. Funcionou.",
+          "did_not_hold": "O Wisp fez isto por conta própria conforme sua política: {{target}}. Não funcionou: o problema voltou.",
+          "unknown": "O Wisp fez isto por conta própria conforme sua política: {{target}}. O Breeze não conseguiu saber se funcionou.",
+          "not_checked": "O Wisp fez isto por conta própria conforme sua política: {{target}}. O Breeze não consegue verificar esse tipo de correção."
+        },
+        "failed": "O Wisp tentou isto conforme sua política e falhou: {{target}}.",
+        "withdrawn": "O Wisp não fez isto: {{target}}. {{reason}}",
+        "notSent": "O Wisp não fez isto: {{target}}. Não foi possível alcançar o dispositivo, então nada foi enviado.",
+        "unconfirmed": "O Wisp não conseguiu confirmar se isto foi executado: {{target}}. Os reinícios sem supervisão estão pausados aqui até que alguém revise.",
+        "why": {
+          "switchedOff": "Agir por conta própria foi desativado antes que pudesse ser enviado.",
+          "shape": "Já não correspondia ao que o Wisp pode fazer por conta própria.",
+          "policy": "Sua política de agentes de IA não permitia quando foi verificado.",
+          "runStopped": "A verificação que o propôs foi interrompida.",
+          "runSlotUsed": "O Wisp já tinha agido uma vez nesta verificação.",
+          "kill": "A chave de emergência da IA estava ligada.",
+          "wispOff": "O Wisp estava desativado para este parceiro.",
+          "agent": "O agente de IA foi desativado ou alterado.",
+          "grant": "Sua delegação ao Wisp mudou.",
+          "standing": "Uma instrução permanente diz para não fazer isto.",
+          "promotion": "A permissão do Wisp para agir por conta própria aqui tinha mudado.",
+          "pausedHere": "Os reinícios sem supervisão aqui estão pausados até que alguém revise uma tentativa anterior.",
+          "history": "Ainda não foi comprovado que um reinício anterior deste serviço funcionou.",
+          "repeat": "O Wisp já agiu neste dispositivo nas últimas 24 horas.",
+          "cap": "Um limite do quanto o Wisp pode fazer por conta própria foi atingido.",
+          "deviceUnreachable": "O dispositivo não estava acessível.",
+          "observation": "O serviço não era mais visto como parado.",
+          "level": "O nível do Wisp para esta verificação era inferior a agir.",
+          "finalCheck": "Uma verificação final antes do envio não passou.",
+          "expired": "O tempo permitido para enviá-lo se esgotou.",
+          "other": "Algo mudou antes que pudesse ser enviado."
+        }
+      }
+    },
+    "review": {
+      "heading": "Deste resumo",
+      "seeAll": "Ver tudo o que precisa de você"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transcrição removida pela retenção em {{date}}",

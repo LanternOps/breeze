@@ -534,6 +534,7 @@ async function handleAddContact(
         title: typeof input.title === 'string' ? input.title : undefined,
         roles,
         isPrimary: input.isPrimary === true,
+        createdVia: 'ai',
       },
       { userId: auth.user.id, destinationSource: 'ai_tool' }
     );

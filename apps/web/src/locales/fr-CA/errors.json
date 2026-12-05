@@ -34,6 +34,7 @@
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Les groupes d’appareils à l’échelle du partenaire peuvent uniquement être ciblés par les politiques de configuration du partenaire",
   "PARTNER_GROUP_READ_ONLY": "Ce groupe d’appareils à l’échelle du partenaire ne peut pas être modifié ici",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Les groupes d’appareils à l’échelle du partenaire ne peuvent pas être utilisés dans les filtres de groupes, et leurs filtres ne peuvent pas référencer des groupes ou des organisations",
+  "FOREIGN_TARGET_DEVICE_IDS": "Certains des appareils ciblés n’appartiennent pas à cette organisation",
   "SCAN_ALREADY_QUEUED": "Une analyse est déjà en file d'attente pour cet appareil.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Ce contact n’existe plus ou ne vous est pas accessible.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Ce contact n’a pas d’adresse courriel. Ajoutez-en une d’abord.",
@@ -42,5 +43,6 @@
   "PORTAL_INVITE_LOGIN_EMAIL_DIFFERS": "L’identifiant de portail de ce contact utilise une autre adresse courriel. Mettez à jour le courriel du contact ou dissociez d’abord l’identifiant.",
   "PORTAL_INVITE_ALREADY_ACTIVE": "Cette personne a déjà un identifiant de portail actif.",
   "PORTAL_INVITE_USER_DISABLED": "L’identifiant de portail de cette personne est désactivé. Réactivez-le plutôt que de l’inviter de nouveau.",
-  "PORTAL_INVITE_EXTERNAL_IDENTITY": "Ce courriel correspond uniquement à une connexion Microsoft Entra. Aucune invitation au portail Web ne peut être envoyée."
+  "PORTAL_INVITE_EXTERNAL_IDENTITY": "Ce courriel correspond uniquement à une connexion Microsoft Entra. Aucune invitation au portail Web ne peut être envoyée.",
+  "approval_request_missing": "Cette action ne peut plus être approuvée depuis la conversation. Redemandez-la à Breeze AI dans un nouveau message."
 }

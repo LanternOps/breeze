@@ -524,6 +524,7 @@
       "pickerLabel": "Zielticket",
       "searchPlaceholder": "Nach Nummer oder Betreff suchen",
       "pickerHint": "Nur offene Tickets dieser Organisation werden angezeigt, die ältesten zuerst.",
+      "pickerHintAll": "Offene, gelöste und geschlossene Tickets dieser Organisation werden aufgelistet, die ältesten zuerst.",
       "includeClosed": "Gelöste und geschlossene Tickets einbeziehen",
       "reopenFirst": "{{number}} ist geschlossen. Öffnen Sie es erneut, bevor Sie hineinzusammenführen, damit Antworten korrekt zugeordnet bleiben.",
       "reopen": "{{number}} wieder öffnen",
@@ -533,6 +534,7 @@
       "loading": "Tickets werden geladen …",
       "candidatesFailed": "Tickets konnten nicht geladen werden. Schließen Sie den Dialog und versuchen Sie es erneut.",
       "noCandidates": "Diese Organisation hat keine weiteren offenen Tickets.",
+      "noCandidatesAll": "Keine anderen Tickets in dieser Organisation.",
       "previewLoading": "Zusammenführung wird geprüft …",
       "previewFailed": "Diese Zusammenführung konnte nicht geprüft werden. Wählen Sie das Ticket erneut aus, um es noch einmal zu versuchen.",
       "side": {
@@ -631,7 +633,14 @@
       "sendFailed": "KI-Entwurf konnte nicht gesendet werden.",
       "sent": "Entwurf gesendet",
       "discardFailed": "KI-Entwurf konnte nicht verworfen werden.",
-      "discarded": "Entwurf verworfen"
+      "discarded": "Entwurf verworfen",
+      "replyClass": {
+        "info_request": "Fragt nach Informationen",
+        "status_update": "Statusmeldung",
+        "fix_confirmation": "Fragt, ob die Lösung funktioniert hat",
+        "resolution_summary": "Zusammenfassung der Lösung",
+        "other": "Sonstiges"
+      }
     },
     "aiProposal": {
       "postAsNote": "Als interne Notiz posten",
@@ -905,7 +914,14 @@
       "noSla": "Kein SLA"
     },
     "requester": {
-      "noEmail": "Keine E-Mail hinterlegt"
+      "noEmail": "Keine E-Mail hinterlegt",
+      "contactConfirm": {
+        "badge": "Nicht bestätigter Kontakt",
+        "confirm": "Kontakt bestätigen",
+        "hint": "Gilt für neue Tickets dieses Kontakts.",
+        "confirmed": "Kontakt bestätigt",
+        "failed": "Der Kontakt konnte nicht bestätigt werden."
+      }
     },
     "endpoint": {
       "noDevice": "Kein Gerät verknüpft",
@@ -924,7 +940,19 @@
       "alertCount": "{{count}} Warnungen",
       "alertCount_one": "{{count}} Warnung",
       "alertCount_other": "{{count}} Warnungen",
-      "openDetails": "{{device}}: Gerätedetails öffnen"
+      "openDetails": "{{device}}: Gerätedetails öffnen",
+      "link": {
+        "confirmedBy": "Bestätigt von {{name}} {{ago}}",
+        "confirmedBySomeone": "Bestätigt {{ago}}",
+        "fromAlert": "Aus dem Alarm",
+        "unconfirmedAi": "Von der KI gewählt. Nicht bestätigt.",
+        "unconfirmedApi": "Von einer Integration gesetzt. Nicht bestätigt.",
+        "unconfirmedOther": "Nicht bestätigt.",
+        "confirm": "Gerät bestätigen",
+        "confirmedToast": "Gerät bestätigt",
+        "confirmFailed": "Das Gerät konnte nicht bestätigt werden.",
+        "changed": "Das Gerät wurde geändert. Prüfen Sie es erneut, bevor Sie bestätigen."
+      }
     },
     "details": {
       "properties": "Eigenschaften",

@@ -84,7 +84,13 @@ export const JOB_SCHEDULES = {
   'device-metrics-retention': '3 0 * * *',
   'process-sample-retention': '23 0 * * *',
   'service-process-check-retention': '43 0 * * *',
+  // Disk space over time (#13090, spec 9, C4): nightly stored per-volume
+  // forecasts, once the UTC day has turned. Scan, then one job per org.
+  'volume-forecast': '33 0 * * *',
   'vulnerability-accept-expiry': '3 1 * * *',
+  // Disk space over time (#13090): per-volume daily history past
+  // DEVICE_VOLUME_USAGE_RETENTION_DAYS. Always enforces.
+  'device-volume-usage-retention': '53 1 * * *',
   'reliability-scoring': '8 2 * * *',
   'backup-readiness-score': '18 2 * * *',
   'oauth-cleanup': '8 3 * * *',
@@ -148,10 +154,6 @@ export const JOB_SCHEDULES = {
   // lane, so :33 keeps the daily = 3 (mod 5) lane.
   'patch-report-retention': '33 10 * * *',
   'vulnerability-kev-epss-sync': '3 11 * * *',
-  // Portal registration W3 (identities release B) — daily drift REPORT between
-  // portal_user_identities and portal_users.entra_* (never repairs, plan D10).
-  // Hour 11 held only :03 in this lane; :23 keeps the daily = 3 (mod 5) lane.
-  'portal-identity-reconcile': '23 11 * * *',
   'vulnerability-sofa-sync': '3 12 * * *',
   // Portal registration W8 (#11385, plan D10) — daily Google Workspace
   // directory pass: fans out one google-org job per org with an active Google
@@ -360,6 +362,10 @@ export const JOB_SCHEDULES = {
   'filesystem-snapshot-retention': '18 11 * * *',
   'network-monitor-result-retention': '33 11 * * *',
   'device-session-retention': '48 11 * * *',
+  // #13018 W01b — network printer daily readings retention (800-day window),
+  // report-only until PRINTER_READINGS_RETENTION_ENFORCE=true. Daily tier lane
+  // (≡ 3 mod 5); :53 in hour 11 is free.
+  'network-printer-readings-retention': '53 11 * * *',
 } as const;
 
 export type JobScheduleKey = keyof typeof JOB_SCHEDULES;

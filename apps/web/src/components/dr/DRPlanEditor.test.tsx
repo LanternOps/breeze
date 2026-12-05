@@ -538,3 +538,67 @@ describe('DRPlanEditor rebuild output dir platforms (W06d)', () => {
     expect(groupPatchBody()?.restoreConfig.outputDir).toBe('/var/lib/breeze/rebuild/out');
   });
 });
+
+// #12860: with many recovery groups the body grew past the panel and the
+// footer (Cancel / Save plan) was clipped; the empty-name error scrolled
+// before its banner existed and never pointed at the name field.
+describe('DRPlanEditor layout and name validation (#12860)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse(deviceOptionsPayload));
+  });
+
+  const renderNewPlan = async () => {
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).not.toBeDisabled());
+    // Let the Dialog's initial focus land first so it cannot steal focus later.
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    return save;
+  };
+
+  it('scrolls the body between a fixed header and footer, with the save buttons outside the scroll region', async () => {
+    const save = await renderNewPlan();
+    const panel = screen.getByRole('dialog');
+    const body = screen.getByLabelText('Plan name').closest('.overflow-y-auto') as HTMLElement;
+
+    // jsdom has no layout, so assert the flex contract that bounds the body.
+    expect(panel).toHaveClass('flex', 'flex-col', 'max-h-[92vh]', 'overflow-hidden');
+    expect(body.parentElement).toBe(panel);
+    expect(body).toHaveClass('min-h-0', 'flex-1');
+    expect(body).not.toContainElement(save);
+    expect(body).not.toContainElement(screen.getByText('Cancel').closest('button'));
+    expect(save.closest('.border-t')).toHaveClass('shrink-0');
+    expect(screen.getByText('Create Recovery Plan', { selector: 'h2' }).closest('.border-b')).toHaveClass('shrink-0');
+  });
+
+  it('marks the empty plan name invalid, focuses it, and scrolls to the banner without a null-ref warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    try {
+      const save = await renderNewPlan();
+      const nameInput = screen.getByLabelText('Plan name');
+      expect(nameInput).not.toHaveAttribute('aria-invalid');
+
+      fireEvent.click(save);
+      expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
+      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+      expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+      await waitFor(() => expect(document.activeElement).toBe(nameInput));
+
+      // A repeat of the same failure still scrolls and refocuses the field (#6494).
+      save.focus();
+      fireEvent.click(save);
+      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(document.activeElement).toBe(nameInput));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+
+      fireEvent.change(nameInput, { target: { value: 'Plan A' } });
+      expect(nameInput).not.toHaveAttribute('aria-invalid');
+    } finally {
+      // @ts-expect-error restoring jsdom's actual lack of scrollIntoView
+      delete HTMLElement.prototype.scrollIntoView;
+    }
+  });
+});

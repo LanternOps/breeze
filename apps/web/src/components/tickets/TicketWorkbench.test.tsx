@@ -1,12 +1,13 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { configure, fireEvent, getConfig, render, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketDetail } from './ticketConfig';
+import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 
 // Mutable grant set read by usePermissions() (via the selector form). Delete is
 // tickets:manage-gated; most tests run without it, delete tests opt in.
@@ -151,6 +152,42 @@ describe('TicketWorkbench — organization record link', () => {
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', '/organizations/org-9');
     expect(link).toHaveTextContent('Globex Inc');
+  });
+
+  // #12865: customers see the same number the header shows (T-number, else the
+  // 10-character code), so the header shows one number and no second chip. An
+  // older ticket's code is still found by staff search.
+  it.each([
+    ['a ticket with a T-number', { ticketNumber: 'PYNN5Y1GLB' }, 'T-2026-0001'],
+    ['a ticket without one', { internalNumber: null, ticketNumber: 'PYNN5Y1GLB' }, 'PYNN5Y1GLB'],
+  ])('shows one number, the one the customer sees, for %s (#12865)', async (_label, over, shown) => {
+    mockTicketApi({ 'tk-1': makeTicket(over) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    expect(screen.getByTestId('ticket-workbench-number')).toHaveTextContent(shown);
+    expect(screen.queryByTestId('ticket-workbench-customer-number')).toBeNull();
+    expect(screen.getByTestId('ticket-focus-header').textContent).not.toContain('#PYNN5Y1GLB');
+  });
+
+  it.each([
+    ['a ticket with a T-number', {}, 'Ref T-2026-0001'],
+    ['a ticket without one', { internalNumber: null, ticketNumber: 'PYNN5Y1GLB' }, 'Ref PYNN5Y1GLB'],
+  ])('a canned response\'s {{ticket_number}} is the number the customer sees, for %s (#12865)', async (_label, over, expected) => {
+    // The composer keeps a per-ticket draft in memory; start each case from an empty one.
+    clearTicketComposerDrafts();
+    const detail = makeTicket(over);
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/ticket-response-templates') {
+        return makeJsonResponse({ data: [{ id: 'cr-1', name: 'Ack', body: 'Ref {{ticket_number}}', category: null, sortOrder: 0, isActive: true }] });
+      }
+      if (url === '/tickets/tk-1') return makeJsonResponse({ data: detail });
+      return makeJsonResponse({ success: true });
+    });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('canned-picker-button'));
+    fireEvent.click(screen.getByTestId('canned-picker-option-cr-1'));
+    expect(screen.getByTestId('ticket-composer-input')).toHaveValue(expected);
   });
 
   it('omits trailing whitespace from a ticket context with an empty subject', async () => {
@@ -739,6 +776,16 @@ describe('TicketWorkbench AI drafts (#4191, Task 11)', () => {
     expect(textarea.value).toBe(replyDraft.content);
     expect(screen.getByTestId('ticket-ai-draft-reply-send')).toBeInTheDocument();
     expect(screen.getByTestId('ticket-ai-draft-reply-discard')).toBeInTheDocument();
+  });
+
+  it('labels a reply draft with its reply class (W01, #12384)', async () => {
+    mockDraftsApi([{ ...replyDraft, replyClass: 'fix_confirmation' }, { ...resolutionDraft, replyClass: null }]);
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+
+    const card = await screen.findByTestId('ticket-ai-draft-reply');
+    expect(within(card).getByTestId('ticket-ai-draft-reply-class')).toHaveTextContent('Asks whether the fix worked');
+    const note = await screen.findByTestId('ticket-ai-draft-resolution_note');
+    expect(within(note).queryByTestId('ticket-ai-draft-reply-class')).toBeNull();
   });
 
   it('renders a reply and a resolution_note draft simultaneously with per-kind testids', async () => {

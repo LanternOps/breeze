@@ -17,6 +17,7 @@ export const BACKUP_FAILURE_CATEGORIES = [
   'device_offline',
   'timeout',
   'storage',
+  'staging_volume_low',
   'agent',
   'configuration',
   'source_access',
@@ -31,6 +32,7 @@ export type BackupFailureCategory = (typeof BACKUP_FAILURE_CATEGORIES)[number];
 // with no matching cause keeps its category alone.
 export const BACKUP_FAILURE_CAUSES = [
   'storage_access_denied',
+  'storage_cap_exceeded',
   'storage_not_found',
   'storage_clock_skew',
   'storage_operation_failed',
@@ -47,6 +49,15 @@ export type BackupFailureCause = (typeof BACKUP_FAILURE_CAUSES)[number];
 // lets the failing error of an "error; warning" join outrank a VSS warning, and
 // a storage upload error outrank the file-access wording inside it.
 const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }> = [
+  {
+    // #13126: the Hyper-V helper's fixed token for a staging volume that is too
+    // small or ran low (agent/cmd/breeze-backup/exec_hyperv_preflight.go,
+    // exec_hyperv_guard.go). First, so it outranks storage's "no space left on
+    // device" and the "Access is denied." an unreadable volume can quote.
+    // Not storage: that is the backup destination, this is the host's own disk.
+    category: 'staging_volume_low',
+    pattern: /\bstaging_volume_low\b/,
+  },
   {
     category: 'device_offline',
     // "dispatch outcome" is the non-offline send failure: the socket was there,
@@ -73,9 +84,12 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
       /\bbackup helper exited\b|\bagent closed the backup helper session\b|\bbackup run never started\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b/i,
   },
   {
+    // #13128: the Hyper-V helper's refusal of a policy staging location it
+    // cannot use (agent/cmd/breeze-backup/exec_hyperv_staging_policy.go). Before
+    // source_access, whose "Access is denied." the creation failure can quote.
     category: 'configuration',
     pattern:
-      /\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
+      /\bhyperv_checkpoint_(?:unsupported|consistency)\b|\bhyper-v staging location ".*?" on this device's backup policy\b|\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
   },
   {
     category: 'source_access',
@@ -117,9 +131,16 @@ const STORE_CODE_CAUSES: ReadonlyArray<{ cause: BackupFailureCause; pattern: Reg
   { cause: 'storage_clock_skew', pattern: /\bRequestTimeTooSkewed\b/ },
 ];
 
+// #12623: the agent saw the store name an account cap or quota and added its
+// fixed token (storagesession/store_refusal.go) after the code, if any. A store
+// may say so under AccessDenied, so this outranks both the code and the status.
+// Anchored to the store's answer: a file path in the same line cannot match.
+const STORE_CAP_EXCEEDED = /\bstorage answered status \d{3} \((?:[A-Za-z0-9]{1,64}, )?provider_cap_exceeded\)/;
+
 const STORE_STATUS = /\bstorage answered status (\d{3})\b/i;
 
 function storeRefusalCause(text: string): BackupFailureCause | null {
+  if (STORE_CAP_EXCEEDED.test(text)) return 'storage_cap_exceeded';
   const byCode = STORE_CODE_CAUSES.find((rule) => rule.pattern.test(text));
   if (byCode) return byCode.cause;
   const status = Number(STORE_STATUS.exec(text)?.[1]);

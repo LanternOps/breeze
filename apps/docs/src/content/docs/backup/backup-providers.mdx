@@ -65,7 +65,7 @@ The card also shows the last sync time, customer and device counts, how many dev
 
 If the check fails, the form says what to fix: the reseller token or the authentication token was rejected, the API URL was not found, or the service is unavailable or rate limiting requests. Both tokens are stored encrypted. To replace them, use **Re-enter credentials** and enter both tokens; leave both blank to keep the stored ones. New tokens must belong to the same NinjaOne SaaS Backup account (at least one already-synced customer must still be visible); tokens for a different account are rejected.
 
-A NinjaOne SaaS Backup connection card and its customer mapping table count **workloads** instead of devices.
+A NinjaOne SaaS Backup connection card and its customer mapping table count **workload types** (mail, OneDrive and so on, each with at least one active item) instead of devices. In the mapping table, a count that is not current shows **Waiting for next sync** or **Last sync failed** instead of a number.
 
 ## Connecting Axcient x360Recover
 
@@ -81,7 +81,7 @@ If the check fails, the form says why. If Axcient does not accept the key, the m
 
 The key is stored encrypted. If Axcient later rejects it, the connection card offers **Re-enter credentials**: enter a new key, or leave the field blank to keep the stored one.
 
-Each Axcient client is a customer to map to a Breeze organization, as described below. Axcient client codes are short codes rather than Breeze organization IDs, so these customers do not map automatically: map each one yourself, with name suggestions to help. Clients that Axcient marks inactive are still listed and their devices are still fetched, so an inactive client stays visible rather than looking like a sync problem. You can map or unmap them like any other.
+Each Axcient client is a customer to map to a Breeze organization, as described below. Axcient client codes are short codes rather than Breeze organization IDs, so these customers do not map automatically: map each one yourself. A customer whose name matches an organization is only noted in the sync log; it is never suggested on the mapping screen. Clients that Axcient marks inactive are still listed and their devices are still fetched, so an inactive client stays visible rather than looking like a sync problem. You can map or unmap them like any other.
 
 ### Paused devices
 
@@ -106,11 +106,20 @@ Each Cove customer must be mapped to a Breeze organization before its devices ap
 
 On each sync Breeze maps a new customer automatically only when the Cove customer's **external code** is set to a Breeze organization ID.
 
-A customer whose name exactly matches one organization name (ignoring case) is **not** mapped automatically. It stays unmapped until you map it yourself. Before v0.118.0 such name matches were mapped on sync; mappings made that way are not changed by the upgrade, but check them. To have customers map themselves, set each Cove customer's external code to its Breeze organization ID.
+A customer whose name matches an organization name is **not** mapped automatically. It stays unmapped until you map it yourself. Before v0.118.0 such name matches were mapped on sync; mappings made that way are not changed by the upgrade, but check them. To have customers map themselves, set each Cove customer's external code to its Breeze organization ID.
 
 An organization is only auto-mapped to one customer. Auto-mapped rows show an **Auto** badge.
 
 To map a customer yourself, pick an organization in the **Customer mapping** list, or choose **Unmapped (kept)** to deliberately leave it out. Manual choices are never overridden by auto-mapping. Re-mapping a customer immediately removes its devices, history and open alerts from the old organization and starts a sync so they reappear under the new one.
+
+### Suggested matches
+
+The **Customer mapping** list suggests an organization for each unmapped customer whose name matches one, the same way the Pax8 company mapping does. Names match when they are the same apart from case, or apart from punctuation, accents and company suffixes such as *Inc*, *LLC* or *Ltd*. Nothing is mapped until you accept it:
+
+- Click **Accept** on a row's **Suggested** chip to map that one customer.
+- Click **Review suggested matches** above the list to see every suggestion, untick any you do not want, and map the rest at once.
+
+There is no suggestion to accept when two organizations match the same name (the row shows the possible matches and its dropdown lists only those), or when two customers match the same organization (the row names the other customer). Pick the organization yourself in those cases. Customers you mapped or set to **Unmapped (kept)** get no suggestion, and an organization already mapped to a customer of the connection is never suggested for another. Suggestions are shown only to users with access to every organization, the same users who can change mappings. If the list changed since you opened it, the accept is refused and the list reloads. An accepted suggestion counts as a manual mapping, so auto-mapping never changes it.
 
 ## Device Matching
 

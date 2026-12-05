@@ -18,6 +18,7 @@ import {
   type EndpointMessageSendResponse,
 } from '@/lib/endpointMessages';
 import MessagePreviewCard from './MessagePreviewCard';
+import { randomUuid } from '@/lib/randomUuid';
 
 export interface MessageTargetDevice {
   id: string;
@@ -66,7 +67,7 @@ function writeStepHash(step: Step | null, restore: string) {
 }
 
 function newMessageId(): string {
-  return crypto.randomUUID();
+  return randomUuid();
 }
 
 export default function SendMessageDialog({ open, onClose, targets, devices }: SendMessageDialogProps) {

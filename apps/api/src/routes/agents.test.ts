@@ -1591,12 +1591,13 @@ describe('agent routes', () => {
         // No existing device_patches row for this device+patch — the
         // installed-path version-aware flip (#2736) falls back to the global
         // patches.version, which this fixture (installedAt-null handling) does
-        // not otherwise exercise.
+        // not otherwise exercise. Awaited directly, the same `where` is the
+        // catalog pre-read (#13150), which finds no existing row.
         select: vi.fn().mockReturnValue({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
               limit: vi.fn().mockResolvedValue([])
-            })
+            }))
           })
         }),
         insert: vi.fn()

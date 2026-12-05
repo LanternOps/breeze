@@ -497,6 +497,8 @@ Every non-2xx response, timeout, or transport error is retried on this fixed sch
 | 6 | 6 hours |
 | 7 | 12 hours |
 
+A delivery that cannot connect records a short reason (v0.131.0), such as "the connection was refused", "the host name could not be resolved" or "the server's TLS certificate has expired", rather than the raw socket error. The full error stays in the server log. When the endpoint's host has more than one address and the first cannot be reached, the next one is tried.
+
 Each delay has **±20% jitter**. The base schedule spans about **21 hours** from the first attempt to the last; a seventh failure leaves the delivery `failed`. The per-webhook `retry_policy` is ignored.
 
 Retry state lives in Postgres, with BullMQ delayed jobs waking each attempt. A wake-up lost to a failed enqueue or to Redis data loss is re-driven by the recovery sweep once the delivery is more than 15 minutes overdue. Each attempt is claimed before sending, so two workers cannot send the same attempt. If a worker stops mid-request, recovery marks the delivery `failed` with an unknown outcome instead of re-sending a potentially delivered request.
@@ -649,6 +651,7 @@ Response:
       "eventId": "event-uuid",
       "responseStatus": 200,
       "attempt": 1,
+      "errorMessage": null,
       "nextAttemptAt": null,
       "createdAt": "2026-02-18T12:34:56.000Z",
       "deliveredAt": "2026-02-18T12:34:57.123Z"
@@ -661,6 +664,8 @@ Response:
   }
 }
 ```
+
+`errorMessage` is the short reason the last attempt failed, or `null`. An HTTP failure reads `HTTP 503: <summary of the response>`. A connection failure is named by its kind, for example `the connection was refused` or `the host name could not be resolved`, with no address or port. The delivery history in the web UI shows it in the Response column.
 
 ### Delivery Statistics
 

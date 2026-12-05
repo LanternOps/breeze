@@ -12,6 +12,7 @@ import { designLimits, designToolAllowlist } from './designProfile';
 import { patchLimits, patchToolAllowlist } from './patchProfile';
 import { ANALYSIS_TOOL_ALLOWLIST, analysisLimits, analysisToolAllowlist } from './analysisProfile';
 import { troubleshootLimits, troubleshootToolAllowlist } from './troubleshootProfile';
+import { ticketWorkLimits, ticketWorkToolAllowlist } from './ticketWorkProfile';
 
 /**
  * #7428 moved driveSdkLoop's per-profile arms into these three helpers so the
@@ -32,6 +33,8 @@ const ARMS: ReadonlyArray<[
   ['analysis', analysisLimits, analysisToolAllowlist],
   // Wisp delegation W1 (#11084).
   ['device_troubleshooting', troubleshootLimits, troubleshootToolAllowlist],
+  // AI-run helpdesk loop W04 (#4176).
+  ['ticket_work', ticketWorkLimits, ticketWorkToolAllowlist],
 ];
 
 const AGENT_ALLOWLIST = ['manage_services:restart', 'manage_alerts:acknowledge', 'disk_cleanup'];
@@ -79,6 +82,19 @@ describe('runLoop profile resolvers', () => {
     expect(onlyTools).toContain('get_device_details');
     expect(onlyTools).not.toContain('manage_services');
     expect(onlyTools).not.toContain('disk_cleanup');
+  });
+
+  it('ticket_work exposes the reads, the proposable tools its agent allows, and its outcome tool (#12387)', () => {
+    const allowlist = [...AGENT_ALLOWLIST, 'run_script:run', 'execute_command'];
+    const { onlyTools, exposedNames } = resolveRunToolExposure({ profile: 'ticket_work' }, allowlist);
+    expect(onlyTools).toContain('get_device_health');
+    expect(onlyTools).toContain('run_script');
+    expect(onlyTools).toContain('execute_command');
+    expect(onlyTools).not.toContain('registry_operations');
+    expect(onlyTools).not.toContain('manage_services');
+    expect(onlyTools).not.toContain('disk_cleanup');
+    expect(onlyTools).not.toContain('manage_tickets');
+    expect(exposedNames).toContain(OUTCOME_MCP_TOOL_NAMES.submit_ticket_findings);
   });
 
   // #11978: a run check-in watching an AI agent run was admitted with no tool

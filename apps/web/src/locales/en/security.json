@@ -20,6 +20,7 @@
     "analytics": "Analytics",
     "approvals": "Approvals",
     "denials": "Denials",
+    "discovery": "Tool discovery",
     "proposals": "Script Proposals",
     "failedToLoadData": "Failed to load data",
     "failedToLoadToolExecutions": "Failed to load tool executions",
@@ -46,6 +47,39 @@
     "laneClosed": "Closed",
     "laneNotConfigured": "Not configured for this organization",
     "noData": "No script proposals in this time period"
+  },
+  "aiRiskToolDiscovery": {
+    "title": "Tool discovery",
+    "description": "How Breeze AI finds tools through tool search, and how its tool calls end.",
+    "turns": "Turns",
+    "searches": "Tool searches",
+    "searchesPerTurn": "Searches per turn",
+    "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
+    "emptySearchRate": "Searches with no match",
+    "perTool": "Calls by tool",
+    "colTool": "Tool",
+    "colCalls": "Calls",
+    "colSchemaInvalid": "Invalid input",
+    "colSearched": "Found by search",
+    "colAlwaysLoaded": "Always loaded",
+    "colLoadedEarlier": "Loaded earlier",
+    "colUnattributed": "Unattributed",
+    "schemaInvalidValue": "{{invalid}} ({{rate}})",
+    "discoveredNotCalled": "Found but never called",
+    "discoveredNotCalledHint": "Tools that search returned but Breeze AI never called. The description may promise something the tool does not do.",
+    "colTimesFound": "Times found",
+    "topEmptyQueries": "Top searches with no match",
+    "colQuery": "Search query",
+    "colCount": "Count",
+    "hintCandidates": "Search hint candidates",
+    "hintCandidatesHint": "Words from searches with no match that appear in no tool's search hint.",
+    "colWord": "Word",
+    "neverDiscovered": "Never found by search ({{total}})",
+    "empty": "No tool searches or tool calls in this time period.",
+    "chooseOrg": "Choose an organization to see its tool discovery report.",
+    "error": "Tool discovery data could not be loaded.",
+    "timeout": "The tool discovery report took too long to build. Try again, or choose a shorter time range.",
+    "retry": "Try again"
   },
   "aiRiskApprovalHistoryFeed": {
     "all2": "All",
@@ -389,6 +423,8 @@
     "unknown": "Unknown"
   },
   "securityHuntressIncidentList": {
+    "disconnectedIntegration": "Disconnected integration",
+    "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
     "actions": "Actions",
     "all": "all",
     "allSeverities": "All severities",
@@ -524,6 +560,8 @@
     "thisAccessHasBeenRecordedInThe": "This access has been recorded in the audit trail."
   },
   "securityS1ThreatList": {
+    "disconnectedIntegration": "Disconnected integration",
+    "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
     "actions": "Actions",
     "active": "Active",
     "all": "all",
@@ -1648,9 +1686,10 @@
       },
       "dnsfilter": {
         "label": "DNSFilter",
-        "helpText": "API key from your DNSFilter account settings; account ID required only for multi-tenant scopes.",
+        "helpText": "API key from your DNSFilter account settings. Organization ID is optional: leave it blank to use the key's own organization. Policy ID is the DNSFilter policy Breeze adds blocked and allowed domains to; it is needed for DNS policies.",
         "apiKeyPlaceholder": "dnsfilter-api-key",
-        "accountIdPlaceholder": "leave blank for single-tenant"
+        "organizationIdPlaceholder": "leave blank for the key's own organization",
+        "policyIdPlaceholder": "needed for block and allow lists"
       },
       "pihole": {
         "label": "Pi-hole",
@@ -1676,8 +1715,9 @@
       "apiSecret": "API secret",
       "apiToken": "API token",
       "organizationId": "Organization ID",
+      "organizationIdOptional": "Organization ID (optional)",
+      "policyIdOptional": "Policy ID (optional)",
       "accountId": "Account ID",
-      "accountIdOptional": "Account ID (optional)",
       "apiEndpoint": "API endpoint",
       "httpBasicUsername": "HTTP Basic username",
       "httpBasicPassword": "HTTP Basic password",
@@ -1839,6 +1879,13 @@
       "v5": "Pi-hole v5 (legacy admin API)",
       "v6": "Pi-hole v6 (session API)",
       "help": "Changes how Breeze talks to this Pi-hole. For v6, re-create the integration with an app password if the stored key is a v5 token."
+    },
+    "dnsfilter": {
+      "organizationIdLabel": "DNSFilter organization ID",
+      "organizationIdHelp": "A whole number. Leave empty to use the API key's own organization.",
+      "policyIdLabel": "DNSFilter policy ID",
+      "policyIdHelp": "The DNSFilter policy whose block and allow lists Breeze edits. Needed for DNS policies on this integration.",
+      "invalidId": "Enter a whole number, or leave it empty."
     }
   },
   "dnsSecurityDnsSecurityPoliciesTab": {

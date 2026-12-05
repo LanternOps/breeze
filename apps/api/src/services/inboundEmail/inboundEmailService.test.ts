@@ -265,8 +265,9 @@ vi.mock('./resolveOrg', () => ({
   loadPartnerInboundPolicy: loadPolicyMock
 }));
 
-const { createTicketMock, changeStatusMock, assignTicketMock, TicketServiceErrorMock } = vi.hoisted(() => ({
+const { createTicketMock, changeStatusMock, assignTicketMock, TicketServiceErrorMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   assignTicketMock: vi.fn(),
+  announceCustomerCommentMock: vi.fn(),
   // Stand-in for ticketService's error class: the default-assignee step
   // recognizes an eligibility refusal by instanceof + code.
   TicketServiceErrorMock: class TicketServiceError extends Error {
@@ -282,8 +283,10 @@ vi.mock('../ticketService', () => ({
   changeTicketStatus: changeStatusMock,
   assignTicket: assignTicketMock,
   TicketServiceError: TicketServiceErrorMock,
-  // #8326 — emailComments writes the reply's ticket.commented outbox row through it.
-  writeTicketCommentedOutbox: vi.fn(),
+  // #8326 / #4176 W02 — emailComments raises the reply's inbound event and
+  // ticket.commented outbox row through it (payload pinned in
+  // ticketEventsContract.test.ts).
+  announceCustomerComment: announceCustomerCommentMock,
 }));
 
 const { emitMock } = vi.hoisted(() => ({ emitMock: vi.fn() }));
@@ -396,6 +399,7 @@ beforeEach(() => {
   assignTicketMock.mockReset();
   assignTicketMock.mockResolvedValue({});
   emitMock.mockReset();
+  announceCustomerCommentMock.mockReset();
   maybeSendAutoresponseMock.mockReset();
   captureExceptionMock.mockReset();
   captureMessageMock.mockReset();
@@ -569,12 +573,13 @@ describe('processInboundEmail', () => {
     // The re-read that gates the reopen is partner-scoped and row-locked.
     expect(state.locks.some((l) => l.table === 'tickets' && l.mode === 'update')).toBe(true);
 
-    // event emitted with inbound:true (no echo to sender)
-    expect(emitMock).toHaveBeenCalledTimes(1);
-    const ev = emitMock.mock.calls[0]![0] as { type: string; payload: { isPublic: boolean; inbound?: boolean } };
-    expect(ev.type).toBe('ticket.commented');
-    expect(ev.payload.isPublic).toBe(true);
-    expect(ev.payload.inbound).toBe(true);
+    // announced as a customer comment: the inbound event (no echo to sender)
+    // and the outbox row, both raised by announceCustomerComment
+    expect(announceCustomerCommentMock).toHaveBeenCalledTimes(1);
+    expect(announceCustomerCommentMock).toHaveBeenCalledWith(expect.objectContaining({
+      ticketId: 't-1',
+      partnerId: null,
+    }));
 
     const log = inboundOf();
     expect(log).toHaveLength(1);
@@ -746,6 +751,8 @@ describe('processInboundEmail', () => {
     expect(input.submitterEmail).toBe('jane@customer.com');
     expect(input.orgId).toBe('o-1');
     expect(input.submittedBy).toBe('pu-1');
+    // W03: a portal login with no contact is not a verified requester.
+    expect(input.requesterVerification).toBe('none');
     // #8883 W5: a fresh create is not a continuation, so routing runs.
     expect(input).not.toHaveProperty('continuationOfTicketId');
 
@@ -762,6 +769,19 @@ describe('processInboundEmail', () => {
     expect(gatedPartner).toBe('p-1');
     expect((gatedTicket as { id: string; partnerId: string }).id).toBe('t-created');
     expect((gatedTicket as { partnerId: string }).partnerId).toBe('p-1');
+  });
+
+  it('W03: a known portal-login sender linked to a contact files a matched_contact ticket', async () => {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    state.selectRows['tickets'] = [];
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1', contactId: 'ct-1' }];
+    state.selectRows['organizations'] = [{ id: 'o-1' }];
+    createTicketMock.mockResolvedValue({ id: 't-pc', internalNumber: 'T-2026-0012' });
+
+    await processInboundEmail(email({ subject: 'linked login' }));
+
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe('matched_contact');
   });
 
   it('drops an unknown sender under the drop policy — no ticket, logged ignored', async () => {
@@ -799,6 +819,8 @@ describe('processInboundEmail', () => {
     expect(maybeSendAutoresponseMock).not.toHaveBeenCalled();
     // #8883 W5 (Gate B14): explicit continuation provenance, so createTicket skips routing.
     expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).continuationOfTicketId).toBe('t-closed');
+    // W03: a closed-thread continuation names no requester: none.
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe('none');
   });
 
   it('stamps a stable generated anchor on email_thread_key when the inbound email has no Message-Id', async () => {
@@ -1488,6 +1510,22 @@ describe('processInboundEmail — Phase 5 sender-domain routing', () => {
     expect(input.submittedBy ?? null).toBeNull();
     expect(input.requesterContactId).toBe('ct-auto');
     expect(inboundOf()[0]!.parseStatus).toBe('created');
+    // W03: the mocked resolution carries no trust flags, so it is unverified.
+    expect(input.requesterVerification).toBe('created_contact');
+  });
+
+  it.each([
+    ['an existing requester-trusted contact', { kind: 'contact', contactId: 'ct-t', created: false, trustedOrigin: true }, 'matched_contact'],
+    ['a contact this message created', { kind: 'contact', contactId: 'ct-n', created: true, trustedOrigin: false }, 'created_contact'],
+    ['an existing unconfirmed email contact', { kind: 'contact', contactId: 'ct-e', created: false, trustedOrigin: false }, 'created_contact'],
+    ['a shared mailbox', { kind: 'none', reason: 'shared-mailbox' }, 'none'],
+  ])('W03: a mapped-domain ticket for %s is stamped %s', async (_n, resolved, expected) => {
+    state.selectRows['organizations'] = [{ id: 'o-9' }];
+    resolveOrgMock.mockResolvedValue({ orgId: 'o-9', autoCreateContact: true });
+    resolveRequesterMock.mockResolvedValue(resolved);
+    createTicketMock.mockResolvedValue({ id: 't-v', internalNumber: 'T-2026-0097' });
+    await processInboundEmail(email());
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe(expected);
   });
 
   it('a shared mailbox still creates the ticket, with NO contact link and the snapshot kept', async () => {
@@ -1859,6 +1897,7 @@ describe('subject-token matches are bound to the sender (§1.3)', () => {
     expect(comments()).toHaveLength(0);
     expect(reopened()).toHaveLength(0);
     expect(emitMock).not.toHaveBeenCalled();
+    expect(announceCustomerCommentMock).not.toHaveBeenCalled();
     // No new ticket carrying the victim's org either.
     expect(createTicketMock).not.toHaveBeenCalled();
 
@@ -2230,6 +2269,7 @@ describe('processInboundEmail — inbound attachments (#6688)', () => {
     expect(n.attachments[0]!.persisted).toBe(true);
     // ticket.created already notifies; the attachment carrier comment must not add a ticket.commented.
     expect(emitMock).not.toHaveBeenCalled();
+    expect(announceCustomerCommentMock).not.toHaveBeenCalled();
   });
 
   it('create path: a skipped attachment is recorded as a one-line note on the description, no carrier comment', async () => {

@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} fichiers",
     "speedValue": "{{value}}/s",
     "etaValue": "encore environ {{value}}",
+    "writerWaitLabel": "En attente de la libération de l’exécution interrompue",
+    "writerWaitRemaining": "démarre dans environ {{value}}",
+    "writerWaitExplain": "Une exécution précédente de cette sauvegarde a été interrompue. La suivante attend que la première ne puisse plus écrire dans le même instantané, afin que les données ne se mélangent jamais. Rien n’est défectueux; la sauvegarde démarre d’elle-même.",
     "created": "Création",
     "updated": "Mise à jour",
     "files": "Dossiers",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
       "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
+      "waiting_for_previous_run": "En attente de la libération d’une exécution interrompue",
       "resuming": "Reprise d’une sauvegarde interrompue",
       "scanning": "Analyse des fichiers",
       "backing_up": "Sauvegarde en cours"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Chargement des clés de chiffrement...",
     "encryptionKeys": "Clés de chiffrement",
-    "createKey": "Créer une clé",
-    "keyName": "Nom clé",
-    "eGProductionBackupKey": "par exemple : Clé de sauvegarde de production",
-    "keyType": "Type de clé",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Créer",
-    "cancel": "Annuler",
-    "keyCreatedSuccessfully": "Clé créée avec succès",
-    "saveThisKeyHashSecurelyItWillNot": "enregistrez ce hachage de clé de manière sécurisée. Il ne sera plus diffusé.",
     "noEncryptionKeysConfigured": "Aucune clé de chiffrement configurée.",
     "name": "Nom",
     "type": "Type",
     "status": "Statut",
     "created": "Création",
     "expires": "Expiration",
-    "actions": "Actions",
-    "rotate": "Effectuer une rotation",
-    "deactivate": "Désactiver",
-    "rotateEncryptionKey": "Effectuer une rotation de la clé de chiffrement",
-    "thisWillGenerateANewKeyAndMark": "Cela générera une nouvelle clé et marquera la clé actuelle comme tournée. Les sauvegardes existantes chiffrées avec l’ancienne clé resteront accessibles.",
-    "confirmRotate": "Confirmer la rotation"
+    "unavailableNotice": "Les clés de chiffrement côté client ne sont pas encore offertes. Les clés listées ici ne servent à chiffrer aucune sauvegarde.",
+    "providerEncryptionNote": "Aujourd'hui, les sauvegardes sont chiffrées au repos par le fournisseur de stockage, lorsque la destination le prend en charge (chiffrement côté serveur d'Amazon S3).",
+    "statusActive": "Active",
+    "statusInactive": "Inactive"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Chargement des Hyper-V VMs...",
@@ -538,10 +530,14 @@
     "destination": "Destination",
     "restoreToAStagingFolderOrProvideAn": "Restaurez dans un dossier de préparation sur l’appareil ou dans un chemin de votre choix.",
     "stagingFolder": "Dossier de préparation sur l’appareil",
-    "stagingFolderHint": "Les fichiers sont placés dans le répertoire temporaire de l’appareil (breeze-restore); les originaux ne sont jamais écrasés.",
+    "stagingFolderHint": "Les fichiers sont placés dans un dossier intermédiaire du répertoire de données de l’agent Breeze; les originaux ne sont jamais écrasés.",
     "alternatePath": "Chemin alternatif",
     "alternatePathPlaceholder": "p. ex. D:\\Restored ou /var/restore",
     "alternatePathRequired": "Saisissez un chemin de destination pour continuer.",
+    "alternatePathLayoutHint": "Chaque fichier conserve son chemin d'origine complet sous ce dossier. Par exemple, C:\\Users\\a\\report.docx, restauré vers D:\\Restored, se retrouve sous D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} est la racine d'un lecteur ou d'un partage. Chaque fichier conserve son chemin complet sous la destination : si les fichiers proviennent de ce lecteur, une restauration ici écrase chaque original. Pour conserver les originaux, choisissez plutôt un nouveau dossier vide.",
+    "rootTargetConfirm": "Écraser les fichiers d'origine",
+    "reviewOverwritesOriginals": "Écrase les fichiers d'origine à leur emplacement d'origine.",
     "restoreToANewFolder": "Restaurez les fichiers dans un nouveau dossier.",
     "reviewConfirm": "Vérifiez et confirmez",
     "confirmTheRestoreSummaryBeforeStarting": "Confirmez le résumé de la restauration avant de commencer.",
@@ -561,6 +557,7 @@
     "commandTarget": "Commandement / cible",
     "command": "Commandement :",
     "targetPath": "Chemin de la cible :",
+    "restoredTo": "Fichiers écrits dans :",
     "completed": "Terminé :",
     "noRestoreHistoryYetStartARestoreTo": "Aucun historique de restauration pour l’instant. Commencez une restauration pour charger les détails des résultats en direct ici.",
     "recentRestoreHistory": "Historique récent de la restauration",
@@ -1245,6 +1242,10 @@
       "label": "Problème de stockage",
       "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Testez la configuration du stockage et vérifiez ses identifiants et l’espace libre."
     },
+    "staging_volume_low": {
+      "label": "Lecteur de préparation presque plein",
+      "hint": "L’hôte Hyper-V a manqué d’espace pour la copie temporaire qu’il crée de chaque VM avant le téléversement. Libérez de l’espace sur le volume indiqué dans le message, ou déplacez le dossier de préparation vers un volume disposant de plus d’espace (voir la documentation des sauvegardes Hyper-V)."
+    },
     "agent": {
       "label": "Problème d’agent",
       "hint": "Le composant de sauvegarde de l’appareil s’est arrêté de façon inattendue. Mettez à jour l’agent et relancez la sauvegarde. Si le problème persiste, consultez les journaux de l’agent sur l’appareil."
@@ -1270,6 +1271,9 @@
   "failureCause": {
     "storage_access_denied": {
       "hint": "La destination de sauvegarde a refusé la requête. Vérifiez que la clé d’accès est valide et permet l’écriture, la politique du compartiment et l’état du compte de stockage, puis lancez « Tester la connexion »."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Le fournisseur de stockage a refusé la requête parce qu’un plafond ou un quota du compte a été atteint. Augmentez le plafond ou libérez de l’espace chez le fournisseur. Les plafonds quotidiens se réinitialisent automatiquement."
     },
     "storage_not_found": {
       "hint": "La destination de sauvegarde indique que le compartiment ou ses objets sont introuvables. Vérifiez que le compartiment existe toujours et qu’aucune règle de cycle de vie ne supprime les données de sauvegarde."

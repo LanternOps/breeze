@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Ağ",
+    "printers": "Yazıcılar",
     "jobs": "İşler",
     "flows": "Akışlar",
     "previewTag": "Önizleme",
@@ -1351,7 +1352,7 @@
           "successTitle": "Bağlantı başarılı",
           "testing": "Test ediliyor {{name}}",
           "title": "Bağlantı Testi Sonucu",
-          "verifyHelp": "Bu bağlantı için kimlik bilgilerini ve API izinlerini doğrulayın."
+          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin."
         },
         "title": "PSA Entegrasyonları"
       },
@@ -2420,6 +2421,8 @@
           "closed": "kapalı"
         },
         "viewInSource": "{{source}}'da görüntüle",
+        "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
+        "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
         "promoteFromEdr": "EDR görünümünden yükseltme",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
@@ -2863,6 +2866,27 @@
         "admin": "Yönetim",
         "ai": "Yapay zekâ ajanları"
       }
+    },
+    "mcpToolListMode": {
+      "label": "MCP araç listesi",
+      "inherit": "Devral (dağıtım varsayılanı: {{mode}})",
+      "full": "Tam",
+      "progressive": "Aşamalı",
+      "mixed": "Birden çok değer",
+      "effective": "Şu anda gösterilen: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Gösterilecek: {{mode}} — {{source}}",
+      "sourceKey": "bu anahtarda ayarlı",
+      "sourceConnection": "bu bağlantıda ayarlı",
+      "sourceDeploymentDefault": "dağıtım varsayılanı",
+      "hint": "Tam, her aracı listeler. Aşamalı, kendi araç araması olmayan istemciler için küçük bir çekirdek ile araç aramasını listeler. Neyin listeleneceğini değiştirir, neye izin verileceğini asla.",
+      "perKey": "Anahtar başına ayarlanır. Kuruluşlar bunu geçersiz kılamaz.",
+      "perConnection": "Bağlantı başına ayarlanır. Kuruluşlar bunu geçersiz kılamaz.",
+      "allConnections": "Bu uygulamayla olan tüm etkin bağlantılarınız için, tüm iş ortaklarında geçerlidir.",
+      "mixedHelp": "Bu uygulamayla olan bağlantılarınızın değerleri farklı. Hepsine uygulanacak birini seçin.",
+      "save": "Araç listesini kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "MCP araç listesi kaydedildi",
+      "saveFailed": "MCP araç listesi kaydedilemedi"
     }
   },
   "whatsNew": {

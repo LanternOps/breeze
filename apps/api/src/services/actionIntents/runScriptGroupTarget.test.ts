@@ -223,3 +223,28 @@ describe('normalizeRunScriptGroupTarget', () => {
     expect(mocks.resolveScriptRunTargets).not.toHaveBeenCalled();
   });
 });
+
+// The normalizer's `default:` branch maps an unmapped resolver code to
+// group_target_no_targets, which a Wisp assessment stores as a permanent
+// refusal (classifyCreateError). Every resolver failure code must therefore be
+// mapped explicitly, so a future (possibly transient) code is a reviewed
+// decision rather than a silent refusal. Codes are read from source.
+describe('every resolveScriptRunTargets failure code has an explicit case', () => {
+  it('maps each ScriptRunTargetFailureCode by name', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+    const decl = /export type ScriptRunTargetFailureCode = ([^;]+);/.exec(src('../scriptRunTargets.ts'))?.[1] ?? '';
+    const codes = new Set([...decl.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]!));
+    if (decl.includes('partnerGroupTargetRefusal')) {
+      const refusal = /function partnerGroupTargetRefusal[\s\S]*?code: '([A-Z_]+)'/.exec(src('../deviceGroupOwnership.ts'));
+      expect(refusal, 'partnerGroupTargetRefusal code not found').not.toBeNull();
+      codes.add(refusal![1]!);
+    }
+    // Any other referenced union member would be invisible to this scan.
+    expect(decl.replace(/'[A-Z_]+'|ReturnType<typeof partnerGroupTargetRefusal>\['code'\]|\|/g, '').trim()).toBe('');
+    expect(codes.size).toBeGreaterThanOrEqual(4);
+    const normalizer = src('./runScriptGroupTarget.ts');
+    const unmapped = [...codes].filter((c) => !normalizer.includes(`case '${c}':`));
+    expect(unmapped).toEqual([]);
+  });
+});

@@ -41,9 +41,6 @@
           "severity": "Schweregrad",
           "title": "Warnungsstatistiken"
         },
-        "capacity": {
-          "title": "Datenträger-Kapazitätsprognose"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} Policen ausgewertet",
           "title": "Einhaltung von Richtlinien"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Zeitraum"
-    },
-    "capacityForecast": {
-      "actual": "Tatsächlich",
-      "critical": "Kritisch",
-      "criticalValue": "Kritisch {{value}}{{unit}}",
-      "current": "Aktuell",
-      "description": "Kapazitätsprognose basierend auf der aktuellen Nutzung",
-      "trend": "Trend",
-      "warnValue": "Warnen Sie {{value}}{{unit}}",
-      "warning": "Warnung"
     },
     "chartWidget": {
       "noData": "Keine Daten verfügbar"
@@ -200,6 +187,36 @@
       "noPermission": "Bitten Sie einen Administrator mit Berechtigung zur Organisationsverwaltung, eine SLA-Definition zu erstellen.",
       "title": "Noch keine SLA-Definition"
     },
+    "storageRunway": {
+      "title": "Speicherreichweite",
+      "description": "Volumes, die sich voraussichtlich füllen, die frühesten zuerst",
+      "windowLabel": "Voll innerhalb von",
+      "windowDays_one": "{{count}} Tag",
+      "windowDays_other": "{{count}} Tagen",
+      "windowAll": "Alle wachsenden",
+      "columns": {
+        "device": "Gerät",
+        "organization": "Organisation",
+        "volume": "Volume",
+        "used": "Belegt",
+        "pace": "Tempo",
+        "projected": "Voraussichtlich voll"
+      },
+      "pacePerMonth": "{{pace}}/Monat",
+      "dueNow": "{{date}} (jetzt fällig)",
+      "inDays_one": "{{date}} (in {{count}} Tag)",
+      "inDays_other": "{{date}} (in {{count}} Tagen)",
+      "asOf": "Stand {{date}}",
+      "estimated": "Geschätzt",
+      "estimatedTitle": "Diese Prognose beruht teilweise auf geschätztem Verlauf: Nutzung aus der Zeit vor Beginn der Datenträgeraufzeichnung",
+      "empty": "In diesem Zeitraum füllt sich voraussichtlich kein Volume",
+      "gathering_one": "{{count}} Volume sammelt noch Verlaufsdaten",
+      "gathering_other": "{{count}} Volumes sammeln noch Verlaufsdaten",
+      "range": "{{from}}–{{to}} von {{total}}",
+      "previous": "Zurück",
+      "next": "Weiter",
+      "loadError": "Die Speicherreichweite konnte nicht geladen werden."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filtern",
       "noMatchingRecords": "Keine passenden Datensätze"
@@ -295,6 +312,13 @@
         "run": "Vorschau erstellen",
         "title": "Vorschau"
       },
+      "lifecyclePreview": {
+        "title": "Vorschau",
+        "description": "Erstellt den aktuellen Lebenszyklus-Bericht samt Speicherabschnitt mit den obigen Optionen. Er läuft nur auf Anfrage.",
+        "run": "Vorschau erstellen",
+        "error": "Die Vorschau konnte nicht erstellt werden.",
+        "empty": "Keine Computer oder sonstige Geräte passen zu diesem Bericht."
+      },
       "description": "Aktualisieren Sie die Konfiguration für „{{name}}“.",
       "errors": {
         "fetchReport": "Der Bericht konnte nicht abgerufen werden",
@@ -341,6 +365,23 @@
         "otherEquipment": "Sonstige Geräte",
         "recommendations": "Unsere Empfehlung",
         "replaceNow": "Jetzt austauschen",
+        "storage": {
+          "asOf": "Prognosen mit Stand {{date}}.",
+          "drive": "Laufwerk {{drive}}",
+          "estimated": "Geschätzt",
+          "estimatedNote": "Geschätzt: beruht teilweise auf Messungen des Systemlaufwerks aus der Zeit vor Beginn des täglichen Datenträgerverlaufs.",
+          "full": "Voll {{when}}",
+          "gathering": "Sammelt noch Verlaufsdaten",
+          "growth": "Wachstum {{pace}}",
+          "inUse": "{{used}} von {{total}} belegt",
+          "more_one": "und {{count}} weiteres.",
+          "more_other": "und {{count}} weitere.",
+          "notAvailable": "Speicherprognosen sind noch nicht verfügbar. Jedes Laufwerk benötigt etwa drei Wochen täglichen Verlauf.",
+          "nothingProjected": "Kein Laufwerk wird voraussichtlich innerhalb von 180 Tagen voll.",
+          "title": "Speicher",
+          "within180": "Voraussichtlich voll in 91 bis 180 Tagen",
+          "within90": "Voraussichtlich voll innerhalb von 90 Tagen"
+        },
         "unknownAge": "Alter unbekannt"
       },
       "backupStatus": {

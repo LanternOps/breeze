@@ -140,6 +140,7 @@
         "weeklySunday": "Hebdomadaire (dimanche)",
         "deviceOffline": "Appareil hors ligne",
         "deviceOnline": "Appareil en ligne",
+        "deviceEnrolled": "Appareil enrôlé",
         "alertTriggered": "Alerte déclenchée",
         "alertResolved": "Alerte résolue",
         "complianceFailed": "Échec de conformité",
@@ -229,6 +230,10 @@
         "allDiscoveredVMsAreBackedUpAutomatically": "Toutes les machines virtuelles découvertes sont sauvegardées automatiquement. Excluez certains éléments ci-dessous.",
         "backupsAreStoredInTheConfiguredStorage": "Les sauvegardes sont stockées dans la destination de stockage configurée. L’agent met en scène les fichiers localement et télécharge automatiquement.",
         "consistencyType": "Type de cohérence",
+        "stagingLocation": "Emplacement de préparation",
+        "stagingLocationHelp": "Facultatif. L’endroit où l’hôte Hyper-V conserve la copie temporaire de chaque VM avant l’envoi. Laissez vide pour que Breeze choisisse un volume local disposant de suffisamment d’espace. Utilisez un chemin local tel que D:\\BackupStaging ; les chemins réseau ne sont pas pris en charge. Si l’emplacement manque d’espace, la sauvegarde échoue au lieu d’être préparée ailleurs.",
+        "stagingLocationPlaceholder": "D:\\BackupStaging",
+        "stagingLocationInvalid": "Saisissez un chemin Windows local tel que D:\\BackupStaging. Les chemins réseau (UNC) ne sont pas pris en charge, et le chemin ne peut pas dépasser 260 caractères.",
         "applicationConsistentVSS": "Consistance dans l’application (VSS)",
         "crashConsistent": "Cohérent après incident",
         "excludeVMs": "Excluez les VM",
@@ -1701,6 +1706,13 @@
     }
   },
   "software": {
+    "uploadFailure": {
+      "stepCreate": "Démarrage du téléversement",
+      "stepChunk": "Téléversement du fichier",
+      "stepComplete": "Finalisation du téléversement",
+      "failedHttp": "{{step}} a échoué (HTTP {{status}})",
+      "failedReason": "{{step}} a échoué : {{reason}}"
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Impossible de créer un package",
       "missingPackageId": "Identifiant de colis manquant",
@@ -1828,7 +1840,6 @@
       "issueArgsUnsupportedForFileType": "Les arguments d’installation silencieuse ne sont pas pris en charge pour ce type d’installateur."
     },
     "builtinPackageDetail": {
-      "managedBuiltIn": "Intégré géré",
       "website": "Site web",
       "checkingSetup": "Vérification de l’installation...",
       "couldnTVerifySetupDeployWillConfirm": "Je n’ai pas pu vérifier la configuration — le déploiement confirmera sur le serveur.",
@@ -2458,27 +2469,21 @@
     },
     "builtinPackagesPanel": {
       "title": "Packages intégrés",
-      "description": "Clients de filtrage DNS épinglés et vérifiés par Breeze. Ajoutez-en un à votre catalogue, définissez sa variable pour chaque organisation, puis déployez-le comme n’importe quel autre package.",
-      "colPackage": "Package",
-      "colPlatform": "Plateforme",
-      "colPinnedVersion": "Version épinglée",
-      "colRequiredVariables": "Variables requises",
-      "colUninstallCommand": "Commande de désinstallation",
-      "colStatus": "Statut",
+      "description": "Packages que Breeze maintient pour vous. Ajoutez-en un à votre catalogue ou connectez son intégration, puis déployez-le comme n’importe quel autre package.",
       "addToCatalog": "Ajouter au catalogue",
       "adding": "Ajout en cours…",
-      "inCatalog": "Dans le catalogue",
       "archived": "Archivé",
       "restoreToCatalog": "Restaurer",
       "addedToCatalog": "{{name}} a été ajouté au catalogue",
       "couldNotAddToCatalog": "Impossible d’ajouter {{name}} au catalogue",
       "couldNotLoadBuiltinPackages": "Impossible de charger les packages intégrés",
-      "loadingBuiltinPackages": "Chargement des packages intégrés…",
       "setVariablesPerOrganization": "À définir par organisation dans Paramètres → Variables",
       "copyUninstallCommand": "Copier la commande de désinstallation",
       "uninstallCommandCopied": "Commande de désinstallation copiée",
       "breezeDoesNotUninstall": "Breeze ne désinstalle pas ces clients. Exécutez la commande sur l’appareil pour en supprimer un.",
-      "copyFailed": "Échec de la copie. Sélectionnez la commande et copiez-la manuellement."
+      "copyFailed": "Échec de la copie. Sélectionnez la commande et copiez-la manuellement.",
+      "addedWhenConnected": "Ajouté à votre catalogue lorsque vous connectez {{provider}}.",
+      "connectInIntegrations": "Connecter dans Intégrations"
     },
     "policyCoverage": {
       "appliesTo_one": "S'applique à {{count}} appareil",

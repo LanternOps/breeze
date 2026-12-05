@@ -3,6 +3,7 @@ import { AI_AGENT_RUN_GOAL_MAX_CHARS, AI_AGENT_RUN_LEAK_TRIPWIRE_KEYS } from '@b
 import {
   buildRunTrace,
   capRunGoal,
+  mapTicketProposal,
   mapWorkspaceSteps,
   projectAnalysisScope,
   projectRunChain,
@@ -1258,5 +1259,22 @@ describe('analysis chain and scope (W06)', () => {
       { chainRows: [row({}), row({ id: 'r1', chainDepth: 1 })], siteName: null },
     );
     expect(dto).toMatchObject({ analysisGoal: null, analysisScope: null, chain: null });
+  });
+});
+
+describe('mapTicketProposal across proposal versions (W01, #12384)', () => {
+  it('maps a stored v1 proposal unchanged and adds no v2 fields', () => {
+    const dto = mapTicketProposal({ version: 1, summary: 'Old.' }, [], [], undefined);
+    expect(dto).toMatchObject({ version: 1, summary: 'Old.' });
+    expect(dto).not.toHaveProperty('draftReplyClass');
+    expect(dto).not.toHaveProperty('deviceWork');
+  });
+
+  it('maps a v2 proposal class and deviceWork', () => {
+    const dto = mapTicketProposal({
+      version: 2, summary: 's', draftReply: 'r', draftReplyClass: 'status_update',
+      deviceWork: { warranted: true, goal: 'Check spooler' },
+    }, [], [], undefined);
+    expect(dto).toMatchObject({ version: 2, draftReplyClass: 'status_update', deviceWork: { warranted: true, goal: 'Check spooler' } });
   });
 });

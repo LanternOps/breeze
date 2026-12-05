@@ -407,11 +407,23 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
-### Unreleased — browser remote desktop rollout flag mapped
+### Unreleased — request statement limit mapped
 
 | Change | Required action |
 |---|---|
-| New `api` mapping `BREEZE_BROWSER_DESKTOP_ENABLED` (`${VAR:-false}`) in both Compose files. | Nothing. Leave it unset. |
+| New `api` mapping `DB_REQUEST_STATEMENT_TIMEOUT_MS` (`${VAR:-}`, unset = `60000`) in both Compose files. A database statement in a user-facing API request (web app sessions, API keys, OAuth and MCP connections, partner service principals, the partner API (reads and writes), the client AI, the Office add-ins and the customer portal, including routes and MCP tool calls that open their own database transactions) that runs longer than this is cancelled, and the request is answered `503` with code `DB_STATEMENT_TIMEOUT`. Not affected: device and helper check-ins, background jobs, background work a request queues or defers to run after it (after-commit and after-exit tasks, detached background processing), system-scope transactions a request opens beside its own transaction, and AI chat turn tool calls. A streamed response body and anything else the handler itself starts are part of the request and are limited, and the request's own transaction is limited whatever its scope. | Nothing. If you rely on a request that legitimately runs a single statement for more than 60 s, raise it, or set `0` to turn the limit off. See [Environment Variables](/deploy/environment/). |
+
+### v0.131.0 — MCP tool list default, learned networks and groundwork switches mapped
+
+The [v0.131.0 Compose files](https://github.com/LanternOps/breeze/blob/v0.131.0/docker-compose.yml) add 8 optional `api` mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed.
+
+| Change | Required action |
+|---|---|
+| `MCP_TOOL_LIST_DEFAULT` (unset = `full`). | Nothing. Unset keeps today's full tool list. See [Tool list modes](/features/mcp-server/#tool-list-modes). |
+| `LEARNED_NETWORKS_INGEST_ENABLED` (unset = on). | Nothing. Set `false` to stop recording the network attachments agents report. A value that is not a boolean stops the API at boot. |
+| `AI_TOOL_DISCOVERY_RETENTION_ENFORCE` (unset = report-only). | Nothing. Until you set `true`, the nightly AI tool-output job only counts the tool-discovery rows and stored tool-search queries it would remove. See [Environment Variables](/deploy/environment/). |
+| `AI_TOOL_EXAMPLES`, `BACKUP_INDEX_DELTA_PUBLISH` (`off`), `BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS` and `BREEZE_BROWSER_DESKTOP_ENABLED` (`false`). | Nothing. Leave them unset; they are not available yet. A value that is not a boolean for `BREEZE_BROWSER_DESKTOP_ENABLED` stops the API at boot. |
+| `docker-compose.monitoring.yml` moves `postgres-exporter` to v0.21.1. | Nothing unless you run the monitoring overlay; then pull it with the rest. |
 
 ### v0.130.0 — PostgreSQL data directory pinned and a second data volume
 
@@ -667,6 +679,128 @@ Changing an existing network's IPAM/subnet requires recreating that network duri
 Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify that `TRUSTED_PROXY_CIDRS` matches the proxy that directly connects to the API. That release's TRANSPORT-001 enforcement only honors forwarded HTTPS headers from trusted peers; a stale address can cause repeated `308` redirects for the UI and agents while `/health` still returns `200`. After restarting, check public sign-in and agent check-ins as well as API logs for `[proxy-trust]` or `[force-https]` warnings (available from v0.104.0).
 
 ## Version-specific notes
+
+### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
+
+No breaking changes to configuration or the upgrade procedure. No setting is removed and no new variable is required. Some changes alter what runs or what is stored, so read [Action on upgrade](#action-on-upgrade) first.
+
+#### Action on upgrade
+
+- **Inactive SentinelOne and Huntress integrations lose their stored credentials, and this cannot be undone.** One migration clears the stored secrets of every SentinelOne and Huntress integration that is not active: the SentinelOne API token and site registration tokens, and the Huntress API key, account key and webhook secret. It logs each count as a `WARNING`. Active integrations and all mappings are untouched, and rolling back does not bring the secrets back. To use an inactive integration again, reconnect it and enter its credentials again (see [Disconnecting SentinelOne or Huntress](/features/edr-integrations/#disconnecting-sentinelone-or-huntress)). If you want a copy first, back up the database before you upgrade.
+- **A closer configuration policy with an empty Automations or Compliance list now overrides a broader one.** After the upgrade, the broader automations and compliance rules stop running on the devices the empty closer policy covers, and their open compliance alerts close. The device's **Effective Configuration** tab already showed the closer policy as the source. To keep the broader list on those devices, remove the feature from the closer policy instead of leaving it empty. See [Configuration Policies](/features/configuration-policies/#where-a-policy-applies).
+- **Windows PowerShell scripts report their real exit code** once a device's agent updates to 0.131.0: `exit 3010` is 3010, not 1. Success and failure do not change: 0 is success and any other code is a failed run. **Check scripts that have an exit-code severity mapping**, because a key such as `3` or `3010` that never matched on Windows now matches. See [Severity by Exit Code](/features/scripts/#severity-by-exit-code).
+- **Customer portal with Microsoft (Entra) sign-in: run the preflight before you upgrade.** See [customer portal Microsoft sign-in links move to their own table](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table) below.
+- **Bitdefender GravityZone connections: enable the Accounts API on the API key.** Breeze reads the key owner's timezone to store GravityZone times in UTC; without it those times are left blank and **Test connection** notes that the Accounts API is not enabled on the key. A one-time migration clears every stored GravityZone last-seen time and logs the count as a `WARNING`; those endpoints show **Unknown** until the next inventory sync re-reads them. See [Bitdefender GravityZone](/features/edr-provider-framework/#bitdefender-gravityzone).
+- **DNSFilter integrations: add a Policy ID** under **Stored data** on the integration row. Without one, pushing a block or allow-list change fails with an error that asks for it. You do not need to re-create the integration. See [DNS Security](/features/dns-security/).
+
+#### Upgrade order
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. The API serves no requests until the migrations finish, and a rollback to v0.130.0 was not tested.
+2. End long-running and idle-in-transaction database sessions. Five index builds wait for every open transaction (see [Migrations](#migrations) below).
+3. Upgrade the server. Check how your install pins its images with `grep '^BREEZE_API_IMAGE_REF=' .env`:
+   - **Digest-pinned** (the value ends in `@sha256:…`; every `guided-setup.sh` install since v0.112.0): fetch the current `guided-setup.sh` from `main`, then run `bash guided-setup.sh --upgrade 0.131.0`. Don't edit only `BREEZE_VERSION` on a digest-pinned install; that re-pulls the images you already run.
+   - **Tag-form** (the value ends in `:${BREEZE_VERSION}`): set `BREEZE_VERSION=0.131.0`, then run `docker compose pull api web portal && docker compose up -d`. If you run the optional `worker` container, pull and restart it too.
+
+   **Update the API, web, portal and worker containers together.** The policy editor, the flow editor and the **Disconnect** buttons call routes the old API does not have.
+4. `--upgrade` does not change your `docker-compose.yml`. To pick up this release's mappings, take the v0.131.0 Compose files or add the lines yourself (see [Compose file changes](#v01310--mcp-tool-list-default-learned-networks-and-groundwork-switches-mapped)).
+5. Watch the API start log for `[auto-migrate] Applied 20 migration(s)` (from v0.130.0). Let the index builds finish.
+6. Update agents and Breeze Assist in stages. The PowerShell exit codes, the pending-restart fix, the Breeze Assist connection fix, long backup file names, the plaintext connection warning and the Workspace indexing fixes need the 0.131.0 agent or Breeze Assist. With `AGENT_AUTO_PROMOTE=false`, the new agent release is registered but not promoted.
+</Steps>
+
+#### Behaviour changes and feature flags
+
+- **Configuration policies:** new policies start inactive until you **Activate** them. **Managed by** and **Based on** are fixed at the first save; use **Copy** to change them. See [Configuration Policies](/features/configuration-policies/).
+- **Endpoint messages and live chat:** the web build flag `PUBLIC_ENABLE_ENDPOINT_MESSAGING` now defaults on, so the **Send message** entry points and the device **Chat** tab are visible. Nothing reaches a device until the Breeze Assist policy's **Endpoint messaging** switch is on. See [Endpoint messaging and live chat](/features/endpoint-messaging/).
+- **Flows:** one **Automations** sidebar entry replaces the separate Jobs and Flows entries, and old links still work. Breeze AI's `draft_flow` tool now also needs `automations.read`; a custom role that grants `automations.write` without read can no longer draft flows through Breeze AI or MCP until read is added. A `draft_flow` update without `expectedVersion` returns the warning `expected_version_required_soon`, and a later release will refuse it.
+- **SentinelOne and Huntress:** `POST /integration` with `isActive: false` now answers `400`; use `DELETE /integration` to disconnect. EDR coverage figures can drop for an organization whose only EDR integration was disconnected.
+- **MCP:** a new setting on the partner's AI script policy, `mcp_unattended_proposal_max_risk` (`none`, `low` or `medium`; default `none`), caps which reviewed proposals a principal named in `MCP_UNATTENDED_TIER3_PRINCIPALS` may run without a human approval. With the default, none can.
+- **Email:** `EMAIL_DOMAINS_DAILY_SEND_CAP` changes meaning when set above 0. See [Custom sender addresses](/deploy/custom-sender-addresses/).
+- **No flag in this release has to be turned on.**
+
+#### Environment variables
+
+**No new required variables.** The config validator refuses to boot when `LEARNED_NETWORKS_INGEST_ENABLED` or `BREEZE_BROWSER_DESKTOP_ENABLED` is set to something other than a boolean. New optional variables are listed in [Compose file changes](#v01310--mcp-tool-list-default-learned-networks-and-groundwork-switches-mapped) and in [Environment Variables](/deploy/environment/).
+
+#### Migrations
+
+20 idempotent migrations apply on boot when upgrading from v0.130.0 (`[auto-migrate] Applied 20 migration(s)`). No shipped migration was modified, renamed or removed, and none needs superuser rights or a new extension.
+
+- **Five concurrent index builds** (`CREATE INDEX CONCURRENTLY`) on `audit_logs`, `group_membership_log`, `device_hardware` (two) and `backup_snapshots`. They do not block writes, but each reads its whole table and waits for every open transaction. A large `audit_logs` table is usually the longest step. If a boot is interrupted during a build, the next start stops with an error saying the build left an `INVALID` index and names it. Run `DROP INDEX CONCURRENTLY public.<name>;` and start the API again. The `backup_snapshots` build repairs itself on the next start.
+- **Two migrations lock busy tables while they run.** `2027-01-29-100000-learned-networks.sql` adds columns to `devices` and `sites` and holds their locks until it finishes, so device reads and writes, heartbeats included, wait. `2027-01-31-120000-backup-tree-checkpoints.sql` locks the backup snapshot and configuration tables; it waits at most 5 seconds for each lock, and otherwise fails and runs again on the next start. Upgrade when no large backup file-index hydration is running.
+- **The migrating role must own the tables**, as a role that has always run the migrations does. `2027-01-30-160000-mcp-tool-list-mode.sql` fails for a role that does not own `oauth_grants`.
+- **Rows written:** inactive SentinelOne and Huntress secrets are cleared, stored GravityZone last-seen times are cleared once, every existing API key and OAuth connection is set to the `full` MCP tool list, and the final portal identity backfill copies any remaining legacy Microsoft sign-in link.
+- **Rolling back.** Not tested. Rolling forward is the supported path. The cleared integration secrets and GravityZone times do not come back on rollback.
+
+#### Known gaps
+
+Some changes were not verified on real devices or vendor accounts before this release, among them the DNSFilter provider calls against a live account. See Known gaps in the [v0.131.0 release notes](https://github.com/LanternOps/breeze/releases/tag/v0.131.0), which also list every change.
+
+### v0.131.0 — customer portal Microsoft sign-in links move to their own table
+
+This release stops using the old `entra_oid` and `entra_tenant_id` columns on portal logins; Microsoft sign-in links have lived in the identities table since v0.128.0. On start, one migration copies across any link that was never moved. The API log shows `final backfill inserted N identit(ies)` when it copied something, or `inserted 0 identities` when it did not. A later release drops the old columns.
+
+**The API can refuse to start at this migration.** This happens only when a portal login holds an old Microsoft link that no identity reserves, and the login is already linked to a different Microsoft account. The migration does not guess which one is right. The start log shows `portal identity final backfill refused`, and nothing is changed. The migration retries at every start, so the API keeps failing until you repair the rows. To fix it:
+
+<Steps>
+1. Copy the read-only preflight out of the API image. It lives at `./migrations/preflight/` relative to the API image's working directory, not in your install directory. A one-off container reads it even while the API keeps crashing:
+
+   ```bash
+   dc run --rm --no-deps -T --entrypoint cat api ./migrations/preflight/2026-11-21-100000-portal-entra-columns-drop-preflight.sql > portal-entra-preflight.sql
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < portal-entra-preflight.sql
+   ```
+
+   (`dc` stands for `docker compose -f docker-compose.yml --env-file .env`, as in [PostgreSQL 16 to 18](#postgresql-16-to-18).) `psql` does not print the query names. The file prints a one-row `set_config` result, then six result sets in the order `sanity`, `schema_state`, `drift_counts`, `drift_samples`, `blocking_unreserved_pairs` and `fence_writes`. Find `blocking_unreserved_pairs` by its columns, `portal_user_id | org_id | current_identity_id`: it lists every login that blocks the migration. If `sanity` shows `portal_users` of `0` on an install that has portal users, the connection is blind: do not read an empty list as clean. The output names portal user and organization ids, so keep it out of tickets and public issues.
+
+2. For each listed login, decide which Microsoft account should own it, and pick one repair:
+   - **The old link may sign in later as a new login.** Clear it on the login.
+   - **The old link is the right owner.** Point the login's Microsoft row in `portal_user_identities` at it. This sets `subject` to `entra_oid`, and `entra_tenant_id` and the issuer from the old `entra_tenant_id`.
+
+   Disabling the portal login does not clear the refusal.
+
+3. Run the repair in one transaction. **Keep the first statement after `BEGIN`.** The portal tables force row-level security, so a database role that is subject to it and has not elected system scope sees no rows: without that line its `UPDATE` matches zero rows, reports `UPDATE 0`, and the migration refuses again at the next start. A superuser role bypasses row-level security and is unaffected, but keep the line anyway. Replace the placeholder with one `portal_user_id` per run, and keep only the repair you chose:
+
+   ```bash
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' <<'SQL'
+   BEGIN;
+   SELECT set_config('breeze.scope', 'system', true);
+
+   -- Repair A: free the old link
+   UPDATE portal_users
+      SET entra_oid = NULL, entra_tenant_id = NULL
+    WHERE id = '<portal_user_id>';
+
+   -- Repair B: make the old link the login's identity
+   UPDATE portal_user_identities i
+      SET subject = pu.entra_oid,
+          entra_tenant_id = pu.entra_tenant_id,
+          issuer = 'https://login.microsoftonline.com/' || pu.entra_tenant_id || '/v2.0'
+     FROM portal_users pu
+    WHERE pu.id = i.portal_user_id AND i.provider = 'entra'
+      AND pu.id = '<portal_user_id>';
+
+   -- Row-count check, before COMMIT: how many logins still block the migration
+   SELECT count(*) AS still_blocking
+     FROM portal_users pu
+     JOIN portal_user_identities i ON i.portal_user_id = pu.id AND i.provider = 'entra'
+    WHERE pu.entra_oid IS NOT NULL AND pu.entra_tenant_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM portal_user_identities r
+                       WHERE r.issuer = 'https://login.microsoftonline.com/' || pu.entra_tenant_id || '/v2.0'
+                         AND r.subject = pu.entra_oid);
+   COMMIT;
+   SQL
+   ```
+
+   Each `UPDATE` must print `UPDATE 1`. `UPDATE 0` means the scope line did not apply or the id is wrong. `still_blocking` must reach `0` once you have repaired every listed login. If it does not, the transaction has already committed, so run the preflight again and repair what it still lists.
+
+4. Restart the API: `dc up -d api`. The migration runs again, and the log shows `final backfill inserted N identit(ies)` or `inserted 0 identities`.
+</Steps>
+
+**`AUTO_MIGRATE=false`.** The migration does not run by itself, so apply it before the new release serves any portal or add-in traffic. The file is at `./migrations/2027-01-30-140000-portal-identity-final-backfill.sql` in the same image directory (read it out the same way as the preflight); run it with `psql -1` (one transaction) as the database owner, after you have run the preflight above. Running it by hand does not record it as applied, so a later start with `AUTO_MIGRATE=true` runs it again and logs `inserted 0 identities`, which is harmless. Until it has run, the new release no longer reads the old columns. A person whose Microsoft link was never copied to the identities table can then get a **new active login** from the Office add-in, even when an MSP has disabled their original account.
+
+**Rolling back.** Rolling back to v0.130.0 after this release has run is safe for the database, because the migration only adds rows, but it is stricter than a normal rollback. This release no longer clears the old columns when an MSP removes a Microsoft sign-in link, so those logins keep a link v0.130.0 still checks. v0.130.0 then refuses that person's Microsoft sign-in (the add-in exchange answers `provisioning_failed`, portal Microsoft sign-in answers `identity_conflict`) instead of creating a login, and its daily drift job reports the rows. Nothing is deleted. To let that person sign in again, clear the old link on their login with Repair A above. Take the `portal_user_id` from the `missing_identity` rows of the preflight's `drift_samples` result.
+
+**More than one API instance?** Do not skip this release. Upgrade every API and `worker` instance to it before you take the release that drops the columns. An older instance still running after the drop would fail when it writes those columns.
 
 ### v0.130.0 — ticket import wizard, reinstall reattach, portal Entra SCIM, remote desktop fixes, PostgreSQL 17 and 18
 

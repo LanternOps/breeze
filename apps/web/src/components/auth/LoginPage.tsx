@@ -20,6 +20,7 @@ import { getSafeNext } from '../../lib/authNext';
 import { getLoginContext } from '../../lib/loginContext';
 import { discoverOrgSso, type SsoDiscoveryProvider } from '../../lib/ssoDiscovery';
 import { parseMfaChallengeResponse } from '../../lib/mfaChallenge';
+import { AUTH_BINDING_BOOTSTRAP_PATH, bootstrapBrowserAuthBinding } from '../../lib/authBinding';
 // Initializes the shared i18next singleton. This page's layout has no Sidebar
 // (which is what pulls i18n in elsewhere), so without this every t() call here
 // renders its raw key.
@@ -147,13 +148,11 @@ function buildApiUrl(path: string): string {
   return `${apiHost}/api/v1${path}`;
 }
 
+// The SSO and Cloudflare Access redirects need the binding before they leave
+// the page, so unlike the password form (stores/auth.ts apiLogin) a failed
+// bootstrap stops them.
 async function bootstrapThenNavigate(url: string): Promise<void> {
-  const response = await fetch(buildApiUrl('/auth/browser-binding/bootstrap'), {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!response.ok) throw new Error('Authentication bootstrap failed');
+  await bootstrapBrowserAuthBinding(buildApiUrl(AUTH_BINDING_BOOTSTRAP_PATH));
   window.location.assign(url);
 }
 

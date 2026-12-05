@@ -135,7 +135,7 @@ beforeEach(async () => {
 
   // Known portal user for the default partner's org.
   const janeEmail = `jane-${suffix}@known.test`;
-  await db.insert(portalUsers).values({ orgId: org.id, email: janeEmail, name: 'Jane Known' });
+  await db.insert(portalUsers).values({ browserAccess: 'granted', orgId: org.id, email: janeEmail, name: 'Jane Known' });
   const puRows = await db.select({ id: portalUsers.id }).from(portalUsers)
     .where(eq(portalUsers.email, janeEmail)).limit(1);
   const portalUserId = puRows[0].id;
@@ -254,10 +254,10 @@ describe('outbound threading + autoresponder + Reply-To + leak (real DB, capture
     // Recipient is the submitter.
     expect(arg.to).toBe(fx.janeEmail);
 
-    // Customer-facing subject carries the ticket_number token, never the staff internal number (#8965).
-    expect(arg.subject).toMatch(/^\[EMAIL-/);
-    expect(arg.subject).toContain(ticket.ticketNumber);
-    expect(arg.subject).not.toContain(ticket.internalNumber ?? 'unreachable');
+    // Customer-facing subject carries the T-number token (#12865), not the 10-character code.
+    expect(arg.subject).toMatch(/^\[T-2026-/);
+    expect(arg.subject).toContain(ticket.internalNumber!);
+    expect(arg.subject).not.toContain(ticket.ticketNumber);
 
     // Reply-To = derived slug address (no override configured).
     expect(arg.replyTo).toBe(`${fx.partner.slug}@${INBOUND_DOMAIN}`);
@@ -345,9 +345,9 @@ describe('outbound threading + autoresponder + Reply-To + leak (real DB, capture
     // Sent to the requester.
     expect(arg.to).toBe(fx.janeEmail);
 
-    // Subject includes the customer-facing ticket_number token (#8965), not the internal number.
-    expect(arg.subject).toContain(ticket.ticketNumber);
-    expect(arg.subject).not.toContain(ticket.internalNumber ?? 'unreachable');
+    // Subject includes the customer-facing T-number token (#12865), not the 10-character code.
+    expect(arg.subject).toContain(ticket.internalNumber!);
+    expect(arg.subject).not.toContain(ticket.ticketNumber);
 
     // Reply-To = derived slug address.
     expect(arg.replyTo).toBe(`${fx.partner.slug}@${INBOUND_DOMAIN}`);

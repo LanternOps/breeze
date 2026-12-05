@@ -284,7 +284,7 @@
       "ai_budget_exhausted": "Se agotó el presupuesto de IA de la organización.",
       "ai_output_invalid": "El resultado de la IA no coincide con el formato esperado.",
       "ai_token_cap_reached": "La ejecución alcanzó su límite de tokens de IA.",
-      "targets_over_cap": "El paso apuntó a más dispositivos de los que un paso de flujo puede usar (500).",
+      "targets_over_cap": "El paso apuntó a más dispositivos de los que esta ejecución puede usar.",
       "targets_unresolvable": "No se pudo resolver el destino de dispositivos del paso.",
       "alert_create_failed": "No se pudo crear la alerta.",
       "script_dispatch_failed": "No se pudo enviar el script a uno o más dispositivos."
@@ -601,6 +601,10 @@
       "approval_each_run": {
         "title": "Aprobación en cada ejecución por webhook",
         "line": "La preaprobación nunca se aplica a ejecuciones por webhook, así que cada ejecución espera a una persona."
+      },
+      "approval_not_preapprovable": {
+        "title": "Aprobación en cada ejecución",
+        "line": "Un paso de este trabajo no se puede preaprobar, así que cada ejecución espera a una persona."
       },
       "command_becomes_script": {
         "title": "El comando se convierte en script",

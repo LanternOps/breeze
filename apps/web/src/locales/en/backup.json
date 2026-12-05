@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} files",
     "speedValue": "{{value}}/s",
     "etaValue": "about {{value}} left",
+    "writerWaitLabel": "Waiting for the interrupted run to be released",
+    "writerWaitRemaining": "starts in about {{value}}",
+    "writerWaitExplain": "An earlier run of this backup was interrupted. The next run waits until the earlier one can no longer write to the same snapshot, so the two never mix data. Nothing is wrong; the backup starts by itself.",
     "created": "Created",
     "updated": "Updated",
     "files": "Files",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "Sent to the device, waiting for it to start",
       "queued_on_device": "Waiting for another backup on this device to finish",
+      "waiting_for_previous_run": "Waiting for an interrupted run to be released",
       "resuming": "Resuming an interrupted backup",
       "scanning": "Scanning files",
       "backing_up": "Backing up"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Loading encryption keys...",
     "encryptionKeys": "Encryption Keys",
-    "createKey": "Create Key",
-    "keyName": "Key Name",
-    "eGProductionBackupKey": "e.g. Production Backup Key",
-    "keyType": "Key Type",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Create",
-    "cancel": "Cancel",
-    "keyCreatedSuccessfully": "Key created successfully",
-    "saveThisKeyHashSecurelyItWillNot": "Save this key hash securely. It will not be shown again.",
     "noEncryptionKeysConfigured": "No encryption keys configured.",
     "name": "Name",
     "type": "Type",
     "status": "Status",
     "created": "Created",
     "expires": "Expires",
-    "actions": "Actions",
-    "rotate": "Rotate",
-    "deactivate": "Deactivate",
-    "rotateEncryptionKey": "Rotate Encryption Key",
-    "thisWillGenerateANewKeyAndMark": "This will generate a new key and mark the current key as rotated. Existing backups encrypted with the old key will remain accessible.",
-    "confirmRotate": "Confirm Rotate"
+    "unavailableNotice": "Client-side encryption keys are not available yet. Keys listed here are not used to encrypt any backup.",
+    "providerEncryptionNote": "Backups are encrypted at rest by the storage provider today, where the storage destination supports it (Amazon S3 server-side encryption).",
+    "statusActive": "Active",
+    "statusInactive": "Inactive"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Loading Hyper-V VMs...",
@@ -538,10 +530,14 @@
     "destination": "Destination",
     "restoreToAStagingFolderOrProvideAn": "Restore to a staging folder on the device, or to a path you choose.",
     "stagingFolder": "Staging folder on the device",
-    "stagingFolderHint": "Files go under the device's temp directory (breeze-restore); originals are never overwritten.",
+    "stagingFolderHint": "Files go to a staging folder in the Breeze agent's data directory; originals are never overwritten.",
     "alternatePath": "Alternate path",
     "alternatePathPlaceholder": "e.g. D:\\Restored or /var/restore",
     "alternatePathRequired": "Enter a destination path to continue.",
+    "alternatePathLayoutHint": "Each file keeps its full original path under this folder. For example C:\\Users\\a\\report.docx, restored to D:\\Restored, lands at D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} is the root of a drive or share. Each file keeps its full path under the target, so if the files came from this drive, a restore here writes each one back over its original. To keep the originals, choose a new, empty folder instead.",
+    "rootTargetConfirm": "Overwrite the original files",
+    "reviewOverwritesOriginals": "Overwrites the original files at their original paths.",
     "restoreToANewFolder": "Restore to a new folder.",
     "reviewConfirm": "Review & confirm",
     "confirmTheRestoreSummaryBeforeStarting": "Confirm the restore summary before starting.",
@@ -561,6 +557,7 @@
     "commandTarget": "Command / target",
     "command": "Command:",
     "targetPath": "Target path:",
+    "restoredTo": "Files written to:",
     "completed": "Completed:",
     "noRestoreHistoryYetStartARestoreTo": "No restore history yet. Start a restore to load live result details here.",
     "recentRestoreHistory": "Recent restore history",
@@ -1245,6 +1242,10 @@
       "label": "Storage problem",
       "hint": "Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space."
     },
+    "staging_volume_low": {
+      "label": "Staging drive low on space",
+      "hint": "The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs)."
+    },
     "agent": {
       "label": "Agent problem",
       "hint": "The backup component on the device stopped unexpectedly. Update the agent and run the backup again. If it keeps happening, check the device's agent logs."
@@ -1270,6 +1271,9 @@
   "failureCause": {
     "storage_access_denied": {
       "hint": "The backup destination refused the request. Check that the access key is valid and can write, the bucket policy and the storage account's standing, then run Test connection."
+    },
+    "storage_cap_exceeded": {
+      "hint": "The storage provider refused the request because an account cap or quota was reached. Raise the cap or free space at the provider. Daily caps reset on their own."
     },
     "storage_not_found": {
       "hint": "The backup destination says the bucket or its objects are missing. Check that the bucket still exists and that no lifecycle rule deletes backup data."

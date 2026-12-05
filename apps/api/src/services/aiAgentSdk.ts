@@ -133,6 +133,8 @@ import { resolveSessionTurn } from './aiModels/sessionModel';
 import { resolveLiveSessionToolAuthority } from './aiSessionLiveAuthority';
 import { PRE_HOOK_THREW_REFUSAL, recordPreHookRefusal, refusalLedgerText, takeLedgeredRefusal } from './aiChatRefusalLedger';
 import { executionDiscoveryStamp } from './aiToolDiscoveryObserver';
+import { chatGuardrailContext } from './aiChatGuardrailContext';
+import { planStepWithinApprovedRisk } from './approvals/chatPlanApproval';
 import { affectedRowCount, noteToolCall } from './aiToolDiscoveryMetrics';
 import { approvalCardKey, publishPendingCard, resolveApprovalCard } from './sessionPendingCards';
 
@@ -546,6 +548,10 @@ function approvalAuditDetails(
  * free-form) goes in `result` instead, never in `error_code`.
  */
 const INLINE_TOOL_EXECUTION_FAILED_ERROR_CODE = 'tool_execution_failed';
+
+/** A Tier 2 call that needed approval but whose approval request could not be written. */
+const APPROVAL_REQUEST_NOT_CREATED_MESSAGE =
+  'This action needs approval, but the approval request could not be created; it was not run. The user can ask again.';
 
 /** The exact object `callerRefusal` emits for a thrown typed refusal. */
 function isCallerRefusalResult(result: Record<string, unknown>): boolean {
@@ -1093,30 +1099,6 @@ function reportLostTerminalCas(opts: {
 // ============================================
 
 /**
- * #7906: the guardrail context for a CHAT tool call. An interactive
- * `user_session` principal (same test as middleware/auth.ts
- * `isInteractiveUserSession`, inlined to keep this module's import surface)
- * that is not a Helper session opts in to the payload-aware read-only
- * `event_logs_query` classification, and (#12453) the System / Setup
- * `browse_device_event_log` read classification. Anything else — a Helper session (PAM
- * governs its tier-2+ calls), or any non-user principal — passes the loaded
- * proposal context through untouched and keeps the base Tier 3. Used by BOTH
- * the gate and postToolUse so the two always resolve the same tier.
- *
- * #10973: `unattendedReads` adds the grant-level switch, for the same kind of
- * principal only.
- */
-function chatGuardrailContext(
-  session: ActiveSession,
-  base: GuardrailContext | undefined,
-  opts: { unattendedReads?: boolean } = {},
-): GuardrailContext | undefined {
-  const interactiveChat = session.auth.principal?.kind === 'user_session' && !session.auth.helperDeviceId;
-  if (!interactiveChat) return base;
-  return { ...base, chatSession: true, ...(opts.unattendedReads ? { wispUnattendedReads: true } : {}) };
-}
-
-/**
  * #10973: can the grant's unattended-reads switch apply to this call at all?
  * The live ceiling must say on, and the gate must be able to skip the card, under
  * the same carve-outs as every other auto-execution (see the read-only branch in
@@ -1175,6 +1157,11 @@ export function intentCreationRefusal(toolName: string, input: unknown, err: unk
   if (toolName === 'manage_fleet_designs' && code === 'effect_digest_unresolvable') {
     return 'fleet_design_not_found: Nothing was filed. No Fleet Design with this report id could be read in the '
       + 'organization this request belongs to. Check the id with list_fleet_designs and try again.';
+  }
+  // #12956 W03a (review B-1): a Wisp promotion is requested on the Impact page
+  // by a person; the message says where, and is safe to hand back verbatim.
+  if (toolName === 'manage_ai_agents' && code === 'wisp_promotion_route_only' && err instanceof Error) {
+    return `${code}: ${err.message}`;
   }
   return 'Failed to create approval record';
 }
@@ -2488,7 +2475,15 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         const match = matchPlanStep(session, toolName, input);
         // #10428 W06: a step that now conflicts with a standing instruction
         // takes the card below (the plan's approval never saw the banner).
-        if (match.matches && guardrailCheck.tier < 3 && !isSecretBearingTool(toolName) && !standingConflict) {
+        // A step riskier at run time than the risk the plan's approval was
+        // evaluated at takes its own approval below as well.
+        if (
+          match.matches
+          && guardrailCheck.tier < 3
+          && !isSecretBearingTool(toolName)
+          && !standingConflict
+          && planStepWithinApprovedRisk(session, guardrailCheck.tier)
+        ) {
           const liveDenial = await refreshTier2Authority(
             'Authorization changed after plan approval; the action was not executed.',
           );
@@ -2826,9 +2821,9 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             return await failMatchedPlanStep(denial);
           }
 
-          // Stamp the intent link onto the ledger row so handleApproval (web
+          // Stamp the intent link onto the ledger row so the chat decision (web
           // chat's POST /ai/sessions/:id/approve/:executionId route,
-          // services/aiAgent.ts) can detect this is an intent-backed execution
+          // services/aiAgent.ts loadSelfDecidableExecution) can detect this is an intent-backed execution
           // and refuse to report a self-approval success for it (whole-branch
           // review CRITICAL-3) — the intents flow is a four-eyes model, decided
           // via the /approvals surface (mobile push or Approvals queue), never
@@ -3630,10 +3625,33 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             );
             approvalRequestId = approvalRow?.id;
           } catch (err) {
-            console.error('[AI-SDK] Failed to create mobile approval_request row:', err);
-            // Non-fatal: SSE approval flow still works for in-app web UI even
-            // without the mobile-readable row. The approve/deny handler simply
-            // won't have an executionId to resolve back to.
+            captureException(err instanceof Error ? err : new Error(String(err)));
+            console.error('[AI-SDK] Failed to create the approval request:', err);
+          }
+
+          // An approve (from chat or the Approvals page) is decided on this
+          // approval request, where the approval-security policy is
+          // evaluated, so without it no card is shown: the call is closed out
+          // and refused instead of offering an Approve that cannot succeed.
+          if (!approvalRequestId) {
+            try {
+              const closed = await withDbAccessContext(
+                { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
+                () =>
+                  db
+                    .update(aiToolExecutions)
+                    .set({ status: 'rejected', errorMessage: APPROVAL_REQUEST_NOT_CREATED_MESSAGE })
+                    .where(and(
+                      eq(aiToolExecutions.id, approvalExec!.id),
+                      eq(aiToolExecutions.status, 'pending'),
+                    ))
+              );
+              if (affectedRowCount(closed) > 0) noteToolCall('rejected');
+            } catch (err) {
+              captureException(err instanceof Error ? err : new Error(String(err)));
+              console.error('[AI-SDK] Failed to close out an approval with no approval request:', approvalExec.id, err);
+            }
+            return await failMatchedPlanStep({ allowed: false, error: APPROVAL_REQUEST_NOT_CREATED_MESSAGE });
           }
 
           // Best-effort push notification to the user's mobile device(s).
@@ -4567,6 +4585,7 @@ export function createSessionPostToolUse(session: ActiveSession): PostToolUseCal
 
       session.activePlanId = null;
       session.approvedPlanSteps.clear();
+      session.planApproval = null;
       session.currentPlanStepIndex = 0;
     }
 
@@ -4756,6 +4775,7 @@ export async function abortActivePlan(session: ActiveSession): Promise<boolean> 
   // Clear session plan state
   session.activePlanId = null;
   session.approvedPlanSteps.clear();
+  session.planApproval = null;
   session.currentPlanStepIndex = 0;
 
   return true;

@@ -357,12 +357,18 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // Wisp W02 (#9908): an org-scoped delegation grant borrowed its grantor's
   // authority for one org; org_id is trigger-immutable (wisp_grants_update_guard).
   wisp_grants: { kind: 'leave-for-erasure', note: 'an org-scoped grant borrowed the grantor\'s authority for the LOSER org and its pinned revision names that org; it never follows a merge — the grantor turns Wisp on for the survivor again. Partner-wide grants have org_id NULL and are not merge participants.' },
+  // Wisp autonomy ladder W03a (#12956, plan D9): a promotion is earned on one
+  // org's own record, and the survivor's record changes with the merge.
+  wisp_operation_promotions: { kind: 'custom', note: 'resolve: take the survivor\'s wisp-operation lock for the pilot operation (a grant in flight commits first), then revoke every unrevoked promotion of the SURVIVOR (revoked_via org_merge, a reason that names neither org) inside the merge transaction, so re-promotion needs new evidence after the merge; preview: the loser\'s rows count as dropped and the survivor\'s as revoked; move: none — the loser\'s promotions stay with the loser (their org_id is trigger-immutable) and are erased with the loser shell. See orgMergeCustomExecutors.ts revokeSurvivorWispPromotions' },
   // ai_agent_fix_watches (Wave 6 PR 2, #3828): a fix-held watch is per-run
   // HISTORY tied to a specific ai_agent_runs row that itself never follows
   // an org merge (see ai_agent_runs above) — repointing the watch while its
   // run stays under the loser shell would split one remediation's story
   // across two orgs. Same composite (org_id, partner_id) FK fragility as
-  // llm_egress_events/ai_unattended_exposure applies too.
+  // llm_egress_events/ai_unattended_exposure applies too. Its intent stays
+  // with the loser as well (action_intents above). Moving the loser's devices
+  // fires breeze_device_moved_fix_watches (#13033), which ends a watch that is
+  // still live as 'inconclusive' and never re-stamps it.
   ai_agent_fix_watches: { kind: 'leave-for-erasure', note: 'watch history is tied to a run that itself stays with the source org (ai_agent_runs disposition); composite (org_id, partner_id) FK also makes a bare org_id repoint fragile — rows die with the loser shell' },
   // ai_agent_graduation (P2-5, #4192): derived history — a colon-key's
   // promotion journey is computed from ai_agent_op_evidence rows that are
@@ -943,6 +949,9 @@ const REPOINT_TABLES: readonly string[] = [
   "backup_snapshot_id_reservations",
   "backup_snapshot_retirements",
   "backup_snapshots",
+  // Derived file-index checkpoint of a device's backups (#11736). Repointed with the org; the snapshot
+  // tenancy reset clears every snapshot pointer to it, so the merged delta snapshots re-hydrate.
+  "backup_tree_checkpoints",
   // Storage key history (and its revocation evidence) moves with the org.
   "backup_storage_credential_history",
   // Multipart uploads of write sessions travel with their session.
@@ -1063,6 +1072,12 @@ const REPOINT_TABLES: readonly string[] = [
   "device_software_inventory_state",
   "device_time_daily",
   "device_time_status",
+  // Per-volume disk history (#13090): plain repoint. The unique keys
+  // ((device_id, volume_key) and (volume_id, sample_day)) are per device, so
+  // they cannot collide across orgs; the composite device FKs are DEFERRABLE
+  // INITIALLY IMMEDIATE for the merge's SET CONSTRAINTS ALL DEFERRED.
+  "device_volume_usage_daily",
+  "device_volumes",
   "device_vulnerabilities",
   "device_wake_attempts",
   "device_wake_status",
@@ -1212,6 +1227,13 @@ const REPOINT_TABLES: readonly string[] = [
   // partner, not the losing org; the repoint is `WHERE org_id = <loser>`, so
   // it never matches and the partner-wide row is correctly left alone.
   "network_monitors",
+  // #13018 - repointed by their own org_id, in a separate statement from
+  // their enrollment's (snmp_devices) repoint; the DEFERRABLE composite
+  // (snmp_device_id, org_id) FK tolerates the gap until commit.
+  "network_printer_daily_readings",
+  "network_printer_supplies",
+  "network_printer_supply_daily_readings",
+  "network_printers",
   "network_topology",
   "notification_channels",
   "notification_routing_rules",

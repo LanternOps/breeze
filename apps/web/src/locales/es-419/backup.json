@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} archivos",
     "speedValue": "{{value}}/s",
     "etaValue": "faltan unos {{value}}",
+    "writerWaitLabel": "Esperando a que se libere la ejecución interrumpida",
+    "writerWaitRemaining": "empieza en unos {{value}}",
+    "writerWaitExplain": "Una ejecución anterior de esta copia de seguridad se interrumpió. La siguiente espera hasta que la anterior ya no pueda escribir en la misma instantánea, para que nunca se mezclen datos. No hay ningún error; la copia empieza sola.",
     "created": "Creado",
     "updated": "Actualizado",
     "files": "Archivos",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "Enviado al dispositivo, esperando a que comience",
       "queued_on_device": "Esperando a que termine otro respaldo en este dispositivo",
+      "waiting_for_previous_run": "Esperando a que se libere una ejecución interrumpida",
       "resuming": "Reanudando un respaldo interrumpido",
       "scanning": "Analizando archivos",
       "backing_up": "Respaldando"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Cargando claves de cifrado...",
     "encryptionKeys": "Claves de cifrado",
-    "createKey": "Crear clave",
-    "keyName": "Nombre clave",
-    "eGProductionBackupKey": "p.ej. Clave de respaldo de producción",
-    "keyType": "Tipo de clave",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Crear",
-    "cancel": "Cancelar",
-    "keyCreatedSuccessfully": "Clave creada exitosamente",
-    "saveThisKeyHashSecurelyItWillNot": "Guarde este hash de clave de forma segura. No se volverá a mostrar.",
     "noEncryptionKeysConfigured": "No hay claves de cifrado configuradas.",
     "name": "Nombre",
     "type": "Tipo",
     "status": "Estado",
     "created": "Creado",
     "expires": "Vence",
-    "actions": "Acciones",
-    "rotate": "Rotar",
-    "deactivate": "Desactivar",
-    "rotateEncryptionKey": "Rotar clave de cifrado",
-    "thisWillGenerateANewKeyAndMark": "Esto generará una nueva clave y marcará la clave actual como rotada. Las copias de seguridad existentes cifradas con la clave anterior seguirán siendo accesibles.",
-    "confirmRotate": "Confirmar rotación"
+    "unavailableNotice": "Las claves de cifrado del lado del cliente aún no están disponibles. Las claves que aparecen aquí no se usan para cifrar ninguna copia de seguridad.",
+    "providerEncryptionNote": "Hoy, las copias de seguridad las cifra en reposo el proveedor de almacenamiento, cuando el destino lo admite (cifrado del lado del servidor de Amazon S3).",
+    "statusActive": "Activa",
+    "statusInactive": "Inactiva"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Cargando máquinas virtuales Hyper-V...",
@@ -538,10 +530,14 @@
     "destination": "Destino",
     "restoreToAStagingFolderOrProvideAn": "Restaure en una carpeta de preparación del dispositivo o en una ruta que usted elija.",
     "stagingFolder": "Carpeta de preparación en el dispositivo",
-    "stagingFolderHint": "Los archivos se guardan en el directorio temporal del dispositivo (breeze-restore); los originales nunca se sobrescriben.",
+    "stagingFolderHint": "Los archivos se guardan en una carpeta de preparación del directorio de datos del agente de Breeze; los originales nunca se sobrescriben.",
     "alternatePath": "Camino alternativo",
     "alternatePathPlaceholder": "p. ej. D:\\Restored o /var/restore",
     "alternatePathRequired": "Ingrese una ruta de destino para continuar.",
+    "alternatePathLayoutHint": "Cada archivo conserva su ruta original completa dentro de esta carpeta. Por ejemplo, C:\\Users\\a\\report.docx, restaurado en D:\\Restored, queda en D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} es la raíz de una unidad o un recurso compartido. Cada archivo conserva su ruta completa dentro del destino, así que si los archivos provienen de esta unidad, restaurar aquí sobrescribe cada original. Para conservar los originales, elija una carpeta nueva y vacía.",
+    "rootTargetConfirm": "Sobrescribir los archivos originales",
+    "reviewOverwritesOriginals": "Sobrescribe los archivos originales en sus rutas originales.",
     "restoreToANewFolder": "Restaurar en una nueva carpeta.",
     "reviewConfirm": "Revisar y confirmar",
     "confirmTheRestoreSummaryBeforeStarting": "Confirme el resumen de restauración antes de comenzar.",
@@ -561,6 +557,7 @@
     "commandTarget": "Comando/objetivo",
     "command": "Comando:",
     "targetPath": "Ruta de destino:",
+    "restoredTo": "Archivos escritos en:",
     "completed": "Terminado:",
     "noRestoreHistoryYetStartARestoreTo": "Aún no hay historial de restauración. Inicie una restauración para cargar los detalles de los resultados en vivo aquí.",
     "recentRestoreHistory": "Historial de restauración reciente",
@@ -1245,6 +1242,10 @@
       "label": "Problema de almacenamiento",
       "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Pruebe la configuración de almacenamiento y revise sus credenciales y el espacio libre."
     },
+    "staging_volume_low": {
+      "label": "Poco espacio en la unidad de preparación",
+      "hint": "El host de Hyper-V se quedó sin espacio para la copia temporal que hace de cada VM antes de cargarla. Libere espacio en el volumen indicado en el mensaje o mueva la preparación a un volumen con más espacio (consulte la documentación de copias de seguridad de Hyper-V)."
+    },
     "agent": {
       "label": "Problema del agente",
       "hint": "El componente de copia de seguridad del dispositivo se detuvo de forma inesperada. Actualice el agente y vuelva a ejecutar la copia de seguridad. Si sigue ocurriendo, revise los registros del agente del dispositivo."
@@ -1270,6 +1271,9 @@
   "failureCause": {
     "storage_access_denied": {
       "hint": "El destino de la copia de seguridad rechazó la solicitud. Verifique que la clave de acceso sea válida y tenga permiso de escritura, la política del bucket y el estado de la cuenta de almacenamiento, y luego ejecute Probar conexión."
+    },
+    "storage_cap_exceeded": {
+      "hint": "El proveedor de almacenamiento rechazó la solicitud porque se alcanzó un límite o una cuota de la cuenta. Aumente el límite o libere espacio en el proveedor. Los límites diarios se restablecen automáticamente."
     },
     "storage_not_found": {
       "hint": "El destino de la copia de seguridad indica que el bucket o sus objetos no existen. Verifique que el bucket siga existiendo y que ninguna regla de ciclo de vida elimine los datos de la copia."

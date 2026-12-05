@@ -1,15 +1,19 @@
 // Wisp W08 (web): the Wisp home's reads and pure helpers. Server contract:
 // W08a `routes/wispHome.ts` (`GET /wisp/home`) and `routes/wispPartnerSettings.ts`.
 // Types come from @breeze/shared — never re-typed here.
-import { CONCERN_SEVERITIES, type Concern, type WispHomePayload } from '@breeze/shared';
+import { CONCERN_SEVERITIES, type Concern, type WispHomePayload, type WispNeedsYouCount } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import type { WispState } from '@/stores/aiStore';
 import { runAction } from '@/lib/runAction';
 import { wispStateFromThread } from '@/lib/wispGrant';
-import { concernIdFromHash } from './wispThreadHash';
+import { readNeedsYouCount } from '@/lib/wispConcernsApi';
+import { concernIdFromHash, parseReviewHash } from './wispThreadHash';
+
+/** The home payload as the page holds it: the needs-you count read through its parser, null when unreadable (#12946). */
+export type HomePayload = Omit<WispHomePayload, 'needsYouCount'> & { needsYouCount: WispNeedsYouCount | null };
 
 export type HomeLoad =
-  | { kind: 'ready'; payload: WispHomePayload; wisp: NonNullable<WispState> }
+  | { kind: 'ready'; payload: HomePayload; wisp: NonNullable<WispState> }
   /** The caller has no usable grant: the page shows the start card. */
   | { kind: 'noGrant' }
   /** The partner has no `wisp` entitlement (the hub's 403): FeatureLock. */
@@ -39,7 +43,8 @@ export async function fetchWispHome(): Promise<HomeLoad> {
   if (!wisp || !body?.data || !Array.isArray(body.data.needsYou) || !Array.isArray(body.data.links)) {
     throw new Error('wisp home read: malformed payload');
   }
-  return { kind: 'ready', payload: body.data, wisp };
+  // #12946: a new field is read, not cast; an unreadable count shows none rather than breaking the page.
+  return { kind: 'ready', payload: { ...body.data, needsYouCount: readNeedsYouCount(body.data.needsYouCount) }, wisp };
 }
 
 /**
@@ -65,9 +70,12 @@ export { getWispPartnerEnabled as fetchWispPartnerEnabled } from '@/lib/wispPart
 export const HOME_SECTIONS = ['brief', 'needs-you', 'activity', 'thread', 'links'] as const;
 export type HomeSection = (typeof HOME_SECTIONS)[number];
 
-/** `#needs-you` → `'needs-you'`; a `#concern=<id>` deep link belongs to needs-you; anything else → null. */
+/**
+ * `#needs-you` → `'needs-you'`; a `#concern=<id>` deep link and a digest's
+ * `#review=<ids>` (#12956) belong to needs-you; anything else → null.
+ */
 export function homeSectionFromHash(hash: string): HomeSection | null {
-  if (concernIdFromHash(hash)) return 'needs-you';
+  if (concernIdFromHash(hash) || parseReviewHash(hash)) return 'needs-you';
   const id = hash.replace(/^#/, '');
   return (HOME_SECTIONS as readonly string[]).includes(id) ? (id as HomeSection) : null;
 }
@@ -98,7 +106,7 @@ export function briefAge(sentAt: string, now: number = Date.now()): 'fresh' | 's
 }
 
 /** Which home sections have nothing to show (each renders its own empty line). */
-export function emptyStateFor(payload: WispHomePayload): Record<'brief' | 'needsYou' | 'activity' | 'links', boolean> {
+export function emptyStateFor(payload: HomePayload): Record<'brief' | 'needsYou' | 'activity' | 'links', boolean> {
   return {
     brief: !payload.brief || payload.brief.sections.length === 0,
     needsYou: payload.needsYou.length === 0,

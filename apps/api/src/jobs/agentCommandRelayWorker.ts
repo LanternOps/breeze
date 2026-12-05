@@ -9,15 +9,27 @@ import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
 import {
   agentCommandRelayQueueName,
   claimRelaySend,
+  claimRelaySendOnce,
   markRelaySendComplete,
   openRelayCommand,
   RELAY_SEND_JOB_NAME,
   releaseRelaySendClaim,
   writeRelayAck,
+  writeRelayAckPayload,
   type DispatchOutcome,
   type RelayJobData,
   type RelayQueueJobData,
 } from '../services/agentCommandRelay';
+// Read from the vocabulary module, not the relay module: the relay module's
+// unit tests mock it wholesale, and every job (not only a one-shot) compares
+// its name with this constant.
+import {
+  databaseTimeUpperBound,
+  RELAY_SEND_ONCE_JOB_NAME,
+  type RelayOnceAck,
+  type RelayOnceJobData,
+} from '../services/agentCommandOneShot';
+import { readOneShotDatabaseClock, verifyOneShotLease } from '../services/agentCommandOneShotGuard';
 import {
   isValidEvictRequest,
   parseRelayEvictJob,
@@ -38,6 +50,7 @@ import {
   disconnectAgentConnection,
   isAgentConnected,
   sendCommandToAgent,
+  sendCommandToAgentOnce,
   type AgentWsDisconnectResult,
 } from '../routes/agentWs';
 
@@ -53,11 +66,13 @@ const READINESS_NAME = 'agentCommandRelay';
  *
  * Dispatches on the BullMQ job name: `relay-send` runs
  * {@link processRelaySendJob}, `relay-evict` (#4142) runs
- * {@link processRelayEvictJob}, and any other name (a newer producer's) acks
- * `infrastructure_error` and does nothing.
+ * {@link processRelayEvictJob}, `relay-send-once` (#12956) runs
+ * {@link processRelaySendOnceJob}, and any other name (a newer producer's)
+ * acks `infrastructure_error` and does nothing.
  */
 export async function processAgentCommandRelayJob(job: Job<RelayQueueJobData>): Promise<void> {
   if (job.name === RELAY_EVICT_JOB_NAME) return processRelayEvictJob(job.data);
+  if (job.name === RELAY_SEND_ONCE_JOB_NAME) return processRelaySendOnceJob(job.data);
   if (job.name !== RELAY_SEND_JOB_NAME) {
     const relayId = (job.data as { relayId?: unknown } | undefined)?.relayId;
     console.warn(`[AgentCommandRelayWorker] relay job name ${JSON.stringify(job.name)} is unknown to this build; nothing was sent`);
@@ -148,6 +163,134 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
   }
   await markRelaySendComplete(d.agentId, d.commandId);
   return ack({ status: 'sent', via: 'relay' });
+}
+
+/**
+ * A `relay-send-once` job (#12956 W03b, D6, B20): a one-shot delivery bound,
+ * at claim time, to one agent, this instance, one connection token and one
+ * absolute deadline. The producer treats every ack as "could not confirm";
+ * only `sent` is recorded as "the relay reported a write".
+ *
+ *   1. One reading of the database clock (unreadable → `not_sent
+ *      clock_unavailable`, no claim), then the deadline by database time
+ *      (expired → `expired`, no claim). The carried deadline is database
+ *      time; this process's wall clock never decides it.
+ *   2. The send claim, FIRST, before anything else that could lead to a
+ *      write. Same key family as `relay-send` (`agent-relay-claim:<agent>:<command>`),
+ *      so the two job kinds of one command id exclude each other. A claim
+ *      already present (claimed or sent) → `indeterminate`, nothing sent.
+ *      The claim is NEVER released on any path below, so a stalled job that
+ *      BullMQ hands out again can never write again.
+ *   3. The target instance, then the envelope (AAD binds agent, command,
+ *      target and deadline); a failure acks, claim kept.
+ *   4. The agent's current presence lease must still name this instance and
+ *      the carried token (`not_sent lease_changed` / `lease_unavailable`,
+ *      claim kept): read to refuse, never to re-bind.
+ *   5. `sendCommandToAgentOnce` with the CARRIED token and deadline and the
+ *      clock reading. It compares them with the LIVE connection synchronously
+ *      at the write and may refuse the binding; nothing here replaces it: no
+ *      fallback to `sendCommandToAgent`.
+ */
+async function processRelaySendOnceJob(raw: unknown): Promise<void> {
+  const d = parseRelayOnceJob(raw);
+  if (!d) {
+    const relayId = (raw as { relayId?: unknown } | undefined)?.relayId;
+    console.warn('[AgentCommandRelayWorker] relay-send-once job rejected: malformed job data; nothing was sent');
+    if (typeof relayId !== 'string' || relayId.length === 0) return;
+    return writeRelayAckPayload(relayId, {
+      status: 'infrastructure_error', message: 'relay-send-once job rejected: invalid job data',
+    } satisfies RelayOnceAck);
+  }
+  const ack = (outcome: RelayOnceAck) => writeRelayAckPayload(d.relayId, outcome);
+
+  // The deadline is database time: one reading of the database clock, and
+  // every comparison below adds the local monotonic time since it was issued.
+  const clock = await readOneShotDatabaseClock();
+  if (!clock) return ack({ status: 'not_sent', reason: 'clock_unavailable' });
+  if (!(databaseTimeUpperBound(clock) < d.deadlineAt)) return ack({ status: 'expired' });
+
+  let claim: Awaited<ReturnType<typeof claimRelaySendOnce>>;
+  try {
+    claim = await claimRelaySendOnce(d.agentId, d.commandId);
+  } catch (err) {
+    return ack({
+      status: 'infrastructure_error',
+      message: `send claim failed: ${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
+  if (claim === 'already-sent') return ack({ status: 'indeterminate', reason: 'already_sent' });
+  if (claim === 'in-flight') return ack({ status: 'indeterminate', reason: 'claim_held' });
+
+  // From here the claim is held for good.
+  if (d.targetInstanceId !== INSTANCE_ID) return ack({ status: 'not_sent', reason: 'wrong_instance' });
+
+  let command;
+  try {
+    command = openRelayCommand(d.sealedCommand, {
+      agentId: d.agentId, commandId: d.commandId,
+      targetInstanceId: d.targetInstanceId, expiresAt: d.deadlineAt,
+    });
+  } catch (err) {
+    console.error('[AgentCommandRelayWorker] relay-send-once envelope failed to open', {
+      relayId: d.relayId,
+      commandId: d.commandId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return ack({ status: 'infrastructure_error', message: 'relay envelope failed to open (tamper or key mismatch)' });
+  }
+  if (command?.id !== d.commandId) return ack({ status: 'not_sent', reason: 'command_mismatch' });
+
+  const binding = { agentId: d.agentId, instanceId: INSTANCE_ID, connectionToken: d.connectionToken, deadlineAt: d.deadlineAt };
+  // The last await before the write: the agent's CURRENT presence lease must
+  // still name this instance and the carried token. A reconnect on another
+  // instance replaces the lease but closes nothing here, so the socket's own
+  // token check cannot see it. Read to refuse, never to re-bind.
+  const lease = await verifyOneShotLease(binding);
+  if (lease !== 'holds') return ack({ status: 'not_sent', reason: lease });
+
+  const written = sendCommandToAgentOnce(binding, command, clock);
+  switch (written.outcome) {
+    case 'written':
+      try {
+        await markRelaySendComplete(d.agentId, d.commandId);
+      } catch (err) {
+        // The write happened. The `claimed` state still blocks a second
+        // write until it lapses (as long as a `sent` marker), so only the
+        // marker's wording is lost.
+        console.error('[AgentCommandRelayWorker] relay-send-once: marking the claim sent failed after the write', {
+          relayId: d.relayId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      return ack({ status: 'sent', via: 'relay' });
+    case 'not_sent':
+      return ack({ status: 'not_sent', reason: written.reason });
+    case 'could_not_confirm':
+      return ack({ status: 'could_not_confirm', reason: written.reason });
+    default:
+      written satisfies never;
+      return ack({ status: 'infrastructure_error', message: 'unknown one-shot write outcome' });
+  }
+}
+
+/** The job data, or `null` when any field is missing or of the wrong type. */
+function parseRelayOnceJob(raw: unknown): RelayOnceJobData | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const text = (key: string) => typeof d[key] === 'string' && (d[key] as string).length > 0;
+  if (!['relayId', 'agentId', 'commandId', 'targetInstanceId', 'connectionToken', 'sealedCommand'].every(text)) return null;
+  if (typeof d.deadlineAt !== 'number' || !Number.isFinite(d.deadlineAt)) return null;
+  return {
+    relayId: d.relayId as string,
+    agentId: d.agentId as string,
+    commandId: d.commandId as string,
+    targetInstanceId: d.targetInstanceId as string,
+    connectionToken: d.connectionToken as string,
+    deadlineAt: d.deadlineAt,
+    sealedCommand: d.sealedCommand as string,
+  };
 }
 
 /**

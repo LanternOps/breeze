@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { portalRoutes } from './portal';
 
-const { sendPasswordResetMock, createTicketMock } = vi.hoisted(() => ({
+const { sendPasswordResetMock, createTicketMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   sendPasswordResetMock: vi.fn().mockResolvedValue(undefined),
-  createTicketMock: vi.fn()
+  createTicketMock: vi.fn(),
+  announceCustomerCommentMock: vi.fn()
 }));
 
 const { supportUsageForOrgMock } = vi.hoisted(() => ({
@@ -63,30 +64,33 @@ vi.mock('../services/ticketRowLock', () => ({
   lockTicketsForWrite: vi.fn(async () => new Map()),
 }));
 
-vi.mock('../db', () => ({
-  runOutsideDbContext: vi.fn((fn) => fn()),
-  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
-  db: {
-    select: vi.fn(() => ({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn(() => Promise.resolve([]))
+vi.mock('../db', () => {
+  const dbMock = {
+    runOutsideDbContext: vi.fn((fn) => fn()),
+    withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+    withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    db: {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(() => Promise.resolve([]))
+          }))
+        }))
+      })),
+      insert: vi.fn(() => ({
+        values: vi.fn(() => ({
+          returning: vi.fn(() => Promise.resolve([]))
+        }))
+      })),
+      update: vi.fn(() => ({
+        set: vi.fn(() => ({
+          where: vi.fn(() => Promise.resolve())
         }))
       }))
-    })),
-    insert: vi.fn(() => ({
-      values: vi.fn(() => ({
-        returning: vi.fn(() => Promise.resolve([]))
-      }))
-    })),
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn(() => Promise.resolve())
-      }))
-    }))
-  }
-}));
+    }
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 // Portal ticket creation routes through the ticket service (stamps partner_id,
 // allocates internal numbers, emits lifecycle events) — mock the service here.
@@ -119,6 +123,15 @@ vi.mock('../services/portal/edrVisibility', () => ({
   edrEndpointProtectedSql: vi.fn(),
   edrEndpointLinkedSql: vi.fn(),
 }));
+// #12726: the device read model asks which SentinelOne/Huntress integrations
+// behind the org's agent rows are connected; all are here (no extra select).
+vi.mock('../services/securityIntegrationDisconnect', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/securityIntegrationDisconnect')>()),
+  activeAgentIntegrationIdsForOrg: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+}));
 
 vi.mock('../services/portal/timezone', () => ({
   resolveOrgTimezone: vi.fn(async () => 'UTC'),
@@ -126,6 +139,7 @@ vi.mock('../services/portal/timezone', () => ({
 
 vi.mock('../services/ticketService', () => ({
   createTicket: createTicketMock,
+  announceCustomerComment: announceCustomerCommentMock,
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
     constructor(message: string, status = 400) {
@@ -941,6 +955,11 @@ describe('portal routes', () => {
       expect(res.status).toBe(201);
       const body = await res.json();
       expect(body.comment.content).toBe('Any update?');
+      // #4176 W02: the reply is announced as an inbound customer comment.
+      expect(announceCustomerCommentMock).toHaveBeenCalledWith(expect.objectContaining({
+        ticketId: 'ticket-1', // the id the ownership lookup returned
+        commentId: 'comment-1',
+      }));
     });
 
     it('should return 404 when ticket is missing', async () => {

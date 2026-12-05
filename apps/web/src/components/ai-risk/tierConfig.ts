@@ -639,6 +639,8 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_support_sessions (end)', description: 'End a Quick Support session and remove its temporary client', category: 'Remote Access & Control' },
       // Endpoint messaging (#8742 W02): customer-visible text, always approved.
       { name: 'send_endpoint_message (send)', description: 'Send a message to the person at one or more devices', category: 'Ticketing' },
+      // AI-run helpdesk loop W06 (#4176): the AI reply approval card.
+      { name: 'ticket_ai_reply', description: 'Approve one AI-written customer reply on a ticket (raised only by the helpdesk agent; exactly the approved text is posted)', category: 'Ticketing' },
       // AI Governance (P2-5, #4192)
       { name: 'manage_ai_agents (authorize_supervised_key)', description: 'Grant an AI agent a pre-authorized action key', category: 'AI Governance' },
       { name: 'operator_plan', description: 'Approve an AI task plan: one four-eyes decision over an ordered set of provider effects', category: 'AI Governance' },
@@ -753,6 +755,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'manage_deployments', tier: 1, permission: 'devices.write', category: 'Fleet Operations' },
   { toolName: 'manage_patches', tier: 1, permission: 'devices.read', category: 'Fleet Operations' },
   { toolName: 'manage_groups', tier: 1, permission: 'devices.write', category: 'Fleet Operations' },
+  { toolName: 'get_fleet_device_stats', tier: 1, permission: 'devices.read', category: 'Devices & Hardware' },
   { toolName: 'manage_maintenance_windows', tier: 1, permission: 'devices.write', category: 'Fleet Operations' },
   { toolName: 'manage_automations', tier: 1, permission: 'automations.write', category: 'Fleet Operations' },
   { toolName: 'manage_alert_rules', tier: 1, permission: 'alerts.write', category: 'Alerts & Notifications' },
@@ -1364,6 +1367,8 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
     document: 'documents.write',
   },
   wisp_specialist_request: 'ai_sessions.use',
+  // AI-run helpdesk loop W06 (#4176): the AI reply approval card.
+  ticket_ai_reply: 'tickets.write',
   generate_report: {
     list: 'reports.read',
     generate: 'reports.export',

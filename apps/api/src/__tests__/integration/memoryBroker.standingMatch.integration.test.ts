@@ -19,6 +19,7 @@ const PC01 = randomUUID();
 const PC02 = randomUUID();
 
 const ceiling = (f: MemoryFixture, over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: randomUUID(),
   revisionId: randomUUID(),
   partnerId: f.partnerA,

@@ -1,7 +1,8 @@
 /**
  * SLA performance PDF (`ticket_sla_performance`, #11018): the customer-facing
- * document. It prints only customer-safe fields: ticket numbers, never internal
- * numbers or assignees, and subjects only when the definition opted in.
+ * document. It prints only customer-safe fields: the ticket number customers see
+ * (the T-number, #12865), never assignees, and subjects only when the
+ * definition opted in.
  *
  * A null ratio prints N/A via `formatPercent(null)` and a null duration prints
  * an em dash, never 0: an empty sample is unmeasured, not instant.

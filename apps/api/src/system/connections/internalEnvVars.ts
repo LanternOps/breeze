@@ -66,6 +66,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AI_TRANSCRIPT_SWEEPER_ENABLED: 'job toggle',
   AI_TRANSCRIPT_SWEEPER_GRACE_HOURS: 'transcript sweep grace window',
   AI_TOOL_SEARCH: 'AI chat tool-search override (auto/on/off)',
+  AI_TOOL_EXAMPLES: 'AI tool input-examples bridge (auto/off); accepted, no effect until W03',
   AI_TOOL_INDEX: 'AI chat system-prompt tool index (lazy/full)',
   // ALERT_*
   ALERT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
@@ -115,6 +116,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS: 'timing knob',
   BACKUP_GC_MAX_DELETES_PER_RUN: 'worker throughput knob',
   BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: 'timing knob',
+  BACKUP_INDEX_DELTA_PUBLISH: 'snapshot file index format rollout switch: off (default) | canary | on',
+  BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: 'comma-separated org UUIDs that publish the delta index format when BACKUP_INDEX_DELTA_PUBLISH=canary',
   BACKUP_LOCAL_ROOT: 'filesystem path (operator root for API-side local backup storage)',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
@@ -200,6 +203,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DB_POOL_HEALTH_MIN_TIMEOUTS: 'database pool/watchdog tuning',
   DB_POOL_HEALTH_PROBE_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_HEALTH_WINDOW_MS: 'database pool/watchdog tuning',
+  DB_REQUEST_STATEMENT_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_MAX: 'database pool/watchdog tuning',
   DB_TIMER_LAG_GRACE_MS: 'database pool/watchdog tuning',
   DB_WEDGED_BACKEND_CONFIRM_DELAY_MS: 'database pool/watchdog tuning',
@@ -220,6 +224,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DEVICE_COMMAND_QUEUE_TTL_HOURS: 'timing knob',
   DEVICE_METRICS_RETENTION_DAYS: 'data retention window',
   DEVICE_UNINSTALL_DRAIN_WINDOW_HOURS: 'timing knob',
+  DEVICE_VOLUME_USAGE_RETENTION_DAYS: 'data retention window',
   // DEV_*
   DEV_PUSH_ENABLED: 'developer agent push toggle',
   DEV_PUSH_WORK_DIR: 'filesystem path',
@@ -239,7 +244,6 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // ENABLE_*
   ENABLE_2FA: 'auth policy flag',
   ENABLE_AAD_V3: 'crypto format rollout flag',
-  ENABLE_AI_PATCH_TESTING: 'feature flag',
   ENABLE_API_DOCS_UI: 'feature flag',
   ENABLE_REGISTRATION: 'signup policy flag',
   ENABLE_TOOL_SEARCH: 'SDK child env, written per session by aiToolSearchPolicy',
@@ -370,6 +374,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   MCP_TASK_POLL_INTERVAL_MS: 'timing knob',
   MCP_TASK_TTL_GRACE_MS: 'timing knob',
   MCP_TOOLS_LIST_PAGE_SIZE: 'paging knob',
+  MCP_TOOL_LIST_DEFAULT: 'tool list presentation default',
   MCP_UNKNOWN_SESSION_ALERT_THRESHOLD: 'alert threshold',
   // METRICS_*
   METRICS_ACTIVE_DEVICE_WINDOW_SECONDS: 'timing knob',
@@ -475,6 +480,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   PORTAL_STATE_BACKEND: 'portal rate-limit store selector',
   // PRE_*
   PRE_ASSIGNMENT_ENROLLMENT_ENABLED: 'pre-assignment enrollment rollout flag',
+  // PRINTER_*
+  PRINTER_READINGS_RETENTION_DAYS: 'data retention window',
+  PRINTER_READINGS_RETENTION_ENFORCE: 'retention enforcement switch',
   // PROCESS_*
   PROCESS_SAMPLE_RETENTION_DAYS: 'data retention window',
   // PROMPT_*

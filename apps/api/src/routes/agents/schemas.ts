@@ -307,6 +307,12 @@ export const heartbeatSchema = z.object({
   // helper. Same contract.
   backupIntegrityProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   backupWriteProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  // Hyper-V checkpoint backup capability of the same helper (#13125 W05a).
+  // Its own field, not a write protocol bump: an older server strips it (this
+  // schema drops unknown keys) and keeps reading write protocol 2. Same
+  // number / absent contract; an explicit null differs: it clears the stored
+  // value instead of keeping it (hypervCheckpointProtocolColumnWrite).
+  backupHypervCheckpointProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   rollbackComponentVersions: z.record(
     z.enum(['agent', 'helper', 'user-helper', 'watchdog', 'backup']),
     z.string().min(1).max(20),

@@ -15,6 +15,8 @@ export type WebhookDelivery = {
   status: WebhookDeliveryStatus;
   responseCode?: number | null;
   attempt?: number;
+  /** The stored short reason of the last failed attempt, if any. */
+  errorMessage?: string | null;
 };
 
 /**
@@ -41,6 +43,9 @@ export function normalizeDelivery(raw: Record<string, unknown>): WebhookDelivery
     status: mapped,
     responseCode: typeof responseCode === 'number' ? responseCode : null,
     attempt: typeof raw.attempt === 'number' ? raw.attempt : undefined,
+    errorMessage: typeof raw.errorMessage === 'string' && raw.errorMessage.trim() !== ''
+      ? raw.errorMessage
+      : null,
   };
 }
 
@@ -62,6 +67,29 @@ const statusIcons: Record<WebhookDeliveryStatus, typeof CheckCircle> = {
   failed: XCircle,
   pending: Clock
 };
+
+/**
+ * The Response cell: the status code, the failure reason, or both. An HTTP
+ * failure's reason already starts with "HTTP <code>" ("HTTP 503: Upstream is
+ * overloaded."), so the code is not repeated above it. A transport failure
+ * has no code, only its reason ("the connection was refused").
+ */
+function ResponseCell({ delivery }: { delivery: WebhookDelivery }) {
+  const code = delivery.responseCode ? `HTTP ${delivery.responseCode}` : null;
+  const reason = delivery.errorMessage ?? null;
+  if (!code && !reason) return <>—</>;
+  const showCode = code !== null && !(reason !== null && reason.startsWith(code));
+  return (
+    <div className="space-y-0.5">
+      {showCode && <div>{code}</div>}
+      {reason && (
+        <div className="max-w-xs break-words text-xs" data-testid="webhook-delivery-reason">
+          {reason}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function formatTimestamp(value: string, timezone?: string) {
   const date = new Date(value);
@@ -144,7 +172,7 @@ export default function WebhookDeliveryHistory({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {delivery.responseCode ? `HTTP ${delivery.responseCode}` : '—'}
+                      <ResponseCell delivery={delivery} />
                     </td>
                     {onRetry && (
                     <td className="px-4 py-3 text-right">

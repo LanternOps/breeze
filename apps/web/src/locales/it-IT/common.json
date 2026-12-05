@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Rete",
+    "printers": "Stampanti",
     "jobs": "Attività",
     "flows": "Flussi",
     "previewTag": "Anteprima",
@@ -1351,7 +1352,7 @@
           "successTitle": "Connessione riuscita",
           "testing": "Test {{name}}",
           "title": "Risultato del test di connessione",
-          "verifyHelp": "Verifica le credenziali e le autorizzazioni API per questa connessione."
+          "verifyHelp": "Verifica l'indirizzo del server, le credenziali e le autorizzazioni API di questa connessione."
         },
         "title": "Integrazioni PSA"
       },
@@ -2420,6 +2421,8 @@
           "closed": "chiuso"
         },
         "viewInSource": "Visualizza in {{source}}",
+        "disconnectedIntegration": "Integrazione disconnessa",
+        "disconnectedIntegrationTooltip": "Sincronizzato da un'integrazione che non è più collegata",
         "promoteFromEdr": "Promuovi dalla vista EDR.",
         "pagination": "Pagina {{page}} di {{totalPages}} ({{total}} totale)",
         "previous": "Precedente",
@@ -2863,6 +2866,27 @@
         "admin": "Amministrazione",
         "ai": "Agenti IA"
       }
+    },
+    "mcpToolListMode": {
+      "label": "Elenco degli strumenti MCP",
+      "inherit": "Eredita (predefinito della distribuzione: {{mode}})",
+      "full": "Completo",
+      "progressive": "Progressivo",
+      "mixed": "Più valori",
+      "effective": "Mostrato ora: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Verrà mostrato: {{mode}} — {{source}}",
+      "sourceKey": "impostato su questa chiave",
+      "sourceConnection": "impostato su questa connessione",
+      "sourceDeploymentDefault": "predefinito della distribuzione",
+      "hint": "L’elenco completo mostra tutti gli strumenti. Quello progressivo mostra un piccolo nucleo più la ricerca degli strumenti, per i client che non hanno una ricerca degli strumenti propria. Cambia ciò che viene mostrato, mai ciò che è consentito.",
+      "perKey": "Impostato per chiave. Le organizzazioni non possono sostituirlo.",
+      "perConnection": "Impostato per connessione. Le organizzazioni non possono sostituirlo.",
+      "allConnections": "Si applica a tutte le tue connessioni attive a questa app, in tutti i partner.",
+      "mixedHelp": "Le tue connessioni a questa app hanno valori diversi. Scegline uno da applicare a tutte.",
+      "save": "Salva elenco degli strumenti",
+      "saving": "Salvataggio in corso…",
+      "saved": "Elenco degli strumenti MCP salvato",
+      "saveFailed": "Impossibile salvare l’elenco degli strumenti MCP"
     }
   },
   "whatsNew": {

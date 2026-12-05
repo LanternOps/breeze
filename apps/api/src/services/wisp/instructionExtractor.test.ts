@@ -105,6 +105,7 @@ import type { GrantCeiling } from './grantAuthority';
 
 function ceiling(over: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: GRANT, revisionId: REVISION, partnerId: PARTNER, grantorUserId: USER, scopeOrgId: null,
     partnerWide: true, orgIds: new Set([ORG]), siteIds: null, permissionKeys: new Set(['*']),
     toolAllowlist: null, deniedTools: new Set(), orgTerms: new Map(), status: 'active',

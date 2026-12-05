@@ -493,6 +493,8 @@
       "confirm": "Rimuovi"
     },
     "runScript": "Esegui script",
+    "runScriptQueuedLabel": "Esegui script quando online",
+    "runScriptQueuedHint": "{{reason}}. Lo script è in coda e verrà eseguito al prossimo contatto del dispositivo.",
     "remoteTools": "Strumenti remoti",
     "reRunAgentInventoryCollectorsSo": "Raccogli subito l’inventario",
     "refresh": "Aggiorna",
@@ -557,7 +559,8 @@
       "automation": "Automazione",
       "ticket": "Richiesta di assistenza",
       "anomaly": "Anomalia",
-      "api": "Chiamata API"
+      "api": "Chiamata API",
+      "wisp_assessment": "Controllo Wisp"
     }
   },
   "deviceAlertHistory": {
@@ -1011,6 +1014,7 @@
     "endpointProtectionEdr": "Protezione endpoint (EDR)",
     "isolateDevice": "Isola dispositivo",
     "removeIsolation": "Rimuovi isolamento",
+    "s1StatusUnknown": "Impossibile verificare l’isolamento SentinelOne per questo dispositivo",
     "sentineloneThreats": "Minacce SentinelOne",
     "loading": "Caricamento…",
     "noSentineloneThreatsForThisDevice": "Nessuna minaccia SentinelOne per questo dispositivo.",
@@ -1028,7 +1032,9 @@
     "cancel": "Annulla",
     "isolate": "Isola",
     "managedSecurityAgents": "Agent di sicurezza gestiti",
-    "since": "Dal {{date}}"
+    "since": "Dal {{date}}",
+    "isolationRequested": "Isolamento richiesto",
+    "isolationRemovalRequested": "Rimozione dell'isolamento richiesta"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Caricamento della configurazione effettiva...",
@@ -1271,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidati · {{size}} recuperabili",
     "historyReclaimable": "{{size}} recuperabili",
-    "filesystemScanFinished": "Analisi del file system completata"
+    "filesystemScanFinished": "Analisi del file system completata",
+    "storageHistoryLink": "Cronologia dello spazio su disco"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cerca dispositivi",
@@ -1433,7 +1440,8 @@
     "partNumber": "Codice componente",
     "serialNumber": "N. di serie",
     "emptySlot": "Vuoto",
-    "ratedSpeed": "nominale {{speed}}"
+    "ratedSpeed": "nominale {{speed}}",
+    "storageHistoryLink": "Cronologia dello spazio su disco"
   },
   "deviceInfoTab": {
     "updateStuck": "L'aggiornamento dell'agent a {{target}} sembra bloccato: {{attempts}} tentativi dal {{since}} e il dispositivo è ancora alla versione precedente. L'updater riprova a ogni heartbeat; controlla i log dell'agent, o il dispositivo stesso se non ne invia.",
@@ -1490,6 +1498,11 @@
       "lastKnown": "Ultima segnalazione: {{time}}. Da allora il dispositivo non ha più inviato segnalazioni, quindi potrebbe non essere più valido.",
       "howToFix": "Come risolvere",
       "noDetail": "nessun dettaglio"
+    },
+    "plaintextServerConnection": {
+      "title": "La connessione dell'agente non è crittografata",
+      "message": "Questo agente si connette al server tramite http:// semplice (un WebSocket non crittografato). Chiunque si trovi sul percorso di rete tra il dispositivo e il server può leggere e modificare il suo traffico, comprese le credenziali dell'agente. Cambia la server_url dell'agente con l'indirizzo https:// del server.",
+      "howToFix": "Come risolvere"
     },
     "logShipping": {
       "label": "Invio dei log",
@@ -2168,6 +2181,7 @@
     "perUserBadge": "Per utente",
     "perUserBadgeTitle": "Installato nel profilo dell'utente connesso; non può ancora essere applicato dal contesto di sistema",
     "perUserNotScanned": "Le app per utente non sono state analizzate (nessuna sessione utente interattiva) — alcuni aggiornamenti per utente potrebbero mancare.",
+    "thirdPartyScanFailed": "Analisi di terze parti non riuscita: {{reason}}",
     "rebootRequired": "Riavvio richiesto",
     "table": {
       "approval": "Approvazione",
@@ -2245,6 +2259,38 @@
     "title": "Grafici delle prestazioni",
     "noSamples": "Nessun campione nelle ultime {{range}}",
     "offlineSince": "Dispositivo offline · ultimo contatto {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Archiviazione",
+    "rangeAll": "Tutto",
+    "rangeAria": "Intervallo della cronologia dello spazio su disco",
+    "usedFree": "{{used}} usati · {{free}} liberi",
+    "usedFreeAsOf": "{{used}} usati · {{free}} liberi · al {{date}}",
+    "growing": "Si riempie di {{pace}} al mese · pieno intorno a {{date}}",
+    "growingRange": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (da {{earliest}} a {{latest}})",
+    "growingEarliest": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (già da {{earliest}})",
+    "fullNow": "Pieno ora · si riempie di {{pace}} al mese",
+    "variable": "Nessuna tendenza costante",
+    "variableEarliest": "Nessuna tendenza costante · potrebbe riempirsi già da {{earliest}}",
+    "stable": "Stabile · {{pace}} al mese",
+    "stableNoChange": "Stabile · nessuna variazione misurabile",
+    "stale": "Nessun dato di utilizzo dal {{date}}",
+    "insufficientDays_one": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} giorno",
+    "insufficientDays_other": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} giorni",
+    "insufficientWeeks_one": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} settimana",
+    "insufficientWeeks_other": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} settimane",
+    "sharesCapacity": "Condivide lo spazio con {{mountPoint}}, la cui previsione copre entrambi",
+    "sharesCapacityUnknown": "Condivide lo spazio con un altro volume di questo disco",
+    "estimatedForecast": "Stima: usa le metriche dell’unità di sistema precedenti all’inizio della registrazione",
+    "need": "Con questo ritmo: servono {{need1y}} tra 1 anno e {{need3y}} tra 3 anni",
+    "estimatedNote": "Stimato dalle metriche dell’unità di sistema precedenti al {{date}}",
+    "legendUsed": "Usato",
+    "legendCapacity": "Capacità",
+    "legendEstimated": "Stimato",
+    "legendProjection": "Proiezione",
+    "empty": "Ancora nessuna cronologia dei volumi. Inizia con il prossimo report del disco del dispositivo.",
+    "noDataInRange": "Nessuna cronologia in questo intervallo.",
+    "loadError": "Impossibile caricare la cronologia dello spazio su disco."
   },
   "devicePeripheralsTab": {
     "actions": {
@@ -3690,6 +3736,7 @@
     },
     "printer": {
       "low": "Basso",
+      "someRemaining": "Ne resta un po’",
       "supplyFallback": "Materiale di consumo {{instance}}",
       "pageCount": "Pagine totali",
       "sinceYesterday": "{{count}} da ieri",
@@ -3847,14 +3894,9 @@
     "generalCategory": "Generale",
     "paramCount": "{{count}} parametri",
     "boundParamCount": "{{count}} automatici",
-    "runAs": {
-      "system": "Esegui come: System",
-      "user": "Esegui come: utente connesso"
-    },
     "runOnDevice": "Esegui lo script su {{hostname}}",
     "runScript": "Esegui script",
     "searchPlaceholder": "Cerca gli script...",
-    "sessionAny": "Qualsiasi sessione (console)",
     "title": "Seleziona script",
     "unnamedScript": "Script senza nome"
   },
@@ -3864,6 +3906,8 @@
     "loading": "Caricamento sessioni…",
     "fetchFailed": "Impossibile caricare le sessioni",
     "noSessions": "Nessuna sessione interattiva trovata",
+    "signInScreen": "Schermata di accesso (console)",
+    "signInScreenHint": "Connettiti alla sessione console, anche se nessuno ha effettuato l’accesso",
     "sessionLabel": "sessione {{id}}",
     "idleMinutes": "inattiva da {{count}} min",
     "disconnectedNotShadowable": "Le sessioni disconnesse non possono essere visualizzate — nessun desktop attivo da acquisire",
@@ -4477,6 +4521,9 @@
       "agentVersion": "Versione agente",
       "lastSeen": "Ultimo accesso"
     },
+    "lastSeenUnknown": "Sconosciuto",
+    "healthStale": "Non verificato di recente",
+    "stateAsOf": "rilevato: {{time}}",
     "health": {
       "healthy": "Integro",
       "degraded": "Degradato",
@@ -4545,6 +4592,23 @@
         "submitted": "In corso",
         "succeeded": "Riuscita",
         "failed": "Non riuscita"
+      },
+      "awaitingConfirmation": "Accettata, in attesa della conferma del dispositivo",
+      "unknownRequester": "Utente sconosciuto",
+      "failure": {
+        "vendor_rejected": "Rifiutata dal fornitore",
+        "licence": "La licenza del fornitore dell'azienda non include questa azione",
+        "api_not_enabled": "Alla chiave API del fornitore manca l'API necessaria per questa azione",
+        "rate_limited": "È stato raggiunto il limite di richieste del fornitore; non è stato inviato nulla",
+        "vendor_auth": "Il fornitore ha rifiutato la chiave API",
+        "audit_unavailable": "Non inviata: il registro di controllo non era disponibile",
+        "outcome_unknown_reissue_manually": "Il risultato non è mai stato confermato; controlla la console del fornitore prima di riprovare",
+        "not_sent_or_rejected": "Secondo il fornitore non è stata applicata",
+        "detached_unsettled": "L'associazione dell'azienda è cambiata prima del completamento",
+        "vendor_status_timeout": "Il fornitore non ha confermato entro 24 ore che l'attività sia terminata; controlla la console del fornitore",
+        "vendor_task_failed": "Il fornitore ha segnalato che l'attività non è riuscita",
+        "isolation_unconfirmed": "Accettata, ma il dispositivo non l’ha confermata entro 24 ore. L’attività del fornitore potrebbe ancora essere applicata quando il dispositivo si riconnette; controlla la console del fornitore",
+        "unknown": "L'azione non è stata completata"
       }
     }
   },
@@ -5087,6 +5151,20 @@
       "retryLater": "Lo strumento del produttore ha chiesto di riprovare più tardi. Breeze non ha modificato nulla sul dispositivo.",
       "interrupted": "L'esecuzione si è fermata prima di terminare, di solito perché il dispositivo si è riavviato o l'agente si è fermato. Esegui di nuovo gli aggiornamenti del produttore."
     },
+    "toolConfigOutcome": {
+      "notManual": "Strumento del produttore non in modalità aggiornamenti manuali",
+      "policyNotManual": "Pianificazione dello strumento impostata da un criterio",
+      "unreadable": "Pianificazione dello strumento illeggibile",
+      "policyUnknown": "Strumento del produttore gestito da un criterio non riconosciuto",
+      "toolNotInstalled": "Strumento del produttore non installato"
+    },
+    "toolConfigHelp": {
+      "notManual": "Breeze non ha avviato lo strumento del produttore perché la sua pianificazione degli aggiornamenti non è impostata sugli aggiornamenti manuali, e due pianificazioni non devono aggiornare il firmware sullo stesso dispositivo. Sul dispositivo, esegui dcu-cli /configure -scheduleManual come amministratore, poi esegui di nuovo gli aggiornamenti del produttore.",
+      "policyNotManual": "Breeze non ha avviato lo strumento del produttore perché un criterio imposta la sua pianificazione degli aggiornamenti su un valore diverso dagli aggiornamenti manuali. Imposta il criterio sugli aggiornamenti manuali, poi esegui di nuovo gli aggiornamenti del produttore.",
+      "unreadable": "Breeze non è riuscito a leggere dal registro la pianificazione degli aggiornamenti dello strumento del produttore, quindi non ha avviato lo strumento. Controlla il log dell’agente sul dispositivo, poi esegui di nuovo gli aggiornamenti del produttore.",
+      "policyUnknown": "Breeze non ha avviato lo strumento del produttore perché un criterio gestisce Dell Command | Update in un modo che Breeze non riesce a interpretare, quindi Breeze non può stabilire se lo strumento pianifica da solo i propri aggiornamenti. Imposta la pianificazione degli aggiornamenti del criterio sugli aggiornamenti manuali, oppure rimuovi il criterio, poi esegui di nuovo gli aggiornamenti del produttore. Segnala anche a Breeze la struttura del criterio, così potrà essere supportata.",
+      "toolNotInstalled": "Dell Command | Update non è installato su questo dispositivo. Breeze non lo installa, perché una nuova installazione pianifica automaticamente i propri aggiornamenti. Installa Dell Command | Update sul dispositivo, impostalo sugli aggiornamenti manuali eseguendo dcu-cli /configure -scheduleManual come amministratore, poi esegui di nuovo gli aggiornamenti del produttore."
+    },
     "categoriesHeading": "Cosa può essere eseguito su questo dispositivo",
     "category": {
       "bios": "BIOS",
@@ -5147,7 +5225,8 @@
       "systemUuid": "UUID di sistema",
       "serial": "numero di serie e produttore",
       "hostname": "solo nome host",
-      "other": "identificatori segnalati"
+      "other": "identificatori segnalati",
+      "tpmEk": "chiave di approvazione TPM"
     },
     "evidenceNoticeHint": "Identificatori hardware segnalati dal dispositivo. Non verificati.",
     "evidenceNoticeTpm": "Stessa chiave di approvazione TPM di cui la vecchia installazione ha dimostrato il possesso. Ciò dimostra la continuità della chiave, non lo stesso TPM fisico; i TPM virtuali clonati condividono le chiavi.",
@@ -5198,9 +5277,17 @@
       "confirm_target_name_required": "Digita il nome del dispositivo esistente per confermare.",
       "confirm_target_name_mismatch": "Il nome digitato non corrisponde a {{hostname}}.",
       "same_device": "Un dispositivo non può essere ricollegato a sé stesso.",
-      "invalid_target_version": "Manca la versione del record esistente. Riapri il ricollegamento."
+      "invalid_target_version": "Manca la versione del record esistente. Riapri il ricollegamento.",
+      "evidence_changed": "La prova della chiave TPM di {{hostname}} è cambiata da quando è stata mostrata. L’elenco è stato ricaricato: conferma il nome per continuare."
     },
-    "stepUpHeld": "La tua verifica è ancora valida per questo ricollegamento."
+    "stepUpHeld": "La tua verifica è ancora valida per questo ricollegamento.",
+    "evidenceGap": {
+      "sourceKeyChanged": "La chiave TPM non conta: la nuova installazione ha un cambio di chiave in attesa di revisione.",
+      "sourceKeyNotProvenByInstall": "La chiave TPM non conta: è stata dimostrata prima dell’inizio di questa installazione.",
+      "targetKeyChanged": "La chiave TPM non conta: il vecchio record ha un cambio di chiave in attesa di revisione.",
+      "keysDiffer": "I due record hanno chiavi TPM diverse.",
+      "keyShared": "La chiave TPM non conta: un altro dispositivo del tuo partner ha la stessa chiave (ad esempio una macchina virtuale clonata)."
+    }
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Dati del dispositivo",
@@ -5223,5 +5310,37 @@
   "deviceAssetRecord": {
     "title": "Scheda asset",
     "description": "Chi contattare, dove si trova e chi lo paga."
+  },
+  "tpmKeyPanel": {
+    "title": "Chiave TPM",
+    "loading": "Caricamento dello stato della chiave TPM…",
+    "loadError": "Impossibile caricare lo stato della chiave TPM.",
+    "attested": "Chiave di riferimento registrata. Ultima dimostrazione: {{time}}.",
+    "noTpm": "Il dispositivo segnala di non avere un TPM.",
+    "notAttested": "Nessuna chiave TPM di riferimento ancora registrata.",
+    "explainer": "La prima chiave di approvazione TPM che il dispositivo dimostra diventa il suo riferimento. Una reinstallazione che dimostra la stessa chiave può essere ricollegata senza digitarne il nome. Questo mostra la continuità della chiave, non un TPM autentico.",
+    "mismatch": "Il dispositivo ha dimostrato una chiave TPM diversa il {{time}}. È in attesa di revisione.",
+    "mismatchHelp": "Finché non decidi, la chiave TPM di questo dispositivo non conta come prova per il ricollegamento. Accettala se il TPM è stato sostituito o reimpostato di proposito; altrimenti mantieni la chiave attuale.",
+    "accept": "Accetta la nuova chiave",
+    "acceptStepUp": "Conferma e accetta",
+    "dismiss": "Mantieni la chiave attuale",
+    "working": "Elaborazione…",
+    "stepUpCodeLabel": "Codice dell’autenticatore",
+    "stepUpPasskeyNote": "Conferma con la tua passkey per accettare la nuova chiave.",
+    "noStepUpFactor": "Per accettare, il tuo account deve avere una passkey o un’app di autenticazione.",
+    "stepUpRetry": "Questa verifica è scaduta o non corrisponde più. Riprova.",
+    "genericError": "Impossibile esaminare il cambio di chiave TPM. Riprova.",
+    "acceptedToast": "Nuova chiave TPM accettata",
+    "dismissedToast": "Cambio di chiave TPM ignorato",
+    "refusals": {
+      "mismatch_changed": "Lo stato della chiave TPM è cambiato da quando è stato mostrato. È stato ricaricato.",
+      "reattach_in_progress": "Questo dispositivo ha un ricollegamento in corso. Completalo o annullalo prima.",
+      "org_draining": "L’organizzazione del dispositivo non è attiva.",
+      "permission_denied": "Per esaminare un cambio di chiave TPM serve l’autorizzazione a modificare ed eliminare dispositivi.",
+      "org_access_denied": "Non hai accesso all’organizzazione di questo dispositivo.",
+      "MFA_REQUIRED": "Attiva l’autenticazione a due fattori sul tuo account per esaminare un cambio di chiave TPM.",
+      "device_not_found": "Dispositivo non trovato, oppure non puoi esaminarne la chiave TPM."
+    },
+    "reviewNeedsAccess": "Un utente del partner autorizzato a modificare ed eliminare i dispositivi può esaminarlo."
   }
 }

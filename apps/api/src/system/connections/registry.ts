@@ -274,6 +274,10 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
     label: 'Wisp (hosted)',
     vars: [
       { name: 'BREEZE_WISP_ENABLED', secret: false },
+      { name: 'BREEZE_WISP_EVIDENCE_ENABLED', secret: false },
+      { name: 'BREEZE_WISP_ASSESSMENT_ACT_ENABLED', secret: false },
+      // Organization ids are tenant data: shown as set/unset, never as values.
+      { name: 'BREEZE_WISP_ACT_ORG_IDS', secret: true },
     ],
     status: {
       kind: 'flags',

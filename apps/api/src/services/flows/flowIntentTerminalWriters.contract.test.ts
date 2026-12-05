@@ -58,6 +58,14 @@ const WRITERS: Record<string, Classification> = {
     kind: 'non_terminal',
     reason: 'policy decide only CASes pending_approval → approved; release terminalizes',
   },
+  // W03b (#12956): the unattended Wisp decision only CASes pending_approval →
+  // approved (its person:/sample: records change no status); the claim's
+  // withdrawal (approved → cancelled) publishes through the shared helper.
+  'services/wisp/unattendedDecision.ts': {
+    kind: 'non_terminal',
+    reason: 'the unattended decision only CASes pending_approval → approved; release terminalizes',
+  },
+  'services/wisp/unattendedDelivery.ts': { kind: 'wakes' },
   'services/aiOperator/dispatchClaim.ts': {
     kind: 'non_terminal',
     reason: 'the task-linked claim CASes approved → executing and its revert executing → approved',

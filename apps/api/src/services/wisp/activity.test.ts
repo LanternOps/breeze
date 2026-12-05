@@ -51,6 +51,10 @@ vi.mock('./grantAuthority', async (importOriginal) => {
   };
 });
 
+vi.mock('./unattendedDelivery', () => ({
+  wispWithdrawalReasonInWords: (reason: string) => (reason === 'kill:engaged' ? 'the emergency stop for AI agents was used' : 'a check before sending did not pass'),
+}));
+
 import type { GrantCeiling } from './grantAuthority';
 import {
   InvalidActivityCursorError,
@@ -69,6 +73,7 @@ const R1 = '88888888-8888-4888-8888-888888888888';
 const T1 = '77777777-7777-4777-8777-777777777777';
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: G1, revisionId: R1, partnerId: P1, grantorUserId: U1, scopeOrgId: null, partnerWide: false,
   orgIds: new Set([O1]), siteIds: null, permissionKeys: new Set(), toolAllowlist: null,
   deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...over,
@@ -84,9 +89,11 @@ const runRow = (n: number, orgId: string, at: Date, over: Record<string, unknown
 const concernRow = (n: number, orgId: string | null, at: Date, over: Record<string, unknown> = {}) => ({
   id: uid(n), orgId, summary: 'Backup failing on FS01', severity: 'high', status: 'open', outcome: null, updatedAt: at, ...over,
 });
+// `reviewOpen` is the SQL term `intentReviewOpenSql` (W03b, D11): true for a live pending row here.
 const intentRow = (n: number, orgId: string, at: Date) => ({
-  id: uid(n), orgId, status: 'pending_approval', targetSummary: 'Restart Print Spooler on FS01', createdAt: at,
+  id: uid(n), orgId, status: 'pending_approval', reviewOpen: true, targetSummary: 'Restart Print Spooler on FS01', createdAt: at,
 });
+const reviewOpenFor = (over: Record<string, unknown>) => ({ reviewOpen: (over.status ?? 'pending_approval') === 'pending_approval' });
 const memoryRow = (n: number, ownerKind: string, ownerOrgId: string | null, at: Date) => ({
   id: uid(n), ownerKind, ownerOrgId, blockType: 'org_fact', subjectKey: 'backup:vendor', status: 'unconfirmed', createdAt: at,
 });
@@ -411,6 +418,167 @@ describe('listActivity — specialist runs (#11084)', () => {
     expect(page1.nextCursor).not.toBeNull();
     const page2 = await listActivity(ceiling(), { limit: 2, cursor: page1.nextCursor! });
     expect(page2.items.map((i) => i.id)).toEqual([uid(3)]);
+  });
+});
+
+// #12945 (wave map C8): an intent row is titled by its proposal state; only a
+// pending one links to the approvals inbox.
+describe('listActivity — intent rows by state', () => {
+  const C9 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const intent = (over: Record<string, unknown>) => ({
+    ...intentRow(1, O1, t(1)), targetSummary: 'KIOSK-01', errorCode: null, triggerKey: null, ...reviewOpenFor(over), ...over,
+  });
+  const only = async (row: Record<string, unknown>, threadId?: string) => {
+    h.rows.action_intents = [row];
+    const { items } = await listActivity(ceiling(), threadId ? { threadId } : {});
+    const approvals = items.filter((i) => i.kind === 'approval');
+    expect(approvals).toHaveLength(1);
+    return approvals[0]!;
+  };
+
+  it('titles intent rows by state, never "Approval requested" for a closed proposal', async () => {
+    const item = await only(intent({ status: 'cancelled', errorCode: 'wisp_record_only' }));
+    expect(item.title).toBe('Wisp would do: KIOSK-01');
+    expect(item.href ?? '').not.toMatch(/^\/approvals/);
+  });
+
+  it.each([
+    ['pending_approval', null, 'Approval requested: KIOSK-01'],
+    ['cancelled', 'wisp_record_only', 'Wisp would do: KIOSK-01'],
+    ['cancelled', 'wisp_refused:target_not_in_org', 'Not sent: KIOSK-01'],
+    ['rejected', null, 'Wisp proposal declined: KIOSK-01'],
+    ['expired', null, 'Wisp proposal expired: KIOSK-01'],
+    ['completed', null, 'Wisp proposal done: KIOSK-01'],
+    ['cancelled', 'user_cancelled', 'Wisp proposal withdrawn: KIOSK-01'],
+  ])('%s (error %s) → "%s"', async (status, errorCode, title) => {
+    expect((await only(intent({ status, errorCode }))).title).toBe(title);
+  });
+
+  it.each([
+    ['pending_approval', null, 'Waiting for approval'],
+    ['cancelled', 'wisp_record_only', 'Not sent for approval (Record only)'],
+    ['cancelled', 'wisp_refused:target_not_in_org', 'Not sent: target not in org'],
+    ['cancelled', 'wisp_refused:a_code_this_build_does_not_know', 'Not sent: create refused'],
+    ['rejected', null, 'rejected'],
+  ])('%s (error %s) has detail "%s", never "cancelled" for a closed proposal', async (status, errorCode, detail) => {
+    expect((await only(intent({ status, errorCode }))).detail).toBe(detail);
+  });
+
+  it('a pending row keeps its approvals link', async () => {
+    const item = await only(intent({ status: 'pending_approval', triggerKey: `wisp_assessment:concern:${C9}` }), T1);
+    expect(item.href).toBe(`/approvals#intent-${uid(1)}`);
+  });
+
+  it('a closed row links to its concern when the trigger key names one', async () => {
+    const item = await only(intent({ status: 'rejected', triggerKey: `wisp_assessment:concern:${C9}` }), T1);
+    expect(item.href).toBe(`/ai/wisp/thread/${T1}#concern=${C9}`);
+  });
+
+  it.each([
+    ['no trigger key', null, T1],
+    ['a non-Wisp trigger key', `sweep:disk_pressure:${C9}`, T1],
+    ['a malformed concern id', 'wisp_assessment:concern:not-a-uuid', T1],
+    ['a concern id with a tail', `wisp_assessment:concern:${C9}:x`, T1],
+    ['no thread to link into', `wisp_assessment:concern:${C9}`, undefined],
+  ])('a closed row has no href with %s', async (_label, triggerKey, threadId) => {
+    const item = await only(intent({ status: 'cancelled', errorCode: 'wisp_record_only', triggerKey }), threadId);
+    expect(item.href).toBeNull();
+  });
+
+  it('the intent query reads error_code and trigger_key', async () => {
+    await only(intent({ status: 'pending_approval' }));
+    expect(h.selected.action_intents).toEqual(expect.arrayContaining(['errorCode', 'triggerKey']));
+  });
+});
+
+// W03b (#12956, plan D11): every outcome of a Wisp restart proposal has a
+// closed history entry in words; only a pending one links to the inbox.
+describe('listActivity — Wisp restart outcomes in words (W03b)', () => {
+  const CMD = 'c0ffee00-0000-4000-8000-000000000001';
+  const restart = (over: Record<string, unknown>) => ({
+    ...intentRow(1, O1, t(1)),
+    targetSummary: `manage_services(deviceId=${uid(9)}, action=restart, serviceName=Spooler)`,
+    errorCode: null, triggerKey: null, decidedVia: null, triggerKind: 'wisp_assessment',
+    wispOpKey: 'manage_services:restart', wispUnattendedReason: null, wispDispatch: null, wispCommandId: null,
+    serviceName: 'Spooler', deviceDisplayName: 'FRONT-DESK', deviceHostname: 'fd-01', ...reviewOpenFor(over), ...over,
+  });
+  const policy = (over: Record<string, unknown>) => restart({ decidedVia: 'policy', wispUnattendedReason: 'authorized', ...over });
+  const only = async (row: Record<string, unknown>) => {
+    h.rows.action_intents = [row];
+    const { items } = await listActivity(ceiling(), { threadId: T1 });
+    const approvals = items.filter((i) => i.kind === 'approval');
+    expect(approvals).toHaveLength(1);
+    return approvals[0]!;
+  };
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const CODES = ['manage_services', 'wisp_withdrawn:', 'wisp_not_delivered', 'person:', 'sample:'];
+  const wordsOnly = (item: { title: string; detail: string | null }) => {
+    for (const text of [item.title, item.detail ?? '']) {
+      expect(text, text).not.toMatch(UUID);
+      for (const code of CODES) expect(text, text).not.toContain(code);
+    }
+  };
+
+  it.each([
+    ['in progress (approved)', policy({ status: 'approved' }), 'Handled by Wisp under your policy, in progress.'],
+    ['in progress (executing)', policy({ status: 'executing', wispDispatch: 'pending', wispCommandId: CMD }), 'Handled by Wisp under your policy, in progress.'],
+    ['withdrawn', policy({ status: 'cancelled', errorCode: 'wisp_withdrawn:kill:engaged' }), 'Wisp did not restart Spooler on FRONT-DESK: the emergency stop for AI agents was used.'],
+    ['not sent', policy({ status: 'failed', errorCode: 'wisp_not_delivered', wispDispatch: 'not_sent' }), 'Wisp did not restart Spooler on FRONT-DESK: the device could not be reached.'],
+    ['could not confirm', policy({ status: 'failed', errorCode: 'execution_error', wispDispatch: 'indeterminate', wispCommandId: CMD }), 'Wisp could not confirm whether this restart ran. Unattended restarts are paused here until someone reviews it.'],
+    ['completed', policy({ status: 'completed', wispDispatch: 'dispatched', wispCommandId: CMD }), 'Wisp restarted Spooler on FRONT-DESK. Checking that it stays running.'],
+    ['failed', policy({ status: 'failed', errorCode: 'execution_error', wispDispatch: 'dispatched', wispCommandId: CMD }), "Wisp's restart of Spooler on FRONT-DESK failed."],
+  ])('a policy-decided attempt %s: closed entry with its D11 sentence, no inbox link', async (_label, row, sentence) => {
+    const item = await only(row);
+    expect(item.title).toBe('Handled by Wisp: restart Spooler on FRONT-DESK');
+    expect(item.detail).toBe(sentence);
+    expect(item.href ?? '').not.toMatch(/^\/approvals/);
+    wordsOnly(item);
+  });
+
+  it('"restarted" only with a dispatched, completed attempt', async () => {
+    const completedNoResult = await only(policy({ status: 'completed', wispDispatch: null, wispCommandId: null }));
+    expect(completedNoResult.detail).not.toMatch(/restarted/);
+    const pending = await only(policy({ status: 'executing', wispDispatch: 'pending', wispCommandId: CMD }));
+    expect(`${pending.title} ${pending.detail}`).not.toMatch(/restarted/);
+  });
+
+  it.each([
+    ['Record only', restart({ status: 'cancelled', errorCode: 'wisp_record_only' }), 'Wisp would do: restart Spooler on FRONT-DESK', 'Not sent for approval (Record only)'],
+    ['no eligible approver', restart({ status: 'cancelled', errorCode: 'no_eligible_approvers' }), 'Not sent: restart Spooler on FRONT-DESK', 'Nobody here could approve this, so it was not sent.'],
+    ['no eligible approver (site ceiling)', restart({ status: 'cancelled', errorCode: 'no_eligible_approvers_site_ceiling' }), 'Not sent: restart Spooler on FRONT-DESK', 'Nobody here could approve this, so it was not sent.'],
+    ['expiry', restart({ status: 'expired' }), 'Wisp proposal expired: restart Spooler on FRONT-DESK', 'Nobody decided this in time, so it was not sent.'],
+  ])('a proposal closed by %s: words only, no inbox link', async (_label, row, title, detail) => {
+    const item = await only(row);
+    expect(item.title).toBe(title);
+    expect(item.detail).toBe(detail);
+    expect(item.href ?? '').not.toMatch(/^\/approvals/);
+    wordsOnly(item);
+  });
+
+  it('a pending restart still links to the approvals inbox, named in words', async () => {
+    const item = await only(restart({ status: 'pending_approval' }));
+    expect(item.title).toBe('Approval requested: restart Spooler on FRONT-DESK');
+    expect(item.href).toBe(`/approvals#intent-${uid(1)}`);
+  });
+
+  it('a device with no display name falls back to its hostname; no device reads "the device"', async () => {
+    expect((await only(restart({ status: 'pending_approval', deviceDisplayName: null }))).title)
+      .toBe('Approval requested: restart Spooler on fd-01');
+    expect((await only(restart({ status: 'pending_approval', deviceDisplayName: null, deviceHostname: null }))).title)
+      .toBe('Approval requested: restart Spooler on the device');
+  });
+
+  it('a non-Wisp row keeps its target summary and humanized status', async () => {
+    const item = await only(restart({ status: 'rejected', triggerKind: null, wispOpKey: null, targetSummary: 'KIOSK-01' }));
+    expect(item.detail).toBe('rejected');
+  });
+
+  it('the intent query reads the attempt columns and the device names', async () => {
+    await only(restart({ status: 'pending_approval' }));
+    expect(h.selected.action_intents).toEqual(expect.arrayContaining([
+      'decidedVia', 'triggerKind', 'wispOpKey', 'wispUnattendedReason', 'wispDispatch', 'wispCommandId',
+      'serviceName', 'deviceDisplayName', 'deviceHostname',
+    ]));
   });
 });
 

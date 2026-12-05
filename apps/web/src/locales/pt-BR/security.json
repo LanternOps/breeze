@@ -20,6 +20,7 @@
     "analytics": "Análises",
     "approvals": "Aprovações",
     "denials": "Negações",
+    "discovery": "Descoberta de ferramentas",
     "proposals": "Propostas de script",
     "failedToLoadData": "Falha ao carregar dados",
     "failedToLoadToolExecutions": "Falha ao carregar execuções de ferramentas",
@@ -46,6 +47,39 @@
     "laneClosed": "Fechada",
     "laneNotConfigured": "Não configurada para esta organização",
     "noData": "Nenhuma proposta de script neste período"
+  },
+  "aiRiskToolDiscovery": {
+    "title": "Descoberta de ferramentas",
+    "description": "Como o Breeze AI encontra ferramentas por meio da busca de ferramentas e como suas chamadas terminam.",
+    "turns": "Turnos",
+    "searches": "Buscas de ferramentas",
+    "searchesPerTurn": "Buscas por turno",
+    "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
+    "emptySearchRate": "Buscas sem correspondência",
+    "perTool": "Chamadas por ferramenta",
+    "colTool": "Ferramenta",
+    "colCalls": "Chamadas",
+    "colSchemaInvalid": "Entrada inválida",
+    "colSearched": "Encontrada por busca",
+    "colAlwaysLoaded": "Sempre carregada",
+    "colLoadedEarlier": "Carregada antes",
+    "colUnattributed": "Sem atribuição",
+    "schemaInvalidValue": "{{invalid}} ({{rate}})",
+    "discoveredNotCalled": "Encontradas, mas nunca chamadas",
+    "discoveredNotCalledHint": "Ferramentas que a busca retornou, mas que o Breeze AI nunca chamou. A descrição pode prometer algo que a ferramenta não faz.",
+    "colTimesFound": "Vezes encontrada",
+    "topEmptyQueries": "Principais buscas sem correspondência",
+    "colQuery": "Consulta de busca",
+    "colCount": "Contagem",
+    "hintCandidates": "Candidatas a dicas de busca",
+    "hintCandidatesHint": "Palavras de buscas sem correspondência que não aparecem na dica de busca de nenhuma ferramenta.",
+    "colWord": "Palavra",
+    "neverDiscovered": "Nunca encontradas por busca ({{total}})",
+    "empty": "Não há buscas nem chamadas de ferramentas neste período.",
+    "chooseOrg": "Escolha uma organização para ver o relatório de descoberta de ferramentas dela.",
+    "error": "Não foi possível carregar os dados de descoberta de ferramentas.",
+    "timeout": "O relatório de descoberta de ferramentas demorou demais para ser gerado. Tente novamente ou escolha um período mais curto.",
+    "retry": "Tentar novamente"
   },
   "aiRiskApprovalHistoryFeed": {
     "all2": "Todos",
@@ -389,6 +423,8 @@
     "unknown": "Desconhecido"
   },
   "securityHuntressIncidentList": {
+    "disconnectedIntegration": "Integração desconectada",
+    "disconnectedIntegrationTooltip": "Sincronizado de uma integração que não está mais conectada",
     "actions": "Ações",
     "all": "todos",
     "allSeverities": "Todas as severidades",
@@ -524,6 +560,8 @@
     "thisAccessHasBeenRecordedInThe": "Este acesso foi registrado na trilha de auditoria."
   },
   "securityS1ThreatList": {
+    "disconnectedIntegration": "Integração desconectada",
+    "disconnectedIntegrationTooltip": "Sincronizado de uma integração que não está mais conectada",
     "actions": "Ações",
     "active": "Ativo",
     "all": "todos",
@@ -1648,9 +1686,10 @@
       },
       "dnsfilter": {
         "label": "DNSFilter",
-        "helpText": "Chave de API das configurações da sua conta DNSFilter; ID da conta necessário apenas para escopos multilocatário.",
+        "helpText": "Chave de API das configurações da sua conta DNSFilter. O ID da organização é opcional: deixe em branco para usar a organização da própria chave. O ID da política é a política do DNSFilter à qual o Breeze adiciona os domínios bloqueados e permitidos; ele é necessário para as políticas de DNS.",
         "apiKeyPlaceholder": "dnsfilter-api-key",
-        "accountIdPlaceholder": "deixe em branco para locatário único"
+        "organizationIdPlaceholder": "deixe em branco para usar a organização da chave",
+        "policyIdPlaceholder": "necessário para as listas de bloqueio e permissão"
       },
       "pihole": {
         "label": "Pi-hole",
@@ -1676,8 +1715,9 @@
       "apiSecret": "Segredo de API",
       "apiToken": "Token de API",
       "organizationId": "ID da organização",
+      "organizationIdOptional": "ID da organização (opcional)",
+      "policyIdOptional": "ID da política (opcional)",
       "accountId": "ID da conta",
-      "accountIdOptional": "ID da conta (opcional)",
       "apiEndpoint": "Endpoint da API",
       "httpBasicUsername": "Usuário HTTP Basic",
       "httpBasicPassword": "Senha HTTP Basic",
@@ -1839,6 +1879,13 @@
       "v5": "Pi-hole v5 (API de administração legada)",
       "v6": "Pi-hole v6 (API de sessão)",
       "help": "Altera como o Breeze se comunica com este Pi-hole. Para a v6, recrie a integração com uma senha de aplicativo se a chave armazenada for um token v5."
+    },
+    "dnsfilter": {
+      "organizationIdLabel": "ID da organização do DNSFilter",
+      "organizationIdHelp": "Um número inteiro. Deixe vazio para usar a organização da própria chave de API.",
+      "policyIdLabel": "ID da política do DNSFilter",
+      "policyIdHelp": "A política do DNSFilter cujas listas de bloqueio e permissão o Breeze edita. Necessário para as políticas de DNS desta integração.",
+      "invalidId": "Informe um número inteiro ou deixe vazio."
     }
   },
   "dnsSecurityDnsSecurityPoliciesTab": {

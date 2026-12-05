@@ -32,6 +32,7 @@ vi.mock('../../middleware/auth', async () => ({
   },
   requirePermission: () => async (_c: any, next: any) => next(),
   requireMfa: () => async (_c: any, next: any) => next(),
+  requireInteractiveSession: () => async (_c: any, next: any) => next(),
   siteAccessCheck: (await vi.importActual<typeof import('../../middleware/auth')>('../../middleware/auth')).siteAccessCheck,
 }));
 
@@ -229,7 +230,8 @@ describe('POST /tickets/:id/ai-drafts/:draftId/discard', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toEqual({ id: DRAFT_ID });
-    expect(discardTicketDraftMock).toHaveBeenCalledWith(TICKET_ID, DRAFT_ID);
+    // W01 (#12384): the session actor is passed so the outcome records who discarded it.
+    expect(discardTicketDraftMock).toHaveBeenCalledWith(TICKET_ID, DRAFT_ID, expect.objectContaining({ kind: 'user' }));
   });
 
   it('404s when the draft does not exist', async () => {

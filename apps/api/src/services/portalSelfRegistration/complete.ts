@@ -95,6 +95,7 @@ async function createSelfRegisteredAccount(
       name: payload.name,
       // No staff user acts: the requester proved the mailbox (as W4 instant mode).
       actor: { userId: null },
+      createdVia: 'portal',
       roles: ['portal'],
       unionRoles: ['portal'],
     });

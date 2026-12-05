@@ -56,15 +56,18 @@ const TERMINAL_DEVICE_STATUSES: Array<'decommissioned' | 'quarantined'> = ['deco
 /**
  * Pre-assignment minimal heartbeat.
  *
- * A device parked in its partner's holding org gets certificate and token
- * rotation and lifecycle removal, and nothing else. So this beat:
+ * A device parked in its partner's holding org gets token rotation and
+ * lifecycle removal, and nothing else. So this beat:
  *   - records liveness (main agent: lastSeenAt, status 'online', agent version;
  *     watchdog: its own last-seen/status/version columns), guarded against the
  *     terminal statuses exactly like the full beat;
  *   - returns `commands` (claimed with the self_uninstall-only allowlist) plus
- *     `renewCert` / `rotateToken` / `confirmTokenRotation`, computed by the
- *     same helper as the full beat. The watchdog never received rotation
- *     signals from the full beat either, so it gets commands only;
+ *     `rotateToken` / `confirmTokenRotation`, computed by the same helper as
+ *     the full beat. Never `renewCert` (#8318 spec §10.4, §13 decision 9): the
+ *     certificate issued at pool enrollment is bounded to the parking window
+ *     and `/renew-cert` refuses a parked device; assignment asks for the
+ *     real one. The watchdog never received rotation signals from the full
+ *     beat either, so it gets commands only;
  *   - #8318 §6.2 (main agent only): records `rebindProtocolVersion`, non-sticky
  *     like the full beat, and returns the signed `rebind` directive while the
  *     device is the source of an open reattach intent, plus
@@ -74,6 +77,13 @@ const TERMINAL_DEVICE_STATUSES: Array<'decommissioned' | 'quarantined'> = ['deco
  *     rollback observations, audit events) and resolves nothing else (no
  *     update policy, upgrade target, remote access, topology, helper or
  *     feature policy, merged configuration).
+ *
+ * Both roles' responses carry `parked: true` (#8318 wave D-1a), the one
+ * explicit signal of this state: the full beat never carries the field, so a
+ * successful beat without it tells the agent it has been assigned. The agent
+ * suspends every loop the allow-list refuses while the field is present, and
+ * resumes them (re-sending its startup inventory) on the first beat without
+ * it. Additive: an agent that predates it ignores the key.
  *
  * The Go agent decodes a missing `helperEnabled` / `manageRemoteManagement` as
  * false (see the drain beat in ./heartbeat.ts), which is the intended parked
@@ -177,6 +187,8 @@ export async function respondParkedHeartbeat(
         authenticatedWithPreviousToken: credentialState.authenticatedWithPreviousToken,
         pendingTokenPresented: credentialState.pendingTokenPresented,
         presentedTokenHash: agent.authTokenHash,
+        // #8318 spec §10.4: the parked certificate is never renewed.
+        allowCertRenewal: false,
       });
       return { found: true, maintenance };
     },
@@ -202,7 +214,7 @@ export async function respondParkedHeartbeat(
   );
 
   if (isWatchdog) {
-    return c.json({ commands, containment: { networkIsolation: null }, ...scoped.maintenance });
+    return c.json({ parked: true, commands, containment: { networkIsolation: null }, ...scoped.maintenance });
   }
 
   // #8318 §6.2 — outside every DB context (#1105), as on the full beat.
@@ -225,6 +237,7 @@ export async function respondParkedHeartbeat(
   ]);
 
   return c.json({
+    parked: true,
     containment: { networkIsolation: null },
     commands,
     ...scoped.maintenance,

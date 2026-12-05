@@ -19,6 +19,8 @@ export default defineConfig({
       components: {
         // Site-wide CTA that points docs readers back to the product.
         Banner: './src/components/DocsCTABanner.astro',
+        // Adds JSON-LD (Organization on every page, Article on content pages).
+        Head: './src/components/Head.astro',
       },
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/LanternOps/breeze' },
@@ -132,8 +134,10 @@ export default defineConfig({
                 { slug: 'features/workload-inventory' },
                 { slug: 'features/time-sync' },
                 { slug: 'features/performance-metrics' },
+                { slug: 'features/disk-space-over-time' },
                 { slug: 'features/network-connections' },
                 { slug: 'features/snmp' },
+                { slug: 'features/printer-supplies' },
                 { slug: 'features/bandwidth-monitoring' },
                 { slug: 'features/network-baselines' },
                 { slug: 'features/network-intelligence' },

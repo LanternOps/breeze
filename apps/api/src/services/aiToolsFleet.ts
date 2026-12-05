@@ -31,7 +31,6 @@ import {
   devicePatches,
   patchJobs,
   patchJobResults,
-  patchRollbacks,
 } from '../db/schema/patches';
 import {
   deviceGroups,
@@ -80,7 +79,7 @@ async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly strin
 import type { AiTool } from './aiTools';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
-import { createDraftDeployment } from './deploymentWrites';
+import { createDraftDeployment, ForeignTargetDeviceIdsError, foreignTargetDeviceRefusal } from './deploymentWrites';
 import { type UserPermissions } from './permissions';
 import { aiCallerPermissions } from './aiToolCallerPermissions';
 import {
@@ -114,6 +113,7 @@ import { assertReportExecutionPreflight } from './reportGenerationService';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from './deviceGroupDelete';
 import { validateManualMembershipDevices } from './groupMembership';
 import { aiQueueCommandForExecution } from './aiDispatch';
+import { queuePatchRollbacks } from './patchRollback';
 import { CommandTypes } from './commandTypes';
 import { captureException } from './sentry';
 import { splitByOrg, type SplitByOrg } from './aiToolSplitByOrg';
@@ -1040,18 +1040,30 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (!resolvedOrg.orgId) return JSON.stringify({ error: resolvedOrg.error ?? 'Organization context required' });
         const orgId = resolvedOrg.orgId;
         // Same shared writer as POST /deployments: refuses a site- or
-        // device-restricted caller before inserting.
-        const dep = await createDraftDeployment(auth, {
-          orgId,
-          name: input.name as string,
-          type: input.type as string,
-          payload: input.payload as Record<string, unknown>,
-          targetType: input.targetType as string,
-          targetConfig: input.targetConfig as Record<string, unknown>,
-          rolloutConfig: input.rolloutConfig as Record<string, unknown>,
-          schedule: (input.schedule as Record<string, unknown>) ?? null,
-          createdBy: auth.user.id,
-        });
+        // device-restricted caller before inserting, and refuses target
+        // device ids the organization does not own before the draft is
+        // persisted. The refusal is returned verbatim instead of thrown: a
+        // thrown error would reach sanitizeThrownToolError, whose generic
+        // message would leave the model blind to the offending ids.
+        let dep: Awaited<ReturnType<typeof createDraftDeployment>>;
+        try {
+          dep = await createDraftDeployment(auth, {
+            orgId,
+            name: input.name as string,
+            type: input.type as string,
+            payload: input.payload as Record<string, unknown>,
+            targetType: input.targetType as string,
+            targetConfig: input.targetConfig as Record<string, unknown>,
+            rolloutConfig: input.rolloutConfig as Record<string, unknown>,
+            schedule: (input.schedule as Record<string, unknown>) ?? null,
+            createdBy: auth.user.id,
+          });
+        } catch (err) {
+          if (err instanceof ForeignTargetDeviceIdsError) {
+            return JSON.stringify(foreignTargetDeviceRefusal(err.deviceIds));
+          }
+          throw err;
+        }
 
         return JSON.stringify({ success: true, deploymentId: dep?.id, name: dep?.name });
       }
@@ -1719,19 +1731,42 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (!Array.isArray(input.deviceIds) || input.deviceIds.length === 0) return JSON.stringify({ error: 'deviceIds is required for rollback' });
         if (!orgId) return JSON.stringify({ error: 'Organization context required' });
 
-        // Validate the device is accessible; its own org is authoritative (#7827).
-        const device = await resolveDeviceOrg(auth, (input.deviceIds as string[])[0]!);
-        if (!device) return JSON.stringify({ error: 'Device not found or access denied' });
-
-        const [rollback] = await db.insert(patchRollbacks).values({
-          deviceId: device.id,
+        // #12492: the same rollback as POST /patches/:id/rollback, for every
+        // listed device. Each device's own org is authoritative (#7827), and
+        // the site axis is app-layer only (RLS does NOT enforce it).
+        const rollback = await queuePatchRollbacks({
           patchId: input.patchId as string,
+          deviceIds: input.deviceIds as string[],
           reason: (input.notes as string) ?? 'Initiated via AI assistant',
-          status: 'pending',
           initiatedBy: auth.user.id,
-        }).returning();
-
-        return JSON.stringify({ success: true, rollbackId: rollback?.id, message: 'Rollback initiated' });
+          canAccess: (d) => auth.canAccessOrg(d.orgId) && !deviceSiteDenied(auth, d.siteId, d.id),
+          queue: (d, type, payload) =>
+            aiQueueCommandForExecution(auth, 'manage_patches', d.id, type, payload, { userId: auth.user.id, expectedOrgId: d.orgId }),
+        });
+        if (!rollback) return JSON.stringify({ error: 'Patch not found' });
+        const { queued, failed, skipped } = rollback;
+        if (rollback.accessibleDevices.length === 0) {
+          return JSON.stringify({
+            error: 'No rollback was queued: each device was not found or access denied, or does not have this patch installed (see skipped).',
+            skipped,
+          });
+        }
+        if (queued.length === 0) {
+          return JSON.stringify({
+            success: false,
+            error: `No rollback was queued: all ${failed.length} device(s) refused it (see failed[]).`,
+            queued,
+            failed,
+            skipped,
+          });
+        }
+        return JSON.stringify({
+          success: failed.length === 0,
+          message: `Rollback queued for ${queued.length} device(s)` + (failed.length > 0 ? `; ${failed.length} refused it (see failed[])` : '') + '.',
+          queued,
+          failed,
+          skipped,
+        });
       }
 
       if (action === 'device_history') {

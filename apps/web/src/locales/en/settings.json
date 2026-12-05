@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Fix memory",
       "fleetDesignReport": "Fleet design"
+    },
+    "stop": {
+      "action": "Stop",
+      "ariaLabel": "Stop the {{agent}} run",
+      "confirmTitle": "Stop this run?",
+      "confirmBody": "The run stops at its next step and nothing further runs. Anything it has already done is not undone.",
+      "confirmBodyAwaitingApproval": "Its pending approval steps are left for an approver to decide or let expire.",
+      "confirm": "Stop run",
+      "stopped": "Run stopped. Nothing further will run.",
+      "failed": "Could not stop the run.",
+      "alreadyStopped": "This run was already stopped.",
+      "alreadyFinished": "This run had already finished, so there was nothing to stop.",
+      "reasons": {
+        "stoppedByUser": "Stopped by a person",
+        "agentDisabled": "Stopped because the agent was switched off"
+      }
     }
   },
   "aiDataPolicy": {
@@ -2940,6 +2956,7 @@
       "noPatchAgent": "No patch agent applies to this organization.",
       "actRecipientsUnreachable": "The selected notification roles have no active members, so nobody could be asked. Pick a role that has members before enabling act mode.",
       "invalidScriptIds": "One or more scripts can't be authorized for this agent.",
+      "toolAllowlistTooLong": "This agent can have at most {{max}} tool permissions. You selected {{selected}}. Untick capabilities this agent doesn't need.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "not a script this agent's owner can see",
@@ -3037,7 +3054,6 @@
       "protectedServices": "Protected services",
       "protectedPaths": "Protected paths",
       "protectedRegistryKeys": "Protected registry keys",
-      "maxDevicesPerRun": "Max devices per run",
       "maxRunsPerHour": "Max runs per hour",
       "maxBudgetCentsPerDay": "Daily budget (cents)",
       "wallClockSeconds": "Max run duration (seconds)",
@@ -3066,6 +3082,8 @@
       "supervisedActionKeysFailed": "Couldn't load the policy-decidable action list, so unattended authorization can't be changed right now.",
       "ticketAutonomousWrites": "Autonomous ticket writes",
       "ticketAutonomousWritesHint": "Org override only — autonomous ticket writes require act mode and this org-level opt-in",
+      "ticketWorkRuns": "Diagnose ticket devices",
+      "ticketWorkRunsHint": "Org override only. When a ticket's device is confirmed, the helpdesk agent reads that device and adds a private findings note. It changes nothing without an approval.",
       "alertCategories": "Alert categories",
       "alertCategoriesHint": "Only alerts whose template category is listed here wake this agent. Leave empty for any category. Patch alerts carry \"patching\".",
       "alertCategoriesPlaceholder": "e.g. patching, monitor",
@@ -3661,6 +3679,228 @@
           "insufficientFollowup": "This window is too short to observe the outcome for enough items. Try a longer window.",
           "insufficientAuthority": "You do not have the time-entry permission needed to see recorded technician minutes.",
           "siteRestricted": "The measured comparison is not shown for site-restricted access, because it aggregates across a whole organization."
+        }
+      },
+      "helpdesk": {
+        "title": "Helpdesk drafts and approvals",
+        "loading": "Loading helpdesk drafts and approvals…",
+        "error": "Could not load helpdesk drafts and approvals.",
+        "draftsHeading": "AI reply drafts by type",
+        "agent": "Agent",
+        "replyClass": "Reply type",
+        "acceptance": "Sent unchanged",
+        "acceptanceHint": "Share of drafts a technician decided on that were sent without changes. Edited sends are counted separately.",
+        "sentEdited": "Sent after edits",
+        "discarded": "Discarded",
+        "superseded": "Replaced by a newer draft",
+        "pending": "Not decided yet",
+        "approvalsHeading": "Approvals on ticket runs",
+        "cardsPerTicket": "Approvals per ticket",
+        "minutesToDecision": "Median minutes to a decision",
+        "expiredUndecided": "Expired without a decision",
+        "agentFallback": "Helpdesk agent",
+        "omittedSiteRestricted": "Hidden because your access is limited to some sites.",
+        "empty": "No AI drafts or ticket approvals in this period.",
+        "truncated": "Showing the 100 busiest rows."
+      }
+    },
+    "wispTrust": {
+      "title": "What Wisp proposed",
+      "intro": "What Wisp proposed in this organization, who accepted it, and whether the fixes held. Read this before letting Wisp do more on its own.",
+      "noOrg": "Choose an organization to see what Wisp proposed there.",
+      "withheld": "Wisp's record is shown only to people who can see the whole organization.",
+      "loading": "Loading Wisp's record…",
+      "error": "Couldn't load Wisp's record.",
+      "retry": "Try again",
+      "empty": "Wisp proposed nothing in this organization in this period.",
+      "totals": "All kinds of fix",
+      "pausedBadge": "Paused",
+      "unclassified": "Older proposals that could not be sorted by kind of fix: {{n}}.",
+      "legacyOmitted": "Older proposals not counted here: {{n}}.",
+      "droppedOperations": "Kinds of fix that could not be shown: {{n}}. The totals still count them.",
+      "groups": {
+        "proposals": "Proposals",
+        "outcomes": "What happened",
+        "held": "Whether fixes held"
+      },
+      "columns": {
+        "proposed": "Proposed",
+        "notSent": "Not sent (Record only or held back)",
+        "awaitingApproval": "Waiting for approval",
+        "acceptedByPerson": "Approved by a person",
+        "acceptedByPolicy": "Approved by policy",
+        "declined": "Denied",
+        "expiredOrWithdrawn": "Expired or withdrawn",
+        "done": "Done",
+        "failed": "Failed after it was sent",
+        "indeterminate": "May have run; no result came back",
+        "notRunRunning": "Not run: the service was running",
+        "notRunUnconfirmed": "Not run: could not confirm the service was down",
+        "notRunOther": "Approved, not run for another reason",
+        "held": "Held",
+        "didNotHold": "Did not hold",
+        "unknown": "Could not tell",
+        "checking": "Still checking",
+        "notChecked": "Cannot be checked",
+        "notRunWithdrawn": "Withdrawn by Wisp before sending",
+        "notRunNotDelivered": "Not sent: the device could not be reached"
+      },
+      "operation": {
+        "restartService": "Restart a service",
+        "other": "Other fix {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} of {{bar}} verified fixes from Wisp's own assessments, over the last 30 days.",
+        "promoted": "People have approved this fix for decisions by policy.",
+        "blocked": {
+          "not_policy_decidable": "Policy never decides this kind of fix.",
+          "needs_partner_baseline": "It needs a baseline set for every organization first.",
+          "has_failures": "Held back: a recent attempt failed or did not hold.",
+          "below_assessment_threshold": "Not enough verified fixes yet.",
+          "too_recent": "The first verified fix is too recent.",
+          "not_pilot": "Only restarting a service can be promoted for now."
+        }
+      },
+      "suspended": {
+        "heading": "Paused fixes",
+        "label": "Paused: a fix Wisp ran here failed or did not hold. Wisp will not apply it on its own until someone reviews the failures.",
+        "failed": "Failed after it was sent, on {{device}}, {{when}}",
+        "didNotHold": "Did not hold, on {{device}}, {{when}}",
+        "unknownDevice": "a device that is no longer listed",
+        "none": "No fix is paused.",
+        "error": "Couldn't load the paused fixes.",
+        "incomplete": "Some paused fixes could not be shown. Try again before deciding anything.",
+        "more": "Show more",
+        "moreError": "Couldn't load more. Try again.",
+        "unconfirmed": "Could not confirm whether it ran, on {{device}}, {{when}}.",
+        "lateCompleted": "The device has since reported that it ran.",
+        "lateFailed": "The device has since reported that it failed."
+      },
+      "ack": {
+        "button": "Acknowledge {{n}} selected",
+        "max": "You can acknowledge at most {{max}} at a time.",
+        "title": "Acknowledge failures",
+        "body": "Acknowledging these failures lets Wisp's policy consider this fix again. It does not apply anything now. Say what you checked.",
+        "listHeading": "You are acknowledging:",
+        "reasonLabel": "What you checked",
+        "code": "Code from your authenticator app",
+        "passkey": "Breeze will ask for your passkey when you confirm.",
+        "noFactor": "Acknowledging failures needs a second factor. Set one up first.",
+        "profileLink": "Open your profile",
+        "confirm": "Acknowledge",
+        "confirming": "Acknowledging…",
+        "cancel": "Cancel",
+        "success": "Failures acknowledged.",
+        "failed": "Couldn't acknowledge these failures.",
+        "stepUp": "Breeze needs you to confirm it is you again. Try again.",
+        "changed": "Something changed since you opened this list. Reload and review again.",
+        "reload": "Reload the list",
+        "invalidCode": "That code did not work. Enter a new one.",
+        "stepUpUnavailable": "Breeze could not confirm it is you. Try again.",
+        "done": "Acknowledged: {{n}}.",
+        "sentUnread": "Sent. The list below is what Breeze holds now.",
+        "alreadyAcknowledged": "Someone else had already acknowledged {{n}} of them.",
+        "stillSuspended": "This fix is still paused: other failures still need review.",
+        "twoFactorOff": "Acknowledging failures needs two-factor authentication, which is not available on this server.",
+        "reasonCount": "{{n}} of {{max}} characters",
+        "noWrite": "Only people who can manage AI agents can acknowledge these failures.",
+        "systemScope": "Failures are acknowledged from an organization or partner session, not a system session."
+      },
+      "promotion": {
+        "heading": "Promotion",
+        "intro": "A promotion records that two people trust Wisp to restart services here. It does not let Wisp act on its own yet.",
+        "progress": "Proven restarts: {{n}} of {{bar}}.",
+        "earliest": "First proven restart: {{date}}.",
+        "blocked": {
+          "not_pilot": "Only restarting a service can be promoted for now.",
+          "has_failures": "A promotion cannot be requested now: a fix in this period failed or did not hold.",
+          "below_assessment_threshold": "Not enough proven restarts yet to request a promotion.",
+          "too_recent": "The first proven restart is less than {{days}} days old, so a promotion cannot be requested yet.",
+          "already_promoted": "This fix is already promoted."
+        },
+        "secondPerson": "A second person must approve a promotion. One person alone cannot promote this fix.",
+        "request": "Request promotion",
+        "requesting": "Requesting…",
+        "requested": "Promotion requested. It is waiting for a second person to approve it.",
+        "pending": "{{requestedBy}} requested a promotion on {{date}}. It is waiting for a second person to approve it.",
+        "evidenceOff": "Collecting proof is switched off on this server. New restarts are not proven, so a promotion cannot be requested.",
+        "removeFirst": "Remove this promotion before requesting a new one.",
+        "baselineOff": "A promotion can be requested only while your partner's triage agent is switched on and is the one this organization uses.",
+        "noSecondPerson": "Nobody else here can approve a promotion, so you cannot request one.",
+        "requestFailed": "Couldn't request the promotion.",
+        "current": "Promoted by {{requestedBy}} and {{approvedBy}} on {{date}}. Unattended action is off.",
+        "ended": "Promoted by {{requestedBy}} and {{approvedBy}} on {{date}}. This promotion no longer counts.",
+        "endedBy": {
+          "revoked": "It was removed.",
+          "adverse_after": "A failure after the promotion ended it.",
+          "baseline_replaced": "The agent it was granted to has been replaced."
+        },
+        "noWrite": "Only people who can manage AI agents can request or remove a promotion.",
+        "remove": "Remove promotion",
+        "removeTitle": "Remove this promotion?",
+        "removeBody": "Wisp's restarts here will no longer count as promoted. A new promotion needs enough proven restarts and two people again. Nothing changes on any device.",
+        "removeReasonLabel": "Why (optional)",
+        "removeConfirm": "Remove",
+        "removing": "Removing…",
+        "removeCancel": "Cancel",
+        "removed": "Promotion removed.",
+        "removeFailed": "Couldn't remove the promotion.",
+        "errors": {
+          "disabled": "Promotions are switched off on this server.",
+          "noPromotion": "That promotion no longer exists. The record below shows what is current.",
+          "alreadyRevoked": "Someone already removed this promotion.",
+          "personRequired": "Only a signed-in person can remove a promotion.",
+          "notAccepted": "The server did not accept this request. It may be running an older version of Breeze.",
+          "noSecondApprover": "No second person can approve this promotion here, so it was not requested."
+        }
+      },
+      "unattended": {
+        "heading": "Acting on its own",
+        "notAvailable": "Acting on its own is not available here.",
+        "blocked": "Wisp is paused from acting on its own here until someone reviews an earlier attempt.",
+        "on": "Wisp can restart a stopped service here on its own, under your policy.",
+        "off": "Wisp is not acting on its own here yet.",
+        "needPolicy": "Your AI agent policy has not allowed it.",
+        "needPromotion": "This kind of restart is not promoted.",
+        "needLevel": "The Wisp level is lower than acting within policy.",
+        "numberUnavailable": "not available",
+        "ofTotal": "{{value}} of {{total}}",
+        "missing": "({{n}} could not be counted)",
+        "canaryUnavailable": "The numbers for acting on its own are not available.",
+        "canaryIntro": "Attempts Wisp's policy authorised in this period: {{n}}.",
+        "suspensions": "Pauses waiting for a person: {{open}}. Reviewed too slowly: {{breaches}}.",
+        "unattributed": "Counted for this organization and kind of restart in this period, but not tied to this grant: {{proposals}} proposals, {{candidates}} eligible, {{askRows}} sent to a person.",
+        "rows": {
+          "provenHolds": "Proven restarts that held, against the bar of {{bar}}",
+          "authorized": "Authorised by policy",
+          "claimed": "Claimed for sending",
+          "deviceResult": "The device reported a result",
+          "provenHold": "Held, as proven afterwards",
+          "failedResults": "The device reported a failure",
+          "didNotHold": "Did not hold, as proven afterwards",
+          "socketAccepted": "Accepted by the connection to the device",
+          "notSent": "Authorised but never sent",
+          "couldNotConfirm": "Could not confirm whether it ran",
+          "withdrawn": "Withdrawn before sending",
+          "deviceTimeouts": "The device did not answer in time",
+          "handedToPerson": "Handed to a person instead",
+          "lateFailureRevocations": "Promotions ended by a late failure",
+          "proposedAnyway": "Proposed although Wisp could not act",
+          "exposureUsed": "How much of the allowed exposure was used",
+          "auditComplete": "Attempts with a complete record"
+        },
+        "unavailable": {
+          "not_persisted": "not recorded",
+          "stored_as_failed": "recorded as a failure",
+          "external": "measured outside Breeze"
+        },
+        "caveat": {
+          "different_population": "counts a different group",
+          "point_in_time": "as of now",
+          "external": "measured outside Breeze",
+          "first_gate_only": "first check only",
+          "individually_eligible_when_sampled": "each was eligible when sampled",
+          "claim_not_write": "counted when claimed, not when written"
         }
       }
     },
@@ -4930,6 +5170,14 @@
       "operationsCount_other": "{{selected}} of {{total}} operations",
       "capabilityCount_one": "{{count}} capability",
       "capabilityCount_other": "{{count}} capabilities",
+      "allowlistCapRefused_one": "That would add {{count}} tool permission, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "allowlistCapRefused_other": "That would add {{count}} tool permissions, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "highImpactConfirm": {
+        "title": "Grant {{capability}} operations?",
+        "message_one": "{{capability}} is a high-impact capability. This adds {{count}} operation this agent can use.",
+        "message_other": "{{capability}} is a high-impact capability. This adds {{count}} operations this agent can use.",
+        "confirm": "Grant"
+      },
       "summary": {
         "shadow_one": "Reads device, alert and fleet data; may propose {{operations}} operation across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",
         "shadow_other": "Reads device, alert and fleet data; may propose {{operations}} operations across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",
@@ -4984,7 +5232,7 @@
       "executesUnattendedList": "Executes {{list}} without a technician's approval.",
       "preauthorizedNote": "Some of these are pre-authorized operations, granted ahead of time through the four-eyes review process.",
       "neverTouchesEmpty": "Nothing is protected yet.",
-      "limits": "Up to {{devices}} per run, {{runs}}, {{minutes}} per run, a daily budget of {{budget}}, no more than {{fleetPercent}} of the fleet touched per day, and {{cooldown}} between runs on the same device.",
+      "limits": "Up to {{sweepDevices}} per sweep can be acted on without a person, {{runs}}, {{minutes}} per run, a daily budget of {{budget}}, no more than {{fleetPercent}} of the fleet touched per day, and {{cooldown}} between runs on the same device.",
       "approversNone": "No roles are configured yet, so nothing will be notified.",
       "mayPropose_one": "{{count}} operation across {{capabilityPhrase}}: {{breakdown}}.",
       "mayPropose_other": "{{count}} operations across {{capabilityPhrase}}: {{breakdown}}.",
@@ -5141,6 +5389,11 @@
       "errors": {
         "mfaRequired": "Resetting a circuit needs a session signed in with two-factor authentication. Sign in again with your second factor."
       }
+    },
+    "spendToday": {
+      "split": "Spent today in {{org}}: {{total}} (alert verdicts {{verdict}}, alert triage {{alertTriage}}, Wisp assessments {{assessment}}, other runs {{other}}).",
+      "total": "Spent today in {{org}}: {{total}}.",
+      "shareRule": "Alert verdicts, alert triage and Wisp assessments can each use up to {{percent}}% of the daily budget. Once one reaches its share, only that type is refused; other runs continue until the daily budget is used up."
     }
   },
   "apiKeyForm": {
@@ -5580,7 +5833,12 @@
     "networkError": "Network error",
     "networkErrorDuringRevoke": "Network error during revoke",
     "revoking": "Revoking…",
-    "revoke": "Revoke"
+    "revoke": "Revoke",
+    "toolListFull": "Tool list: Full",
+    "toolListProgressive": "Tool list: Progressive",
+    "toolListDefault": "Tool list: deployment default",
+    "toolListMixed": "Tool list: varies by connection",
+    "toolListHint": "Each person sets this for their own connection under Account → Connected apps."
   },
   "mFASettings": {
     "done": "Done",
@@ -8010,6 +8268,14 @@
         "invite": "Could not give portal access.",
         "bulkInvite": "Could not give portal access to the selected contacts."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Unconfirmed",
+      "confirm": "Confirm",
+      "confirmSelected": "Confirm {{count}} selected",
+      "confirmed": "Contact confirmed",
+      "hint": "Applies to new tickets from this contact.",
+      "failed": "The contact could not be confirmed."
     }
   },
   "scriptAuthoringPage": {

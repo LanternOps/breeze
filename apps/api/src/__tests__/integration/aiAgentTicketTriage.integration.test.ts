@@ -227,7 +227,7 @@ function agentAuthFor(scenario: TriageScenario, run: { id: string; orgId: string
 
 function fixtureProposal(overrides: Partial<TicketTriageProposal> = {}): TicketTriageProposal {
   return {
-    version: 1,
+    version: 2,
     summary: 'Printer spooler crashed twice this week; likely driver issue.',
     fields: { priority: { value: 'high', confidence: 0.95 } },
     draftReply: 'Hi — we found the cause and are rolling out a fix.',
@@ -823,7 +823,7 @@ describe('autonomous private-note lane — DB-enforced privacy + audit trail (#4
     expect(forged).toBeInstanceOf(Error);
     const cause = (forged as { cause?: { code?: string; constraint_name?: string } }).cause;
     expect(cause?.code).toBe('23514');
-    expect(cause?.constraint_name).toBe('ticket_comments_agent_note_private_chk');
+    expect(cause?.constraint_name).toBe('ticket_comments_agent_public_needs_reply_intent_chk');
 
     // Control: the identical row with is_public=false is accepted, so the
     // rejection above is the CHECK's scoped predicate and not some unrelated

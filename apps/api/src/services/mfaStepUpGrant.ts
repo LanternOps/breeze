@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import type { WispAcknowledgeKind } from '@breeze/shared';
 import { getRedis } from './redis';
 
 /**
@@ -83,6 +84,12 @@ export type StepUpOperation =
   // only accepts enabled=true. Turning it OFF is a kill switch and needs no
   // step-up.
   | 'pre_assignment_enable'
+  // Minting or rotating a holding-area deploy key (#8318 wave D-1): each opens
+  // a new way for devices to enroll into the partner's holding area. Mint is
+  // bound to { partnerId, imageLabel }; rotate to { partnerId, deployKeyId }
+  // (the key being rotated). Revoking only closes, so it needs no step-up.
+  | 'deploy_key_mint'
+  | 'deploy_key_rotate'
   // AI script authoring W04 (#5612): enabling the unattended lane on an org
   // is the same class of action as enabling agent act mode — a fresh MFA
   // proof, bound to the org AND to the value being set, so a grant minted to
@@ -182,7 +189,15 @@ export type StepUpOperation =
   // { deviceId, baselineVersion }, the opaque version of the exact baseline
   // and held key the operator reviewed (services/tpmBaseline), so a grant can
   // never accept a different key. Consumed after every refusal.
-  | 'device_tpm_baseline_accept';
+  | 'device_tpm_baseline_accept'
+  // Wisp autonomy ladder W02 (#12956, R9): acknowledging the adverse attempts
+  // that suspend a Wisp operation for the whole org. `requireMfa()` alone
+  // follows the tenant's MFA setting, so this proven-factor grant is what
+  // makes the acknowledgement a second-factor action. Bound by resourceDigest
+  // to the exact { orgId, opKey, attempts (id, kind, adverse time), reason }
+  // the person was shown (wispAcknowledgeResourceDigest), so a grant can never
+  // acknowledge an attempt the page did not show. Single-use, default TTL.
+  | 'wisp_acknowledge_failures';
 
 export interface StepUpGrant {
   id: string;
@@ -437,6 +452,69 @@ export function preAssignmentEnableResourceDigest(input: { partnerId: string }):
 }
 
 /**
+ * Source networks as bound into a deploy-key digest: trimmed, deduplicated
+ * and sorted, so the order an admin typed them in never changes the digest.
+ * Null means "any source" (mint) or "clear the list" (rotate); undefined (rotate
+ * only) means "inherit", kept distinct as the string 'inherit'.
+ */
+function canonicalSourceCidrs(cidrs: readonly string[] | null | undefined): string[] | null | 'inherit' {
+  if (cidrs === undefined) return 'inherit';
+  if (cidrs === null) return null;
+  return [...new Set(cidrs.map((c) => c.trim()))].sort();
+}
+
+/**
+ * Binding for minting a deploy key: the partner, the image label and every
+ * limit the key will carry, so a grant shown for one set of limits cannot
+ * save a wider one. The label is hashed exactly as the route accepts it
+ * (trimmed, case kept); an omitted allow-list is the same as null (any source).
+ */
+export function deployKeyMintResourceDigest(input: {
+  partnerId: string;
+  imageLabel: string;
+  expiresInDays: number;
+  maxUsage: number;
+  maxParked: number;
+  sourceCidrs?: readonly string[] | null;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'deploy_key_mint',
+    partnerId: canonicalId(input.partnerId),
+    imageLabel: input.imageLabel,
+    expiresInDays: input.expiresInDays,
+    maxUsage: input.maxUsage,
+    maxParked: input.maxParked,
+    sourceCidrs: canonicalSourceCidrs(input.sourceCidrs ?? null),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Binding for rotating one deploy key of one partner, with the successor's
+ * limits. An omitted maxUsage / maxParked / sourceCidrs is inherited from the
+ * old key and bound as such ('inherit'); a null sourceCidrs clears the list.
+ */
+export function deployKeyRotateResourceDigest(input: {
+  partnerId: string;
+  deployKeyId: string;
+  expiresInDays: number;
+  maxUsage?: number;
+  maxParked?: number;
+  sourceCidrs?: readonly string[] | null;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'deploy_key_rotate',
+    partnerId: canonicalId(input.partnerId),
+    deployKeyId: canonicalId(input.deployKeyId),
+    expiresInDays: input.expiresInDays,
+    maxUsage: input.maxUsage ?? 'inherit',
+    maxParked: input.maxParked ?? 'inherit',
+    sourceCidrs: canonicalSourceCidrs(input.sourceCidrs),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
  * The exact set of values a WIDENING transition on an already-enabled/-opted
  * -in unattended lane touches. Bound into the resource digest so a grant
  * minted to widen one set of fields cannot be replayed to save a DIFFERENT,
@@ -682,6 +760,56 @@ export function wispGrantResourceDigest(input: {
   // id, so it is left exactly as given (#10119).
   const canonical = `${canonicalId(input.grantorUserId)}:${canonicalId(input.partnerId)}:${input.orgId === null ? '*' : canonicalId(input.orgId)}:${input.requestedCeilingHash}`;
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * One Wisp attempt exactly as the acknowledgement page showed it: adverse
+ * (`failed`, `did_not_hold`) or, from W03b, `unconfirmed` (a policy-authorised
+ * attempt that could not be confirmed).
+ */
+export interface WispAcknowledgeResourceAttempt {
+  intentId: string;
+  kind: WispAcknowledgeKind;
+  /** The wire text of the adverse time (UTC, microseconds), hashed as given. */
+  adverseAt: string;
+}
+
+/**
+ * `wisp_acknowledge_failures` binding (#12956 W02, R9): the org, the
+ * operation, every attempt shown (id, kind, adverse time) and the reason.
+ *
+ *  - Attempts are put in canonical order (by lower-cased intent id, then kind,
+ *    then adverse time), so the digest does not depend on the order the page
+ *    listed them in. They are not deduplicated: the resource schema refuses a
+ *    repeated id, and a list with one is a different list.
+ *  - `orgId` and each `intentId` are uuid-typed at the source and folded with
+ *    `canonicalId`. `opKey`, `kind` and `adverseAt` are hashed exactly as
+ *    given: an op key is case-significant, and an adverse time a microsecond
+ *    apart is a different attempt.
+ *  - `reason` is trimmed, as it is stored.
+ */
+export function wispAcknowledgeResourceDigest(input: {
+  orgId: string;
+  opKey: string;
+  attempts: readonly WispAcknowledgeResourceAttempt[];
+  reason: string;
+}): `sha256:${string}` {
+  const attempts = input.attempts
+    .map((attempt) => ({ adverseAt: attempt.adverseAt, intentId: canonicalId(attempt.intentId), kind: attempt.kind }))
+    .sort((x, y) => compareText(x.intentId, y.intentId) || compareText(x.kind, y.kind) || compareText(x.adverseAt, y.adverseAt));
+  const canonical = JSON.stringify({
+    kind: 'wisp_acknowledge_failures',
+    orgId: canonicalId(input.orgId),
+    opKey: input.opKey,
+    attempts,
+    reason: input.reason.trim(),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/** Code-unit order, independent of locale. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export function passkeyRemovalResourceDigest(passkeyId: string): `sha256:${string}` {

@@ -85,7 +85,7 @@ ticketAiDraftsRoutes.post(
     if (!found) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
 
     try {
-      const result = await discardTicketDraft(id, draftId);
+      const result = await discardTicketDraft(id, draftId, actorFrom(c));
       return c.json({ data: result });
     } catch (err) {
       return handleServiceError(c, err);

@@ -51,7 +51,7 @@ func TestProtocolVersionsThisBuildImplements(t *testing.T) {
 	if backup.IntegrityProtocolVersion != 2 {
 		t.Fatalf("IntegrityProtocolVersion = %d, want 2", backup.IntegrityProtocolVersion)
 	}
-	if storagesession.WriteProtocolVersion != 1 {
-		t.Fatalf("WriteProtocolVersion = %d, want 1", storagesession.WriteProtocolVersion)
+	if storagesession.WriteProtocolVersion != 2 {
+		t.Fatalf("WriteProtocolVersion = %d, want 2", storagesession.WriteProtocolVersion)
 	}
 }

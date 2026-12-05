@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, integer, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, integer, index, unique } from 'drizzle-orm/pg-core';
 import { desc, sql } from 'drizzle-orm';
 import { organizations } from './orgs';
 import { discoveredAssets } from './discovery';
@@ -54,7 +54,11 @@ export const snmpDevices = pgTable('snmp_devices', {
   // OID specs on `poll_seq % SLOW_CADENCE_EVERY === 0`. Unused in W01.
   pollSeq: integer('poll_seq').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull()
-});
+}, (table) => ({
+  // Target of the network printer tables' composite (snmp_device_id, org_id) FKs
+  // (2027-02-03-100000-network-printers.sql).
+  idOrgUq: unique('snmp_devices_id_org_uq').on(table.id, table.orgId)
+}));
 
 export const snmpMetrics = pgTable('snmp_metrics', {
   id: uuid('id').primaryKey().defaultRandom(),

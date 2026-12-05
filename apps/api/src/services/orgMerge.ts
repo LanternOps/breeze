@@ -54,6 +54,7 @@ import {
   CUSTOM_RESOLVE_EXECUTORS,
   CUSTOM_WOULD_DROP_COUNTS,
   CUSTOM_WOULD_REVOKE_COUNTS,
+  CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS,
   type MergeTableOutcome,
 } from './orgMergeCustomExecutors';
 import { getOrgMergePolicies, type OrgMergePolicy } from './orgMergeRegistry';
@@ -1929,6 +1930,11 @@ export async function previewOrgMerge(
         notes.push(
           `this merge will EXPIRE ${expiredKeys} still-valid enrollment key belonging to the merged-away organization — pending installers using one will stop enrolling; mint a replacement under the surviving organization`,
         );
+      }
+      // Revocations on the SURVIVOR's side (today: its Wisp promotions).
+      for (const survivorRevoke of Object.values(CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS)) {
+        const revokedOnSurvivor = await scalarCount(survivorRevoke.count(survivorOrgId));
+        if (revokedOnSurvivor > 0) notes.push(survivorRevoke.note(revokedOnSurvivor));
       }
       const fencedTasks = await scalarCount(CUSTOM_WOULD_REVOKE_COUNTS.ai_operator_tasks!(loserOrgId));
       if (fencedTasks > 0) {

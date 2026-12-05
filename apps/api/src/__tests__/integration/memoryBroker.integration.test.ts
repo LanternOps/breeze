@@ -30,6 +30,7 @@ import {
 afterEach(cleanupMemoryBlocks);
 
 const ceiling = (f: MemoryFixture, over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: randomUUID(),
   revisionId: randomUUID(),
   partnerId: f.partnerA,

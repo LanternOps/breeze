@@ -19,6 +19,7 @@ import {
   type ChatConversation,
   type ChatMessage,
 } from '@/lib/endpointChat';
+import { randomUuid } from '@/lib/randomUuid';
 
 export interface DeviceChatPanelProps {
   deviceId: string;
@@ -60,7 +61,7 @@ const KNOWN_ERRORS = new Set([
 ]);
 
 function newId(): string {
-  return crypto.randomUUID();
+  return randomUuid();
 }
 
 function bodyIssueKeys(body: string): string[] {

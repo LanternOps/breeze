@@ -9,6 +9,10 @@ export * from './permissions';
 // by api, agent helpers, and the web layer). See ./configFeatureTypes.ts (#2004).
 export * from './configFeatureTypes';
 
+// Event types a policy automation (and the AI tool that authors one) may offer;
+// published-only, contract-tested against the API publishers (#12710).
+export * from './policyAutomationEventTypes';
+
 // Canonical in-app notification types shared by API filters and web UI.
 export * from './notificationTypes';
 
@@ -26,6 +30,10 @@ export * from './googleDwdScopes';
 // Fix memory (AI Suggested Fixes W1): proof rule, outcome states, origins,
 // alert resolution reasons. Leaf module, no imports.
 export * from './fixMemory';
+
+// The reason an approval decide's expiry answer names when the request's
+// target was removed. Leaf module, no imports.
+export * from './approvalDecideRefusals';
 
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';

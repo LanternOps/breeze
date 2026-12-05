@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_AGENT_TRIGGER_KINDS, REMEDIATION_TRIGGER_KINDS, REMEDIATION_TRIGGER_KEY_MAX, buildTriggerKey, sweepTriggerKey, parseSweepTriggerKey, alertTriggerKey, monitorTriggerKey } from '../index';
+import { AI_AGENT_TRIGGER_KINDS, REMEDIATION_TRIGGER_KINDS, REMEDIATION_TRIGGER_KEY_MAX, buildTriggerKey, sweepTriggerKey, parseSweepTriggerKey, alertTriggerKey, monitorTriggerKey, wispAssessmentTriggerKey } from '../index';
 
 describe('remediation trigger catalog', () => {
   it('contains every agent trigger without duplicates', () => {
@@ -51,6 +51,12 @@ describe('trigger keys', () => {
     expect(parseSweepTriggerKey('')).toBeNull();
     expect(parseSweepTriggerKey(null)).toBeNull();
     expect(parseSweepTriggerKey(undefined)).toBeNull();
+  });
+
+  it('knows the wisp_assessment kind and builds its concern key', () => {
+    expect(REMEDIATION_TRIGGER_KINDS).toContain('wisp_assessment');
+    expect(wispAssessmentTriggerKey('C1')).toBe('wisp_assessment:concern:C1');
+    expect(wispAssessmentTriggerKey(null)).toBeNull();
   });
 
   it('builds alert and monitor keys with stable fallbacks', () => {

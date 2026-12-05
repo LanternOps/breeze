@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import type { TicketTemplateVars } from '@breeze/shared';
+import { customerTicketNumber, type TicketTemplateVars } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
@@ -215,7 +215,8 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   const templateVars = useMemo<TicketTemplateVars>(() => {
     if (!ticket) return {};
     const vars: TicketTemplateVars = {
-      ticket_number: ticket.internalNumber ?? '',
+      // The number the customer sees (#12865): this text is sent to them.
+      ticket_number: customerTicketNumber(ticket) ?? '',
       ticket_subject: ticket.subject ?? '',
       requester_name: ticket.submitterName ?? '',
       requester_email: ticket.submitterEmail ?? '',
@@ -402,6 +403,22 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
       return false; // already toasted by runAction
     }
   }, [ticketId, afterMutation]);
+
+  // Technician confirms the ticket's device link. Not routed through `mutate`:
+  // a 409 TICKET_DEVICE_CHANGED needs its own copy, which `mutate` cannot map.
+  const onConfirmDevice = useCallback((deviceId: string) => {
+    void runAction({
+      request: () => fetchWithAuth(`/tickets/${ticketId}/device/confirm`, { method: 'POST', body: JSON.stringify({ deviceId }) }),
+      errorFallback: t('ticketFocus.endpoint.link.confirmFailed'),
+      successMessage: t('ticketFocus.endpoint.link.confirmedToast'),
+      friendly: (code) => (code === 'TICKET_DEVICE_CHANGED' ? t('ticketFocus.endpoint.link.changed') : undefined),
+      onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
+    }).then(() => afterMutation()).catch((err) => {
+      if (!(err instanceof ActionError)) throw err;
+      // The device changed under the technician: show the current link, not the stale one.
+      if (err.code === 'TICKET_DEVICE_CHANGED') void load({ background: true });
+    });
+  }, [ticketId, afterMutation, load, t]);
 
   // Generic field PATCH — saves any { subject } / { description } / etc. patch.
   // afterMutation with the optimistic patch paints the change locally and
@@ -852,6 +869,8 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
             onChecklistCounts={setChecklistCounts}
             canSavePartnerWideChecklist={canSavePartnerWideChecklist}
             endpoint={endpoint}
+            onConfirmDevice={onConfirmDevice}
+            onContactConfirmed={() => void load({ background: true })}
           />
         </aside>
       </div>

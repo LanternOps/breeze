@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} file",
     "speedValue": "{{value}}/s",
     "etaValue": "circa {{value}} rimanenti",
+    "writerWaitLabel": "In attesa del rilascio dell’esecuzione interrotta",
+    "writerWaitRemaining": "inizia tra circa {{value}}",
+    "writerWaitExplain": "Un’esecuzione precedente di questo backup è stata interrotta. La successiva attende che la prima non possa più scrivere nello stesso snapshot, così i dati non si mescolano mai. Non c’è alcun guasto: il backup parte da solo.",
     "created": "Creato",
     "updated": "Aggiornato",
     "files": "File",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
+      "waiting_for_previous_run": "In attesa del rilascio di un’esecuzione interrotta",
       "resuming": "Ripresa di un backup interrotto",
       "scanning": "Analisi dei file",
       "backing_up": "Backup in esecuzione"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Caricamento chiavi di crittografia...",
     "encryptionKeys": "Chiavi di crittografia",
-    "createKey": "Crea chiave",
-    "keyName": "Nome chiave",
-    "eGProductionBackupKey": "es. Chiave backup produzione",
-    "keyType": "Tipo chiave",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Crea",
-    "cancel": "Annulla",
-    "keyCreatedSuccessfully": "Chiave creata correttamente",
-    "saveThisKeyHashSecurelyItWillNot": "Salva questo hash della chiave in modo sicuro. Non verrà mostrato di nuovo.",
     "noEncryptionKeysConfigured": "Nessuna chiave di crittografia configurata.",
     "name": "Nome",
     "type": "Tipo",
     "status": "Stato",
     "created": "Creata",
     "expires": "Scade",
-    "actions": "Azioni",
-    "rotate": "Ruota",
-    "deactivate": "Disattiva",
-    "rotateEncryptionKey": "Ruota chiave di crittografia",
-    "thisWillGenerateANewKeyAndMark": "Verrà generata una nuova chiave e la chiave corrente verrà contrassegnata come ruotata. I backup esistenti crittografati con la vecchia chiave resteranno accessibili.",
-    "confirmRotate": "Conferma rotazione"
+    "unavailableNotice": "Le chiavi di crittografia lato client non sono ancora disponibili. Le chiavi elencate qui non vengono usate per crittografare alcun backup.",
+    "providerEncryptionNote": "Oggi i backup sono crittografati a riposo dal provider di archiviazione, quando la destinazione lo supporta (crittografia lato server di Amazon S3).",
+    "statusActive": "Attiva",
+    "statusInactive": "Inattiva"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Caricamento VM Hyper-V...",
@@ -538,10 +530,14 @@
     "destination": "Destinazione",
     "restoreToAStagingFolderOrProvideAn": "Ripristina in una cartella di staging sul dispositivo o in un percorso a tua scelta.",
     "stagingFolder": "Cartella di staging sul dispositivo",
-    "stagingFolderHint": "I file vengono salvati nella directory temporanea del dispositivo (breeze-restore); gli originali non vengono mai sovrascritti.",
+    "stagingFolderHint": "I file vengono salvati in una cartella di staging nella directory dei dati dell'agente Breeze; gli originali non vengono mai sovrascritti.",
     "alternatePath": "Percorso alternativo",
     "alternatePathPlaceholder": "ad es. D:\\Restored o /var/restore",
     "alternatePathRequired": "Inserisci un percorso di destinazione per continuare.",
+    "alternatePathLayoutHint": "Ogni file mantiene il percorso originale completo in questa cartella. Ad esempio, C:\\Users\\a\\report.docx, ripristinato in D:\\Restored, finisce in D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} è la radice di un'unità o di una condivisione. Ogni file mantiene il percorso completo sotto la destinazione, quindi se i file provengono da questa unità, un ripristino qui sovrascrive ogni originale. Per conservare gli originali, scegli invece una cartella nuova e vuota.",
+    "rootTargetConfirm": "Sovrascrivi i file originali",
+    "reviewOverwritesOriginals": "Sovrascrive i file originali nei loro percorsi originali.",
     "restoreToANewFolder": "Ripristina in una nuova cartella.",
     "reviewConfirm": "Rivedi e conferma",
     "confirmTheRestoreSummaryBeforeStarting": "Conferma il riepilogo del ripristino prima di iniziare.",
@@ -561,6 +557,7 @@
     "commandTarget": "Comando / destinazione",
     "command": "Comando:",
     "targetPath": "Percorso destinazione:",
+    "restoredTo": "File scritti in:",
     "completed": "Completato:",
     "noRestoreHistoryYetStartARestoreTo": "Nessuna cronologia di ripristino. Avvia un ripristino per caricare qui i dettagli del risultato in tempo reale.",
     "recentRestoreHistory": "Cronologia ripristini recente",
@@ -1245,6 +1242,10 @@
       "label": "Problema di archiviazione",
       "hint": "Breeze non è riuscito a scrivere nella destinazione del backup, oppure l’autorizzazione al caricamento è scaduta. Verifica la configurazione dell’archiviazione, le credenziali e lo spazio libero."
     },
+    "staging_volume_low": {
+      "label": "Spazio insufficiente sull’unità di staging",
+      "hint": "L’host Hyper-V ha esaurito lo spazio per la copia temporanea che crea di ogni VM prima del caricamento. Libera spazio sul volume indicato nel messaggio o sposta lo staging su un volume con più spazio (vedi la documentazione dei backup Hyper-V)."
+    },
     "agent": {
       "label": "Problema dell’agente",
       "hint": "Il componente di backup sul dispositivo si è arrestato in modo imprevisto. Aggiorna l’agente ed esegui di nuovo il backup. Se continua a succedere, controlla i log dell’agente sul dispositivo."
@@ -1270,6 +1271,9 @@
   "failureCause": {
     "storage_access_denied": {
       "hint": "La destinazione del backup ha rifiutato la richiesta. Verifica che la chiave di accesso sia valida e abbia permessi di scrittura, la policy del bucket e lo stato dell’account di archiviazione, quindi esegui Testa connessione."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Il provider di archiviazione ha rifiutato la richiesta perché è stato raggiunto un limite o una quota dell’account. Aumenta il limite o libera spazio presso il provider. I limiti giornalieri si azzerano automaticamente."
     },
     "storage_not_found": {
       "hint": "La destinazione del backup segnala che il bucket o i suoi oggetti non esistono. Verifica che il bucket esista ancora e che nessuna regola di ciclo di vita elimini i dati di backup."

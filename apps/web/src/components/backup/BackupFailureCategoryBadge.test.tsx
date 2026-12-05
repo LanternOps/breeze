@@ -17,6 +17,10 @@ const EN_COPY: Record<BackupFailureCategory, { label: string; hint: string }> = 
     label: 'Storage problem',
     hint: 'Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space.',
   },
+  staging_volume_low: {
+    label: 'Staging drive low on space',
+    hint: 'The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs).',
+  },
   agent: {
     label: 'Agent problem',
     hint: "The backup component on the device stopped unexpectedly. Update the agent and run the backup again. If it keeps happening, check the device's agent logs.",
@@ -94,6 +98,14 @@ describe('BackupFailureCategoryBadge cause (#11768)', () => {
 
     expect(screen.getByText(/refused the request/)).toBeTruthy();
     expect(screen.queryByText(EN_COPY.storage.hint)).toBeNull();
+  });
+
+  it('points a provider cap at the provider account, not at the key or bucket (#12623)', () => {
+    render(<BackupFailureCategoryBadge category="storage" cause="storage_cap_exceeded" showHint />);
+
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/account cap or quota was reached/);
+    expect(text).not.toMatch(/bucket policy|access key/i);
   });
 
   it('never tells the user their bucket is at fault for a provider-side operation failure', () => {

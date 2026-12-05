@@ -655,6 +655,21 @@ it('self-manages POST /ai/agents/:id/runs and no sibling agent route', () => {
   expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/fleet-design/runs')).toBe(false);
 });
 
+// #12956 W03b — the Wisp trust and canary reports open their own snapshot; the
+// suspensions page and the acknowledgement keep the ambient request tx.
+it('self-manages the Wisp trust and canary report GETs and no sibling', () => {
+  for (const method of ['GET', 'HEAD']) {
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/canary')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/canary/')).toBe(true);
+  }
+  expect(isSelfManagedDbContextRoute('GET', '/api/v1/ai/agents/wisp-trust/suspensions')).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/agents/wisp-trust/acknowledge')).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/agents/wisp-trust')).toBe(false);
+  expect(isSelfManagedDbContextRoute('GET', '/api/v1/ai/agents/wisp-trust/canary/extra')).toBe(false);
+});
+
 // #3127 — the four chat message-send routes may settle a turn blocked on
 // approval waits and then wait (bounded) for it to conclude. That wait does no
 // DB work, so it must not run inside a held request transaction: each route
@@ -750,6 +765,21 @@ it('self-manages the three pre-assignment routes and nothing near them', () => {
   expect(isSelfManagedDbContextRoute('POST', '/api/v1/pre-assignment/devices')).toBe(false);
   expect(isSelfManagedDbContextRoute('GET', '/api/v1/pre-assignment/devices/abc-123/assign')).toBe(false);
   expect(isSelfManagedDbContextRoute('POST', '/api/v1/devices/abc-123/move-org')).toBe(false);
+});
+
+// Deploy keys (#8318 wave D-1): mint/rotate open their own system contexts
+// (holding org, then one locked transaction); revoke runs the per-device expiry.
+it('self-manages the four deploy-key routes and nothing near them', () => {
+  const key = '11111111-1111-4111-8111-111111111111';
+  expect(isSelfManagedDbContextRoute('GET', '/api/v1/pre-assignment/deploy-keys')).toBe(true);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/pre-assignment/deploy-keys')).toBe(true);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/pre-assignment/deploy-keys/')).toBe(true);
+  expect(isSelfManagedDbContextRoute('POST', `/api/v1/pre-assignment/deploy-keys/${key}/rotate`)).toBe(true);
+  expect(isSelfManagedDbContextRoute('POST', `/api/v1/pre-assignment/deploy-keys/${key}/revoke`)).toBe(true);
+  expect(isSelfManagedDbContextRoute('POST', `/api/v1/pre-assignment/deploy-keys/${key}/expire-devices`)).toBe(true);
+  expect(isSelfManagedDbContextRoute('GET', `/api/v1/pre-assignment/deploy-keys/${key}/rotate`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('DELETE', `/api/v1/pre-assignment/deploy-keys/${key}`)).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', `/api/v1/pre-assignment/deploy-keys/${key}/revoke/extra`)).toBe(false);
 });
 
 it('self-manages the per-rule convert-to-monitor POST (its converter opens its own serializable transaction) and no sibling route', () => {

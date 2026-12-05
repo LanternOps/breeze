@@ -524,6 +524,7 @@
       "pickerLabel": "Ticket de destino",
       "searchPlaceholder": "Buscar por número o asunto",
       "pickerHint": "Solo se muestran los tickets abiertos de esta organización, del más antiguo al más reciente.",
+      "pickerHintAll": "Se muestran los tickets abiertos, resueltos y cerrados de esta organización, los más antiguos primero.",
       "includeClosed": "Incluir tickets resueltos y cerrados",
       "reopenFirst": "{{number}} está cerrado. Reábralo antes de combinar en él, para que las respuestas sigan asociándose correctamente.",
       "reopen": "Reabrir {{number}}",
@@ -533,6 +534,7 @@
       "loading": "Cargando tickets…",
       "candidatesFailed": "No se pudieron cargar los tickets. Cierre el cuadro de diálogo e inténtelo de nuevo.",
       "noCandidates": "No hay otros tickets abiertos en esta organización.",
+      "noCandidatesAll": "No hay otros tickets en esta organización.",
       "previewLoading": "Comprobando la fusión…",
       "previewFailed": "No se pudo comprobar esta fusión. Vuelva a elegir el ticket para reintentar.",
       "side": {
@@ -631,7 +633,14 @@
       "sendFailed": "No se pudo enviar el borrador de la IA.",
       "sent": "Borrador enviado",
       "discardFailed": "No se pudo descartar el borrador de la IA.",
-      "discarded": "Borrador descartado"
+      "discarded": "Borrador descartado",
+      "replyClass": {
+        "info_request": "Solicita información",
+        "status_update": "Actualización de estado",
+        "fix_confirmation": "Pregunta si la solución funcionó",
+        "resolution_summary": "Resumen de la resolución",
+        "other": "Otro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publicar como nota privada",
@@ -905,7 +914,14 @@
       "noSla": "Sin SLA"
     },
     "requester": {
-      "noEmail": "Sin correo registrado"
+      "noEmail": "Sin correo registrado",
+      "contactConfirm": {
+        "badge": "Contacto sin confirmar",
+        "confirm": "Confirmar contacto",
+        "hint": "Se aplica a los tickets nuevos de este contacto.",
+        "confirmed": "Contacto confirmado",
+        "failed": "No se pudo confirmar el contacto."
+      }
     },
     "endpoint": {
       "noDevice": "Ningún equipo vinculado",
@@ -924,7 +940,19 @@
       "alertCount": "{{count}} alertas",
       "alertCount_one": "{{count}} alerta",
       "alertCount_other": "{{count}} alertas",
-      "openDetails": "{{device}}: abrir los detalles del equipo"
+      "openDetails": "{{device}}: abrir los detalles del equipo",
+      "link": {
+        "confirmedBy": "Confirmado por {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmado {{ago}}",
+        "fromAlert": "Desde la alerta",
+        "unconfirmedAi": "Elegido por la IA. Sin confirmar.",
+        "unconfirmedApi": "Definido por una integración. Sin confirmar.",
+        "unconfirmedOther": "Sin confirmar.",
+        "confirm": "Confirmar dispositivo",
+        "confirmedToast": "Dispositivo confirmado",
+        "confirmFailed": "No se pudo confirmar el dispositivo.",
+        "changed": "El dispositivo cambió. Revísalo de nuevo antes de confirmar."
+      }
     },
     "details": {
       "properties": "Propiedades",

@@ -9,6 +9,7 @@ import FlowDraftCard, { parseFlowToolResult } from "../flows/FlowDraftCard";
 import { CallerVerificationRefusal } from "../callerVerification/CallerVerificationRefusal";
 import AiApprovalDialog from "./AiApprovalDialog";
 import AiPlanReviewCard from "./AiPlanReviewCard";
+import type { ChatApprovalPolicyRefusal } from "@/lib/chatToolApproval";
 import AiPlanProgressBar from "./AiPlanProgressBar";
 import type { ActionPlanStep } from "@breeze/shared";
 import { isDocsUrl } from "@/lib/safeHref";
@@ -33,6 +34,7 @@ export { pairToolResults } from "./aiChatGrouping";
 interface PendingPlan {
   planId: string;
   steps: ActionPlanStep[];
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 interface ActivePlan {
@@ -606,6 +608,7 @@ export default function AiChatMessages({
           scriptRunContext={pendingApproval.scriptRunContext}
           standingInstructionConflict={pendingApproval.standingInstructionConflict}
           resolution={pendingApproval.resolution}
+          policyRefusal={pendingApproval.policyRefusal}
           onIntentDecided={onIntentDecided}
         />
       )}
@@ -613,6 +616,7 @@ export default function AiChatMessages({
       {pendingPlan && onApprovePlan && (
         <AiPlanReviewCard
           steps={pendingPlan.steps}
+          policyRefusal={pendingPlan.policyRefusal}
           onApprove={() => onApprovePlan(true)}
           onReject={() => onApprovePlan(false)}
         />

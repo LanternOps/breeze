@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Memoria de correcciones",
       "fleetDesignReport": "Diseño de flota"
+    },
+    "stop": {
+      "action": "Detener",
+      "ariaLabel": "Detener la ejecución de {{agent}}",
+      "confirmTitle": "¿Detener esta ejecución?",
+      "confirmBody": "La ejecución se detiene en su siguiente paso y no se ejecuta nada más. Lo que ya hizo no se deshace.",
+      "confirmBodyAwaitingApproval": "Sus pasos de aprobación pendientes quedan para que un aprobador los resuelva o los deje vencer.",
+      "confirm": "Detener ejecución",
+      "stopped": "Ejecución detenida. No se ejecutará nada más.",
+      "failed": "No se pudo detener la ejecución.",
+      "alreadyStopped": "Esta ejecución ya estaba detenida.",
+      "alreadyFinished": "Esta ejecución ya había finalizado, así que no había nada que detener.",
+      "reasons": {
+        "stoppedByUser": "Detenida por una persona",
+        "agentDisabled": "Detenida porque el agente se desactivó"
+      }
     }
   },
   "aiDataPolicy": {
@@ -2940,6 +2956,7 @@
       "noPatchAgent": "Ningún agente de parches se aplica a esta organización.",
       "actRecipientsUnreachable": "Los roles de notificación seleccionados no tienen miembros activos, por lo que no se podría consultar a nadie. Elija un rol con miembros antes de habilitar el modo Actuar.",
       "invalidScriptIds": "Uno o más scripts no se pueden autorizar para este agente.",
+      "toolAllowlistTooLong": "Este agente puede tener como máximo {{max}} permisos de herramientas. Seleccionaste {{selected}}. Desmarca las capacidades que este agente no necesita.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "no es un script que el propietario de este agente pueda ver",
@@ -3037,7 +3054,6 @@
       "protectedServices": "Servicios protegidos",
       "protectedPaths": "Rutas protegidas",
       "protectedRegistryKeys": "Claves de registro protegidas",
-      "maxDevicesPerRun": "Máx. de dispositivos por ejecución",
       "maxRunsPerHour": "Máx. de ejecuciones por hora",
       "maxBudgetCentsPerDay": "Presupuesto diario (centavos)",
       "wallClockSeconds": "Duración máx. de la ejecución (segundos)",
@@ -3066,6 +3082,8 @@
       "supervisedActionKeysFailed": "No se pudo cargar la lista de acciones decidibles por política, así que la autorización no supervisada no se puede cambiar en este momento.",
       "ticketAutonomousWrites": "Escrituras autónomas de tickets",
       "ticketAutonomousWritesHint": "Solo anulación de la organización — las escrituras autónomas de tickets requieren el modo de actuación y esta activación a nivel de organización",
+      "ticketWorkRuns": "Diagnosticar dispositivos de tickets",
+      "ticketWorkRunsHint": "Solo anulación de la organización. Cuando se confirma el dispositivo de un ticket, el agente de mesa de ayuda lee ese dispositivo y agrega una nota privada con sus hallazgos. No cambia nada sin una aprobación.",
       "alertCategories": "Categorías de alertas",
       "alertCategoriesHint": "Solo las alertas cuya categoría de plantilla aparece aquí activan este agente. Déjelo vacío para cualquier categoría. Las alertas de parches llevan \"patching\".",
       "alertCategoriesPlaceholder": "p. ej. patching, monitor",
@@ -3661,6 +3679,228 @@
           "insufficientFollowup": "Esta ventana es demasiado corta para observar el resultado de suficientes casos. Prueba con una ventana más larga.",
           "insufficientAuthority": "No tienes el permiso de registro de tiempo necesario para ver los minutos de técnico registrados.",
           "siteRestricted": "La comparación medida no se muestra con acceso restringido por sede, porque agrega datos de toda una organización."
+        }
+      },
+      "helpdesk": {
+        "title": "Borradores y aprobaciones del helpdesk",
+        "loading": "Cargando borradores y aprobaciones del helpdesk…",
+        "error": "No se pudieron cargar los borradores y aprobaciones del helpdesk.",
+        "draftsHeading": "Borradores de respuesta de la IA por tipo",
+        "agent": "Agente",
+        "replyClass": "Tipo de respuesta",
+        "acceptance": "Enviados sin cambios",
+        "acceptanceHint": "Proporción de borradores sobre los que un técnico decidió que se enviaron sin cambios. Los envíos con ediciones se cuentan por separado.",
+        "sentEdited": "Enviados tras editar",
+        "discarded": "Descartados",
+        "superseded": "Reemplazados por un borrador más reciente",
+        "pending": "Aún sin decidir",
+        "approvalsHeading": "Aprobaciones en ejecuciones de tickets",
+        "cardsPerTicket": "Aprobaciones por ticket",
+        "minutesToDecision": "Mediana de minutos hasta una decisión",
+        "expiredUndecided": "Vencidas sin una decisión",
+        "agentFallback": "Agente de helpdesk",
+        "omittedSiteRestricted": "Oculto porque su acceso está limitado a algunos sitios.",
+        "empty": "No hay borradores de IA ni aprobaciones de tickets en este período.",
+        "truncated": "Se muestran las 100 filas con más actividad."
+      }
+    },
+    "wispTrust": {
+      "title": "Lo que Wisp propuso",
+      "intro": "Lo que Wisp propuso en esta organización, quién lo aceptó y si las correcciones funcionaron. Lea esto antes de dejar que Wisp haga más por su cuenta.",
+      "noOrg": "Elija una organización para ver lo que Wisp propuso allí.",
+      "withheld": "El registro de Wisp solo se muestra a quienes pueden ver toda la organización.",
+      "loading": "Cargando el registro de Wisp…",
+      "error": "No se pudo cargar el registro de Wisp.",
+      "retry": "Reintentar",
+      "empty": "Wisp no propuso nada en esta organización en este periodo.",
+      "totals": "Todos los tipos de corrección",
+      "pausedBadge": "En pausa",
+      "unclassified": "Propuestas anteriores que no se pudieron clasificar por tipo de corrección: {{n}}.",
+      "legacyOmitted": "Propuestas anteriores que no se cuentan aquí: {{n}}.",
+      "droppedOperations": "Tipos de corrección que no se pudieron mostrar: {{n}}. Los totales los siguen contando.",
+      "groups": {
+        "proposals": "Propuestas",
+        "outcomes": "Qué pasó",
+        "held": "Si las correcciones funcionaron"
+      },
+      "columns": {
+        "proposed": "Propuestas",
+        "notSent": "No enviadas (solo registro o retenidas)",
+        "awaitingApproval": "Esperando aprobación",
+        "acceptedByPerson": "Aprobadas por una persona",
+        "acceptedByPolicy": "Aprobadas por política",
+        "declined": "Rechazadas",
+        "expiredOrWithdrawn": "Vencidas o retiradas",
+        "done": "Hechas",
+        "failed": "Fallaron después de enviarse",
+        "indeterminate": "Pudo ejecutarse; no volvió ningún resultado",
+        "notRunRunning": "No se ejecutó: el servicio estaba en ejecución",
+        "notRunUnconfirmed": "No se ejecutó: no se pudo confirmar que el servicio estuviera caído",
+        "notRunOther": "Aprobado, no se ejecutó por otro motivo",
+        "held": "Funcionaron",
+        "didNotHold": "No funcionaron",
+        "unknown": "No se pudo determinar",
+        "checking": "Aún en comprobación",
+        "notChecked": "No se pueden comprobar",
+        "notRunWithdrawn": "Retiradas por Wisp antes de enviarse",
+        "notRunNotDelivered": "No enviadas: no se pudo contactar al dispositivo"
+      },
+      "operation": {
+        "restartService": "Reiniciar un servicio",
+        "other": "Otra corrección {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} de {{bar}} correcciones verificadas a partir de las evaluaciones propias de Wisp, en los últimos 30 días.",
+        "promoted": "Las personas aprobaron esta corrección para que se decida por política.",
+        "blocked": {
+          "not_policy_decidable": "La política nunca decide este tipo de corrección.",
+          "needs_partner_baseline": "Primero necesita una línea base definida para cada organización.",
+          "has_failures": "Retenida: un intento reciente falló o no funcionó.",
+          "below_assessment_threshold": "Todavía no hay suficientes correcciones verificadas.",
+          "too_recent": "La primera corrección verificada es demasiado reciente.",
+          "not_pilot": "Por ahora solo se puede promover el reinicio de un servicio."
+        }
+      },
+      "suspended": {
+        "heading": "Correcciones en pausa",
+        "label": "En pausa: una corrección que Wisp ejecutó aquí falló o no funcionó. Wisp no la aplicará por su cuenta hasta que alguien revise las fallas.",
+        "failed": "Falló después de enviarse, en {{device}}, {{when}}",
+        "didNotHold": "No funcionó, en {{device}}, {{when}}",
+        "unknownDevice": "un dispositivo que ya no aparece en la lista",
+        "none": "Ninguna corrección está en pausa.",
+        "error": "No se pudieron cargar las correcciones en pausa.",
+        "incomplete": "Algunas correcciones en pausa no se pudieron mostrar. Vuelve a intentarlo antes de decidir.",
+        "more": "Mostrar más",
+        "moreError": "No se pudo cargar más. Inténtelo de nuevo.",
+        "unconfirmed": "No se pudo confirmar si se ejecutó, en {{device}}, {{when}}.",
+        "lateCompleted": "Desde entonces, el dispositivo informó que se ejecutó.",
+        "lateFailed": "Desde entonces, el dispositivo informó que falló."
+      },
+      "ack": {
+        "button": "Reconocer {{n}} seleccionadas",
+        "max": "Solo puede reconocer {{max}} a la vez.",
+        "title": "Reconocer fallas",
+        "body": "Al reconocer estas fallas, la política de Wisp podrá volver a considerar esta corrección. No se aplica nada ahora. Indique qué revisó.",
+        "listHeading": "Está reconociendo:",
+        "reasonLabel": "Qué revisó",
+        "code": "Código de su aplicación de autenticación",
+        "passkey": "Breeze le pedirá su passkey al confirmar.",
+        "noFactor": "Reconocer fallas requiere un segundo factor. Configure uno primero.",
+        "profileLink": "Abrir su perfil",
+        "confirm": "Reconocer",
+        "confirming": "Reconociendo…",
+        "cancel": "Cancelar",
+        "success": "Fallas reconocidas.",
+        "failed": "No se pudieron reconocer estas fallas.",
+        "stepUp": "Breeze necesita que confirme otra vez que es usted. Inténtelo de nuevo.",
+        "changed": "Algo cambió desde que abrió esta lista. Vuelva a cargarla y revísela de nuevo.",
+        "reload": "Volver a cargar la lista",
+        "invalidCode": "Ese código no funcionó. Ingrese uno nuevo.",
+        "stepUpUnavailable": "Breeze no pudo confirmar que es usted. Inténtelo de nuevo.",
+        "done": "Reconocidas: {{n}}.",
+        "sentUnread": "Enviado. La lista de abajo es lo que Breeze tiene ahora.",
+        "alreadyAcknowledged": "Otra persona ya había reconocido {{n}} de ellas.",
+        "stillSuspended": "Esta corrección sigue en pausa: aún hay otras fallas por revisar.",
+        "twoFactorOff": "Reconocer fallas requiere la autenticación de dos factores, que no está disponible en este servidor.",
+        "reasonCount": "{{n}} de {{max}} caracteres",
+        "noWrite": "Solo las personas que pueden administrar agentes de IA pueden reconocer estas fallas.",
+        "systemScope": "Las fallas se reconocen desde una sesión de organización o de partner, no desde una sesión de sistema."
+      },
+      "promotion": {
+        "heading": "Promoción",
+        "intro": "Una promoción registra que dos personas confían en que Wisp reinicie servicios aquí. Todavía no permite que Wisp actúe por su cuenta.",
+        "progress": "Reinicios comprobados: {{n}} de {{bar}}.",
+        "earliest": "Primer reinicio comprobado: {{date}}.",
+        "blocked": {
+          "not_pilot": "Por ahora solo se puede promover el reinicio de un servicio.",
+          "has_failures": "Ahora no se puede solicitar una promoción: una corrección de este período falló o no funcionó.",
+          "below_assessment_threshold": "Todavía no hay suficientes reinicios comprobados para solicitar una promoción.",
+          "too_recent": "El primer reinicio comprobado tiene menos de {{days}} días, por lo que aún no se puede solicitar una promoción.",
+          "already_promoted": "Esta corrección ya está promovida."
+        },
+        "secondPerson": "Una segunda persona debe aprobar la promoción. Una sola persona no puede promover esta corrección.",
+        "request": "Solicitar promoción",
+        "requesting": "Solicitando…",
+        "requested": "Promoción solicitada. Está esperando la aprobación de una segunda persona.",
+        "pending": "{{requestedBy}} solicitó una promoción el {{date}}. Está esperando la aprobación de una segunda persona.",
+        "evidenceOff": "La recopilación de pruebas está desactivada en este servidor. Los reinicios nuevos no se comprueban, por lo que no se puede solicitar una promoción.",
+        "removeFirst": "Elimina esta promoción antes de solicitar una nueva.",
+        "baselineOff": "Solo puedes solicitar una promoción mientras el agente de triaje de tu socio esté activado y sea el que usa esta organización.",
+        "noSecondPerson": "Aquí nadie más puede aprobar una promoción, por lo que no puedes solicitar una.",
+        "requestFailed": "No se pudo solicitar la promoción.",
+        "current": "Promovida por {{requestedBy}} y {{approvedBy}} el {{date}}. La acción sin supervisión está desactivada.",
+        "ended": "Promovida por {{requestedBy}} y {{approvedBy}} el {{date}}. Esta promoción ya no cuenta.",
+        "endedBy": {
+          "revoked": "Se eliminó.",
+          "adverse_after": "Una falla posterior a la promoción la terminó.",
+          "baseline_replaced": "Se reemplazó el agente al que se le otorgó."
+        },
+        "noWrite": "Solo las personas que pueden administrar agentes de IA pueden solicitar o eliminar una promoción.",
+        "remove": "Eliminar promoción",
+        "removeTitle": "¿Eliminar esta promoción?",
+        "removeBody": "Los reinicios de Wisp aquí dejarán de contar como promovidos. Una nueva promoción necesita de nuevo suficientes reinicios comprobados y dos personas. No cambia nada en ningún dispositivo.",
+        "removeReasonLabel": "Motivo (opcional)",
+        "removeConfirm": "Eliminar",
+        "removing": "Eliminando…",
+        "removeCancel": "Cancelar",
+        "removed": "Promoción eliminada.",
+        "removeFailed": "No se pudo eliminar la promoción.",
+        "errors": {
+          "disabled": "Las promociones están desactivadas en este servidor.",
+          "noPromotion": "Esa promoción ya no existe. El registro de abajo muestra lo vigente.",
+          "alreadyRevoked": "Otra persona ya eliminó esta promoción.",
+          "personRequired": "Solo una persona con sesión iniciada puede eliminar una promoción.",
+          "notAccepted": "El servidor no aceptó esta solicitud. Es posible que tenga una versión anterior de Breeze.",
+          "noSecondApprover": "Aquí no hay una segunda persona que pueda aprobar esta promoción, por eso no se solicitó."
+        }
+      },
+      "unattended": {
+        "heading": "Actuar por su cuenta",
+        "notAvailable": "Actuar por su cuenta no está disponible aquí.",
+        "blocked": "Wisp tiene pausado actuar por su cuenta aquí hasta que alguien revise un intento anterior.",
+        "on": "Wisp puede reiniciar por su cuenta un servicio detenido aquí, según su política.",
+        "off": "Wisp todavía no actúa por su cuenta aquí.",
+        "needPolicy": "Su política de agentes de IA no lo ha permitido.",
+        "needPromotion": "Este tipo de reinicio no está promovido.",
+        "needLevel": "El nivel de Wisp es inferior a actuar dentro de la política.",
+        "numberUnavailable": "no disponible",
+        "ofTotal": "{{value}} de {{total}}",
+        "missing": "({{n}} no se pudieron contar)",
+        "canaryUnavailable": "Las cifras de actuar por su cuenta no están disponibles.",
+        "canaryIntro": "Intentos que la política de Wisp autorizó en este periodo: {{n}}.",
+        "suspensions": "Pausas a la espera de una persona: {{open}}. Revisadas demasiado tarde: {{breaches}}.",
+        "unattributed": "Contados para esta organización y este tipo de reinicio en este período, pero no vinculados a este permiso: {{proposals}} propuestas, {{candidates}} elegibles, {{askRows}} enviadas a una persona.",
+        "rows": {
+          "provenHolds": "Reinicios comprobados que funcionaron, frente al mínimo de {{bar}}",
+          "authorized": "Autorizados por política",
+          "claimed": "Reservados para enviar",
+          "deviceResult": "El dispositivo informó un resultado",
+          "provenHold": "Funcionaron, según se comprobó después",
+          "failedResults": "El dispositivo informó un error",
+          "didNotHold": "No se mantuvo, como se comprobó después",
+          "socketAccepted": "Aceptados por la conexión con el dispositivo",
+          "notSent": "Autorizados pero nunca enviados",
+          "couldNotConfirm": "No se pudo confirmar si se ejecutaron",
+          "withdrawn": "Retirados antes de enviarse",
+          "deviceTimeouts": "El dispositivo no respondió a tiempo",
+          "handedToPerson": "Pasados a una persona en su lugar",
+          "lateFailureRevocations": "Promociones terminadas por una falla tardía",
+          "proposedAnyway": "Propuestos aunque Wisp no podía actuar",
+          "exposureUsed": "Cuánto de la exposición permitida se usó",
+          "auditComplete": "Intentos con registro completo"
+        },
+        "unavailable": {
+          "not_persisted": "no registrado",
+          "stored_as_failed": "registrado como falla",
+          "external": "medido fuera de Breeze"
+        },
+        "caveat": {
+          "different_population": "cuenta un grupo distinto",
+          "point_in_time": "a la fecha de hoy",
+          "external": "medido fuera de Breeze",
+          "first_gate_only": "solo la primera comprobación",
+          "individually_eligible_when_sampled": "cada uno era elegible al tomar la muestra",
+          "claim_not_write": "contado al reservarse, no al escribirse"
         }
       }
     },
@@ -4930,6 +5170,14 @@
       "operationsCount_other": "{{selected}} de {{total}} operaciones",
       "capabilityCount_one": "{{count}} capacidad",
       "capabilityCount_other": "{{count}} capacidades",
+      "allowlistCapRefused_one": "Esto agregaría {{count}} permiso de herramienta, y a este agente solo le quedan {{left}} lugares. Un agente puede tener como máximo {{max}} permisos de herramientas. Primero desmarca las capacidades que no necesita.",
+      "allowlistCapRefused_other": "Esto agregaría {{count}} permisos de herramientas, y a este agente solo le quedan {{left}} lugares. Un agente puede tener como máximo {{max}} permisos de herramientas. Primero desmarca las capacidades que no necesita.",
+      "highImpactConfirm": {
+        "title": "¿Conceder operaciones de {{capability}}?",
+        "message_one": "{{capability}} es una capacidad de alto impacto. Esto agrega {{count}} operación que este agente puede usar.",
+        "message_other": "{{capability}} es una capacidad de alto impacto. Esto agrega {{count}} operaciones que este agente puede usar.",
+        "confirm": "Conceder"
+      },
       "summary": {
         "shadow_one": "Lee datos de dispositivos, alertas y de la flota; puede proponer {{operations}} operación en {{capabilityPhrase}} ({{breakdown}}); no ejecuta nada sin supervisión.",
         "shadow_other": "Lee datos de dispositivos, alertas y de la flota; puede proponer {{operations}} operaciones en {{capabilityPhrase}} ({{breakdown}}); no ejecuta nada sin supervisión.",
@@ -4984,7 +5232,7 @@
       "executesUnattendedList": "Ejecuta {{list}} sin esperar la aprobación de un técnico.",
       "preauthorizedNote": "Algunas de estas son operaciones preautorizadas, otorgadas de antemano mediante el proceso de revisión de cuatro ojos.",
       "neverTouchesEmpty": "Todavía no hay nada protegido.",
-      "limits": "Hasta {{devices}} por ejecución, {{runs}}, {{minutes}} por ejecución, un presupuesto diario de {{budget}}, no más del {{fleetPercent}} de la flota por día, y {{cooldown}} entre ejecuciones en el mismo dispositivo.",
+      "limits": "Cada barrido puede actuar sin intervención humana sobre hasta {{sweepDevices}}, {{runs}}, {{minutes}} por ejecución, un presupuesto diario de {{budget}}, no más del {{fleetPercent}} de la flota por día, y {{cooldown}} entre ejecuciones en el mismo dispositivo.",
       "approversNone": "Todavía no hay roles configurados, por lo que no se notificará a nadie.",
       "mayPropose_one": "{{count}} operación en {{capabilityPhrase}}: {{breakdown}}.",
       "mayPropose_other": "{{count}} operaciones en {{capabilityPhrase}}: {{breakdown}}.",
@@ -5141,6 +5389,11 @@
       "errors": {
         "mfaRequired": "Para restablecer un disyuntor se necesita una sesión iniciada con autenticación de dos factores. Vuelve a iniciar sesión con tu segundo factor."
       }
+    },
+    "spendToday": {
+      "split": "Gastado hoy en {{org}}: {{total}} (veredictos de alertas {{verdict}}, triaje de alertas {{alertTriage}}, evaluaciones de Wisp {{assessment}}, otras ejecuciones {{other}}).",
+      "total": "Gastado hoy en {{org}}: {{total}}.",
+      "shareRule": "Los veredictos de alertas, el triaje de alertas y las evaluaciones de Wisp pueden usar cada uno hasta el {{percent}} % del presupuesto diario. Cuando uno alcanza su parte, solo se rechaza ese tipo; las demás ejecuciones continúan hasta que se agota el presupuesto diario."
     }
   },
   "apiKeyForm": {
@@ -5580,7 +5833,12 @@
     "networkError": "error de red",
     "networkErrorDuringRevoke": "Error de red durante la revocación",
     "revoking": "Revocando…",
-    "revoke": "Revocar"
+    "revoke": "Revocar",
+    "toolListFull": "Lista de herramientas: Completa",
+    "toolListProgressive": "Lista de herramientas: Progresiva",
+    "toolListDefault": "Lista de herramientas: predeterminado de la implementación",
+    "toolListMixed": "Lista de herramientas: varía según la conexión",
+    "toolListHint": "Cada persona lo define para su propia conexión en Cuenta → Aplicaciones conectadas."
   },
   "mFASettings": {
     "saveRecoveryCodesDescription": "Guarde estos códigos en un lugar seguro. Cada código se puede usar una sola vez. No se pueden volver a mostrar.",
@@ -7919,6 +8177,14 @@
         "invite": "No se pudo dar acceso al portal.",
         "bulkInvite": "No se pudo dar acceso al portal a los contactos seleccionados."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Sin confirmar",
+      "confirm": "Confirmar",
+      "confirmSelected": "Confirmar {{count}} seleccionados",
+      "confirmed": "Contacto confirmado",
+      "hint": "Se aplica a los tickets nuevos de este contacto.",
+      "failed": "No se pudo confirmar el contacto."
     }
   },
   "bulkContactImport": {

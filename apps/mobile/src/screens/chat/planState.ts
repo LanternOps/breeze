@@ -277,9 +277,19 @@ export function planStatusCaption(plan: ChatPlan, live: boolean): string {
  * concurrently) all mean the plan is past deciding; anything else, including
  * a transport failure (status 0), may succeed on a retry.
  */
-export function planDecisionFailure(status: number): 'gone' | 'retry' {
+export function planDecisionFailure(status: number, error?: string): 'gone' | 'retry' | 'policy' {
+  // The organization's approval policy refused the approve: the plan is still
+  // waiting, and can be approved from Approvals with the stronger verification.
+  // (`MFA required` is the session second-factor refusal's `error` text.)
+  if (status === 403 && (error === 'step_up_required' || error === 'reauth_required' || error === 'MFA required')) {
+    return 'policy';
+  }
   return status === 400 || status === 404 || status === 409 ? 'gone' : 'retry';
 }
+
+/** Shown on the plan card when the approval policy refused an approve. */
+export const PLAN_POLICY_REFUSED_MESSAGE =
+  "Your organization's approval policy needs a stronger verification to approve this plan. It is still waiting: approve it from Approvals.";
 
 export function formatPlanToolName(name: string): string {
   const bare = name.includes('__') ? name.slice(name.lastIndexOf('__') + 2) : name;

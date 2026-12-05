@@ -524,6 +524,7 @@
       "pickerLabel": "Target ticket",
       "searchPlaceholder": "Search by number or subject",
       "pickerHint": "Only open tickets in this organization are listed, oldest first.",
+      "pickerHintAll": "Open, resolved and closed tickets in this organization are listed, oldest first.",
       "includeClosed": "Include resolved and closed tickets",
       "reopenFirst": "{{number}} is closed. Reopen it before merging into it, so replies to it keep threading correctly.",
       "reopen": "Reopen {{number}}",
@@ -533,6 +534,7 @@
       "loading": "Loading tickets…",
       "candidatesFailed": "Could not load tickets. Close the dialog and try again.",
       "noCandidates": "No other open tickets in this organization.",
+      "noCandidatesAll": "No other tickets in this organization.",
       "previewLoading": "Checking the merge…",
       "previewFailed": "Could not check this merge. Pick the ticket again to retry.",
       "side": {
@@ -631,7 +633,14 @@
       "sendFailed": "Could not send the AI draft.",
       "sent": "Draft sent",
       "discardFailed": "Could not discard the AI draft.",
-      "discarded": "Draft discarded"
+      "discarded": "Draft discarded",
+      "replyClass": {
+        "info_request": "Asks for information",
+        "status_update": "Status update",
+        "fix_confirmation": "Asks whether the fix worked",
+        "resolution_summary": "Resolution summary",
+        "other": "Other"
+      }
     },
     "aiProposal": {
       "postAsNote": "Post as private note",
@@ -905,7 +914,14 @@
       "noSla": "No SLA"
     },
     "requester": {
-      "noEmail": "No email on file"
+      "noEmail": "No email on file",
+      "contactConfirm": {
+        "badge": "Unconfirmed contact",
+        "confirm": "Confirm contact",
+        "hint": "Applies to new tickets from this contact.",
+        "confirmed": "Contact confirmed",
+        "failed": "The contact could not be confirmed."
+      }
     },
     "endpoint": {
       "noDevice": "No device linked",
@@ -924,7 +940,19 @@
       "alertCount": "{{count}} alerts",
       "alertCount_one": "{{count}} alert",
       "alertCount_other": "{{count}} alerts",
-      "openDetails": "{{device}}: open the device details"
+      "openDetails": "{{device}}: open the device details",
+      "link": {
+        "confirmedBy": "Confirmed by {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmed {{ago}}",
+        "fromAlert": "From the alert",
+        "unconfirmedAi": "Chosen by AI. Not confirmed.",
+        "unconfirmedApi": "Set by an integration. Not confirmed.",
+        "unconfirmedOther": "Not confirmed.",
+        "confirm": "Confirm device",
+        "confirmedToast": "Device confirmed",
+        "confirmFailed": "The device could not be confirmed.",
+        "changed": "The device changed. Check it again before confirming."
+      }
     },
     "details": {
       "properties": "Properties",

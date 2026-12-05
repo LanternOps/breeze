@@ -1,5 +1,5 @@
 import { flowBuiltinTierFor, isFlowBuiltin, isTenantToolName, remediationTriggerSchema, type RemediationTrigger, AI_APPROVAL_TIMEOUT_MAX_MINUTES, AI_APPROVAL_TIMEOUT_MIN_MINUTES } from '@breeze/shared';
-import { buildActionLabel, describePax8Action, describePax8Submit, hasDeviceIdStub, hasPatchInstallHeadline, hasTicketIdStub } from './actionLabel';
+import { buildActionLabel, describePax8Action, describePax8Submit, hasDeviceIdStub, hasPatchInstallHeadline, hasTicketIdStub, humanizeToolAction } from './actionLabel';
 import { argumentDeviceId, resolveApprovalDeviceName } from './approvalDeviceName';
 import { argumentTicketId, resolveApprovalTicketNumber } from './approvalTicketNumber';
 import { resolveApprovalPatchNames } from './approvalPatchNames';
@@ -14,6 +14,19 @@ import {
   type AssuranceLevel,
   type ScriptReviewerEvidence,
 } from '@breeze/shared';
+import {
+  ASSESSMENT_AUTONOMY_REASON_MAX,
+  isBuiltAssessmentAutonomyLevel,
+  WISP_PROPOSAL_IDEMPOTENCY_PREFIX,
+  WISP_RECORD_ONLY_ERROR_CODE,
+  wispAssessmentTriggerKey,
+  wispProposalIdempotencyKey,
+  type BuiltAssessmentAutonomyLevel,
+} from '@breeze/shared';
+import { closedProposalLifecycle } from './closedProposalLifecycle';
+import { resolveWispProposalIdentity, runWispEffectGuard, type WispEffectHolder } from './wispEffectGuard';
+import { wispEffectIdentity } from '../wisp/effectIdentity';
+import { wispServiceDispatchName } from '../wisp/serviceNames';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type Database, type DbAccessContext } from '../../db';
 import { createNotification } from '../userNotifications';
 import { captureException } from '../sentry';
@@ -37,10 +50,13 @@ import { tickets } from '../../db/schema/portal';
 import { type AuthContext, dbAccessContextFromAuth } from '../../middleware/auth';
 import { isAutomationPrincipal } from '../../middleware/principalKind';
 import { aiTools, resolveWritableToolOrgId } from '../aiTools';
+import { TICKET_REQUESTER_FIELD_KEYS, TOOL_ACTION_INPUT_KEYS, resolveActionForTool } from '../aiToolActionKey';
+import { manageTicketsFieldsSchema } from '../aiToolSchemasTicketFields';
 import {
   checkAgentGuardrails,
   checkGuardrails,
   needsRegistryTier3Approval,
+  wispPromotionApprovalCopy,
   type AgentGuardrailPolicy,
   type GuardrailCheck,
   type GuardrailContext,
@@ -63,6 +79,7 @@ import { loadFlowIntentRun, type FlowIntentRunFacts } from '../flows/intentRun';
 import { isFlowToolName } from '../flows/toolNames';
 import { flowIntentApproverRule } from './flowIntentApproverRule';
 import {
+  DEVICE_COMPLETE_TARGET_TOOLS,
   isOrgWideGovernanceIntent,
   resolveAgentIntentApprovers,
   resolveIntentApprovers,
@@ -71,7 +88,7 @@ import {
   type ResolveIntentApproversDiagnostics,
 } from './intentApprovers';
 import { mayHavePartnerWideEffect, PARTNER_LEVEL_APPROVER_NOTE } from './partnerWideEffect';
-import { isSoleOperatorSelfApprovalForbidden } from './selfApprovalPolicy';
+import { WISP_PROMOTION_ROUTE_ONLY_MESSAGE, isSoleOperatorSelfApprovalForbidden, isWispLanePromotion } from './selfApprovalPolicy';
 import { computeEffectDigestOutcome, EffectDigestUnresolvableError, type EffectDigestOutcome } from './effectDigest';
 import { DIAGNOSE_CONNECTIVITY_TOOL_NAME, requiresPinnedEffectDigest } from './pinnedEffectPolicy';
 import { fleetApprovalScope } from '../flows/builtins/fleetApprovalScope';
@@ -84,6 +101,7 @@ import {
 } from './intentTargetScope';
 import { evaluateTicketAutonomy } from './ticketAutonomy';
 import { createAuditLogAsync } from '../auditService';
+import { isPgUniqueViolation } from '../../utils/pgErrors';
 import { evaluateScriptReviewerAutonomy, type ScriptReviewerDecision } from './scriptReviewerAutonomy';
 import { aiOperatorOperations, aiOperatorTasks } from '../../db/schema/aiOperatorTasks';
 import {
@@ -214,6 +232,13 @@ export interface CreateActionIntentInput {
   /** Audit justification (an agent's sweep summary, a ticket-triage rationale). */
   reason?: string;
   /**
+   * #12418 W02 — a sentence added to the end of the impact summary, which is
+   * what the approver READS (`approval_requests.risk_summary`). TRUSTED,
+   * INTERNAL-ONLY: the flow runner builds it; refused from any other principal
+   * (`flow_source_mismatch`). Display text: feeds no digest.
+   */
+  approverNote?: string;
+  /**
    * Human headline for the approver — "Restart service "Spooler" on KIT".
    * Distinct from `reason`: callers that pass a justification as `reason`
    * (agent runs, ticket triage) must not have it surface as the action.
@@ -274,6 +299,18 @@ export interface CreateActionIntentInput {
    * the agent-guardrail carve-out those carriers get.
    */
   coordinatorCarrier?: true;
+  /**
+   * #12956 W03a (plan D7; review B-1) — TRUSTED INTERNAL INPUT, set ONLY by
+   * `POST /ai/agents/graduation/promote` (`routes/aiAgents.ts`) for its Wisp
+   * lane, after its own interactive-session gate. A Wisp-lane promotion
+   * (`isWispLanePromotion`: `manage_ai_agents` / `authorize_supervised_key`
+   * with `lane: 'wisp'`) is refused without it, whatever carried the call
+   * (chat, a personal MCP credential, a delegated OAuth grant, an agent run,
+   * a flow): a person requests a promotion on the Impact page and a different
+   * person approves it. Never derived from the tool arguments; set with any
+   * other intent it is refused too (`wisp_promotion_route_only`).
+   */
+  wispPromotionRoute?: true;
   /**
    * B-W04 (#6158): the MCP request's server-minted request id, stored as the
    * intent's `correlation_id` so the creation audit row and the intent link.
@@ -432,6 +469,41 @@ export interface CreateActionIntentInput {
    * nothing for any other call. TRUSTED, INTERNAL-ONLY.
    */
   mcpRegistryTierApproval?: true;
+  /**
+   * #12956 W01 (wave map C1, C4): this intent is one Wisp assessment proposal.
+   * TRUSTED, INTERNAL-ONLY: only the assessment finalizer passes it, never an
+   * HTTP body. Valid only for the `ai_agent` principal of a run with
+   * `profile = 'assessment'` and a `grant_id` (`wisp_input_invalid` otherwise).
+   *
+   * Everything else about the proposal is DERIVED from it, never passed:
+   * the trigger (`{ kind: 'wisp_assessment', refId: <run>, key:
+   * wispAssessmentTriggerKey(concernId) }`), the idempotency key
+   * (`wispProposalIdempotencyKey(<run>, ordinal)`), the two
+   * `assessment_autonomy*` columns, and "closed at insert" (`level ===
+   * 'record_only'`). A caller `trigger`, an explicit `idempotencyKey`, task,
+   * plan-approval, autonomy, sweep-act or coordinator-carrier context
+   * alongside it is refused (`wisp_input_invalid`). The other bindings are
+   * already closed to the ai_agent principal.
+   *
+   * The insert's ON CONFLICT arbiter is `action_intents_wisp_proposal_uq`
+   * (every status): the first stored outcome for (run, ordinal) is final, and a
+   * second call returns it with `replayed: true`.
+   */
+  wispAssessment?: {
+    /**
+     * The resolved level, any level a grant may store (W03b, #12956 D2): an
+     * `act_within_policy` proposal is recorded as such, so the creation event's
+     * consumer can read it from the committed row. Creation treats it exactly
+     * as `ask` (a card for a person).
+     */
+    level: BuiltAssessmentAutonomyLevel;
+    /** The resolver's machine-readable reason, 1..ASSESSMENT_AUTONOMY_REASON_MAX chars. */
+    reason: string;
+    /** Zero-based index of the proposal in the run's proposed actions. */
+    ordinal: number;
+    /** The concern the proposal was raised for, for the trigger key; canonical lowercase UUID. */
+    concernId: string | null;
+  };
 }
 
 export type ActionIntentSnapshot = {
@@ -468,6 +540,16 @@ export type ActionIntentSnapshot = {
    * fan-out happened) and on a read via getActionIntent (fan-out is a
    * creation-time concept only). */
   fanOutUserIds: string[];
+  /**
+   * #12956 W02 (wave map C7, R7): set only by `createActionIntent` with
+   * `wispAssessment`, when a same-effect Wisp proposal on the same device
+   * still holds the effect. The call stored NOTHING: the rest of this
+   * snapshot describes the HOLDER (its id, status and content), `replayed` is
+   * true (no row was inserted), and the approval/fan-out lists are empty. The
+   * holder's status is the one read under the effect lock. Absent on every
+   * other result, including a replay of the caller's own proposal.
+   */
+  effectGuardedBy?: WispEffectHolder;
 };
 
 export interface ActionIntentTransitionPatch {
@@ -576,6 +658,98 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+/** What a builder needs that the call's arguments do not carry. */
+export interface ImpactSummaryContext {
+  /** The intent comes from an AI agent run, so its release executes as the agent principal. */
+  agentRun?: boolean;
+}
+
+type ImpactSummaryBuilder = (input: Record<string, unknown>, ctx: ImpactSummaryContext) => string | null;
+
+/**
+ * The keys of `manage_tickets` `fields`, from the schema the tool validates
+ * with: the only keys the impact line names. Field keys are caller input, so
+ * a key outside the schema (`butNothingIsEmailed`) is counted, never put into
+ * words.
+ */
+const TICKET_FIELD_KEYS: ReadonlySet<string> = new Set(Object.keys(manageTicketsFieldsSchema.shape));
+
+// Caller-supplied values echoed into the line must not be able to carry a
+// sentence of their own ("…". Nothing is emailed. "…"): a name has no quotes
+// or sentence punctuation, an email address has the address shape. A value
+// of any other shape is left out; the approver still sees it in the arguments.
+const ECHOABLE_NAME = /^[\p{L}\p{N}][\p{L}\p{N} '\-&]{0,59}$/u;
+const ECHOABLE_EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}$/;
+
+function echoable(value: unknown, shape: RegExp): string | null {
+  const text = nonEmptyString(value);
+  return text && shape.test(text) ? text : null;
+}
+
+/** `categoryId` → `category`, `ticketType` → `ticket type`. Display only. */
+function fieldWords(key: string): string {
+  return key.replace(/Id$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+}
+
+function joinWords(words: string[]): string {
+  if (words.length <= 1) return words[0] ?? '';
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+/** "the ticket's priority and 1 other field", or "2 ticket fields" when none can be named. */
+function describeFieldList(keys: string[]): string {
+  const named = keys.filter((k) => TICKET_FIELD_KEYS.has(k)).slice(0, 6).map(fieldWords);
+  const rest = keys.length - named.length;
+  const plural = rest === 1 ? '' : 's';
+  if (named.length === 0) return `${rest} ticket field${plural}`;
+  return `the ticket's ${joinWords(rest > 0 ? [...named, `${rest} other field${plural}`] : named)}`;
+}
+
+/**
+ * manage_tickets update_fields. A requester edit is what makes the call
+ * Tier 3 (isInputAwareTier3 reads the same TICKET_REQUESTER_FIELD_KEYS), so it
+ * leads the line; other fields are named after it.
+ */
+function describeTicketFieldUpdate(fieldsValue: unknown): string | null {
+  if (!fieldsValue || typeof fieldsValue !== 'object' || Array.isArray(fieldsValue)) return null;
+  const fields = fieldsValue as Record<string, unknown>;
+  const keys = Object.keys(fields);
+  const requesterKeys: readonly string[] = TICKET_REQUESTER_FIELD_KEYS;
+  const others = keys.filter((k) => !requesterKeys.includes(k));
+  if (!keys.some((k) => requesterKeys.includes(k))) {
+    return others.length > 0 ? `Updates ${describeFieldList(others)}.` : null;
+  }
+  const hasEmail = Object.hasOwn(fields, 'submitterEmail');
+  const hasLogin = Object.hasOwn(fields, 'submittedBy');
+  const parts: string[] = [];
+  if (hasEmail) {
+    const email = echoable(fields.submitterEmail, ECHOABLE_EMAIL);
+    parts.push(fields.submitterEmail === null ? 'email cleared' : email ? `email ${email}` : 'email');
+  }
+  if (Object.hasOwn(fields, 'submitterName')) {
+    const name = echoable(fields.submitterName, ECHOABLE_NAME);
+    parts.push(name ? `name "${name}"` : 'name');
+  }
+  if (hasLogin) parts.push(fields.submittedBy === null ? 'portal login unlinked' : 'portal user');
+  // updateTicketFields (ticketService.ts): an explicit submitterEmail wins,
+  // null included, and the notify worker sends no requester email without
+  // one. A portal user backfills the address only when the call leaves it
+  // out. submittedBy: null drops the login and the contact link derived from
+  // it, and keeps the address. A name-only edit changes no address.
+  const sentences: string[] = [];
+  if (hasEmail && fields.submitterEmail === null) {
+    sentences.push('With no requester email address, no requester email is sent for this ticket.');
+  } else if (hasEmail || (hasLogin && fields.submittedBy !== null)) {
+    sentences.push('Later public replies and the resolved email go to the updated requester.');
+  }
+  if (hasLogin && fields.submittedBy === null) {
+    sentences.push("If the ticket had a portal login, it no longer shows in that login's customer portal.");
+    if (!hasEmail) sentences.push('The requester email address does not change, so requester email still goes to it.');
+  }
+  const head = [`Changes the ticket's requester (${parts.join(', ')}).`, ...sentences].join(' ');
+  return others.length > 0 ? `${head} Also updates ${describeFieldList(others)}.` : head;
+}
+
 /**
  * #5106: the approval "High impact" box used to always show the tool's
  * catalog description ("List, start, stop, or restart system services on a
@@ -585,7 +759,12 @@ function nonEmptyString(value: unknown): string | null {
  * arguments don't give enough to say something specific) keeps the catalog
  * fallback below.
  */
-const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) => string | null> = {
+const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
+  // #12956 W03a (review B-3): a Wisp-lane promotion records a two-person trust
+  // decision and arms nothing; the approver reads what it changes today
+  // (nothing) and later. The ordinary grant keeps the generic line (it is in
+  // the frozen IMPACT_SUMMARY_BASELINE of impactSummaryCoverage.contract).
+  manage_ai_agents: (input) => (isWispLanePromotion('manage_ai_agents', input) ? wispPromotionApprovalCopy(input).impact : null),
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
   diagnose_connectivity: (input) => {
@@ -612,9 +791,14 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) =
   },
   run_script: (input) => {
     const deviceIds = Array.isArray(input.deviceIds) ? input.deviceIds : null;
-    if (!deviceIds || deviceIds.length === 0) return null;
-    const count = deviceIds.length;
-    return `Running a script on ${count} device${count === 1 ? '' : 's'}.`;
+    if (deviceIds && deviceIds.length > 0) {
+      const count = deviceIds.length;
+      return `Running a script on ${count} device${count === 1 ? '' : 's'}.`;
+    }
+    // #12774: the catalog text names scriptId/proposalId/propose_script, so a
+    // call without deviceIds says what it targets in words instead.
+    if (nonEmptyString(input.groupId)) return 'Running a script on the devices in one device group.';
+    return 'Running a script on the selected devices.';
   },
   manage_processes: (input) => {
     if (nonEmptyString(input.action) !== 'kill') return null;
@@ -656,10 +840,11 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) =
           : 'Installs the selected patches on the selected devices. Devices may restart to finish installing.';
       case 'scan':
         return `Scans ${deviceCount ?? 'the selected devices'} for missing patches. Nothing is installed.`;
-      // The handler records one pending patch_rollbacks row for deviceIds[0]
-      // and queues no command, so no uninstall or restart is claimed.
+      // The handler queues rollback_patches on every listed device that has
+      // the patch installed (#12492); the agent runs it through the install
+      // path, which may restart the device.
       case 'rollback':
-        return `Records a rollback request for the patch on one device${Array.isArray(input.deviceIds) && input.deviceIds.length > 1 ? ' (the first listed)' : ''}. Nothing is uninstalled or restarted now.`;
+        return `Uninstalls the patch from ${deviceCount ?? 'the selected devices'}. Devices that do not have it installed are skipped. ${oneDevice ? 'The device' : 'Devices'} may restart to finish uninstalling.`;
       // Approval status is partner-wide unless `ringId` names one update ring:
       // the handler upserts patch_approvals with that ring, or null
       // (aiToolsFleet.ts). bulk_approve always writes null; decline with
@@ -672,6 +857,69 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) =
         return `Declines the patch ${input.allRings === true ? `${partnerWide} and in every update ring` : scope}. Nothing is installed or removed now.`;
       case 'defer':
         return `Defers the patch ${scope}. Nothing installs now.`;
+      default:
+        return null;
+    }
+  },
+  // #12774: the catalog fallback for this tool is its budget-compressed
+  // action list. Covers every action that can need approval: the static
+  // Tier-3 four (edit_comment, delete_comment, move_org, merge) and both arms
+  // of the input-aware three (comment, update_status, update_fields), so the
+  // line stays true whichever tier the call resolved to.
+  manage_tickets: (input, ctx) => {
+    switch (nonEmptyString(input.action)) {
+      // editTicketComment / deleteTicketComment emit no ticket event (a
+      // ticket.commented event would mail the requester) and audit the
+      // previous text. A deleted comment is soft-deleted and drops out of the
+      // staff and portal reads.
+      case 'edit_comment':
+        return 'Replaces the text of an existing comment on the ticket. If the comment is public, the requester sees the new text. No email is sent; the old text is kept in the audit log.';
+      case 'delete_comment':
+        return 'Deletes a comment from the ticket, so staff and, for a public comment, the requester no longer see it. No email is sent; its text is kept in the audit log.';
+      // moveTicketOrg: same partner only; re-stamps the ticket's child rows,
+      // carries every ticket merged into it (carryMergedTombstonesInTx),
+      // clears device_id and requester_contact_id but keeps submitter_name /
+      // submitter_email (which the notify worker mails), deletes every
+      // ticket_links row touching it, and revalidateTicketAssignee clears an
+      // assignee who is not eligible in the target org.
+      case 'move_org':
+        return "Moves the ticket, with its time entries, parts, attachments and any tickets merged into it, to another organization of the same partner. Its device and its link to the requester's contact record are cleared, but the requester name and email address stay, so the requester is still emailed about public replies. Its links to other tickets are removed, and it is unassigned if its assignee cannot work in that organization.";
+      // mergeTickets (#8972): no undo (D4); the source is closed as a
+      // tombstone; notifyRequester defaults to "the requesters differ" (D6).
+      // Moved comments keep isPublic, so the survivor's requester reads the
+      // merged ticket's public replies, and portalTicketReadAccess
+      // (routes/portal/ticketReadAccess.ts) grants the merged ticket's
+      // requester the survivor.
+      case 'merge': {
+        const notify = input.notifyRequester === true
+          ? 'The requester of the ticket being merged is emailed.'
+          : input.notifyRequester === false
+            ? 'No email is sent to its requester.'
+            : 'Its requester is emailed if the two tickets have different requesters.';
+        return `Merges the ticket into the other ticket and closes it; its comments, time entries and attachments move to that ticket. This cannot be undone. If the two tickets have different requesters, each can then read the other ticket's public replies in the customer portal. ${notify}`;
+      }
+      // Same expression the handler writes (isPublic === true). An agent run's
+      // release goes through addAiTriageNote, which is always internal. The
+      // requester email is a notice (the reply text only with the partner's
+      // fullMessageReply), and none goes out without a submitterEmail.
+      case 'comment':
+        return input.isPublic === true && !ctx.agentRun
+          ? "Posts a public reply on the ticket. The requester can see it and, if the ticket has a requester email, is emailed the reply or a notice of it, depending on the partner's settings."
+          : 'Adds an internal note to the ticket. The requester does not see it.';
+      // ticketNotifyWorker emails the requester on a change to resolved; a
+      // custom statusName maps to a core status only in the database.
+      case 'update_status': {
+        const status = nonEmptyString(input.status);
+        if (status === 'resolved') return 'Resolves the ticket and emails the requester, including the resolution note if one is given.';
+        if (nonEmptyString(input.statusName)) {
+          const statusName = echoable(input.statusName, ECHOABLE_NAME);
+          return `Sets the ticket to ${statusName ? `the custom status "${statusName}"` : 'a custom status'}. If that status counts as resolved, the requester is emailed.`;
+        }
+        if (status && /^[a-z_]{1,32}$/.test(status)) return `Changes the ticket status to ${status.replace(/_/g, ' ')}.`;
+        return null;
+      }
+      case 'update_fields':
+        return describeTicketFieldUpdate(input.fields);
       default:
         return null;
     }
@@ -768,18 +1016,63 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) =
   },
 };
 
+/** An action value safe to echo: caller input, so anything else is left out. */
+const ECHOABLE_ACTION = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * #12774: the line shown when no impact text exists for a call. Names the tool
+ * and action in words and says nothing it cannot know. Never a catalog
+ * description: those are model-facing and, under the description budget,
+ * can be a bare action list.
+ */
+export function genericImpactSummary(toolName: string, action: string | undefined): string {
+  const named = action !== undefined && ECHOABLE_ACTION.test(action) ? action : undefined;
+  return `Runs "${humanizeToolAction(toolName, named)}". There is no plain-language summary of this action, so check its arguments before approving.`;
+}
+
+const IDENTIFIER_TOKEN = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/;
+const SQUASHED_LIST = /[a-z],[a-z]/i;
+const SCHEMA_PUNCTUATION = /[{}<>]/;
+
+/**
+ * True when `text` reads as a sentence for a person: not an action list
+ * (`list,get,create`), not an identifier (`get_device_software`), not a
+ * schema fragment (`{deviceId, goal}`). Exported for the coverage contract.
+ */
+export function isProseImpactText(text: string): boolean {
+  const t = text.trim();
+  return /\s/.test(t) && !IDENTIFIER_TOKEN.test(t) && !SQUASHED_LIST.test(t) && !SCHEMA_PUNCTUATION.test(t);
+}
+
+/** The registry definition declares an enum for the tool's sub-operation key. */
+function hasActionEnum(toolName: string): boolean {
+  const schema = aiTools.get(toolName)?.definition.input_schema as { properties?: Record<string, { enum?: unknown }> } | undefined;
+  return Array.isArray(schema?.properties?.[TOOL_ACTION_INPUT_KEYS[toolName] ?? 'action']?.enum);
+}
+
 /**
  * Impact = a call-specific sentence from the actual arguments when the
- * tool+action allow one (see IMPACT_SUMMARY_BUILDERS above), otherwise the
- * first sentence of the tool description (or the guardrail description) —
- * resolved decision.
+ * tool+action allow one (see IMPACT_SUMMARY_BUILDERS above). Otherwise a
+ * single-action tool shows the first sentence of its description (or the
+ * guardrail description) when that sentence is prose; a multi-action tool's
+ * description is about the tool, not this action, so it and everything else
+ * get genericImpactSummary (#12774).
  */
-export function buildImpactSummary(toolName: string, input: Record<string, unknown>, guardrail: GuardrailCheck): string {
-  const specific = IMPACT_SUMMARY_BUILDERS[toolName]?.(input);
+export function buildImpactSummary(
+  toolName: string,
+  input: Record<string, unknown>,
+  guardrail: GuardrailCheck,
+  ctx: ImpactSummaryContext = {},
+): string {
+  const specific = IMPACT_SUMMARY_BUILDERS[toolName]?.(input, ctx);
   if (specific) return specific;
-  const definitionDescription = aiTools.get(toolName)?.definition.description;
-  const description = definitionDescription || guardrail.description || `Execute ${toolName}`;
-  return firstSentence(description);
+  const action = resolveActionForTool(toolName, input);
+  if (action === undefined && !hasActionEnum(toolName)) {
+    const description = aiTools.get(toolName)?.definition.description || guardrail.description;
+    const sentence = description ? firstSentence(description) : '';
+    if (isProseImpactText(sentence)) return sentence;
+  }
+  return genericImpactSummary(toolName, action);
 }
 
 /**
@@ -922,6 +1215,8 @@ interface CreationResult {
    * AFTER commit (the intent id doesn't exist until the insert returns, and
    * an event for a rolled-back intent would be a lie). */
   effectDigestOutcome: EffectDigestOutcome;
+  /** #12956 W02: the holder a guarded Wisp proposal points at (isNew is false; nothing was stored). */
+  effectGuardedBy?: WispEffectHolder;
 }
 
 /**
@@ -1220,11 +1515,11 @@ async function runHumanFanout(args: HumanFanoutArgs): Promise<HumanFanoutResult>
       .returning({ id: approvalRequests.id });
     approvalRequestIds = rows.map((r) => r.id);
     fanOutUserIds = eligibleApprovers;
-  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName)) {
+  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName, actionArguments)) {
     // Sole-operator branch: the only eligible approver is the requester.
     // Create one row carrying the digest; the assurance-level >= 3 gate is
     // enforced later, in the decide handler (Task 5), not here.
-    // PAM elevation intents never take this branch —
+    // PAM elevation intents and Wisp-lane promotions never take this branch —
     // they fall through to the no_eligible_approvers cancellation below.
     ({ approvalRequestIds, requesterApprovalRequestId, fanOutUserIds } =
       await insertSingleApproverRow(requesterId));
@@ -1431,11 +1726,149 @@ export async function resolveGuardrailForIntent(
   return { check: checkGuardrails(toolName, input, context), context };
 }
 
+/** A validated `wispAssessment` input plus what `createActionIntent` derives from it up front. */
+type WispAssessmentContext = NonNullable<CreateActionIntentInput['wispAssessment']> & {
+  /** The calling principal's run; the run load re-reads it by this id. */
+  runId: string;
+  /** Wave map C1: a Record-only proposal is inserted already terminal. */
+  recordOnly: boolean;
+};
+
+/** Lowercase canonical UUID of any version, the form Postgres returns. */
+const CANONICAL_UUID_ANY_VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * #12956 W01 (wave map C1, C4): the pre-DB half of the Wisp proposal contract.
+ * Runs FIRST in `createActionIntent`, before any other check, because the
+ * trigger it derives replaces the caller's.
+ *
+ *  - Every principal (chat, MCP, agent, flow): a caller-supplied key with the
+ *    reserved `wisp-proposal:` prefix is refused (`idempotency_key_reserved`)
+ *    (when `wispAssessment` is absent).
+ *    Otherwise an MCP caller could put a proposal's key in the org first and
+ *    hold the live index against it.
+ *  - Without `wispAssessment`, a caller trigger of kind `wisp_assessment` is
+ *    refused: only this input (and `recordRefusedProposal`) stamps that kind.
+ *  - With it: the `ai_agent` principal only, its shape, and none of the inputs
+ *    it derives or that would give the row a second decision path.
+ *
+ * The run itself (`profile = 'assessment'`, a grant, and no device) is checked
+ * after the run load, inside `createActionIntent`.
+ */
+function validateWispAssessmentInput(
+  auth: AuthContext,
+  input: CreateActionIntentInput,
+): WispAssessmentContext | null {
+  const wisp = input.wispAssessment;
+  const invalid = (message: string): never => {
+    throw new ActionIntentError(message, 'wisp_input_invalid');
+  };
+  if (wisp === undefined) {
+    if (typeof input.idempotencyKey === 'string' && input.idempotencyKey.startsWith(WISP_PROPOSAL_IDEMPOTENCY_PREFIX)) {
+      throw new ActionIntentError(
+        `Idempotency keys starting with "${WISP_PROPOSAL_IDEMPOTENCY_PREFIX}" are reserved for Wisp assessment proposals`,
+        'idempotency_key_reserved',
+      );
+    }
+    if (input.trigger?.kind === 'wisp_assessment') {
+      invalid('A wisp_assessment trigger is derived from wispAssessment and cannot be supplied');
+    }
+    return null;
+  }
+  if (auth.principal.kind !== 'ai_agent') {
+    return invalid(`wispAssessment is only valid for the ai_agent principal (got principal '${auth.principal.kind}')`);
+  }
+  if (wisp === null || typeof wisp !== 'object') return invalid('wispAssessment must be an object');
+  if (input.trigger !== undefined) invalid('A trigger cannot be combined with wispAssessment: the proposal derives its own');
+  if (input.idempotencyKey !== undefined) {
+    invalid('An explicit idempotencyKey cannot be combined with wispAssessment: the proposal identity is the key');
+  }
+  if (
+    input.task !== undefined
+    || input.planApproval !== undefined
+    || input.autonomy !== undefined
+    || input.sweepAct !== undefined
+    || input.coordinatorCarrier !== undefined
+  ) {
+    invalid('wispAssessment cannot be combined with task, plan-approval, autonomy, sweep-act or coordinator-carrier context');
+  }
+  if (!isBuiltAssessmentAutonomyLevel(wisp.level)) {
+    invalid('wispAssessment.level is not a built assessment autonomy level');
+  }
+  if (typeof wisp.reason !== 'string' || wisp.reason.length === 0 || wisp.reason.length > ASSESSMENT_AUTONOMY_REASON_MAX) {
+    invalid(`wispAssessment.reason must be 1..${ASSESSMENT_AUTONOMY_REASON_MAX} characters`);
+  }
+  if (!Number.isSafeInteger(wisp.ordinal) || wisp.ordinal < 0) {
+    invalid('wispAssessment.ordinal must be a non-negative integer');
+  }
+  if (wisp.concernId !== null && (typeof wisp.concernId !== 'string' || !CANONICAL_UUID_ANY_VERSION.test(wisp.concernId))) {
+    invalid('wispAssessment.concernId must be null or a canonical lowercase UUID');
+  }
+  return {
+    level: wisp.level,
+    reason: wisp.reason,
+    ordinal: wisp.ordinal,
+    concernId: wisp.concernId,
+    runId: auth.principal.runId,
+    recordOnly: wisp.level === 'record_only',
+  };
+}
+
 export async function createActionIntent(
   auth: AuthContext,
   input: CreateActionIntentInput,
 ): Promise<ActionIntentSnapshot> {
-  const trigger = input.trigger === undefined ? undefined : remediationTriggerSchema.parse(input.trigger);
+  // #12956 W03a (plan D7; review B-1): first, before anything reads the
+  // arguments or charges a carrier's churn guard. A Wisp-lane promotion is
+  // filed only by the promote route, which marks its own intent; the marker
+  // is meaningless on anything else. The guard keys on the arguments, so a
+  // call is refused whichever carrier brought it.
+  if (isWispLanePromotion(input.toolName, input.input) !== (input.wispPromotionRoute === true)) {
+    throw new ActionIntentError(WISP_PROMOTION_ROUTE_ONLY_MESSAGE, 'wisp_promotion_route_only');
+  }
+  // #12956 W01: next after the promotion-route guard, so the reserved key and the Wisp input are refused
+  // before anything else reads them, and so the derived trigger below is the
+  // one every later check and the insert see.
+  const wispAssessment = validateWispAssessmentInput(auth, input);
+  // #12956 W02 (wave map C1b, C7): a Wisp proposal whose op key cannot be
+  // stored (over 200 characters) has no effect identity, so the effect guard
+  // cannot run for it. Refused here, before any other check reads it; the
+  // finalizer stores it as `wisp_refused:create_refused`. The op key does not
+  // depend on the service-name rule (only the effect object does), so the
+  // exact rule is enough to decide this before the device is read.
+  if (wispAssessment && !wispEffectIdentity(input.toolName, input.input, 'exact').ok) {
+    throw new ActionIntentError(
+      'The proposal cannot be keyed for the effect guard: its operation key is longer than 200 characters',
+      'wisp_effect_unkeyable',
+    );
+  }
+  // #12956 W02 (wave map C5, C7): a Wisp proposal is scoped to a device only
+  // for a tool whose device arguments are its complete target, as the
+  // finalizer resolves it (`resolveProposalDeviceTarget`). Any other tool
+  // with a device scope is refused here too, so this writer cannot store a
+  // Wisp intent for a device tool the release worker does not classify.
+  if (
+    wispAssessment
+    && input.scope !== undefined
+    && 'deviceId' in input.scope
+    && !DEVICE_COMPLETE_TARGET_TOOLS.has(input.toolName)
+  ) {
+    throw new ActionIntentError(
+      `"${input.toolName}" does not name its complete device target, so it cannot be a device-scoped Wisp proposal`,
+      'wisp_target_indirect',
+    );
+  }
+  // A Wisp proposal's trigger is DERIVED, never the caller's (wave map C4). It
+  // goes through the same schema parse as a caller trigger, so the stored
+  // shape cannot differ. `refId` is the principal's run, which the run load
+  // below reads by exactly this id.
+  const trigger = wispAssessment
+    ? remediationTriggerSchema.parse({
+      kind: 'wisp_assessment',
+      refId: wispAssessment.runId,
+      key: wispAssessmentTriggerKey(wispAssessment.concernId),
+    })
+    : input.trigger === undefined ? undefined : remediationTriggerSchema.parse(input.trigger);
   // Mutual source/principal consistency (wave 3b): an ai_agent principal may
   // ONLY write source='ai_agent' rows, and nothing else may claim that
   // source. The requester-less attribution facts (requestedByUserId NULL +
@@ -1483,6 +1916,9 @@ export async function createActionIntent(
         : `source 'flow' / flowRun are reserved for the flow principal of that run (got principal '${auth.principal.kind}', source '${input.source}')`,
       'flow_source_mismatch',
     );
+  }
+  if (input.approverNote !== undefined && !flowPrincipal) {
+    throw new ActionIntentError('approverNote is reserved for the flow principal of a run', 'flow_source_mismatch');
   }
   const flowRunInput = flowPrincipal ? input.flowRun! : null;
   // Tool catalog W05 (#5220), Decision 12: built-in flow step names are not
@@ -1985,6 +2421,9 @@ export async function createActionIntent(
             // policy's mode regardless of that downgrade. The decidability
             // gate below must key on this, not on the snapshot's mode.
             modeAtStart: aiAgentRuns.modeAtStart,
+            // #12956 W01: a Wisp proposal must come from a granted assessment run.
+            profile: aiAgentRuns.profile,
+            grantId: aiAgentRuns.grantId,
           })
           .from(aiAgentRuns)
           .where(eq(aiAgentRuns.id, principal.runId))
@@ -2052,6 +2491,18 @@ export async function createActionIntent(
       throw new ActionIntentError(
         'AI agent run is missing, belongs to another agent, or targets another org',
         'agent_run_invalid',
+      );
+    }
+    // #12956 W01 (wave map C4): only a run with profile 'assessment' and a
+    // grant may stamp trigger_kind 'wisp_assessment'. Checked against the
+    // SERVER row, before any other run-derived check. An assessment run is
+    // device-less: the finalizer leaves a proposal with no resolved device
+    // unscoped and relies on the guardrails refusing a mutating call with no
+    // device, which a device-bound run would bypass.
+    if (wispAssessment && (loaded.run.profile !== 'assessment' || !loaded.run.grantId || loaded.run.deviceId)) {
+      throw new ActionIntentError(
+        'wispAssessment is only valid for a device-less assessment run under a grant',
+        'wisp_input_invalid',
       );
     }
     agentRun = loaded.run;
@@ -2275,26 +2726,32 @@ export async function createActionIntent(
   // UUID cannot contain a colon, so no legacy caller can produce this material.
   // An explicit key alongside a task is rejected outright above, which is what
   // closes the remaining forge path.
-  const idempotencyKey = deriveIntentIdempotencyKey({
-    taskContext,
-    explicitKey: input.idempotencyKey,
-    toolName: input.toolName,
-    argumentDigest,
-    // Agent default key is RUN-scoped (run id, not the synthetic agent user
-    // id): two runs of the same agent proposing identical arguments must
-    // yield DISTINCT intents — an intent is immutably attributed to one run,
-    // whose policy snapshot the release path evaluates (review major 4).
-    // Tool catalog W04 (#5219): a flow intent is keyed on its RUN and the
-    // step-attempt row (scopeId below), so a retried attempt never converges
-    // on the previous attempt's intent and a redelivered park does.
-    actorId: agentRun ? agentRun.id : flowRunFacts ? flowRunFacts.runId : requesterId,
-    // The two scope variants are mutually exclusive; either one (or neither)
-    // folds into the SAME hashed-material parameter that has always carried
-    // the device scope — a ticket-scoped fan-out (multiple ticket-triage
-    // proposals for the same tool+args, one per ticket) must land on distinct
-    // keys for exactly the same reason a device sweep fan-out does.
-    scopeId: scopeDeviceId ?? scopeTicketId ?? flowRunFacts?.step.id ?? null,
-  });
+  // #12956 W01 (wave map C1): a Wisp proposal is keyed by its identity, (run,
+  // ordinal), never by its content: every outcome of one proposal (card,
+  // Record only, refused) shares this key, and `action_intents_wisp_proposal_uq`
+  // is its arbiter below. `agentRun` is always set here (ai_agent principal).
+  const idempotencyKey = wispAssessment
+    ? wispProposalIdempotencyKey(agentRun?.id ?? wispAssessment.runId, wispAssessment.ordinal)
+    : deriveIntentIdempotencyKey({
+      taskContext,
+      explicitKey: input.idempotencyKey,
+      toolName: input.toolName,
+      argumentDigest,
+      // Agent default key is RUN-scoped (run id, not the synthetic agent user
+      // id): two runs of the same agent proposing identical arguments must
+      // yield DISTINCT intents — an intent is immutably attributed to one run,
+      // whose policy snapshot the release path evaluates (review major 4).
+      // Tool catalog W04 (#5219): a flow intent is keyed on its RUN and the
+      // step-attempt row (scopeId below), so a retried attempt never converges
+      // on the previous attempt's intent and a redelivered park does.
+      actorId: agentRun ? agentRun.id : flowRunFacts ? flowRunFacts.runId : requesterId,
+      // The two scope variants are mutually exclusive; either one (or neither)
+      // folds into the SAME hashed-material parameter that has always carried
+      // the device scope — a ticket-scoped fan-out (multiple ticket-triage
+      // proposals for the same tool+args, one per ticket) must land on distinct
+      // keys for exactly the same reason a device sweep fan-out does.
+      scopeId: scopeDeviceId ?? scopeTicketId ?? flowRunFacts?.step.id ?? null,
+    });
   // External tools have no IMPACT_SUMMARY_BUILDERS entry and no aiTools
   // definition: the approver reads which source the call goes to and which
   // argument keys it carries (values are on the card's argument JSON).
@@ -2316,7 +2773,7 @@ export async function createActionIntent(
       }`
     : invokedFlow
     ? `Starts flow "${invokedFlow.flowName}" with inputs: ${flowInputKeys()}. Its own sensitive steps still wait for approval.`
-    : buildImpactSummary(input.toolName, input.input, guardrail);
+    : buildImpactSummary(input.toolName, input.input, guardrail, { agentRun: agentRun !== null });
   // Approver scope on a partner-wide intent. The summary is the risk line on every
   // approval surface, so it says who can approve whichever path filed this.
   let requirePartnerAxis = false;
@@ -2324,7 +2781,11 @@ export async function createActionIntent(
     const { intentRequiresPartnerAxisApprover } = await import('./partnerAxisApprover');
     requirePartnerAxis = await intentRequiresPartnerAxisApprover({ actionName: input.toolName, arguments: input.input, orgId });
   }
-  const impactSummary = requirePartnerAxis ? `${baseImpactSummary} ${PARTNER_LEVEL_APPROVER_NOTE}` : baseImpactSummary;
+  const impactSummary = [
+    baseImpactSummary,
+    ...(requirePartnerAxis ? [PARTNER_LEVEL_APPROVER_NOTE] : []),
+    ...(input.approverNote ? [input.approverNote] : []),
+  ].join(' ');
   // What the approver READS. `targetSummary` stays the audit signature.
   const labelReason = input.actionLabel ?? guardrail.description ?? null;
   // #5106 turned "on device 6eae0f70..." into "on <name>" using the SCOPED
@@ -2399,8 +2860,7 @@ export async function createActionIntent(
   // principal operation (manage_alerts:suppress and friends); requiring L3
   // re-auth on every one of them would defeat the point of a lightweight
   // supervised lane. Pinned by intentService.tier2Agent.test.ts.
-  const riskTier: 'medium' | 'high' | 'critical' =
-    guardrail.tier >= 4 ? 'critical' : guardrail.tier >= 3 ? 'high' : 'medium';
+  const riskTier: 'medium' | 'high' | 'critical' = riskTierLabel(guardrail.tier);
 
   const dbContext: DbAccessContext = {
     scope: 'organization',
@@ -2691,6 +3151,118 @@ export async function createActionIntent(
   let creation: CreationResult;
   try {
     creation = await withSystemDbAccessContext(async (): Promise<CreationResult> => {
+      // #12956 W01 (wave map C1): the proposal's own row, by its identity
+      // (org, run, idempotency key) in every status, and the replay built from
+      // it: no fan-out, no outbox, no reservation, no claim, no audit (gated on
+      // isNew). Used under the effect lock below and after an arbiter conflict
+      // on the insert.
+      const readOwnWispRow = async (): Promise<ActionIntent | undefined> => {
+        if (!wispAssessment) return undefined;
+        const [existing] = await db
+          .select()
+          .from(actionIntents)
+          .where(and(
+            eq(actionIntents.orgId, orgId),
+            eq(actionIntents.requestingAgentRunId, agentRun?.id ?? wispAssessment.runId),
+            eq(actionIntents.idempotencyKey, idempotencyKey),
+            eq(actionIntents.triggerKind, 'wisp_assessment'),
+          ))
+          .limit(1);
+        return existing;
+      };
+      const wispReplay = async (
+        existing: ActionIntent,
+        outcome: EffectDigestOutcome,
+        effectGuardedBy?: WispEffectHolder,
+      ): Promise<CreationResult> => {
+        // A guarded proposal points at someone else's row: it carries none of
+        // that row's approval ids.
+        const approvalRows = effectGuardedBy
+          ? []
+          : await db
+            .select({ id: approvalRequests.id, userId: approvalRequests.userId })
+            .from(approvalRequests)
+            .where(eq(approvalRequests.intentId, existing.id));
+        return {
+          intent: existing,
+          approvalRequestIds: approvalRows.map((r) => r.id),
+          // Agent intents are requester-less.
+          requesterApprovalRequestId: null,
+          fanOutUserIds: [],
+          isNew: false,
+          effectDigestOutcome: outcome,
+          ...(effectGuardedBy ? { effectGuardedBy } : {}),
+        };
+      };
+
+      // #12956 W02 (wave map C7, plan D5, R7): the effect identity and the
+      // guard, first in the creation transaction so the lock covers every read
+      // and the insert below. Keys come from the call's FULL arguments under
+      // the device's service-name rule, and are stamped on the row at insert.
+      // The guard itself needs a device (the lock and the holder are per
+      // device); a Wisp proposal with no device scope is keyed with the exact
+      // rule and is not guarded. A guard query that throws is a fault: the
+      // transaction rolls back and nothing is stored.
+      let wispKeys: { opKey: string; effectKey: string } | null = null;
+      if (wispAssessment) {
+        const identity = await resolveWispProposalIdentity({
+          orgId,
+          deviceId: scopeDeviceId,
+          toolName: input.toolName,
+          fullArgs: input.input,
+        });
+        if (!identity.ok) {
+          // Unreachable after the up-front check (the op key is rule-free);
+          // kept so the insert never runs without keys.
+          throw new ActionIntentError(
+            'The proposal cannot be keyed for the effect guard: its operation key is longer than 200 characters',
+            'wisp_effect_unkeyable',
+          );
+        }
+        // #12956 W02 (wave map C7 Identity): the service a Wisp restart names
+        // must be the one the agent acts on. On Linux a name with a systemd
+        // unit suffix other than `.service` would reach a different unit (the
+        // agent appends `.service`), and an empty name names nothing: refused
+        // before anything is stored or sent.
+        const serviceName = (input.input as Record<string, unknown>).serviceName;
+        if (
+          input.toolName === 'manage_services'
+          && (input.input as Record<string, unknown>).action !== 'list'
+          && typeof serviceName === 'string'
+          && !wispServiceDispatchName(serviceName, identity.rule).ok
+        ) {
+          throw new ActionIntentError(
+            'The proposal names a service the device cannot be sent as that service (a non-service unit, or an empty name)',
+            'wisp_service_name_unsupported',
+          );
+        }
+        wispKeys = { opKey: identity.opKey, effectKey: identity.effectKey };
+        if (scopeDeviceId) {
+          const guard = await runWispEffectGuard({
+            orgId,
+            deviceId: scopeDeviceId,
+            effectKey: identity.effectKey,
+            rule: identity.rule,
+            newIsRecordOnly: wispAssessment.recordOnly,
+            readOwn: readOwnWispRow,
+          });
+          // No effect digest was computed on these paths; the outcome is read
+          // only for a new row.
+          if (guard.kind === 'own') return wispReplay(guard.own, { kind: 'not_applicable' });
+          if (guard.kind === 'guarded') {
+            const [holderRow] = await db
+              .select()
+              .from(actionIntents)
+              .where(and(eq(actionIntents.id, guard.holder.intentId), eq(actionIntents.orgId, orgId)))
+              .limit(1);
+            if (!holderRow) {
+              throw new ActionIntentError('The effect holder could not be read back', 'idempotency_race');
+            }
+            return wispReplay(holderRow, { kind: 'not_applicable' }, guard.holder);
+          }
+        }
+      }
+
       // Effect-digest pinning (tier3-supervised-four-eyes design §4.1,
       // effectDigest.ts) — SCOPE-INDEPENDENT: pinned whenever a resolver
       // exists, supervised as well as four_eyes. It used to be gated on
@@ -2732,7 +3304,13 @@ export async function createActionIntent(
       // computed value is simply discarded — the existing row keeps
       // whatever state it was ORIGINALLY stamped with, exactly like every
       // other content column on that path.
-      const decisionState = resolvePolicyDecisionState({
+      // #12956 W01 (wave map C1): a Wisp proposal is never policy-decided in
+      // this wave. Every assessment run is admitted forced-shadow
+      // (runService.ts), which already makes resolvePolicyDecisionState return
+      // human_required; this does not lean on that alone. A Record-only row is
+      // human_required as well (load-bearing: the deferred fan-out CAS only
+      // matches 'unattempted').
+      const decisionState: ActionIntentPolicyDecisionState = wispAssessment ? 'human_required' : resolvePolicyDecisionState({
         guardrail,
         approvalScope,
         agentRun,
@@ -2754,21 +3332,27 @@ export async function createActionIntent(
       // between "decide" and "insert". Short-circuits to `not_requested`
       // (near-zero cost) for the overwhelming majority of intents that never
       // asked for autonomy at all — see ticketAutonomy.ts's header.
-      const autonomyDecision = await evaluateTicketAutonomy({
-        requestedAutonomyKind: input.autonomy?.kind,
-        principalKind: auth.principal.kind,
-        agentRunId: agentRun?.id ?? null,
-        orgId,
-        scope: input.scope,
-      });
-      const autonomyGranted = autonomyDecision.granted;
+      // #12956 W01 (wave map C1): a Record-only proposal is closed at insert,
+      // so no autonomy evaluator runs for it (skipped: ticket autonomy here,
+      // the script-reviewer lane below).
+      const recordOnly = wispAssessment?.recordOnly === true;
+      const autonomyDecision = recordOnly
+        ? null
+        : await evaluateTicketAutonomy({
+          requestedAutonomyKind: input.autonomy?.kind,
+          principalKind: auth.principal.kind,
+          agentRunId: agentRun?.id ?? null,
+          orgId,
+          scope: input.scope,
+        });
+      const autonomyGranted = autonomyDecision?.granted === true;
       // A denial is never thrown — it's a breadcrumb on the row that still
       // proceeds down the ordinary human_required path. Only stamped when
       // autonomy was ACTUALLY requested (never for the ordinary case where
       // `input.autonomy` was never set at all, which would otherwise spam
       // `autonomyDenied: 'not_requested'` onto every unrelated intent).
       const autonomyResult: Record<string, unknown> | null =
-        input.autonomy?.kind === 'ticket_autonomy' && !autonomyDecision.granted
+        input.autonomy?.kind === 'ticket_autonomy' && autonomyDecision && !autonomyDecision.granted
           ? { autonomyDenied: autonomyDecision.reason }
           : null;
 
@@ -2791,7 +3375,12 @@ export async function createActionIntent(
         ? (input.input as { proposalId?: unknown }).proposalId
         : undefined;
       let scriptLaneDecision: ScriptReviewerDecision | null = null;
-      if (typeof proposalIdArg === 'string' && input.source === 'mcp_api') {
+      if (wispAssessment) {
+        // #12956 W01 (wave map C1): skipped for every Wisp proposal. A
+        // Record-only row is closed at insert and can be approved by nothing;
+        // an Ask card waits for a person, never for the script-reviewer lane,
+        // even if a later wave admits assessment runs as `act`.
+      } else if (typeof proposalIdArg === 'string' && input.source === 'mcp_api') {
         // MCP proposal runs answer to the partner's MCP ceiling, decided on the
         // MCP route before the call is filed here; a call filed here is one
         // that gate refused, so it waits for a human. Unconditional: the
@@ -2866,7 +3455,7 @@ export async function createActionIntent(
         }
       }
 
-      const [inserted] = await db
+      const insertQuery = db
         .insert(actionIntents)
         .values({
           triggerKind: trigger?.kind ?? null,
@@ -3001,6 +3590,51 @@ export async function createActionIntent(
             }
             : {}),
           result: autonomyResult ?? scriptLaneRefusalResult,
+          // #12956 W01 (wave map C4): the resolved level and its reason, set
+          // only on a Wisp proposal (action_intents_assessment_autonomy_origin_chk
+          // ties both to trigger_kind 'wisp_assessment').
+          assessmentAutonomy: wispAssessment?.level ?? null,
+          assessmentAutonomyReason: wispAssessment?.reason ?? null,
+          // #12956 W02 (wave map C7): the proposal's identity, from the FULL
+          // arguments under the device's name rule (computed above). Immutable
+          // (content deny-list); NULL on every non-Wisp row
+          // (action_intents_wisp_columns_origin_chk).
+          wispOpKey: wispKeys?.opKey ?? null,
+          wispEffectKey: wispKeys?.effectKey ?? null,
+          // #12956 W01 (wave map C1, "Representation"): a Record-only proposal
+          // is inserted already terminal, through the SAME lifecycle values the
+          // refused-proposal writer uses (closedProposalLifecycle.ts). Spread
+          // last so it overrides the live defaults above (status, expiries,
+          // policy state, result); every autonomy grant above is off for it.
+          ...(recordOnly
+            ? { ...closedProposalLifecycle(new Date()), errorCode: WISP_RECORD_ONLY_ERROR_CODE }
+            : {}),
+        });
+      const [inserted] = await (wispAssessment
+        // #12956 W01 (wave map C1, "Identity"): a Wisp proposal's arbiter is
+        // action_intents_wisp_proposal_uq, (org_id, requesting_agent_run_id,
+        // idempotency_key) WHERE trigger_kind = 'wisp_assessment', which
+        // covers EVERY status: a second writer of the same (run, ordinal), in
+        // any outcome, gets the first row back below. The `where` must match
+        // the index predicate exactly for Postgres to infer it.
+        //
+        // The other unique index, action_intents_org_idem_uniq (live statuses),
+        // is NOT an arbiter here, and Postgres absorbs a conflict only on the
+        // named arbiter. Only the same proposal can hold this key (the
+        // `wisp-proposal:` prefix is refused from every other caller), so a
+        // live-index conflict is always a same-proposal conflict. Sequentially
+        // it cannot fire: the speculative pre-check on the arbiter sees the
+        // committed first row and DO NOTHING wins. Two LIVE (Ask) inserts of
+        // the same proposal racing past that pre-check together can still make
+        // the loser's live-index check wait on the winner and raise 23505.
+        // That surfaces as `idempotency_race` (the catch below), which wave map
+        // C1b classes as a fault: the loser stores nothing, the winner's row
+        // stands, and the identity still has exactly one row. A Record-only or
+        // refused row is terminal, outside the live index, so it can only meet
+        // the arbiter. No retry is added for that rare double-finalize race.
+        ? insertQuery.onConflictDoNothing({
+          target: [actionIntents.orgId, actionIntents.requestingAgentRunId, actionIntents.idempotencyKey],
+          where: eq(actionIntents.triggerKind, 'wisp_assessment'),
         })
         // IMPORTANT-4: action_intents_org_idem_uniq is now a PARTIAL unique
         // index (migration 2026-07-18-action-intents.sql) covering only LIVE
@@ -3009,11 +3643,30 @@ export async function createActionIntent(
         // index predicate exactly (LIVE_INTENT_STATUSES) or Postgres can't
         // infer which index to use and raises "no unique or exclusion
         // constraint matching the ON CONFLICT specification".
-        .onConflictDoNothing({
+        : insertQuery.onConflictDoNothing({
           target: [actionIntents.orgId, actionIntents.idempotencyKey],
           where: inArray(actionIntents.status, LIVE_INTENT_STATUSES),
         })
-        .returning();
+      ).returning();
+
+      if (!inserted && wispAssessment) {
+        // #12956 W01 (wave map C1): the proposal already has a row. The first
+        // stored outcome for (run, ordinal) is final, in whatever status it is
+        // now, so there is NO identity-mismatch check (a refused first outcome
+        // stays refused) and NO side effect: no fan-out, no outbox, no
+        // reservation, no claim, and no audit (gated on isNew below).
+        // #12956 W02: a device-scoped proposal already read its own row under
+        // the effect lock, so this is reached only by a proposal without a
+        // device, or a concurrent writer that raced past the arbiter.
+        const existing = await readOwnWispRow();
+        if (!existing) {
+          throw new ActionIntentError(
+            'The proposal conflicted on its identity but its row could not be read back',
+            'idempotency_race',
+          );
+        }
+        return wispReplay(existing, effectDigestOutcome);
+      }
 
       if (!inserted) {
         // Idempotent replay: converge on the existing LIVE row instead of
@@ -3118,7 +3771,9 @@ export async function createActionIntent(
       // rather than leaving a second live intent pointing at the same
       // proposal. The replay path above never reaches this: the existing
       // intent already holds the claim.
-      if (input.toolName === 'run_script' && typeof input.input.proposalId === 'string') {
+      // #12956 W01 (wave map C1): skipped for a Record-only proposal. It is
+      // closed at insert and nothing can run it, so it claims nothing.
+      if (!recordOnly && input.toolName === 'run_script' && typeof input.input.proposalId === 'string') {
         const claimed = await consumeProposalForIntent(db, input.input.proposalId, inserted.id);
         if (!claimed) {
           throw new ActionIntentError(
@@ -3155,7 +3810,9 @@ export async function createActionIntent(
       // second intent is minted for an operation whose effect may already have
       // landed (baseline C7/H2: the intent's live-only index cannot guard
       // sequential replay because a completed intent frees its key).
-      if (taskContext) {
+      // #12956 W01 (wave map C1): never for a Record-only proposal (task
+      // context is refused alongside wispAssessment, so this is belt and braces).
+      if (taskContext && !recordOnly) {
         const [taskRow] = await db
           .select({ revision: aiOperatorTasks.revision })
           .from(aiOperatorTasks)
@@ -3189,7 +3846,9 @@ export async function createActionIntent(
       // human fan-out entirely, same as the (not-yet-reachable-here)
       // policy-authorized case would — no approval_requests rows, no
       // approver notification.
-      if (!autonomyGranted && !scriptLaneGranted && !planGranted && decisionState === 'human_required') {
+      // #12956 W01 (wave map C1): a Record-only proposal is closed at insert:
+      // no approval_requests row and no notification. Skipped here.
+      if (!recordOnly && !autonomyGranted && !scriptLaneGranted && !planGranted && decisionState === 'human_required') {
         ({ approvalRequestIds, requesterApprovalRequestId, fanOutUserIds, finalIntent } =
           await runHumanFanout({
             db,
@@ -3218,12 +3877,16 @@ export async function createActionIntent(
       // decisionState (PR-B pointer: intentReleaseWorker.ts's intent_created
       // no-op branch is where a policy-authorized intent's outbox row is
       // eventually consumed differently; not touched in this PR).
-      await db.insert(intentOutbox).values({
-        intentId: inserted.id,
-        eventType: 'intent_created',
-        // Ids only, no argument content (spec §3.2).
-        payload: { intentId: inserted.id, orgId },
-      });
+      // Skipped for a Record-only proposal: a closed proposal has no
+      // intent_outbox row at all (wave map C1).
+      if (!recordOnly) {
+        await db.insert(intentOutbox).values({
+          intentId: inserted.id,
+          eventType: 'intent_created',
+          // Ids only, no argument content (spec §3.2).
+          payload: { intentId: inserted.id, orgId },
+        });
+      }
 
       // P2-4 Task A3 (#4191): a granted ticket-autonomy decision ALSO
       // enqueues the SAME durable release job the human-approve path
@@ -3243,7 +3906,9 @@ export async function createActionIntent(
       // above (`consumeProposalForIntent`), which throws — rolling this whole
       // transaction back — on a lost race, so an approved lane intent can
       // never commit without owning its proposal.
-      if (autonomyGranted || scriptLaneGranted || planGranted) {
+      // #12956 W01 (wave map C1): never for a Record-only proposal (no grant
+      // above can be on for it; explicit so a future grant cannot reach it).
+      if (!recordOnly && (autonomyGranted || scriptLaneGranted || planGranted)) {
         await db.insert(intentOutbox).values({
           intentId: inserted.id,
           eventType: 'intent_approved',
@@ -3280,6 +3945,12 @@ export async function createActionIntent(
     if (err instanceof EffectDigestUnresolvableError) {
       throw new ActionIntentError(err.message, 'effect_digest_unresolvable');
     }
+    // #12956 W01: two inserts of the same Wisp proposal raced past the arbiter
+    // and the loser hit the live index (see the insert above). A fault, not a
+    // broken outbox: the winner's row stands and the loser stores nothing.
+    if (wispAssessment && isPgUniqueViolation(err, 'action_intents_org_idem_uniq')) {
+      throw new ActionIntentError('A concurrent writer stored this proposal first', 'idempotency_race');
+    }
     console.error('[intentService] action intent creation transaction failed (rolled back):', err);
     throw new ActionIntentError(
       'Failed to create action intent (approval fan-out / outbox)',
@@ -3313,7 +3984,11 @@ export async function createActionIntent(
     && input.sweepAct?.scheduleActMode === true
     && input.sweepAct.argumentsMatchSubject === true
   );
-  if (creation.isNew && scopedAttemptAllowed && creation.intent.policyDecisionState === 'unattempted') {
+  // #12956 W01 (wave map C1): never for a Wisp proposal. Its rows are stamped
+  // human_required above, so the state check alone already excludes them; the
+  // explicit guard keeps a Record-only row (and every W01 card) out of policy
+  // decide even if that stamping changes.
+  if (creation.isNew && !wispAssessment && scopedAttemptAllowed && creation.intent.policyDecisionState === 'unattempted') {
     triggerPolicyDecisionAttempt(creation.intent.id);
   }
 
@@ -3466,6 +4141,7 @@ export async function createActionIntent(
   return {
     ...toSnapshot(creation.intent, creation.approvalRequestIds, creation.requesterApprovalRequestId, creation.fanOutUserIds),
     replayed: !creation.isNew,
+    ...(creation.effectGuardedBy ? { effectGuardedBy: creation.effectGuardedBy } : {}),
   };
 }
 
@@ -3473,12 +4149,12 @@ export async function createActionIntent(
 // runDeferredHumanFanout — the human-fallback degrade path (wave 5 Part B, #3827)
 // ---------------------------------------------------------------------------
 
-/** Mirrors createActionIntent's own tier→riskTier mapping (line ~666 above) —
- *  kept as a private one-liner rather than a shared export because the two
- *  call sites take DIFFERENT inputs (a live `GuardrailCheck.tier` at creation
- *  vs. a persisted `action_intents.risk_tier` column here) and the shared
- *  formula is a single ternary, not enough surface to be worth a public seam. */
-function riskTierLabel(tier: number): 'medium' | 'high' | 'critical' {
+/** The intent tier → approval-row riskTier mapping, shared by
+ *  createActionIntent (a live `GuardrailCheck.tier`) and the snapshot below (a
+ *  persisted `action_intents.risk_tier`). Exported so the route-parity
+ *  contract (aiToolMfaGate.routeParity.contract.test.ts) pins the tier the
+ *  approve-side session-MFA gate actually sees, not a copy of the formula. */
+export function riskTierLabel(tier: number): 'medium' | 'high' | 'critical' {
   return tier >= 4 ? 'critical' : tier >= 3 ? 'high' : 'medium';
 }
 
@@ -3599,7 +4275,19 @@ export async function runDeferredHumanFanout(intentId: string): Promise<void> {
     const [updated] = await db
       .update(actionIntents)
       .set({ policyDecisionState: 'human_required' })
-      .where(and(eq(actionIntents.id, intentId), eq(actionIntents.policyDecisionState, 'unattempted')))
+      // #12956 W01 (wave map C1, status-path rows 5-6): the status predicate
+      // is load-bearing. With the policy-decide flag off, attemptPolicyDecision
+      // degrades BEFORE it reads the status, so without it an intent that
+      // went terminal while still 'unattempted' (cancelled, expired) would win
+      // this CAS: its approvers would get cards for a dead intent, and with no
+      // approver runHumanFanout's no-approver branch would rewrite its status
+      // and error_code and publish intent_cancelled. A lost CAS returns null
+      // below and writes nothing else.
+      .where(and(
+        eq(actionIntents.id, intentId),
+        eq(actionIntents.policyDecisionState, 'unattempted'),
+        eq(actionIntents.status, 'pending_approval'),
+      ))
       .returning();
     if (!updated) return null;
 

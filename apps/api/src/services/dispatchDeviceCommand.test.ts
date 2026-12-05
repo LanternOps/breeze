@@ -125,6 +125,29 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     }));
   });
 
+  // #12321 — only the server's own restart rules may ask an agent to suspend
+  // BitLocker. Refused before the device read, for every type and value, so a
+  // client payload can never reach the table with the key.
+  it.each([
+    ['reboot', { suspendBitLocker: true }],
+    ['schedule_reboot', { delayMinutes: 15, suspendBitLocker: false }],
+    ['script', { suspendBitLocker: true }],
+  ])('#12321: refuses a %s payload carrying suspendBitLocker and writes no row', async (type, payload) => {
+    selectReturning(deviceRow('online'));
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type, payload });
+    expect(res).toMatchObject({ ok: false, code: 'bitlocker_suspend_not_allowed' });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('#12321: dispatches a restart without the key as before', async () => {
+    selectReturning(deviceRow('online'));
+    // deferDelivery: this case is about admission, not the push leg.
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: { delay: 0 }, deferDelivery: true });
+    expect(res).toMatchObject({ ok: true });
+    expect(queueCommandMock).toHaveBeenCalledWith(DEVICE, 'reboot', { delay: 0 }, undefined, expect.anything());
+  });
+
   it('system precheck commits the queued command before claiming or pushing', async () => {
     let depth = 0;
     vi.mocked(withSystemDbAccessContext).mockImplementation(async (fn) => {
@@ -505,6 +528,54 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(res.ok ? '' : res.error).toMatch(/^Update the Breeze agent on this device, then try again\. Backups now require/);
     expect(queueCommandMock).not.toHaveBeenCalled();
     expect(claimMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Hyper-V backup with a staging location to a protocol-1 helper, writing no row (#13128)', async () => {
+    selectReturning({ ...deviceRow('online'), backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1, backupIntegrityProtocolVersion: 2 });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_backup',
+      payload: { jobId: 'job-1', provider: 's3', providerConfigRef: { configId: 'c', orgId: ORG }, vmName: 'vm', stagingDir: 'D:\\S' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This device's backup policy sets a Hyper-V staging location/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a checkpoint-method Hyper-V backup to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+    selectReturning({
+      ...deviceRow('online'),
+      backupReadProtocolVersion: 1,
+      backupWriteProtocolVersion: 2,
+      backupIntegrityProtocolVersion: 2,
+      backupHypervCheckpointProtocolVersion: 0,
+    });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_backup',
+      payload: { jobId: 'job-1', provider: 's3', providerConfigRef: { configId: 'c', orgId: ORG }, vmName: 'vm', backupMethod: 'checkpoint' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a restore of a hyperv_checkpoint snapshot to a helper reporting capability 0 (#13125 W05a)', async () => {
+    selectReturning({
+      ...deviceRow('online'),
+      backupReadProtocolVersion: 1,
+      backupWriteProtocolVersion: 2,
+      backupIntegrityProtocolVersion: 2,
+      backupHypervCheckpointProtocolVersion: 0,
+    });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_restore',
+      payload: { snapshotId: 'snap-1', backupKind: 'hyperv_checkpoint', vmName: 'vm' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
   });
 
   it('queues a backup to S3 storage for a device that has not reported its helper yet', async () => {

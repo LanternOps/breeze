@@ -524,6 +524,7 @@
       "pickerLabel": "Hedef bilet",
       "searchPlaceholder": "Numaraya veya konuya göre ara",
       "pickerHint": "Yalnızca bu kuruluşun açık biletleri, en eskiden başlayarak listelenir.",
+      "pickerHintAll": "Bu kuruluştaki açık, çözülmüş ve kapatılmış talepler, en eskiden başlayarak listelenir.",
       "includeClosed": "Çözülmüş ve kapatılmış talepleri dahil et",
       "reopenFirst": "{{number}} kapatılmış. Yanıtların doğru eşleşmesi için içine birleştirmeden önce yeniden açın.",
       "reopen": "{{number}} talebini yeniden aç",
@@ -533,6 +534,7 @@
       "loading": "Biletler yükleniyor…",
       "candidatesFailed": "Biletler yüklenemedi. İletişim kutusunu kapatıp tekrar deneyin.",
       "noCandidates": "Bu kuruluşta başka açık bilet yok.",
+      "noCandidatesAll": "Bu kuruluşta başka talep yok.",
       "previewLoading": "Birleştirme kontrol ediliyor…",
       "previewFailed": "Bu birleştirme kontrol edilemedi. Yeniden denemek için bileti tekrar seçin.",
       "side": {
@@ -631,7 +633,14 @@
       "sendFailed": "Yapay zeka taslağı gönderilemedi.",
       "sent": "Taslak gönderildi",
       "discardFailed": "Yapay zeka taslağı silinemedi.",
-      "discarded": "Taslak silindi"
+      "discarded": "Taslak silindi",
+      "replyClass": {
+        "info_request": "Bilgi ister",
+        "status_update": "Durum güncellemesi",
+        "fix_confirmation": "Düzeltmenin işe yarayıp yaramadığını sorar",
+        "resolution_summary": "Çözüm özeti",
+        "other": "Diğer"
+      }
     },
     "aiProposal": {
       "postAsNote": "Özel not olarak gönder",
@@ -905,7 +914,14 @@
       "noSla": "SLA yok"
     },
     "requester": {
-      "noEmail": "Kayıtlı e-posta yok"
+      "noEmail": "Kayıtlı e-posta yok",
+      "contactConfirm": {
+        "badge": "Onaylanmamış kişi",
+        "confirm": "Kişiyi onayla",
+        "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
+        "confirmed": "Kişi onaylandı",
+        "failed": "Kişi onaylanamadı."
+      }
     },
     "endpoint": {
       "noDevice": "Bağlı cihaz yok",
@@ -924,7 +940,19 @@
       "alertCount": "{{count}} uyarı",
       "alertCount_one": "{{count}} uyarı",
       "alertCount_other": "{{count}} uyarı",
-      "openDetails": "{{device}}: cihaz ayrıntılarını aç"
+      "openDetails": "{{device}}: cihaz ayrıntılarını aç",
+      "link": {
+        "confirmedBy": "{{name}} tarafından onaylandı {{ago}}",
+        "confirmedBySomeone": "Onaylandı {{ago}}",
+        "fromAlert": "Uyarıdan",
+        "unconfirmedAi": "Yapay zekâ seçti. Onaylanmadı.",
+        "unconfirmedApi": "Bir entegrasyon belirledi. Onaylanmadı.",
+        "unconfirmedOther": "Onaylanmadı.",
+        "confirm": "Cihazı onayla",
+        "confirmedToast": "Cihaz onaylandı",
+        "confirmFailed": "Cihaz onaylanamadı.",
+        "changed": "Cihaz değişti. Onaylamadan önce yeniden kontrol edin."
+      }
     },
     "details": {
       "properties": "Özellikler",

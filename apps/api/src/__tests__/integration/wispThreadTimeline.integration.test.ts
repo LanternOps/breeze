@@ -59,6 +59,7 @@ async function seed() {
 type Seeded = Awaited<ReturnType<typeof seed>>;
 
 const ceilingOf = (f: Seeded, orgIds: string[]): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: f.grantId, revisionId: randomUUID(), partnerId: f.partnerId, grantorUserId: f.userId,
   scopeOrgId: null, partnerWide: false, orgIds: new Set(orgIds), siteIds: null, permissionKeys: new Set(),
   toolAllowlist: null, deniedTools: new Set(), orgTerms: new Map(), status: 'paused',

@@ -25,13 +25,14 @@ import {
   listSessions,
   closeSession,
   getSessionMessages,
-  handleApproval,
   isIntentBackedExecution,
   getDecidedExecutionOutcome,
   searchSessions,
   listM365Connections,
   sanitizeErrorForClient,
+  rejectChatToolExecution,
 } from '../services/aiAgent';
+import { APPROVAL_REQUEST_MISSING_BODY, decideChatToolExecution } from '../services/approvals/chatToolApproval';
 import { InvalidSessionModelError } from '../services/aiModels/invalidSessionModelError';
 import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } from '../services/aiAgentSdk';
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
@@ -39,6 +40,7 @@ import { redactPersistedToolInput } from '../services/aiToolOutput';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '../services/aiPreStreamTiming';
 import { registerAiAttachRoute } from './aiAttach';
+import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
 import { drainPendingRunResults } from '../services/workspace/chatRunBridge';
 import {
   checkBudgetDetailed,
@@ -58,7 +60,7 @@ import {
   toolRateLimitMultiplierSchema,
 } from '../services/aiToolRateLimits';
 import { normalizeAlertThresholds, evaluateAiBudgetThresholds } from '../services/aiBudgetAlerts';
-import { db, withDbTransaction } from '../db';
+import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { aiSessions, aiMessages, aiToolExecutions, auditLogs, organizations, devices, actionIntents, scriptProposals, scriptExecutions, aiScriptLaneState } from '../db/schema';
 import { eq, and, desc, gte, inArray, lte, count, avg, sql as drizzleSql, type SQL } from 'drizzle-orm';
 import { REVEAL_WINDOW_DAYS } from '../services/actionIntents/resultSecrets';
@@ -769,7 +771,8 @@ aiRoutes.post(
     let ticket;
     try {
       ticket = await createTicket(
-        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, priority: body.priority },
+        // W03: the actor is the user, but the AI chose the device (W00 C5).
+        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, deviceLinkSource: 'ai', priority: body.priority },
         actor,
       );
     } catch (err) {
@@ -1438,8 +1441,15 @@ aiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
-    const success = await handleApproval(executionId, approved, auth, sessionId);
-    if (!success) {
+    // An approve is decided by the decide core and meets the approval-security
+    // policy the Approvals page applies; a refusal carries the core's own
+    // status and error code, plus the approval request id to finish it on the
+    // Approvals page. A deny is never gated.
+    const decision = await decideChatToolExecution({ executionId, approved, auth, sessionId });
+    if (decision.outcome === 'refused') {
+      return c.json(decision.body, decision.httpStatus as 403);
+    }
+    if (decision.outcome === 'not_decidable') {
       // CRITICAL-3 (whole-branch review): a Tier-3 intent-backed execution
       // NEVER reports success here — its real decision lives on
       // action_intents.status, decided via the /approvals surface (mobile
@@ -1456,7 +1466,7 @@ aiRoutes.post(
         });
       }
       // #9431: a stale card (decided in another window, in Approvals, on
-      // mobile, or timed out). handleApproval's CAS already refused a second
+      // mobile, or timed out). The decision's CAS already refused a second
       // decision; say so, with the outcome, so the card can show it.
       const decided = await getDecidedExecutionOutcome(executionId, sessionId);
       if (decided) {
@@ -1566,23 +1576,55 @@ aiRoutes.post(
     // never acts on (or abandons) a plan whose recorded status disagrees.
     const resolvePlanApproval = activeSession.planApprovalResolver;
     const planId = activeSession.activePlanId;
+    const planApproval = activeSession.planApproval?.planId === planId ? activeSession.planApproval : null;
     planDecisionsInFlight.add(activeSession);
     try {
-      if (planId) {
+      if (approved) {
+        // Rule: approving a plan applies the organization's approval policy,
+        // once per plan, against its highest-risk step. The approve is
+        // decided by the decide core on the plan's approval request, exactly
+        // as a single action's approve is; a refusal carries the core's own
+        // status and error code, plus the request id to finish it on the
+        // Approvals page. The plan starts only once the core has approved
+        // the request (waitForPlanApproval), and its row is recorded then.
+        if (!planApproval) {
+          return c.json({ ...APPROVAL_REQUEST_MISSING_BODY }, 409);
+        }
+        const decision = await decideChatToolExecution({
+          executionId: planApproval.executionId,
+          approved: true,
+          auth,
+          sessionId,
+        });
+        if (decision.outcome === 'refused') {
+          return c.json(decision.body, decision.httpStatus as 403);
+        }
+        if (decision.outcome === 'not_decidable') {
+          return c.json({ error: 'The plan approval is no longer pending' }, 409);
+        }
+      } else if (planId) {
+        // A reject needs no factor and no policy. It records the plan as
+        // rejected (only a still-pending plan: an abort that landed first is
+        // not overwritten) and denies the plan's approval request, so the
+        // Approvals page cannot approve it later. Both writes commit together,
+        // and a failure is answered before the agent is released.
+        let rejected: boolean;
         try {
-          // Only a still-pending plan takes a decision: an abort that landed
-          // first must not be overwritten with approved/rejected.
-          const updated = await db.update(aiActionPlans)
-            .set({
-              status: approved ? 'approved' : 'rejected',
-              approvedBy: auth.user.id,
-              approvedAt: new Date(),
-            })
-            .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'pending')))
-            .returning({ id: aiActionPlans.id });
-          if (updated.length === 0) {
-            return c.json({ error: 'The plan approval is no longer pending' }, 409);
-          }
+          rejected = await withDbTransaction(async () => {
+            const updated = await db.update(aiActionPlans)
+              .set({
+                status: 'rejected',
+                approvedBy: auth.user.id,
+                approvedAt: new Date(),
+              })
+              .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'pending')))
+              .returning({ id: aiActionPlans.id });
+            if (updated.length === 0) return false;
+            if (planApproval) {
+              await rejectChatToolExecution(planApproval.executionId, auth, sessionId);
+            }
+            return true;
+          });
         } catch (err) {
           console.error('[AI] Failed to update plan status:', err);
           captureException(err);
@@ -1591,30 +1633,50 @@ aiRoutes.post(
             500,
           );
         }
+        if (!rejected) {
+          return c.json({ error: 'The plan approval is no longer pending' }, 409);
+        }
       }
     } finally {
       planDecisionsInFlight.delete(activeSession);
     }
 
-    // The approval can time out, or the plan be aborted, while the write
-    // above is in flight. Don't release the agent onto a plan that is gone.
-    if (
-      activeSession.planApprovalResolver !== resolvePlanApproval ||
-      activeSession.activePlanId !== planId
-    ) {
-      return c.json({ error: 'The plan approval is no longer pending' }, 409);
+    if (approved) {
+      // The decide core has approved the plan's request; the wait reads that
+      // approval and starts the plan. A plan aborted meanwhile does not start.
+      if (activeSession.activePlanId !== planId) {
+        return c.json({ error: 'The plan approval is no longer pending' }, 409);
+      }
+      // Wake the wait once this request has committed, instead of at its next
+      // poll. It may already have seen the approval and finished; that is
+      // still a success.
+      runAfterDbContextCommit('ai_plan_approval_wake', () => {
+        if (activeSession.planApprovalResolver === resolvePlanApproval) resolvePlanApproval(true);
+      });
+    } else {
+      // The approval can time out, or the plan be aborted, while the write
+      // above is in flight. Don't release the agent onto a plan that is gone.
+      if (
+        activeSession.planApprovalResolver !== resolvePlanApproval ||
+        activeSession.activePlanId !== planId
+      ) {
+        return c.json({ error: 'The plan approval is no longer pending' }, 409);
+      }
+      resolvePlanApproval(false);
+      activeSession.planApprovalResolver = null;
     }
-
-    // Resolve the in-memory promise
-    resolvePlanApproval(approved);
-    activeSession.planApprovalResolver = null;
 
     writeRouteAudit(c, {
       orgId: session.orgId,
       action: 'ai.plan_approval.update',
       resourceType: 'ai_action_plan',
       resourceId: activeSession.activePlanId ?? sessionId,
-      details: { approved },
+      details: {
+        approved,
+        ...(planApproval
+          ? { approvalRequestId: planApproval.approvalRequestId, riskTier: planApproval.riskTier }
+          : {}),
+      },
     });
 
     return c.json({ success: true, approved });
@@ -2048,6 +2110,9 @@ aiRoutes.get(
     });
   }
 );
+
+// GET /admin/tool-discovery - AI risk dashboard "Tool discovery" tab (#12421 W04)
+registerAiToolDiscoveryRoute(aiRoutes);
 
 // GET /admin/script-proposals-metrics - AI Risk Dashboard script-proposal panel (W05, #5612)
 aiRoutes.get(

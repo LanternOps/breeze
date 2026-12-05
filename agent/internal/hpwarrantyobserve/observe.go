@@ -102,7 +102,7 @@ var (
 	dottedVerRe    = regexp.MustCompile(`^\d{1,9}(\.\d{1,9}){0,3}$`)
 	moduleDirRe    = regexp.MustCompile(`(?i)^(?:HPCMSL|HP\.[A-Za-z0-9.]{1,61})$`)
 	moduleVerRe    = regexp.MustCompile(`^\d{1,9}(\.\d{1,9}){1,3}$`)
-	appInstallerRe = regexp.MustCompile(`^Microsoft\.DesktopAppInstaller_(\d{1,9}(?:\.\d{1,9}){1,3})_(x64|arm64|x86|neutral)__8wekyb3d8bbwe$`)
+	appInstallerRe = regexp.MustCompile(`(?i)^Microsoft\.DesktopAppInstaller_(\d{1,9}(?:\.\d{1,9}){1,3})_(x64|arm64|x86|neutral)__8wekyb3d8bbwe$`)
 
 	cimDateTimeRe = regexp.MustCompile(`^\d{14}\.\d{6}[+-]\d{3}$`)
 	msJSONDateRe  = regexp.MustCompile(`^/Date\(-?\d{1,15}([+-]\d{4})?\)/$`)

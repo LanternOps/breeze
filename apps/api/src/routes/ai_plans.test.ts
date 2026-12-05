@@ -9,6 +9,8 @@ import { Hono } from 'hono';
 
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
+  withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
+  runAfterDbContextCommit: vi.fn((_label: string, fn: () => unknown) => { fn(); }),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
@@ -88,8 +90,8 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   searchSessions: vi.fn(),
+  rejectChatToolExecution: vi.fn(),
 }));
 
 vi.mock('../services/aiCostTracker', () => ({
@@ -115,6 +117,11 @@ vi.mock('../services/aiAgentSdk', () => ({
   abortActivePlan: vi.fn(),
 }));
 
+vi.mock('../services/approvals/chatToolApproval', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/approvals/chatToolApproval')>()),
+  decideChatToolExecution: vi.fn(),
+}));
+
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
@@ -131,9 +138,11 @@ import {
   listSessions,
   closeSession,
   getSessionMessages,
-  handleApproval,
   searchSessions,
+  rejectChatToolExecution,
 } from '../services/aiAgent';
+import { decideChatToolExecution } from '../services/approvals/chatToolApproval';
+import { writeRouteAudit } from '../services/auditEvents';
 import { getUsageSummary, updateBudget, getSessionHistory } from '../services/aiCostTracker';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { runPreFlightChecks, abortActivePlan } from '../services/aiAgentSdk';
@@ -240,15 +249,114 @@ describe('AI routes', () => {
   // POST /sessions/:id/approve-plan
   // ============================================
   describe('POST /ai/sessions/:id/approve-plan', () => {
-    it('approves a plan', async () => {
-      vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      const resolver = vi.fn();
-      const mockSession = {
+    const PLAN_APPROVAL = {
+      planId: 'plan-1',
+      executionId: 'exec-plan-1',
+      approvalRequestId: 'req-plan-1',
+      riskTier: 'medium',
+    };
+
+    function planSession(overrides: Record<string, unknown> = {}) {
+      return {
         activePlanId: 'plan-1',
-        planApprovalResolver: resolver,
+        planApprovalResolver: vi.fn(),
+        planApproval: { ...PLAN_APPROVAL },
         eventBus: { publish: vi.fn() },
-      };
-      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(mockSession as any);
+        ...overrides,
+      } as Record<string, any>;
+    }
+
+    function send(approved: boolean) {
+      return app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ approved }),
+      });
+    }
+
+    beforeEach(() => {
+      vi.mocked(getSession).mockResolvedValue({ id: SESSION_ID, orgId: ORG_ID } as any);
+    });
+
+    it('approves a plan through the decide core on its approval request, then wakes the wait', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'decided' });
+
+      const res = await send(true);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, approved: true });
+      expect(decideChatToolExecution).toHaveBeenCalledWith(expect.objectContaining({
+        executionId: 'exec-plan-1',
+        approved: true,
+        sessionId: SESSION_ID,
+      }));
+      // The route never records the approval on the plan row itself: the
+      // wait does, once the decide core has approved the request.
+      expect(db.update).not.toHaveBeenCalled();
+      expect(resolver).toHaveBeenCalledWith(true);
+    });
+
+    it('answers a policy refusal with the decide core status and code, and leaves the plan pending', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({
+        outcome: 'refused',
+        httpStatus: 403,
+        body: { error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-plan-1' },
+      });
+
+      const res = await send(true);
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-plan-1' });
+      expect(resolver).not.toHaveBeenCalled();
+      expect(session.planApprovalResolver).toBe(resolver);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses an approve when the plan has no approval request to evaluate the policy on', async () => {
+      const session = planSession({ planApproval: null });
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+
+      const res = await send(true);
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('approval_request_missing');
+      expect(decideChatToolExecution).not.toHaveBeenCalled();
+      expect(resolver).not.toHaveBeenCalled();
+    });
+
+    it('refuses an approve when the held approval request belongs to another plan', async () => {
+      const session = planSession({ planApproval: { ...PLAN_APPROVAL, planId: 'plan-0' } });
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+
+      const res = await send(true);
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('approval_request_missing');
+      expect(decideChatToolExecution).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 when the plan approval request is no longer decidable', async () => {
+      const session = planSession();
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'not_decidable' });
+
+      const res = await send(true);
+
+      expect(res.status).toBe(409);
+      expect(session.planApprovalResolver).not.toHaveBeenCalled();
+    });
+
+    it('rejects a plan: records it, denies the approval request, and ends the wait', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
       vi.mocked(db.update).mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -256,165 +364,144 @@ describe('AI routes', () => {
           }),
         }),
       } as any);
+      vi.mocked(rejectChatToolExecution).mockResolvedValueOnce(true);
 
-      const res = await app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ approved: true }),
-      });
+      const res = await send(false);
 
       expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, approved: false });
+      expect(decideChatToolExecution).not.toHaveBeenCalled();
+      expect(rejectChatToolExecution).toHaveBeenCalledWith('exec-plan-1', expect.anything(), SESSION_ID);
+      expect(resolver).toHaveBeenCalledWith(false);
+    });
+
+    it('returns 500 and leaves the approval pending when the reject write fails (#7077)', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockRejectedValue(new Error('connection reset')),
+          }),
+        }),
+      } as any);
+
+      const res = await send(false);
+
+      expect(res.status).toBe(500);
       const body = await res.json();
-      expect(body.approved).toBe(true);
-      expect(resolver).toHaveBeenCalledWith(true);
+      expect(body.success).not.toBe(true);
+      expect(body.error).toMatch(/could not be saved/i);
+      expect(resolver).not.toHaveBeenCalled();
+      expect(session.planApprovalResolver).toBe(resolver);
     });
 
-    it.each([true, false])(
-      'returns 500 and leaves the approval pending when the plan write fails (approved=%s) (#7077)',
-      async (approved) => {
-        vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-        const resolver = vi.fn();
-        const mockSession = {
-          activePlanId: 'plan-1',
-          planApprovalResolver: resolver,
-          eventBus: { publish: vi.fn() },
-        };
-        vi.mocked(streamingSessionManager.get).mockReturnValueOnce(mockSession as any);
-        vi.mocked(db.update).mockReturnValue({
-          set: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              returning: vi.fn().mockRejectedValue(new Error('connection reset')),
-            }),
-          }),
-        } as any);
+    it('reports success when the wait already saw the approval before the route woke it', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+      vi.mocked(decideChatToolExecution).mockImplementationOnce(async () => {
+        // The wait's poll read the approval the core committed and finished.
+        session.planApprovalResolver = null;
+        return { outcome: 'decided' };
+      });
 
-        const res = await app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-          body: JSON.stringify({ approved }),
-        });
+      const res = await send(true);
 
-        expect(res.status).toBe(500);
-        const body = await res.json();
-        expect(body.success).not.toBe(true);
-        expect(body.error).toMatch(/could not be saved/i);
-        // The agent must not proceed on an approval that was never persisted,
-        // and the user must be able to retry the same approval.
-        expect(resolver).not.toHaveBeenCalled();
-        expect(mockSession.planApprovalResolver).toBe(resolver);
-      },
-    );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, approved: true });
+      expect(resolver).not.toHaveBeenCalled();
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'ai.plan_approval.update',
+        details: expect.objectContaining({ approved: true, approvalRequestId: 'req-plan-1' }),
+      }));
+    });
 
-    it('returns 409 when the approval expires while the plan write is in flight (#7077)', async () => {
-      vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      const resolver = vi.fn();
-      const mockSession: { activePlanId: string; planApprovalResolver: unknown; eventBus: unknown } = {
-        activePlanId: 'plan-1',
-        planApprovalResolver: resolver,
-        eventBus: { publish: vi.fn() },
-      };
-      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(mockSession as any);
+    it('returns 409 on reject when the wait ended while the reject was being saved (#7077)', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
       vi.mocked(db.update).mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockImplementation(async () => {
-              // waitForPlanApproval's timeout fires mid-write
-              mockSession.planApprovalResolver = null;
+              session.planApprovalResolver = null; // the wait timed out mid-write
               return [{ id: 'plan-1' }];
             }),
           }),
         }),
       } as any);
 
-      const res = await app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ approved: true }),
-      });
+      const res = await send(false);
 
       expect(res.status).toBe(409);
       expect(resolver).not.toHaveBeenCalled();
     });
 
-    it('returns 409 when the plan is aborted while the plan write is in flight (#7077)', async () => {
-      vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      const resolver = vi.fn();
-      const mockSession: { activePlanId: string | null; planApprovalResolver: unknown; eventBus: unknown } = {
-        activePlanId: 'plan-1',
-        planApprovalResolver: resolver,
-        eventBus: { publish: vi.fn() },
-      };
-      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(mockSession as any);
+    it('returns 500 and leaves the plan waiting when denying its approval request fails (#7077)', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
       vi.mocked(db.update).mockReturnValue({
         set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockImplementation(async () => {
-              // abortActivePlan clears activePlanId but leaves the resolver
-              mockSession.activePlanId = null;
-              return [{ id: 'plan-1' }];
-            }),
-          }),
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'plan-1' }]) }),
         }),
       } as any);
+      vi.mocked(rejectChatToolExecution).mockRejectedValueOnce(new Error('connection reset'));
 
-      const res = await app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ approved: true }),
+      const res = await send(false);
+
+      expect(res.status).toBe(500);
+      expect(resolver).not.toHaveBeenCalled();
+      expect(session.planApprovalResolver).toBe(resolver);
+    });
+
+    it('returns 409 when the plan is aborted while the decision is in flight (#7077)', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
+      vi.mocked(decideChatToolExecution).mockImplementationOnce(async () => {
+        // abortActivePlan clears activePlanId but leaves the resolver
+        session.activePlanId = null;
+        return { outcome: 'decided' };
       });
+
+      const res = await send(true);
 
       expect(res.status).toBe(409);
       expect(resolver).not.toHaveBeenCalled();
     });
 
-    it('serializes concurrent decisions: a second request during the write gets 409 and writes nothing (#7077)', async () => {
-      vi.mocked(getSession).mockResolvedValue({ id: SESSION_ID, orgId: ORG_ID } as any);
-      const resolver = vi.fn();
-      const mockSession = {
-        activePlanId: 'plan-1',
-        planApprovalResolver: resolver,
-        eventBus: { publish: vi.fn() },
-      };
-      vi.mocked(streamingSessionManager.get).mockReturnValue(mockSession as any);
-      let releaseWrite!: () => void;
-      const returning = vi.fn().mockImplementation(
-        () => new Promise<Array<{ id: string }>>((resolve) => {
-          releaseWrite = () => resolve([{ id: 'plan-1' }]);
+    it('serializes concurrent decisions: a second request during the first gets 409 and decides nothing (#7077)', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValue(session as any);
+      let releaseDecision!: () => void;
+      vi.mocked(decideChatToolExecution).mockImplementationOnce(
+        () => new Promise((resolve) => {
+          releaseDecision = () => resolve({ outcome: 'decided' });
         }),
       );
-      const where = vi.fn().mockReturnValue({ returning });
-      vi.mocked(db.update).mockReturnValue({
-        set: vi.fn().mockReturnValue({ where }),
-      } as any);
-
-      const send = (approved: boolean) => app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ approved }),
-      });
 
       const first = send(true);
-      await vi.waitFor(() => expect(where).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(decideChatToolExecution).toHaveBeenCalledTimes(1));
       const second = await send(false);
-      releaseWrite();
+      releaseDecision();
       const firstRes = await first;
 
       expect(second.status).toBe(409);
       expect(firstRes.status).toBe(200);
-      expect(where).toHaveBeenCalledTimes(1);
+      expect(decideChatToolExecution).toHaveBeenCalledTimes(1);
+      expect(db.update).not.toHaveBeenCalled();
       expect(resolver).toHaveBeenCalledTimes(1);
       expect(resolver).toHaveBeenCalledWith(true);
     });
 
-    it('returns 409 when the plan row is no longer pending (aborted before the write landed) (#7077)', async () => {
-      vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      const resolver = vi.fn();
-      const mockSession = {
-        activePlanId: 'plan-1',
-        planApprovalResolver: resolver,
-        eventBus: { publish: vi.fn() },
-      };
-      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(mockSession as any);
+    it('returns 409 on reject when the plan row is no longer pending (aborted before the write landed) (#7077)', async () => {
+      const session = planSession();
+      const resolver = session.planApprovalResolver;
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(session as any);
       vi.mocked(db.update).mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -423,29 +510,20 @@ describe('AI routes', () => {
         }),
       } as any);
 
-      const res = await app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ approved: true }),
-      });
+      const res = await send(false);
 
       expect(res.status).toBe(409);
       expect(resolver).not.toHaveBeenCalled();
+      expect(rejectChatToolExecution).not.toHaveBeenCalled();
     });
 
     it('returns 400 when no pending plan approval', async () => {
-      vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      const mockSession = {
+      vi.mocked(streamingSessionManager.get).mockReturnValueOnce({
         activePlanId: null,
         planApprovalResolver: null,
-      };
-      vi.mocked(streamingSessionManager.get).mockReturnValueOnce(mockSession as any);
+      } as any);
 
-      const res = await app.request(`/ai/sessions/${SESSION_ID}/approve-plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ approved: true }),
-      });
+      const res = await send(true);
 
       expect(res.status).toBe(400);
       const body = await res.json();

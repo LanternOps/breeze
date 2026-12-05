@@ -16,6 +16,7 @@ import {
 } from '@/lib/endpointMessages';
 import EndpointMessageDetailView from './EndpointMessageDetailView';
 import { SeverityBadge, StatusSummary } from './messageBadges';
+import { randomUuid } from '@/lib/randomUuid';
 
 const PAGE_SIZE = 50;
 const RESEND_ERROR_CODES = new Set(['retracted', 'body_purged', 'in_progress', 'idempotency_conflict', 'nothing_to_resend']);
@@ -142,7 +143,7 @@ export default function EndpointMessagesPage() {
     if (!detail) return;
     setBusy(true);
     try {
-      await resendEndpointMessage(detail.id, crypto.randomUUID(), {
+      await resendEndpointMessage(detail.id, randomUuid(), {
         errorFallback: t('endpointMessages.history.messages.resendFailed'),
         friendly: (code) => (RESEND_ERROR_CODES.has(code) ? t(/* i18n-dynamic */ `endpointMessages.history.resendErrors.${code}`) : undefined),
         successMessage: (data) => t('endpointMessages.history.messages.resendSuccess', { count: data.deviceCount }),

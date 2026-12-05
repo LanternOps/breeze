@@ -284,7 +284,7 @@
       "ai_budget_exhausted": "Das KI-Budget der Organisation ist aufgebraucht.",
       "ai_output_invalid": "Das KI-Ergebnis entsprach nicht dem erwarteten Format.",
       "ai_token_cap_reached": "Die Ausführung hat ihr KI-Token-Limit erreicht.",
-      "targets_over_cap": "Der Schritt zielte auf mehr Geräte, als ein Flow-Schritt ausführen darf (500).",
+      "targets_over_cap": "Der Schritt zielte auf mehr Geräte, als diese Ausführung verwenden darf.",
       "targets_unresolvable": "Das Geräteziel des Schritts konnte nicht aufgelöst werden.",
       "alert_create_failed": "Die Warnung konnte nicht erstellt werden.",
       "script_dispatch_failed": "Das Skript konnte an ein oder mehrere Geräte nicht gesendet werden."
@@ -601,6 +601,10 @@
       "approval_each_run": {
         "title": "Freigabe bei jedem Webhook-Lauf",
         "line": "Eine Vorabfreigabe gilt nie für Webhook-Läufe, daher wartet jeder Lauf auf eine Person."
+      },
+      "approval_not_preapprovable": {
+        "title": "Freigabe bei jedem Lauf",
+        "line": "Ein Schritt dieses Jobs kann nicht vorab freigegeben werden, daher wartet jeder Lauf auf eine Person."
       },
       "command_becomes_script": {
         "title": "Befehl wird zum Skript",

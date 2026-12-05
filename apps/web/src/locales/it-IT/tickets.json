@@ -524,6 +524,7 @@
       "pickerLabel": "Ticket di destinazione",
       "searchPlaceholder": "Cerca per numero o oggetto",
       "pickerHint": "Sono elencati solo i ticket aperti di questa organizzazione, dal più vecchio.",
+      "pickerHintAll": "Sono elencati i ticket aperti, risolti e chiusi di questa organizzazione, dal più vecchio.",
       "includeClosed": "Includi ticket risolti e chiusi",
       "reopenFirst": "{{number}} è chiuso. Riaprilo prima di unire al suo interno, così le risposte restano associate correttamente.",
       "reopen": "Riapri {{number}}",
@@ -533,6 +534,7 @@
       "loading": "Caricamento dei ticket…",
       "candidatesFailed": "Impossibile caricare i ticket. Chiudi la finestra e riprova.",
       "noCandidates": "Nessun altro ticket aperto in questa organizzazione.",
+      "noCandidatesAll": "Nessun altro ticket in questa organizzazione.",
       "previewLoading": "Verifica dell’unione…",
       "previewFailed": "Impossibile verificare questa unione. Seleziona di nuovo il ticket per riprovare.",
       "side": {
@@ -631,7 +633,14 @@
       "sendFailed": "Impossibile inviare la bozza dell’IA.",
       "sent": "Bozza inviata",
       "discardFailed": "Impossibile scartare la bozza dell’IA.",
-      "discarded": "Bozza scartata"
+      "discarded": "Bozza scartata",
+      "replyClass": {
+        "info_request": "Richiede informazioni",
+        "status_update": "Aggiornamento di stato",
+        "fix_confirmation": "Chiede se la correzione ha funzionato",
+        "resolution_summary": "Riepilogo della risoluzione",
+        "other": "Altro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Pubblica come nota privata",
@@ -905,7 +914,14 @@
       "noSla": "Nessun SLA"
     },
     "requester": {
-      "noEmail": "Nessuna email registrata"
+      "noEmail": "Nessuna email registrata",
+      "contactConfirm": {
+        "badge": "Contatto non confermato",
+        "confirm": "Conferma contatto",
+        "hint": "Si applica ai nuovi ticket di questo contatto.",
+        "confirmed": "Contatto confermato",
+        "failed": "Impossibile confermare il contatto."
+      }
     },
     "endpoint": {
       "noDevice": "Nessun dispositivo collegato",
@@ -924,7 +940,19 @@
       "alertCount": "{{count}} avvisi",
       "alertCount_one": "{{count}} avviso",
       "alertCount_other": "{{count}} avvisi",
-      "openDetails": "{{device}}: apri i dettagli del dispositivo"
+      "openDetails": "{{device}}: apri i dettagli del dispositivo",
+      "link": {
+        "confirmedBy": "Confermato da {{name}} {{ago}}",
+        "confirmedBySomeone": "Confermato {{ago}}",
+        "fromAlert": "Dall’avviso",
+        "unconfirmedAi": "Scelto dall’IA. Non confermato.",
+        "unconfirmedApi": "Impostato da un’integrazione. Non confermato.",
+        "unconfirmedOther": "Non confermato.",
+        "confirm": "Conferma dispositivo",
+        "confirmedToast": "Dispositivo confermato",
+        "confirmFailed": "Impossibile confermare il dispositivo.",
+        "changed": "Il dispositivo è cambiato. Ricontrollalo prima di confermare."
+      }
     },
     "details": {
       "properties": "Proprietà",

@@ -277,6 +277,12 @@ const ORG_ID_BLOCKING_TRIGGERS: Readonly<Record<string, string>> = {
   // Recipe Library E4 (#6169): both plan-approval tables are leave-for-erasure.
   'ai_operator_plan_approval_effects.ai_operator_plan_approval_effects_no_update': 'unconditional RAISE: approved effect rows are immutable evidence',
   'ai_operator_plan_approvals.ai_operator_plan_approvals_immutable_trg': 'RAISEs on any org_id/content change (only lifecycle columns may move)',
+  // Wisp autonomy ladder W03a (#12956, 2027-02-02-140000): RAISEs on any
+  // change but a once-only revoke, org_id included. The table's `custom`
+  // executor only revokes the survivor's rows; see
+  // CUSTOM_EXECUTORS_THAT_NEVER_WRITE_ORG_ID below.
+  'wisp_operation_promotions.wisp_operation_promotions_guard':
+    'RAISEs on any change but a once-only revoke of the four revoke columns, org_id included',
 };
 
 /**
@@ -303,6 +309,13 @@ const CUSTOM_EXECUTORS_THAT_NEVER_WRITE_ORG_ID: Readonly<Record<string, string>>
   // no-op (rows stay with the loser). Neither writes org_id, so the Wisp W02
   // ai_operator_tasks_grant_tenant_guard (UPDATE OF grant_id, org_id) never fires.
   ai_operator_tasks: 'fence (state/lease/target detach only) + no-op move — orgMergeCustomExecutors.ts',
+
+  // revokeSurvivorWispPromotions writes only the revoke columns of the
+  // SURVIVOR's rows in the resolve phase; moveWispOperationPromotions is a
+  // documented no-op. Proven by wispOperationPromotions.integration.test.ts
+  // ("revokes the survivor's unrevoked promotion in the merge; the loser's
+  // stays with the loser": the loser row keeps its org_id and is unrevoked).
+  wisp_operation_promotions: 'survivor revoke (revoke columns only) + no-op move — orgMergeCustomExecutors.ts',
 };
 
 /**
@@ -321,6 +334,17 @@ const ORG_ID_COLUMN_UPDATE_REPOINT_TABLES: Readonly<Record<string, string>> = {
 
 /** BENIGN = fires on the repoint but does not obstruct it. Reason per entry. */
 const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
+  // AI-run helpdesk loop W03 (#4176, 2027-02-08-100300-ticket-link-provenance.sql):
+  // reads only device_id, the device-link columns and the requester columns. It
+  // RAISEs only on a device_link_source change with the device unchanged or a
+  // verified requester_verification written by an UPDATE, and a repoint writes
+  // neither. A merge that re-points requester_contact_id demotes a verified
+  // requester to none, which fails closed and is accepted (W03 plan Task 13).
+  'tickets.breeze_tickets_link_provenance': 'never blocks an org_id repoint: raises only on device-link or verified-requester writes a repoint does not make',
+  // Wisp W03a (#12956, 2027-02-02-140100-ai-agent-fix-watches-wisp-proof.sql):
+  // guards only the three wisp_proof_* columns and returns at once when none
+  // of them changes, so an org_id write passes (the table is leave-for-erasure).
+  'ai_agent_fix_watches.ai_agent_fix_watches_wisp_proof_guard': 'guards only the wisp_proof_* columns; an update that leaves them unchanged passes',
   // Portal registration W4 (#11381, 2027-01-22-233500-portal-entra-tenant-proof.sql):
   // clears the Entra tenant proof only when entra_tenant_id changes; an org_id
   // repoint (keep-survivor adoption, plan D8) keeps the proof.
@@ -358,6 +382,12 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // status_changed_at = clock_timestamp() when status changes. It never reads
   // or reverts org_id, so a merge repoint of action_intents passes.
   'action_intents.action_intents_stamp_status_changed_at': 'stamps status_changed_at only when status changes; never reads or reverts org_id',
+  // #12956 W01 (2027-02-02-120200): RAISEs when a terminal row's status or
+  // error_code changes. It never reads or reverts org_id, so a repoint passes.
+  'action_intents.action_intents_terminal_status_final': 'RAISEs only when a terminal row changes status or error_code; never reads or reverts org_id',
+  // #12956 W02 (2027-02-02-130000): BEFORE INSERT OR UPDATE guard on Wisp rows' lifecycle columns
+  // (write-once disposition/verdict/acknowledgement, frozen execution times on terminal rows).
+  'action_intents.action_intents_wisp_lifecycle_guard': 'governs only the Wisp lifecycle columns and terminal execution times; never RAISEs on or reverts an org_id change',
   // Backup key root W01 (#8731, 2026-12-28-110000): BEFORE UPDATE OF key_layout, key_prefix.
   'backup_snapshots.backup_snapshots_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',
   'backup_snapshot_id_reservations.backup_snapshot_id_reservations_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',
@@ -404,7 +434,6 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // or reverts the org_id change itself; the merge fences these rows in its
   // resolve phase first, so the repoint finds them already dead.
   'diagnostic_access_grants.diagnostic_access_grants_fence_org_change': 'kills a live grant on org change; never reads-to-block or reverts org_id',
-  'diagnostic_access_grants.diagnostic_access_grants_expire_pending_approvals': 'BEFORE DELETE only: expires the grant\'s pending approval rows; never blocks or rewrites org_id',
   // AI Suggested Fixes W2 (2026-12-07-100000): BEFORE INSERT OR UPDATE guard
   // that compares only created_by / provisioned_by and RAISEs on a change
   // outside the system scope. It never reads org_id, and org merge runs in the
@@ -436,11 +465,14 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   'alerts.breeze_alerts_partner_feed_xid': 'only stamps partner_feed_xid; never reads or reverts org_id',
   'tickets.breeze_tickets_partner_feed_xid': 'only stamps partner_feed_xid; never reads or reverts org_id',
   // #6488 (2026-10-31-100700): fires on an actual org_id/device_id change and
-  // only drops a complete/hydrating file_index_status to 'none', so the
-  // snapshot's origin provenance is re-verified under the new org. Never
-  // RAISEs and never reverts org_id — a merge repoint is exactly the case it
-  // exists for.
-  'backup_snapshots.backup_snapshots_file_index_tenancy_reset': 'only resets file_index_status on an org/device change; never reads-to-block or reverts org_id',
+  // drops a complete/hydrating file_index_status to 'none', so the snapshot's
+  // origin provenance is re-verified under the new org. #11736
+  // (2027-01-31-120000) also resets a 'delta' snapshot to 'rows' (NULL
+  // checkpoint pointer, status 'none') and deletes its backup_snapshot_files
+  // rows, so it re-hydrates instead of reading a checkpoint the merge left
+  // unreferenced. Never RAISEs and never reverts org_id — a merge repoint is
+  // exactly the case it exists for.
+  'backup_snapshots.backup_snapshots_file_index_tenancy_reset': 'only resets the file index (status, and a delta snapshot\'s format, pointer and rows) on an org/device change; never reads-to-block or reverts org_id',
   // Snapshot attestations (2026-11-08-110000): the BEFORE UPDATE guard freezes
   // the attested/binding columns and the status transition, and deliberately
   // leaves org_id out of both, so a device move or merge repoint passes.

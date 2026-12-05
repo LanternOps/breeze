@@ -284,7 +284,7 @@
       "ai_budget_exhausted": "Le budget d'IA de l'organisation est épuisé.",
       "ai_output_invalid": "Le résultat de l'IA ne correspondait pas au format attendu.",
       "ai_token_cap_reached": "L'exécution a atteint sa limite de jetons d'IA.",
-      "targets_over_cap": "L'étape visait plus d'appareils qu'une étape de flux ne peut en traiter (500).",
+      "targets_over_cap": "L'étape visait plus d'appareils que cette exécution n'est autorisée à traiter.",
       "targets_unresolvable": "La cible d'appareils de l'étape n'a pas pu être résolue.",
       "alert_create_failed": "L'alerte n'a pas pu être créée.",
       "script_dispatch_failed": "Le script n'a pas pu être envoyé à un ou plusieurs appareils."
@@ -601,6 +601,10 @@
       "approval_each_run": {
         "title": "Approbation à chaque exécution par webhook",
         "line": "La préapprobation ne s'applique jamais aux exécutions par webhook; chaque exécution attend donc une personne."
+      },
+      "approval_not_preapprovable": {
+        "title": "Approbation à chaque exécution",
+        "line": "Une étape de ce travail ne peut pas être préapprouvée; chaque exécution attend donc une personne."
       },
       "command_becomes_script": {
         "title": "La commande devient un script",

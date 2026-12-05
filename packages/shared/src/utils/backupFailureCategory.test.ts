@@ -19,6 +19,8 @@ import {
 //   apps/api/src/routes/backup/jobs.ts         (enqueue failures, cancel)
 //   agent/internal/backup/backup.go, brokered_journal.go,
 //   agent/internal/sessionbroker/backup.go     (job errors and warnings, backupSessionEndedError)
+//   agent/cmd/breeze-backup/exec_hyperv.go, exec_hyperv_preflight.go,
+//   exec_hyperv_guard.go                       (Hyper-V stops and staging_volume_low)
 type Row = [status: string, errorLog: string | null, expected: BackupFailureCategory | null];
 
 const REAPER = '[stale-backup-reaper]';
@@ -139,6 +141,84 @@ const WRITER_CORPUS: Row[] = [
 
   ['failed', 'backup stopped', 'cancelled'],
   ['failed', `backup stopped; ${REPARSE_FRAGMENT}`, 'cancelled'],
+  // Hyper-V stops (agent/cmd/breeze-backup/exec_hyperv.go): a user stop is cancelled.
+  ['failed', 'backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed', 'cancelled'],
+  ['failed', 'backup stopped: the Hyper-V restore of snapshot "hyperv-accounting-20261203" was cancelled; the partial download was removed', 'cancelled'],
+  // A stop whose staging directory could not be removed yet is still a stop
+  // (finishHypervStaging in exec_hyperv_guard.go adds the note, which never
+  // quotes the removal error: "being used by another process" is source_access).
+  ['failed', String.raw`backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed (The staging directory C:\Windows\SystemTemp\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'cancelled'],
+  ['failed', String.raw`backup stopped: the Hyper-V restore of snapshot "hyperv-accounting-20261203" was cancelled; the partial download was removed (The staging directory C:\Windows\SystemTemp\breeze-hyperv-restore-987654321 could not be removed yet; the agent removes it when its backup component next starts.)`, 'cancelled'],
+  // A stop that also reports what the export left on the host
+  // (hyperv.ExportLeftBehind.Notice) is still a stop.
+  ['failed', 'backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed. VM "Accounting VM" was saved for this backup and could not be started again, so it is still in the Saved state: start it in Hyper-V Manager. The Hyper-V export job of VM "Accounting VM" could not be confirmed stopped: no running export job was found, so it may have ended on its own. If Hyper-V Manager still shows the VM exporting, cancel the export there.', 'cancelled'],
+  ['failed', 'backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled before it started', 'cancelled'],
+  // An ordinary export failure keeps its own (unrecognised) category when the
+  // note is added: the note alone is no file-access failure.
+  ['failed', String.raw`hyperv: export operation failed: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe failed: exit status 1: Export-VM : The operation failed because the file was not found. (The staging directory C:\Windows\SystemTemp\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'unknown'],
+
+  // Hyper-V staging volume (#13126): agent/cmd/breeze-backup/exec_hyperv_preflight.go
+  // (refusals) and exec_hyperv_guard.go (live aborts), generated from the agent's
+  // own format strings. Each carries the fixed staging_volume_low token.
+  ['failed', String.raw`staging_volume_low: not enough free space for the Hyper-V export of VM "Accounting VM": C:\Windows\SystemTemp (volume C:\) needs about 76.5 GiB (41.0 GiB VM export, plus 35.5 GiB headroom) but has only 25.0 GiB free. Free up space on C:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: not enough free space for the Hyper-V restore of snapshot "hyperv-accounting-20261203": C:\Windows\SystemTemp (volume C:\) needs about 117.5 GiB (41.0 GiB download + 41.0 GiB Import-VM copy, plus 35.5 GiB headroom) but has only 60.0 GiB free. Free up space on C:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: refusing the Hyper-V export of VM "Accounting VM": its size cannot be read (The term 'Get-VHD' is not recognized as the name of a cmdlet) and staging is on the system volume C:\. Set backup_staging_dir in agent.yaml to a directory on another volume`, 'staging_volume_low'],
+  // #13127 W02: no backup_staging_dir and no volume qualifies (exec_hyperv_staging.go),
+  // one line listing each volume and its shortfall.
+  ['failed', String.raw`staging_volume_low: no volume on this host can stage the Hyper-V export of VM "Accounting VM" (about 41.0 GiB): C:\ needs 35.5 GiB more; D:\ free space cannot be read; E:\ needs 2.0 GiB more. Free up space on one of them, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: no volume on this host can stage the Hyper-V restore of snapshot "hyperv-accounting-20261203" (about 41.0 GiB): C:\ needs 60.0 GiB more. Free up space on one of them, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  // "Access is denied." alone is source_access: the token must outrank it.
+  ['failed', String.raw`staging_volume_low: refusing the Hyper-V export of VM "Accounting VM": free space on the system volume C:\ cannot be read (Access is denied.). Free up space on C:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: the Hyper-V export of VM "Accounting VM" was stopped because free space on D:\ fell to 3.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1234567890 needs about 41.0 GiB). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: the Hyper-V restore of snapshot "hyperv-accounting-20261203" was stopped because free space on D:\ fell to 4.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-restore-987654321 needs about 41.0 GiB). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  // A live abort whose staging directory could not be removed yet keeps its category.
+  ['failed', String.raw`staging_volume_low: the Hyper-V export of VM "Accounting VM" was stopped because free space on D:\ fell to 3.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1234567890). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room (The staging directory D:\Staging\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'staging_volume_low'],
+  // A guard abort that also could not stop the export job keeps its category.
+  ['failed', String.raw`staging_volume_low: the Hyper-V export of VM "Accounting VM" was stopped because free space on D:\ fell to 3.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1234567890 needs about 41.0 GiB). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room. The Hyper-V export job of VM "Accounting VM" could not be stopped and may still be running: if Hyper-V Manager still shows the VM exporting, cancel the export there. (The staging directory D:\Staging\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'staging_volume_low'],
+  // #13128 W03: the remedies name the policy's Staging location
+  // (exec_hyperv_staging_policy.go hypervRemedyPolicy / hypervRemedyDefault).
+  ['failed', String.raw`staging_volume_low: not enough free space for the Hyper-V export of VM "Accounting VM": D:\BreezeStaging (volume D:\) needs about 51.0 GiB (41.0 GiB VM export, plus 10.0 GiB headroom) but has only 5.0 GiB free. Free up space on D:\, or change the Staging location on this device's backup policy to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: refusing the Hyper-V export of VM "Accounting VM": its size cannot be read (The term 'Get-VHD' is not recognized as the name of a cmdlet) and staging is on the system volume C:\. Change the Staging location on this device's backup policy to a directory on another volume`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: not enough free space for the Hyper-V export of VM "Accounting VM": C:\Windows\SystemTemp (volume C:\) needs about 76.5 GiB (41.0 GiB VM export, plus 35.5 GiB headroom) but has only 25.0 GiB free. Free up space on C:\, or set a Staging location on this device's backup policy (or backup_staging_dir in agent.yaml) to a directory on a volume with more room`, 'staging_volume_low'],
+  // #13125 W05b: the Hyper-V checkpoint engine's refusals. The two
+  // hyperv_checkpoint_* tokens are configuration; its space refusals reuse
+  // staging_volume_low.
+  ['failed', `hyperv_checkpoint_unsupported: VM "APP01" has 1 pass-through disk(s), which a checkpoint cannot include. Back it up with the export method, or back up that disk's data from inside the VM.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_unsupported: VM "APP01" has a shared virtual hard disk (shared VHDX or VHD Set), which checkpoint backups do not support yet. Back it up with the export method.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_unsupported: VM "APP01" takes part in Hyper-V Replica (replication mode Primary), which checkpoint backups do not support yet. Back it up with the export method.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_unsupported: checkpoints are disabled for VM "APP01". Enable production checkpoints for it in Hyper-V Manager, or back it up with the export method.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_unsupported: VM "APP01" is Paused; a checkpoint backup needs it Running or Off. Start or shut down the VM, or back it up with the export method.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_unsupported: VM "APP01" uses configuration version 5.0, which stores its configuration as XML; checkpoint backups need version 6.2 or later. Upgrade its configuration version, or back it up with the export method.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_unsupported: this backup destination cannot read a VM disk in place (*backup.LocalProvider); the checkpoint method never stages a local copy. Use the export method for this destination.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_unsupported: this backup was dispatched without a job id, so its snapshot could not be attested. Update the Breeze server, then try again.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_consistency: Hyper-V could not take an application-consistent (production) checkpoint of VM "APP01": The VM does not support production checkpoints. Check that the Hyper-V Volume Shadow Copy Requestor integration service is enabled for the VM and running in the guest. Or back it up with the export method.`, 'configuration'],
+  ['failed', `hyperv_checkpoint_consistency: Hyper-V did not confirm that the checkpoint of VM "APP01" holds no saved memory, so it is not treated as a production checkpoint; it was deleted and nothing was uploaded.`, 'configuration'],
+  ['failed', String.raw`staging_volume_low: not enough free space for the checkpoint backup of VM "APP01": D:\ (the volume holding its virtual disks) needs about 60.0 GiB (an estimated 25.0 GiB of changes while it uploads, plus 35.0 GiB headroom) but has only 20.0 GiB free. Free up space on D:\, or back this VM up with the export method.`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: refusing the checkpoint backup of VM "APP01": the write rate of its disks cannot be read and they are on the system volume C:\. Back this VM up with the export method.`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: not enough free space on D:\ to save the memory of VM "APP01" for a crash-consistent checkpoint (needs about 8.0 GiB). Free up space there, or back this VM up with the export method.`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: the checkpoint backup of VM "APP01" was stopped because free space on D:\ (the volume holding its virtual disks) fell to 3.0 GiB, below the 25.0 GiB floor. The backup checkpoint was deleted and its changes merged back into the VM's disks. Free up space on D:\, or back this VM up with the export method.`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: the checkpoint backup of VM "APP01" was stopped because free space on D:\ (the volume holding its virtual disks) fell to 3.0 GiB, below the 25.0 GiB floor. The backup checkpoint was deleted; Hyper-V is still merging its changes back into the VM's disks, which needs more space on D:\. Free up space there now.`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: the checkpoint backup of VM "APP01" was stopped because free space on D:\ (the volume holding its virtual disks) fell to 3.0 GiB, below the 25.0 GiB floor. The backup checkpoint "APP01 - Breeze backup" could not be deleted (Access is denied.); its disk keeps growing on D:\ until it is. The agent retries; you can also delete it in Hyper-V Manager.`, 'staging_volume_low'],
+  // #13128 W03: a policy Staging location the helper cannot use is a
+  // configuration failure (preparePolicyStagingDir), never staging_volume_low.
+  ['failed', String.raw`invalid Hyper-V staging location "D:relative" on this device's backup policy: it is not a local path such as D:\BackupStaging. Change the Staging location on this device's backup policy to a local path such as D:\BackupStaging`, 'configuration'],
+  ['failed', String.raw`the Hyper-V staging location "Q:\Staging" on this device's backup policy is not on a local fixed drive of this host (Q:\ is missing, removable or a network drive). Change the Staging location on this device's backup policy to a directory on a local fixed drive`, 'configuration'],
+  ['failed', String.raw`cannot use the Hyper-V staging location "D:\Staging" on this device's backup policy: it is a link or reparse point. Change the Staging location on this device's backup policy, or replace the link with a folder`, 'configuration'],
+  ['failed', String.raw`cannot use the Hyper-V staging location "D:\Staging" on this device's backup policy: it is not a folder. Change the Staging location on this device's backup policy`, 'configuration'],
+  ['failed', String.raw`cannot use the Hyper-V staging location "D:\Shared" on this device's backup policy: the folder already exists and is not private to SYSTEM and Administrators (directory grants access to BUILTIN\Users). Change the Staging location on this device's backup policy to a folder that does not exist yet (the agent creates it private), or restrict this folder to SYSTEM and Administrators`, 'configuration'],
+  ['failed', String.raw`cannot use the Hyper-V staging location "D:\Data\Staging" on this device's backup policy: the folder above it, "D:\Data", is not private to SYSTEM and Administrators (directory grants access to BUILTIN\Users), so another account could replace the staging folder. Change the Staging location on this device's backup policy to a folder directly under the drive root, or to one whose parent folders are restricted to SYSTEM and Administrators`, 'configuration'],
+  ['failed', String.raw`cannot use the Hyper-V staging location "D:\Data\Staging" on this device's backup policy: the folder above it, "D:\Data", is a link or reparse point. Change the Staging location on this device's backup policy to a folder directly under the drive root, or to one whose parent folders are restricted to SYSTEM and Administrators`, 'configuration'],
+  // "Access is denied." alone is source_access: the policy wording must outrank it.
+  ['failed', String.raw`cannot use the Hyper-V staging location "D:\Staging" on this device's backup policy: it does not exist and could not be created (mkdir D:\Staging: Access is denied.). Change the Staging location on this device's backup policy, or create the folder on this host`, 'configuration'],
+  // #13128 W03: the server refuses a staging location for a helper too old to
+  // honour it (apps/api backupWriteHelperGate.ts): an agent update fixes it.
+  ['failed', "Update the Breeze agent on this device, then try again. This device's backup policy sets a Hyper-V staging location, and the backup component on this device does not support it yet, so it would stage on the system drive instead.", 'agent'],
+  // Without the token a full disk is not this category: an Export-VM error is
+  // unrecognised, and a destination that is full stays storage.
+  ['failed', 'Export-VM : There is not enough space on the disk', 'unknown'],
+  ['failed', 'write to local destination: no space left on device', 'storage'],
+  // The token is a word, not a substring of another identifier.
+  ['failed', 'not_staging_volume_low_at_all', 'unknown'],
 
   // Server-side faults with no operator-facing bucket: raw text is the honest answer.
   ['failed', 'Unknown error', 'unknown'],
@@ -157,9 +237,9 @@ const WRITER_CORPUS: Row[] = [
 ];
 
 describe('classifyBackupFailure (#11027)', () => {
-  it('declares the eight categories the UI has copy for', () => {
+  it('declares the nine categories the UI has copy for', () => {
     expect([...BACKUP_FAILURE_CATEGORIES]).toEqual([
-      'device_offline', 'timeout', 'storage', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
+      'device_offline', 'timeout', 'storage', 'staging_volume_low', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
     ]);
   });
 
@@ -309,6 +389,18 @@ const CAUSE_CORPUS: CauseRow[] = [
   ['backup destination refused every request: storage answered status 403 (AccessDenied)', 'storage', 'storage_access_denied'],
   ['backup destination refused every request: storage answered status 404 (NoSuchBucket)', 'storage', 'storage_not_found'],
   ['backup destination refused every request: storage answered status 403', 'storage', 'storage_access_denied'],
+  // #12623: the agent's fixed cap token outranks the code and status beside it.
+  ['storage session: storage answered status 403 (AccessDenied, provider_cap_exceeded)', 'storage', 'storage_cap_exceeded'],
+  ['storage session: storage answered status 403 (provider_cap_exceeded)', 'storage', 'storage_cap_exceeded'],
+  ['backup destination refused every request: storage answered status 403 (AccessDenied, provider_cap_exceeded)', 'storage', 'storage_cap_exceeded'],
+  ['storage session: storage answered status 403 (QuotaExceeded, provider_cap_exceeded)', 'storage', 'storage_cap_exceeded'],
+  ['3 of 9 files failed to upload: storage session: storage answered status 403 (AccessDenied, provider_cap_exceeded); VSS warning: x', 'storage', 'storage_cap_exceeded'],
+  // An agent that sends no token classifies as it always did.
+  ['storage session: storage answered status 403 (QuotaExceeded)', 'storage', 'storage_access_denied'],
+  // A reason token this API does not know reads as the code beside it.
+  ['storage session: storage answered status 403 (AccessDenied, some_future_reason)', 'storage', 'storage_access_denied'],
+  // The words count only inside the store's answer, never in a file name.
+  ['failed to upload file to C:\\x\\provider_cap_exceeded.txt: storage session: storage answered status 403 (AccessDenied)', 'storage', 'storage_access_denied'],
   // Breeze API refusals are not the customer's bucket: no destination cause.
   ['storage session: mint refused with status 403', 'storage', null],
   ['storage session: renew refused with status 404', 'storage', null],

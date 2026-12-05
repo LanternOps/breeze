@@ -3434,6 +3434,468 @@ describe('software routes', () => {
     });
   });
 
+  // #13143 — the legacy route accepted targets.deviceGroupIds but resolved
+  // targets from deviceIds alone, so groups were silently dropped.
+  describe('POST /software/deploy device-group targets (#13143)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const DEVICE_B = '33333333-3333-4333-8333-333333333333';
+    const DEVICE_C = '44444444-4444-4444-8444-444444444444';
+    const GROUP_ID = '66666666-6666-4666-8666-666666666666';
+    const OTHER_ORG_GROUP_ID = '88888888-8888-4888-8888-888888888888';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+
+    // Models the real resolver's tenancy: a group resolves to its stored
+    // members only when asked in the group's own org (proven on real Postgres
+    // in automationGroupTargetFanout.integration.test.ts); devices resolve
+    // when they belong to the org.
+    const groupMembers: Record<string, { orgId: string; members: string[] }> = {
+      [GROUP_ID]: { orgId: 'org-123', members: [DEVICE_A, DEVICE_B] },
+      [OTHER_ORG_GROUP_ID]: { orgId: 'other-org', members: [DEVICE_C] },
+    };
+    const mockResolver = () =>
+      vi.mocked(resolveDeploymentTargets).mockImplementation(async ({ orgId, targetConfig }) => {
+        if (targetConfig.type === 'groups') {
+          return [...new Set((targetConfig.groupIds ?? []).flatMap((id) =>
+            groupMembers[id]?.orgId === orgId ? groupMembers[id]!.members : []))];
+        }
+        if (targetConfig.type === 'devices') {
+          return (targetConfig.deviceIds ?? []).filter((id) => id !== DEVICE_C);
+        }
+        return [];
+      });
+
+    const deploy = (targets: Record<string, string[]>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets }),
+      });
+
+    const restrictToSites = async (allowedSiteIds: string[]) => {
+      const { authMiddleware } = await import('../middleware/auth');
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          userId: 'user-123',
+          scope: 'organization',
+          orgId: 'org-123',
+          partnerId: null,
+        });
+        c.set('permissions', { allowedSiteIds });
+        return next();
+      });
+    };
+
+    const deployedDeviceIds = () => createDeploymentMock.mock.calls[0]![0].deviceIds as string[];
+
+    beforeEach(() => {
+      mockResolver();
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-groups',
+        deployment: { id: 'dep-groups' },
+        status: 'pending',
+        dispatchedDeviceIds: [],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      // Drop any queued select results a test did not consume so they cannot
+      // leak into the next test, then restore the module default.
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it("deploys a groups-only request to the group's stored members", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(resolveDeploymentTargets).toHaveBeenCalledWith({
+        orgId: 'org-123',
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID] },
+      });
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(createDeploymentMock).toHaveBeenCalledWith(expect.objectContaining({
+        deviceIds: [DEVICE_A, DEVICE_B],
+        targetType: 'devices',
+        targetIds: [DEVICE_A, DEVICE_B],
+      }));
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        details: expect.objectContaining({ deviceCount: 2 }),
+      }));
+    });
+
+    it('deploys devices + groups to the union, each device once', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(deployedDeviceIds()).toHaveLength(2);
+      expect(new Set(deployedDeviceIds())).toEqual(new Set([DEVICE_A, DEVICE_B]));
+    });
+
+    it("does not target a group member outside a site-restricted caller's sites", async () => {
+      await restrictToSites(['site-1']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        // group members' sites: A is reachable, B is not
+        .mockReturnValueOnce(selectResult([
+          { id: DEVICE_A, siteId: 'site-1' },
+          { id: DEVICE_B, siteId: 'site-2' },
+        ]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(deployedDeviceIds()).toEqual([DEVICE_A]);
+    });
+
+    it('answers 400 and deploys nothing when every group member is outside the caller\'s sites', async () => {
+      await restrictToSites(['site-9']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        .mockReturnValueOnce(selectResult([
+          { id: DEVICE_A, siteId: 'site-1' },
+          { id: DEVICE_B, siteId: 'site-2' },
+        ]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'No devices resolved for the selected targets' });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('still refuses a named device outside the caller\'s sites with 403 when groups are also named', async () => {
+      await restrictToSites(['site-1']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        // the named device's site
+        .mockReturnValueOnce(selectResult([{ id: DEVICE_B, siteId: 'site-2' }]));
+
+      const res = await deploy({ deviceIds: [DEVICE_B], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to one or more device sites denied' });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses another organization's group like an unknown device: 400, nothing deployed", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceGroupIds: [OTHER_ORG_GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'No devices resolved for the selected targets' });
+      expect(resolveDeploymentTargets).toHaveBeenCalledWith({
+        orgId: 'org-123',
+        targetConfig: { type: 'groups', groupIds: [OTHER_ORG_GROUP_ID] },
+      });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("drops another organization's group beside a valid device, as it drops an unknown device id", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [OTHER_ORG_GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(deployedDeviceIds()).toEqual([DEVICE_A]);
+      expect(deployedDeviceIds()).not.toContain(DEVICE_C);
+    });
+
+    it('refuses a partner-wide group named beside devices before resolving or deploying anything', async () => {
+      vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([GROUP_ID]);
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [GROUP_ID] });
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // #13152 — the legacy route accepted targets.siteIds and never read it, so a
+  // sites-only request answered "No devices resolved" and devices + sites
+  // deployed to the devices alone. The shared software target resolver has no
+  // sites target (it refuses one as not implemented), so the field is gone and
+  // any target key the route does not resolve is refused by validation.
+  describe('POST /software/deploy refuses targets it does not resolve (#13152)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const SITE_ID = '77777777-7777-4777-8777-777777777777';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+
+    const deploy = (targets: Record<string, string[]>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets }),
+      });
+
+    beforeEach(() => {
+      // Catalog item + version exist, so a request that got past validation
+      // would reach target resolution (as it did before the fix).
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-sites',
+        deployment: { id: 'dep-sites' },
+        status: 'pending',
+        dispatchedDeviceIds: [],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it('refuses a sites-only request by validation, naming the field, before resolving anything', async () => {
+      const res = await deploy({ siteIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe(
+        'targets: siteIds not supported — this endpoint targets deviceIds and deviceGroupIds only',
+      );
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses devices + sites instead of deploying to the devices and dropping the sites', async () => {
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([DEVICE_A]);
+
+      const res = await deploy({ deviceIds: [DEVICE_A], siteIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/siteIds/);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an empty siteIds array too: the field is not part of this endpoint', async () => {
+      const res = await deploy({ deviceIds: [DEVICE_A], siteIds: [] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/siteIds/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses any other unrecognised target key rather than stripping it', async () => {
+      // e.g. `groupIds` (the /deployments spelling) instead of deviceGroupIds
+      const res = await deploy({ deviceIds: [DEVICE_A], groupIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/groupIds/);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('names every unrecognised target key in one message', async () => {
+      const res = await deploy({ siteIds: [SITE_ID], groupIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'targets: siteIds, groupIds not supported — this endpoint targets deviceIds and deviceGroupIds only',
+      );
+    });
+
+    it('keeps the default message for a targets value that is not an object (the custom message is only for unknown keys)', async () => {
+      const res = await app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets: [SITE_ID] }),
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.targets).toEqual([expect.stringMatching(/expected object/i)]);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // #13163 — configuration (and the body) were plain objects that stripped
+  // unknown keys. The route refuses scheduleType 'scheduled' and
+  // 'maintenance_window', but a request carrying configuration.scheduledAt or
+  // maintenanceWindowId with no scheduleType passed validation with those keys
+  // removed and deployed at once: a client that meant "later" got "now", 201.
+  describe('POST /software/deploy refuses keys it does not read (#13163)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+    const WINDOW_ID = '99999999-9999-4999-8999-999999999999';
+    const LATER = '2027-01-01T09:00:00.000Z';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+    const valid = { softwareId: SOFTWARE_ID, version: '1.2.3', targets: { deviceIds: [DEVICE_A] } };
+
+    const deploy = (body: Record<string, unknown>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+
+    beforeEach(() => {
+      // Catalog item, version and target all resolve, so a request that got
+      // past validation would be created and dispatched (as it was before).
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([DEVICE_A]);
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-strict',
+        deployment: { id: 'dep-strict' },
+        status: 'pending',
+        dispatchedDeviceIds: [DEVICE_A],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it('refuses configuration.scheduledAt without scheduleType, naming the key, and deploys nothing', async () => {
+      const res = await deploy({ ...valid, configuration: { scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'configuration: scheduledAt not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment',
+      );
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses configuration.maintenanceWindowId the same way', async () => {
+      const res = await deploy({ ...valid, configuration: { maintenanceWindowId: WINDOW_ID } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toMatch(/^configuration: maintenanceWindowId not supported/);
+      expect(body.error).toMatch(/POST \/software\/deployments/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses configuration.scheduledAt even beside scheduleType 'immediate'", async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'immediate', scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/^configuration: scheduledAt not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a top-level scheduledAt beside valid fields, naming the key, and deploys nothing', async () => {
+      const res = await deploy({ ...valid, scheduledAt: LATER });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe(
+        'scheduledAt not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options',
+      );
+      expect(body.details.formErrors).toEqual([body.error]);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('names every unrecognised top-level key in one message', async () => {
+      const res = await deploy({ ...valid, scheduledAt: LATER, maintenanceWindowId: WINDOW_ID });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/^scheduledAt, maintenanceWindowId not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default message for a configuration value that is not an object (the custom message is only for unknown keys)', async () => {
+      const res = await deploy({ ...valid, configuration: 'immediate' });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.configuration).toEqual([expect.stringMatching(/expected object/i)]);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default message for a body that is not an object', async () => {
+      const res = await deploy([valid] as unknown as Record<string, unknown>);
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toMatch(/expected object/i);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the existing refusal for a non-immediate scheduleType unchanged', async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'scheduled' } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'configuration.scheduleType: Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+      );
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("reports both refusals for a scheduling attempt: the unknown key and the non-immediate scheduleType", async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'scheduled', scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.configuration).toEqual([expect.stringMatching(/^scheduledAt not supported/)]);
+      expect(body.details.fieldErrors['configuration.scheduleType']).toEqual([
+        'Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+      ]);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no configuration', valid],
+      ["configuration.scheduleType 'immediate'", { ...valid, configuration: { scheduleType: 'immediate' } }],
+      ['an empty configuration', { ...valid, configuration: {} }],
+    ])('still deploys a request with %s (201)', async (_name, body) => {
+      const res = await deploy(body);
+
+      expect(res.status).toBe(201);
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(createDeploymentMock).toHaveBeenCalledWith(expect.objectContaining({ scheduleType: 'immediate' }));
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Private software download origin policy (Wave 6 Task 4, security remediation)
   // -------------------------------------------------------------------------

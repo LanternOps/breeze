@@ -97,6 +97,7 @@ import {
   getSoftwareDeploymentSummary,
   listSoftwareDeploymentResults,
   listSoftwareDeployments,
+  resolveSoftwareTargetDeviceIds,
   retryDeploymentSchema,
   retrySoftwareDeployment,
   type PendingInstallDeliveries,
@@ -1162,7 +1163,7 @@ softwareRoutes.post(
   })
 );
 
-// POST /deploy - Legacy deployment endpoint (used by DeploymentWizard)
+// POST /deploy - Legacy deployment endpoint (no in-repo caller; kept for API clients)
 softwareRoutes.post(
   '/deploy',
   requireScope('organization', 'partner', 'system'),
@@ -1170,22 +1171,52 @@ softwareRoutes.post(
   requireMfa(),
   zValidator(
     'json',
-    z.object({
+    // #13163: the body and `configuration` are strict too, so a key this route
+    // does not read (e.g. scheduledAt, maintenanceWindowId) is refused rather
+    // than stripped — stripping it turned a request meant for "later" into an
+    // immediate deployment. zod 4 applies an object's `error` callback only to
+    // issues that object raises itself, and each callback answers only
+    // `unrecognized_keys`, so the custom message covers its unknown keys and
+    // nothing else.
+    z.strictObject({
       softwareId: z.string().guid(),
       version: z.string().min(1).max(64),
+      // #13152: strict, so a target key this route does not resolve is refused
+      // rather than stripped and silently ignored. There is no siteIds: the
+      // shared software target resolver has no sites target
+      // (resolveSoftwareTargetDeviceIds refuses one as not implemented).
       targets: z
-        .object({
-          deviceIds: z.array(z.string().guid()).max(1000).optional(),
-          siteIds: z.array(z.string().guid()).max(100).optional(),
-          deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
-        })
+        .strictObject(
+          {
+            deviceIds: z.array(z.string().guid()).max(1000).optional(),
+            deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
+          },
+          {
+            error: (issue) =>
+              issue.code === 'unrecognized_keys'
+                ? `${issue.keys.join(', ')} not supported — this endpoint targets deviceIds and deviceGroupIds only`
+                : undefined,
+          },
+        )
         .optional(),
       configuration: z
-        .object({
-          scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
-        })
-        .partial()
+        .strictObject(
+          {
+            scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
+          },
+          {
+            error: (issue) =>
+              issue.code === 'unrecognized_keys'
+                ? `${issue.keys.join(', ')} not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment`
+                : undefined,
+          },
+        )
         .optional(),
+    }, {
+      error: (issue) =>
+        issue.code === 'unrecognized_keys'
+          ? `${issue.keys.join(', ')} not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options`
+          : undefined,
     }).superRefine((data, ctx) => {
       // Reject what never runs (#1.4): this legacy route carries no scheduledAt
       // or maintenanceWindowId field, so a non-immediate deployment created here
@@ -1215,6 +1246,7 @@ softwareRoutes.post(
     const softwareId = body.softwareId;
     const version = body.version;
     const deviceIds = body.targets?.deviceIds ?? [];
+    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
 
     // Look up the catalog item + version. RLS restricts visibility to the caller's
     // org rows + partner-scoped NULL-org rows (built-in EDR packages, and — for
@@ -1255,6 +1287,19 @@ softwareRoutes.post(
       if (resolvedDeviceIds.length !== deviceIds.length) {
         return c.json({ error: 'Access to one or more device sites denied' }, 403);
       }
+    }
+    // #13143: groups resolve to their stored members through the same helper
+    // POST /deployments uses for a groups target — org-scoped resolver plus the
+    // caller's site ceiling, where a member at a site the caller cannot reach
+    // is left out (a named device out of reach is refused above). Partner-wide
+    // groups were refused before this point. The helper's only failure for a
+    // groups target is "nothing resolved", which the union check below answers.
+    if (deviceGroupIds.length > 0) {
+      const groupTargets = await resolveSoftwareTargetDeviceIds(orgId, permissions, {
+        targetType: 'groups',
+        targetIds: deviceGroupIds,
+      });
+      resolvedDeviceIds = [...new Set([...resolvedDeviceIds, ...groupTargets.deviceIds])];
     }
     if (resolvedDeviceIds.length === 0) {
       return c.json({ error: 'No devices resolved for the selected targets' }, 400);

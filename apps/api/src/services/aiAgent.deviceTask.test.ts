@@ -61,7 +61,7 @@ vi.mock('./aiModels/sessionModel', () => ({
   })),
 }));
 
-import { createSession, handleApproval } from './aiAgent';
+import { createSession, loadSelfDecidableExecution, rejectChatToolExecution } from './aiAgent';
 import { chooseSessionModel } from './aiModels/sessionModel';
 import { readOrgPartnerId } from './aiModels/candidateLoader';
 import { LlmUnavailableError } from './llm/llmConfigResolver';
@@ -275,7 +275,7 @@ describe('createSession device binding', () => {
   });
 });
 
-describe('handleApproval session binding', () => {
+describe('chat decision session binding', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('rejects a pending execution that belongs to a different session than the route path', async () => {
@@ -283,7 +283,7 @@ describe('handleApproval session binding', () => {
       { id: 'exec-1', sessionId: 'session-other', status: 'pending' },
     ]));
 
-    await expect(handleApproval('exec-1', true, auth, 'session-path')).resolves.toBe(false);
+    await expect(rejectChatToolExecution('exec-1', auth, 'session-path')).resolves.toBe(false);
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -293,7 +293,7 @@ describe('handleApproval session binding', () => {
       { id: 'exec-1', sessionId: 'session-other', status: 'pending' },
     ]));
 
-    await expect(handleApproval('exec-1', true, auth, 'session-path')).resolves.toBe(false);
+    await expect(loadSelfDecidableExecution('exec-1', auth, 'session-path')).resolves.toBeNull();
 
     expect(warnSpy).toHaveBeenCalledWith(
       '[AI] Cross-session approval mismatch rejected:',

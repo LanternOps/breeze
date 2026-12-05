@@ -465,7 +465,7 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'manage_software_catalog', action: 'add_version', routeFile: 'software.ts', method: 'post', path: '/catalog/:id/versions', toolOnly: { extra: [], reason: 'No pre/post-install scripts; built-in and integration items refused; Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'update_version', routeFile: 'software.ts', method: 'patch', path: '/catalog/:id/versions/:versionId', toolOnly: { extra: [], reason: 'A version carrying a pre/post-install script is refused (REST requires devices:execute there); Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'promote_version', routeFile: 'software.ts', method: 'post', path: '/catalog/:id/versions/:versionId/promote', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
-  { tool: 'manage_software_catalog', action: 'add_install_method', routeFile: 'softwareInstallMethods.ts', method: 'post', path: '/catalog/:id/install-methods', toolOnly: { extra: [], reason: 'Partner-wide parents need canManagePartnerWidePolicies and are refused anyway (W12-D10); REST does not gate them (quorum QW2).' } },
+  { tool: 'manage_software_catalog', action: 'add_install_method', routeFile: 'softwareInstallMethods.ts', method: 'post', path: '/catalog/:id/install-methods', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11); the route applies the package routes\' ownership check (authorizeCatalogItemWrite, canManagePartnerWidePolicies for partner-wide parents).' } },
   { tool: 'manage_software_catalog', action: 'update_install_method', routeFile: 'softwareInstallMethods.ts', method: 'patch', path: '/catalog/:id/install-methods/:methodId', toolOnly: { extra: [], reason: 'Built-in and integration items refused (REST checks only on POST); Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'delete_install_method', routeFile: 'softwareInstallMethods.ts', method: 'delete', path: '/catalog/:id/install-methods/:methodId', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'import_package', routeFile: 'softwareInstallMethods.ts', method: 'post', path: '/catalog/import-package', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions.' } },
@@ -908,7 +908,10 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'get_user_risk_detail', routeFile: 'userRisk.ts', method: 'get', path: '/users/:userId' },
   { tool: 'get_incident_timeline', routeFile: 'incidents.ts', method: 'get', path: '/:id' },
   { tool: 'generate_incident_report', routeFile: 'incidents.ts', method: 'get', path: '/:id/report' },
-  { tool: 'query_analytics', action: 'capacity_predictions', routeFile: 'analytics.ts', method: 'get', path: '/capacity' },
+  // cpu and memory keep the fleet fit behind /capacity; the disk answer (and an absent metricType)
+  // reads the stored forecasts behind /storage-runway (#13096).
+  { tool: 'query_analytics', action: 'capacity_predictions', input: { metricType: 'cpu' }, routeFile: 'analytics.ts', method: 'get', path: '/capacity' },
+  { tool: 'query_analytics', action: 'capacity_predictions', input: { metricType: 'disk' }, routeFile: 'analyticsStorageRunway.ts', method: 'get', path: '/storage-runway' },
   { tool: 'get_executive_summary', routeFile: 'analytics.ts', method: 'get', path: '/executive-summary' },
   { tool: 'list_monitors', routeFile: 'monitorDefinitions.ts', method: 'get', path: '/' },
   { tool: 'get_monitor', routeFile: 'monitorDefinitions.ts', method: 'get', path: '/:id' },

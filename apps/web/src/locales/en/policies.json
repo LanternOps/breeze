@@ -140,6 +140,7 @@
         "weeklySunday": "Weekly (Sunday)",
         "deviceOffline": "Device Offline",
         "deviceOnline": "Device Online",
+        "deviceEnrolled": "Device enrolled",
         "alertTriggered": "Alert Triggered",
         "alertResolved": "Alert Resolved",
         "complianceFailed": "Compliance Failed",
@@ -229,6 +230,10 @@
         "allDiscoveredVMsAreBackedUpAutomatically": "All discovered VMs are backed up automatically. Exclude specific ones below.",
         "backupsAreStoredInTheConfiguredStorage": "Backups are stored in the configured storage destination. The agent stages files locally and uploads automatically.",
         "consistencyType": "Consistency Type",
+        "stagingLocation": "Staging location",
+        "stagingLocationHelp": "Optional. Where the Hyper-V host keeps its temporary copy of each VM before uploading. Leave empty to let Breeze choose a local volume with room. Use a local path such as D:\\BackupStaging; network paths are not supported. If the location does not have room, the backup fails rather than staging somewhere else.",
+        "stagingLocationPlaceholder": "D:\\BackupStaging",
+        "stagingLocationInvalid": "Enter a local Windows path such as D:\\BackupStaging. Network (UNC) paths are not supported, and the path can be at most 260 characters.",
         "applicationConsistentVSS": "Application-Consistent (VSS)",
         "crashConsistent": "Crash-Consistent",
         "excludeVMs": "Exclude VMs",
@@ -1701,6 +1706,13 @@
     }
   },
   "software": {
+    "uploadFailure": {
+      "stepCreate": "Starting the upload",
+      "stepChunk": "Uploading the file",
+      "stepComplete": "Finalizing the upload",
+      "failedHttp": "{{step}} failed (HTTP {{status}})",
+      "failedReason": "{{step}} failed: {{reason}}"
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Failed to create package",
       "missingPackageId": "Missing package id",
@@ -1828,7 +1840,6 @@
       "issueArgsUnsupportedForFileType": "Silent install arguments are not supported for this installer type."
     },
     "builtinPackageDetail": {
-      "managedBuiltIn": "Managed built-in",
       "website": "website",
       "checkingSetup": "Checking setup…",
       "couldnTVerifySetupDeployWillConfirm": "Couldn't verify setup — deploy will confirm on the server.",
@@ -2458,27 +2469,21 @@
     },
     "builtinPackagesPanel": {
       "title": "Built-in packages",
-      "description": "DNS filtering clients pinned and verified by Breeze. Add one to your catalog, set its variable for each organization, then deploy it like any other package.",
-      "colPackage": "Package",
-      "colPlatform": "Platform",
-      "colPinnedVersion": "Pinned version",
-      "colRequiredVariables": "Required variables",
-      "colUninstallCommand": "Uninstall command",
-      "colStatus": "Status",
+      "description": "Packages Breeze maintains for you. Add one to your catalog, or connect its integration, then deploy it like any other package.",
       "addToCatalog": "Add to catalog",
       "adding": "Adding…",
-      "inCatalog": "In catalog",
       "archived": "Archived",
       "restoreToCatalog": "Restore",
       "addedToCatalog": "{{name}} added to the catalog",
       "couldNotAddToCatalog": "Could not add {{name}} to the catalog",
       "couldNotLoadBuiltinPackages": "Could not load built-in packages",
-      "loadingBuiltinPackages": "Loading built-in packages…",
       "setVariablesPerOrganization": "Set per organization in Settings → Variables",
       "copyUninstallCommand": "Copy uninstall command",
       "uninstallCommandCopied": "Uninstall command copied",
       "breezeDoesNotUninstall": "Breeze does not uninstall these clients. Run the command on the device to remove one.",
-      "copyFailed": "Copy failed. Select the command and copy it manually."
+      "copyFailed": "Copy failed. Select the command and copy it manually.",
+      "addedWhenConnected": "Added to your catalog when you connect {{provider}}.",
+      "connectInIntegrations": "Connect in Integrations"
     },
     "policyCoverage": {
       "appliesTo_one": "Applies to {{count}} device",

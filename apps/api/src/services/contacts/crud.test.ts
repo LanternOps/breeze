@@ -205,7 +205,7 @@ describe('createContact', () => {
   it('inserts the trimmed row and returns it', async () => {
     const { exec, calls } = makeExec([]);
     const created = await createContact(exec, {
-      orgId: ORG,
+      createdVia: 'staff', orgId: ORG,
       name: '  Jane Ops  ',
       email: ' JANE@acme.example ',
       phone: '',
@@ -231,22 +231,22 @@ describe('createContact', () => {
 
   it('refuses a contact with no identifying field, mirroring contacts_identifiable_chk', async () => {
     const { exec, calls } = makeExec([]);
-    await expect(createContact(exec, { orgId: ORG, name: '   ', title: 'Nobody' }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, name: '   ', title: 'Nobody' }, ACTOR))
       .rejects.toMatchObject({ code: 'no-identifier' });
-    await expect(createContact(exec, { orgId: ORG, title: 'Nobody' }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, title: 'Nobody' }, ACTOR))
       .rejects.toBeInstanceOf(ContactValidationError);
     expect(calls.inserts).toHaveLength(0);
   });
 
   it('accepts a mobile-only contact', async () => {
     const { exec, calls } = makeExec([]);
-    await createContact(exec, { orgId: ORG, mobile: '555-0199' }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, mobile: '555-0199' }, ACTOR);
     expect(calls.inserts[0]!.values).toMatchObject({ name: null, email: null, mobile: '555-0199' });
   });
 
   it('refuses a role outside the app vocabulary', async () => {
     const { exec, calls } = makeExec([]);
-    await expect(createContact(exec, { orgId: ORG, name: 'Jane', roles: ['owner'] }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Jane', roles: ['owner'] }, ACTOR))
       .rejects.toMatchObject({ code: 'invalid-role' });
     expect(calls.inserts).toHaveLength(0);
   });
@@ -254,7 +254,7 @@ describe('createContact', () => {
   it('refuses a siteId that does not belong to the organization', async () => {
     // The site lookup finds nothing under this org.
     const { exec, calls } = makeExec([[]]);
-    await expect(createContact(exec, { orgId: ORG, siteId: SITE, name: 'Jane' }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Jane' }, ACTOR))
       .rejects.toMatchObject({ code: 'site-not-in-org' });
     expect(calls.inserts).toHaveLength(0);
     // The lookup is org-scoped, so a cross-org site can never validate.
@@ -268,7 +268,7 @@ describe('createContact', () => {
     // organizations.billing_contact — the invoice recipient — at them.
     const { exec, calls } = makeExec([[]]);
     await createContact(exec, {
-      orgId: ORG, name: 'Dana Tech', email: 'dana@acme.example', roles: ['technical'], isPrimary: true,
+      createdVia: 'staff', orgId: ORG, name: 'Dana Tech', email: 'dana@acme.example', roles: ['technical'], isPrimary: true,
     }, ACTOR);
 
     const demotion = calls.updates.find((u) => u.table === contacts && u.set.isPrimary === false);
@@ -284,7 +284,7 @@ describe('createContact', () => {
     const billing = { name: 'Bill Payer', email: 'bill@acme.example', phone: null };
     // The org pre-lock, then the billing re-projection read.
     const { exec, calls } = makeExec([[], [billing]]);
-    await createContact(exec, { orgId: ORG, name: 'Bill Payer', email: 'bill@acme.example', roles: ['billing'] }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Bill Payer', email: 'bill@acme.example', roles: ['billing'] }, ACTOR);
 
     expect(orgBlobWrites(calls)).toEqual([billing]);
     const read = compile(billingProjectionRead(calls)!.where);
@@ -300,7 +300,7 @@ describe('createContact', () => {
 
   it('a site-level contact with the billing role does not feed billing_contact', async () => {
     const { exec, calls } = makeExec([[{ id: SITE }]]);
-    await createContact(exec, { orgId: ORG, siteId: SITE, name: 'Site AP', roles: ['billing'] }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Site AP', roles: ['billing'] }, ACTOR);
     expect(orgBlobWrites(calls)).toEqual([]);
     expect(lockReads(calls)).toEqual([]);
   });
@@ -311,13 +311,13 @@ describe('createContact', () => {
     const { exec, calls } = makeExec([[], [{ name: 'Carol AP', email: 'carol@acme.example', phone: null }]], {
       updateReturns: [[{ siteId: null, roles: ['billing'] }]],
     });
-    await createContact(exec, { orgId: ORG, name: 'Dana Tech', roles: ['technical'], isPrimary: true }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Dana Tech', roles: ['technical'], isPrimary: true }, ACTOR);
     expect(orgBlobWrites(calls)).toEqual([{ name: 'Carol AP', email: 'carol@acme.example', phone: null }]);
   });
 
   it('leaves the legacy jsonb alone for a non-primary contact', async () => {
     const { exec, calls } = makeExec([]);
-    await createContact(exec, { orgId: ORG, name: 'Jane Ops' }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Jane Ops' }, ACTOR);
     expect(orgBlobWrites(calls)).toEqual([]);
     expect(siteBlobWrites(calls)).toEqual([]);
   });
@@ -332,7 +332,7 @@ describe('createContact', () => {
       [{ id: CONTACT, ...sitePrimary }],
     ]);
     await createContact(exec, {
-      orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
     }, ACTOR);
 
     expect(siteBlobWrites(calls)).toEqual([{ name: 'Sam Site', email: null, phone: '555-0111' }]);
@@ -350,7 +350,7 @@ describe('createContact', () => {
       [{ id: SITE }], [], [], [sitePrimary], [{ id: CONTACT, ...sitePrimary }],
     ]);
     await createContact(site.exec, {
-      orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
     }, ACTOR);
 
     const siteDemotion = site.calls.updates.find(
@@ -366,7 +366,7 @@ describe('createContact', () => {
     const orgPrimary = { name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', mobile: null };
     const org = makeExec([[], [orgPrimary], [{ id: CONTACT, ...orgPrimary }]]);
     await createContact(org.exec, {
-      orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
     }, ACTOR);
 
     const orgDemotion = org.calls.updates.find(
@@ -561,7 +561,7 @@ describe('parent-first locking around a primary re-projection', () => {
     const primary = { name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', mobile: null };
     const { exec, calls } = makeExec([[], [primary], [{ id: CONTACT, ...primary }]]);
     await createContact(exec, {
-      orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
     }, ACTOR);
 
     const locks = lockReads(calls);
@@ -571,7 +571,7 @@ describe('parent-first locking around a primary re-projection', () => {
 
   it('takes no lock creating a non-primary contact', async () => {
     const { exec, calls } = makeExec([]);
-    await createContact(exec, { orgId: ORG, name: 'Jane Ops' }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Jane Ops' }, ACTOR);
     expect(lockReads(calls)).toEqual([]);
   });
 

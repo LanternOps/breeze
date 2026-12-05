@@ -489,7 +489,7 @@ partnerProvisioningRoutes.post(
       // same predicate the `sites` insert above just satisfied. actorId is null
       // because a partner API principal is an API key, not a user.
       if (data.contact) {
-        await syncSiteContactRow(db, site.orgId, site.id, data.contact, null);
+        await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'import', null);
       }
       const [stamped] = await db
         .select({ partnerExportUpdatedAt: sites.partnerExportUpdatedAt })

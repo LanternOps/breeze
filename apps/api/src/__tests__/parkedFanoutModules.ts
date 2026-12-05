@@ -15,6 +15,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   // --- shared resolvers -----------------------------------------------------
   'services/postureEvidence.ts': { guards: 1, reason: 'posture evidence device population (report + trust page)' },
   'services/partnerFanoutOrgs.ts': { guards: 1, reason: 'the live partner-org predicate shared by the scheduled AI agent sweep fan-out (jobs/aiAgentSweepScheduler.ts loadPartnerOrgIds, also partner-wide flow schedules) and the partner-wide flow event trigger (#5219): holding org and Quick Support out' },
+  'services/flows/builtins/fleetTargets.ts': { guards: 1, reason: "run-org target resolution of the flow fleet steps (#5221 W06): the typed fleetFilter selector (#12418) selects devices itself over deviceStats fleetConditions, which carries notParkedDeviceCondition, plus the explicit guard pinned here; target/condition selectors go through automationRuntime's resolveAutomationTargetsDetailed (its own entry), and the id re-read only narrows" },
   'services/externalDeviceMatching/candidates.ts': { guards: 1, reason: 'candidate devices for external vendor endpoint matching carry the parked-device predicate' },
   'services/featureConfigResolver.ts': { guards: 6, reason: 'per-device config resolution, partner-wide assignment fan-out, backup and scan device sets, batched security_agents winner walk (no partner-level assignment for a parked device)' },
   'services/configurationPolicy.ts': { guards: 1, reason: 'effective configuration for a device (no partner-level assignment for a parked device)' },
@@ -27,6 +28,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   // --- workers and schedulers ---------------------------------------------
   'jobs/alertWorker.ts': { guards: 2, reason: 'scheduled alert rule evaluation over orgs and devices' },
   'services/monitors/networkCheckAlertSweep.ts': { guards: 2, reason: 'network-check alert sweep org enumeration' },
+  'services/monitors/diskRunway/orgSweep.ts': { guards: 2, reason: 'disk runway nightly alert sweep (#13090): org eligibility leaves Quick Support and the holding org out, and candidate devices exclude parked and ephemeral devices' },
   'jobs/monitorWorker.ts': { guards: 1, reason: 'partner-wide network monitor org fan-out' },
   'jobs/monitorScriptWorker.ts': { guards: 2, reason: 'partner-wide script monitor org and device fan-out' },
   'jobs/automationWorker.ts': { guards: 2, reason: 'automation assignment devices and event triggers' },
@@ -66,6 +68,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'jobs/metricRollups.ts': { guards: 1, reason: 'metric rollup org scan' },
   'jobs/metricAnomalies.ts': { guards: 1, reason: 'metric anomaly org scan' },
   'jobs/reliabilityWorker.ts': { guards: 1, reason: 'reliability org scan' },
+  'services/volumeForecastRun.ts': { guards: 1, reason: 'nightly volume forecast: parked and Quick Support devices get no stored forecast (cleared)' },
   'services/warrantySync.ts': { guards: 2, reason: 'warranty vendor lookups' },
   'services/warrantyAlertEvaluator.ts': { guards: 1, reason: 'warranty alerts' },
   'services/dnsThreatAlerts.ts': { guards: 1, reason: 'DNS threat alerts' },

@@ -66,6 +66,9 @@ type TopologyClientRow struct {
 	SignalDbm       *int    `json:"signalDbm"`
 }
 
+// TopologyPort is one switch port in the topology contract. PoeMode stays null
+// for the Integration API: it reports PoE standard/type/enabled/state, not a
+// PoE mode, and those ride the legacy device row instead (PoePort, #7271).
 type TopologyPort struct {
 	PortIndex uint32  `json:"portIndex"`
 	Name      *string `json:"name"`

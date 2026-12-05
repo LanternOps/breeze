@@ -267,7 +267,7 @@ describe("Dropsuite card", () => {
   it("labels its provider and workloads without device-link counters", () => {
     renderCard();
     expect(screen.getByTestId("backup-connection-provider")).toHaveTextContent("NinjaOne SaaS Backup (Dropsuite)");
-    expect(screen.getByTestId("backup-connection-devices")).toHaveTextContent("Workloads");
+    expect(screen.getByTestId("backup-connection-devices")).toHaveTextContent("Workload types");
     expect(screen.getByTestId("backup-connection-customers")).toHaveTextContent("Customers");
     expect(screen.getByTestId("backup-connection-unmapped-devices")).toHaveTextContent("Unmapped workloads");
     expect(screen.queryByTestId("backup-connection-linked")).toBeNull();

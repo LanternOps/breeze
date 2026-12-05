@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} dosyalar",
     "speedValue": "{{value}}/s",
     "etaValue": "yaklaşık {{value}} kaldı",
+    "writerWaitLabel": "Kesintiye uğrayan çalıştırmanın serbest bırakılması bekleniyor",
+    "writerWaitRemaining": "yaklaşık {{value}} içinde başlayacak",
+    "writerWaitExplain": "Bu yedeklemenin önceki bir çalıştırması kesintiye uğradı. Sonraki çalıştırma, öncekinin aynı anlık görüntüye artık yazamayacağı ana kadar bekler; böylece veriler asla karışmaz. Bir sorun yok; yedekleme kendiliğinden başlar.",
     "created": "Oluşturuldu",
     "updated": "Güncellendi",
     "files": "Dosyalar",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "Cihaza gönderildi, başlaması bekleniyor",
       "queued_on_device": "Bu cihazdaki başka bir yedeklemenin bitmesi bekleniyor",
+      "waiting_for_previous_run": "Kesintiye uğrayan bir çalıştırmanın serbest bırakılması bekleniyor",
       "resuming": "Yarıda kalan bir yedekleme sürdürülüyor",
       "scanning": "Dosyalar taranıyor",
       "backing_up": "Yedekleniyor"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Şifreleme anahtarları yükleniyor...",
     "encryptionKeys": "Şifreleme Anahtarları",
-    "createKey": "Anahtar Oluştur",
-    "keyName": "Anahtar Adı",
-    "eGProductionBackupKey": "ör. Üretim Yedekleme Anahtarı",
-    "keyType": "Anahtar Türü",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Oluştur",
-    "cancel": "İptal",
-    "keyCreatedSuccessfully": "Anahtar başarıyla oluşturuldu",
-    "saveThisKeyHashSecurelyItWillNot": "Bu anahtar karmasını güvenli bir şekilde kaydedin. Bir daha gösterilmeyecek.",
     "noEncryptionKeysConfigured": "Yapılandırılan şifreleme anahtarı yok.",
     "name": "İsim",
     "type": "Tür",
     "status": "Durum",
     "created": "Oluşturuldu",
     "expires": "Süresi doluyor",
-    "actions": "Eylemler",
-    "rotate": "Döndür",
-    "deactivate": "Devre dışı bırak",
-    "rotateEncryptionKey": "Şifreleme Anahtarını Döndür",
-    "thisWillGenerateANewKeyAndMark": "Bu, yeni bir anahtar oluşturacak ve mevcut anahtarı döndürülmüş olarak işaretleyecektir. Eski anahtarla şifrelenen mevcut yedeklemelere erişilebilir olmaya devam edilecektir.",
-    "confirmRotate": "Döndürmeyi Onayla"
+    "unavailableNotice": "İstemci tarafı şifreleme anahtarları henüz kullanılabilir değil. Burada listelenen anahtarlar hiçbir yedeği şifrelemek için kullanılmaz.",
+    "providerEncryptionNote": "Yedekler bugün, hedef destekliyorsa depolama sağlayıcısı tarafından bekleme halinde şifrelenir (Amazon S3 sunucu tarafı şifreleme).",
+    "statusActive": "Etkin",
+    "statusInactive": "Etkin değil"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Hyper-V VM'leri yükleniyor...",
@@ -538,10 +530,14 @@
     "destination": "Hedef",
     "restoreToAStagingFolderOrProvideAn": "Cihazdaki bir hazırlık klasörüne veya seçtiğiniz bir yola geri yükleyin.",
     "stagingFolder": "Cihazdaki hazırlık klasörü",
-    "stagingFolderHint": "Dosyalar cihazın geçici dizinine (breeze-restore) yazılır; orijinaller asla üzerine yazılmaz.",
+    "stagingFolderHint": "Dosyalar Breeze aracısının veri dizinindeki bir hazırlama klasörüne yazılır; orijinaller asla üzerine yazılmaz.",
     "alternatePath": "Alternatif yol",
     "alternatePathPlaceholder": "örn. D:\\Restored veya /var/restore",
     "alternatePathRequired": "Devam etmek için bir hedef yol girin.",
+    "alternatePathLayoutHint": "Her dosya bu klasörün altında tam özgün yolunu korur. Örneğin C:\\Users\\a\\report.docx, D:\\Restored konumuna geri yüklendiğinde, şu yolda olur: D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} bir sürücünün veya paylaşımın köküdür. Her dosya hedefin altında tam yolunu korur; dosyalar bu sürücüden geldiyse buraya geri yükleme her özgün dosyanın üzerine yazar. Özgün dosyaları korumak için bunun yerine yeni, boş bir klasör seçin.",
+    "rootTargetConfirm": "Özgün dosyaların üzerine yaz",
+    "reviewOverwritesOriginals": "Özgün yollarındaki özgün dosyaların üzerine yazar.",
     "restoreToANewFolder": "Yeni bir klasöre geri yükleyin.",
     "reviewConfirm": "İncele ve onayla",
     "confirmTheRestoreSummaryBeforeStarting": "Başlamadan önce geri yükleme özetini onaylayın.",
@@ -561,6 +557,7 @@
     "commandTarget": "Komut / hedef",
     "command": "Komut:",
     "targetPath": "Hedef yolu:",
+    "restoredTo": "Dosyaların yazıldığı yer:",
     "completed": "Tamamlandı:",
     "noRestoreHistoryYetStartARestoreTo": "Henüz geri yükleme geçmişi yok. Canlı sonuç ayrıntılarını buraya yüklemek için bir geri yükleme başlatın.",
     "recentRestoreHistory": "Son geri yükleme geçmişi",
@@ -1245,6 +1242,10 @@
       "label": "Depolama sorunu",
       "hint": "Breeze yedekleme hedefine yazamadı veya yükleme yetkisinin süresi doldu. Depolama yapılandırmasını test edin; kimlik bilgilerini ve boş alanı kontrol edin."
     },
+    "staging_volume_low": {
+      "label": "Hazırlama sürücüsünde yer azaldı",
+      "hint": "Hyper-V ana bilgisayarında, karşıya yüklemeden önce her VM için oluşturduğu geçici kopyaya yer kalmadı. İletide adı geçen birimde yer açın veya hazırlama konumunu daha fazla yeri olan bir birime taşıyın (Hyper-V yedekleme belgelerine bakın)."
+    },
     "agent": {
       "label": "Aracı sorunu",
       "hint": "Cihazdaki yedekleme bileşeni beklenmedik şekilde durdu. Aracıyı güncelleyin ve yedeklemeyi yeniden çalıştırın. Sorun devam ederse cihazın aracı günlüklerini kontrol edin."
@@ -1270,6 +1271,9 @@
   "failureCause": {
     "storage_access_denied": {
       "hint": "Yedekleme hedefi isteği reddetti. Erişim anahtarının geçerli olduğunu ve yazma yetkisi bulunduğunu, bucket ilkesini ve depolama hesabının durumunu kontrol edin, ardından bağlantıyı test edin."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Depolama sağlayıcısı, hesaptaki bir sınıra veya kotaya ulaşıldığı için isteği reddetti. Sağlayıcıda sınırı yükseltin veya yer açın. Günlük sınırlar kendiliğinden sıfırlanır."
     },
     "storage_not_found": {
       "hint": "Yedekleme hedefi, bucket'ın veya nesnelerinin bulunmadığını bildiriyor. Bucket'ın hâlâ var olduğunu ve hiçbir yaşam döngüsü kuralının yedek verilerini silmediğini kontrol edin."

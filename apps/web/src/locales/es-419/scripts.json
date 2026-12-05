@@ -85,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Dispositivo en línea",
       "deviceOffline": "Dispositivo sin conexión",
+      "deviceEnrolled": "Dispositivo inscrito",
       "alertTriggered": "Alerta activada",
       "alertResolved": "Alerta resuelta",
       "scriptCompleted": "Script completado",
@@ -824,7 +825,9 @@
     "approval": {
       "title": "Aprobación requerida",
       "approve": "Aprobar",
-      "reject": "Denegar"
+      "reject": "Denegar",
+      "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébala en la página Aprobaciones.",
+      "openInApprovals": "Abrir en Aprobaciones"
     },
     "empty": {
       "title": "Breeze AI",
@@ -978,7 +981,20 @@
         "script_org_mismatch": "El script pertenece a una organización distinta a la del dispositivo",
         "os_incompatible": "El script no es compatible con el sistema operativo de este dispositivo",
         "device_decommissioned": "El dispositivo fue dado de baja",
-        "maintenance_suppressed": "Omitido: el dispositivo está en una ventana de mantenimiento"
+        "maintenance_suppressed": "Omitido: el dispositivo está en una ventana de mantenimiento",
+        "secret_delivery_unavailable": "La entrega de secretos no está configurada en este servidor (no hay una clave de cifrado de secretos activa); el script no se ejecutó",
+        "secrets_unsupported_run_as": "Este script usa variables secretas, que requieren ejecución en contexto de sistema; está configurado para ejecutarse como usuario y no se ejecutó",
+        "secret_gate_unavailable": "El servidor no pudo verificar la capacidad de entrega de secretos de este dispositivo y este script usa variables secretas; el script no se ejecutó",
+        "agent_upgrade_required": "Se requiere actualizar el agente: este script usa variables secretas y el agente del dispositivo no admite la entrega segura de secretos; el script no se ejecutó",
+        "agent_upgrade_required_recorded": "Se requiere actualizar el agente: este script usa variables secretas y el agente del dispositivo no admite la entrega segura de secretos; el script no se ejecutó",
+        "unresolved_variables": "Este script hace referencia a variables que no están definidas para este dispositivo; el script no se ejecutó",
+        "unresolved_parameters": "Este script tiene parámetros que no se pudieron completar; el script no se ejecutó",
+        "unknown": "El servidor rechazó ejecutar este script en este dispositivo",
+        "device_offline": "El dispositivo está sin conexión; el script no se puso en cola",
+        "device_pending_assignment": "El dispositivo está pendiente de asignación a una organización; el script no se puso en cola",
+        "maintenance_check_failed": "El servidor no pudo comprobar las ventanas de mantenimiento de este dispositivo; el script no se puso en cola",
+        "insert_failed": "El servidor no pudo registrar esta ejecución del script; el script no se puso en cola",
+        "delivery_cancelled_recorded": "El dispositivo ya no es apto para recibir este script; ejecución cancelada"
       }
     },
     "confirm": {

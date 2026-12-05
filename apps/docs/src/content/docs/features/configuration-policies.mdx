@@ -262,6 +262,7 @@ Backup feature links use **inline settings** stored in the `config_policy_backup
 | **Retention** | JSONB | `keepDaily`, `keepWeekly`, `keepMonthly` snapshot counts |
 | **Paths** | JSONB array | Directories to include (file mode only) |
 | **Targets** | JSONB | Mode-specific targeting with optional exclude lists (Hyper-V and MSSQL modes) |
+| **Staging location** (`stagingDir`) | string | Hyper-V only. A local Windows path such as `D:\BackupStaging` where the agent stages the VM export. Top-level key in the backup link's `inlineSettings`, for custom and profile-linked links. Empty means not set. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged) |
 
 **Backup modes:**
 
@@ -434,6 +435,10 @@ To apply one policy to several device groups at once, select the groups on **Dev
 
 <Aside>
   A device-level assignment always takes precedence over all group, site, organization, and partner assignments, regardless of priority number. An **All organizations** assignment is the broadest scope and is overridden by any more-specific assignment.
+</Aside>
+
+<Aside type="caution" title="An empty Automations or Compliance list still wins (v0.131.0)">
+  A closer policy that carries the **Automations** or **Compliance** feature with an empty list wins that feature, like any other feature. The broader policy's automations or compliance rules do not run on the devices it covers, and their open compliance alerts close. Before v0.131.0 an empty list was skipped and the next policy up applied. To let the broader list apply, remove the feature from the closer policy instead of leaving it empty. An Automations list whose items have all been retired is still skipped.
 </Aside>
 
 ### Where another policy wins a feature
