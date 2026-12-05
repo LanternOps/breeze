@@ -1042,21 +1042,84 @@ describe('sso routes', () => {
       expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'oidc' }));
     });
 
-    it('PATCH with type saml → 400 naming the field, and the row is not changed', async () => {
-      mockSelectRow({ ...SAML_ROW, type: 'oidc' });
+    // A provider's type is immutable after creation. PATCH may repeat the
+    // stored type (a no-op: an edit form opened before an upgrade still sends
+    // it), but any other value is a 400 naming the field and nothing is
+    // written. Checked for both ownership axes.
+    describe.each([
+      {
+        axis: 'organization',
+        owner: { orgId: ORG_UUID, partnerId: null },
+        auth: null
+      },
+      {
+        axis: 'partner',
+        owner: { orgId: null, partnerId: PARTNER_UUID },
+        auth: {
+          scope: 'partner' as const,
+          orgId: null,
+          partnerId: PARTNER_UUID,
+          accessibleOrgIds: [],
+          partnerOrgAccess: 'all' as const
+        }
+      }
+    ])('PATCH type is immutable ($axis-owned provider)', ({ owner, auth }) => {
+      const TYPE_CHANGE_ERROR = "type: A provider's type cannot be changed after creation.";
 
-      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'saml' })
+      beforeEach(() => {
+        if (auth) setAuthContext(auth);
       });
 
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.details.fieldErrors).toHaveProperty('type');
-      // The same message serves create and update, so it must not say "created".
-      expect(body.error).toBe('type: Only OIDC providers are accepted; SAML is not supported.');
-      expect(db.update).not.toHaveBeenCalled();
+      async function patchType(storedType: 'oidc' | 'saml', sentType: 'oidc' | 'saml') {
+        mockSelectRow({ ...SAML_ROW, ...owner, type: storedType });
+        const setMock = vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...SAML_ROW, ...owner, type: storedType, name: 'Renamed' }])
+          })
+        });
+        vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Renamed', type: sentType })
+        });
+        return { res, setMock };
+      }
+
+      it('oidc on a stored oidc row → 200, type not rewritten', async () => {
+        const { res, setMock } = await patchType('oidc', 'oidc');
+        expect(res.status).toBe(200);
+        expect(setMock).toHaveBeenCalledTimes(1);
+        expect(setMock.mock.calls[0]![0]).toMatchObject({ name: 'Renamed' });
+        expect(setMock.mock.calls[0]![0]).not.toHaveProperty('type');
+      });
+
+      it('saml on a stored saml row → 200, type not rewritten', async () => {
+        const { res, setMock } = await patchType('saml', 'saml');
+        expect(res.status).toBe(200);
+        expect(setMock).toHaveBeenCalledTimes(1);
+        expect(setMock.mock.calls[0]![0]).toMatchObject({ name: 'Renamed' });
+        expect(setMock.mock.calls[0]![0]).not.toHaveProperty('type');
+      });
+
+      it('saml on a stored oidc row → 400 naming the field, nothing written', async () => {
+        const { res, setMock } = await patchType('oidc', 'saml');
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.error).toBe(TYPE_CHANGE_ERROR);
+        expect(body.details.fieldErrors.type).toEqual(["A provider's type cannot be changed after creation."]);
+        expect(setMock).not.toHaveBeenCalled();
+      });
+
+      it('oidc on a stored saml row → 400 naming the field, nothing written, no discovery', async () => {
+        const { res, setMock } = await patchType('saml', 'oidc');
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.error).toBe(TYPE_CHANGE_ERROR);
+        expect(body.details.fieldErrors.type).toEqual(["A provider's type cannot be changed after creation."]);
+        expect(setMock).not.toHaveBeenCalled();
+        expect(discoverOIDCConfig).not.toHaveBeenCalled();
+      });
     });
 
     it('PATCH without type on an existing SAML row → 200 and the stored type is left alone', async () => {
