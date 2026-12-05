@@ -89,6 +89,14 @@ type RebootState struct {
 	DeadlineAction string    `json:"deadlineAction,omitempty"`
 	Held           bool      `json:"held,omitempty"`
 	HeldAt         time.Time `json:"heldAt,omitempty"`
+
+	// OSCountdownArmed reports that the restart has been handed to the OS and
+	// its countdown is still running (#12796): RebootScheduled is false from
+	// that moment, but the machine has not gone down yet. The heartbeat keeps
+	// reporting the restart, and the person's last decision with it, while
+	// this is true. Not on the wire: the heartbeat's RebootStatusReport is the
+	// contract, and the reboot-status command result stays as it was.
+	OSCountdownArmed bool `json:"-"`
 }
 
 // RebootOptions carries everything about a schedule that is not part of the
@@ -272,6 +280,10 @@ func (r *RebootManager) State() RebootState {
 	pending, _ := DetectPendingReboot()
 	r.state.PendingReboot = pending
 	st := r.state
+	// The OS countdown described by osInvoked, bounded by osCountdownEnds so
+	// a countdown aborted outside Breeze is not reported for ever. osInvoking
+	// counts too: the shutdown command is being issued.
+	st.OSCountdownArmed = r.osInvoking || (r.osInvoked && r.nowFn().Before(r.osCountdownEnds))
 	if r.lastUserAction != nil {
 		a := *r.lastUserAction
 		st.LastUserAction = &a

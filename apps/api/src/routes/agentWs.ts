@@ -196,6 +196,12 @@ export const AGENT_WS_CAPABILITIES = [
   // advertised. Literal for the same reason as above; the agentWs test pins it
   // to DESKTOP_ICE_TRICKLE_CAPABILITY.
   'desktop_ice_trickle',
+  // #12796: desktopCommandResultSchema declares result.consentRenderer, so an
+  // agent may put it on a consent result. That object is .strict(): an API
+  // without the field drops the whole result, which is why agents send it only
+  // when this is advertised. Pinned to consentRendererCapability in
+  // agent/internal/heartbeat/consent_gate.go.
+  'consent_renderer',
 ] as const;
 
 declare module 'hono' {
@@ -5162,8 +5168,8 @@ export const desktopCommandResultSchema = z.object({
     consentProtocol: z.number().int().min(1).max(2).optional(),
     // #10190 W06: which renderer asked (Breeze Assist, the native helper, or
     // the Linux daemon-drawn fallback), carried into the consent audit row.
-    // Accepted ahead of any agent that sends it: `result` is `.strict()`, so
-    // an agent may send it only once every API it talks to declares it. A
+    // `result` is `.strict()`, so agents send it only to an API that
+    // advertises the `consent_renderer` capability (AGENT_WS_CAPABILITIES). A
     // bounded token, NOT an enum: an unknown (future) renderer must never drop
     // the whole consent result; consentMarkerAuditDetails maps it to 'unknown'.
     consentRenderer: z.string().max(32).regex(/^[a-z0-9_]+$/).optional(),

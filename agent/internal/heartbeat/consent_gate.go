@@ -183,6 +183,7 @@ func (h *Heartbeat) runConsentGate(sessionID string, prompt *ipc.DesktopPrompt, 
 	v := decideConsent(att, prompt.ConsentUnavailableBehavior,
 		func() string { return consentOccupancyFn(targetWinSession) },
 		func() bool { return consentVisibleFn(att.helper) })
+	v = withConsentRenderer(v, att.renderer, h.serverAcceptsConsentRenderer())
 	log.Info("consent gate decided",
 		"sessionId", sessionID,
 		"proceed", v.proceed,
@@ -190,10 +191,10 @@ func (h *Heartbeat) runConsentGate(sessionID string, prompt *ipc.DesktopPrompt, 
 		"outcome", v.outcome,
 		"occupancy", v.occupancy,
 		"detail", v.detail,
-		// What drew the prompt (assist | native). Reported here, not in
-		// the start result: the API's strict desk-* result object has no
-		// renderer field yet, and an unknown key would drop the result.
+		// What drew the prompt (assist | native). Logged always; in the
+		// start result (consentRenderer) only for a server that declares it.
 		"renderer", att.renderer,
+		"rendererReported", v.renderer != "",
 	)
 	return v
 }
@@ -735,11 +736,37 @@ func (h *Heartbeat) handleConsentSessionEnd(sessionID string) {
 	}
 }
 
+// consentRendererCapability is advertised by an API whose desk-* result
+// schema declares result.consentRenderer (apps/api/src/routes/agentWs.ts
+// AGENT_WS_CAPABILITIES). That object is .strict(): an API without the field
+// drops the whole consent result, so the renderer is sent only to a server
+// that advertised this on the current connection.
+const consentRendererCapability = "consent_renderer"
+
+// serverAcceptsConsentRenderer reports whether the API on the current
+// connection advertised consentRendererCapability. A desk-* result is only
+// ever delivered on the socket that carried the command (a superseded
+// socket's results are dropped), so the connection asked here is the one the
+// result goes out on.
+func (h *Heartbeat) serverAcceptsConsentRenderer() bool {
+	return h.wsClient != nil && h.wsClient.HasServerCapability(consentRendererCapability)
+}
+
+// withConsentRenderer records renderer on the verdict when the server can
+// read it; otherwise the verdict goes out exactly as before.
+func withConsentRenderer(v consentVerdict, renderer string, serverAccepts bool) consentVerdict {
+	if serverAccepts {
+		v.renderer = renderer
+	}
+	return v
+}
+
 // consentMarkerFields is the structured consent record a consent-mode start
 // result carries to the API (apps/api/src/routes/agentWs.ts
 // desktopCommandResultSchema): the protocol, what happened to the prompt,
 // whether anyone was signed in (only when that decided it), and a short
-// machine-readable detail.
+// machine-readable detail, and which renderer drew the prompt (only when the
+// server advertised consentRendererCapability; see withConsentRenderer).
 func consentMarkerFields(v consentVerdict) map[string]any {
 	m := map[string]any{
 		"consentProtocol": ipc.ConsentProtocolVersion,
@@ -750,6 +777,9 @@ func consentMarkerFields(v consentVerdict) map[string]any {
 	}
 	if v.detail != "" {
 		m["consentDetail"] = v.detail
+	}
+	if v.renderer != "" {
+		m["consentRenderer"] = v.renderer
 	}
 	return m
 }

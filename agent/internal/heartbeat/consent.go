@@ -33,8 +33,8 @@ type consentAttempt struct {
 	// On the prompt path it is the renderer that drew the answered prompt.
 	helper *sessionbroker.Session
 	// renderer is what drew the prompt: assist or native ("" when nothing
-	// was sent). Logged with the gate's decision; not on the wire, because
-	// the API's strict desk-* result object has no field for it yet.
+	// was sent). Logged with the gate's decision, and carried onto the
+	// verdict for a server that can read it (withConsentRenderer).
 	renderer string
 }
 
@@ -46,6 +46,10 @@ type consentVerdict struct {
 	occupancy string // only set when the prompt could not be shown
 	detail    string
 	helper    *sessionbroker.Session
+	// renderer is what drew the prompt (assist | native), reported as
+	// consentRenderer. Empty when nothing was sent, or when the server did
+	// not advertise consentRendererCapability (see withConsentRenderer).
+	renderer string
 }
 
 // decideConsent encodes the decision matrix.
