@@ -199,6 +199,26 @@ describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
     expect(screen.queryByTestId('approval-reauth-password-a')?.getAttribute('value') ?? '').toBe('');
   });
 
+  it('a refused proof after the password was sent says so on the step, and the password is gone', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'pw' } });
+    sendThenReject(new ActionError('assertion_failed', 401, undefined, { error: 'assertion_failed' }));
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/failed to submit/i),
+    );
+    expect(screen.getByTestId('approval-reauth-password-a')).toHaveValue('');
+  });
+
+  it('typing a new password clears the last refusal', async () => {
+    await renderCard();
+    await openReauthField();
+    expect(screen.getByTestId('ai-run-card-step-error-a')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'p' } });
+    expect(screen.queryByTestId('ai-run-card-step-error-a')).toBeNull();
+  });
+
   it('deny never carries the typed password', async () => {
     await renderCard();
     await openReauthField();

@@ -364,6 +364,20 @@ export default function AiApprovalDialog({
     decideStateRef.current = intentDecideState;
   }, [intentDecideState]);
 
+  // #13279: a card that can no longer be approved here (decided, unusable,
+  // no approver device, or ended elsewhere) drops any typed re-auth — the
+  // field is gone, so the secret must not stay in memory behind it.
+  const { forget: forgetReauth } = reauth;
+  const approveClosed =
+    Boolean(resolution) ||
+    intentDecideState === "decided" ||
+    intentDecideState === "unavailable" ||
+    intentDecideState === "needs_device";
+  useEffect(() => {
+    if (approveClosed && selfApprovalRequestId) forgetReauth(selfApprovalRequestId);
+    // `forgetReauth` is a fresh closure each render; the closed state is the input.
+  }, [approveClosed, selfApprovalRequestId]);
+
   const handleIntentDecision = async (
     decision: "approve" | "deny",
     opts?: { acknowledgedPatterns?: string[] },
@@ -412,7 +426,7 @@ export default function AiApprovalDialog({
         ...(Object.keys(decideOpts).length ? [decideOpts] : []),
       );
       if (outcome === "needs_device") {
-        reauth.keepUnsent(approvalId, secret, secretSent);
+        // Approve is gone in this state; the effect above drops the secret.
         setIntentDecideState("needs_device");
         return;
       }
@@ -795,7 +809,7 @@ export default function AiApprovalDialog({
         !resolution &&
         (intentDecideState === "idle" || intentDecideState === "deciding") && (
         <ApprovalReauthEntry
-          {...reauth.entryProps(selfApprovalRequestId, intentDecideState === "deciding")}
+          {...reauth.entryProps(selfApprovalRequestId, intentDecideState === "deciding", () => setIntentError(null))}
         />
       )}
 

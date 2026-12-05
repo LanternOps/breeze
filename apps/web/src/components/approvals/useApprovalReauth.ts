@@ -153,15 +153,19 @@ export function useApprovalReauth() {
     }
   };
 
-  /** Props for `ApprovalReauthEntry`. */
-  const entryProps = (id: string, disabled: boolean) => ({
+  /** Props for `ApprovalReauthEntry`. `onEdit` runs on every edit (e.g. to clear a stale refusal). */
+  const entryProps = (id: string, disabled: boolean, onEdit?: () => void) => ({
     approvalId: id,
     mode: modeFor(id),
     modes,
     value: values[id] ?? '',
     disabled,
-    onChange: (value: string) => setValues((current) => ({ ...current, [id]: value })),
+    onChange: (value: string) => {
+      setValues((current) => ({ ...current, [id]: value }));
+      onEdit?.();
+    },
     onModeChange: (mode: ApprovalReauthMode) => {
+      onEdit?.();
       setPicked((current) => ({ ...current, [id]: mode }));
       // A password must never land in the code field, or the reverse.
       setValues((current) => without(current, id));

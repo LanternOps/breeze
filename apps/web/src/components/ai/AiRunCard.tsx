@@ -384,7 +384,13 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
         setStepError(intent.id, t('approvals:errors.expired'));
         return;
       }
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      // This route's 401 is a refused proof, not a session expiry (no redirect;
+      // runAction has toasted it). If it spent a typed secret, say so on the
+      // step too, where the emptied field is.
+      if (err instanceof ActionError && err.status === 401) {
+        if (secretSent) setStepError(intent.id, t('aiApprovalDialog.decideFailed'));
+        return;
+      }
       if (!(err instanceof ActionError)) {
         showToast({
           type: 'error',
@@ -505,7 +511,9 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
                 )}
               </div>
               {intent.approvalRequestId && reauth.required(intent.id) && (
-                <ApprovalReauthEntry {...reauth.entryProps(intent.id, decidingIds.has(intent.id))} />
+                <ApprovalReauthEntry
+                  {...reauth.entryProps(intent.id, decidingIds.has(intent.id), () => setStepError(intent.id, null))}
+                />
               )}
               {intent.approvalRequestId ? (
                 <div className="mt-1.5 flex gap-1.5">
