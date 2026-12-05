@@ -130,6 +130,8 @@ services:
       - alloy_data:/var/lib/alloy-data
       # Read once to import Promtail's positions; drop in a later release.
       - promtail_positions:/var/lib/promtail:ro
+    # service_started, not service_healthy: the Loki image has no wget, so its
+    # healthcheck never passes. Alloy retries pushes until Loki is ready.
     depends_on:
       loki:
         condition: service_started

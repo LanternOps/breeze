@@ -41,6 +41,10 @@ describe('monitoring overlay Alloy service', () => {
     ]);
   });
 
+  it('starts without waiting on the Loki healthcheck, which the Loki image cannot run', () => {
+    expect(alloy.depends_on).toEqual({ loki: { condition: 'service_started' } });
+  });
+
   it('disables usage reporting and uses a storage path uid 0 can write', () => {
     expect(alloy.command).toEqual([
       'run',
