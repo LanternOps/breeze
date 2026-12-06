@@ -13,6 +13,7 @@
  * rows, so this file is unit-testable against fixtures with no DB.
  */
 
+import { effectiveRunVerdict } from './runVerdict';
 import type {
   ActionIntentApprovalScope,
   ActionIntentStatus,
@@ -724,7 +725,7 @@ export function buildRunTrace(
     modeAtStart: run.modeAtStart,
     status: run.status,
     summary: run.summary,
-    runVerdict: outcome.runVerdict ?? null,
+    runVerdict: effectiveRunVerdict(run.status, outcome.runVerdict),
     // The SAME helper the runs list and the agents list use — not a second
     // count derived from `trace`/`sweep` below. `runVerdict` alone understates
     // a run (a sweep that found six problems and could execute none of them

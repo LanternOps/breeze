@@ -950,6 +950,8 @@ async function loadFixes(orgId: string, window: Window): Promise<RawFixInputs> {
     WHERE r.org_id = ${orgId}
       AND r.queued_at >= ${start} AND r.queued_at < ${end}
       AND jsonb_typeof(r.outcome->'runVerdict') = 'string'
+      -- #13285: a run that never finished its review is not a reviewed run.
+      AND (r.outcome->>'runVerdict' <> 'no_action' OR r.status IN ('completed', 'awaiting_approval'))
     GROUP BY 1
   `);
 

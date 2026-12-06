@@ -108,6 +108,7 @@
     "remoteTools": "Remote Tools",
     "remoteVncTunnel": "VNC Remote Desktop",
     "reportsBuilder": "Report Builder",
+    "reportsAdhoc": "Ad-hoc Report",
     "reportsDetailEdit": "Edit Report",
     "reports": "Reports",
     "reportsNew": "Create Report",
@@ -347,6 +348,10 @@
     "breadcrumbBuilder": "Builder",
     "heading": "Report Builder",
     "description": "Design, schedule, and distribute reports with live previews."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Reports",
+    "breadcrumbAdhoc": "Ad-hoc"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Reports",

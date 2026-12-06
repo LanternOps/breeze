@@ -433,11 +433,13 @@
       "queuedAwaitingPickup": "Nessuna sessione attiva dell'agente lo ha ancora preso in carico. Lo script verrà consegnato al prossimo contatto dell'agente del dispositivo.",
       "deviceOffline": "Il dispositivo è offline. Lo script verrà consegnato quando si riconnetterà.",
       "cancelling": "Interruzione richiesta: in attesa di conferma dal dispositivo.",
-      "cancelled": "È stato interrotto sul dispositivo"
+      "cancelled": "È stato interrotto sul dispositivo",
+      "cancelledBeforeDelivery": "Annullato prima di raggiungere il dispositivo: non è stato eseguito nulla"
     },
     "fields": {
       "startedAt": "Avviato il",
       "duration": "Durata",
+      "durationNotRun": "Non eseguito",
       "exitCode": "Codice di uscita",
       "completedAt": "Completato il",
       "runAs": "Contesto di esecuzione"

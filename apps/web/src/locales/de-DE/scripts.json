@@ -433,11 +433,13 @@
       "queuedAwaitingPickup": "Noch keine aktive Agent-Sitzung hat dies abgeholt. Das Skript wird zugestellt, sobald sich der Agent des Geräts das nächste Mal meldet.",
       "deviceOffline": "Das Gerät ist offline. Das Skript wird zugestellt, sobald es wieder verbunden ist.",
       "cancelling": "Abbruch angefordert – warte auf Bestätigung durch das Gerät.",
-      "cancelled": "Das Skript wurde auf dem Gerät gestoppt"
+      "cancelled": "Das Skript wurde auf dem Gerät gestoppt",
+      "cancelledBeforeDelivery": "Abgebrochen, bevor es das Gerät erreicht hat – es wurde nichts ausgeführt"
     },
     "fields": {
       "startedAt": "Begonnen um",
       "duration": "Dauer",
+      "durationNotRun": "Nicht ausgeführt",
       "exitCode": "Exit-Code",
       "completedAt": "Abgeschlossen am",
       "runAs": "Ausführungskontext"

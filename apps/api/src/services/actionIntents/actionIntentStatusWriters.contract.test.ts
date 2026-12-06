@@ -229,6 +229,10 @@ const WRITERS: Record<string, Entry> = {
     c1: 'non-status writer: scope_device_id, scope_ticket_id', from: 'any', sites: 2,
     writes: ['scope_device_id', 'scope_ticket_id'],
   },
+  // #13217: an org merge clears the loser's ticket pointers before tickets repoint.
+  'apps/api/src/services/orgMergeIntentScope.ts::detachLoserTicketScopedIntents': {
+    c1: 'non-status writer: scope_ticket_id', from: 'any', sites: 1, writes: ['scope_ticket_id'],
+  },
   'apps/api/src/services/deviceInstallBoundary/handlers/workInFlight.ts::run': {
     c1: 'non-status writer: scope_device_id', from: 'any', sites: 1, writes: ['scope_device_id'],
   },
