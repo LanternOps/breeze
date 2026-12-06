@@ -2,6 +2,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { hasSatisfiedMfa } from '../../middleware/auth';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import { warrantyHpCmslCollectionEffective } from '@breeze/shared/validators';
+import { isFeatureVisible } from '../../services/featureMaturity';
 
 /**
  * Authorization for the config-policy writes that switch on — or newly expose a
@@ -30,6 +31,13 @@ export function checkHpCmslWriteAllowed(
   auth: AuthContext,
   perms: UserPermissions | undefined,
 ): HpCmslGateResult {
+  // The switch is a hidden feature (feature maturity registry): while it is not previewed, no write
+  // may enable or newly expose collection. Same 404 body requireFeature answers; the callers map any
+  // refusal to 403 and pass the body through. Checked first so the answer never depends on who asks.
+  if (!isFeatureVisible('hp_warranty_collection')) {
+    return { allowed: false, body: { error: 'Not found', code: 'FEATURE_HIDDEN' } };
+  }
+
   // Fail closed. Every route behind requireConfigPolicyWrite has permissions
   // resolved by requirePermission (middleware/auth.ts:874), so `undefined` here
   // means the middleware chain changed shape — deny rather than infer consent.

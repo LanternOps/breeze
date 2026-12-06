@@ -48,6 +48,10 @@ vi.mock('../../middleware/auth', () => ({
 import { assignmentRoutes } from './assignments';
 import { HP_CMSL_EULA_ID } from '@breeze/shared/validators';
 
+// These cases are about the permission/MFA rules of the enabling writes; the switch itself is a hidden
+// feature, so preview it here. The hidden refusal is asserted in hpCmslGate.test.ts and below.
+vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
+
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const POLICY_ID = '22222222-2222-2222-2222-222222222222';
 const DEVICE_ID = '44444444-4444-4444-4444-444444444444';

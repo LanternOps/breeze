@@ -83,6 +83,10 @@ import { SecurityAgentsLinkWriteError } from './securityAgents/securityAgentsLin
 import { BackupDestinationNotInOrgError, InvalidParentPolicyError, WarrantyConsentError } from './configurationPolicy';
 import type { AuthContext } from '../middleware/auth';
 
+// These cases are about the permission/MFA rules of the enabling writes; the switch itself is a hidden
+// feature, so preview it here. The hidden refusal is asserted in hpCmslGate.test.ts and below.
+vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
+
 const PARTNER = 'aaaaaaaa-0000-4000-8000-000000000001';
 const OTHER_PARTNER = 'aaaaaaaa-0000-4000-8000-000000000002';
 const ORG_A = 'bbbbbbbb-0000-4000-8000-00000000000a';

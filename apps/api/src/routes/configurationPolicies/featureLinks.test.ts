@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { onedriveHelperInlineSettingsSchema } from '@breeze/shared/validators';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -73,6 +73,10 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 import { featureLinkRoutes } from './featureLinks';
+
+// These cases are about the permission/MFA rules of the enabling writes; the switch itself is a hidden
+// feature, so preview it here. The hidden refusal is asserted in hpCmslGate.test.ts and below.
+vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const POLICY_ID = '22222222-2222-2222-2222-222222222222';
@@ -1810,6 +1814,42 @@ describe('featureLinks routes', () => {
 
       expect(res.status).toBe(200);
       expect(updateFeatureLinkMock).toHaveBeenCalled();
+    });
+
+    describe('while hp_warranty_collection is hidden', () => {
+      beforeEach(() => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      });
+      afterEach(() => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
+      });
+
+      it('POST enabling collection is refused 403 FEATURE_HIDDEN even with devices.execute + MFA', async () => {
+        permState.permissions = EXECUTE;
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(addFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('PATCH turning collection OFF still succeeds (an existing policy can be switched off)', async () => {
+        permState.permissions = WRITE_ONLY;
+        getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [collectingLink(LINK_ID)] });
+
+        const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inlineSettings: { hpCmsl: { enabled: false } } }),
+        });
+
+        expect(res.status).toBe(200);
+        expect(updateFeatureLinkMock).toHaveBeenCalled();
+      });
     });
 
     it('PATCH turning collection ON is gated', async () => {

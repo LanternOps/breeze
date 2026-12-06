@@ -565,6 +565,61 @@ describe('desktopWs', () => {
       expect(body.expiresInSeconds).toBe(900);
     });
 
+    describe('previewFeatures on the exchange response', () => {
+      const exchange = async (code: string) => {
+        const userId = 'user-preview';
+        vi.mocked(consumeDesktopConnectCode).mockResolvedValue({
+          sessionId: SESSION_ID,
+          userId,
+          email: 'test@example.com',
+          expiresAt: Date.now() + 60_000,
+        });
+        vi.mocked(db.select).mockReturnValueOnce(mockSelectChain([{
+          id: SESSION_ID,
+          userId,
+          type: 'desktop',
+          status: 'pending',
+        }]));
+        vi.mocked(createViewerAccessToken).mockResolvedValue('mock-access-token-xyz');
+        vi.mocked(getViewerAccessTokenExpirySeconds).mockReturnValue(900);
+        return buildApp().request('/connect/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: SESSION_ID, code }),
+        });
+      };
+
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
+      it('returns an empty list when nothing is previewed', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual([]);
+      });
+
+      it('lists the previewed hidden features when the server previews them', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor');
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual(['remote_multi_monitor']);
+      });
+
+      it('leaves error responses without the field', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor');
+        vi.mocked(consumeDesktopConnectCode).mockResolvedValue(null);
+        const res = await buildApp().request('/connect/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: SESSION_ID, code: 'bad-code' }),
+        });
+        expect(res.status).toBe(401);
+        expect(await res.json()).not.toHaveProperty('previewFeatures');
+      });
+    });
+
     it('does not mint a viewer bearer after the code owner loses site access', async () => {
       const userId = 'user-site-revoked';
       vi.mocked(consumeDesktopConnectCode).mockResolvedValue({
