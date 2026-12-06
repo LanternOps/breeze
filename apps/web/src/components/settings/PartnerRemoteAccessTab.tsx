@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useId } from 'react';
 import { Plus, Trash2, MonitorPlay, Eye, EyeOff, Globe } from 'lucide-react';
 import { useState } from 'react';
 import { isAllowedLauncherScheme, tunnelOriginOptInFromSettings } from '@breeze/shared';
@@ -61,6 +61,7 @@ function emptyProvider(): RemoteAccessProvider {
 }
 
 export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, onNetworkProxyChange }: Props) {
+  const uid = useId();
   const { t } = useTranslation('settings');
   // Same resolver as the API (isTunnelOriginEnabledForOrg), so an unset value
   // shows the platform default the server actually applies.
@@ -153,6 +154,7 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
           {providers.map((p, idx) => {
             const templateError = urlTemplateError(p.urlTemplate, t);
             const isDefault = p.id === defaultProviderId;
+            const fid = `${uid}-${p.id}`;
             return (
               <div
                 key={p.id}
@@ -192,8 +194,9 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.displayName')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-name`}>{t('partnerRemoteAccess.displayName')}</label>
                     <input
+                      id={`${fid}-name`}
                       type="text"
                       value={p.name}
                       placeholder={t('partnerRemoteAccess.displayNamePlaceholder')}
@@ -203,8 +206,11 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
                   </div>
 
                   <div className="space-y-1 sm:col-span-2">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.urlTemplate')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-url`}>{t('partnerRemoteAccess.urlTemplate')}</label>
                     <input
+                      id={`${fid}-url`}
+                      aria-describedby={`${fid}-url-note`}
+                      aria-invalid={templateError ? true : undefined}
                       type="text"
                       value={p.urlTemplate}
                       placeholder={t('partnerRemoteAccess.urlPlaceholder')}
@@ -212,15 +218,16 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
                       className={`h-10 w-full rounded-md border bg-background px-3 text-sm font-mono ${templateError ? 'border-destructive' : ''}`}
                     />
                     {templateError ? (
-                      <p className="text-xs text-destructive">{templateError}</p>
+                      <p id={`${fid}-url-note`} className="text-xs text-destructive">{templateError}</p>
                     ) : (
-                      <p className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
+                      <p id={`${fid}-url-note`} className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
                     )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.customFieldKey')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-field`}>{t('partnerRemoteAccess.customFieldKey')}</label>
                     <input
+                      id={`${fid}-field`}
                       type="text"
                       value={p.customFieldKey}
                       placeholder={t('partnerRemoteAccess.fieldPlaceholder')}
@@ -233,11 +240,12 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">
+                    <label className="text-sm font-medium" htmlFor={`${fid}-password`}>
                       {t('partnerRemoteAccess.presetPassword')} <span className="text-muted-foreground font-normal">({t('common:labels.optional')})</span>
                     </label>
                     <div className="relative">
                       <input
+                        id={`${fid}-password`}
                         type={revealPassword[p.id] ? 'text' : 'password'}
                         value={p.password ?? ''}
                         onChange={(e) => updateProvider(idx, { password: e.target.value })}
