@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -17,10 +18,45 @@ func validateServiceName(name string) (string, error) {
 	if _, truncated := truncateStringBytes(trimmed, maxServiceFieldBytes); truncated {
 		return "", fmt.Errorf("service name exceeds maximum length of %d bytes", maxServiceFieldBytes)
 	}
-	if strings.Contains(trimmed, "..") || strings.ContainsAny(trimmed, "/\\\x00\r\n\t") {
+	if strings.Contains(trimmed, "..") || strings.ContainsAny(trimmed, "/\x00\r\n\t") || !onlySystemdEscapes(trimmed) {
 		return "", fmt.Errorf("service name contains invalid characters")
 	}
 	return trimmed, nil
+}
+
+// macOSWatchdogLabel is the Breeze watchdog's launchd job.
+const macOSWatchdogLabel = "com.breeze.watchdog"
+
+// stopProtectedService refuses Stop on the Breeze watchdog launchd job. It
+// is a KeepAlive job in /Library/LaunchDaemons, so Stop would now boot it out;
+// before, launchd undid the stop at once and the watchdog kept running. Keep
+// that outcome. Restart stays allowed. Linux and Windows are unchanged.
+func stopProtectedService(goos, name string) error {
+	if goos == "darwin" && strings.EqualFold(name, macOSWatchdogLabel) {
+		return fmt.Errorf("cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead")
+	}
+	return nil
+}
+
+// onlySystemdEscapes reports whether every backslash in name starts a systemd
+// unit-name escape (\xHH, e.g. getty@a\x2db.service for the instance "a-b").
+// systemd writes those escapes into the unit names it lists, so they must be
+// accepted back; any other backslash is still refused.
+func onlySystemdEscapes(name string) bool {
+	for i := 0; i < len(name); i++ {
+		if name[i] != '\\' {
+			continue
+		}
+		if i+3 >= len(name) || name[i+1] != 'x' || !isHexDigit(name[i+2]) || !isHexDigit(name[i+3]) {
+			return false
+		}
+		i += 3
+	}
+	return true
+}
+
+func isHexDigit(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
 }
 
 // ListServices returns a list of system services
@@ -134,6 +170,9 @@ func StopService(payload map[string]any) CommandResult {
 			fmt.Errorf("cannot stop the Breeze agent service — the device will go offline and become unreachable"),
 			time.Since(startTime).Milliseconds(),
 		)
+	}
+	if err := stopProtectedService(runtime.GOOS, name); err != nil {
+		return NewErrorResult(err, time.Since(startTime).Milliseconds())
 	}
 
 	err = stopServiceOS(name)
