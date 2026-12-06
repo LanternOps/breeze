@@ -4283,7 +4283,6 @@
         "manage_processes": "Gestire i processi",
         "manage_quotes": "Gestire i preventivi",
         "manage_recovery_keys": "Gestire le chiavi di ripristino",
-        "manage_saved_filters": "Gestire i filtri salvati",
         "manage_scheduled_tasks": "Gestire le attività pianificate",
         "manage_security_policies": "Gestire le policy di sicurezza",
         "manage_security_recommendations": "Gestire i consigli di sicurezza",
@@ -4860,12 +4859,6 @@
           "collect": "Raccogliere le chiavi di ripristino",
           "list": "Elencare le chiavi di ripristino",
           "rotate": "Ruotare una chiave di ripristino"
-        },
-        "manage_saved_filters": {
-          "create": "Creare un filtro salvato",
-          "delete": "Eliminare un filtro salvato",
-          "get": "Dettagli del filtro salvato",
-          "list": "Elencare i filtri salvati"
         },
         "manage_scheduled_tasks": {
           "disable": "Disabilitare un'attività pianificata",

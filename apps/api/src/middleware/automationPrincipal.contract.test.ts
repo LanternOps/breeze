@@ -86,7 +86,6 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   "services/aiToolsDiagnosticAccess.ts:if (isAutomationPrincipal(auth)) return refuseAgentPrincipal('revoke_diagnostic_access');": 'automation',
   "services/aiToolsMessaging.ts:if (isAutomationPrincipal(auth)) return jsonError('send_endpoint_message is not available to autonomous agents or flows');": 'automation',
   'services/aiToolsNetwork.ts:return isAutomationPrincipal(auth);': 'automation',
-  'services/aiToolsUI.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsDns.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsPam.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsFleet.ts:return isAutomationPrincipal(auth);': 'automation',

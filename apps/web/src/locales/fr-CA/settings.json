@@ -4283,7 +4283,6 @@
         "manage_processes": "Gérer les processus",
         "manage_quotes": "Gérer les devis",
         "manage_recovery_keys": "Gérer les clés de récupération",
-        "manage_saved_filters": "Gérer les filtres enregistrés",
         "manage_scheduled_tasks": "Gérer les tâches planifiées",
         "manage_security_policies": "Gérer les politiques de sécurité",
         "manage_security_recommendations": "Gérer les recommandations de sécurité",
@@ -4860,12 +4859,6 @@
           "collect": "Recueillir les clés de récupération",
           "list": "Lister les clés de récupération",
           "rotate": "Renouveler une clé de récupération"
-        },
-        "manage_saved_filters": {
-          "create": "Créer un filtre enregistré",
-          "delete": "Supprimer un filtre enregistré",
-          "get": "Détails du filtre enregistré",
-          "list": "Lister les filtres enregistrés"
         },
         "manage_scheduled_tasks": {
           "disable": "Désactiver une tâche planifiée",

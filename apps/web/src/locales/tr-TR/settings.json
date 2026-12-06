@@ -4283,7 +4283,6 @@
         "manage_processes": "Süreçleri yönet",
         "manage_quotes": "Teklifleri yönet",
         "manage_recovery_keys": "Kurtarma anahtarlarını yönet",
-        "manage_saved_filters": "Kayıtlı filtreleri yönet",
         "manage_scheduled_tasks": "Zamanlanmış görevleri yönet",
         "manage_security_policies": "Güvenlik politikalarını yönet",
         "manage_security_recommendations": "Güvenlik önerilerini yönet",
@@ -4860,12 +4859,6 @@
           "collect": "Kurtarma anahtarlarını topla",
           "list": "Kurtarma anahtarlarını listele",
           "rotate": "Bir kurtarma anahtarını döndür"
-        },
-        "manage_saved_filters": {
-          "create": "Bir kayıtlı filtre oluştur",
-          "delete": "Bir kayıtlı filtreyi sil",
-          "get": "Kayıtlı filtre ayrıntıları",
-          "list": "Kayıtlı filtreleri listele"
         },
         "manage_scheduled_tasks": {
           "disable": "Bir zamanlanmış görevi devre dışı bırak",

@@ -4283,7 +4283,6 @@
         "manage_processes": "Gerenciar processos",
         "manage_quotes": "Gerenciar cotações",
         "manage_recovery_keys": "Gerenciar chaves de recuperação",
-        "manage_saved_filters": "Gerenciar filtros salvos",
         "manage_scheduled_tasks": "Gerenciar tarefas agendadas",
         "manage_security_policies": "Gerenciar políticas de segurança",
         "manage_security_recommendations": "Gerenciar recomendações de segurança",
@@ -4860,12 +4859,6 @@
           "collect": "Coletar chaves de recuperação",
           "list": "Listar chaves de recuperação",
           "rotate": "Rotacionar uma chave de recuperação"
-        },
-        "manage_saved_filters": {
-          "create": "Criar um filtro salvo",
-          "delete": "Excluir um filtro salvo",
-          "get": "Detalhes do filtro salvo",
-          "list": "Listar filtros salvos"
         },
         "manage_scheduled_tasks": {
           "disable": "Desabilitar uma tarefa agendada",

@@ -280,7 +280,7 @@ describe('W06 PSA configuration and ticket ops in the agent catalog (#6776)', ()
 // Their tier-3 actions still become proposals for a human (none is
 // policy-decidable), and manage_tags add/remove stay human-only (QV2).
 const W02_AGENT_REACHABLE = [
-  'manage_tickets', 'manage_quotes', 'manage_billing_catalog', 'manage_saved_filters',
+  'manage_tickets', 'manage_quotes', 'manage_billing_catalog',
   'manage_tags', 'manage_notification_channels', 'test_webhook',
 ] as const;
 

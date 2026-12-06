@@ -4283,7 +4283,6 @@
         "manage_processes": "Manage processes",
         "manage_quotes": "Manage quotes",
         "manage_recovery_keys": "Manage recovery keys",
-        "manage_saved_filters": "Manage saved filters",
         "manage_scheduled_tasks": "Manage scheduled tasks",
         "manage_security_policies": "Manage security policies",
         "manage_security_recommendations": "Manage security recommendations",
@@ -4860,12 +4859,6 @@
           "collect": "Collect recovery keys",
           "list": "List recovery keys",
           "rotate": "Rotate a recovery key"
-        },
-        "manage_saved_filters": {
-          "create": "Create a saved filter",
-          "delete": "Delete a saved filter",
-          "get": "Saved filter details",
-          "list": "List saved filters"
         },
         "manage_scheduled_tasks": {
           "disable": "Disable a scheduled task",

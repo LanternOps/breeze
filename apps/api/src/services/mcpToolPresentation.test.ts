@@ -47,8 +47,8 @@ describe('buildMcpToolPresentation', () => {
     expect(p.annotations.destructiveHint).toBe(true);
     expect(p.annotations.openWorldHint).toBe(true);
   });
-  it('manage_saved_filters deletion is destructive even at tier 2', () => {
-    const p = buildMcpToolPresentation({ name: 'manage_saved_filters', input_schema: schema }, 2, 'core');
+  it('manage_known_guests deletion is destructive even at tier 2', () => {
+    const p = buildMcpToolPresentation({ name: 'manage_known_guests', input_schema: schema }, 1, 'network');
     expect(p.annotations.destructiveHint).toBe(true);
     expect(p.annotations).toEqual({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
   });
