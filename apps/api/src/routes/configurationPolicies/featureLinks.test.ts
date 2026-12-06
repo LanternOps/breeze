@@ -1970,7 +1970,7 @@ describe('featureLinks routes', () => {
         const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ inlineSettings: { hpCmsl: { enabled: true, consent: CONSENT } } }),
+          body: JSON.stringify({ inlineSettings: { hpCmsl: { enabled: true } } }),
         });
         expect(res.status).toBe(403);
         expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
