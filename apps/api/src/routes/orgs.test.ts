@@ -418,7 +418,8 @@ vi.mock('../middleware/auth', () => ({
     }
     return next();
   }),
-  requireMfa: vi.fn(() => async (_c: any, next: any) => next())
+  requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  requireInteractiveSession: vi.fn(() => async (_c: any, next: any) => next())
 }));
 
 import { eq, inArray, isNull, type SQL } from 'drizzle-orm';
@@ -1915,6 +1916,53 @@ describe('org routes', () => {
       expect(getCaptured().settings.ticketing.inbound.address).toBe('support@tickets.acme.com');
       expect(getCaptured().settings.ticketing.inbound.enabled).toBe(true);
       expect(getCaptured().settings.ticketing.inbound.autoresponderEnabled).toBe(false);
+    });
+
+    // W07 (#4176): the AI reply disclosure is a sibling of `inbound`.
+    it('aiReplies: an inbound save preserves ticketing.aiReplies', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({
+        ticketing: { inbound: { enabled: true }, aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } },
+      });
+      const getCaptured = mockUpdateCapture();
+      const res = await patchMe({ settings: { ticketing: { inbound: { enabled: false } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Thanks for writing in to the team!', revision: 2 });
+    });
+
+    it('aiReplies: a line change bumps revision server-side; an unchanged line keeps it', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      let getCaptured = mockUpdateCapture();
+      let res = await patchMe({ settings: { ticketing: { aiReplies: { line: 'Our assistant drafts routine answers for us.' } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Our assistant drafts routine answers for us.', revision: 3 });
+
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      getCaptured = mockUpdateCapture();
+      res = await patchMe({ settings: { ticketing: { aiReplies: { line: '  Thanks for writing in to the team!  ' } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Thanks for writing in to the team!', revision: 2 });
+
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      getCaptured = mockUpdateCapture();
+      res = await patchMe({ settings: { ticketing: { aiReplies: { line: null } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: null, revision: 3 });
+    });
+
+    it('aiReplies: the client cannot send revision, a URL or a newline', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      mockUpdateCapture();
+      for (const aiReplies of [
+        { line: 'Thanks for writing in to the team!', revision: 9 },
+        { line: 'see https://example.com for help today' },
+        { line: 'two\nlines of disclosure text here' },
+      ]) {
+        const res = await patchMe({ settings: { ticketing: { aiReplies } } });
+        expect(res.status).toBe(400);
+      }
     });
 
     it('preserves settings.security.ipAllowlist when only ticketing.inbound is patched (R8)', async () => {

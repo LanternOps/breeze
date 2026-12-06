@@ -5,6 +5,7 @@ import { organizations, partners } from './orgs';
 import { devices } from './devices';
 import { users } from './users';
 import { businessCalendarRevisions } from './businessCalendars';
+import type { AiNotePurpose, DeviceLinkSource, RequesterVerification } from '@breeze/shared';
 
 export const ticketStatusEnum = pgEnum('ticket_status', ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPriorityEnum = pgEnum('ticket_priority', ['low', 'normal', 'high', 'urgent']);
@@ -401,6 +402,21 @@ export const tickets = pgTable('tickets', {
   // Null for a machine principal (AI on approval, Partner API); the audit row
   // carries the full actor identity.
   mergedByUserId: uuid('merged_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  // AI-run helpdesk loop W03 (W00 C5): how device_id was chosen and how the
+  // requester was identified (2027-02-08-100300-ticket-link-provenance.sql).
+  // SQL-only: tickets_device_link_source_chk, tickets_requester_verification_chk,
+  // tickets_device_link_needs_device_chk, tickets_device_link_confirmed_at_chk,
+  // and the BEFORE INSERT OR UPDATE trigger breeze_tickets_link_provenance,
+  // which clears a confirmation and downgrades a trusted source when the
+  // device changes without a restamp, refuses a verified requester value on
+  // UPDATE, and demotes one when the requester person changes. Writers stamp
+  // these through services/ticketLinkProvenance.ts; confirmations are written
+  // only by services/ticketDeviceConfirm.ts.
+  deviceLinkSource: text('device_link_source').$type<DeviceLinkSource>(),
+  // FK tickets_device_link_confirmed_by_fk (ON DELETE SET NULL).
+  deviceLinkConfirmedBy: uuid('device_link_confirmed_by').references(() => users.id, { onDelete: 'set null' }),
+  deviceLinkConfirmedAt: timestamp('device_link_confirmed_at', { withTimezone: true }),
+  requesterVerification: text('requester_verification').$type<RequesterVerification>(),
 }, (table) => ({
   mergedIntoOrgFk: foreignKey({
     columns: [table.mergedIntoTicketId, table.orgId],
@@ -481,13 +497,21 @@ export const ticketComments = pgTable('ticket_comments', {
   // established pattern as this table's own categoryId/statusId columns
   // above, for the identical reason.
   //
-  // P2-4 (#4191, 2026-09-25-ai-agents-ticket-triage.sql): also carries a
-  // partial unique index, `ticket_comments_one_ai_note_per_run_uq` ON
-  // ticket_comments (agent_run_id) WHERE agent_run_id IS NOT NULL AND
-  // origin_principal_kind = 'ai_agent' — at most one AI-authored comment per
-  // run. Not modeled in Drizzle for the same "partial index" reason as
+  // Carries a partial unique expression index,
+  // `ticket_comments_one_ai_note_per_run_purpose_uq` ON ticket_comments
+  // (agent_run_id, COALESCE(ai_note_purpose, 'triage')) WHERE agent_run_id IS
+  // NOT NULL AND origin_principal_kind = 'ai_agent' — at most one AI-authored
+  // comment per run PER PURPOSE (#4176 W04,
+  // 2027-02-10-100410-ticket-comments-ai-note-purpose-uq.sql). It replaced
+  // P2-4's one-note-per-run `ticket_comments_one_ai_note_per_run_uq`
+  // (#4191). Not modeled in Drizzle for the same "partial index" reason as
   // ticketDrafts.ts's ticket_drafts_active_uq.
   agentRunId: uuid('agent_run_id'),
+  // #4176 W04 (W00 C7): what an AI-origin note is for. NULL on legacy rows,
+  // which the unique index above counts as 'triage'. CHECK
+  // ticket_comments_ai_note_purpose_chk admits it only on ai_agent rows.
+  // Written only by addAiTicketNote (services/ticketService.ts).
+  aiNotePurpose: text('ai_note_purpose').$type<AiNotePurpose>(),
   // #4211 (W01): the agent run whose ticketProposal.summary a TECHNICIAN chose
   // to post under their own identity. Distinct from agentRunId above, which
   // means "an agent run wrote this row". A row with proposedByRunId set is
@@ -500,7 +524,7 @@ export const ticketComments = pgTable('ticket_comments', {
   // (proposed_by_run_id) WHERE proposed_by_run_id IS NOT NULL AND
   // origin_principal_kind = 'user' — at most one technician-posted proposal
   // note per run, same idempotency shape as agent_run_id's own
-  // ticket_comments_one_ai_note_per_run_uq. Not modeled in Drizzle for the
+  // ticket_comments_one_ai_note_per_run_purpose_uq. Not modeled in Drizzle for the
   // same "partial index" reason as that index and ticketDrafts.ts's
   // ticket_drafts_active_uq.
   proposedByRunId: uuid('proposed_by_run_id'),
@@ -530,6 +554,28 @@ export const ticketComments = pgTable('ticket_comments', {
   // ticketDrafts.ts imports `tickets` from this file, the same circular-import
   // reason as agentRunId above.
   sourceDraftId: uuid('source_draft_id'),
+  // AI-run helpdesk loop W06 (#4176, W00 C8, 2027-02-09-100600): the approved
+  // `ticket_ai_reply` intent this AI reply consumed. Set only on an AI-origin
+  // public row (CHECK ticket_comments_reply_intent_shape_chk), and required
+  // there (ticket_comments_agent_public_needs_reply_intent_chk). A bare uuid
+  // with NO foreign key: the intent stays with its org on a ticket move,
+  // ticket merge or org merge while the comment follows its ticket, so every
+  // FK action fails one lifecycle (SET NULL breaks the CHECK, RESTRICT blocks
+  // erasure, CASCADE deletes a sent reply). The trigger
+  // ticket_comments_ai_reply_guard checks the intent at INSERT and freezes
+  // the row on UPDATE; same no-FK precedent as action_intents.tool_source_tool_id.
+  // The partial unique index ticket_comments_reply_intent_uq (built
+  // CONCURRENTLY by 2027-02-09-100610) is SQL-only, like the others above.
+  replyIntentId: uuid('reply_intent_id'),
+  // AI-run helpdesk loop W05 (#4176, W00 C5, 2027-02-11-100500): the contact
+  // an emailed comment's authenticated (`verified`) sender matched at intake,
+  // through a read-only match that never creates a contact. An identity
+  // stamp, not a grant of trust (ticketWorkRequester.ts decides). FK
+  // ticket_comments_sender_contact_id_fkey -> contacts (ON DELETE SET NULL;
+  // added NOT VALID, validated by 2027-02-11-100520) and the partial index
+  // ticket_comments_sender_contact_idx (2027-02-11-100510) are SQL-only,
+  // like the columns above.
+  senderContactId: uuid('sender_contact_id'),
 });
 
 export const assetCheckouts = pgTable('asset_checkouts', {

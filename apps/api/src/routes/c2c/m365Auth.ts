@@ -5,6 +5,7 @@ import { eq, and, gt } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import { c2cConnections, c2cConsentSessions } from '../../db/schema';
 import { requireMfa, requirePermission } from '../../middleware/auth';
+import { requireFeature } from '../../middleware/requireFeature';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { captureException } from '../../services/sentry';
 import { encryptSecret } from '../../services/secretCrypto';
@@ -156,7 +157,9 @@ function safeErrorMsg(msg: string, maxLen = 400): string {
  * Success: ?tenant=GUID&admin_consent=True&state=STATE
  * Error:   ?error=CODE&error_description=DESC&state=STATE
  */
-m365CallbackRoute.get('/c2c/m365/callback', async (c) => {
+// Gated as its first handler (Cloud Backup is a hidden feature): this router is mounted at '/' of
+// the API, so a use('*') here would reach every route.
+m365CallbackRoute.get('/c2c/m365/callback', requireFeature('c2c_backup'), async (c) => {
   // Public callback — no authMiddleware runs, so no db scope is set.
   // The handler writes to c2c_consent_sessions and c2c_connections, both
   // under RLS. Run the whole body in system scope so RLS policies pass;

@@ -1603,11 +1603,12 @@
     "vpnState": "State",
     "vpnConnected": "Connected",
     "vpnDisconnected": "Disconnected",
+    "vpnClientRunning": "Client running",
     "detectionSource": "Detection Source",
     "agent": "Agent",
     "agentVersion": "Agent Version",
     "watchdogVersion": "Watchdog Version",
-    "helperVersion": "Helper Version",
+    "helperVersion": "Assist version",
     "status": "Status",
     "lastSeen": "Last Seen",
     "enrolled": "Enrolled",
@@ -1832,6 +1833,7 @@
     "allVpn": "All VPN",
     "anyActiveVpn": "Any active VPN",
     "vpnDisconnected": "disconnected",
+    "vpnClientRunning": "client running",
     "off": "off",
     "on": "on",
     "multiBootMachinesTuckExpectedOffline": "Multi-boot machines: tuck expected-offline boot profiles beneath their online sibling as thin strips. Off = flat list.",
@@ -2603,14 +2605,29 @@
     "toasts": {
       "actionQueued": "{{action}} queued for \"{{name}}\"",
       "couldNotQueue": "{{action}} could not be queued",
-      "updateVersionQueued": "Update to {{version}} queued for \"{{name}}\""
+      "updateVersionQueued": "Update to {{version}} queued for \"{{name}}\"",
+      "uninstallFailed": "Uninstall of \"{{name}}\" failed",
+      "uninstallSucceeded": "Uninstalled \"{{name}}\""
     },
     "uninstallTitle": "Uninstall this package",
     "unknownSoftware": "Unknown software",
     "updateTitle": "Queue an update for this package",
     "updatesAvailable": "{{count}} updates available",
     "updatesAvailable_one": "{{count}} update available",
-    "updatesAvailable_other": "{{count}} updates available"
+    "updatesAvailable_other": "{{count}} updates available",
+    "failureHints": {
+      "anotherInstall": "Another installation is already in progress on the device. Wait for it to finish and try again.",
+      "cancelledOrInUse": "The installer was cancelled or the app was in use. Close it and try again.",
+      "noSilentMode": "This uninstaller has no silent mode, so it was not run.",
+      "perUser": "No machine-wide uninstall entry was found. The app may be installed for one user only.",
+      "timeout": "The uninstall timed out before it finished."
+    },
+    "uninstallState": {
+      "failed": "Uninstall failed",
+      "noReason": "The device did not report a reason.",
+      "running": "Uninstalling…",
+      "succeeded": "Uninstalled"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Active",
@@ -3026,7 +3043,7 @@
       "networkIsolation": {
         "active": "Isolated"
       },
-      "helperVersion": "Helper Version",
+      "helperVersion": "Assist version",
       "deviceFunction": "Device Function",
       "hostsWorkloads": "Hosts Workloads",
       "workloadRuntimes": "Workload Runtimes",

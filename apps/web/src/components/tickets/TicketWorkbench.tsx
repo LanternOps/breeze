@@ -19,6 +19,7 @@ import TicketFocusHeader from './TicketFocusHeader';
 import TicketConversation from './TicketConversation';
 import TicketComposerZone from './TicketComposerZone';
 import TicketSituationColumn from './TicketSituationColumn';
+import TicketWorkPanel from './TicketWorkPanel';
 import TicketMoveOrgDialog from './TicketMoveOrgDialog';
 import TicketEndpointLine from './TicketEndpointLine';
 import { useTicketEndpoint } from './useTicketEndpoint';
@@ -403,6 +404,22 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
       return false; // already toasted by runAction
     }
   }, [ticketId, afterMutation]);
+
+  // Technician confirms the ticket's device link. Not routed through `mutate`:
+  // a 409 TICKET_DEVICE_CHANGED needs its own copy, which `mutate` cannot map.
+  const onConfirmDevice = useCallback((deviceId: string) => {
+    void runAction({
+      request: () => fetchWithAuth(`/tickets/${ticketId}/device/confirm`, { method: 'POST', body: JSON.stringify({ deviceId }) }),
+      errorFallback: t('ticketFocus.endpoint.link.confirmFailed'),
+      successMessage: t('ticketFocus.endpoint.link.confirmedToast'),
+      friendly: (code) => (code === 'TICKET_DEVICE_CHANGED' ? t('ticketFocus.endpoint.link.changed') : undefined),
+      onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
+    }).then(() => afterMutation()).catch((err) => {
+      if (!(err instanceof ActionError)) throw err;
+      // The device changed under the technician: show the current link, not the stale one.
+      if (err.code === 'TICKET_DEVICE_CHANGED') void load({ background: true });
+    });
+  }, [ticketId, afterMutation, load, t]);
 
   // Generic field PATCH — saves any { subject } / { description } / etc. patch.
   // afterMutation with the optimistic patch paints the change locally and
@@ -853,7 +870,10 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
             onChecklistCounts={setChecklistCounts}
             canSavePartnerWideChecklist={canSavePartnerWideChecklist}
             endpoint={endpoint}
+            onConfirmDevice={onConfirmDevice}
+            onContactConfirmed={() => void load({ background: true })}
           />
+          <TicketWorkPanel ticketId={ticket.id} canEdit={canEdit} canDiagnose={canEdit && canReadDevice} />
         </aside>
       </div>
 

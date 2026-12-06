@@ -18,9 +18,7 @@ import {
   OIDC_FETCH_TIMEOUT_MS,
   type OIDCConfig,
   type OIDCDiscoveryDocument,
-  PROVIDER_PRESETS,
-  SAML_PROVIDER_PRESETS,
-  ALL_SSO_PRESETS
+  PROVIDER_PRESETS
 } from './sso';
 import { createRemoteJWKSet, customFetch } from 'jose';
 import { safeFetch, ResponseDeadlineError, SsrfBlockedError } from './urlSafety';
@@ -288,26 +286,6 @@ describe('sso service', () => {
         expect(preset.scopes).toBeTruthy();
         expect(preset.attributeMapping.email).toBeTruthy();
         expect(preset.attributeMapping.name).toBeTruthy();
-      }
-    });
-
-    it('should define SAML provider presets with required fields', () => {
-      for (const preset of Object.values(SAML_PROVIDER_PRESETS)) {
-        expect(preset.type).toBe('saml');
-        expect(preset.name).toBeTruthy();
-        expect(preset.certificateInstructions).toBeTruthy();
-        expect(preset.attributeMapping.email).toBeTruthy();
-        expect(preset.attributeMapping.name).toBeTruthy();
-      }
-    });
-
-    it('should combine all presets in ALL_SSO_PRESETS', () => {
-      for (const [key, preset] of Object.entries(PROVIDER_PRESETS)) {
-        expect(ALL_SSO_PRESETS[key]).toBe(preset);
-      }
-
-      for (const [key, preset] of Object.entries(SAML_PROVIDER_PRESETS)) {
-        expect(ALL_SSO_PRESETS[key]).toBe(preset);
       }
     });
   });

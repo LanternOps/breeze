@@ -70,6 +70,8 @@ import * as dbModule from '../../db';
 import { aiAgentRuns, ticketComments, ticketDrafts, tickets } from '../../db/schema';
 import type { BreezeEvent } from '../eventBus';
 import { createAndEnqueueAgentRun } from './runService';
+import { resolveTicketReplyMode } from './ticketReplyMode';
+import { TICKET_TRIAGE_PROMPT_VERSION } from './ticketTriagePromptVersion';
 import { proposeTimeEntryFromOutboxClaim } from '../aiTimeEntryProposal';
 
 // #4085-style fix, same as dnsThreatAlerts.ts / policyAlertBridge.ts:
@@ -166,7 +168,7 @@ async function humanCommentIsNewerThanAgentActivity(
  * (or no longer) in this org — same "moved/deleted reads as absent" posture
  * used throughout this PR.
  */
-async function loadTicketFilterContext(
+export async function loadTicketFilterContext(
   ticketId: string,
   orgId: string,
 ): Promise<{ category: string | null; categoryId: string | null; priority: string } | null> {
@@ -349,7 +351,7 @@ async function admitTriageRun(
   ticketId: string,
   dedupeKey: string,
   loopGuard: { humanCommentAt: Date } | 'skip',
-): Promise<void> {
+): Promise<boolean> {
   // Only the loop-guard probe, the ceiling read, and the ticket-filter-context
   // read run under a system context — see `runWithSystemDbAccess`'s header
   // comment (#1105 pool-hold seam).
@@ -362,7 +364,7 @@ async function admitTriageRun(
         '[ticketHelpdeskSubscriber] skipping admission — no human activity newer than the ticket\'s last agent action (loop guard)',
         { ticketId, orgId },
       );
-      return;
+      return false;
     }
   }
 
@@ -374,7 +376,7 @@ async function admitTriageRun(
       '[ticketHelpdeskSubscriber] skipping admission — ticket is at the per-ticket triage-run ceiling',
       { ticketId, orgId, ceiling: MAX_TRIAGE_RUNS_PER_TICKET },
     );
-    return;
+    return false;
   }
 
   // Load the ticket's category/priority for `runService.ts`'s trigger-filter
@@ -389,7 +391,7 @@ async function admitTriageRun(
       '[ticketHelpdeskSubscriber] skipping admission — ticket not found (or not in org)',
       { ticketId, orgId },
     );
-    return;
+    return false;
   }
 
   // Called with NO system DB context active — `createAndEnqueueAgentRun`
@@ -409,6 +411,7 @@ async function admitTriageRun(
     dedupeKey,
     // Task 6 (#4191) — a triage run, never the pre-existing `full` shape.
     profile: 'triage',
+    promptVersion: TICKET_TRIAGE_PROMPT_VERSION,
   });
 
   if (!result.created) {
@@ -418,6 +421,32 @@ async function admitTriageRun(
       reason: result.skipped,
     });
   }
+  return result.created;
+}
+
+/**
+ * AI helpdesk loop W07 Task 7a — a posted `ticket_work` findings/result note
+ * wakes ONE reply-drafting triage run, in review mode only (draft mode keeps
+ * the technician-driven flow). The loop guard is skipped because an AI note is
+ * this lane's trigger; the `ticket-after-work:<run>:<purpose>` dedupe key and
+ * the per-ticket triage ceiling bound it. Called by `ticketWorkNotes` after
+ * the note's context has committed, never inside it.
+ */
+export async function admitTriageAfterWork(input: {
+  orgId: string;
+  ticketId: string;
+  workRunId: string;
+  purpose: 'findings' | 'result';
+}): Promise<{ admitted: boolean; reason?: string }> {
+  const mode = await resolveTicketReplyMode(input.orgId);
+  if (mode.mode !== 'review') return { admitted: false, reason: 'mode_draft' };
+  const admitted = await admitTriageRun(
+    input.orgId,
+    input.ticketId,
+    `ticket-after-work:${input.workRunId}:${input.purpose}`,
+    'skip',
+  );
+  return admitted ? { admitted: true } : { admitted: false, reason: 'not_admitted' };
 }
 
 /**
@@ -488,6 +517,34 @@ async function proposeTimeEntryIfClaimed(event: BreezeEvent, ticketId: string, o
   await proposeTimeEntryFromOutboxClaim({ orgId, ticketId, claim });
 }
 
+/**
+ * #4176 W05: a public, human comment that IS the verified requester's (decided
+ * from server-stamped identity only, `isRequesterComment`) asks the launcher
+ * for a `requester_reply` continuation. The launcher starts nothing without a
+ * prior settled ticket_work run on the ticket's device. Called with no DB
+ * context held (the launcher opens its own). A ticket deleted meanwhile (404
+ * from admission) is dropped: a retry cannot succeed.
+ */
+async function continueTicketWorkOnRequesterReply(orgId: string, ticketId: string, commentId: string): Promise<void> {
+  const { loadRequesterCommentFacts, isRequesterComment } = await import('./ticketWorkRequester');
+  const facts = await loadRequesterCommentFacts({ orgId, ticketId, commentId });
+  if (!facts || !isRequesterComment(facts)) return;
+  // Lazy: the launcher imports this module (loadTicketFilterContext).
+  const { launchTicketWorkRun } = await import('./ticketWorkLauncher');
+  try {
+    const result = await dbModule.runOutsideDbContext(() => launchTicketWorkRun({
+      orgId, ticketId, trigger: { kind: 'requester_reply', commentId },
+    }));
+    console.info('[ticketHelpdeskSubscriber] requester reply continuation', { ticketId, commentId, orgId, result });
+  } catch (err) {
+    if ((err as { status?: unknown } | null)?.status === 404) {
+      console.info('[ticketHelpdeskSubscriber] requester reply continuation skipped — ticket not found', { ticketId, orgId });
+      return;
+    }
+    throw err;
+  }
+}
+
 export async function handleTicketCommentedEvent(event: BreezeEvent): Promise<void> {
   const payload = event.payload as { ticketId?: unknown; commentId?: unknown } | null | undefined;
   const ticketId = typeof payload?.ticketId === 'string' ? payload.ticketId : null;
@@ -527,6 +584,13 @@ export async function handleTicketCommentedEvent(event: BreezeEvent): Promise<vo
     // life (the "first-admitting-event-wins contract" the old header comment
     // described — deliberately superseded here).
     await admitTriageRun(orgId, ticketId, `ticket-commented:${commentId}`, { humanCommentAt: verified.createdAt });
+
+    // #4176 W05: the verified requester's own reply continues the ticket's
+    // diagnosis (a new ticket_work run seeded from the previous one). Anyone
+    // else on the thread re-triages only. Idempotent per comment
+    // (`ticket-work:reply:<commentId>`), so the retry this handler's throw
+    // asks for cannot admit a second run.
+    await continueTicketWorkOnRequesterReply(orgId, ticketId, commentId);
   } catch (err) {
     console.error('[ticketHelpdeskSubscriber] handler failed', {
       ticketId,
@@ -562,6 +626,24 @@ export async function handleTicketStatusChangedEvent(event: BreezeEvent): Promis
   }
 
   await proposeTimeEntryIfClaimed(event, ticketId, orgId);
+
+  // #4176 W05 (spec §4.7): a resolved or closed ticket's pending diagnosis
+  // cards expire. The expiry statement re-reads the ticket's status itself,
+  // so a stale event for a ticket reopened since expires nothing. Throws for
+  // the queue retry; pulling a deadline forward twice is a no-op.
+  if (toStatus === 'resolved' || toStatus === 'closed') {
+    try {
+      const { expireTicketWorkCards } = await import('./ticketWorkCards');
+      await expireTicketWorkCards({ orgId, ticketId, cause: 'ticket_resolved' });
+    } catch (err) {
+      console.error('[ticketHelpdeskSubscriber] ticket-work card expiry failed', {
+        ticketId,
+        orgId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+  }
 
   // Cheap prefilter only — see the docstring above. The real decision is
   // `isEligibleForResolvedAdmission`'s fresh re-read.

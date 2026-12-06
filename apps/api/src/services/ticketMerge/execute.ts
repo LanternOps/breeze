@@ -305,10 +305,15 @@ async function mergeInTx(
   }
   await tx.update(tickets).set(patch).where(eq(tickets.id, srcId));
 
-  // The survivor: tags union; it keeps its device, or takes the source's.
+  // The survivor: tags union; it keeps its device (and that device's link
+  // stamps), or takes the source's, stamped 'merge' (W03, W00 C5): an
+  // unconfirmed link a technician must confirm before it is trusted.
   const tags = [...new Set([...(dstTags?.tags ?? []), ...(detail!.tags ?? [])])];
+  const survivorDevice = !dst.deviceId && src.deviceId
+    ? { deviceId: src.deviceId, deviceLinkSource: 'merge' as const }
+    : {};
   await tx.update(tickets)
-    .set({ tags, deviceId: dst.deviceId ?? src.deviceId, updatedAt: now })
+    .set({ tags, ...survivorDevice, updatedAt: now })
     .where(and(eq(tickets.id, dstId), eq(tickets.orgId, orgId)));
 
   // The internal merge note on the survivor (D1: the source's description can

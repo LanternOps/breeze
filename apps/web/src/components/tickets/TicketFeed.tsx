@@ -201,6 +201,11 @@ export default function TicketFeed({
                       : t('ticketFeed.mergedFromUnknown')}
                   </span>
                 )}
+                {b.item.originPrincipalKind === 'ai_agent' && b.item.isPublic && b.item.replyApprovedByName && (
+                  <span data-testid="ticket-feed-ai-reply-badge">
+                    {t('ticketFeed.aiReplyBadge')} · {t('ticketFeed.aiReplyApprovedBy', { name: b.item.replyApprovedByName })}
+                  </span>
+                )}
                 {!b.item.isPublic && <span className="font-medium text-warning-ink">{t('ticketFeed.internal')}</span>}
                 {b.item.editedAt && (
                   <span data-testid={`ticket-comment-edited-${b.item.id}`} title={formatDateTime(b.item.editedAt)}>{t('ticketFeed.edited')}</span>

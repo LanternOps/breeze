@@ -1603,11 +1603,12 @@
     "vpnState": "État",
     "vpnConnected": "Connecté",
     "vpnDisconnected": "Déconnecté",
+    "vpnClientRunning": "Client en cours d’exécution",
     "detectionSource": "Source de détection",
     "agent": "Agent",
     "agentVersion": "Version de l’agent",
     "watchdogVersion": "Version du watchdog",
-    "helperVersion": "Version de l'assistant",
+    "helperVersion": "Version d'Assist",
     "status": "Statut",
     "lastSeen": "Dernière apparition",
     "enrolled": "Inscrit",
@@ -1832,6 +1833,7 @@
     "allVpn": "Tous VPN",
     "anyActiveVpn": "Des VPN actifs",
     "vpnDisconnected": "déconnecté",
+    "vpnClientRunning": "client en cours d’exécution",
     "off": "désactivé",
     "on": "activé",
     "multiBootMachinesTuckExpectedOffline": "Machines multi-boot : cacher les profils de démarrage attendus hors ligne sous leur homologue en ligne sous forme de fines bandes. Off = liste de plats.",
@@ -2603,14 +2605,29 @@
     "toasts": {
       "actionQueued": "{{action}} en file d’attente pour « {{name}} »",
       "couldNotQueue": "{{action}} n’a pas pu être mis en file d’attente",
-      "updateVersionQueued": "Mise à jour de {{version}} mise en file pour « {{name}} »"
+      "updateVersionQueued": "Mise à jour de {{version}} mise en file pour « {{name}} »",
+      "uninstallFailed": "Échec de la désinstallation de « {{name}} »",
+      "uninstallSucceeded": "« {{name}} » désinstallé"
     },
     "uninstallTitle": "Désinstaller ce paquet",
     "unknownSoftware": "Logiciel inconnu",
     "updateTitle": "Mettre en file d'attente une mise à jour pour ce paquet",
     "updatesAvailable": "{{count}} mises à jour disponibles",
     "updatesAvailable_one": "mise à jour {{count}} disponible",
-    "updatesAvailable_other": "{{count}} mises à jour disponibles"
+    "updatesAvailable_other": "{{count}} mises à jour disponibles",
+    "failureHints": {
+      "anotherInstall": "Une autre installation est déjà en cours sur l'appareil. Attendez qu'elle se termine, puis réessayez.",
+      "cancelledOrInUse": "Le programme d'installation a été annulé ou l'application était en cours d'utilisation. Fermez-la et réessayez.",
+      "noSilentMode": "Ce programme de désinstallation n'a pas de mode silencieux ; il n'a pas été exécuté.",
+      "perUser": "Aucune entrée de désinstallation pour tout l'ordinateur n'a été trouvée. L'application est peut-être installée pour un seul utilisateur.",
+      "timeout": "La désinstallation a expiré avant d'aboutir."
+    },
+    "uninstallState": {
+      "failed": "Échec de la désinstallation",
+      "noReason": "L'appareil n'a signalé aucun motif.",
+      "running": "Désinstallation en cours…",
+      "succeeded": "Désinstallé"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Actif",
@@ -3026,7 +3043,7 @@
       "networkIsolation": {
         "active": "Isolé"
       },
-      "helperVersion": "Version de l'assistant",
+      "helperVersion": "Version d'Assist",
       "deviceFunction": "Fonction de l'appareil",
       "hostsWorkloads": "Héberge des charges de travail",
       "workloadRuntimes": "Environnements d'exécution des charges de travail",

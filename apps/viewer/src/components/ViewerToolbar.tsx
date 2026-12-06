@@ -83,6 +83,11 @@ interface Props {
   onSwitchTransport?: (target: 'webrtc' | 'vnc') => void;
   /** Capabilities of the active transport session; null = no session yet. */
   capabilities?: TransportCapabilities | null;
+  /**
+   * The server previews the multi-display picker (`remote_multi_monitor` in the connect exchange's
+   * `previewFeatures`). Absent (an older API) means hidden.
+   */
+  multiMonitorAvailable?: boolean;
   /** Clipboard status chip and its explicit actions (clipboard v2, C4). */
   clipboardChip?: {
     input: ClipboardChipInput;
@@ -219,6 +224,7 @@ export default function ViewerToolbar({
   desktopState,
   onSwitchTransport,
   capabilities = null,
+  multiMonitorAvailable = false,
   viewOnly = false,
   onViewOnlyChange,
   viewScaling = 'fit',
@@ -630,7 +636,7 @@ export default function ViewerToolbar({
       )}
 
       {/* Monitor picker (only shown with 2+ monitors when transport supports it) */}
-      {capabilities?.monitors && monitors.length > 1 && (
+      {multiMonitorAvailable && capabilities?.monitors && monitors.length > 1 && (
         <>
           <div className="w-px h-5 bg-gray-600" />
           <div className="flex items-center gap-1">

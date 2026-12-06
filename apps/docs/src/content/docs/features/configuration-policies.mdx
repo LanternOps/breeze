@@ -105,7 +105,7 @@ A policy can bundle multiple feature types:
 | **Sensitive Data Discovery** | Scan schedule and rules for PII, credentials, and other sensitive data on endpoints -- see [Sensitive Data Discovery](/features/sensitive-data/) |
 | **Peripheral Control** | USB, Bluetooth, and Thunderbolt device allow/block rules -- see [Peripheral Control](/features/peripheral-control/) |
 | **Warranty** | Warning and critical expiry thresholds that raise alerts before a device's warranty lapses -- see [Warranty Tracking](/features/warranty-tracking/) |
-| **Breeze Helper** | Tray icon and menu options (portal link, device info, request support) for the [Breeze Helper](/agents/helper/) app |
+| **Breeze Assist** | Tray icon and menu options (portal link, device info, request support) for the [Breeze Assist](/agents/helper/) app (installed as Breeze Helper) |
 | **Remote Access** | MFA and consent requirements for Remote Desktop and Remote Terminal sessions -- see [Remote Access](/features/remote-access/) |
 | **Wake on LAN** | When the Wake button shows (always, or only on devices verified ready), plus a read-only readiness panel (v0.130.0+) -- see [Wake-on-LAN policy and readiness](/features/remote-access/#wake-on-lan-policy-and-readiness-v01300) |
 | **OneDrive Helper** | Silent sign-in, Files On-Demand, Known Folder Move, and SharePoint library auto-mount -- see [OneDrive Helper](/features/onedrive-helper/) |
@@ -189,7 +189,6 @@ What a copy carries:
   - **Only a policy managed by one organization can set this feature**: OneDrive Helper, when copying to your MSP.
   - **It uses an item the new owner cannot use**: for example one organization's own software policy, monitor, script or backup destination, or the Microsoft 365 tenant and libraries OneDrive Helper names, when copying to another organization or to your MSP.
   - **Its saved settings no longer pass today's checks.**
-- **HP warranty collection is copied switched off.** A copy never accepts HP's licence on anyone's behalf, so before you copy, the dialog says the licence must be accepted again. The warranty thresholds are copied as they are. To collect again, tick **Collect HP warranty from the device** in the copy, which accepts HP's licence as you, as setting it on any policy does.
 - A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. The auto-quarantine approval is recorded for you, not carried from the original.
 
 ## Activating a policy
@@ -262,6 +261,8 @@ Backup feature links use **inline settings** stored in the `config_policy_backup
 | **Retention** | JSONB | `keepDaily`, `keepWeekly`, `keepMonthly` snapshot counts |
 | **Paths** | JSONB array | Directories to include (file mode only) |
 | **Targets** | JSONB | Mode-specific targeting with optional exclude lists (Hyper-V and MSSQL modes) |
+| **Method** (`targets.method`) | enum | Hyper-V only. `export` (default) or `checkpoint`. Preview, not available yet: with the rollout switch off a policy set to `checkpoint` runs the export method. See [Checkpoint method](/backup/hyperv/#checkpoint-method-preview). A backup profile's Hyper-V selection (`selections.hyperv.method`) carries the same field |
+| **Crash-consistent fallback** (`targets.crashConsistentFallback`) | boolean | Hyper-V checkpoint method only; default `false`. Lets the agent take a crash-consistent checkpoint when a production checkpoint is refused. May not be offered by your agents yet. A backup profile's Hyper-V selection carries the same field |
 | **Staging location** (`stagingDir`) | string | Hyper-V only. A local Windows path such as `D:\BackupStaging` where the agent stages the VM export. Top-level key in the backup link's `inlineSettings`, for custom and profile-linked links. Empty means not set. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged) |
 
 **Backup modes:**

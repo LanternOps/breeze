@@ -161,6 +161,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "KI-Assistent",
+    "aiReplyApprovedBy": "freigegeben von {{name}}",
     "empty": "Noch keine Aktivität.",
     "commentDeleted": "{{author}} – gelöscht",
     "commentFallback": "Ein Kommentar",
@@ -634,6 +636,30 @@
       "sent": "Entwurf gesendet",
       "discardFailed": "KI-Entwurf konnte nicht verworfen werden.",
       "discarded": "Entwurf verworfen",
+      "sendAsAi": "Als KI-Assistent senden",
+      "sendingAsAi": "Wird gesendet…",
+      "reviewHint": "Wird als KI-Assistent gesendet, von dir freigegeben",
+      "recipient": "An: {{recipient}}",
+      "notApprover": "Du kannst diese Antwort nicht freigeben. Nutze „Als ich senden“.",
+      "heldTitle": "Nicht als KI-Assistent gesendet",
+      "stepUpHint": "Bestätige auf deinem Freigabegerät, um zu senden.",
+      "stepUpNeedsDevice": "Richte ein Freigabegerät ein, um als KI-Assistent zu senden, oder nutze „Als ich senden“.",
+      "pendingSent": "Freigegeben. Die Antwort erscheint gleich.",
+      "hold": {
+        "reply_requester_unverified": "Die Identität des Anfragenden ist nicht bestätigt, daher sollte ein Techniker antworten.",
+        "reply_sensitive_topic": "Das Ticket erwähnt ein sensibles Thema, daher sollte ein Techniker antworten.",
+        "reply_class_not_allowed": "Diese Art von Antwort darf der KI-Assistent nicht senden.",
+        "reply_recipient_mismatch": "Die Antwort würde nicht an den Anfragenden des Tickets gehen und wurde nicht gesendet.",
+        "reply_consecutive_limit": "Der KI-Assistent hat in diesem Ticket bereits mehrere Antworten hintereinander gesendet.",
+        "reply_daily_cap": "Das heutige Limit für Antworten des KI-Assistenten ist erreicht.",
+        "reply_loop_suspected": "Die Unterhaltung sieht nach einer automatischen Schleife aus, daher sollte ein Techniker antworten.",
+        "reply_multi_requester_ticket": "Dieses Ticket hat mehrere Anfragende, daher sollte ein Techniker antworten.",
+        "reply_claim_unsupported": "Der Entwurf enthält eine Aussage, die das Ticket nicht belegt.",
+        "reply_intent_invalid": "Die Freigabe passt nicht mehr zu dieser Antwort. Prüfe sie und versuche es erneut.",
+        "reply_mode_inactive": "Antworten des KI-Assistenten sind für diese Organisation nicht mehr im Prüfmodus.",
+        "reply_channel_unpinned": "Der E-Mail-Kanal dieses Tickets ist nicht für Antworten des KI-Assistenten eingerichtet.",
+        "reply_content_disallowed": "Die Antwort enthält einen Link oder Inhalt, der nicht erlaubt ist."
+      },
       "replyClass": {
         "info_request": "Fragt nach Informationen",
         "status_update": "Statusmeldung",
@@ -834,7 +860,7 @@
     "incident": "Störung",
     "service_request": "Serviceanfrage",
     "problem": "Problem",
-    "change": "Änderung"
+    "change": "Änderungsanfrage"
   },
   "ticketLinks": {
     "title": "Verknüpfte Tickets",
@@ -914,7 +940,14 @@
       "noSla": "Kein SLA"
     },
     "requester": {
-      "noEmail": "Keine E-Mail hinterlegt"
+      "noEmail": "Keine E-Mail hinterlegt",
+      "contactConfirm": {
+        "badge": "Nicht bestätigter Kontakt",
+        "confirm": "Kontakt bestätigen",
+        "hint": "Gilt für neue Tickets dieses Kontakts.",
+        "confirmed": "Kontakt bestätigt",
+        "failed": "Der Kontakt konnte nicht bestätigt werden."
+      }
     },
     "endpoint": {
       "noDevice": "Kein Gerät verknüpft",
@@ -933,7 +966,19 @@
       "alertCount": "{{count}} Warnungen",
       "alertCount_one": "{{count}} Warnung",
       "alertCount_other": "{{count}} Warnungen",
-      "openDetails": "{{device}}: Gerätedetails öffnen"
+      "openDetails": "{{device}}: Gerätedetails öffnen",
+      "link": {
+        "confirmedBy": "Bestätigt von {{name}} {{ago}}",
+        "confirmedBySomeone": "Bestätigt {{ago}}",
+        "fromAlert": "Aus dem Alarm",
+        "unconfirmedAi": "Von der KI gewählt. Nicht bestätigt.",
+        "unconfirmedApi": "Von einer Integration gesetzt. Nicht bestätigt.",
+        "unconfirmedOther": "Nicht bestätigt.",
+        "confirm": "Gerät bestätigen",
+        "confirmedToast": "Gerät bestätigt",
+        "confirmFailed": "Das Gerät konnte nicht bestätigt werden.",
+        "changed": "Das Gerät wurde geändert. Prüfen Sie es erneut, bevor Sie bestätigen."
+      }
     },
     "details": {
       "properties": "Eigenschaften",
@@ -948,6 +993,24 @@
       "linkCount_one": "{{count}} verknüpft",
       "linkCount_other": "{{count}} verknüpft",
       "approvals": "Genehmigungen"
+    }
+  },
+  "ticketWork": {
+    "title": "KI-Diagnose",
+    "diagnose": "Diagnostizieren",
+    "tryAgain": "Erneut versuchen",
+    "limitReached": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+    "refused": {
+      "device_link_untrusted": "Bestätigen Sie zuerst das Gerät in diesem Ticket.",
+      "no_device": "Verknüpfen Sie zuerst ein Gerät mit diesem Ticket.",
+      "stage_disabled": "Die KI-Diagnose ist für diese Organisation nicht aktiviert.",
+      "agent_off": "Der Helpdesk-Agent ist für diese Organisation ausgeschaltet.",
+      "run_active": "Eine Diagnose läuft bereits.",
+      "ticket_run_ceiling": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+      "ticket_closed": "Dieses Ticket ist gelöst oder geschlossen.",
+      "ticket_work_run_active": "Eine Diagnose läuft bereits.",
+      "ticket_work_ceiling": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+      "other": "Die KI-Diagnose konnte nicht gestartet werden."
     }
   }
 }

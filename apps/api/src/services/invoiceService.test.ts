@@ -936,7 +936,7 @@ describe('invoiceService guards', () => {
       expect(assignProfileToOrg).toHaveBeenCalledWith('org1', 'p1', billingProfileId, 'u1', db);
       expect(clearOrgAssignment).not.toHaveBeenCalled();
     }
-    expect(mergeBillingContact).toHaveBeenCalledWith(db, 'org1', { name: 'AP' }, 'u1');
+    expect(mergeBillingContact).toHaveBeenCalledWith(db, 'org1', { name: 'AP' }, 'staff', 'u1');
   });
 
   it.each(['profile1', null])('rejects a missing or cross-partner org before changing profile %s', async billingProfileId => {
@@ -1029,7 +1029,7 @@ describe('invoiceService guards', () => {
     const row = await svc.updateOrgBillingSettings('org1', { billingContactEmail: 'new@x.example', billingContactName: 'AP Dept' }, actor);
 
     expect(mergeBillingContact).toHaveBeenCalledTimes(1);
-    const [, orgIdArg, patchArg, actorArg] = (mergeBillingContact as unknown as Mock).mock.calls[0]!;
+    const [, orgIdArg, patchArg, , actorArg] = (mergeBillingContact as unknown as Mock).mock.calls[0]!;
     expect(orgIdArg).toBe('org1');
     expect(patchArg).toEqual({ email: 'new@x.example', name: 'AP Dept' });
     expect(actorArg).toBe('u1');

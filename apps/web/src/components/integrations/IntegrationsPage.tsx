@@ -3,11 +3,9 @@ import { BookOpen } from "lucide-react";
 import { DOCS_BASE_URL } from "@breeze/shared";
 import { PageHeader } from "../shared/PageHeader";
 import WebhooksPage from "../webhooks/WebhooksPage";
-import CommunicationIntegrations from "./CommunicationIntegrations";
 import PsaConnectionsPage from "../psa/PsaConnectionsPage";
 import SecurityIntegration from "./SecurityIntegration";
 import HuntressIntegration from "./HuntressIntegration";
-import MonitoringIntegration from "./MonitoringIntegration";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import M365TenantSection from "./M365TenantSection";
 import M365ActionsStaleManifestTable from "./M365ActionsStaleManifestTable";
@@ -38,6 +36,8 @@ import { getJwtClaims } from "../../lib/authScope";
 import { useHelpStore, rebaseDocsUrl } from "../../stores/helpStore";
 import { useOrgStore } from "../../stores/orgStore";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
+import type { FeatureKey } from "@breeze/shared";
+import MaturityBadge from "../shared/MaturityBadge";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import {
@@ -51,10 +51,8 @@ import {
 type TabId =
   | "overview"
   | "webhooks"
-  | "notifications"
   | "psa"
   | "security"
-  | "monitoring"
   | "cloud-tenants"
   | "distributors"
   | "accounting"
@@ -72,12 +70,10 @@ const tabs: { id: TabId; labelKey: string }[] = [
   { id: "psa", labelKey: "integrationsPage.psa" },
   { id: "security", labelKey: "integrationsPage.security" },
   { id: "cloud-tenants", labelKey: "integrationsPage.cloudTenants" },
-  { id: "monitoring", labelKey: "integrationsPage.monitoring" },
   { id: "backup", labelKey: "integrationsPage.backup" },
   { id: "unifi", labelKey: "integrationsPage.unifi" },
   { id: "distributors", labelKey: "integrationsPage.distributors" },
   { id: "accounting", labelKey: "integrationsPage.accounting" },
-  { id: "notifications", labelKey: "integrationsPage.notifications" },
   { id: "webhooks", labelKey: "integrationsPage.webhooks" },
 ];
 
@@ -86,9 +82,7 @@ const tabs: { id: TabId; labelKey: string }[] = [
 const tabScope: Record<TabId, "org" | "partner" | null> = {
   overview: null,
   webhooks: "org",
-  notifications: "org",
   psa: "org",
-  monitoring: "org",
   "cloud-tenants": "org",
   security: "partner",
   distributors: "partner",
@@ -133,10 +127,8 @@ const accountingSubTabs: AccountingSubTab[] = [...ACCOUNTING_PROVIDER_IDS, "stri
 const tabDocsPaths: Record<TabId, string> = {
   overview: "/features/integrations/",
   webhooks: "/features/webhooks/",
-  notifications: "/features/notifications/",
   psa: "/features/psa-integrations/",
   security: "/features/edr-integrations/",
-  monitoring: "/features/monitoring-integrations/",
   // The docs page keeps its original slug; only the tab was renamed.
   "cloud-tenants": "/features/identity-integrations/",
   distributors: "/features/distributor-integrations/",
@@ -234,6 +226,13 @@ type NavItem = {
   hash: string;
   labelKey: string;
   tab: TabId;
+};
+
+/** Nav entries whose integration is Beta. Entries not listed carry no label. */
+const NAV_FEATURE: Partial<Record<string, FeatureKey>> = {
+  edr: "edr_framework",
+  m365: "m365",
+  google: "google_workspace",
 };
 
 function navItemsFor(tab: TabId, isOrgScoped: boolean): NavItem[] {
@@ -760,6 +759,9 @@ export default function IntegrationsPage({
                       }`}
                     >
                       <span className="min-w-0 truncate">{t(/* i18n-dynamic */ item.labelKey)}</span>
+                      {NAV_FEATURE[item.hash] && (
+                        <MaturityBadge feature={NAV_FEATURE[item.hash]!} variant="tag" />
+                      )}
                       {navStatusBadge(item.hash)}
                     </a>
                   </li>
@@ -825,7 +827,6 @@ export default function IntegrationsPage({
             </div>
           )}
           {activeTab === "webhooks" && <WebhooksPage embedded />}
-          {activeTab === "notifications" && <CommunicationIntegrations />}
           {activeTab === "psa" && <PsaConnectionsPage embedded />}
           {activeTab === "security" && securitySubTab === "sentinelone" && (
             <SecurityIntegration />
@@ -836,7 +837,6 @@ export default function IntegrationsPage({
           {activeTab === "security" && securitySubTab === "edr" && (
             <EdrProvidersIntegration />
           )}
-          {activeTab === "monitoring" && <MonitoringIntegration />}
           {activeTab === "cloud-tenants" && cloudTenantsSubTab === "google" && (
             <GoogleWorkspaceIntegration />
           )}

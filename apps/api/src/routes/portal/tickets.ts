@@ -323,6 +323,8 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
         submittedBy: auth.user.id,
         submitterEmail: auth.user.email,
         submitterName: auth.user.name ?? auth.user.email,
+        // W03 (W00 C5): an authenticated portal login is a verified requester.
+        requesterVerification: 'portal_user',
       },
       { kind: 'portal_user', portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email, email: auth.user.email }
     );
@@ -369,6 +371,8 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const auth = c.get('portalAuth');
   const { id } = c.req.valid('param');
 
+  // Explicit columns: the W03 device-link and requester-verification
+  // provenance (#4176) is staff-only and is deliberately not selected here.
   const [ticket] = await db
     .select({
       id: tickets.id,
@@ -447,7 +451,11 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       // the only signal that the customer wrote it.
       originalAuthorKind: ticketComments.originalAuthorKind,
       content: ticketComments.content,
-      createdAt: ticketComments.createdAt
+      createdAt: ticketComments.createdAt,
+      // A reviewed AI reply (W07): the portal labels it "AI assistant" instead
+      // of "Your IT team". Both halves are required: the kind alone also marks
+      // AI-authored rows that were never sent through the review path.
+      isAiReply: sql<boolean>`${ticketComments.originPrincipalKind} = 'ai_agent' AND ${ticketComments.replyIntentId} IS NOT NULL`
     })
     .from(ticketComments)
     .where(and(

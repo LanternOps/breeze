@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import { isHiddenFeatureKey, type HiddenFeatureKey } from '@breeze/shared';
 import { fetchWithAuth } from './auth';
 
 export interface Features {
@@ -55,6 +56,11 @@ interface FeaturesState {
   cfAccessLogin: CfAccessLoginConfig;
   registration: RegistrationConfig;
   softwarePackages: SoftwarePackagesConfig;
+  /** Hidden features this server un-hides (`previewFeatures` on /config, set
+   *  from BREEZE_PREVIEW_FEATURES). Empty until /config answers, and empty when
+   *  it fails or an older API omits the field, so every hidden feature stays
+   *  hidden. Beta and GA features never read this. */
+  previewFeatures: readonly HiddenFeatureKey[];
   loaded: boolean;
   /** True only once /config answered and parsed. `loaded` is also true after a
    *  failed read (the defaults stand); a gate that can recover on its own,
@@ -98,6 +104,7 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
         cfAccessLogin?: Partial<CfAccessLoginConfig>;
         registration?: Partial<RegistrationConfig>;
         softwarePackages?: Partial<SoftwarePackagesConfig>;
+        previewFeatures?: unknown;
       };
       set({
         features: {
@@ -135,6 +142,11 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
           // Missing field (older API) keeps the open default.
           uploadsEnabled: data.softwarePackages?.uploadsEnabled !== false,
         },
+        // Only registry hidden keys survive: a beta, GA or unknown name the
+        // server sends changes nothing in the web.
+        previewFeatures: Array.isArray(data.previewFeatures)
+          ? data.previewFeatures.filter(isHiddenFeatureKey)
+          : [],
         loaded: true,
         configOk: true,
       });
@@ -149,6 +161,7 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     cfAccessLogin: DEFAULT_CF_ACCESS,
     registration: DEFAULT_REGISTRATION,
     softwarePackages: DEFAULT_SOFTWARE_PACKAGES,
+    previewFeatures: [],
     loaded: false,
     configOk: false,
     load: () => {

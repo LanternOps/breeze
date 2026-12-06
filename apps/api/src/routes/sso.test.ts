@@ -961,24 +961,281 @@ describe('sso routes', () => {
     });
   });
 
-  it('creates a SAML provider without discovery', async () => {
-    const valuesMock = vi.fn().mockReturnValue({
-      returning: vi.fn().mockResolvedValue([{ id: 'provider-2', name: 'OneLogin' }])
-    });
-    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+  // SSO providers are set up with OpenID Connect only. SAML sign-in was never
+  // implemented (the login, link, re-auth and test routes all refuse a SAML
+  // row), so creating a `saml` provider is rejected with a 400 that names the
+  // field, and a provider's type cannot be changed after creation. Rows
+  // already stored as `saml` stay listable, readable, editable (a PATCH that
+  // omits `type` or repeats `saml`) and deletable.
+  describe('SAML is not accepted on provider setup', () => {
+    const SAML_ROW = {
+      id: PROVIDER_UUID,
+      orgId: ORG_UUID,
+      partnerId: null,
+      name: 'OneLogin',
+      type: 'saml',
+      status: 'inactive',
+      issuer: 'https://saml.example.com',
+      tokenUrl: null,
+      clientSecret: null,
+      configVersion: 1,
+      enforceSSO: false,
+      autoProvision: true,
+      createdAt: '2024-01-01'
+    };
 
-    const res = await app.request('/sso/providers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'OneLogin',
-        type: 'saml',
-        issuer: 'https://saml.example.com'
-      })
+    function mockSelectRow(row: Record<string, unknown>) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([row])
+          })
+        })
+      } as any);
+    }
+
+    it('POST with type saml → 400 naming the field, and nothing is stored', async () => {
+      const res = await app.request('/sso/providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'OneLogin',
+          type: 'saml',
+          issuer: 'https://saml.example.com'
+        })
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors).toHaveProperty('type');
+      expect(body.error).toMatch(/^type: /);
+      expect(body.error).toMatch(/OIDC/);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(discoverOIDCConfig).not.toHaveBeenCalled();
     });
 
-    expect(res.status).toBe(201);
-    expect(discoverOIDCConfig).not.toHaveBeenCalled();
+    it('POST with type oidc is still accepted', async () => {
+      vi.mocked(discoverOIDCConfig).mockResolvedValue({
+        issuer: 'https://issuer.example.com',
+        authorization_endpoint: 'https://issuer.example.com/auth',
+        token_endpoint: 'https://issuer.example.com/token',
+        userinfo_endpoint: 'https://issuer.example.com/userinfo',
+        jwks_uri: 'https://issuer.example.com/jwks'
+      } as any);
+      const valuesMock = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ id: 'provider-1', name: 'Okta' }])
+      });
+      vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+      const res = await app.request('/sso/providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Okta',
+          type: 'oidc',
+          issuer: 'https://issuer.example.com',
+          clientId: 'client',
+          clientSecret: 'secret'
+        })
+      });
+
+      expect(res.status).toBe(201);
+      expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'oidc' }));
+    });
+
+    // A provider's type is immutable after creation. PATCH may repeat the
+    // stored type (a no-op: an edit form opened before an upgrade still sends
+    // it), but any other value is a 400 naming the field and nothing is
+    // written. Checked for both ownership axes.
+    describe.each([
+      {
+        axis: 'organization',
+        owner: { orgId: ORG_UUID, partnerId: null },
+        auth: null
+      },
+      {
+        axis: 'partner',
+        owner: { orgId: null, partnerId: PARTNER_UUID },
+        auth: {
+          scope: 'partner' as const,
+          orgId: null,
+          partnerId: PARTNER_UUID,
+          accessibleOrgIds: [],
+          partnerOrgAccess: 'all' as const
+        }
+      }
+    ])('PATCH type is immutable ($axis-owned provider)', ({ owner, auth }) => {
+      const TYPE_CHANGE_ERROR = "type: A provider's type cannot be changed after creation.";
+
+      beforeEach(() => {
+        if (auth) setAuthContext(auth);
+      });
+
+      async function patchType(
+        storedType: 'oidc' | 'saml',
+        sentType: 'oidc' | 'saml',
+        extra: Record<string, unknown> = {}
+      ) {
+        mockSelectRow({ ...SAML_ROW, ...owner, type: storedType });
+        const setMock = vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...SAML_ROW, ...owner, type: storedType, name: 'Renamed' }])
+          })
+        });
+        vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+        const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Renamed', type: sentType, ...extra })
+        });
+        return { res, setMock };
+      }
+
+      it('oidc on a stored oidc row → 200, type not rewritten', async () => {
+        const { res, setMock } = await patchType('oidc', 'oidc');
+        expect(res.status).toBe(200);
+        expect(setMock).toHaveBeenCalledTimes(1);
+        expect(setMock.mock.calls[0]![0]).toMatchObject({ name: 'Renamed' });
+        expect(setMock.mock.calls[0]![0]).not.toHaveProperty('type');
+      });
+
+      it('saml on a stored saml row → 200, type not rewritten', async () => {
+        const { res, setMock } = await patchType('saml', 'saml');
+        expect(res.status).toBe(200);
+        expect(setMock).toHaveBeenCalledTimes(1);
+        expect(setMock.mock.calls[0]![0]).toMatchObject({ name: 'Renamed' });
+        expect(setMock.mock.calls[0]![0]).not.toHaveProperty('type');
+      });
+
+      it('saml on a stored oidc row → 400 naming the field, nothing written', async () => {
+        const { res, setMock } = await patchType('oidc', 'saml');
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.error).toBe(TYPE_CHANGE_ERROR);
+        expect(body.details.fieldErrors.type).toEqual(["A provider's type cannot be changed after creation."]);
+        expect(setMock).not.toHaveBeenCalled();
+      });
+
+      it('oidc (with a new issuer) on a stored saml row → 400 naming the field, nothing written, no discovery', async () => {
+        const { res, setMock } = await patchType('saml', 'oidc', { issuer: 'https://new-idp.example.com' });
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.error).toBe(TYPE_CHANGE_ERROR);
+        expect(body.details.fieldErrors.type).toEqual(["A provider's type cannot be changed after creation."]);
+        expect(setMock).not.toHaveBeenCalled();
+        expect(discoverOIDCConfig).not.toHaveBeenCalled();
+      });
+    });
+
+    // The type rule runs only after the row is found and the caller may write
+    // it: a missing row is a 404 and a caller without write access gets 403,
+    // whatever `type` they send.
+    it('PATCH with a type change on a missing provider → 404, not 400 or 500', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+        })
+      } as any);
+
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'saml' })
+      });
+
+      expect(res.status).toBe(404);
+    });
+
+    it('PATCH with a type change by a caller who cannot write the provider → 403, not 400', async () => {
+      setAuthContext({
+        scope: 'partner',
+        orgId: null,
+        partnerId: PARTNER_UUID,
+        accessibleOrgIds: [ORG_UUID],
+        partnerOrgAccess: 'selected'
+      });
+      mockSelectRow({ ...SAML_ROW, orgId: null, partnerId: PARTNER_UUID, type: 'saml' });
+
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'oidc' })
+      });
+
+      expect(res.status).toBe(403);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('PATCH without type on an existing SAML row → 200 and the stored type is left alone', async () => {
+      mockSelectRow(SAML_ROW);
+      const setMock = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...SAML_ROW, name: 'OneLogin (old)' }])
+        })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'OneLogin (old)' })
+      });
+
+      expect(res.status).toBe(200);
+      expect(setMock).toHaveBeenCalledTimes(1);
+      expect(setMock.mock.calls[0]![0]).not.toHaveProperty('type');
+      expect((await res.json()).data.type).toBe('saml');
+    });
+
+    it('GET /sso/providers still lists an existing SAML row', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([SAML_ROW])
+        })
+      } as any);
+
+      const res = await app.request('/sso/providers', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toHaveLength(1);
+      expect(body.data[0]).toMatchObject({ id: PROVIDER_UUID, type: 'saml' });
+    });
+
+    it('GET /sso/providers/:id still returns an existing SAML row', async () => {
+      mockSelectRow(SAML_ROW);
+
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({ id: PROVIDER_UUID, type: 'saml' });
+    });
+
+    it('DELETE still removes an existing SAML row', async () => {
+      mockSelectRow(SAML_ROW);
+      vi.mocked(db.delete)
+        .mockReturnValueOnce({ where: vi.fn().mockResolvedValue(undefined) } as any)
+        .mockReturnValueOnce({ where: vi.fn().mockResolvedValue(undefined) } as any)
+        .mockReturnValueOnce({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ id: PROVIDER_UUID }])
+          })
+        } as any);
+
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).success).toBe(true);
+    });
   });
 
   it('updates a provider', async () => {

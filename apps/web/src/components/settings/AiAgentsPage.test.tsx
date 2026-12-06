@@ -1140,6 +1140,11 @@ describe('AiAgentsPage first run and drawer (#4187 UI critique)', () => {
     const glossary = within(empty).getByTestId('ai-agents-kind-glossary');
     expect(glossary.tagName).toBe('DL');
 
+    // Only the help desk term carries the ai_helpdesk Beta badge.
+    const badges = within(glossary).getAllByTestId(/^maturity-badge-/);
+    expect(badges.map((el) => el.getAttribute('data-testid'))).toEqual(['maturity-badge-ai_helpdesk']);
+    expect(badges[0].closest('dt')).toHaveTextContent(/^Help desk/);
+
     // One create affordance while the empty state is showing, not two.
     expect(screen.queryByTestId('ai-agent-create-button')).toBeNull();
 
@@ -2161,5 +2166,61 @@ describe('AiAgentsPage — spend today (#12950)', () => {
 
     expect(await screen.findByTestId('ai-agent-spend-today-a1-org-2')).toBeInTheDocument();
     expect(screen.queryByTestId('ai-agent-spend-today-a1-org-1')).toBeNull();
+  });
+});
+
+// #13237 W1.6 — the high-impact header confirmation opens inside the editor
+// drawer, which owns Escape (AiAgentsPage.tsx). Escape must close the
+// confirmation only; the drawer closes on the next Escape.
+describe('AiAgentsPage — high-impact confirmation inside the editor drawer (#13237)', () => {
+  const op = (key: string, action: string, readOnly = false) => ({
+    key,
+    action,
+    tier: readOnly ? 1 : 3,
+    readOnly,
+    policyDecidable: false,
+    actEligible: false,
+    actRequiresAuthorizedScripts: false,
+  });
+  const TOOL_CATALOG = {
+    capabilities: [
+      { id: 'services_startup', tone: 'high' as const },
+      { id: 'scripts_commands', tone: 'standard' as const },
+    ],
+    tools: [
+      {
+        name: 'manage_services',
+        capability: 'services_startup',
+        tier: 3,
+        readOnly: false,
+        operations: [op('manage_services:list', 'list', true), op('manage_services:restart', 'restart'), op('manage_services:stop', 'stop')],
+      },
+    ],
+    presets: { triage: ['manage_services:restart'], patch: [], helpdesk: [], designer: [], research: [], troubleshoot: [] },
+    unreachableTools: [],
+  };
+
+  it('Escape closes the confirmation and leaves the drawer open; a second Escape closes the drawer', async () => {
+    mockEndpoints([PARTNER_AGENT]);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/ai/agents/tool-catalog' ? Promise.resolve(json({ data: TOOL_CATALOG })) : base(url, init));
+    render(<AiAgentsPage />);
+
+    await waitFor(() => screen.getByTestId('ai-agent-edit-a1'));
+    fireEvent.click(screen.getByTestId('ai-agent-edit-a1'));
+
+    const highCap = TOOL_CATALOG.capabilities.find((c) => c.tone === 'high')!.id;
+    const headerBox = (await screen.findByTestId(`capability-checkbox-${highCap}`)) as HTMLInputElement;
+    fireEvent.click(headerBox);
+    const confirmation = await screen.findByTestId('capability-high-impact-confirm');
+
+    fireEvent.keyDown(confirmation, { key: 'Escape' });
+    expect(screen.queryByTestId('capability-high-impact-confirm')).toBeNull();
+    expect(screen.getByTestId('ai-agent-editor-drawer')).toBeInTheDocument();
+    expect((screen.getByTestId(`capability-checkbox-${highCap}`) as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.keyDown(screen.getByTestId('ai-agent-editor-drawer'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull());
   });
 });

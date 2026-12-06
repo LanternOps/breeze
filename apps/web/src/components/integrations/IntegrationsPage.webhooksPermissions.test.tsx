@@ -37,11 +37,9 @@ vi.mock("../../stores/auth", async (importActual) => ({
 
 // Stub every heavy panel; this suite only asserts which tab opens.
 vi.mock("../webhooks/WebhooksPage", () => ({ default: () => <div data-testid="stub-webhooks" /> }));
-vi.mock("./CommunicationIntegrations", () => ({ default: () => <div data-testid="stub-notifications" /> }));
-vi.mock("../psa/PsaConnectionsPage", () => ({ default: () => <div /> }));
+vi.mock("../psa/PsaConnectionsPage", () => ({ default: () => <div data-testid="stub-psa" /> }));
 vi.mock("./SecurityIntegration", () => ({ default: () => <div /> }));
 vi.mock("./HuntressIntegration", () => ({ default: () => <div /> }));
-vi.mock("./MonitoringIntegration", () => ({ default: () => <div /> }));
 vi.mock("./GoogleWorkspaceIntegration", () => ({ default: () => <div /> }));
 vi.mock("./M365Integration", () => ({ default: () => <div /> }));
 vi.mock("./M365CustomerGraphReadCard", () => ({
@@ -115,7 +113,7 @@ describe("IntegrationsPage webhooks:read gate", () => {
     render(<IntegrationsPage />);
 
     expect(screen.getByTestId("stub-webhooks")).toBeTruthy();
-    expect(screen.queryByTestId("stub-notifications")).toBeNull();
+    expect(screen.queryByTestId("stub-psa")).toBeNull();
     expect(tabLabels().some((label) => /webhook/i.test(label))).toBe(false);
   });
 
@@ -125,6 +123,6 @@ describe("IntegrationsPage webhooks:read gate", () => {
     render(<IntegrationsPage initialTab="webhooks" />);
 
     expect(screen.getByTestId("stub-webhooks")).toBeTruthy();
-    expect(screen.queryByTestId("stub-notifications")).toBeNull();
+    expect(screen.queryByTestId("stub-psa")).toBeNull();
   });
 });

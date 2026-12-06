@@ -161,6 +161,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "Assistente de IA",
+    "aiReplyApprovedBy": "aprovado por {{name}}",
     "empty": "Nenhuma atividade ainda.",
     "commentDeleted": "{{author}} — excluído",
     "commentFallback": "Um comentário",
@@ -634,6 +636,30 @@
       "sent": "Rascunho enviado",
       "discardFailed": "Não foi possível descartar o rascunho da IA.",
       "discarded": "Rascunho descartado",
+      "sendAsAi": "Enviar como assistente de IA",
+      "sendingAsAi": "Enviando…",
+      "reviewHint": "Enviado como o assistente de IA, aprovado por você",
+      "recipient": "Para: {{recipient}}",
+      "notApprover": "Você não pode aprovar esta resposta. Use Enviar como eu.",
+      "heldTitle": "Não enviado como assistente de IA",
+      "stepUpHint": "Confirme no seu dispositivo aprovador para enviar.",
+      "stepUpNeedsDevice": "Configure um dispositivo aprovador para enviar como assistente de IA, ou use Enviar como eu.",
+      "pendingSent": "Aprovado. A resposta vai aparecer em instantes.",
+      "hold": {
+        "reply_requester_unverified": "A identidade do solicitante não foi verificada, então um técnico deve responder.",
+        "reply_sensitive_topic": "O chamado menciona um assunto sensível, então um técnico deve responder.",
+        "reply_class_not_allowed": "O assistente de IA não pode enviar este tipo de resposta.",
+        "reply_recipient_mismatch": "A resposta não iria para o solicitante do chamado, então não foi enviada.",
+        "reply_consecutive_limit": "O assistente de IA já enviou várias respostas seguidas neste chamado.",
+        "reply_daily_cap": "O limite diário de respostas do assistente de IA foi atingido.",
+        "reply_loop_suspected": "A conversa parece um loop automático, então um técnico deve responder.",
+        "reply_multi_requester_ticket": "Este chamado tem mais de um solicitante, então um técnico deve responder.",
+        "reply_claim_unsupported": "O rascunho afirma algo que o chamado não sustenta.",
+        "reply_intent_invalid": "A aprovação não corresponde mais a esta resposta. Revise e tente de novo.",
+        "reply_mode_inactive": "As respostas do assistente de IA não estão mais em modo de revisão para esta organização.",
+        "reply_channel_unpinned": "O canal de e-mail deste chamado não está configurado para respostas do assistente de IA.",
+        "reply_content_disallowed": "A resposta contém um link ou conteúdo não permitido."
+      },
       "replyClass": {
         "info_request": "Solicita informações",
         "status_update": "Atualização de status",
@@ -834,7 +860,7 @@
     "incident": "Incidente",
     "service_request": "Solicitação de serviço",
     "problem": "Problema",
-    "change": "Mudança"
+    "change": "Solicitação de mudança"
   },
   "ticketLinks": {
     "title": "Chamados relacionados",
@@ -914,7 +940,14 @@
       "noSla": "Sem SLA"
     },
     "requester": {
-      "noEmail": "Nenhum e-mail cadastrado"
+      "noEmail": "Nenhum e-mail cadastrado",
+      "contactConfirm": {
+        "badge": "Contato não confirmado",
+        "confirm": "Confirmar contato",
+        "hint": "Vale para novos tickets deste contato.",
+        "confirmed": "Contato confirmado",
+        "failed": "Não foi possível confirmar o contato."
+      }
     },
     "endpoint": {
       "noDevice": "Nenhum dispositivo vinculado",
@@ -933,7 +966,19 @@
       "alertCount": "{{count}} alertas",
       "alertCount_one": "{{count}} alerta",
       "alertCount_other": "{{count}} alertas",
-      "openDetails": "{{device}}: abrir os detalhes do dispositivo"
+      "openDetails": "{{device}}: abrir os detalhes do dispositivo",
+      "link": {
+        "confirmedBy": "Confirmado por {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmado {{ago}}",
+        "fromAlert": "Do alerta",
+        "unconfirmedAi": "Escolhido pela IA. Não confirmado.",
+        "unconfirmedApi": "Definido por uma integração. Não confirmado.",
+        "unconfirmedOther": "Não confirmado.",
+        "confirm": "Confirmar dispositivo",
+        "confirmedToast": "Dispositivo confirmado",
+        "confirmFailed": "Não foi possível confirmar o dispositivo.",
+        "changed": "O dispositivo mudou. Confira novamente antes de confirmar."
+      }
     },
     "details": {
       "properties": "Propriedades",
@@ -948,6 +993,24 @@
       "linkCount_one": "{{count}} vinculado",
       "linkCount_other": "{{count}} vinculados",
       "approvals": "Aprovações"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnóstico com IA",
+    "diagnose": "Diagnosticar",
+    "tryAgain": "Tentar novamente",
+    "limitReached": "Este chamado já usou suas 3 execuções de diagnóstico.",
+    "refused": {
+      "device_link_untrusted": "Confirme primeiro o dispositivo deste chamado.",
+      "no_device": "Vincule primeiro um dispositivo a este chamado.",
+      "stage_disabled": "O diagnóstico com IA não está ativado para esta organização.",
+      "agent_off": "O agente de helpdesk está desativado para esta organização.",
+      "run_active": "Já há um diagnóstico em andamento.",
+      "ticket_run_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "ticket_closed": "Este chamado está resolvido ou fechado.",
+      "ticket_work_run_active": "Já há um diagnóstico em andamento.",
+      "ticket_work_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "other": "Não foi possível iniciar o diagnóstico com IA."
     }
   }
 }

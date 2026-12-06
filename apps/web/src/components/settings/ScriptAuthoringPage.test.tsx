@@ -761,3 +761,12 @@ describe('ScriptAuthoringPage', () => {
     });
   });
 });
+
+describe('ScriptAuthoringPage maturity label', () => {
+  it('the heading carries the script_ai Beta badge', async () => {
+    mockRoutes({});
+    const { getByTestId, getByRole, findByTestId } = renderPage();
+    await findByTestId('maturity-badge-script_ai');
+    expect(getByRole('heading', { level: 1 })).toContainElement(getByTestId('maturity-badge-script_ai'));
+  });
+});

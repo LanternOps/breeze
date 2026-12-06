@@ -539,6 +539,35 @@ describe('mergeAgentPolicies — anomalyEnabled conservative opt-in (wave-6-4 fo
 // rationale: a partner-wide baseline row must never blanket-enable
 // unattended ticket writes for every org under it). See
 // AiAgentTriggers.ticketAutonomousWrites's docstring (packages/shared).
+// AI-run helpdesk loop W03 (#4176, W00 C7): the ticket work-run stage gate is
+// read from the org row only, exactly like ticketAutonomousWrites.
+describe('mergeAgentPolicies — ticketWorkRuns org-row-only stage gate (W03 #4176)', () => {
+  it('ticketWorkRuns is read from the org row only', () => {
+    const on = policy({ triggers: { ...policy().triggers, ticketWorkRuns: true } });
+    expect(mergeAgentPolicies(on, null).effective.triggers.ticketWorkRuns).toBeUndefined();
+    expect(mergeAgentPolicies(on, policy()).effective.triggers.ticketWorkRuns).toBeUndefined();
+    expect(mergeAgentPolicies(on, policy({ triggers: { ...policy().triggers, ticketWorkRuns: false } }))
+      .effective.triggers.ticketWorkRuns).toBeUndefined();
+    expect(mergeAgentPolicies(policy(), on).effective.triggers.ticketWorkRuns).toBe(true);
+  });
+});
+
+// AI-run helpdesk loop W07 (#4176, W00 C7): the reply mode is read from the
+// org row only. A partner baseline of `review` never applies, in either branch.
+describe('mergeAgentPolicies — ticketReplyMode org-row-only (W07 #4176)', () => {
+  it('a partner baseline of review never applies', () => {
+    const partner = policy({ triggers: { ...policy().triggers, ticketReplyMode: 'review' } });
+    expect(mergeAgentPolicies(partner, null).effective.triggers.ticketReplyMode).not.toBe('review');
+    expect(mergeAgentPolicies(partner, policy()).effective.triggers.ticketReplyMode).not.toBe('review');
+    expect(mergeAgentPolicies(partner, policy({ triggers: { ...policy().triggers, ticketReplyMode: 'draft' } }))
+      .effective.triggers.ticketReplyMode).not.toBe('review');
+  });
+  it('only the org row turns review on', () => {
+    const org = policy({ triggers: { ...policy().triggers, ticketReplyMode: 'review' } });
+    expect(mergeAgentPolicies(policy(), org).effective.triggers.ticketReplyMode).toBe('review');
+  });
+});
+
 describe('mergeAgentPolicies — ticketAutonomousWrites conservative opt-in (P2-4 #4191)', () => {
   it('a partner baseline alone can NEVER opt an org in: no org override at all, partner sets true -> effective is falsy', () => {
     const partner = policy({ triggers: { ...policy().triggers, ticketAutonomousWrites: true } });

@@ -50,7 +50,7 @@ import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentToolCatalogDto } from '@breeze/s
 import AiAgentForm, { type AiAgentDto } from './AiAgentForm';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
-import { buildCapFixtureCatalog, CAP_FIXTURE_CAPABILITIES, capFixtureKeys } from './aiAgents/allowlistCap.fixtures';
+import { buildCapFixtureCatalog, CAP_FIXTURE_CAPABILITIES, CAP_FIXTURE_OPS_PER_CAPABILITY, capFixtureKeys } from './aiAgents/allowlistCap.fixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -816,28 +816,47 @@ describe('AiAgentForm — tool permission cap (#13113)', () => {
   const writes = () => fetchMock.mock.calls.filter(([, init]) =>
     ['POST', 'PATCH'].includes((init as RequestInit | undefined)?.method ?? ''));
 
-  it('blocks ticking every capability before save: no request is sent while ticking, and the save carries at most the cap', async () => {
+  it('blocks ticking every capability before save: no request is sent while ticking, and the save carries exactly the bound', async () => {
     mockEndpoints([], { catalog: buildCapFixtureCatalog() });
     renderForm({ agent: makeAgent() });
     await screen.findByTestId('capability-picker');
 
+    expect(CAP_FIXTURE_CAPABILITIES).toHaveLength(5);
     for (const id of CAP_FIXTURE_CAPABILITIES) fireEvent.click(screen.getByTestId(`capability-checkbox-${id}`));
 
-    expect(screen.getByTestId('capability-picker-allowlist-refused')).toHaveTextContent('That would add 100 tool permissions');
+    expect(screen.getByTestId('capability-picker-allowlist-refused').textContent).toBe(
+      `That would add ${CAP_FIXTURE_OPS_PER_CAPABILITY} tool permissions, and this agent has room for 0 more. An agent can have at most ${AI_AGENT_TOOL_ALLOWLIST_MAX} tool permissions. Untick capabilities it doesn't need first.`,
+    );
     expect(writes()).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId('ai-agent-save'));
     await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writeBody().toolAllowlist).toEqual([
+      ...capFixtureKeys('cap_a'),
+      ...capFixtureKeys('cap_b'),
+      ...capFixtureKeys('cap_c'),
+      ...capFixtureKeys('cap_d'),
+    ]);
     expect((writeBody().toolAllowlist as string[]).length).toBe(AI_AGENT_TOOL_ALLOWLIST_MAX);
   });
 
   it('renders the cap sentence, not the zod text, when the server still refuses the list', async () => {
-    const over = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c'), capFixtureKeys('cap_d')[0]];
+    const MAX = AI_AGENT_TOOL_ALLOWLIST_MAX;
+    // Four full capabilities reach the bound exactly; cap_e's first operation passes it.
+    const over = [
+      ...capFixtureKeys('cap_a'),
+      ...capFixtureKeys('cap_b'),
+      ...capFixtureKeys('cap_c'),
+      ...capFixtureKeys('cap_d'),
+      capFixtureKeys('cap_e')[0]!,
+    ];
+    expect(over).toHaveLength(MAX + 1);
+    const zodTooBig = `Too big: expected array to have <=${MAX} items`;
     mockEndpoints([], {
       catalog: buildCapFixtureCatalog(),
       patch: () => json({
-        error: 'toolAllowlist: Too big: expected array to have <=300 items',
-        details: { formErrors: [], fieldErrors: { toolAllowlist: ['Too big: expected array to have <=300 items'] } },
+        error: `toolAllowlist: ${zodTooBig}`,
+        details: { formErrors: [], fieldErrors: { toolAllowlist: [zodTooBig] } },
       }, false, 400),
     });
     renderForm({ agent: makeAgent({ toolAllowlist: over }) });
@@ -845,7 +864,7 @@ describe('AiAgentForm — tool permission cap (#13113)', () => {
 
     fireEvent.click(screen.getByTestId('ai-agent-save'));
 
-    const sentence = "This agent can have at most 300 tool permissions. You selected 301. Untick capabilities this agent doesn't need.";
+    const sentence = `This agent can have at most ${MAX} tool permissions. You selected ${MAX + 1}. Untick capabilities this agent doesn't need.`;
     expect(await screen.findByTestId('ai-agent-issues')).toHaveTextContent(sentence);
     expect(screen.queryByText(/Too big/)).toBeNull();
     expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: sentence }));

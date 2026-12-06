@@ -295,9 +295,9 @@
       "off": "Desativada para todas as organizações"
     },
     "aiAccessHelp": "Este é o botão de IA dos seus clientes, não uma configuração de orçamento. Quando definido, ele substitui o botão de IA de cada organização. Os campos de orçamento abaixo valem de qualquer forma.",
-    "offWarning": "A IA está desativada para todas as organizações deste parceiro. Chat, helper, suplementos do Office, agentes de IA e enriquecimento são recusados até você mudar isso.",
+    "offWarning": "A IA está desativada para todas as organizações deste parceiro. Chat, Breeze Assist, suplementos do Office, agentes de IA e enriquecimento são recusados até você mudar isso.",
     "offConfirmTitle": "Desativar a IA para todas as organizações?",
-    "offConfirmMessage": "Todas as organizações deste parceiro perdem a IA: chat, helper, suplementos do Office, agentes de IA e enriquecimento são recusados, e as organizações não podem reativá-la por conta própria. Nada muda até você salvar.",
+    "offConfirmMessage": "Todas as organizações deste parceiro perdem a IA: chat, Breeze Assist, suplementos do Office, agentes de IA e enriquecimento são recusados, e as organizações não podem reativá-la por conta própria. Nada muda até você salvar.",
     "offConfirmAction": "Desativar IA",
     "monthlyBudget": "Orçamento mensal (US$)",
     "dailyBudget": "Orçamento diário (US$)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Construtor de scripts",
       "script_reviewer": "Revisor de scripts",
       "office_chat": "Chat do suplemento do Office",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "O Breeze escolhe o maior perfil que cabe na janela de contexto conhecida do modelo. Enquanto a janela for desconhecida, todas as ferramentas continuam disponíveis.",
           "full": "Todas as ferramentas que cada recurso oferece hoje.",
-          "standard": "Ferramentas de suporte do dia a dia e um prompt mais curto (cerca de 40 ferramentas no chat, menos no helper, no construtor de scripts e no Office).",
+          "standard": "Ferramentas de suporte do dia a dia e um prompt mais curto (cerca de 40 ferramentas no chat, menos no Breeze Assist, no construtor de scripts e no Office).",
           "minimal": "Cerca de uma dúzia de ferramentas somente leitura e um prompt curto, para modelos locais pequenos.",
           "custom": "Somente as áreas de ferramentas e as ferramentas que você listar, em todos os recursos que usam este modelo."
         },
@@ -3082,6 +3082,12 @@
       "supervisedActionKeysFailed": "Não foi possível carregar a lista de ações decidíveis por política, então a autorização não supervisionada não pode ser alterada agora.",
       "ticketAutonomousWrites": "Gravações autônomas de chamados",
       "ticketAutonomousWritesHint": "Somente substituição da organização — gravações autônomas de chamados exigem o modo de ação e a ativação neste nível de organização",
+      "ticketWorkRuns": "Diagnosticar dispositivos dos chamados",
+      "ticketWorkRunsHint": "Somente substituição da organização. Quando o dispositivo de um chamado é confirmado, o agente de helpdesk lê esse dispositivo e adiciona uma nota privada com as conclusões. Ele não altera nada sem uma aprovação. As notas dele ficam visíveis para todos que podem ler as notas privadas do chamado.",
+      "ticketReplyMode": "Respostas ao cliente",
+      "ticketReplyModeDraft": "Rascunho para um técnico enviar",
+      "ticketReplyModeReview": "Enviar como assistente de IA depois que um técnico aprovar",
+      "ticketReplyModeHint": "Somente organização. Um técnico aprova cada resposta. O cliente é informado de que um assistente de IA a escreveu.",
       "alertCategories": "Categorias de alertas",
       "alertCategoriesHint": "Somente alertas cuja categoria de modelo esteja listada aqui acionam este agente. Deixe vazio para qualquer categoria. Alertas de correção trazem \"patching\".",
       "alertCategoriesPlaceholder": "ex.: patching, monitor",
@@ -3153,6 +3159,7 @@
         "needs_attention": "Requer atenção",
         "partial": "Parcial",
         "no_action": "Nenhuma ação necessária",
+        "none": "Sem veredito",
         "pending": "Pendente"
       },
       "triggers": {
@@ -5168,9 +5175,14 @@
       "operationsCount_other": "{{selected}} de {{total}} operações",
       "capabilityCount_one": "{{count}} capacidade",
       "capabilityCount_other": "{{count}} capacidades",
-      "allowlistCount": "{{selected}} de {{max}} permissões de ferramentas selecionadas",
       "allowlistCapRefused_one": "Isso adicionaria {{count}} permissão de ferramenta, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
       "allowlistCapRefused_other": "Isso adicionaria {{count}} permissões de ferramentas, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
+      "highImpactConfirm": {
+        "title": "Conceder operações de {{capability}}?",
+        "message_one": "{{capability}} é uma capacidade de alto impacto. Isso adiciona {{count}} operação que este agente pode usar.",
+        "message_other": "{{capability}} é uma capacidade de alto impacto. Isso adiciona {{count}} operações que este agente pode usar.",
+        "confirm": "Conceder"
+      },
       "summary": {
         "shadow_one": "Lê dados de dispositivos, alertas e da frota; pode propor {{operations}} operação em {{capabilityPhrase}} ({{breakdown}}); não executa nada sem supervisão.",
         "shadow_other": "Lê dados de dispositivos, alertas e da frota; pode propor {{operations}} operações em {{capabilityPhrase}} ({{breakdown}}); não executa nada sem supervisão.",
@@ -5215,7 +5227,8 @@
         "patch": "É executado conforme uma programação, ou quando acionado manualmente, para revisar patches ausentes.",
         "helpdesk": "É executado quando um ticket é criado, recebe sua primeira resposta ou é marcado como resolvido.",
         "maintenanceWindows": "Aguarda o fim das janelas de manutenção.",
-        "ticketWrites": "Grava atualizações do ticket sem esperar por um técnico."
+        "ticketWrites": "Grava atualizações do ticket sem esperar por um técnico.",
+        "ticketReplyReview": "As respostas ao cliente são enviadas como assistente de IA depois que um técnico aprova"
       },
       "canRead": "Dados de dispositivos, alertas e da frota para {{scope}}: inventário, métricas, logs, patches, backups, tickets e histórico de auditoria ({{count}} ferramentas somente leitura, sempre ativas).",
       "mayProposeNone": "Este agente ainda não propõe nenhuma operação.",
@@ -8170,6 +8183,14 @@
         "invite": "Não foi possível dar acesso ao portal.",
         "bulkInvite": "Não foi possível dar acesso ao portal aos contatos selecionados."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Não confirmado",
+      "confirm": "Confirmar",
+      "confirmSelected": "Confirmar {{count}} selecionados",
+      "confirmed": "Contato confirmado",
+      "hint": "Vale para novos tickets deste contato.",
+      "failed": "Não foi possível confirmar o contato."
     }
   },
   "bulkContactImport": {
@@ -9293,6 +9314,21 @@
       "tenantNotProven": "Comprove o locatário da Microsoft desta organização antes de criar um token de provisionamento.",
       "limit": "Esta organização já tem dois tokens de provisionamento ativos. Revogue um primeiro.",
       "notFound": "Esse token de provisionamento não existe mais."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Aviso de respostas de IA",
+      "description": "Toda resposta enviada como assistente de IA termina com esta linha. O prefixo é fixo para que os clientes sempre saibam que um assistente de IA respondeu.",
+      "label": "Frase do aviso",
+      "placeholder": "Sua empresa usa um assistente de IA para responder a solicitações de rotina. Responda a esta mensagem para falar com nossa equipe.",
+      "orgNote": "Aplica-se a todas as organizações",
+      "save": "Salvar",
+      "lockedPrefix": "Assistente de IA ·",
+      "invalid": "Digite uma frase simples de 20 a 250 caracteres, sem links nem chaves duplas.",
+      "saved": "Aviso salvo",
+      "saveError": "Falha ao salvar o aviso",
+      "loadFailed": "Falha ao carregar o aviso"
     }
   }
 }

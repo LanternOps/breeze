@@ -298,6 +298,17 @@ vi.mock('../ticketEvents', () => ({ emitTicketEvent: emitMock }));
 // that a ticket was created + the inbound row logged.
 const { maybeSendAutoresponseMock } = vi.hoisted(() => ({ maybeSendAutoresponseMock: vi.fn() }));
 vi.mock('./autoresponder', () => ({ maybeSendAutoresponse: maybeSendAutoresponseMock }));
+
+// #4176 W05: the reply path's read-only sender-contact match (stamp only).
+const { matchContactByEmailMock, createContactMock } = vi.hoisted(() => ({
+  matchContactByEmailMock: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ kind: 'no-match' })),
+  createContactMock: vi.fn(),
+}));
+vi.mock('../contacts/crud', () => ({
+  matchContactByEmail: matchContactByEmailMock,
+  createContact: createContactMock,
+  normalizeContactEmail: (e: string | null | undefined) => (e ? e.trim().toLowerCase() : null),
+}));
 // Flood protection is the global BullMQ per-second queue limiter configured on the
 // worker (INBOUND_QUEUE_MAX_PER_SEC); there is no per-sender Redis cap in the
 // pipeline, so nothing flood-cap-related is mocked here.
@@ -367,8 +378,9 @@ function email(overrides: Partial<NormalizedInboundEmail> = {}): NormalizedInbou
     messageId: '<msg-1@customer.com>',
     // Default to a VERIFIED sender so the existing happy-path assertions (which all
     // predate sender-auth gating) keep exercising the trusted match/create paths.
-    // The verdict is for the From address's own domain.
-    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: from.slice(from.lastIndexOf('@') + 1).toLowerCase() },
+    // The verdict is for the From address's own domain, read from the receiving
+    // provider's own stamp (a Mailgun-shaped email).
+    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'provider-stamp', authenticatedDomain: from.slice(from.lastIndexOf('@') + 1).toLowerCase() },
     attachments: [],
     raw: { recipient: 'acme@tickets.example.com' },
     ...overrides
@@ -532,6 +544,21 @@ describe('processInboundEmail', () => {
     expect(String(rows[0]!.error)).toContain('loop/bounce suppressed');
     expect(createTicketMock).not.toHaveBeenCalled();
     expect(state.inserts.filter((i) => i.table === 'ticket_comments')).toHaveLength(0);
+  });
+
+  // W07 (#4176): an AI reply is refused for automatic mail, so intake keeps the
+  // normalized loop signals on BOTH insert sites (logInbound and the durable
+  // failed row). A row without them reads as unknown, never as a pass.
+  it('loop facts round-trip through logInbound', async () => {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    await processInboundEmail(email({ autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>' }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.loopHeaders).toEqual(expect.objectContaining({
+      v: 1, autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>', outboundMarker: null, from: 'jane@customer.com', truncated: false,
+    }));
+    expect(rows[0]!.senderVerified).toBe(true);
   });
 
   it('appends a public comment + reopens a resolved ticket on a threaded reply', async () => {
@@ -751,6 +778,8 @@ describe('processInboundEmail', () => {
     expect(input.submitterEmail).toBe('jane@customer.com');
     expect(input.orgId).toBe('o-1');
     expect(input.submittedBy).toBe('pu-1');
+    // W03: a portal login with no contact is not a verified requester.
+    expect(input.requesterVerification).toBe('none');
     // #8883 W5: a fresh create is not a continuation, so routing runs.
     expect(input).not.toHaveProperty('continuationOfTicketId');
 
@@ -767,6 +796,19 @@ describe('processInboundEmail', () => {
     expect(gatedPartner).toBe('p-1');
     expect((gatedTicket as { id: string; partnerId: string }).id).toBe('t-created');
     expect((gatedTicket as { partnerId: string }).partnerId).toBe('p-1');
+  });
+
+  it('W03: a known portal-login sender linked to a contact files a matched_contact ticket', async () => {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    state.selectRows['tickets'] = [];
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1', contactId: 'ct-1' }];
+    state.selectRows['organizations'] = [{ id: 'o-1' }];
+    createTicketMock.mockResolvedValue({ id: 't-pc', internalNumber: 'T-2026-0012' });
+
+    await processInboundEmail(email({ subject: 'linked login' }));
+
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe('matched_contact');
   });
 
   it('drops an unknown sender under the drop policy — no ticket, logged ignored', async () => {
@@ -804,6 +846,8 @@ describe('processInboundEmail', () => {
     expect(maybeSendAutoresponseMock).not.toHaveBeenCalled();
     // #8883 W5 (Gate B14): explicit continuation provenance, so createTicket skips routing.
     expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).continuationOfTicketId).toBe('t-closed');
+    // W03: a closed-thread continuation names no requester: none.
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe('none');
   });
 
   it('stamps a stable generated anchor on email_thread_key when the inbound email has no Message-Id', async () => {
@@ -980,6 +1024,9 @@ describe('processInboundEmail', () => {
     const log = inboundOf();
     expect(log[0]!.parseStatus).toBe('quarantined');
     expect(log[0]!.error).toBe('unverified sender (SPF/DKIM/DMARC)');
+    // The verdict stays on the row, so a technician converting it to a ticket
+    // never turns it into authenticated evidence for an AI reply.
+    expect(log[0]!.senderVerified).toBe(false);
     expect(captureMessageMock).not.toHaveBeenCalled();
   });
 
@@ -1120,6 +1167,9 @@ describe('processInboundEmail', () => {
     expect(failedRows[0]!.parseStatus).toBe('failed');
     expect(failedRows[0]!.partnerId).toBe('p-1');
     expect(String(failedRows[0]!.error)).toContain('deadlock');
+    // W07 (#4176): the durable failed row keeps the loop facts too.
+    expect(failedRows[0]!.loopHeaders).toEqual(expect.objectContaining({ v: 1, from: 'jane@customer.com', autoSubmitted: null }));
+    expect(failedRows[0]!.senderVerified).toBe(true);
 
     // (b) captureException was called with the error.
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
@@ -1442,7 +1492,9 @@ describe('processInboundEmail', () => {
       // Spoofable display name in the header — must NOT win over the stored name.
       fromName: 'Spoofed Name',
       inReplyTo: '<msg-1@tickets.example.com>',
-      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com' }
+      // The receiving provider's own stamp: a verdict that names the sender
+      // (senderAuthNamesSender), which the portal-login attribution needs.
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source: 'provider-stamp' }
     }));
 
     const comments = state.inserts.filter((i) => i.table === 'ticket_comments').map((i) => i.values);
@@ -1493,6 +1545,22 @@ describe('processInboundEmail — Phase 5 sender-domain routing', () => {
     expect(input.submittedBy ?? null).toBeNull();
     expect(input.requesterContactId).toBe('ct-auto');
     expect(inboundOf()[0]!.parseStatus).toBe('created');
+    // W03: the mocked resolution carries no trust flags, so it is unverified.
+    expect(input.requesterVerification).toBe('created_contact');
+  });
+
+  it.each([
+    ['an existing requester-trusted contact', { kind: 'contact', contactId: 'ct-t', created: false, trustedOrigin: true }, 'matched_contact'],
+    ['a contact this message created', { kind: 'contact', contactId: 'ct-n', created: true, trustedOrigin: false }, 'created_contact'],
+    ['an existing unconfirmed email contact', { kind: 'contact', contactId: 'ct-e', created: false, trustedOrigin: false }, 'created_contact'],
+    ['a shared mailbox', { kind: 'none', reason: 'shared-mailbox' }, 'none'],
+  ])('W03: a mapped-domain ticket for %s is stamped %s', async (_n, resolved, expected) => {
+    state.selectRows['organizations'] = [{ id: 'o-9' }];
+    resolveOrgMock.mockResolvedValue({ orgId: 'o-9', autoCreateContact: true });
+    resolveRequesterMock.mockResolvedValue(resolved);
+    createTicketMock.mockResolvedValue({ id: 't-v', internalNumber: 'T-2026-0097' });
+    await processInboundEmail(email());
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe(expected);
   });
 
   it('a shared mailbox still creates the ticket, with NO contact link and the snapshot kept', async () => {
@@ -2165,6 +2233,90 @@ describe('processInboundEmail — cross-channel claim ledger (spec §4)', () => 
     expect(rows[0]!.parseStatus).toBe('matched');
     expect(rows[0]!.ticketId).toBe('t-addin');
     expect(String(rows[0]!.error)).toContain('addin_create');
+  });
+
+  // Strix r4810246399: the fast path runs before the sender gate, so its row
+  // records the verdict the gate would have reached. The AI reply release gate
+  // trusts a row only when it says the sender authenticated.
+  it('the claimed-message fast path records an unauthenticated sender as not verified', async () => {
+    findLinkByMessageIdMock.mockResolvedValue({
+      id: 'link-1', ticketId: 't-addin', orgId: 'o-1', partnerId: 'p-1', messageId: '<msg-1@customer.com>',
+      commentId: null, origin: 'addin_create', visibility: 'public', linkedBy: 'u-tech'
+    });
+    await processInboundEmail(email({ senderAuth: { spf: 'fail', dkim: 'fail', dmarc: 'fail', verified: false } }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.parseStatus).toBe('matched');
+    expect(rows[0]!.senderVerified).toBe(false);
+  });
+
+  it('the claimed-message fast path records an authenticated sender as verified, and a verdict for another domain as not', async () => {
+    findLinkByMessageIdMock.mockResolvedValue({
+      id: 'link-1', ticketId: 't-addin', orgId: 'o-1', partnerId: 'p-1', messageId: '<msg-1@customer.com>',
+      commentId: null, origin: 'addin_create', visibility: 'public', linkedBy: 'u-tech'
+    });
+    await processInboundEmail(email());
+    await processInboundEmail(email({
+      providerMessageId: 'other-domain-1',
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'elsewhere.example' }
+    }));
+    expect(inboundOf().map((r) => r.senderVerified)).toEqual([true, false]);
+  });
+
+  // #4176 W07 + W05 (#12388): `sender_verified` is the AI reply release gate's
+  // "the newest inbound came from the requester" evidence, so it records W05's
+  // `verdictNamesSender`, not the bare R4 verdict. A verified verdict whose
+  // provenance does not name the sender (it proves where the mail came from,
+  // not who sent it) records false, so the AI reply holds.
+  const NOT_NAMING_VERDICTS = [
+    ['exchange-internal', { spf: 'none', dkim: 'none', dmarc: 'none', source: 'exchange-internal' as const }],
+    ['mailbox-domain-stamp', { spf: 'pass', dkim: 'pass', dmarc: 'pass', source: 'mailbox-domain-stamp' as const }],
+    ['no provenance', { spf: 'pass', dkim: 'pass', dmarc: 'pass' }],
+  ] as const;
+  const NAMING_SOURCES = ['provider-stamp', 'exchange-online', 'trusted-arc-sealer'] as const;
+  const claimedLink = {
+    id: 'link-1', ticketId: 't-addin', orgId: 'o-1', partnerId: 'p-1', messageId: '<msg-1@customer.com>',
+    commentId: null, origin: 'addin_create', visibility: 'public', linkedBy: 'u-tech'
+  };
+
+  it.each(NOT_NAMING_VERDICTS)('logInbound records a verified %s verdict as not verified', async (_label, verdict) => {
+    findLinkByMessageIdMock.mockResolvedValue(claimedLink);
+    await processInboundEmail(email({ senderAuth: { ...verdict, verified: true, authenticatedDomain: 'customer.com' } }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.parseStatus).toBe('matched');
+    expect(rows[0]!.senderVerified).toBe(false);
+  });
+
+  it.each(NAMING_SOURCES)('logInbound records a verified %s verdict as verified', async (source) => {
+    findLinkByMessageIdMock.mockResolvedValue(claimedLink);
+    await processInboundEmail(email({
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source }
+    }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.senderVerified).toBe(true);
+  });
+
+  it.each(NOT_NAMING_VERDICTS)('the durable failed row records a verified %s verdict as not verified', async (_label, verdict) => {
+    resolveMock.mockResolvedValue('p-1');
+    findLinkByMessageIdMock.mockRejectedValue(new Error('ledger read failed'));
+    await expect(processInboundEmail(email({ senderAuth: { ...verdict, verified: true, authenticatedDomain: 'customer.com' } })))
+      .rejects.toBeInstanceOf(InboundEmailProcessingRecorded);
+    const failedRows = inboundOf().filter((r) => r.parseStatus === 'failed');
+    expect(failedRows).toHaveLength(1);
+    expect(failedRows[0]!.senderVerified).toBe(false);
+  });
+
+  it.each(NAMING_SOURCES)('the durable failed row records a verified %s verdict as verified', async (source) => {
+    resolveMock.mockResolvedValue('p-1');
+    findLinkByMessageIdMock.mockRejectedValue(new Error('ledger read failed'));
+    await expect(processInboundEmail(email({
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source }
+    }))).rejects.toBeInstanceOf(InboundEmailProcessingRecorded);
+    const failedRows = inboundOf().filter((r) => r.parseStatus === 'failed');
+    expect(failedRows).toHaveLength(1);
+    expect(failedRows[0]!.senderVerified).toBe(true);
   });
 
   it('does not consult the ledger when the message carries no Message-ID', async () => {
@@ -2845,5 +2997,181 @@ describe('sender identity is bound to the authenticated From domain', () => {
       expect(comments()[0]!.values).toMatchObject({ portalUserId: 'pu-1' });
       expect(inboundOf()[0]!.parseStatus).toBe('matched');
     });
+  });
+});
+
+// #4176 W05 (sub-issue #12388): a verified reply stamps the contact its
+// authenticated sender matched (ticket_comments.sender_contact_id), through a
+// read-only match that never creates a contact. ticketWorkRequester.ts reads
+// the stamp to decide whether a reply is the verified requester's.
+describe('reply sender contact stamp (#4176 W05)', () => {
+  const C1 = 'c0000000-0000-4000-8000-000000000001';
+
+  function replyFixture() {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    state.selectRows['tickets'] = [{
+      id: 't-1', partnerId: 'p-1', orgId: 'o-1', status: 'open',
+      emailThreadKey: '<msg-1@tickets.example.com>', internalNumber: 'T-2026-0001',
+    }];
+    // A thread match is bound to the sender: the From address is the ticket's portal user.
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1' }];
+  }
+  const commentRows = () => state.inserts.filter((i) => i.table === 'ticket_comments').map((i) => i.values);
+
+  beforeEach(() => {
+    matchContactByEmailMock.mockReset();
+    createContactMock.mockReset();
+  });
+
+  it('a verified reply from a known contact stamps sender_contact_id from the ticket\'s org', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(matchContactByEmailMock).toHaveBeenCalledWith(expect.anything(), 'o-1', 'jane@customer.com');
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: C1 })]);
+  });
+
+  it.each([
+    ['no-match', { kind: 'no-match' }],
+    ['a shared mailbox', { kind: 'none', reason: 'shared-mailbox' }],
+    ['an unusable address', { kind: 'none', reason: 'unusable-address' }],
+  ])('%s stamps null', async (_n, match) => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue(match);
+
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: null })]);
+  });
+
+  it('a reply whose From names the requester but fails authentication stamps nothing', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { spf: 'fail', dkim: 'none', dmarc: 'fail', verified: false },
+    }));
+
+    expect(matchContactByEmailMock).not.toHaveBeenCalled();
+    expect(commentRows()).toHaveLength(0);
+  });
+
+  // An `exchange-internal` verdict only proves the mail came from inside the
+  // mailbox's Microsoft 365 tenant; its authenticatedDomain is the From
+  // address's own domain, so it can never name the sender. The stamp must rest
+  // on the same evidence the requester rule (requesterVerification rule 3) does.
+  it('a verified exchange-internal reply whose From names a known contact stamps nothing', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { spf: 'none', dkim: 'none', dmarc: 'none', verified: true, authenticatedDomain: 'customer.com', source: 'exchange-internal' },
+    }));
+
+    expect(matchContactByEmailMock).not.toHaveBeenCalled();
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: null })]);
+  });
+
+  // #12388 round 2: the stamp rests only on a verdict whose provenance shows
+  // the receiving system authenticated the From domain. A Microsoft 365
+  // mailbox-domain Authentication-Results line (which the sender can write) and
+  // a verdict with no provenance at all both pass the R4 gate, and stamp nothing.
+  it.each([
+    ['mailbox-domain-stamp', { source: 'mailbox-domain-stamp' as const }],
+    ['no provenance', {}],
+  ])('a verified reply with %s whose From names a known contact stamps nothing', async (_label, provenance) => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', ...provenance },
+    }));
+
+    expect(matchContactByEmailMock).not.toHaveBeenCalled();
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: null })]);
+  });
+
+  it.each(['provider-stamp', 'exchange-online', 'trusted-arc-sealer'] as const)(
+    'a verified %s reply (a verdict for the From domain itself) still stamps the contact',
+    async (source) => {
+      replyFixture();
+      matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+      await processInboundEmail(email({
+        inReplyTo: '<msg-1@tickets.example.com>',
+        senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source },
+      }));
+
+      expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: C1 })]);
+    },
+  );
+
+  // The From address is the ticket's submitting portal login, linked to the
+  // requester contact C1, with a stored name that differs from the header's.
+  function loginFixture() {
+    state.selectRows['tickets'] = [{ ...state.selectRows['tickets']![0]!, submittedBy: 'pu-1', requesterContactId: C1 }];
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1', name: 'Stored Login Name', contactId: C1 }];
+  }
+
+  // #12388 round 3: the portal-login attribution of a reply (the comment's
+  // portal_user_id and the login's stored name) rests on the SAME predicate as
+  // the contact stamp, so the two cannot drift. A verdict that passes the R4
+  // gate but does not name the sender attributes the reply to no login: the
+  // comment shows the header's display name, like any unknown sender's.
+  it.each([
+    ['exchange-internal', { spf: 'none', dkim: 'none', dmarc: 'none', source: 'exchange-internal' as const }],
+    ['mailbox-domain-stamp', { spf: 'pass', dkim: 'pass', dmarc: 'pass', source: 'mailbox-domain-stamp' as const }],
+    ['no provenance', { spf: 'pass', dkim: 'pass', dmarc: 'pass' }],
+  ] as const)('a verified %s reply from a portal login\'s address is not attributed to that login', async (_label, verdict) => {
+    replyFixture();
+    loginFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { ...verdict, verified: true, authenticatedDomain: 'customer.com' },
+    }));
+
+    expect(commentRows()).toEqual([expect.objectContaining({
+      portalUserId: null,
+      senderContactId: null,
+      authorName: 'Jane Doe',
+    })]);
+  });
+
+  it.each(['provider-stamp', 'exchange-online', 'trusted-arc-sealer'] as const)(
+    'a verified %s reply from a portal login\'s address is still attributed to that login',
+    async (source) => {
+      replyFixture();
+      loginFixture();
+      matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+      await processInboundEmail(email({
+        inReplyTo: '<msg-1@tickets.example.com>',
+        senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source },
+      }));
+
+      expect(commentRows()).toEqual([expect.objectContaining({
+        portalUserId: 'pu-1',
+        senderContactId: C1,
+        authorName: 'Stored Login Name',
+      })]);
+    },
+  );
+
+  it('never creates a contact on the reply path', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'no-match' });
+
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(createContactMock).not.toHaveBeenCalled();
+    expect(resolveRequesterMock).not.toHaveBeenCalled();
   });
 });

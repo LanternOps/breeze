@@ -4,13 +4,14 @@ description: Generate, schedule, and export fleet reports covering inventory, co
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze provides a full reporting and analytics subsystem for generating on-demand or scheduled fleet reports and querying real-time analytics data. Reports are scoped to organizations (the [business reports](#business-reports) can also run partner-wide) and enforce multi-tenant access at every layer -- organization-scoped users see only their own data, partner-scoped users can access reports for any organization they manage, and system-scoped users have unrestricted access.
 
 The system is split into two complementary route groups:
 
 - **`/reports`** -- Saved report definitions, ad-hoc generation, run history, and raw data endpoints for device inventory, software, alerts, compliance, and performance metrics.
-- **`/analytics`** -- Time-series queries, custom dashboards with widgets, capacity planning, SLA tracking, executive summaries, and OS distribution breakdowns.
+- **`/analytics`** -- Time-series queries, capacity planning, SLA tracking, executive summaries, and OS distribution breakdowns.
 
 ---
 
@@ -593,6 +594,8 @@ Who can read it: an active user of an active partner whose role grants `reports:
 
 ## Analytics Endpoints
 
+<BetaNote feature="analytics" />
+
 The `/analytics` route group provides real-time operational intelligence beyond static reports.
 
 ### Time-Series Queries
@@ -620,6 +623,8 @@ Supported intervals: `minute`, `hour`, `day`, `week`, `month`.
 An optional `groupBy` array lets you split the series by additional dimensions.
 
 ### Custom Dashboards and Widgets
+
+Available through the API.
 
 Dashboards are per-organization containers for widgets. Each widget has a `type` and a `config` object that determines what data it renders.
 

@@ -22,6 +22,7 @@ import {
   vpnList,
   getVpnProviderLabel,
   getVpnProviderIcon,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
@@ -50,6 +51,8 @@ import { dropdownChoiceLabel } from "../../lib/customFieldChoice";
 import DeviceTagsCard from "./DeviceTagsCard";
 import PurchaseDateRow from "./PurchaseDateRow";
 import DeviceWarrantyCard from "./DeviceWarrantyCard";
+import MaturityBadge from "../shared/MaturityBadge";
+import { maturityForOs } from "@/lib/maturityForOs";
 
 type DeviceInfoTabProps = {
   deviceId: string;
@@ -672,10 +675,12 @@ function GpuInfoRow({ value }: { value: string | null | undefined }) {
 
 function Section({
   title,
+  badge,
   icon,
   children,
 }: {
   title: string;
+  badge?: React.ReactNode;
   icon: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -685,6 +690,7 @@ function Section({
       <div className="flex items-center gap-2 mb-4">
         {icon}
         <h2 className="text-sm font-semibold">{title}</h2>
+        {badge}
       </div>
       <dl className="divide-y">{children}</dl>
     </div>
@@ -702,6 +708,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
   const { t } = useTranslation(["devices", "remote"]);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
+  const desktopMaturity = maturityForOs(info?.osType);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [fieldDefs, setFieldDefs] = useState<CustomFieldDef[]>([]);
@@ -1409,7 +1416,9 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                         value={
                           vpn.active
                             ? t("deviceInfoTab.vpnConnected")
-                            : t("deviceInfoTab.vpnDisconnected")
+                            : isVpnTunnelStateUnknown(vpn)
+                              ? t("deviceInfoTab.vpnClientRunning")
+                              : t("deviceInfoTab.vpnDisconnected")
                         }
                       />
                       {vpn.interfaceName && (
@@ -1595,6 +1604,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       {info?.osType === "macos" && info?.desktopAccess && (
         <Section
           title={t("deviceInfoTab.desktopAccess")}
+          badge={desktopMaturity ? <MaturityBadge feature={desktopMaturity} /> : null}
           icon={<Monitor className="h-4 w-4 text-muted-foreground" />}
         >
           <InfoRow
