@@ -451,7 +451,11 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       // the only signal that the customer wrote it.
       originalAuthorKind: ticketComments.originalAuthorKind,
       content: ticketComments.content,
-      createdAt: ticketComments.createdAt
+      createdAt: ticketComments.createdAt,
+      // A reviewed AI reply (W07): the portal labels it "AI assistant" instead
+      // of "Your IT team". Both halves are required: the kind alone also marks
+      // AI-authored rows that were never sent through the review path.
+      isAiReply: sql<boolean>`${ticketComments.originPrincipalKind} = 'ai_agent' AND ${ticketComments.replyIntentId} IS NOT NULL`
     })
     .from(ticketComments)
     .where(and(

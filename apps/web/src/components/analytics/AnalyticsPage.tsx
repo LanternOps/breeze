@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import {
   Activity,
   AlertTriangle,
@@ -1056,7 +1057,12 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('analytics.analyticsPage.title')}</h1>
+          <h1 className="text-xl font-semibold tracking-tight">
+            {t('analytics.analyticsPage.title')}{' '}
+            <span className="ml-2 align-middle">
+              <MaturityBadge feature="analytics" />
+            </span>
+          </h1>
           <p className="text-sm text-muted-foreground">{t('analytics.analyticsPage.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">

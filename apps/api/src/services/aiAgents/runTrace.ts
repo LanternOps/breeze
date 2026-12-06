@@ -548,6 +548,15 @@ function mapIntentRow(row: RunTraceIntentRowInput): AiAgentRunIntentSummaryDto {
   };
 }
 
+/**
+ * The run page's intent projection, shared with the ticket-scoped run read
+ * (#4176 W05, routes/tickets/aiWork.ts) so both surfaces return the same
+ * fields, including the caller's own `approvalRequestId`.
+ */
+export function projectRunTraceIntents(rows: readonly RunTraceIntentRowInput[]): AiAgentRunIntentSummaryDto[] {
+  return rows.map(mapIntentRow);
+}
+
 const WORKSPACE_STEP_LANGUAGES = new Set(['bash', 'python', 'node']);
 
 /**
@@ -734,7 +743,7 @@ export function buildRunTrace(
     maxTurnsExceeded: outcome.maxTurnsExceeded ?? false,
     trace: buildTraceEntries(outcome),
     ledger: ledgerRows.map(mapLedgerRow),
-    intents: intents.map(mapIntentRow),
+    intents: projectRunTraceIntents(intents),
     ticketProposal: outcome.ticketProposal
       ? mapTicketProposal(outcome.ticketProposal, run.intentIds, draftRows, outcome.ticketTriageSkipped)
       : null,

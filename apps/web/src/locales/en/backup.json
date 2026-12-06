@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Loading...",
     "loadingBackupOverview": "Loading backup overview...",
-    "alpha": "Alpha",
     "tryAgain": "Try again",
     "activeInstantBoots": "Active instant boots",
     "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running."
@@ -389,7 +388,7 @@
     "selective": "Selective",
     "expiresInHours": "Expires in hours",
     "optionalTargetConfigJson": "Optional target config JSON",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\":\"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"optional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Stored on the token for the recovery agent. Leave blank if you do not need overrides.",
     "createToken": "Create token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "The plaintext token is only returned once, so copy the command immediately after creation.",
@@ -772,7 +771,8 @@
     "rebuildErrorSnapshotNotFound": "This snapshot no longer exists. Refresh the page and pick another snapshot.",
     "rebuildErrorHostNotFound": "The selected rebuild host no longer exists. Pick another host.",
     "enterAVmNameToContinue": "Enter a VM name to continue.",
-    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore."
+    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
+    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -848,7 +848,8 @@
     "executeErrorInvalidSourceReference": "Cannot start: a recovery group references a recovery source that is not a valid identifier. Edit the group and reselect its source.",
     "executeErrorInvalidStepConfig": "Cannot start: a recovery group has an invalid step configuration. Edit the group and correct its settings.",
     "executeErrorResourceNotFound": "Cannot start: a snapshot this plan references no longer exists. Edit the affected group and choose a current snapshot.",
-    "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission."
+    "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission.",
+    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",
@@ -1143,6 +1144,7 @@
       "history": "Last 28 days",
       "errors": "Errors",
       "verifiedBootable": "Verified bootable",
+      "lastTestRestore": "Last test restore",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1150,6 +1152,14 @@
       "failed": "Failed",
       "never_run": "Never run",
       "not_applicable": "n/a"
+    },
+    "testRestore": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "partial": "Partial",
+      "pending": "Pending",
+      "running": "Running",
+      "never": "Never"
     },
     "dataSource": {
       "files": "Files & folders",

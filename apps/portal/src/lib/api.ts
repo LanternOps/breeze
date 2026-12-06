@@ -402,6 +402,8 @@ export interface TicketComment {
    * there. 'requester' is the customer's own reply, which has no portal login.
    */
   originalAuthorKind?: 'staff' | 'requester' | null;
+  /** A reviewed AI reply (W07): the portal names the AI author instead of "Your IT team". */
+  isAiReply?: boolean;
   content: string;
   createdAt: string;
   /** Absent on a reply the customer just posted locally. */

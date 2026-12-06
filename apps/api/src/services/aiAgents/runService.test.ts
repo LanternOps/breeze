@@ -860,6 +860,30 @@ describe('createAndEnqueueAgentRun skip reasons', () => {
     expect(checkBudget).toHaveBeenCalledWith(ORG_ID, 'partner_key');
   });
 
+  describe('prompt version stamping (AI helpdesk loop W07)', () => {
+    it('stamps a top-level promptVersion on the run row', async () => {
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input({ promptVersion: 'triage-1' }))).toMatchObject({ created: true });
+      expect(dbMockState.insertValues[0]).toMatchObject({ promptVersion: 'triage-1' });
+    });
+
+    it('task.promptVersion still wins over the top-level promptVersion', async () => {
+      seedAdmissionReads();
+      const result = await createAndEnqueueAgentRun(input({
+        promptVersion: 'triage-1',
+        task: { taskId: 'task-1', taskStepKey: 'step-1', attemptOrdinal: 1, agentId: AGENT_ID, promptVersion: 'task-v9' },
+      }));
+      expect(result).toMatchObject({ created: true });
+      expect(dbMockState.insertValues[0]).toMatchObject({ promptVersion: 'task-v9' });
+    });
+
+    it('leaves promptVersion null when neither is given', async () => {
+      seedAdmissionReads();
+      await createAndEnqueueAgentRun(input());
+      expect(dbMockState.insertValues[0]).toMatchObject({ promptVersion: null });
+    });
+  });
+
   describe('agent model (AI model registry W03, Task 12)', () => {
     it('admission resolves the agent model first: funding feeds checkBudget and the run row', async () => {
       seedAdmissionReads();

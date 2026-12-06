@@ -110,6 +110,7 @@ describe('HypervDashboard', () => {
 
     await screen.findByText('Hyper-V Backup');
     expect(screen.getByText(/Hyper-V VM backup and restore is in early access/i)).toBeTruthy();
+    expect(screen.getByTestId('maturity-badge-backup_hyperv').dataset.variant).toBe('banner');
   });
 
   it('renders VMs from the API vms payload shape used by the backend route', async () => {

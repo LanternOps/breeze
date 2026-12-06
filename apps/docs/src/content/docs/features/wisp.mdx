@@ -4,6 +4,9 @@ description: A continuous triage companion that watches what you may see, nudges
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="wisp" />
 
 <Aside type="caution" title="Hosted Breeze only">
   Wisp is available on hosted Breeze. On a self-hosted deployment Wisp is **off and cannot be turned on**: `/wisp` and the Wisp sidebar entry show a lock ("Wisp runs on Breeze Cloud. It is not available on this server."), no Wisp route, job or setting is active, there is no upgrade link, and there is nothing to enable. This page describes the hosted behavior.
@@ -32,7 +35,7 @@ Wisp has three independent gates, and none of them overrides another:
 - **The partner switch.** A partner administrator can turn Wisp off for their own company; see [Turning Wisp off for your company](#turning-wisp-off-for-your-company).
 
 <Aside type="note" title="For self-hosters and operators: the knowledge connector">
-  The built-in extension that indexes files and email for Wisp is labelled **Wisp knowledge connector** in the interface (its pages are **Knowledge sources** and **Knowledge dashboard**). It has its own flag, `BREEZE_WORKSPACE_ENABLED`, which also accepts the alias `BREEZE_WISP_CONNECTOR_ENABLED`; setting either one enables it. It needs the pgvector extension in Postgres. `BREEZE_WISP_ENABLED` is a separate flag and never loads the connector, and Wisp runs fine without the connector.
+  The built-in extension that indexes files and email for Wisp is labelled **Knowledge connector** in the interface (its pages are **Knowledge sources** and **Knowledge dashboard**). It has its own flag, `BREEZE_WORKSPACE_ENABLED`, which also accepts the alias `BREEZE_WISP_CONNECTOR_ENABLED`; setting either one enables it. It needs the pgvector extension in Postgres. `BREEZE_WISP_ENABLED` is a separate flag and never loads the connector, and Wisp runs fine without the connector.
 </Aside>
 
 ## The Wisp home

@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { getServerUrl } from './serverConfig';
 import { fetchWithAuthRefresh } from './authedFetch';
 import type { ScriptProposalDetailDto } from '../screens/approvals/scriptProposalCopy';
+import type { TicketReplyDetailDto } from '../screens/approvals/ticketReplyCopy';
 
 const FALLBACK_API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001';
 const PREFIX = '/api/v1/mobile/approvals';
@@ -104,6 +105,14 @@ export function isOperatorPlanApproval(
   return a.actionToolName === OPERATOR_PLAN_TOOL;
 }
 
+export const TICKET_REPLY_TOOL = 'ticket_ai_reply';
+
+export function isTicketReplyApproval(
+  a: Pick<ApprovalRequest, 'actionToolName'>,
+): boolean {
+  return a.actionToolName === TICKET_REPLY_TOOL;
+}
+
 async function authedFetch(
   path: string,
   init?: RequestInit,
@@ -128,6 +137,15 @@ export async function fetchPendingApprovals(): Promise<ApprovalRequest[]> {
   if (!res.ok) throw new Error(`Failed to fetch approvals: ${res.status}`);
   const json = await res.json();
   return json.approvals;
+}
+
+/** W07 (#4176): the exact reply text an AI reply card will publish. */
+export async function fetchTicketReplyDetail(approvalId: string): Promise<TicketReplyDetailDto> {
+  const res = await authedFetch(`${PREFIX}/${approvalId}/ticket-reply`);
+  if (res.status === 404) throw new Error('NOT_FOUND');
+  if (!res.ok) throw new Error(`Failed to fetch reply detail: ${res.status}`);
+  const json = await res.json();
+  return json.data as TicketReplyDetailDto;
 }
 
 export async function fetchApproval(id: string): Promise<ApprovalRequest> {

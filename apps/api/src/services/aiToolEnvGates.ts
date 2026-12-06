@@ -5,10 +5,44 @@
  * dispatches straight from `aiTools`, so a factory-only gate would leave a
  * disabled tool reachable there (Tool Catalog W03 quorum P3).
  *
- * A leaf module: env getters + a name list only, no registry import.
+ * A leaf module: env getters + name lists only, no import of the tool registry (`aiTools`).
  */
+import type { HiddenFeatureKey } from '@breeze/shared';
+import { AI_TOOL_FEATURE } from '@breeze/shared/featureOwnership';
 import { flowsEnabled, wispEnabled } from '../config/env';
+import { featureMaturityGateKey, isFeatureVisible } from './featureMaturity';
 import { FLOW_TOOL_NAMES, isFlowToolName } from './flows/toolNames';
+
+let aiToolFeatureIndex: ReadonlyMap<string, HiddenFeatureKey> = AI_TOOL_FEATURE;
+let aiToolFeatureIndexGeneration = 0;
+
+/**
+ * Feature maturity only: true when `name` belongs to a hidden feature (per the ownership
+ * manifests in `@breeze/shared/featureOwnership`) that BREEZE_PREVIEW_FEATURES does not list.
+ */
+export function isToolMaturityHidden(name: string): boolean {
+  const feature = aiToolFeatureIndex.get(name);
+  return feature !== undefined && !isFeatureVisible(feature);
+}
+
+/** The hidden feature that owns `name`, if any (visible or not). For server-side logs. */
+export function toolMaturityFeature(name: string): HiddenFeatureKey | undefined {
+  return aiToolFeatureIndex.get(name);
+}
+
+/**
+ * Cache-key component for tool-surface template caches: changes whenever the set of
+ * maturity-hidden tools can change (the preview list, or a test index swap).
+ */
+export function toolMaturityGateKey(): string {
+  return `${aiToolFeatureIndexGeneration}:${featureMaturityGateKey()}`;
+}
+
+/** Test hook: replace the tool name → hidden feature index (null restores AI_TOOL_FEATURE). */
+export function _setAiToolFeatureIndexForTest(index: ReadonlyMap<string, HiddenFeatureKey> | null): void {
+  aiToolFeatureIndex = index ?? AI_TOOL_FEATURE;
+  aiToolFeatureIndexGeneration += 1;
+}
 
 const FLOW_TOOLS: ReadonlySet<string> = new Set<string>(FLOW_TOOL_NAMES);
 
@@ -34,6 +68,9 @@ const WISP_SPECIALIST_TOOLS: ReadonlySet<string> = new Set<string>(WISP_SPECIALI
 
 /** True when `name` is a registered tool that this deployment has switched off. */
 export function isToolEnvGatedOff(name: string): boolean {
+  // Feature maturity first: a hidden feature's tool is off whatever its own switch says. The
+  // checks below still apply when the feature is previewed (preview lifts maturity only).
+  if (isToolMaturityHidden(name)) return true;
   // W5 PR C (#5220): flow tools (`flow__<slug>`) are dynamic, never registered,
   // and dark with the rest of flows.
   if (FLOW_TOOLS.has(name) || isFlowToolName(name)) return !flowsEnabled();

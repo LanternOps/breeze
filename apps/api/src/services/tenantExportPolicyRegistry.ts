@@ -646,6 +646,8 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // description" marker used by draft refresh. Ordinary scalar fact.
   "invoice_lines": tablePolicy("org_id", {"included":["id","invoice_id","org_id","source_type","source_id","source_contract_id","catalog_item_id","parent_line_id","ticket_id","ticket_label","ticket_subject","ticket_category","name","description","quantity","unit_price","cost_basis","revenue_allocation","taxable","customer_visible","line_total","is_unapproved_time","worked_minutes","work_date","description_edited","sort_order","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "invoice_payments": tablePolicy("org_id", {"included":["id","invoice_id","org_id","amount","method","reference","received_at","recorded_by","note","idempotency_key","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  // #3792: refund history. Plain money facts and Stripe object ids (not credentials).
+  "invoice_refunds": tablePolicy("org_id", {"included":["id","org_id","invoice_id","invoice_stripe_payment_id","amount","gross_amount_minor","currency_code","reason","stripe_refund_id","stripe_charge_id","stripe_event_id","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // Revocation columns. All scalars (enum/text/timestamptz/int/uuid) —
   // no open container, so none is forced into excludedOpen.
   // `revocation_credential_id` trips SUSPICIOUS_NAME_PARTS on 'credential' but is
@@ -1074,7 +1076,9 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // ticket_comments' own content column. W01 (#4176): reply_class, outcome,
   // outcome_by, outcome_at, edit_similarity are plain scalars (a label, a
   // lifecycle value, a user id, a time, a 0..1 number) -> included.
-  "ticket_drafts": tablePolicy("org_id", {"included":["id","org_id","ticket_id","run_id","intent_id","kind","content","state","superseded_by","consumed_by","consumed_at","created_at","reply_class","outcome","outcome_by","outcome_at","edit_similarity"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  // W07 (#4176): edited_body is the technician's edited reply text, plain
+  // customer-facing text like content -> included.
+  "ticket_drafts": tablePolicy("org_id", {"included":["id","org_id","ticket_id","run_id","intent_id","kind","content","state","superseded_by","consumed_by","consumed_at","created_at","reply_class","outcome","outcome_by","outcome_at","edit_similarity","edited_body"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "ticket_email_links": tablePolicy("org_id", {
     included: ["id", "ticket_id", "org_id", "partner_id", "message_id", "comment_id", "origin", "visibility", "linked_by", "created_at"],
     reviewedIncluded: [],

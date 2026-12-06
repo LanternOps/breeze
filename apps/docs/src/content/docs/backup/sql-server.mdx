@@ -2,11 +2,17 @@
 title: SQL Server Backup
 description: Discover SQL Server instances and run full, differential, and transaction log backups.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 8
   label: "SQL Server"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_mssql" />
 
 Breeze can discover, back up, and restore SQL Server databases directly — no third-party SQL backup tool required. The agent connects as its own Windows service identity and runs native `sqlcmd` commands to produce standard `.bak` and `.trn` backup files; the `sqlcmd` shipped with SQL Server 2022 and 2025 is supported.
 

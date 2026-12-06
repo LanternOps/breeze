@@ -295,9 +295,9 @@
       "off": "Désactivée pour toutes les organisations"
     },
     "aiAccessHelp": "Il s'agit de l'interrupteur IA de vos clients, pas d'un réglage de budget. Lorsqu'il est défini, il remplace l'interrupteur IA propre à chaque organisation. Les champs de budget ci-dessous s'appliquent dans les deux cas.",
-    "offWarning": "L'IA est désactivée pour toutes les organisations de ce partenaire. Le chat, le helper, les compléments Office, les agents IA et l'enrichissement sont refusés tant que vous ne modifiez pas ce réglage.",
+    "offWarning": "L'IA est désactivée pour toutes les organisations de ce partenaire. Le chat, Breeze Assist, les compléments Office, les agents IA et l'enrichissement sont refusés tant que vous ne modifiez pas ce réglage.",
     "offConfirmTitle": "Désactiver l'IA pour toutes les organisations ?",
-    "offConfirmMessage": "Toutes les organisations de ce partenaire perdent l'IA : le chat, le helper, les compléments Office, les agents IA et l'enrichissement sont refusés, et les organisations ne peuvent pas la réactiver elles-mêmes. Rien ne change avant l'enregistrement.",
+    "offConfirmMessage": "Toutes les organisations de ce partenaire perdent l'IA : le chat, Breeze Assist, les compléments Office, les agents IA et l'enrichissement sont refusés, et les organisations ne peuvent pas la réactiver elles-mêmes. Rien ne change avant l'enregistrement.",
     "offConfirmAction": "Désactiver l'IA",
     "monthlyBudget": "Budget mensuel ($)",
     "dailyBudget": "Budget quotidien ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Générateur de scripts",
       "script_reviewer": "Réviseur de scripts",
       "office_chat": "Chat du complément Office",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze choisit le plus grand profil qui tient dans la fenêtre de contexte connue du modèle. Tant que la fenêtre est inconnue, tous les outils restent disponibles.",
           "full": "Tous les outils que chaque fonctionnalité propose aujourd’hui.",
-          "standard": "Outils de support courants et une invite plus courte (environ 40 outils dans le chat, moins dans le Helper, le générateur de scripts et Office).",
+          "standard": "Outils de support courants et une invite plus courte (environ 40 outils dans le chat, moins dans Breeze Assist, le générateur de scripts et Office).",
           "minimal": "Une douzaine d’outils en lecture seule et un prompt court, pour les petits modèles locaux.",
           "custom": "Uniquement les domaines d’outils et les outils que vous indiquez, sur chaque fonctionnalité qui utilise ce modèle."
         },
@@ -3084,7 +3084,11 @@
       "ticketAutonomousWrites": "Écritures autonomes de tickets",
       "ticketAutonomousWritesHint": "Dérogation d'organisation uniquement — les écritures autonomes de tickets nécessitent le mode action et cette activation au niveau de l'organisation",
       "ticketWorkRuns": "Diagnostiquer les appareils des tickets",
-      "ticketWorkRunsHint": "Dérogation d'organisation uniquement. Lorsque l'appareil d'un ticket est confirmé, l'agent de support lit cet appareil et ajoute une note privée de constatations. Il ne modifie rien sans approbation.",
+      "ticketWorkRunsHint": "Dérogation d'organisation uniquement. Lorsque l'appareil d'un ticket est confirmé, l'agent de support lit cet appareil et ajoute une note privée de constatations. Il ne modifie rien sans approbation. Ses notes sont visibles par toute personne pouvant lire les notes privées du ticket.",
+      "ticketReplyMode": "Réponses aux clients",
+      "ticketReplyModeDraft": "Brouillon qu'un technicien enverra",
+      "ticketReplyModeReview": "Envoyer en tant qu'assistant IA après validation par un technicien",
+      "ticketReplyModeHint": "Organisation uniquement. Un technicien valide chaque réponse. Le client est informé qu'un assistant IA l'a rédigée.",
       "alertCategories": "Catégories d'alertes",
       "alertCategoriesHint": "Seules les alertes dont la catégorie de modèle est listée ici réveillent cet agent. Laisser vide pour toute catégorie. Les alertes de correctifs portent « patching ».",
       "alertCategoriesPlaceholder": "p. ex. patching, monitor",
@@ -5223,7 +5227,8 @@
         "patch": "S'exécute selon un calendrier, ou lorsqu'il est déclenché manuellement, pour examiner les correctifs manquants.",
         "helpdesk": "S'exécute quand un ticket est créé, reçoit sa première réponse ou est marqué comme résolu.",
         "maintenanceWindows": "Attend la fin des fenêtres de maintenance.",
-        "ticketWrites": "Écrit des mises à jour de ticket sans attendre un technicien."
+        "ticketWrites": "Écrit des mises à jour de ticket sans attendre un technicien.",
+        "ticketReplyReview": "Les réponses aux clients sont envoyées en tant qu'assistant IA après validation par un technicien"
       },
       "canRead": "Données d'appareils, d'alertes et de parc pour {{scope}} : inventaire, métriques, journaux, correctifs, sauvegardes, tickets et historique d'audit ({{count}} outils en lecture seule, toujours actifs).",
       "mayProposeNone": "Cet agent ne propose encore aucune opération.",
@@ -9309,6 +9314,21 @@
       "tenantNotProven": "Prouvez le tenant Microsoft de cette organisation avant de créer un jeton de provisionnement.",
       "limit": "Cette organisation a déjà deux jetons de provisionnement actifs. Révoquez-en un d’abord.",
       "notFound": "Ce jeton de provisionnement n’existe plus."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Mention des réponses IA",
+      "description": "Chaque réponse envoyée en tant qu'assistant IA se termine par cette ligne. Le préfixe est fixe afin que les clients sachent toujours qu'un assistant IA a répondu.",
+      "label": "Phrase de mention",
+      "placeholder": "Votre entreprise utilise un assistant IA pour répondre aux demandes courantes. Répondez à ce message pour joindre notre équipe.",
+      "orgNote": "S'applique à toutes les organisations",
+      "save": "Enregistrer",
+      "lockedPrefix": "Assistant IA ·",
+      "invalid": "Saisissez une phrase simple de 20 à 250 caractères, sans lien ni accolades doubles.",
+      "saved": "Mention enregistrée",
+      "saveError": "Échec de l'enregistrement de la mention",
+      "loadFailed": "Échec du chargement de la mention"
     }
   }
 }

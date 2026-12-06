@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { ticketReplyApprovalDetail } from '../services/ticketReply/approvalDetail';
 import { reportSuspiciousMcpOrigin } from '../services/mcpIntentCreation';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
@@ -10,6 +11,7 @@ import {
 } from '../services/aiToolHandoff';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { lookupTicketWorkRefs } from '../services/aiAgents/ticketWorkApprovalRefs';
 import { authMiddleware, hasSatisfiedMfa, isInteractiveUserSession } from '../middleware/auth';
 import { approvalRequests } from '../db/schema/approvals';
 import { diagnosticAccessGrants } from '../db/schema/diagnosticAccess';
@@ -72,6 +74,7 @@ import {
   loadHomogeneousBatch,
 } from '../services/approvals/batchDecide';
 import {
+  TICKET_REPLY_INTENT_ACTION,
   WISP_UNATTENDED_AUTHORIZED,
   acknowledgedPatternsSchema,
   assertionProofSchema,
@@ -483,10 +486,11 @@ async function resolveRowLiveAuthorization(
   approvalScope: ActionIntentApprovalScope | null;
   attribution: IntentAttribution;
   targetRef: IntentTargetRef | null;
+  actionName: string | null;
 }> {
   if (!row.intentId) {
     const authorized = await (await makeIntentlessRowAuthorizer(userId, [row]))(row);
-    return { authorized, approvalScope: null, attribution: null, targetRef: null };
+    return { authorized, approvalScope: null, attribution: null, targetRef: null, actionName: null };
   }
   const intentId = row.intentId;
   const intent = await runOutsideDbContext(() =>
@@ -509,6 +513,7 @@ async function resolveRowLiveAuthorization(
     approvalScope: intent?.approvalScope ?? null,
     attribution: toIntentAttribution(intent),
     targetRef: toIntentTargetRef(intent),
+    actionName: intent?.actionName ?? null,
   };
 }
 
@@ -795,6 +800,13 @@ async function serializePage(page: AuthorizedApproval[]) {
   const executionOrgs = await lookupExecutionOrgs(page.map((r) => r.approval));
   // W03b (D2, D11): the read-only line of a Wisp attempt Breeze's policy decided.
   const wispLines = await wispHandledLines(page);
+  // #4176 W05: a diagnosis card (a ticket_work run's intent) links to its
+  // ticket. One query per page.
+  const ticketRefs = await lookupTicketWorkRefs(page.map(({ approval, targetRef }) => ({
+    key: approval.id,
+    runId: targetRef?.requestingAgentRunId ?? null,
+    orgId: targetRef?.orgId ?? null,
+  })));
   return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
     const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
     const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
@@ -816,6 +828,7 @@ async function serializePage(page: AuthorizedApproval[]) {
         outcome && wispHandled?.state === 'ended' ? { ...outcome, reason: wispHandled.sentence } : outcome,
       ),
       wispHandled,
+      ticket: ticketRefs.get(approval.id) ?? null,
     };
   });
 }
@@ -1111,6 +1124,29 @@ approvalRoutes.get('/:id', async (c) => {
       live.targetRef?.orgId ?? null,
     ),
   });
+});
+
+// W07 (#4176): the exact text of an AI reply card, for the approver to read
+// before deciding. Same ownership + live-authorization rule as GET /:id; a row
+// the caller cannot see, or one that is not a ticket reply, is an
+// indistinguishable 404.
+approvalRoutes.get('/:id/ticket-reply', async (c) => {
+  const userId = c.get('auth').user.id;
+  const id = c.req.param('id');
+  if (!id) return c.json({ error: 'Bad request' }, 400);
+  const [row] = await db
+    .select()
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.id, id), eq(approvalRequests.userId, userId)));
+  if (!row || !row.intentId) return c.json({ error: 'Not found' }, 404);
+
+  const live = await resolveRowLiveAuthorization(row, userId);
+  if (!live.authorized || live.actionName !== TICKET_REPLY_INTENT_ACTION) {
+    return c.json({ error: 'Not found' }, 404);
+  }
+  const orgId = live.targetRef?.orgId;
+  if (!orgId) return c.json({ error: 'Not found' }, 404);
+  return c.json({ data: await ticketReplyApprovalDetail(row.intentId, orgId) });
 });
 
 // Phase 2: issue a short-lived (120s) WebAuthn assertion challenge bound to

@@ -26,7 +26,7 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, AiNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
+import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -2788,6 +2788,13 @@ export interface AddCommentInput {
    * comment without one is refused here before the CHECK would refuse it.
    */
   replyIntentId?: string;
+  /**
+   * W07 (#4176, W00 C4/C7): the reply draft an AI reply was released from,
+   * and its note purpose (`reply`, so it never takes its run's triage slot).
+   * Accepted only together with `replyIntentId`.
+   */
+  sourceDraftId?: string;
+  aiNotePurpose?: 'reply';
 }
 
 /**
@@ -2871,6 +2878,15 @@ export async function addTicketComment(
   // The TicketActor discriminant (who authors the comment), not an
   // AuthContext principal branch.
   const aiAuthor = actor.kind === 'ai_agent' ? actor : null;
+  const sourceDraftId = input.sourceDraftId ?? null;
+  const aiNotePurpose = input.aiNotePurpose ?? null;
+  if (replyIntentId === null && (sourceDraftId !== null || aiNotePurpose !== null)) {
+    throw new TicketServiceError(
+      'A source draft or note purpose is accepted only on an AI reply with its reply intent',
+      400,
+      'REPLY_INTENT_NOT_ALLOWED'
+    );
+  }
   if (replyIntentId !== null) {
     if (!(aiAuthor?.runId && input.isPublic && !importMode && attachmentIds.length === 0)) {
       throw new TicketServiceError(
@@ -2924,11 +2940,16 @@ export async function addTicketComment(
       content: input.content,
       isPublic: input.isPublic,
       // W06: the guard binds this row to the intent's ticket, run and text.
-      // agent_run_id also falls under ticket_comments_one_ai_note_per_run_uq
-      // (one AI-origin row per run) until W04/W07's per-purpose index and
-      // ai_note_purpose = 'reply' (W00 C7) give a reply its own slot.
+      // agent_run_id falls under ticket_comments_one_ai_note_per_run_purpose_uq;
+      // W07's releaseTicketReply passes ai_note_purpose = 'reply' (W00 C7).
       ...(replyIntentId !== null && aiAuthor
-        ? { replyIntentId, agentRunId: aiAuthor.runId }
+        ? {
+            replyIntentId,
+            agentRunId: aiAuthor.runId,
+            // W07: the per-purpose index gives a reply its own slot on its run.
+            ...(sourceDraftId !== null ? { sourceDraftId } : {}),
+            ...(aiNotePurpose !== null ? { aiNotePurpose } : {}),
+          }
         : {}),
       ...(importMode && imported
         ? {
@@ -3070,7 +3091,10 @@ export async function addTicketComment(
     orgId: ticket.orgId,
     partnerId: ticket.partnerId ?? null,
     ...actorEventIdentity(actor),
-    payload: { commentId: comment.id, isPublic: input.isPublic }
+    // W07 (#4176, W00 C8): the notify worker recognises an AI reply by its
+    // intent and mails the intent's pinned recipient, without reading the
+    // comment.
+    payload: { commentId: comment.id, isPublic: input.isPublic, ...(replyIntentId !== null ? { aiReplyIntentId: replyIntentId } : {}) }
   });
   // originPrincipalKind + originPrincipalId let a mirroring consumer skip
   // exactly the comments it authored itself (loop guard for PSA/ITSM syncs,
@@ -3159,7 +3183,7 @@ export async function addAiTicketNote(input: {
   runId: string;
   orgId: string;
   content: string;
-  purpose: AiNotePurpose;
+  purpose: AiPrivateNotePurpose;
   agentName?: string;
   agentId?: string | null;
 }): Promise<{ comment: { id: string }; created: boolean }> {
@@ -3619,6 +3643,11 @@ export interface ActiveTicketDraftRow {
   id: string;
   kind: 'reply' | 'resolution_note';
   content: string;
+  /**
+   * W07 (#4176): the technician's saved edit, NULL when there is none. A
+   * pending AI reply offer pins `editedBody ?? content`, so a card shows that.
+   */
+  editedBody: string | null;
   createdAt: Date;
   runId: string | null;
   /** W01 (#4176): reply drafts written after W01; NULL otherwise. */
@@ -3636,6 +3665,7 @@ export async function listActiveTicketDrafts(ticketId: string): Promise<ActiveTi
       id: ticketDrafts.id,
       kind: ticketDrafts.kind,
       content: ticketDrafts.content,
+      editedBody: ticketDrafts.editedBody,
       createdAt: ticketDrafts.createdAt,
       runId: ticketDrafts.runId,
       replyClass: ticketDrafts.replyClass,

@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import ServicesManager from './ServicesManager';
 
 describe('ServicesManager headings', () => {
@@ -8,8 +8,75 @@ describe('ServicesManager headings', () => {
     expect(screen.getByRole('heading', { name: 'Services' })).toBeInTheDocument();
   });
 
-  it('titles the non-Windows notice "Windows only"', () => {
-    render(<ServicesManager deviceId="d1" deviceName="MAC-1" deviceOs="macos" services={[]} />);
-    expect(screen.getByRole('heading', { name: 'Windows only' })).toBeInTheDocument();
+  it.each(['macos', 'linux'] as const)('shows the services view on %s devices', (os) => {
+    render(<ServicesManager deviceId="d1" deviceName="HOST-1" deviceOs={os} services={[]} />);
+    expect(screen.getByRole('heading', { name: 'Services' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Windows only' })).not.toBeInTheDocument();
+  });
+
+  // On systemd, "disabled" only means "not started at boot"; a manual start is
+  // fine. On Windows a disabled service cannot be started.
+  const disabledService = (status: 'Running' | 'Stopped') => [
+    { name: 'svc', displayName: 'svc', status, startupType: 'Disabled' as const, account: '' },
+  ];
+
+  it.each([
+    ['linux', false],
+    ['windows', true],
+  ] as const)('on %s, a disabled startup type blocks Start and Restart: %s', (os, blocked) => {
+    const { rerender } = render(<ServicesManager deviceId="d1" deviceOs={os} services={disabledService('Stopped')} />);
+    expect(screen.getByTitle('Start Service').hasAttribute('disabled')).toBe(blocked);
+    rerender(<ServicesManager deviceId="d1" deviceOs={os} services={disabledService('Running')} />);
+    expect(screen.getByTitle('Restart Service').hasAttribute('disabled')).toBe(blocked);
+  });
+
+  it.each([
+    ['linux', 'breeze-agent'],
+    ['macos', 'com.breeze.agent'],
+  ] as const)('on %s, does not offer to stop the agent service', (os, name) => {
+    const onStop = vi.fn();
+    render(
+      <ServicesManager
+        deviceId="d1"
+        deviceOs={os}
+        onStopService={onStop}
+        services={[{ name, displayName: name, status: 'Running', startupType: 'Automatic', account: '' }]}
+      />,
+    );
+    const stop = screen.getByTitle('Cannot Stop Agent');
+    expect(stop).toBeDisabled();
+    fireEvent.click(stop);
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  const expandedRow = (os: 'windows' | 'macos' | 'linux', onChange?: () => Promise<void>) => {
+    render(
+      <ServicesManager
+        deviceId="d1"
+        deviceOs={os}
+        onChangeStartupType={onChange}
+        services={[{ name: 'svc', displayName: 'svc-display', status: 'Running', startupType: 'Manual', account: '' }]}
+      />,
+    );
+    fireEvent.click(screen.getByText('svc-display'));
+    // The status filter is also a select, so match on the startup type options.
+    return screen
+      .queryAllByRole('combobox')
+      .filter((el) => within(el).queryByRole('option', { name: 'Automatic (Delayed)' }));
+  };
+
+  it.each(['windows', 'macos', 'linux'] as const)(
+    'on %s, shows the startup type as read-only text when no change handler is wired',
+    (os) => {
+      expect(expandedRow(os)).toHaveLength(0);
+      expect(screen.queryByRole('heading', { name: 'Change Startup Type' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('service-startup-type').textContent).toBe('Manual');
+    },
+  );
+
+  it('offers the startup type select when a change handler is wired', () => {
+    expect(expandedRow('windows', vi.fn().mockResolvedValue(undefined))).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Change Startup Type' })).toBeInTheDocument();
+    expect(screen.queryByTestId('service-startup-type')).not.toBeInTheDocument();
   });
 });

@@ -36,7 +36,7 @@ export const DOMAIN_VOCABULARY: Readonly<Record<AiToolDomain, string>> = {
   tickets: 'tickets, checklists, routing rules, time entries and timers, timesheets, business calendars, end-user messages',
   billing: 'invoices, quotes, contracts, catalog items, distributor products, Pax8 orders',
   accounts: 'organizations and sites, contacts, documents, deliverables, key dates, portal',
-  integrations: 'EDR (SentinelOne, Huntress), Microsoft 365, Google Workspace, cloud-to-cloud backup, PSA, webhooks, notification channels',
+  integrations: 'EDR (SentinelOne, Huntress), Microsoft 365, Google Workspace, PSA, webhooks, notification channels',
   admin: 'reports, data export, agent versions and logs, saved filters, invites, tenant deletion, users and roles',
   ai: 'AI agents and their runs, stored result artifacts, workspace runs',
 };

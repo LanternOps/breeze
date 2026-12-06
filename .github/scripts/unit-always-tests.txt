@@ -364,6 +364,7 @@ apps/api/src/jobs/offlineDetector.legacyClosure.contract.test.ts
 apps/api/src/jobs/offlineDetector_reeval.test.ts
 apps/api/src/jobs/queueSchemas.eventEnvelope.types.test.ts
 apps/api/src/jobs/reportScheduleWorker.contract.test.ts
+apps/api/src/jobs/retentionEnforceDefaults.test.ts
 apps/api/src/jobs/scheduleRegistry.contract.test.ts
 apps/api/src/jobs/ticketOutboxPublisher.test.ts
 apps/api/src/jobs/ticketSlaWorker.test.ts
@@ -551,6 +552,7 @@ apps/api/src/services/backupStorageWriteSessions.test.ts
 apps/api/src/services/bareMetalRebuildSchemas.test.ts
 apps/api/src/services/billableMinutes.moneyReaderSweep.test.ts
 apps/api/src/services/binaryStores.contract.test.ts
+apps/api/src/services/binaryStores.versionWindow.test.ts
 apps/api/src/services/binarySync.redirect.test.ts
 apps/api/src/services/builtinDeploymentPackages.test.ts
 apps/api/src/services/builtinProviderCheck.test.ts
@@ -704,6 +706,7 @@ apps/api/src/services/wisp/threadPostKinds.contract.test.ts
 apps/api/src/services/wispMetrics.test.ts
 apps/api/src/services/workerClusterCacheAudit.contract.test.ts
 apps/api/src/services/workerEntrypointClosure.contract.test.ts
+apps/api/src/services/workerRegistry.featureMaturity.contract.test.ts
 apps/api/src/services/workspace/workspaceLaunchTool.registration.test.ts
 apps/api/src/services/yaraBuiltinPack.test.ts
 apps/api/src/services/yaraSampleMatch.test.ts
@@ -794,6 +797,13 @@ apps/web/src/lib/__tests__/aiVocabulary.decisions.test.ts
 apps/web/src/lib/__tests__/aiVocabulary.tasks.test.ts
 apps/web/src/lib/__tests__/alertTemplatesRetired.test.ts
 apps/web/src/lib/__tests__/alertingVerification.test.ts
+apps/web/src/lib/__tests__/featureMaturity.contract.test.ts
+apps/web/src/lib/__tests__/legacyPoliciesRedirect.test.ts
+apps/web/src/lib/__tests__/maturityBadgeAstro.test.ts
+apps/web/src/lib/__tests__/maturityDocs.test.ts
+apps/web/src/lib/__tests__/maturityPlacements.a.test.ts
+apps/web/src/lib/__tests__/maturityPlacements.b.test.ts
+apps/web/src/lib/__tests__/maturityPlacements.c.test.ts
 apps/web/src/lib/__tests__/network-asset-single-writer.test.ts
 apps/web/src/lib/__tests__/no-bare-hash-anchor.test.ts
 apps/web/src/lib/__tests__/no-clipped-tables.test.ts
@@ -840,6 +850,7 @@ apps/web/src/locales/deviceFilesystemTabKeys.test.ts
 apps/web/src/locales/filterAddDropdownKeys.test.ts
 apps/web/src/locales/humanizedKeyRegression.test.ts
 apps/web/src/locales/monitoringNoInternalWaveNames.test.ts
+apps/web/src/locales/navigationNames.test.ts
 apps/web/src/locales/partnerBrandingCopy.test.ts
 apps/web/src/locales/printersPluralCoverage.test.ts
 apps/web/src/locales/restorePointsLanguage.test.ts
@@ -857,6 +868,7 @@ apps/web/src/pages/__tests__/aiChatRedirects.test.ts
 apps/web/src/pages/devices/__tests__/networkRedirect.test.ts
 apps/web/src/pages/remote/bareLayoutToastHost.test.ts
 apps/web/src/pages/settings/__tests__/checklistTemplatesRedirect.test.ts
+apps/web/src/pages/settings/__tests__/retiredIntegrationTabsRedirect.test.ts
 apps/web/src/pages/settings/webhooks/__tests__/redirect.test.ts
 apps/web/src/stores/processStreamEvent.test.ts
 apps/web/src/styles/densityIsolation.test.ts
@@ -888,3 +900,5 @@ packages/shared/src/validators/softwareDownloadPolicy.parity.test.ts
 packages/shared/src/validators/wakeStatus.observation.test.ts
 packages/shared/src/zodJitlessEntry.test.ts
 packages/shared/src/zodJitlessShim.test.ts
+apps/api/src/db/ticketReplyReviewSend.migration.test.ts
+apps/api/src/services/approvals/preverifiedAssurance.contract.test.ts

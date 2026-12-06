@@ -295,9 +295,9 @@
       "off": "Für jede Organisation aus"
     },
     "aiAccessHelp": "Dies ist der KI-Ein/Aus-Schalter für Ihre Kunden, keine Budgeteinstellung. Wenn er festgelegt ist, ersetzt er den eigenen KI-Schalter jeder Organisation. Die Budgetfelder unten gelten in jedem Fall.",
-    "offWarning": "KI ist für jede Organisation dieses Partners ausgeschaltet. Chat, Helper, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, bis Sie dies ändern.",
+    "offWarning": "KI ist für jede Organisation dieses Partners ausgeschaltet. Chat, Breeze Assist, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, bis Sie dies ändern.",
     "offConfirmTitle": "KI für jede Organisation ausschalten?",
-    "offConfirmMessage": "Jede Organisation dieses Partners verliert die KI: Chat, Helper, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, und Organisationen können sie nicht selbst wieder einschalten. Erst beim Speichern ändert sich etwas.",
+    "offConfirmMessage": "Jede Organisation dieses Partners verliert die KI: Chat, Breeze Assist, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, und Organisationen können sie nicht selbst wieder einschalten. Erst beim Speichern ändert sich etwas.",
     "offConfirmAction": "KI ausschalten",
     "monthlyBudget": "Monatsbudget ($)",
     "dailyBudget": "Tagesbudget ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Skript-Generator",
       "script_reviewer": "Skript-Prüfer",
       "office_chat": "Office-Add-in-Chat",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze wählt das größte Profil, das in das bekannte Kontextfenster des Modells passt. Solange das Fenster unbekannt ist, bleiben alle Tools verfügbar.",
           "full": "Alle Tools, die jede Funktion heute anbietet.",
-          "standard": "Alltägliche Helpdesk-Tools und ein kürzerer Prompt (etwa 40 Tools im Chat, weniger im Helper, im Skript-Generator und in Office).",
+          "standard": "Alltägliche Helpdesk-Tools und ein kürzerer Prompt (etwa 40 Tools im Chat, weniger in Breeze Assist, im Skript-Generator und in Office).",
           "minimal": "Etwa ein Dutzend Nur-Lese-Tools und ein kurzer Prompt, für kleine lokale Modelle.",
           "custom": "Nur die Tool-Bereiche und Tools, die Sie angeben, für jede Funktion, die dieses Modell verwendet."
         },
@@ -3084,7 +3084,11 @@
       "ticketAutonomousWrites": "Autonome Ticket-Schreibvorgänge",
       "ticketAutonomousWritesHint": "Nur Organisationsüberschreibung — autonome Ticket-Schreibvorgänge erfordern den Aktionsmodus und diese Opt-in-Einstellung auf Organisationsebene",
       "ticketWorkRuns": "Ticket-Geräte diagnostizieren",
-      "ticketWorkRunsHint": "Nur Organisationsüberschreibung. Sobald das Gerät eines Tickets bestätigt ist, liest der Helpdesk-Agent dieses Gerät und fügt eine private Notiz mit seinen Erkenntnissen hinzu. Ohne Genehmigung ändert er nichts.",
+      "ticketWorkRunsHint": "Nur Organisationsüberschreibung. Sobald das Gerät eines Tickets bestätigt ist, liest der Helpdesk-Agent dieses Gerät und fügt eine private Notiz mit seinen Erkenntnissen hinzu. Ohne Genehmigung ändert er nichts. Ihre Notizen sind für alle sichtbar, die die privaten Notizen des Tickets lesen können.",
+      "ticketReplyMode": "Kundenantworten",
+      "ticketReplyModeDraft": "Entwurf, den ein Techniker sendet",
+      "ticketReplyModeReview": "Als KI-Assistent senden, nachdem ein Techniker zugestimmt hat",
+      "ticketReplyModeHint": "Nur Organisation. Ein Techniker genehmigt jede Antwort. Der Kunde erfährt, dass ein KI-Assistent sie verfasst hat.",
       "alertCategories": "Alarmkategorien",
       "alertCategoriesHint": "Nur Alarme, deren Vorlagenkategorie hier aufgeführt ist, wecken diesen Agenten. Leer lassen für jede Kategorie. Patch-Alarme tragen „patching“.",
       "alertCategoriesPlaceholder": "z. B. patching, monitor",
@@ -5223,7 +5227,8 @@
         "patch": "Läuft nach Zeitplan oder bei manueller Auslösung, um fehlende Patches zu prüfen.",
         "helpdesk": "Läuft, wenn ein Ticket erstellt wird, die erste Antwort erhält oder als gelöst markiert wird.",
         "maintenanceWindows": "Wartet Wartungsfenster ab.",
-        "ticketWrites": "Schreibt Ticket-Updates, ohne auf einen Techniker zu warten."
+        "ticketWrites": "Schreibt Ticket-Updates, ohne auf einen Techniker zu warten.",
+        "ticketReplyReview": "Kundenantworten werden als KI-Assistent gesendet, nachdem ein Techniker sie genehmigt hat"
       },
       "canRead": "Geräte-, Warnungs- und Flottendaten für {{scope}}: Inventar, Metriken, Protokolle, Patches, Backups, Tickets und Prüfhistorie ({{count}} schreibgeschützte Tools, immer aktiv).",
       "mayProposeNone": "Dieser Agent schlägt noch keine Operationen vor.",
@@ -9309,6 +9314,21 @@
       "tenantNotProven": "Weisen Sie den Microsoft-Mandanten dieser Organisation nach, bevor Sie ein Bereitstellungs-Token erstellen.",
       "limit": "Diese Organisation hat bereits zwei aktive Bereitstellungs-Token. Widerrufen Sie zuerst eines.",
       "notFound": "Dieses Bereitstellungs-Token existiert nicht mehr."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Hinweis auf KI-Antworten",
+      "description": "Jede als KI-Assistent gesendete Antwort endet mit dieser Zeile. Das Präfix ist fest, damit Kunden immer wissen, dass ein KI-Assistent geantwortet hat.",
+      "label": "Hinweissatz",
+      "placeholder": "Ihr Unternehmen setzt einen KI-Assistenten ein, um Routineanfragen zu beantworten. Antworten Sie auf diese Nachricht, um unser Team zu erreichen.",
+      "orgNote": "Gilt für jede Organisation",
+      "save": "Speichern",
+      "lockedPrefix": "KI-Assistent ·",
+      "invalid": "Geben Sie einen einfachen Satz mit 20 bis 250 Zeichen ein, ohne Links oder doppelte geschweifte Klammern.",
+      "saved": "Hinweis gespeichert",
+      "saveError": "Hinweis konnte nicht gespeichert werden",
+      "loadFailed": "Hinweis konnte nicht geladen werden"
     }
   }
 }

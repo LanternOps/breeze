@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze organises managed infrastructure into a strict multi-tenant hierarchy. Every device belongs to a **Site**, every site belongs to an **Organisation**, and every organisation belongs to a **Partner**. All API queries automatically scope data to the caller's position in this hierarchy, ensuring tenant isolation by default.
 
@@ -281,6 +282,8 @@ Which tabs appear depends on the partner's
 Tickets.
 
 ### Organisation Default Settings
+
+<BetaNote feature="agent_update_policy" detail="This applies to the agent update policy." />
 
 The **Default settings** card on the organisation's settings (**General** tab) holds its default policies, auto-enrollment, agent update policy and maintenance window. Each of these four shows where its value comes from:
 

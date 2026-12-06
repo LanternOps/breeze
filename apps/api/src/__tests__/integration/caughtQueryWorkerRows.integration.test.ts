@@ -127,6 +127,15 @@ afterEach(async () => {
   await clearStatementFaults();
 });
 
+// Cloud Backup is a hidden feature (feature maturity registry); the consent-callback case
+// previews it so it keeps testing the failed insert.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('read-only gates and lookups degrade inside a held system context', () => {
   runDb('ticketAutonomy.evaluateTicketAutonomy: a failed run read denies with gate_evaluation_failed', async () => {
     const t = await tenant();
