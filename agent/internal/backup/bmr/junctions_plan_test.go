@@ -139,7 +139,7 @@ func TestPlanTargetPaths_MappedJunctionIsAPlannedLink(t *testing.T) {
 
 func TestPlanJunctions_NonWindowsHostWarningIsBounded(t *testing.T) {
 	var j []manifestJunction
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		j = append(j, manifestJunction{SourcePath: fmt.Sprintf(`C:\j\%02d`, i), Target: `C:\t`})
 	}
 	jp := planJunctions(j, nil, "darwin")
@@ -159,7 +159,7 @@ func TestPlanJunctions_NonWindowsHostWarningIsBounded(t *testing.T) {
 func TestJunctionInstall_PerJunctionWarningsAreBounded(t *testing.T) {
 	stubJunctionInstall(t, errors.New("boom"))
 	var j []manifestJunction
-	for i := 0; i < 15; i++ {
+	for i := range 15 {
 		j = append(j, manifestJunction{SourcePath: fmt.Sprintf(`C:\j\%02d`, i), Target: `C:\t`})
 	}
 	out := planJunctions(j, nil, "windows").install(context.Background())
@@ -241,7 +241,7 @@ func TestJunctionInstall_FidelityWarningsCappedSeparately(t *testing.T) {
 	}
 	t.Cleanup(func() { installJunctionFn = orig })
 	var j []manifestJunction
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		j = append(j, manifestJunction{SourcePath: fmt.Sprintf(`C:\j\%02d`, i), Target: `C:\t`})
 	}
 	j = append(j, manifestJunction{SourcePath: `C:\j\bad`, Target: `\\srv\share`})

@@ -341,7 +341,7 @@ func splitDrivePath(p string) (volume, rest string, err error) {
 		return "", "", fmt.Errorf("%s is not a drive-letter absolute path", p)
 	}
 	var comps []string
-	for _, c := range strings.Split(p[3:], `\`) {
+	for c := range strings.SplitSeq(p[3:], `\`) {
 		switch c {
 		case "":
 			continue
