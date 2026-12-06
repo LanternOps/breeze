@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -197,7 +196,7 @@ func (a heartbeatPrincipalAPI) post(ctx context.Context, suffix string, body any
 var errAssistIdentityOff = errors.New("assist credential mint disabled")
 
 // A negative delay selects the next rolling-window slot. A valid zero delay
-// leaves only the agent's own interval and rolling budgets in force.
+// leaves the agent's failure backoff, interval and rolling budgets in force.
 type principalRateLimit struct{ delay time.Duration }
 
 func (*principalRateLimit) Error() string { return "assist credential mint refused: HTTP 429" }
@@ -205,7 +204,7 @@ func (*principalRateLimit) Error() string { return "assist credential mint refus
 func principalRateLimitFrom(h http.Header) *principalRateLimit {
 	value := strings.TrimSpace(h.Get("Retry-After"))
 	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
-		const maxSeconds = uint64(math.MaxInt64 / int64(time.Second))
+		const maxSeconds = uint64(principalRateWindow / time.Second)
 		return &principalRateLimit{delay: time.Duration(min(seconds, maxSeconds)) * time.Second}
 	}
 	retry, err := http.ParseTime(value)
@@ -216,7 +215,7 @@ func principalRateLimitFrom(h http.Header) *principalRateLimit {
 	if err != nil {
 		serverNow = time.Now()
 	}
-	return &principalRateLimit{delay: max(0, retry.Sub(serverNow))}
+	return &principalRateLimit{delay: min(principalRateWindow, max(0, retry.Sub(serverNow)))}
 }
 
 // The API string validator measures UTF-16 code units. Slice only between

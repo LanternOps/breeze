@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -95,7 +96,7 @@ func TestPrincipal429IsOwnerScoped(t *testing.T) {
 	}{
 		{"rolling window", "", time.Hour},
 		{"invalid header", "later", time.Hour},
-		{"server delay", "7200", 2 * time.Hour},
+		{"server delay", "7200", time.Hour},
 		{"server date", "Sun, 06 Dec 2026 10:10:00 GMT", 10 * time.Minute},
 		{"explicit zero still uses local interval", "0", principalOwnerInterval},
 	} {
@@ -131,6 +132,62 @@ func TestPrincipal429IsOwnerScoped(t *testing.T) {
 			h.advance(time.Second)
 			if calls["alice"] != 2 {
 				t.Fatalf("calls at deadline: %v", calls)
+			}
+		})
+	}
+}
+
+func TestPrincipalRefresh429UsesDoublingBackoff(t *testing.T) {
+	h := newPrincipalHarness(t)
+	h.addSession(t, "a", 1, "alice")
+	h.m.setMintAllowed(true)
+	h.m.reconcile() // Acquire a full-hour credential before the server starts throttling.
+	refreshStart := h.clock.Add(48 * time.Minute)
+	var offsets []time.Duration
+	principalHTTPFixture(h, func(req *http.Request) (*http.Response, error) {
+		offsets = append(offsets, h.clock.Sub(refreshStart))
+		resp := failoverResponse(req, http.StatusTooManyRequests, "{}")
+		resp.Header.Set("Retry-After", "2")
+		return resp, nil
+	})
+	h.advance(48 * time.Minute)
+	for range 120 {
+		h.advance(5 * time.Second)
+	}
+	want := []time.Duration{0, 10 * time.Second, 30 * time.Second, 70 * time.Second, 150 * time.Second, 310 * time.Second}
+	if !slices.Equal(offsets, want) {
+		t.Errorf("refresh attempts at %v, want %v", offsets, want)
+	}
+	if got := len(h.m.attempts); got != 1+len(want) {
+		t.Errorf("device attempts after ten minutes = %d, want %d", got, 1+len(want))
+	}
+}
+
+func TestPrincipal429DelayBoundAndIdleEviction(t *testing.T) {
+	for _, header := range []string{"99999999", "Sat, 01 Jan 2050 00:00:00 GMT", "18446744073709551615"} {
+		t.Run(header, func(t *testing.T) {
+			h := newPrincipalHarness(t)
+			principalHTTPFixture(h, func(req *http.Request) (*http.Response, error) {
+				resp := failoverResponse(req, http.StatusTooManyRequests, "{}")
+				resp.Header.Set("Date", h.clock.UTC().Format(http.TimeFormat))
+				resp.Header.Set("Retry-After", header)
+				return resp, nil
+			})
+			a := h.addSession(t, "a", 1, "alice")
+			h.m.setMintAllowed(true)
+			h.m.reconcile()
+			if got := h.m.ownerStates["alice"].serverUntil.Sub(h.clock); got != time.Hour {
+				t.Errorf("owner delay = %v, want 1h", got)
+			}
+			h.m.sessionClosed(a.session)
+			h.sessions = nil
+			h.advance(time.Hour - time.Second)
+			if h.m.ownerStates["alice"] == nil {
+				t.Fatal("expected to retain idle owner through its rolling window")
+			}
+			h.advance(time.Second)
+			if h.m.ownerStates["alice"] != nil {
+				t.Fatal("expected idle owner eviction at one hour")
 			}
 		})
 	}

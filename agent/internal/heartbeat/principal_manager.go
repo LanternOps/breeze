@@ -391,12 +391,12 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 	switch {
 	case errors.As(err, &limited):
 		state.rateLimited(now, limited.delay)
+		state.recordFailure(now)
 	case authorized && errors.Is(err, errAssistIdentityOff):
 		m.setMintAllowedLocked(false)
 		m.poke()
 	case authorized && (err != nil || !expires.After(now)):
-		state.failures++
-		state.retryAt = now.Add(doublingBackoff(state.failures, principalMintRetryMin, principalMintRetryMax))
+		state.recordFailure(now)
 		log.Warn("assist credential mint failed; will retry")
 	}
 	m.finishMintLocked(l)

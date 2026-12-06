@@ -6,6 +6,7 @@ import (
 )
 
 const (
+	principalRateWindow      = time.Hour
 	principalHourlyBudget    = 48
 	principalNewOwnerBudget  = 24
 	principalOwnerNewBudget  = 4
@@ -31,8 +32,13 @@ func (s *principalOwnerState) resetFailures() {
 	s.retryAt = time.Time{}
 }
 
+func (s *principalOwnerState) recordFailure(now time.Time) {
+	s.failures++
+	s.retryAt = now.Add(doublingBackoff(s.failures, principalMintRetryMin, principalMintRetryMax))
+}
+
 func (s *principalOwnerState) trim(now time.Time) {
-	cut := now.Add(-time.Hour)
+	cut := now.Add(-principalRateWindow)
 	for len(s.attempts) > 0 && !s.attempts[0].at.After(cut) {
 		s.attempts = s.attempts[1:]
 	}
@@ -63,14 +69,14 @@ func (s *principalOwnerState) rateLimited(now time.Time, delay time.Duration) {
 	if delay >= 0 {
 		s.serverUntil = now.Add(delay)
 	} else if len(s.attempts) > 0 {
-		s.serverUntil = s.attempts[0].at.Add(time.Hour)
+		s.serverUntil = s.attempts[0].at.Add(principalRateWindow)
 	} else {
-		s.serverUntil = now.Add(time.Hour)
+		s.serverUntil = now.Add(principalRateWindow)
 	}
 }
 
 func (m *principalTokenManager) evictableLocked(key string, s *principalOwnerState, now time.Time) bool {
-	return m.leases[key] == nil && now.Sub(s.lastUsed) >= time.Hour && !now.Before(s.serverUntil)
+	return m.leases[key] == nil && now.Sub(s.lastUsed) >= principalRateWindow && !now.Before(s.serverUntil)
 }
 
 func (m *principalTokenManager) pruneOwnerStatesLocked(now time.Time) {
@@ -112,7 +118,7 @@ func (m *principalTokenManager) mintBudgetAvailableLocked(l *principalLease, now
 	if s := m.ownerStates[l.owner.key]; s != nil && !s.permits(now, newIssuance) {
 		return false
 	}
-	cut := now.Add(-time.Hour)
+	cut := now.Add(-principalRateWindow)
 	for len(m.attempts) > 0 && !m.attempts[0].After(cut) {
 		m.attempts = m.attempts[1:]
 	}
