@@ -1,6 +1,6 @@
 import { isIP } from 'net';
 import { parseCimdAllowedHosts } from '../oauth/cimdHosts';
-import { MAX_BOOTSTRAP_TOKEN_TTL_MINUTES, OEM_LANES } from '@breeze/shared';
+import { MAX_BOOTSTRAP_TOKEN_TTL_MINUTES, OEM_LANES, parsePreviewFeatures } from '@breeze/shared';
 import { parseUnattendedPrincipals } from '../services/mcpUnattendedPrincipals';
 import { knownVendorPairs, VENDOR_CANARY_MAX_PARTNERS } from '../services/vendorCanary';
 import { TICKET_IMPORT_LIMIT_ENV_VARS } from '../services/ticketImport/importLimits';
@@ -885,6 +885,8 @@ const envObjectSchema = z
     // Tool Catalog W3 (#5218). Platform kill switch for Flows, read at runtime
     // by flowsEnabled() in env.ts. Boolean-format validation only.
     FLOWS_ENABLED: z.string().optional(),
+    // Unsupported preview of hidden features; never refuses boot (collectWarnings reports it).
+    BREEZE_PREVIEW_FEATURES: z.string().optional(),
     LEARNED_NETWORKS_INGEST_ENABLED: z.string().optional(),
     // Tool catalog W04 (#5219): approval window of a parked Tier-3 flow step,
     // in hours (flowApprovalTtlHours() in env.ts). Integer 1..168 when set.
@@ -3141,10 +3143,38 @@ interface ConfigWarning {
   message: string;
 }
 
+const MAX_LOGGED_PREVIEW_TOKENS = 5;
+/** Shaped like a feature key (or the `*` some operators try). Anything else is counted, never echoed. */
+const LOGGABLE_PREVIEW_TOKEN = /^(?:[a-z0-9_]{1,40}|\*)$/;
+
 function collectWarnings(env: Record<string, string | undefined>): ConfigWarning[] {
   const warnings: ConfigWarning[] = [];
   const nodeEnv = env.NODE_ENV ?? 'development';
   const isProduction = nodeEnv === 'production';
+
+  // BREEZE_PREVIEW_FEATURES un-hides hidden features for testing. It must never
+  // fail boot (a graduated key left in an operator's .env must not break an
+  // upgrade), so unknown or non-hidden tokens are reported and ignored.
+  {
+    const preview = parsePreviewFeatures(env.BREEZE_PREVIEW_FEATURES);
+    if (preview.keys.length > 0) {
+      warnings.push({
+        key: 'BREEZE_PREVIEW_FEATURES',
+        message: `Unsupported preview features enabled: ${preview.keys.join(', ')}; this lifts the hidden state only, permissions and other switches still apply.`,
+      });
+    }
+    if (preview.ignored.length > 0) {
+      // The tokens are operator input that could be anything (a pasted secret): only tokens
+      // shaped like a key are echoed, at most a few; the rest are counted.
+      const shown = preview.ignored.filter((t) => LOGGABLE_PREVIEW_TOKEN.test(t)).slice(0, MAX_LOGGED_PREVIEW_TOKENS);
+      const more = preview.ignored.length - shown.length;
+      const listed = shown.length > 0 ? shown.join(', ') : 'none shown';
+      warnings.push({
+        key: 'BREEZE_PREVIEW_FEATURES',
+        message: `BREEZE_PREVIEW_FEATURES ignored unknown or non-hidden keys: ${listed}${more > 0 ? ` (${more} more)` : ''}.`,
+      });
+    }
+  }
 
   // MCP_UNATTENDED_TIER3_PRINCIPALS lifts interactive approval for the named
   // principals, so a deploy that sets it must say so at boot, and an entry

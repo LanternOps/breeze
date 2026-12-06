@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getAllRegisteredToolNames } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { RAW_TEXT_FIELDS_BY_TOOL, compactToolResultForChat } from './aiToolOutput';
 
 /**
@@ -102,7 +102,7 @@ function toolsRegisteredIn(source: string, registered: ReadonlySet<string>): str
   return [...names].sort();
 }
 
-const registered = new Set(getAllRegisteredToolNames());
+const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
 const deviceTextFiles = readdirSync(SERVICES_DIR)
   .filter((file) => /^aiTools.*\.ts$/.test(file) && !file.includes('.test.'))
   .map((file) => ({ file, source: readFileSync(join(SERVICES_DIR, file), 'utf8') }))

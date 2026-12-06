@@ -57,6 +57,103 @@ const validEnv = {
 };
 
 describe('validateConfig', () => {
+  describe('BREEZE_PREVIEW_FEATURES (feature maturity registry)', () => {
+    const previewWarnings = (spy: { mock: { calls: unknown[][] } }): string[] =>
+      spy.mock.calls
+        .flat()
+        .filter((m): m is string => typeof m === 'string' && m.includes('BREEZE_PREVIEW_FEATURES'));
+
+    it('emits no preview warning when unset', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(0);
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns once, naming the key, for a hidden feature key', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'asset_circuits' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('Unsupported preview features enabled: asset_circuits');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns about unknown and non-hidden tokens without refusing boot', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'nope,dr_plans' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('nope');
+        expect(w[0]).toContain('dr_plans');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('bounds what an ignored token can put in the log (control characters, length, count)', () => {
+      const secret = `sk_live_${'x'.repeat(200)}`;
+      const many = Array.from({ length: 12 }, (_, i) => `nope${i}`).join(',');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: `${secret},bad\u001b[31mred,${many}` }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).not.toContain(secret);
+        expect(w[0]).not.toContain('x'.repeat(40));
+        // Not even a prefix of something that is not shaped like a key.
+        expect(w[0]).not.toContain('sk_live');
+        expect(w[0]).not.toContain('bad');
+        expect(w[0]).toContain('nope0');
+        expect(w[0]).not.toMatch(/[\u0000-\u001f\u007f]/);
+        expect(w[0]).toMatch(/\(\d+ more\)/);
+        expect(w[0]!.length).toBeLessThan(600);
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('emits no preview warning when the variable is absent', () => {
+      const saved = process.env.BREEZE_PREVIEW_FEATURES;
+      delete process.env.BREEZE_PREVIEW_FEATURES;
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        withEnv({ ...validEnv }, () => {
+          expect(() => validateConfig()).not.toThrow();
+          expect(previewWarnings(warnSpy)).toHaveLength(0);
+        });
+      } finally {
+        warnSpy.mockRestore();
+        if (saved !== undefined) process.env.BREEZE_PREVIEW_FEATURES = saved;
+      }
+    });
+
+    // A graduated or mistyped key left in an operator's .env must never fail an upgrade, in any
+    // deployment shape (production is where the boot refusals live).
+    it.each([
+      { shape: 'production, hosted', NODE_ENV: 'production', IS_HOSTED: 'true' },
+      { shape: 'production, self-hosted', NODE_ENV: 'production', IS_HOSTED: 'false' },
+      { shape: 'development, self-hosted', NODE_ENV: 'development', IS_HOSTED: 'false' },
+    ])('still boots and warns ($shape)', ({ NODE_ENV, IS_HOSTED }) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({
+        ...validEnv,
+        NODE_ENV,
+        IS_HOSTED,
+        CORS_ALLOWED_ORIGINS: 'https://app.breeze.io',
+        TRUST_PROXY_HEADERS: 'true',
+        BREEZE_PREVIEW_FEATURES: 'asset_circuits,graduated_key,*',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(2);
+      });
+      warnSpy.mockRestore();
+    });
+  });
+
   afterEach(() => {
     // Reset singleton between tests by reimporting is not practical,
     // but validateConfig() can be called multiple times safely

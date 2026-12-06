@@ -10,6 +10,7 @@ import { isCallerVerificationEnabled } from '../services/callerVerification/gate
 import { isPartnerLaneConfigured } from '../services/emailDomains/config';
 import { oemUpdatesFlagOn } from '../services/oemUpdates/flags';
 import { ERROR_CODES } from '@breeze/shared';
+import { previewedFeatureKeys } from '../services/featureMaturity';
 
 export const configRoutes = new Hono();
 
@@ -65,6 +66,10 @@ configRoutes.get('/', (c) => {
       // removes it. Nothing reads it yet.
       browserDesktop: browserDesktopEnabled(),
     },
+    // Feature maturity registry: hidden features this server un-hides
+    // (BREEZE_PREVIEW_FEATURES ∩ registry hidden keys), registry order. Absent
+    // or [] ⇒ every hidden feature stays hidden in the web.
+    previewFeatures: previewedFeatureKeys(),
     cfAccessLogin: {
       enabled: cfAccessTrustEnabled(),
     },
