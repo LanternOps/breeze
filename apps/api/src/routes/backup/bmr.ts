@@ -1845,6 +1845,24 @@ bmrPublicRoutes.get(
       try {
         target = await getAuthenticatedRecoveryDownloadTarget(row, path);
       } catch (error) {
+        // An absent object (e.g. no system-state/ folder in a file-only
+        // snapshot) is a routine probe, not a server fault: answer 404 with a
+        // generic body so the agent does not count the step as failed (#13337).
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        const name = (error as { name?: string } | undefined)?.name;
+        if (code === 'ENOENT' || code === 'ENOTDIR' || name === 'NotFound' || name === 'NoSuchKey') {
+          writeRecoveryDownloadAudit(c, {
+            orgId: row.orgId,
+            resourceId: row.id,
+            snapshotId: row.snapshotId,
+            result: 'failure',
+            path,
+            tokenSource,
+            statusCode: 404,
+            reason: 'Recovery object not found',
+          });
+          return c.json({ error: 'Recovery object not found' }, 404);
+        }
         writeRecoveryDownloadAudit(c, {
           orgId: row.orgId,
           resourceId: row.id,

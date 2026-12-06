@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
+import type { ApprovalReauthMode } from '@/lib/approvalReauth';
 
-export type ApprovalReauthMode = 'password' | 'totp';
+export type { ApprovalReauthMode };
 
 interface ApprovalReauthFieldProps {
   approvalId: string;
@@ -18,7 +19,7 @@ interface ApprovalReauthFieldProps {
  * on top of the approver-device proof. The server takes the account password
  * (`reauthPassword`) or a code from the approver's authenticator app
  * (`reauthMfaCode`, which also counts as the decision's second factor) and
- * checks it with this one approve. The inbox holds the value in memory until
+ * checks it with this one approve. The surface holds the value in memory until
  * that approve and clears it as it is sent; nothing here stores it.
  */
 export function ApprovalReauthField({
@@ -86,4 +87,28 @@ export function ApprovalReauthField({
       </p>
     </div>
   );
+}
+
+/**
+ * #13279: the critical re-auth as every approve surface shows it: the field,
+ * or, for an account with nothing to re-authenticate with, the notice that says
+ * how to get a factor. One component so the inbox, the chat approval card and
+ * the run card ask the same way.
+ */
+export function ApprovalReauthEntry(props: ApprovalReauthFieldProps) {
+  const { t } = useTranslation('approvals');
+  if (props.modes.length === 0) {
+    return (
+      <p
+        className="mt-3 text-sm text-muted-foreground"
+        data-testid={`approval-reauth-unavailable-${props.approvalId}`}
+      >
+        {t('reauth.unavailable')}{' '}
+        <a className="font-medium underline underline-offset-4" href="/settings/profile">
+          {t('reauth.openProfile')}
+        </a>
+      </p>
+    );
+  }
+  return <ApprovalReauthField {...props} />;
 }

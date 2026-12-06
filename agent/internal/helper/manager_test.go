@@ -29,6 +29,19 @@ func isolateFromHostHelper(mgr *Manager, dir string) {
 	mgr.binaryVersionFunc = func(string) (string, error) { return "", errBinaryVersionUnsupported }
 }
 
+// placeUnversionedBinary puts a file at mgr.binaryPath so isInstalled() is
+// true. InstalledVersion reports "" when the binary is absent (#13141), so a
+// test of the status-file fallback needs the binary present.
+func placeUnversionedBinary(t *testing.T, mgr *Manager) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(mgr.binaryPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mgr.binaryPath, []byte("bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestApplyDisabledStopsRunningHelperAfterRestart(t *testing.T) {
 	tmpDir := t.TempDir()
 	statusPath := filepath.Join(tmpDir, "sessions", "501", "helper_status.yaml")
@@ -490,6 +503,7 @@ func TestInstalledVersionSessionStatus(t *testing.T) {
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
 	isolateFromHostHelper(mgr, tmpDir)
+	placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 	mgr.sessions["100"] = newSessionState("100", tmpDir)
 
 	if got := mgr.InstalledVersion(); got != "0.113.0" {
@@ -508,6 +522,7 @@ func TestInstalledVersionLegacyFallback(t *testing.T) {
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
 	isolateFromHostHelper(mgr, tmpDir)
+	placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 
 	if got := mgr.InstalledVersion(); got != "0.111.1" {
 		t.Fatalf("InstalledVersion() fallback = %q, want %q", got, "0.111.1")
@@ -561,6 +576,7 @@ func TestInstalledVersionPrefersOnDiskBinaryVersion(t *testing.T) {
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
 	mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper.exe")
+	placeUnversionedBinary(t, mgr)
 	mgr.sessions["2"] = newSessionState("2", tmpDir) // no status file
 	mgr.binaryVersionFunc = func(path string) (string, error) {
 		if path != mgr.binaryPath {
@@ -588,6 +604,8 @@ func TestInstalledVersionOnDiskWinsOverSessionStatus(t *testing.T) {
 	}
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper")
+	placeUnversionedBinary(t, mgr) // on disk; the stub supplies its version
 	mgr.sessions["1"] = newSessionState("1", tmpDir)
 	mgr.binaryVersionFunc = func(string) (string, error) { return "0.114.0", nil }
 
@@ -612,6 +630,8 @@ func TestInstalledVersionFallsBackToStatusWhenBinaryVersionUnreadable(t *testing
 		t.Run(name, func(t *testing.T) {
 			mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 			mgr.baseDir = tmpDir
+			mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper")
+			placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 			mgr.sessions["1"] = newSessionState("1", tmpDir)
 			mgr.binaryVersionFunc = func(string) (string, error) { return "", readErr }
 			if got := mgr.InstalledVersion(); got != "0.113.0" {

@@ -10,6 +10,7 @@ import { findProfilePathInScript } from '../aiScriptProfilePathScan';
 import { resolveStrictAcknowledgement } from '../approvals/strictAcknowledgement';
 import type { AuditEventInput } from '../auditEvents';
 import { assertApprovalAssurance, StepUpRequiredError } from '../authenticatorAssurance';
+import { stepUpRequiredBody } from '../stepUpRequiredBody';
 import { deliverDeferredDispatch } from '../scriptDeferredDelivery';
 import { dispatchScriptToDevice } from '../scriptDispatch';
 import { captureException } from '../sentry';
@@ -205,7 +206,7 @@ export async function runReviewFailedOverride(args: {
     });
   } catch (err) {
     if (err instanceof StepUpRequiredError) {
-      return { ok: false, status: 403, body: { error: 'step_up_required', requiredLevel: err.requiredLevel } };
+      return { ok: false, status: 403, body: stepUpRequiredBody(err) };
     }
     throw err;
   }

@@ -79,6 +79,7 @@ import {
   isImmutableBuiltin,
   nullOrgCatalogBranches,
   platformSchema,
+  duplicateVersionRefusal,
   prepareSoftwareVersionCreate,
   prepareSoftwareVersionUpdate,
   resolveCatalogListScope,
@@ -736,7 +737,9 @@ softwareRoutes.post(
       }
 
       const fileType = ext.slice(1); // remove leading dot
-      const architecture = typeof fields.architecture === 'string' ? fields.architecture : null;
+      const architecture = typeof fields.architecture === 'string' ? fields.architecture.trim() || null : null;
+      const duplicate = await duplicateVersionRefusal(catalogId, version, architecture);
+      if (duplicate) return c.json(duplicate.body, duplicate.status);
       const releaseNotes = typeof fields.releaseNotes === 'string' ? fields.releaseNotes : null;
       let silentInstallArgs = typeof fields.silentInstallArgs === 'string' ? fields.silentInstallArgs : null;
       let silentUninstallArgs = typeof fields.silentUninstallArgs === 'string' ? fields.silentUninstallArgs : null;

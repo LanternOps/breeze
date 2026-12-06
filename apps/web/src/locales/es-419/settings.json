@@ -3159,6 +3159,7 @@
         "needs_attention": "Requiere atención",
         "partial": "Parcial",
         "no_action": "Sin acción necesaria",
+        "none": "Sin veredicto",
         "pending": "Pendiente"
       },
       "triggers": {

@@ -197,6 +197,21 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 		result.Error = planErr.Error()
 		return result, planErr
 	}
+	// Junctions are planned here too, before the first write: where each
+	// goes, what it points at, and which are skipped or refused. They are
+	// created after the files (step 3b).
+	junctions := planJunctions(manifest.Junctions, targetPlan, recoverHostGOOS)
+	// A run that stops before the junction pass (cancellation) still says
+	// how many recorded junctions it never recreated.
+	junctionPassRan := false
+	defer func() {
+		if junctionPassRan || len(manifest.Junctions) == 0 {
+			return
+		}
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"%d junction(s) recorded in the snapshot were not recreated: the recovery stopped before the junction pass", len(manifest.Junctions)))
+		slog.Warn("bmr: junctions not recreated, recovery stopped first", "recorded", len(manifest.Junctions))
+	}()
 
 	// 2. Download and apply system state.
 	if checkCancelled() {
@@ -250,6 +265,22 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 		return result, ctx.Err()
 	}
 
+	// 3b. Junctions, after every file, so none is written through one
+	// (#13338). A skipped junction is a warning; a failed one makes the run
+	// partial, like a failed file.
+	junctionResult := junctions.install(ctx)
+	junctionPassRan = true
+	result.FilesRestored += junctionResult.restored
+	result.FailedFiles += junctionResult.failed
+	result.Warnings = append(result.Warnings, junctionResult.warnings...)
+	junctionErr := junctionResult.err(len(manifest.Junctions))
+	if junctionErr != nil {
+		appendRecoveryError(result, junctionErr.Error())
+	}
+	if checkCancelled() {
+		return result, ctx.Err()
+	}
+
 	// 4. Post-restore validation.
 	if checkCancelled() {
 		return result, ctx.Err()
@@ -284,7 +315,7 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// "completed" (D15/O10) purely because filesErr/stateErr were both nil.
 	stateBlocksCompletion := stateResult.manifestFound && !stateResult.applied
 	switch {
-	case filesErr == nil && stateErr == nil && !stateBlocksCompletion:
+	case filesErr == nil && junctionErr == nil && stateErr == nil && !stateBlocksCompletion:
 		result.Status = "completed"
 	case result.FilesRestored > 0 || result.StateApplied:
 		result.Status = "partial"
@@ -314,6 +345,9 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 		"status", result.Status,
 		"filesRestored", result.FilesRestored,
 		"failedFiles", result.FailedFiles,
+		"junctionsRecorded", len(manifest.Junctions),
+		"junctionsRecreated", junctionResult.restored,
+		"junctionsSkipped", junctionResult.skipped,
 		"bytesRestored", result.BytesRestored,
 		"stateApplied", result.StateApplied,
 		"validated", result.Validated,
@@ -344,7 +378,11 @@ func appendRecoveryError(result *RecoveryResult, reason string) {
 type snapshotManifest struct {
 	ID    string         `json:"id"`
 	Files []manifestFile `json:"files"`
-	Size  int64          `json:"size"`
+	// Junctions mirrors backup.Snapshot.Junctions (#7325): NTFS junctions
+	// captured as links, recreated by the junction pass (junctions.go,
+	// #13338) after every file.
+	Junctions []manifestJunction `json:"junctions,omitempty"`
+	Size      int64              `json:"size"`
 }
 
 type manifestFile struct {
@@ -1198,7 +1236,7 @@ func restoreFiles(
 				continue
 			}
 			if link, through := plan.throughPlannedLink(targetPath, file.Kind == "symlink"); through {
-				addFailure("refusing to write %s: %s is a symlink restored by this recovery", targetPath, link)
+				addFailure("refusing to write %s: %s is a symlink or junction restored by this recovery", targetPath, link)
 				if consecutiveFailures >= maxConsecutiveDownloadFailures {
 					breakerTripped = true
 					break

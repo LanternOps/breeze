@@ -2309,7 +2309,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         // If agent reports no helper version, always upgrade (bootstraps first install
         // or recovers from broken helper that never wrote its status file) — bootstrap
         // is NOT subject to the org update policy. Version-to-version upgrades are.
-        if (!data.helperVersion) {
+        //
+        // #13141: 'awaiting_server_offer' means Assist is enabled and NOT
+        // installed, so it is a bootstrap too. Agents before the fix reported a
+        // deleted helper's last version alongside it (read from status files
+        // that outlive the install), which kept the device out of this branch.
+        if (!data.helperVersion || data.helperInstallIssue === 'awaiting_server_offer') {
           helperUpgradeTo = latestHelperVersion;
         } else if (updateGateAllows && compareAgentVersions(latestHelperVersion, data.helperVersion) > 0) {
           helperUpgradeTo = latestHelperVersion;

@@ -359,6 +359,10 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // under its registry name.
   consumers('parkedDeviceExpiry'),
   consumers('parkedDevicePurge'),
+  // #8318 wave D-2 — the daily deploy-key expiry warning. One Worker,
+  // unconditional (it skips its own work while the platform flag is off),
+  // attached under its registry name.
+  consumers('deployKeyExpiryWarning'),
   // #8318 wave 1b — reinstall reattach: the per-minute intent expiry sweep.
   // One Worker, unconditional, attached under its registry name.
   consumers('deviceReattachIntentSweep'),
