@@ -89,6 +89,14 @@ type RebootState struct {
 	DeadlineAction string    `json:"deadlineAction,omitempty"`
 	Held           bool      `json:"held,omitempty"`
 	HeldAt         time.Time `json:"heldAt,omitempty"`
+
+	// OSCountdownArmed reports that the restart has been handed to the OS and
+	// its countdown is still running (#12796): RebootScheduled is false from
+	// that moment, but the machine has not gone down yet. The heartbeat keeps
+	// reporting the restart, and the person's last decision with it, while
+	// this is true. Not on the wire: the heartbeat's RebootStatusReport is the
+	// contract, and the reboot-status command result stays as it was.
+	OSCountdownArmed bool `json:"-"`
 }
 
 // RebootOptions carries everything about a schedule that is not part of the
@@ -272,6 +280,9 @@ func (r *RebootManager) State() RebootState {
 	pending, _ := DetectPendingReboot()
 	r.state.PendingReboot = pending
 	st := r.state
+	// osAborting is left out: Cancel has already cleared ScheduledAt by then,
+	// so the heartbeat reports nothing either way.
+	st.OSCountdownArmed = r.osCountdownRunningLocked()
 	if r.lastUserAction != nil {
 		a := *r.lastUserAction
 		st.LastUserAction = &a
@@ -1108,10 +1119,17 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 func (r *RebootManager) OSCountdownArmed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.osInvoking || r.osAborting {
+	if r.osAborting {
 		return true
 	}
-	return r.osInvoked && r.nowFn().Before(r.osCountdownEnds)
+	return r.osCountdownRunningLocked()
+}
+
+// osCountdownRunningLocked: the OS is being, or has been, told to go down and
+// that countdown has not run out (osCountdownEnds bounds a countdown aborted
+// outside Breeze). Callers must hold r.mu.
+func (r *RebootManager) osCountdownRunningLocked() bool {
+	return r.osInvoking || (r.osInvoked && r.nowFn().Before(r.osCountdownEnds))
 }
 
 // finishOSInvokeLocked releases the invocation window: it clears osInvoking and
