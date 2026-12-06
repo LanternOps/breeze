@@ -11,9 +11,7 @@
   "connection.retry": "Yeniden dene",
   "connection.notConnected": "Bağlı değil",
   "connection.connect": "Bağlan",
-  "shell.nav.files": "Dosyalar",
   "shell.nav.chat": "Sohbet",
-  "shell.nav.history": "Geçmiş",
   "shell.chat.show": "Sohbeti göster",
   "shell.chat.hide": "Sohbeti gizle",
   "shell.flag": "İşaretle",
@@ -28,7 +26,6 @@
   "shell.loading": "Yükleniyor...",
   "history.title": "Geçmiş",
   "history.empty": "Henüz konuşma yok",
-  "deviceInfo.title": "Cihaz bilgileri",
   "deviceInfo.hostname": "Ana bilgisayar adı",
   "deviceInfo.os": "İşletim sistemi",
   "deviceInfo.status": "Durum",
@@ -84,5 +81,11 @@
   "chat.tool.failed": "{tool} kullanılamadı",
   "chat.tool.failedGeneric": "Sisteminiz kontrol edilemedi",
   "chat.tool.done": "{tool} kullanıldı",
-  "chat.tool.doneGeneric": "Sisteminiz kontrol edildi"
+  "chat.tool.doneGeneric": "Sisteminiz kontrol edildi",
+  "shell.tab.home": "Ana sayfa",
+  "shell.tab.assistant": "Asistan",
+  "shell.tab.requests": "Talepler",
+  "shell.tab.computer": "Bu bilgisayar",
+  "shell.tab.files": "Dosyalar",
+  "assistant.pastConversations": "Geçmiş konuşmalar"
 }

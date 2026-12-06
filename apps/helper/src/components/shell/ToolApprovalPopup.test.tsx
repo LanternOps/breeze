@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../stores/chatStore', () => ({ useChatStore: Object.assign(() => ({}), { getState: () => ({}), setState: () => {} }) }));
 vi.mock('../../stores/workspaceStore', () => ({ useWorkspaceStore: Object.assign(() => ({}), { getState: () => ({}), setState: () => {} }) }));
 
-import { ToolApprovalPopup } from './AppShell';
+import { ToolApprovalPopup } from './ToolApprovalPopup';
 
 const base = {
   executionId: 'e1', toolName: 'run_script', description: 'Run a script on HOST-1',

@@ -74,7 +74,7 @@ describe('locale selection and fallback', () => {
     ['pt-PT', 'pt-BR'],
   ])('%s uses the pt-BR catalog', (tag, expected) => {
     expect(catalogLocaleFor(tag)).toBe(expected);
-    expect(translate('shell.nav.history', tag)).toBe('Histórico');
+    expect(translate('connection.retry', tag)).toBe('Tentar novamente');
   });
 
   it.each([
@@ -87,14 +87,14 @@ describe('locale selection and fallback', () => {
     ['tr', 'tr-TR'],
   ])('%s uses the %s catalog', (tag, expected) => {
     expect(catalogLocaleFor(tag)).toBe(expected);
-    expect(translate('shell.nav.history', tag)).toBe(catalogFor(expected)['shell.nav.history']);
+    expect(translate('connection.retry', tag)).toBe(catalogFor(expected)['connection.retry']);
   });
 
   it.each(['xx-YY', '', 'en-US', '<script>', null, undefined])(
     '%s without a Helper catalog falls back to English deterministically',
     (tag) => {
       expect(catalogLocaleFor(tag as string)).toBe('en');
-      expect(translate('shell.nav.history', tag as string)).toBe('History');
+      expect(translate('connection.retry', tag as string)).toBe('Retry');
     },
   );
 

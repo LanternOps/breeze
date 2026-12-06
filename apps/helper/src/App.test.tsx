@@ -127,22 +127,14 @@ it('probes the workspace capability once connected with an unknown availability'
   expect(ws.probe).toHaveBeenCalledTimes(1);
 });
 
-it('lands on Files when the workspace capability is available (today\'s land-on-Files behavior)', () => {
+it.each([true, false])('opens on Home once connected (workspace available: %s)', (available) => {
   setChatState({ connectionState: 'connected', username: 'todd' });
-  setWorkspaceState({ available: true });
+  setWorkspaceState({ available });
 
   render(<App />);
 
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-});
-
-it('falls back to the chat view when the workspace capability is unavailable', () => {
-  setChatState({ connectionState: 'connected', username: 'todd' });
-  setWorkspaceState({ available: false });
-
-  render(<App />);
-
-  expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+  expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+  expect(screen.queryByTestId('workspace-panel')).not.toBeInTheDocument();
 });
 
 it('shows a Retry button when the connection errors', () => {

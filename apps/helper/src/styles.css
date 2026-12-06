@@ -8,6 +8,7 @@
    --ws-* custom properties and Tailwind (compiled by @tailwindcss/vite) must
    be pulled in here. */
 @import './styles/tokens.css';
+@import './styles/shell.css';
 
 /* Scan only index.html and the JS/TS under src/, as Tailwind 3 did. Automatic
    source detection would also read src-tauri/ (Rust, generated schemas) and

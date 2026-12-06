@@ -11,9 +11,7 @@
   "connection.retry": "Erneut versuchen",
   "connection.notConnected": "Nicht verbunden",
   "connection.connect": "Verbinden",
-  "shell.nav.files": "Dateien",
   "shell.nav.chat": "Chat",
-  "shell.nav.history": "Verlauf",
   "shell.chat.show": "Chat anzeigen",
   "shell.chat.hide": "Chat ausblenden",
   "shell.flag": "Markieren",
@@ -28,7 +26,6 @@
   "shell.loading": "Wird geladen...",
   "history.title": "Verlauf",
   "history.empty": "Noch keine Unterhaltungen",
-  "deviceInfo.title": "Geräteinformationen",
   "deviceInfo.hostname": "Hostname",
   "deviceInfo.os": "Betriebssystem",
   "deviceInfo.status": "Status",
@@ -84,5 +81,11 @@
   "chat.tool.failed": "{tool} konnte nicht verwendet werden",
   "chat.tool.failedGeneric": "Ihr System konnte nicht geprüft werden",
   "chat.tool.done": "{tool} verwendet",
-  "chat.tool.doneGeneric": "Ihr System geprüft"
+  "chat.tool.doneGeneric": "Ihr System geprüft",
+  "shell.tab.home": "Start",
+  "shell.tab.assistant": "Assistent",
+  "shell.tab.requests": "Anfragen",
+  "shell.tab.computer": "Dieser Computer",
+  "shell.tab.files": "Dateien",
+  "assistant.pastConversations": "Frühere Unterhaltungen"
 }

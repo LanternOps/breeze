@@ -8,7 +8,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
 
 import { ConsentDialog } from '../windows/ConsentDialog';
-import { ToolApprovalPopup } from '../components/shell/AppShell';
+import { ToolApprovalPopup } from '../components/shell/ToolApprovalPopup';
 import { getUiContext, loadUiContext, productName, reapplyBrandingColors, setUiContext, useT } from './uiContext';
 
 const ADVERSARIAL = {

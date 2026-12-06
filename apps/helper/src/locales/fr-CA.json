@@ -11,9 +11,7 @@
   "connection.retry": "Réessayer",
   "connection.notConnected": "Non connecté",
   "connection.connect": "Se connecter",
-  "shell.nav.files": "Fichiers",
   "shell.nav.chat": "Clavardage",
-  "shell.nav.history": "Historique",
   "shell.chat.show": "Afficher le clavardage",
   "shell.chat.hide": "Masquer le clavardage",
   "shell.flag": "Signaler",
@@ -28,7 +26,6 @@
   "shell.loading": "Chargement...",
   "history.title": "Historique",
   "history.empty": "Aucune conversation pour le moment",
-  "deviceInfo.title": "Infos sur l’appareil",
   "deviceInfo.hostname": "Nom d’hôte",
   "deviceInfo.os": "Système d’exploitation",
   "deviceInfo.status": "État",
@@ -84,5 +81,11 @@
   "chat.tool.failed": "Impossible d’utiliser {tool}",
   "chat.tool.failedGeneric": "Impossible de vérifier votre système",
   "chat.tool.done": "{tool} utilisé",
-  "chat.tool.doneGeneric": "Votre système a été vérifié"
+  "chat.tool.doneGeneric": "Votre système a été vérifié",
+  "shell.tab.home": "Accueil",
+  "shell.tab.assistant": "Assistant",
+  "shell.tab.requests": "Demandes",
+  "shell.tab.computer": "Cet ordinateur",
+  "shell.tab.files": "Fichiers",
+  "assistant.pastConversations": "Conversations passées"
 }

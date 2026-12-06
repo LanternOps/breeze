@@ -1,0 +1,164 @@
+/* Main window shell (#13240 W01): header, tabs and the tabs' own frames.
+   Only --ws-* tokens; no colour literals. */
+
+/* ---- Header: slim (neutral) or band (MSP colour, Home and Welcome) ---- */
+.ws-shell-header {
+  display: flex;
+  flex-direction: column;
+  background: var(--ws-surface);
+  border-bottom: 1px solid var(--ws-border-subtle);
+  user-select: none;
+  min-width: 0;
+}
+
+.ws-shell-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 14px 8px;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.ws-shell-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ws-text-15);
+  font-weight: 600;
+  color: var(--ws-ink);
+  pointer-events: none;
+}
+
+.ws-logo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: var(--ws-radius-control);
+  background: var(--ws-band-bg);
+  color: var(--ws-band-fg);
+  font-size: var(--ws-text-13);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ws-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ws-shell-tabs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0 14px 8px;
+  background: var(--ws-surface);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.ws-band .ws-shell-titlebar,
+.ws-band .ws-band-body {
+  background: var(--ws-band-bg);
+  color: var(--ws-band-fg);
+}
+
+.ws-band .ws-shell-name {
+  color: var(--ws-band-fg);
+}
+
+.ws-band .ws-logo {
+  background: var(--ws-band-fg);
+  color: var(--ws-band-bg);
+}
+
+.ws-band .ws-shell-tabs {
+  padding-top: 8px;
+}
+
+.ws-band .helper-btn-window {
+  color: var(--ws-band-fg);
+}
+
+/* ---- Tab frames ---- */
+.ws-assistant,
+.ws-files,
+.ws-computer,
+.ws-home {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.ws-assistant-bar,
+.ws-files-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--ws-border-subtle);
+}
+
+.ws-assistant-bar-spacer {
+  flex: 1;
+}
+
+.ws-files-bar {
+  justify-content: flex-end;
+}
+
+.ws-files-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ws-computer {
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.ws-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-field {
+  padding: 12px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-surface);
+  background: var(--ws-surface);
+}
+
+.ws-field-label {
+  font-size: var(--ws-text-13);
+  color: var(--ws-text-secondary);
+}
+
+.ws-field-value {
+  font-size: var(--ws-text-15);
+  font-weight: 600;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+
+.ws-field-value-ok {
+  color: var(--ws-success);
+}
+
+.ws-field-value-bad {
+  color: var(--ws-danger);
+}
