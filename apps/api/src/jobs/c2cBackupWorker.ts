@@ -23,6 +23,7 @@ import {
   type RunSyncData,
 } from './c2cEnqueue';
 import { createC2cSyncJobIfIdle } from '../services/c2cJobCreation';
+import { isFeatureVisible } from '../services/featureMaturity';
 import {
   authorizeAndFinalizeC2cQueuedWork,
   type C2cQueuedAuthorizationDependencies,
@@ -84,7 +85,13 @@ type C2cSchedule = {
   dayOfWeek?: number;
 };
 
-async function processCheckSchedules(): Promise<{ enqueued: number }> {
+/**
+ * Cloud Backup is a hidden feature (feature maturity registry): while it is, saved schedules stay
+ * stored but start nothing. run-sync and process-restore jobs queued earlier are not gated, so each
+ * still reaches a terminal state (a skipped one would stay pending and block later syncs).
+ */
+async function processCheckSchedules(): Promise<{ enqueued: number; skipped?: 'feature_hidden' }> {
+  if (!isFeatureVisible('c2c_backup')) return { skipped: 'feature_hidden', enqueued: 0 };
   const now = new Date();
 
   // Find active configs with schedules
