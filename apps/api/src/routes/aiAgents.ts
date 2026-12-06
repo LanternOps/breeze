@@ -90,7 +90,7 @@ import {
 import { loadActOpReliability, loadGraduationRows } from '../services/aiAgents/graduationService';
 import { demoteSupervisedKey } from '../services/aiAgents/supervisedKeyDemote';
 import { revokeWispPromotionByOperator, WISP_BASELINE_AGENT_KIND } from '../services/wisp/promotions';
-import { POLICY_DECIDABLE_TIER3 } from '../services/actionIntents/policyDecidable';
+import { listPolicyDecidableKeyEntries } from '../services/actionIntents/policyDecidable';
 import { ActionIntentError, createActionIntent } from '../services/actionIntents/intentService';
 import { computeExposureBudget } from '../services/actionIntents/exposureBudget';
 import { createAndEnqueueAgentRun } from '../services/aiAgents/runService';
@@ -583,11 +583,7 @@ aiAgentsRoutes.get(
  * never be policy-decided; see registryCheck in policyDecide.ts).
  */
 aiAgentsRoutes.get('/policy-decidable-keys', scopes, requireAiRead, async (c) => {
-  return c.json({
-    data: POLICY_DECIDABLE_TIER3
-      .filter((entry) => entry.headlessCompatible)
-      .map((entry) => ({ key: entry.key, toolName: entry.toolName, action: entry.action, note: entry.note })),
-  });
+  return c.json({ data: listPolicyDecidableKeyEntries() });
 });
 
 /**

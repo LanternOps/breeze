@@ -24,6 +24,7 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { zValidator } from '../lib/validation';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { requireFeature } from '../middleware/requireFeature';
 import { db } from '../db';
 import { circuits as circuitsTable, topologyInterfaces } from '../db/schema';
 import { PERMISSIONS } from '../services/permissions';
@@ -62,6 +63,8 @@ circuitRoutes.use('*', authMiddleware);
 const requireDevicesRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);
 const requireDevicesWrite = requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action);
 const scopes = requireScope('organization', 'partner', 'system');
+/** Feature maturity registry: 404 unless asset_circuits is previewed. After scope, before permission. */
+const assetCircuitsGate = requireFeature('asset_circuits');
 
 /** Topology write access to one site, using the same boundary as the topology routes. */
 async function assertTopologySiteWrite(c: Context, siteId: string): Promise<void> {
@@ -101,7 +104,7 @@ function handleError(c: Context, err: unknown) {
   throw err;
 }
 
-circuitRoutes.get('/', scopes, requireDevicesRead, zValidator('query', circuitListQuerySchema), async (c) => {
+circuitRoutes.get('/', scopes, assetCircuitsGate, requireDevicesRead, zValidator('query', circuitListQuerySchema), async (c) => {
   try {
     const auth = c.get('auth') as AuthContext;
     const scope = await resolveCallerSiteScope(c);
@@ -113,7 +116,7 @@ circuitRoutes.get('/', scopes, requireDevicesRead, zValidator('query', circuitLi
   }
 });
 
-circuitRoutes.post('/', scopes, requireDevicesWrite, requireMfa(), zValidator('json', circuitCreateBodySchema), async (c) => {
+circuitRoutes.post('/', scopes, assetCircuitsGate, requireDevicesWrite, requireMfa(), zValidator('json', circuitCreateBodySchema), async (c) => {
   try {
     const auth = c.get('auth') as AuthContext;
     const { orgId: requestedOrgId, ...body } = c.req.valid('json');
@@ -131,7 +134,7 @@ circuitRoutes.post('/', scopes, requireDevicesWrite, requireMfa(), zValidator('j
   }
 });
 
-circuitRoutes.get('/:id', scopes, requireDevicesRead, async (c) => {
+circuitRoutes.get('/:id', scopes, assetCircuitsGate, requireDevicesRead, async (c) => {
   try {
     const found = await loadVisibleCircuit(c, c.req.param('id')!);
     if (!found) return c.json({ error: 'Circuit not found' }, 404);
@@ -141,7 +144,7 @@ circuitRoutes.get('/:id', scopes, requireDevicesRead, async (c) => {
   }
 });
 
-circuitRoutes.patch('/:id', scopes, requireDevicesWrite, requireMfa(), zValidator('json', circuitPatchSchema), async (c) => {
+circuitRoutes.patch('/:id', scopes, assetCircuitsGate, requireDevicesWrite, requireMfa(), zValidator('json', circuitPatchSchema), async (c) => {
   try {
     const found = await loadVisibleCircuit(c, c.req.param('id')!);
     if (!found) return c.json({ error: 'Circuit not found' }, 404);
@@ -155,7 +158,7 @@ circuitRoutes.patch('/:id', scopes, requireDevicesWrite, requireMfa(), zValidato
   }
 });
 
-circuitRoutes.delete('/:id', scopes, requireDevicesWrite, requireMfa(), async (c) => {
+circuitRoutes.delete('/:id', scopes, assetCircuitsGate, requireDevicesWrite, requireMfa(), async (c) => {
   try {
     const found = await loadVisibleCircuit(c, c.req.param('id')!);
     if (!found) return c.json({ error: 'Circuit not found' }, 404);
@@ -169,7 +172,7 @@ circuitRoutes.delete('/:id', scopes, requireDevicesWrite, requireMfa(), async (c
   }
 });
 
-circuitRoutes.put('/:id/termination', scopes, requireDevicesWrite, requireMfa(), zValidator('json', terminationBodySchema), async (c) => {
+circuitRoutes.put('/:id/termination', scopes, assetCircuitsGate, requireDevicesWrite, requireMfa(), zValidator('json', terminationBodySchema), async (c) => {
   try {
     const found = await loadVisibleCircuit(c, c.req.param('id')!);
     if (!found) return c.json({ error: 'Circuit not found' }, 404);
@@ -190,7 +193,7 @@ circuitRoutes.put('/:id/termination', scopes, requireDevicesWrite, requireMfa(),
   }
 });
 
-circuitRoutes.delete('/:id/termination', scopes, requireDevicesWrite, requireMfa(), async (c) => {
+circuitRoutes.delete('/:id/termination', scopes, assetCircuitsGate, requireDevicesWrite, requireMfa(), async (c) => {
   try {
     const found = await loadVisibleCircuit(c, c.req.param('id')!);
     if (!found) return c.json({ error: 'Circuit not found' }, 404);
@@ -204,7 +207,7 @@ circuitRoutes.delete('/:id/termination', scopes, requireDevicesWrite, requireMfa
   }
 });
 
-circuitRoutes.put('/:id/served-sites', scopes, requireDevicesWrite, requireMfa(), zValidator('json', servedSitesBodySchema), async (c) => {
+circuitRoutes.put('/:id/served-sites', scopes, assetCircuitsGate, requireDevicesWrite, requireMfa(), zValidator('json', servedSitesBodySchema), async (c) => {
   try {
     const found = await loadVisibleCircuit(c, c.req.param('id')!);
     if (!found) return c.json({ error: 'Circuit not found' }, 404);
