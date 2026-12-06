@@ -70,7 +70,7 @@ Navigate to **Backup > Device Backup** in the sidebar to reach the backup dashbo
 | **Hyper-V** | Virtual machines, checkpoint trees, VM backup/restore |
 | **Vault** | Local and network vault mirrors for fast offline recovery |
 | **SLA** | RPO/RTO targets, compliance tracking, breach alerts |
-| **Encryption** | Encryption key management (early access — see [Encryption](/backup/encryption/)) |
+| **Encryption** | Encryption at rest through S3 server-side encryption (see [Encryption](/backup/encryption/)) |
 | **Recovery Bootstrap** | Create, inspect, and revoke bare metal recovery tokens for manual recovery environments |
 
 If some customers are protected by N-able Cove Data Protection, you can connect it so those devices show as covered in the Overview's backup health view and on each device's Backup tab — see [Third-Party Backup Providers](/backup/backup-providers/).
@@ -100,7 +100,7 @@ New to Breeze Backup? Here's the fastest path to protecting your first device:
 
 ## Backup Binary Architecture
 
-Enterprise backup operations (Hyper-V, SQL Server, system image, cloud-to-cloud) run in a dedicated `breeze-backup` helper process that communicates with the main agent over HMAC-signed IPC. This keeps the core agent lightweight (~15 MB) while the backup binary includes the heavier cloud SDKs and backup tooling. The backup binary is bundled by the Windows MSI, the macOS .pkg, and the Linux and macOS shell-script service installs — so every supported install path can run backups out of the box. (Previously only the MSI and .pkg bundled it, which meant hosts set up with the shell-script installer couldn't run backups until the helper was placed manually.)
+Enterprise backup operations (Hyper-V, SQL Server, system image) run in a dedicated `breeze-backup` helper process that communicates with the main agent over HMAC-signed IPC. This keeps the core agent lightweight (~15 MB) while the backup binary includes the heavier cloud SDKs and backup tooling. The backup binary is bundled by the Windows MSI, the macOS .pkg, and the Linux and macOS shell-script service installs — so every supported install path can run backups out of the box. (Previously only the MSI and .pkg bundled it, which meant hosts set up with the shell-script installer couldn't run backups until the helper was placed manually.)
 
 As of v0.105.0, the helper's version is slaved to the agent's: when the agent auto-updates, it downloads and atomically swaps `breeze-backup` in the same upgrade, so the helper no longer stays at whatever version the installer shipped. A periodic reconcile also re-fetches the helper if it turns up missing or stale.
 
