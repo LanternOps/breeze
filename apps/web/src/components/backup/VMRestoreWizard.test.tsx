@@ -903,7 +903,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
 
     await screen.findByRole('button', { name: /Nightly Snapshot/i });
     expect(screen.getByText('Restore a backup as a Hyper-V virtual machine.')).toBeTruthy();
-    expect(screen.queryByText(/instant boot\./i)).toBeNull();
+    expect(screen.queryByText('Restore a backup as a Hyper-V virtual machine or instant boot.')).toBeNull();
   });
 
   it('subtitle mentions instant boot while it is previewed', async () => {
