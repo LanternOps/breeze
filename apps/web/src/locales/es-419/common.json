@@ -721,7 +721,8 @@
         "switched": "Cambiado a {{name}}",
         "linkedOrgUnavailable": "La organización vinculada no está disponible. Se muestra tu selección actual."
       },
-      "fleetView": "Vista de flota · {{count}} organizaciones",
+      "fleetView_one": "Vista de flota \u00b7 {{count}} organización",
+      "fleetView_other": "Vista de flota \u00b7 {{count}} organizaciones",
       "noSelection": "Seleccionar organización",
       "searchOrganizations": "Buscar organizaciones…",
       "noMatches": "Ninguna organización coincide",
