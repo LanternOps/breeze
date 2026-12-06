@@ -48,7 +48,8 @@ import {
 } from './db-utils';
 import { getTestDb } from './setup';
 
-// The HP rules in this file are permission/MFA rules; the switch is a hidden feature, so preview it here.
+// Setup here enables HP collection on a fresh policy through the real route, which is a newly
+// enabling write; the copy under test itself needs no preview.
 vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
 
 // Lets one case make the SECOND link write of a copy fail with an error the

@@ -6,7 +6,7 @@ vi.mock('../../middleware/auth', () => ({
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
 }));
 
-import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
+import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
 import { HP_CMSL_EULA_ID } from '@breeze/shared/validators';
 
 const CONSENT = {
@@ -57,32 +57,72 @@ describe('checkHpCmslWriteAllowed', () => {
 });
 
 describe('checkHpCmslWriteAllowed while hp_warranty_collection is hidden', () => {
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it('refuses an enabling write even for a caller with devices.execute and satisfied MFA', () => {
-    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+  it('refuses a write that newly enables collection, even for devices.execute + MFA', () => {
     mfaState.satisfied = true;
-    expect(checkHpCmslWriteAllowed(auth, perms(EXECUTE))).toEqual({
+    expect(checkHpCmslWriteAllowed(auth, perms(EXECUTE), { newlyEnables: true })).toEqual({
       allowed: false,
       body: { error: 'Not found', code: 'FEATURE_HIDDEN' },
     });
   });
 
-  it('answers FEATURE_HIDDEN before any permission or MFA rule', () => {
-    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+  it('answers FEATURE_HIDDEN to a newly enabling write before any permission or MFA rule', () => {
     mfaState.satisfied = false;
-    expect(checkHpCmslWriteAllowed(auth, perms(WRITE_ONLY))).toMatchObject({ body: { code: 'FEATURE_HIDDEN' } });
-    expect(checkHpCmslWriteAllowed(auth, undefined)).toMatchObject({ body: { code: 'FEATURE_HIDDEN' } });
+    expect(checkHpCmslWriteAllowed(auth, perms(WRITE_ONLY), { newlyEnables: true })).toMatchObject({
+      body: { code: 'FEATURE_HIDDEN' },
+    });
+    expect(checkHpCmslWriteAllowed(auth, undefined, { newlyEnables: true })).toMatchObject({
+      body: { code: 'FEATURE_HIDDEN' },
+    });
   });
 
-  it('keeps the permission rule when previewed: no devices.execute is still refused', () => {
+  it('lets a write that only carries an already-enabled value through, under the same permission and MFA rules', () => {
+    mfaState.satisfied = true;
+    expect(checkHpCmslWriteAllowed(auth, perms(EXECUTE))).toEqual({ allowed: true });
+    expect(checkHpCmslWriteAllowed(auth, perms(WRITE_ONLY))).toMatchObject({ body: { code: 'HP_CMSL_EXECUTE_REQUIRED' } });
+    mfaState.satisfied = false;
+    expect(checkHpCmslWriteAllowed(auth, perms(EXECUTE))).toMatchObject({ body: { code: 'MFA_REQUIRED' } });
+    expect(checkHpCmslWriteAllowed(auth, undefined).allowed).toBe(false);
+  });
+
+  it('keeps the permission rule when previewed, newly enabling or not', () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
     mfaState.satisfied = true;
-    expect(checkHpCmslWriteAllowed(auth, perms(WRITE_ONLY))).toMatchObject({
+    expect(checkHpCmslWriteAllowed(auth, perms(WRITE_ONLY), { newlyEnables: true })).toMatchObject({
       body: { code: 'HP_CMSL_EXECUTE_REQUIRED' },
     });
+    expect(checkHpCmslWriteAllowed(auth, perms(EXECUTE), { newlyEnables: true })).toEqual({ allowed: true });
+  });
+});
+
+describe('warrantyCollectionInForce', () => {
+  const collecting = [{ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true, consent: CONSENT } } }];
+  const off = [{ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: false } } }];
+
+  it("uses the policy's own warranty link when it has one", () => {
+    expect(warrantyCollectionInForce({ featureLinks: collecting })).toBe(true);
+    expect(warrantyCollectionInForce({ featureLinks: off, parentPolicy: { featureLinks: collecting } })).toBe(false);
+  });
+
+  it("falls back to the parent's link when the policy has none", () => {
+    expect(warrantyCollectionInForce({ featureLinks: [], parentPolicy: { featureLinks: collecting } })).toBe(true);
+    expect(warrantyCollectionInForce({ featureLinks: [], parentPolicy: { featureLinks: off } })).toBe(false);
+  });
+
+  it('reads an unresolved parent as not collecting', () => {
+    expect(warrantyCollectionInForce({ featureLinks: [], parentPolicyId: 'p1', parentPolicy: null })).toBe(false);
+  });
+
+  it('does not count a superseded consent as collecting', () => {
+    expect(warrantyCollectionInForce({
+      featureLinks: [{ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true, consent: { ...CONSENT, eulaId: 'old' } } } }],
+    })).toBe(false);
   });
 });
 
