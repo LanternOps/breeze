@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Carregando...",
     "loadingBackupOverview": "Carregando visão geral de backup...",
-    "alpha": "Alpha",
     "tryAgain": "Tentar novamente",
     "activeInstantBoots": "Instant boots ativos",
     "monitorInstantBootSessionsThatAreStillPending": "Monitore sessões de instant boot que ainda estão pendentes ou em execução."

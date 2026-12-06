@@ -20,7 +20,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
 import DRExecutionView from './DRExecutionView';
 import DRPlanEditor from './DRPlanEditor';
-import AlphaBadge from '../shared/AlphaBadge';
+import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { asList } from '@/lib/asList';
@@ -221,9 +221,10 @@ function DRDashboardInner() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer="Disaster Recovery orchestration is in early access. DR plans, recovery groups, and rehearsal executions are functional but should be thoroughly tested in a non-production environment before relying on them for actual disaster recovery." />
+      <MaturityBadge feature="dr_plans" variant="banner" disclaimer={"Disaster Recovery orchestration is in early access. DR plans, recovery groups, and rehearsal executions are functional but should be thoroughly tested in a non-production environment before relying on them for actual disaster recovery."} />
       <PageHeader
         title={t('dRDashboard.disasterRecovery')}
+        badge={<MaturityBadge feature="dr_plans" />}
         description={t('dRDashboard.buildRecoveryPlansLaunchRehearsalsAndTrackLive')}
         actions={
           <>

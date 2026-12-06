@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupDashboard from './BackupDashboard';
@@ -852,14 +852,36 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     expect(screen.queryByText('Encryption Key List Stub')).toBeNull();
   });
 
+  it('Beta tabs carry their registry badge; the others carry none', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<BackupDashboard />);
+
+    const tabButton = async (name: RegExp) => within(await screen.findByRole('button', { name }));
+    const expected: Array<[RegExp, string]> = [
+      [/SQL Server/i, 'backup_mssql'],
+      [/Hyper-V/i, 'backup_hyperv'],
+      [/Recovery Bootstrap/i, 'backup_bare_metal'],
+      [/SLA/i, 'backup_sla'],
+      [/Vault/i, 'backup_local_vault'],
+    ];
+    for (const [name, key] of expected) {
+      expect((await tabButton(name)).getByTestId(`maturity-badge-${key}`)).toBeTruthy();
+    }
+    for (const name of [/Overview/i, /Verification/i, /Profiles/i, /Snapshots/i, /Restore/i]) {
+      const btn = await screen.findByRole('button', { name: new RegExp(`^${name.source}$`, 'i') });
+      expect(btn.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+      expect(btn.textContent).not.toMatch(/alpha|beta/i);
+    }
+  });
+
   it('client encryption previewed: the Encryption tab is offered without the Alpha chip and mounts the key list', async () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
     render(<BackupDashboard />);
 
     const tab = await screen.findByRole('button', { name: /Encryption/i });
     expect(tab.textContent?.trim()).toBe('Encryption');
-    // The other preview tabs keep their Alpha chip.
-    expect(screen.getByRole('button', { name: /Vault/i }).textContent).toContain('Alpha');
+    // The other Beta tabs keep their badge.
+    expect(within(screen.getByRole('button', { name: /Vault/i })).getByTestId('maturity-badge-backup_local_vault')).toBeTruthy();
     fireEvent.click(tab);
     expect(await screen.findByText('Encryption Key List Stub')).toBeTruthy();
     expect(window.location.hash).toBe('#encryption');

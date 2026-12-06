@@ -23,6 +23,8 @@ import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
+import type { FeatureKey } from '@breeze/shared';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import '../../lib/i18n';
 
@@ -55,6 +57,20 @@ const TAB_LABELS: Record<BackupTab, string> = {
   encryption: 'Encryption',
   'recovery-bootstrap': 'Recovery Bootstrap',
 };
+
+/** Tabs whose feature carries the Beta label. Tabs without a registry key carry none. */
+const TAB_FEATURE: Partial<Record<BackupTab, FeatureKey>> = {
+  mssql: 'backup_mssql',
+  hyperv: 'backup_hyperv',
+  'recovery-bootstrap': 'backup_bare_metal',
+  sla: 'backup_sla',
+  vault: 'backup_local_vault',
+};
+
+function renderTabBadge(tab: BackupTab) {
+  const feature = TAB_FEATURE[tab];
+  return feature ? <MaturityBadge feature={feature} /> : null;
+}
 
 function isValidTab(hash: string): hash is BackupTab {
   return ALL_TABS.includes(hash as BackupTab);
@@ -446,10 +462,7 @@ function BackupDashboardInner() {
             )}
           >
             {TAB_LABELS[tab]}
-            {tab !== 'overview' && tab !== 'verification' && tab !== 'profiles' && tab !== ENCRYPTION_TAB && (
-              <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wider text-warning">
-                {t('backupDashboard.alpha')} </span>
-            )}
+            {renderTabBadge(tab)}
           </button>
         ))}
       </div>

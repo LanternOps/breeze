@@ -53,6 +53,7 @@ describe('SLADashboard', () => {
 
     await screen.findByText('SLA Configurations');
     expect(screen.getByText(/Backup SLA monitoring is in early access/i)).toBeTruthy();
+    expect(screen.getByTestId('maturity-badge-backup_sla').dataset.variant).toBe('banner');
   });
 
   it('renders targets and toggles active using the API field names', async () => {

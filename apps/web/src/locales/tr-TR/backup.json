@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Yükleniyor...",
     "loadingBackupOverview": "Yedeklemeye genel bakış yükleniyor...",
-    "alpha": "Alfa",
     "tryAgain": "Tekrar deneyin",
     "activeInstantBoots": "Aktif anlık önyüklemeler",
     "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin."
