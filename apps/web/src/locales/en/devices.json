@@ -5505,7 +5505,7 @@
     "retry": "Retry",
     "reasons": {
       "invalid_json": "Its stored rule could not be read.",
-      "invalid_filter": "Its rule uses a field, operator or value that device groups do not accept.",
+      "invalid_filter": "Its rule uses a field, comparison or value that device groups do not accept.",
       "partner_group_reference": "Its rule refers to a partner-wide group, which an organization group cannot use.",
       "cycle": "Its rule refers to groups that refer back to it.",
       "id_conflict": "A device group with the same id already exists.",
