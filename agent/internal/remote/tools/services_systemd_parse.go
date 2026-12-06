@@ -26,6 +26,10 @@ func parseSystemctlListUnits(output string) ([]systemdUnitRow, error) {
 		// The header ("UNIT LOAD ...") and the legend lines are not .service
 		// units, so the suffix check drops them; a unit may start with "UNIT".
 		fields := strings.Fields(scanner.Text())
+		// --plain drops the "●" before a failed unit; tolerate it anyway.
+		if len(fields) > 0 && (fields[0] == "●" || fields[0] == "*") {
+			fields = fields[1:]
+		}
 		if len(fields) < 4 || !strings.HasSuffix(fields[0], ".service") {
 			continue
 		}
@@ -98,6 +102,11 @@ func systemdStartupType(state string) string {
 func buildSystemdServices(rows []systemdUnitRow, unitFiles map[string]string, ids map[string]string, startupFor func(unit string) string) []ServiceInfo {
 	services := make([]ServiceInfo, 0, len(rows)+len(unitFiles))
 	for _, row := range rows {
+		// Referenced but with no unit file: it cannot be started. A running
+		// one (its file deleted) can still be stopped, so it stays.
+		if row.Load == "not-found" && row.Active == "inactive" {
+			continue
+		}
 		var startup string
 		if row.Load == "masked" {
 			startup = "Masked"
@@ -141,13 +150,38 @@ func unloadedSystemdUnits(rows []systemdUnitRow, unitFiles map[string]string) []
 	}
 	unloaded := make([]string, 0, len(unitFiles))
 	for unit, state := range unitFiles {
-		if loaded[unit] || state == "alias" || strings.HasSuffix(unit, "@.service") {
+		if loaded[unit] || state == "alias" || strings.HasSuffix(unit, "@.service") || isSystemStateService(unit) {
 			continue
 		}
 		unloaded = append(unloaded, unit)
 	}
 	sort.Strings(unloaded)
 	return unloaded
+}
+
+// systemStateServices change the device's power or boot state when started:
+// they reboot, power off, suspend, or drop to a rescue or debug shell. They
+// are .service units, so the unit-type guard does not catch them, and they
+// are installed (static) on every systemd host.
+var systemStateServices = map[string]bool{
+	"systemd-reboot.service":                 true,
+	"systemd-poweroff.service":               true,
+	"systemd-halt.service":                   true,
+	"systemd-kexec.service":                  true,
+	"systemd-soft-reboot.service":            true,
+	"systemd-suspend.service":                true,
+	"systemd-hibernate.service":              true,
+	"systemd-hybrid-sleep.service":           true,
+	"systemd-suspend-then-hibernate.service": true,
+	"rescue.service":                         true,
+	"emergency.service":                      true,
+	"debug-shell.service":                    true,
+}
+
+// isSystemStateService reports whether name (with or without .service) is one
+// of systemStateServices; they are neither listed nor controlled here.
+func isSystemStateService(name string) bool {
+	return systemStateServices[systemdUnitName(name)]
 }
 
 // resolveSystemdIDs reads `systemctl show --property=Id -- <units...>` and

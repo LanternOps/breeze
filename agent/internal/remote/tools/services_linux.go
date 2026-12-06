@@ -82,6 +82,10 @@ func getServiceOS(name string) (*ServiceInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	// systemctl show succeeds for a unit that does not exist.
+	if props["LoadState"] == "not-found" {
+		return nil, fmt.Errorf("service not found: %s", systemdUnitName(name))
+	}
 
 	// Same mapping as the list, so a unit reads the same in both.
 	status := systemdListStatus(systemdUnitRow{Active: props["ActiveState"], Sub: props["SubState"]})
@@ -141,6 +145,9 @@ func refuseSystemStateUnit(name string) error {
 	switch ext := path.Ext(name); ext {
 	case ".target", ".slice", ".scope", ".mount", ".automount", ".swap", ".device":
 		return fmt.Errorf("%s units cannot be started, stopped or restarted here", ext[1:])
+	}
+	if isSystemStateService(name) {
+		return fmt.Errorf("%s changes the device's power or boot state and cannot be started, stopped or restarted here", systemdUnitName(name))
 	}
 	return nil
 }

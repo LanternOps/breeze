@@ -4,6 +4,7 @@ package tools
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -78,18 +79,22 @@ func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
 // readDaemonPlist reads a launch daemon plist. A plist that plutil cannot
 // turn into JSON (it holds <date> or <data> values) still yields its Label.
 func readDaemonPlist(p string) (daemonPlist, bool) {
-	if out, err := procspawn.Command("plutil", "-convert", "json", "-o", "-", p).Output(); err == nil {
-		if plist, err := parseDaemonPlistJSON(p, out); err == nil {
+	out, err := procspawn.Command("plutil", "-convert", "json", "-o", "-", p).Output()
+	if err == nil {
+		plist, parseErr := parseDaemonPlistJSON(p, out)
+		if parseErr == nil {
 			return plist, true
 		}
+		err = parseErr
 	}
-	out, err := procspawn.Command("plutil", "-extract", "Label", "raw", "-o", "-", p).Output()
-	if err != nil {
-		servicesLog.Debug("launch daemon plist has no readable Label", "path", p, "error", err.Error())
+	labelOut, labelErr := procspawn.Command("plutil", "-extract", "Label", "raw", "-o", "-", p).Output()
+	label := strings.TrimSpace(string(labelOut))
+	if labelErr != nil || label == "" {
+		servicesLog.Warn("launch daemon plist is unreadable; it is not listed", "path", p, "error", err.Error())
 		return daemonPlist{}, false
 	}
-	label := strings.TrimSpace(string(out))
-	return daemonPlist{Label: label, Path: p}, label != ""
+	servicesLog.Warn("launch daemon plist read for its Label only; KeepAlive, RunAtLoad and Disabled are unknown", "path", p, "error", err.Error())
+	return daemonPlist{Label: label, Path: p, Partial: true}, true
 }
 
 // installedDaemonPlists maps label → plist for /Library/LaunchDaemons. The
@@ -123,21 +128,28 @@ func launchdDisabledOverrides() map[string]bool {
 // daemonPlistFor finds the /Library/LaunchDaemons plist whose Label is label,
 // trying <label>.plist first.
 func daemonPlistFor(label string) (daemonPlist, bool) {
-	if plist, ok := readDaemonPlist(filepath.Join(launchdDaemonsDir, label+".plist")); ok && plist.Label == label {
-		return plist, true
+	direct := filepath.Join(launchdDaemonsDir, label+".plist")
+	if _, err := os.Stat(direct); err == nil {
+		if plist, ok := readDaemonPlist(direct); ok && plist.Label == label {
+			return plist, true
+		}
 	}
 	plist, ok := installedDaemonPlists()[label]
 	return plist, ok
 }
 
-// loadedLaunchdJob reports the loaded job for label, or false when launchd
-// has no such job in the system domain.
-func loadedLaunchdJob(label string) (launchdJob, bool) {
-	out, err := procspawn.Command("launchctl", "print", "system/"+label).Output()
-	if err != nil {
-		return launchdJob{}, false
+// loadedLaunchdJob reports the loaded job for label. loaded is false only
+// when launchd says it has no such job; any other `launchctl print` failure
+// is returned as an error, never taken to mean "not loaded".
+func loadedLaunchdJob(label string) (job launchdJob, loaded bool, err error) {
+	out, runErr := procspawn.Command("launchctl", "print", "system/"+label).CombinedOutput()
+	if runErr != nil {
+		if launchctlPrintNotFound(string(out)) {
+			return launchdJob{}, false, nil
+		}
+		return launchdJob{}, false, serviceCommandError("inspect", runErr, out)
 	}
-	return parseLaunchctlPrint(string(out)), true
+	return parseLaunchctlPrint(string(out)), true, nil
 }
 
 func getServiceOS(name string) (*ServiceInfo, error) {
@@ -170,8 +182,14 @@ func getServiceOS(name string) (*ServiceInfo, error) {
 }
 
 func startServiceOS(name string) error {
-	if _, loaded := loadedLaunchdJob(name); loaded {
-		out, err := procspawn.Command("launchctl", "kickstart", "-k", "system/"+name).CombinedOutput()
+	_, loaded, err := loadedLaunchdJob(name)
+	if err != nil {
+		return err
+	}
+	if loaded {
+		// Plain kickstart: starts an idle job, leaves a running one alone
+		// (-k would kill and restart it; that is Restart).
+		out, err := procspawn.Command("launchctl", "kickstart", "system/"+name).CombinedOutput()
 		if err != nil {
 			return serviceCommandError("start", err, out)
 		}
@@ -179,15 +197,26 @@ func startServiceOS(name string) error {
 	}
 
 	// Not loaded: bootstrap it from its plist. bootstrap, unlike `load -w`,
-	// leaves a persistent disable in place (launchd then refuses, and says so).
+	// leaves a persistent disable in place, so a disabled daemon is refused
+	// here with the reason rather than by launchd with an I/O error.
 	plist, ok := daemonPlistFor(name)
 	if !ok {
 		return fmt.Errorf("failed to start service: %s is not loaded and no plist for it was found in %s", name, launchdDaemonsDir)
 	}
+	if launchdDaemonDisabled(plist, launchdDisabledOverrides()) {
+		return fmt.Errorf("failed to start service: %s is disabled in launchd and will not load; enable it on the device first (launchctl enable system/%s)", name, name)
+	}
 	if out, err := procspawn.Command("launchctl", "bootstrap", "system", plist.Path).CombinedOutput(); err != nil {
 		return serviceCommandError("start", err, out)
 	}
-	if !launchdStartNeedsKickstart(plist) {
+	job, loaded, err := loadedLaunchdJob(name)
+	if err != nil {
+		return err
+	}
+	if !loaded {
+		return fmt.Errorf("failed to start service: launchd did not load %s from %s", name, plist.Path)
+	}
+	if !launchdStartNeedsKickstart(plist, job.Running) {
 		return nil
 	}
 	if out, err := procspawn.Command("launchctl", "kickstart", "system/"+name).CombinedOutput(); err != nil {
@@ -197,39 +226,48 @@ func startServiceOS(name string) error {
 }
 
 func stopServiceOS(name string) error {
-	job, loaded := loadedLaunchdJob(name)
-	if loaded {
-		var installed *daemonPlist
-		if plist, ok := daemonPlistFor(name); ok {
-			installed = &plist
-		}
-		switch launchdStopPlan(job, installed) {
-		case launchdStopBootout:
-			out, err := procspawn.Command("launchctl", "bootout", "system/"+name).CombinedOutput()
-			if err != nil {
-				return serviceCommandError("stop", err, out)
-			}
-			return nil
-		case launchdStopRefuse:
-			return fmt.Errorf("cannot stop %s: launchd keeps it running (KeepAlive) and restarts it after a stop, and the plist it was loaded from is not installed in %s, so it cannot be unloaded and started again from here", name, launchdDaemonsDir)
-		}
+	job, loaded, err := loadedLaunchdJob(name)
+	if err != nil {
+		return err
 	}
-
-	cmd := procspawn.Command("launchctl", "kill", "SIGTERM", "system/"+name)
-	if err := cmd.Run(); err != nil {
-		// Fall back to unload
-		out, err := procspawn.Command("launchctl", "unload", fmt.Sprintf("/Library/LaunchDaemons/%s.plist", name)).CombinedOutput()
+	if !loaded {
+		return fmt.Errorf("failed to stop service: %s is not loaded", name)
+	}
+	var installed *daemonPlist
+	if plist, ok := daemonPlistFor(name); ok {
+		installed = &plist
+	}
+	switch launchdStopPlan(job, installed) {
+	case launchdStopBootout:
+		out, err := procspawn.Command("launchctl", "bootout", "system/"+name).CombinedOutput()
 		if err != nil {
 			return serviceCommandError("stop", err, out)
 		}
+		return nil
+	case launchdStopRefuse:
+		return fmt.Errorf("cannot stop %s: launchd keeps it running (KeepAlive) and restarts it after a stop, and the plist it was loaded from is not installed in %s, so it cannot be unloaded and started again from here", name, launchdDaemonsDir)
+	}
+
+	// A plain job: signal it. No unload fallback: unloading a job that is
+	// merely idle would silently stop its schedule until the next boot.
+	if !job.Running {
+		return fmt.Errorf("failed to stop service: %s is not running", name)
+	}
+	out, err := procspawn.Command("launchctl", "kill", "SIGTERM", "system/"+name).CombinedOutput()
+	if err != nil {
+		return serviceCommandError("stop", err, out)
 	}
 	return nil
 }
 
 func restartServiceOS(name string) error {
+	_, loaded, err := loadedLaunchdJob(name)
+	if err != nil {
+		return err
+	}
 	// kickstart -k kills the running instance and starts it again, the one
 	// restart launchd gives KeepAlive and plain jobs alike.
-	if _, loaded := loadedLaunchdJob(name); loaded {
+	if loaded {
 		out, err := procspawn.Command("launchctl", "kickstart", "-k", "system/"+name).CombinedOutput()
 		if err != nil {
 			return serviceCommandError("restart", err, out)

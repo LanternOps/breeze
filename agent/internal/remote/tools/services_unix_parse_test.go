@@ -248,7 +248,7 @@ const launchctlPrintKeepAlive = `system/com.breezelab.keepalive = {
 
 func TestParseLaunchctlPrint(t *testing.T) {
 	job := parseLaunchctlPrint(launchctlPrintKeepAlive)
-	if job.Path != "/Library/LaunchDaemons/com.breezelab.keepalive.plist" || !job.KeepAlive {
+	if job.Path != "/Library/LaunchDaemons/com.breezelab.keepalive.plist" || !job.KeepAlive || !job.Running {
 		t.Errorf("keepalive job = %+v", job)
 	}
 	plain := parseLaunchctlPrint("system/x = {\n\tpath = /Library/LaunchDaemons/x.plist\n\tproperties = runatload | inferred program\n}\n")
@@ -311,17 +311,6 @@ func TestLaunchdStopPlan(t *testing.T) {
 	}
 }
 
-// bootstrap already runs a RunAtLoad job; a kickstart after a short one
-// exits would run it a second time.
-func TestLaunchdStartNeedsKickstart(t *testing.T) {
-	if launchdStartNeedsKickstart(daemonPlist{RunAtLoad: true}) {
-		t.Errorf("RunAtLoad job kickstarted after bootstrap")
-	}
-	if !launchdStartNeedsKickstart(daemonPlist{}) {
-		t.Errorf("on-demand job not kickstarted after bootstrap")
-	}
-}
-
 func TestLaunchdUnloadedDaemons(t *testing.T) {
 	listed := []ServiceInfo{{Name: "com.breezelab.svc", Status: "Running"}}
 	plists := map[string]daemonPlist{
@@ -366,5 +355,109 @@ func TestServiceCommandErrorCarriesToolOutput(t *testing.T) {
 	long := serviceCommandError("start", exit, []byte(strings.Repeat("x", 2000)))
 	if len(long.Error()) > 600 {
 		t.Errorf("tool output not bounded: %d bytes", len(long.Error()))
+	}
+}
+
+// --plain drops the "●" marker systemd puts before failed units; if a
+// version still prints it, the failed unit (the one a technician wants) must
+// not vanish. Older systemd prints list-unit-files without a PRESET column.
+func TestParseSystemctlOutputVariants(t *testing.T) {
+	rows, err := parseSystemctlListUnits("● nginx.service loaded failed failed A web server\n")
+	if err != nil || len(rows) != 1 || rows[0] != (systemdUnitRow{"nginx.service", "loaded", "failed", "failed"}) {
+		t.Errorf("bulleted row = %+v, %v", rows, err)
+	}
+	files, err := parseSystemctlListUnitFiles("cron.service enabled\nfoo.service disabled\n")
+	if err != nil || files["cron.service"] != "enabled" || files["foo.service"] != "disabled" {
+		t.Errorf("no-PRESET files = %v, %v", files, err)
+	}
+}
+
+// A unit that something references but that has no unit file is listed by
+// list-units as not-found; while inactive it cannot be started, so it is not
+// a service to offer. One still running (its file deleted) stays listed.
+func TestBuildSystemdServicesSkipsInactiveNotFound(t *testing.T) {
+	rows := []systemdUnitRow{
+		{"ghost.service", "not-found", "inactive", "dead"},
+		{"orphan.service", "not-found", "active", "running"},
+	}
+	got := buildSystemdServices(rows, nil, nil, func(string) string { return "Manual" })
+	if len(got) != 1 || got[0].Name != "orphan" || got[0].Status != "Running" {
+		t.Errorf("services = %+v, want only the running orphan", got)
+	}
+}
+
+// Starting these services reboots, powers off, suspends or drops the device
+// to a rescue or debug shell. They pass the unit-type guard (they are
+// .service units), and listing installed units would offer Start on them.
+func TestSystemStateServicesAreRefusedAndHidden(t *testing.T) {
+	for _, name := range []string{"systemd-reboot", "systemd-poweroff.service", "systemd-halt", "systemd-kexec", "systemd-soft-reboot", "systemd-suspend", "systemd-hibernate", "systemd-hybrid-sleep", "systemd-suspend-then-hibernate", "rescue", "emergency.service", "debug-shell"} {
+		if !isSystemStateService(name) {
+			t.Errorf("isSystemStateService(%q) = false", name)
+		}
+	}
+	for _, name := range []string{"ssh", "systemd-journald", "systemd-rebootish", "my-reboot"} {
+		if isSystemStateService(name) {
+			t.Errorf("isSystemStateService(%q) = true", name)
+		}
+	}
+	got := unloadedSystemdUnits(nil, map[string]string{"systemd-reboot.service": "static", "rescue.service": "static", "idle.service": "disabled"})
+	if strings.Join(got, ",") != "idle.service" {
+		t.Errorf("unloaded = %v, want only idle.service", got)
+	}
+}
+
+// A plist read only for its Label (plutil cannot turn plists with <date> or
+// <data> into JSON) says nothing about KeepAlive: Stop boots the job out,
+// which stops it either way, rather than signal a job launchd may relaunch.
+func TestLaunchdStopPlanPartialPlist(t *testing.T) {
+	partial := &daemonPlist{Label: "x", Path: "/Library/LaunchDaemons/x.plist", Partial: true}
+	if got := launchdStopPlan(launchdJob{Path: "/Library/LaunchDaemons/x.plist"}, partial); got != launchdStopBootout {
+		t.Errorf("partial plist: plan = %v, want bootout", got)
+	}
+}
+
+func TestLaunchdStartKickstartAfterBootstrap(t *testing.T) {
+	tests := []struct {
+		name    string
+		plist   daemonPlist
+		running bool
+		want    bool
+	}{
+		{"on-demand, idle", daemonPlist{}, false, true},
+		// bootstrap already ran a RunAtLoad job; a quick one that exited
+		// would run twice.
+		{"runatload, exited", daemonPlist{RunAtLoad: true}, false, false},
+		// KeepAlive launched it at load; kickstarting a running job can fail.
+		{"keepalive, running", daemonPlist{KeepAlive: true}, true, false},
+		{"partial plist, idle", daemonPlist{Partial: true}, false, true},
+		{"partial plist, running", daemonPlist{Partial: true}, true, false},
+	}
+	for _, tt := range tests {
+		if got := launchdStartNeedsKickstart(tt.plist, tt.running); got != tt.want {
+			t.Errorf("%s: launchdStartNeedsKickstart = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestLaunchdDaemonDisabled(t *testing.T) {
+	if !launchdDaemonDisabled(daemonPlist{Label: "a", Disabled: true}, nil) {
+		t.Errorf("plist Disabled key ignored")
+	}
+	if launchdDaemonDisabled(daemonPlist{Label: "a", Disabled: true}, map[string]bool{"a": false}) {
+		t.Errorf("enabled override ignored")
+	}
+	if !launchdDaemonDisabled(daemonPlist{Label: "a"}, map[string]bool{"a": true}) {
+		t.Errorf("disabled override ignored")
+	}
+}
+
+// Only "no such job" means not loaded; any other print failure is an error,
+// not a reason to treat a loaded job as absent.
+func TestLaunchctlPrintNotFound(t *testing.T) {
+	if !launchctlPrintNotFound("Bad request.\nCould not find service \"com.x\" in domain for system\n") {
+		t.Errorf("not-found output not recognised")
+	}
+	if launchctlPrintNotFound("Operation not permitted") {
+		t.Errorf("permission failure taken for not-found")
 	}
 }

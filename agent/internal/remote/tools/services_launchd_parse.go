@@ -15,6 +15,7 @@ import (
 type launchdJob struct {
 	Path      string
 	KeepAlive bool
+	Running   bool
 }
 
 // parseLaunchctlPrint reads the job's own top-level keys (one tab deep) from
@@ -32,6 +33,8 @@ func parseLaunchctlPrint(output string) launchdJob {
 		switch key {
 		case "path":
 			job.Path = value
+		case "state":
+			job.Running = value == "running"
 		case "properties":
 			for _, prop := range strings.Split(value, "|") {
 				if strings.TrimSpace(prop) == "keepalive" {
@@ -70,7 +73,9 @@ const launchdDaemonsDir = "/Library/LaunchDaemons"
 // SuccessfulExit or PathState), which `launchctl print` does not always mark.
 func launchdStopPlan(job launchdJob, plist *daemonPlist) launchdStopAction {
 	restorable := plist != nil && job.Path != "" && plist.Path == job.Path && path.Dir(job.Path) == launchdDaemonsDir
-	keepAlive := job.KeepAlive || (restorable && plist.KeepAlive)
+	// A plist read only for its Label leaves KeepAlive unknown; boot out,
+	// which stops the job whether or not launchd would relaunch it.
+	keepAlive := job.KeepAlive || (restorable && (plist.KeepAlive || plist.Partial))
 	if !keepAlive {
 		return launchdStopKill
 	}
@@ -81,12 +86,31 @@ func launchdStopPlan(job launchdJob, plist *daemonPlist) launchdStopAction {
 }
 
 // daemonPlist is what a /Library/LaunchDaemons plist says about its job.
+// Partial means only Label could be read (plutil cannot turn a plist with
+// <date> or <data> values into JSON), so the other fields are unknown.
 type daemonPlist struct {
 	Label     string
 	Path      string
 	Disabled  bool
 	KeepAlive bool
 	RunAtLoad bool
+	Partial   bool
+}
+
+// launchdDaemonDisabled reports whether launchd will refuse to load the
+// daemon: a `launchctl print-disabled` override wins over the plist's own
+// Disabled key.
+func launchdDaemonDisabled(p daemonPlist, overrides map[string]bool) bool {
+	if override, ok := overrides[p.Label]; ok {
+		return override
+	}
+	return p.Disabled
+}
+
+// launchctlPrintNotFound reports whether `launchctl print` failed because
+// the job is not loaded, as opposed to any other failure.
+func launchctlPrintNotFound(output string) bool {
+	return strings.Contains(output, "Could not find service")
 }
 
 // parseDaemonPlistJSON reads `plutil -convert json -o - <path>` output.
@@ -116,10 +140,12 @@ func parseDaemonPlistJSON(plistPath string, data []byte) (daemonPlist, error) {
 }
 
 // launchdStartNeedsKickstart reports whether Start must kickstart a job it
-// has just bootstrapped. bootstrap already runs a RunAtLoad job; kickstarting
-// one that finished quickly would run it a second time.
-func launchdStartNeedsKickstart(p daemonPlist) bool {
-	return !p.RunAtLoad
+// has just bootstrapped. Not when it is already running (KeepAlive starts it
+// at load, and kickstarting a running job can fail), and not for a RunAtLoad
+// job: bootstrap already ran it, and one that finished quickly would run a
+// second time.
+func launchdStartNeedsKickstart(p daemonPlist, running bool) bool {
+	return !running && !p.RunAtLoad
 }
 
 // launchdUnloadedDaemons returns the daemons whose plist is installed in
@@ -143,12 +169,8 @@ func launchdUnloadedDaemons(listed []ServiceInfo, plists map[string]daemonPlist,
 	sort.Strings(labels)
 	out := make([]ServiceInfo, 0, len(labels))
 	for _, label := range labels {
-		disabled := plists[label].Disabled
-		if override, ok := overrides[label]; ok {
-			disabled = override
-		}
 		startup := "Automatic"
-		if disabled {
+		if launchdDaemonDisabled(plists[label], overrides) {
 			startup = "Disabled"
 		}
 		out = append(out, ServiceInfo{
