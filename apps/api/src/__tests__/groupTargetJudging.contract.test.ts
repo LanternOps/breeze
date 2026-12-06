@@ -63,6 +63,8 @@ describe('device group target judging', () => {
       // Whole groups, for an action on all their members.
       'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
+      // The groups an automation's or a flow step's condition array names.
+      'apps/api/src/services/automationRuntimeConditionGroups.ts': ['group'],
     });
   });
 

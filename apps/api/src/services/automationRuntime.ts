@@ -22,6 +22,7 @@ import {
 import type { NotificationChannelWithConfig } from './notificationChannelConfig';
 import { resolveDeploymentTargets } from './deploymentEngine';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
+import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
@@ -969,6 +970,10 @@ function coerceToFilterValue(condition: Record<string, unknown>): string {
   return asString(condition.value) ?? '';
 }
 
+/**
+ * Reached only through `resolveAutomationTargetsDetailed`, which has already
+ * judged every group a `group` condition names (`automationRuntimeConditionGroups.ts`).
+ */
 async function resolveLegacyConditionTargets(orgIds: string[], conditionsInput: unknown): Promise<string[]> {
   if (orgIds.length === 0) return [];
   const conditions = normalizeLegacyConditions(conditionsInput);
@@ -1134,9 +1139,10 @@ async function resolveAutomationGroupTargets(
 }
 
 /**
- * The automation's configured target set, with diagnostics. Only a `groups`
- * target produces diagnostics today; every other shape resolves exactly as
- * before (`resolveAutomationTargetDeviceIds` is a thin wrapper over this).
+ * The automation's configured target set, with diagnostics. A `groups` target,
+ * and a condition array that names a device group, produce diagnostics; every
+ * other shape resolves exactly as before (`resolveAutomationTargetDeviceIds` is
+ * a thin wrapper over this). The only path to the condition-array resolver.
  */
 export async function resolveAutomationTargetsDetailed(
   automation: Pick<AutomationRow, 'orgId' | 'partnerId' | 'conditions' | 'trigger'>,
@@ -1146,6 +1152,16 @@ export async function resolveAutomationTargetsDetailed(
       return { deviceIds: [], warnings: [], problems: [PARTNER_WIDE_GROUP_TARGET_PROBLEM] };
     }
     return resolveAutomationGroupTargets(automation.orgId, automation.conditions.groupIds ?? []);
+  }
+  // A condition array that names a group is judged like a `groups` target
+  // before any membership is read; any problem resolves no devices.
+  const conditionGroupIds = legacyConditionGroupIds(automation.conditions);
+  if (conditionGroupIds.length > 0) {
+    if (!automation.orgId) {
+      return { deviceIds: [], warnings: [], problems: [PARTNER_WIDE_GROUP_TARGET_PROBLEM] };
+    }
+    const { warnings, problems } = await checkLegacyConditionGroups(automation.orgId, conditionGroupIds);
+    if (problems.length > 0) return { deviceIds: [], warnings, problems };
   }
   return { deviceIds: await resolveConfiguredTargetDeviceIds(automation), warnings: [], problems: [] };
 }

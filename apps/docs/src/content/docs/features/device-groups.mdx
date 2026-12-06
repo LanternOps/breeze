@@ -225,7 +225,7 @@ Each member record includes:
 
 Such a group is skipped as a target of scripts, automations, software policies and update rings. It is also skipped by the automation, software, remote-access, PAM, maintenance, OneDrive and Assist policy features. Patch and backup assignments still resolve through it, and so does every non-execution use: listing members, filters, views and reports.
 
-**Unreleased.** Breeze also skips a group as an execution target in these cases. The same checks apply to an inline filter target that references a group.
+**Unreleased.** Breeze also skips a group as an execution target in these cases. The same checks apply to an inline filter target that references a group, and to an automation or flow step whose target conditions name a group: if such a group is skipped, the automation run or flow step runs on no devices, even where the condition excludes the group.
 
 | The group is skipped when | `reason` in the audit entry | What to do |
 |---|---|---|
