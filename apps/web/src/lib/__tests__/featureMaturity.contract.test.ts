@@ -329,18 +329,23 @@ function astroFileToRoute(relFromPages: string): string {
 /**
  * True when the page's frontmatter answers like an unknown URL while `key` is not previewed on
  * the web server: `if (!isFeatureVisibleOnServer('<key>')) return Astro.rewrite('/404');`, with
- * the helper imported from lib/featureMaturity.server. Comments are ignored, and both the import
- * and the check must be top-level statements (start of a line, not nested in another block).
+ * the helper imported from lib/featureMaturity.server. Comments are ignored; the check must be
+ * the first statement after the imports, so no condition or earlier statement can skip or
+ * pre-empt it.
  */
 function hasServerNotFound(src: string, key: string): boolean {
   const frontmatter = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(src)?.[1] ?? '')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '');
-  const imported = /^import\s*\{[^}]*\bisFeatureVisibleOnServer\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/featureMaturity\.server['"]/m.test(frontmatter);
+  const importStatement = /^import\b[\s\S]*?['"][^'"]+['"];?[ \t]*$/gm;
+  const imports = frontmatter.match(importStatement) ?? [];
+  const imported = imports.some((statement) =>
+    /^import\s*\{[^}]*\bisFeatureVisibleOnServer\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/featureMaturity\.server['"]/.test(statement),
+  );
+  const firstStatement = frontmatter.replace(importStatement, '').trimStart();
   const check = new RegExp(
     `^if\\s*\\(\\s*!\\s*isFeatureVisibleOnServer\\(\\s*['"]${key}['"]\\s*\\)\\s*\\)\\s*(?:\\{\\s*)?return\\s+Astro\\.rewrite\\(\\s*['"]/404['"]\\s*\\)`,
-    'm',
-  ).test(frontmatter);
+  ).test(firstStatement);
   return imported && check;
 }
 
@@ -529,6 +534,14 @@ describe('feature maturity contract — scanners', () => {
     expect(pageGateProblems(manifests, [page(`${importHelper}/*\n${call}*/\n`)])).toHaveLength(1);
     expect(pageGateProblems(manifests, [page(`// ${importHelper}${call}`)])).toHaveLength(1);
     expect(pageGateProblems(manifests, [page(`${importHelper}if (Astro.url.search) {\n  ${call}}\n`)])).toHaveLength(1);
+    // The check must be the first statement after the imports: a brace-less condition or any
+    // earlier statement could skip it or answer first.
+    expect(pageGateProblems(manifests, [page(`${importHelper}if (import.meta.env.DEV)\n${call}`)])).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(`${importHelper}const x = 1;\n${call}`)])).toHaveLength(1);
+    // Multi-line imports before the check are fine.
+    expect(
+      pageGateProblems(manifests, [page(`import {\n  isFeatureVisibleOnServer,\n} from '../../lib/featureMaturity.server';\n${call}`)]),
+    ).toEqual([]);
   });
 
   it('maps Astro page files to routes', () => {

@@ -29,6 +29,16 @@ function serviceBlock(text: string, name: string): string {
   return next < 0 ? rest : rest.slice(0, next + 1);
 }
 
+/** The `environment:` map of one service: its lines indented deeper than the key, up to the next sibling key. */
+function serviceEnvironment(text: string, name: string): string {
+  const service = serviceBlock(text, name);
+  const start = service.indexOf('\n    environment:\n');
+  if (start < 0) return '';
+  const lines = service.slice(start + '\n    environment:\n'.length).split('\n');
+  const end = lines.findIndex((line) => line.trim() !== '' && !/^ {5,}/.test(line));
+  return (end < 0 ? lines : lines.slice(0, end)).join('\n');
+}
+
 /** The shared API environment anchor (`x-api-env: &api-env`) up to the next top-level key. */
 function apiEnvAnchor(text: string): string {
   const start = text.indexOf('\nx-api-env: &api-env');
@@ -44,9 +54,26 @@ describe('Compose passes BREEZE_PREVIEW_FEATURES to the web service as well as t
   });
 
   it.each(RUNTIME_COMPOSE_FILES)('%s: the web service maps it from the same variable', (rel) => {
-    const web = serviceBlock(read(rel), 'web');
-    expect(web, 'no web service found').toContain('environment:');
-    expect(web).toMatch(MAPPING);
+    const environment = serviceEnvironment(read(rel), 'web');
+    expect(environment, 'no web environment block found').not.toBe('');
+    expect(environment).toMatch(MAPPING);
+  });
+
+  it('reads only the environment block of the service (meta)', () => {
+    const yaml = [
+      'services:',
+      '  web:',
+      '    environment:',
+      '      HOST: 0.0.0.0',
+      '    labels:',
+      '      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}',
+      '  api:',
+      '    environment:',
+      '      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}',
+      '',
+    ].join('\n');
+    expect(serviceEnvironment(yaml, 'web')).not.toMatch(MAPPING);
+    expect(serviceEnvironment(yaml, 'api')).toMatch(MAPPING);
   });
 
   it('finds service blocks, not the rest of the file (meta)', () => {

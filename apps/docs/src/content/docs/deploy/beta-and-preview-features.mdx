@@ -28,7 +28,9 @@ BREEZE_PREVIEW_FEATURES=first_key,second_key
 
 The keys are defined in the feature maturity registry, `packages/shared/src/featureMaturity.ts`. Use the entries marked `'hidden'`. A key whose ownership manifest is not enforced changes nothing.
 
-For Docker Compose, put the variable in `.env`. Compose passes it to the API, the worker and the web app when it creates their containers, so recreate all three for the change to take effect: `docker compose up -d api worker web`. `docker compose restart` keeps the containers' old environment. The web app reads the variable at runtime, so a prebuilt web image follows it with no rebuild.
+For Docker Compose, put the variable in `.env`. Compose passes it to the API, the web app and, if you run one, the separate worker when it creates their containers, so recreate them for the change to take effect: `docker compose up -d api web`, and add `worker` only if you run the [worker split](/deploy/worker-split/). `docker compose restart` keeps the containers' old environment. The web app reads the variable at runtime, so a prebuilt web image follows it with no rebuild.
+
+For local development with `pnpm dev`, export the variable in the shell that starts it: the web server reads only its process environment, not a `.env` file.
 
 The web app needs the variable as well as the API: it answers a hidden feature's pages with "not found" unless its own environment lists the feature. A web service that does not receive the variable keeps every hidden page not found, even when the API previews the feature. If you maintain your own Compose file, add `BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}` to the `web` service's `environment` as well.
 
