@@ -822,6 +822,7 @@ apps/web/src/lib/auditResourceType.test.ts
 apps/web/src/lib/csp.test.ts
 apps/web/src/lib/decimalJsLightAlias.test.ts
 apps/web/src/lib/executionRefusedFields.test.ts
+apps/web/src/lib/extensions/workspaceManifestPaths.test.ts
 apps/web/src/lib/i18n/aiUsageByClientKeys.test.ts
 apps/web/src/lib/i18n/callerVerification.test.ts
 apps/web/src/lib/i18n/clientProfitabilityKeys.test.ts
