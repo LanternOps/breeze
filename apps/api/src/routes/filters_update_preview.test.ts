@@ -204,7 +204,9 @@ describe('filter routes', () => {
         })
       } as any);
       vi.mocked(db.delete).mockReturnValueOnce({
-        where: vi.fn().mockResolvedValue(undefined)
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: FILTER_ID_1 }])
+        })
       } as any);
 
       const res = await app.request(`/filters/${FILTER_ID_1}`, {
