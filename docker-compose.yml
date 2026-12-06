@@ -1196,6 +1196,10 @@ services:
       # Network Proxy host mode (#11300): the dashboard CSP frame-src must allow
       # the tunnel origin, and the image is built without it.
       TUNNEL_ORIGIN_TEMPLATE: ${TUNNEL_ORIGIN_TEMPLATE:-}
+      # Unsupported preview of hidden features (feature maturity registry). The same
+      # value the API gets: a hidden feature's pages answer "not found" unless the
+      # web server lists it too. Empty by default.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
     depends_on:
       api:
         condition: service_healthy

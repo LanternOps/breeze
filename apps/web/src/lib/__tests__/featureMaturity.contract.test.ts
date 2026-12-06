@@ -326,7 +326,29 @@ function astroFileToRoute(relFromPages: string): string {
   return '/' + parts.map((p) => p.replace(/^\[(?:\.\.\.)?(.+)\]$/, ':$1')).join('/');
 }
 
-/** Problems with the pages under the given manifests' web paths (every island page-gated). */
+/**
+ * True when the page's frontmatter answers like an unknown URL while `key` is not previewed on
+ * the web server: `if (!isFeatureVisibleOnServer('<key>')) return Astro.rewrite('/404');`, with
+ * the helper imported from lib/featureMaturity.server.
+ */
+function hasServerNotFound(src: string, key: string): boolean {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(src)?.[1] ?? '';
+  const imported = /import\s*\{[^}]*\bisFeatureVisibleOnServer\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/featureMaturity\.server['"]/.test(frontmatter);
+  const check = new RegExp(
+    `if\\s*\\(\\s*!\\s*isFeatureVisibleOnServer\\(\\s*['"]${key}['"]\\s*\\)\\s*\\)\\s*(?:\\{\\s*)?return\\s+Astro\\.rewrite\\(\\s*['"]/404['"]\\s*\\)`,
+  ).test(frontmatter);
+  return imported && check;
+}
+
+/** Fixture frontmatter body: the helper import and the not-previewed rewrite. */
+const SERVER_CHECK_BODY = (key: string) =>
+  `import { isFeatureVisibleOnServer } from '../../lib/featureMaturity.server';\nif (!isFeatureVisibleOnServer('${key}')) return Astro.rewrite('/404');\n`;
+const SERVER_CHECK = (key: string) => `---\n${SERVER_CHECK_BODY(key)}---\n`;
+
+/**
+ * Problems with the pages under the given manifests' web paths: the frontmatter answers like an
+ * unknown URL while the feature is not previewed on the web server, and every island is page-gated.
+ */
 function pageGateProblems(
   manifests: readonly Pick<HiddenFeatureOwnership, 'key' | 'webPaths'>[],
   pages: readonly { file: string; route: string; src: string }[],
@@ -338,6 +360,11 @@ function pageGateProblems(
       problems.push(`${m.key} declares web paths ${m.webPaths.join(', ')} but no page matches them`);
     }
     for (const { file, route, src } of matched) {
+      if (!hasServerNotFound(src, m.key)) {
+        problems.push(
+          `${relative(WEB_SRC, file)} (${route}): frontmatter lacks \`if (!isFeatureVisibleOnServer('${m.key}')) return Astro.rewrite('/404');\``,
+        );
+      }
       const islands = [...src.matchAll(/<([A-Z]\w*)[^>]*\bclient:\w+/g)].map((x) => x[1]!);
       if (islands.length === 0) problems.push(`${relative(WEB_SRC, file)} (${route}) is under ${m.key} but renders no island to gate`);
       for (const name of islands) {
@@ -467,11 +494,30 @@ describe('feature maturity contract — scanners', () => {
       'device_compare declares web paths /devices/compare but no page matches them',
     ]);
     const noIsland = pageGateProblems(manifests, [
-      { file: join(WEB_SRC, 'pages/devices/compare.astro'), route: '/devices/compare', src: '<Layout><p>static</p></Layout>' },
+      { file: join(WEB_SRC, 'pages/devices/compare.astro'), route: '/devices/compare', src: `${SERVER_CHECK('device_compare')}<Layout><p>static</p></Layout>` },
     ]);
     expect(noIsland).toHaveLength(1);
     expect(noIsland[0]).toContain('renders no island to gate');
     expect(pageGateProblems([{ key: 'device_compare' as const, webPaths: [] }], [])).toEqual([]);
+  });
+
+  it('page rule: a page under a hidden web path must answer like an unknown URL from its frontmatter', () => {
+    const manifests = [{ key: 'device_compare' as const, webPaths: ['/devices/compare'] }];
+    const file = join(WEB_SRC, 'pages/devices/compare.astro');
+    const island = `<DashboardLayout titleKey="titles.devicesCompare">\n  <DeviceCompare client:load />\n</DashboardLayout>\n`;
+    const importIsland = `import DeviceCompare from '../../components/devices/DeviceCompare';\n`;
+    const page = (frontmatter: string) => ({ file, route: '/devices/compare', src: `---\n${importIsland}${frontmatter}---\n${island}` });
+
+    expect(pageGateProblems(manifests, [page(SERVER_CHECK_BODY('device_compare'))])).toEqual([]);
+    const missing = pageGateProblems(manifests, [page('')]);
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toContain("isFeatureVisibleOnServer('device_compare')");
+    // The wrong key, a check outside the frontmatter, or a missing import do not count.
+    expect(pageGateProblems(manifests, [page(SERVER_CHECK_BODY('c2c_backup'))])).toHaveLength(1);
+    expect(pageGateProblems(manifests, [{ ...page(''), src: `${page('').src}${SERVER_CHECK_BODY('device_compare')}` }])).toHaveLength(1);
+    expect(
+      pageGateProblems(manifests, [page("if (!isFeatureVisibleOnServer('device_compare')) return Astro.rewrite('/404');\n")]),
+    ).toHaveLength(1);
   });
 
   it('maps Astro page files to routes', () => {
@@ -511,7 +557,7 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
     expect(problems).toEqual([]);
   });
 
-  it('every island on a page under a hidden web path is wrapped in <FeatureGate mode="page">', () => {
+  it('every page under a hidden web path answers like an unknown URL on the server and page-gates every island', () => {
     const pagesDir = join(WEB_SRC, 'pages');
     const pages = walk(pagesDir, (f) => f.endsWith('.astro')).map((file) => ({
       file,

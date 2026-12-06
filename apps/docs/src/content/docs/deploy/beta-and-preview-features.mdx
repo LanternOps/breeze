@@ -13,8 +13,9 @@ A feature marked **Beta** works and is supported, but it may still change, and i
 
 The feature maturity registry can mark a feature hidden. Each hidden feature has an ownership manifest in `packages/shared/src/featureOwnership/` that lists the surfaces it owns. Once that manifest is enforced, while the feature is hidden:
 
-- Its pages and navigation entries are absent.
-- Its API routes answer 404.
+- Its pages answer exactly like an unknown address: status 404, the "Page not found" page and title.
+- Its navigation entries are absent.
+- Its API routes answer 404, also to a caller that is not signed in when the routes exist only for that feature.
 - AI chat and the MCP server do not offer its tools.
 
 ## Turning one on for testing
@@ -27,7 +28,9 @@ BREEZE_PREVIEW_FEATURES=first_key,second_key
 
 The keys are defined in the feature maturity registry, `packages/shared/src/featureMaturity.ts`. Use the entries marked `'hidden'`. A key whose ownership manifest is not enforced changes nothing.
 
-For Docker Compose, put the variable in `.env`. Compose passes it to the API and the worker when it creates their containers, so recreate both for the change to take effect: `docker compose up -d api worker`. `docker compose restart` keeps the containers' old environment. The web app reads the list from `GET /api/v1/config` (`previewFeatures`), so a prebuilt web image follows it with no rebuild.
+For Docker Compose, put the variable in `.env`. Compose passes it to the API, the worker and the web app when it creates their containers, so recreate all three for the change to take effect: `docker compose up -d api worker web`. `docker compose restart` keeps the containers' old environment. The web app reads the variable at runtime, so a prebuilt web image follows it with no rebuild.
+
+The web app needs the variable as well as the API: it answers a hidden feature's pages with "not found" unless its own environment lists the feature. A web service that does not receive the variable keeps every hidden page not found, even when the API previews the feature. If you maintain your own Compose file, add `BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}` to the `web` service's `environment` as well.
 
 <Aside type="caution">
 Previewing a hidden feature is unsupported. No help is offered for problems with a previewed feature.
