@@ -351,11 +351,26 @@ describe('manage_groups rule values: object values are strict', () => {
     expect(parsed.success).toBe(true);
     const condition = (parsed.data as any).filterConditions.conditions[0];
     expect(condition.value).toEqual({ from: '2026-01-01', to: '2026-02-01T12:00:00Z' });
-    expect(describeGroupRule((parsed.data as any).filterConditions).text).toContain('"2026-01-01" and "2026-02-01T12:00:00Z"');
+    expect(describeGroupRule((parsed.data as any).filterConditions).text).toContain('"2026-01-01" (00:00 UTC) and "2026-02-01T12:00:00Z"');
   });
 
   it('refuses a range whose ends are text that is not a date', () => {
     expect(parse('manage_groups', rule('lastSeenAt', 'between', { from: 'yesterday', to: 'today' })).success).toBe(false);
+  });
+
+  it('refuses a date the database would not read as written: an offset, a day that does not exist, a spaced date', () => {
+    for (const end of ['2026-01-01T00:00:00+05:00', '2026-02-30', ' 2026-01-01', '2026-01-01 00:00:00']) {
+      expect(parse('manage_groups', rule('lastSeenAt', 'between', { from: end, to: '2026-03-01' })).success, end).toBe(false);
+      expect(parse('manage_groups', rule('lastSeenAt', 'before', end)).success, end).toBe(false);
+    }
+  });
+
+  it('names the condition and what it takes when a value is outside the allowlist', () => {
+    const refused = parse('manage_groups', rule('patches.pending', 'equals', 'maybe'));
+    expect(refused.success).toBe(false);
+    const message = refused.success ? '' : refused.error.issues.map((issue) => issue.message).join(' | ');
+    expect(message).toContain('field "patches.pending" with operator "equals" takes true or false');
+    expect(message).toMatch(/web app/);
   });
 
   it('accepts a software version equals with its name and version, and refuses an extra key', () => {

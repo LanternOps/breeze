@@ -6,7 +6,8 @@
 
 import { z } from 'zod';
 import { filterConditionSchema } from '@breeze/shared/validators';
-import { describeGroupRule, FULLY_COMPARED_SOFTWARE_VERSION, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
+import { describeGroupRule, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
+import { FULLY_COMPARED_SOFTWARE_VERSION, isRuleDateText, RULE_DATE_TEXT } from './deviceGroupRuleValues';
 import { pageZodShape } from './aiToolPagination';
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
 
@@ -68,26 +69,32 @@ const softwareName = z.string().min(1).max(500)
   .refine((text) => text === text.trim(), { message: 'A software name may not start or end with spaces' });
 
 /*
- * The rule's value, as the shared filter schema accepts it, except that an
- * object value is strict: a key the value's shape does not have is refused
- * instead of dropped, so the approver reads every key the request carries.
- * The REST schema stays as it is, so stored rules keep validating.
+ * The rule's value. Narrower than the shared filter schema, and stated so the
+ * assistant is shown it: a text or list item is not empty, a list has an item,
+ * and an object value is strict, so a key its shape does not have is refused
+ * instead of dropped. The REST schema stays as it is, so stored rules keep
+ * validating.
  *
- * A date range keeps its ends as the text sent (each must read as a date):
- * the approval text shows them as sent, the filter engine compares them as
- * dates, and the schema can be stated as JSON Schema for the assistant.
+ * Which of these shapes a field and operator take is the value allowlist
+ * (`deviceGroupRuleValues.ts`), applied below through the rule text: a value
+ * outside it is refused before an approval is filed.
+ *
+ * A date is the text sent, a date or a UTC date and time: the approval text
+ * shows it as sent and the database reads it as written.
  */
-const dateText = z.string().trim().min(1).max(100)
-  .refine((text) => !Number.isNaN(Date.parse(text)), { message: 'A date range end must be a date' });
+const ruleText = z.string().min(1);
+
+const ruleDateText = z.string()
+  .regex(RULE_DATE_TEXT, { message: 'A date must be written as 2026-01-31, or as 2026-01-31T09:30:00Z in UTC' })
+  .refine(isRuleDateText, { message: 'A date must be a real calendar date and time' });
 
 const toolFilterValueSchema = z.union([
-  z.string(),
+  ruleText,
   z.number(),
   z.boolean(),
-  z.array(z.string()),
-  z.array(z.number()),
+  z.array(ruleText).min(1),
   z.strictObject({ from: z.number(), to: z.number() }),
-  z.strictObject({ from: dateText, to: dateText }),
+  z.strictObject({ from: ruleDateText, to: ruleDateText }),
   z.strictObject({ amount: z.number().positive(), unit: z.enum(['minutes', 'hours', 'days', 'weeks', 'months']) }),
   z.strictObject({
     name: softwareName,
@@ -125,9 +132,8 @@ const groupRuleSchema = toolFilterGroupSchema.superRefine((rule, ctx) => {
   if (!text.renderable) {
     ctx.addIssue({
       code: 'custom',
-      message: 'This rule has a value the filter would not read as written (for example a range under "within the last", '
-        + 'or a software version with a suffix), '
-        + `so it cannot be shown for approval as it would run. ${MAKE_IT_IN_THE_WEB_APP}`,
+      message: 'This rule has a value the filter would not read as written, so it cannot be shown for approval as it would run: '
+        + `${text.problem}. Change that condition, or ask the user to create or edit this group in the Breeze web app instead.`,
     });
     return;
   }

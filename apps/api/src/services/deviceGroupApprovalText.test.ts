@@ -21,7 +21,7 @@ const RULE = {
     },
   ],
 };
-const RULE_TEXT = 'OS Type is "windows" AND (Hostname starts with "web-" OR Tags has any of ["dmz", "edge"])';
+const RULE_TEXT = 'OS Type is "windows" AND (Hostname starts with "web-" (any letter case) OR Tags has any of ["dmz", "edge"])';
 
 function impact(input: Record<string, unknown>): string {
   return buildImpactSummary('manage_groups', input, checkGuardrails('manage_groups', input));
@@ -130,7 +130,7 @@ describe('manage_groups approval impact shows the whole rule', () => {
     const input = { action: 'create', name: 'Ten', type: 'dynamic', filterConditions: { operator: 'OR', conditions } };
     const outcome = shownInFullOrRefused(input, [
       ...conditions.slice(0, 9).map((c) => `Hostname is "${c.value}"`),
-      'Hostname matches pattern ".*"',
+      'Hostname matches the regular expression ".*"',
     ]);
     expect(outcome).toBe('shown');
   });
@@ -141,7 +141,7 @@ describe('manage_groups approval impact shows the whole rule', () => {
       action: 'create', name: 'Long', type: 'dynamic',
       filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'matches', value: pattern }] },
     };
-    expect(shownInFullOrRefused(input, [`Hostname matches pattern ${JSON.stringify(pattern)}`])).toBe('shown');
+    expect(shownInFullOrRefused(input, [`Hostname matches the regular expression ${JSON.stringify(pattern)}`])).toBe('shown');
   });
 
   it('a pattern longer than the value bound is refused before filing', () => {

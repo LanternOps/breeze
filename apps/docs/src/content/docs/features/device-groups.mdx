@@ -441,6 +441,10 @@ A create whose membership evaluation fails writes no group and answers the error
 
 Conditions with `isNull`, `isNotNull`, `isEmpty` or `isNotEmpty` take no `value`.
 
+### Rules from the AI assistant
+
+The assistant's approval shows the rule as the filter runs it. The assistant takes only values the filter reads as written, and refuses any other value before an approval is filed, naming the condition and the value it takes. For example: a device state such as **Has Pending Patches** takes `true` or `false`; a list takes at least one item; a date is `2026-01-31` or a UTC date and time such as `2026-01-31T09:30:00Z`; **Device Group**, **Organization** and **Site** take ids; an enum field takes one of its listed values. A text match (`contains`, `startsWith`, `endsWith`) is shown with "(any letter case)", and a software version is compared number by number. A rule the assistant refuses can still be made in the web app or through the API.
+
 ### Partner-wide groups
 
 A partner-wide group's members are evaluated after the save, one organization at a time. Until every organization has been evaluated with the new rule, its stored field list (`filterFieldsUsed`) keeps the fields of the old rule as well as the new one.
