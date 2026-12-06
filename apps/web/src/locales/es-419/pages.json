@@ -298,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Entidades de servicio"
       },
-      "alertTemplates": {
-        "title": "Plantillas de alertas"
-      },
       "plan": {
         "title": "Plan y funciones",
         "description": "Tu plan, qué funciones incluye y de dónde proviene cada una."

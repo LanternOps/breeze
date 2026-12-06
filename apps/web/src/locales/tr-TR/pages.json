@@ -298,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Hizmet asıları"
       },
-      "alertTemplates": {
-        "title": "Uyarı şablonları"
-      },
       "plan": {
         "title": "Plan ve özellikler",
         "description": "Planınız, hangi özellikleri içerdiği ve her birinin nereden geldiği."

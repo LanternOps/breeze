@@ -298,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Principaux de service"
       },
-      "alertTemplates": {
-        "title": "Modèles d’alertes"
-      },
       "plan": {
         "title": "Offre et fonctionnalités",
         "description": "Votre offre, les fonctionnalités qu’elle inclut et la provenance de chacune."

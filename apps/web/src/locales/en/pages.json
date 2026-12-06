@@ -298,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Service principals"
       },
-      "alertTemplates": {
-        "title": "Alert templates"
-      },
       "plan": {
         "title": "Plan & features",
         "description": "Your plan, which features it includes, and where each one comes from."
