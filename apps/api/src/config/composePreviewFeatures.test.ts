@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -9,11 +9,23 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 /**
  * BREEZE_PREVIEW_FEATURES (feature maturity registry) is read by the API and the worker, and by
  * the web server: a hidden feature's page answers like an unknown URL unless the web server's own
- * environment lists it (apps/web/src/lib/featureMaturity.server.ts). Both shipped Compose files
- * must hand the web service the same `.env` value the API gets, or a previewed feature's pages
- * stay not found while its API answers.
+ * environment lists it (apps/web/src/lib/featureMaturity.server.ts). Every standalone Compose
+ * file that defines both services must hand the web service the same `.env` value the API gets,
+ * or a previewed feature's pages stay not found while its API answers. Override files
+ * (`docker-compose.override.yml.*`) layer on docker-compose.yml and inherit both mappings, so they
+ * must not reset or replace a service's environment.
  */
-const RUNTIME_COMPOSE_FILES = ['docker-compose.yml', 'deploy/docker-compose.prod.yml'];
+const RUNTIME_COMPOSE_FILES = ['docker-compose.yml', 'deploy/docker-compose.prod.yml', 'docker-compose.dev.yml'];
+const OVERRIDE_PREFIX = 'docker-compose.override.yml.';
+
+/** Every Compose file in the repository root and deploy/, relative to the repository root. */
+function composeFiles(): string[] {
+  const list = (dir: string) =>
+    readdirSync(path.join(REPO_ROOT, dir))
+      .filter((name) => /^docker-compose[^/]*\.ya?ml$/.test(name) || name.startsWith(OVERRIDE_PREFIX))
+      .map((name) => (dir === '.' ? name : `${dir}/${name}`));
+  return [...list('.'), ...list('deploy')].sort();
+}
 const MAPPING = /^\s+BREEZE_PREVIEW_FEATURES: \$\{BREEZE_PREVIEW_FEATURES:-\}\s*$/m;
 
 function read(rel: string): string {
@@ -50,7 +62,27 @@ function apiEnvAnchor(text: string): string {
 
 describe('Compose passes BREEZE_PREVIEW_FEATURES to the web service as well as the API', () => {
   it.each(RUNTIME_COMPOSE_FILES)('%s: the API environment maps it', (rel) => {
-    expect(apiEnvAnchor(read(rel))).toMatch(MAPPING);
+    const text = read(rel);
+    // Through the shared x-api-env anchor where the file has one, else the api service itself.
+    expect(apiEnvAnchor(text) || serviceEnvironment(text, 'api')).toMatch(MAPPING);
+  });
+
+  it('covers every standalone Compose file that defines both api and web', () => {
+    const files = composeFiles();
+    expect(files).toContain('docker-compose.yml');
+    const standalone = files.filter((rel) => {
+      if (rel.startsWith(OVERRIDE_PREFIX)) return false;
+      const text = read(rel);
+      return serviceBlock(text, 'api') !== '' && serviceBlock(text, 'web') !== '';
+    });
+    expect(standalone.sort()).toEqual([...RUNTIME_COMPOSE_FILES].sort());
+  });
+
+  it('no override file resets or replaces the environment it inherits', () => {
+    const overrides = composeFiles().filter((rel) => rel.startsWith(OVERRIDE_PREFIX));
+    expect(overrides.length).toBeGreaterThan(0);
+    const resetting = overrides.filter((rel) => /^\s+environment:\s*!(?:reset|override)\b/m.test(read(rel)));
+    expect(resetting).toEqual([]);
   });
 
   it.each(RUNTIME_COMPOSE_FILES)('%s: the web service maps it from the same variable', (rel) => {
