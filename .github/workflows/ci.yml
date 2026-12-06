@@ -4789,6 +4789,17 @@ jobs:
               FAIL=1
             fi
           }
+          # A retired page must answer with a permanent redirect to its replacement.
+          smoke_redirect() {
+            local name=$1 path=$2 target=$3
+            RESULT=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:4321${path}")
+            if [ "${RESULT}" = "301 http://localhost:4321${target}" ]; then
+              echo "  PASS  ${name} (301 -> ${target})"
+            else
+              echo "  FAIL  ${name} — expected 301 to ${target}, got ${RESULT}"
+              FAIL=1
+            fi
+          }
 
           echo "=== Web Page Smoke Tests ==="
 
@@ -4799,7 +4810,8 @@ jobs:
           smoke_page "Scripts"       "/scripts"
           smoke_page "Jobs"          "/jobs"
           smoke_page "Patches"       "/patches"
-          smoke_page "Policies"      "/policies"
+          smoke_page "Policies"      "/configuration-policies"
+          smoke_redirect "Legacy policies" "/policies" "/configuration-policies"
           smoke_page "Discovery"     "/discovery"
           smoke_page "Reports"       "/reports"
           smoke_page "Settings"      "/settings"
