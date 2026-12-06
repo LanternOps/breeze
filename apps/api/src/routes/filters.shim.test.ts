@@ -271,7 +271,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect((await res.json()).data).toMatchObject({ name: 'New', converted: false });
-      expect(sqlMentions(where.mock.calls[0]?.[0], 'convertedAt')).toBe(true);
+      expect(sqlMentions((where.mock.calls as unknown[][])[0]?.[0], 'convertedAt')).toBe(true);
     });
 
     it('answers 410 when the row converted between the read and the write', async () => {
@@ -317,7 +317,7 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get('Deprecation')).toBe('true');
-      expect(sqlMentions(where.mock.calls[0]?.[0], 'convertedAt')).toBe(true);
+      expect(sqlMentions((where.mock.calls as unknown[][])[0]?.[0], 'convertedAt')).toBe(true);
     });
 
     it('answers 410 when the row converted between the read and the delete', async () => {
