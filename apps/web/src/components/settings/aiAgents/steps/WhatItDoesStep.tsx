@@ -95,7 +95,9 @@ export default function WhatItDoesStep({
             set here. */}
         {draft.kind === 'helpdesk' && (
           <>
-          <MaturityBadge feature="ai_helpdesk" />
+          <div>
+            <MaturityBadge feature="ai_helpdesk" />
+          </div>
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-sm">
               <input

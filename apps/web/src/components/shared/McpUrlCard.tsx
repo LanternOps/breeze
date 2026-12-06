@@ -79,7 +79,7 @@ export default function McpUrlCard({ variant = 'card', className, requireOAuth =
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">
-            {t('shared.mcp.title')}
+            {t('shared.mcp.title')}{' '}
             {requireOAuth && (
               <span className="ml-2 align-middle">
                 <MaturityBadge feature="mcp_oauth" />

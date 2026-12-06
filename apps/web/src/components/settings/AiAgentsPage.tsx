@@ -663,7 +663,7 @@ export default function AiAgentsPage() {
               {AI_AGENT_KINDS.map((kind) => (
                 <Fragment key={kind}>
                   <dt className="font-medium text-foreground">
-                    {KIND_LABEL[kind]}
+                    {KIND_LABEL[kind]}{' '}
                     {kind === 'helpdesk' && (
                       <span className="ml-2 align-middle">
                         <MaturityBadge feature="ai_helpdesk" />

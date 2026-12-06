@@ -57,7 +57,7 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
   // clipping.
   return (
     <nav
-      className="flex gap-1 overflow-x-auto border-b text-sm"
+      className="relative flex gap-1 overflow-x-auto border-b text-sm"
       aria-label={t('alertsTabStrip.alertsSections')}
     >
       {TABS.map((tab) => {
