@@ -212,14 +212,81 @@ describe('resolveExecutionSafeGroupIds (denylist option)', () => {
         { allowedGroupIds: [], refusedGroups: [{ id: G(1), refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G(2) }] }],
       ['missing excluded group', null,
         { allowedGroupIds: [], refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(2) }] }],
-    ] as const)('gives the same verdicts with and without a scan: %s', async (_label, excluded, expected) => {
+    ] as const)('gives the same verdicts with and without a scan, judged concurrently: %s', async (_label, excluded, expected) => {
       serveByScope(excluded);
       const without = await judgeEach();
-      serveByScope(excluded);
+      const reads = serveByScope(excluded);
       const withScan = await judgeEach(createExecutionTargetScan());
       expect(without).toEqual(DEVICES.map(() => expected));
       expect(withScan).toEqual(without);
+      expect(reads).toEqual({ device: 5, group: 1 });
     });
+
+    it('concurrent judgements sharing a scan wait for a read in flight instead of repeating it', async () => {
+      const reads = serveByScope(row(2, { type: 'static' }));
+      const scan = createExecutionTargetScan();
+      await judgeEach(scan);
+      expect(reads).toEqual({ device: 5, group: 1 });
+      expect(scan.pending.size).toBe(0);
+    });
+
+    it('a failed read is not kept: every judgement waiting on it gets the error, and a later one reads again', async () => {
+      const failure = new Error('read failed');
+      const reads = { device: 0, group: 0 };
+      whereMock.mockImplementation(async () => {
+        const fields = selectMock.mock.calls.at(-1)![0] as { hasRuleMembers: SQL };
+        if (new PgDialect().sqlToQuery(fields.hasRuleMembers).params.length > 0) {
+          reads.device += 1;
+          return [outer];
+        }
+        reads.group += 1;
+        if (reads.group === 1) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          throw failure;
+        }
+        return [row(2, { type: 'static' })];
+      });
+      const scan = createExecutionTargetScan();
+
+      const settled = await Promise.allSettled(DEVICES.map((deviceId) =>
+        resolveWithScope([G(1)], { members: { scope: 'device', deviceId, scan } })));
+
+      expect(settled).toEqual(DEVICES.map(() => ({ status: 'rejected', reason: failure })));
+      expect(reads.group).toBe(1);
+      expect(scan.pending.size).toBe(0);
+      expect(scan.rows.has(G(2))).toBe(false);
+      expect(scan.notFound.has(G(2))).toBe(false);
+
+      expect(await resolveWithScope([G(1)], { members: { scope: 'device', deviceId: DEVICES[0]!, scan } }))
+        .toEqual({ allowedGroupIds: [G(1)], refusedGroups: [] });
+      expect(reads.group).toBe(2);
+    });
+  });
+
+  it('with a scan, a call reads only the groups neither read nor in flight, and waits for the ones in flight', async () => {
+    const requested: string[][] = [];
+    const releases: Array<() => void> = [];
+    whereMock.mockImplementation(async (where: SQL) => {
+      const ids = new PgDialect().sqlToQuery(where).params as string[];
+      requested.push(ids);
+      if (ids.includes(G(2))) await new Promise<void>((resolve) => { releases.push(resolve); });
+      return ids.map((id) => row(Number(id.slice(-12))));
+    });
+    const scan = createExecutionTargetScan();
+    const members = { scope: 'group' as const, scan };
+
+    await resolveWithScope([G(1)], { members });
+    const first = resolveWithScope([G(2)], { members });
+    await vi.waitFor(() => expect(requested).toHaveLength(2));
+    const mixed = resolveWithScope([G(1), G(2), G(3)], { members });
+    await vi.waitFor(() => expect(requested).toHaveLength(3));
+    for (const release of releases) release();
+    const [mixedResult, firstResult] = await Promise.all([mixed, first]);
+
+    expect(requested).toEqual([[G(1)], [G(2)], [G(3)]]);
+    expect(mixedResult).toEqual({ allowedGroupIds: [G(1), G(2), G(3)], refusedGroups: [] });
+    expect(firstResult).toEqual({ allowedGroupIds: [G(2)], refusedGroups: [] });
+    expect(scan.pending.size).toBe(0);
   });
 
   it('makes no read for no groups', async () => {

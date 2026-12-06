@@ -87,14 +87,20 @@ export type ExecutionTargetMembers =
  *
  * Freshness: a group's rows are read once per scan, so a change to a group
  * during the scan is seen by the next scan, as members are.
+ *
+ * Concurrent judgements sharing a scan wait for a read in flight instead of
+ * repeating it. A failed read is not kept: everyone waiting on it gets the
+ * error, and a later call reads again.
  */
 export interface ExecutionTargetScan {
   readonly rows: Map<string, GatedGroup>;
   readonly notFound: Set<string>;
+  /** The read in flight for each key, until it settles. */
+  readonly pending: Map<string, Promise<void>>;
 }
 
 export function createExecutionTargetScan(): ExecutionTargetScan {
-  return { rows: new Map(), notFound: new Set() };
+  return { rows: new Map(), notFound: new Set(), pending: new Map() };
 }
 
 /**
@@ -148,18 +154,36 @@ async function loadExecutionTargetGroups(ids: string[], members: ExecutionTarget
     .where(inArray(deviceGroups.id, wanted)) as Promise<GatedGroup[]>;
 }
 
-/** `load` for the judge: the scan's rows first, then one statement for the rest. */
+/**
+ * `load` for the judge: the scan's rows first, then the reads in flight, then
+ * one statement for the rest. The keys a call reads are marked in flight
+ * before its first `await`, so a concurrent call waits for them.
+ */
 function groupReader(members: ExecutionTargetMembers): (ids: string[]) => Promise<GatedGroup[]> {
   const scan = members.scope === 'group' ? members.scan : undefined;
   if (!scan) return (ids) => loadExecutionTargetGroups(ids, members);
   return async (ids) => {
     const keys = [...new Set(ids.map((id) => id.toLowerCase()))];
-    const unread = keys.filter((key) => !scan.rows.has(key) && !scan.notFound.has(key));
-    if (unread.length > 0) {
-      const rows = await loadExecutionTargetGroups(unread, members);
-      for (const row of rows) scan.rows.set(row.id.toLowerCase(), row);
-      for (const key of unread) if (!scan.rows.has(key)) scan.notFound.add(key);
+    const waits = new Set<Promise<void>>();
+    const unread: string[] = [];
+    for (const key of keys) {
+      if (scan.rows.has(key) || scan.notFound.has(key)) continue;
+      const inFlight = scan.pending.get(key);
+      if (inFlight) waits.add(inFlight);
+      else unread.push(key);
     }
+    if (unread.length > 0) {
+      const read = (async () => {
+        const rows = await loadExecutionTargetGroups(unread, members);
+        for (const row of rows) scan.rows.set(row.id.toLowerCase(), row);
+        for (const key of unread) if (!scan.rows.has(key)) scan.notFound.add(key);
+      })();
+      for (const key of unread) scan.pending.set(key, read);
+      waits.add(read.finally(() => {
+        for (const key of unread) if (scan.pending.get(key) === read) scan.pending.delete(key);
+      }));
+    }
+    await Promise.all(waits);
     return keys.flatMap((key) => scan.rows.get(key) ?? []);
   };
 }

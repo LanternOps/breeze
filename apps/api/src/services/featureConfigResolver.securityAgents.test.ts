@@ -13,7 +13,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('./executionTargetGating', () => ({
-  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set() }),
+  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set(), pending: new Map() }),
   resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [] })),
 }));
 

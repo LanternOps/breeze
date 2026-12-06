@@ -1276,10 +1276,10 @@ describe('analytics routes', () => {
         const calls = isDeviceInMaintenanceMock.mock.calls as Array<[string, { scan?: unknown }?]>;
         expect(calls.map(([id]) => id)).toEqual([...devices, ...devices.slice(0, 2)].map((d) => d.id));
         const first = calls[0]![1]?.scan;
-        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set) });
+        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map) });
         expect(calls.slice(0, 23).every(([, opts]) => opts?.scan === first)).toBe(true);
         const second = calls[23]![1]?.scan;
-        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set) });
+        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map) });
         expect(second).not.toBe(first);
         expect(calls[24]![1]?.scan).toBe(second);
       });

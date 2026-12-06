@@ -80,7 +80,7 @@ describe('isDeviceInMaintenance — standalone window device_group gated by fiel
   });
 
   it('judges with the caller\'s scan when it passes one, and with none otherwise', async () => {
-    const scan = { rows: new Map(), notFound: new Set<string>() };
+    const scan = { rows: new Map(), notFound: new Set<string>(), pending: new Map<string, Promise<void>>() };
     mockCalls([{ groupId: 'grp-1' }], []);
     await isDeviceInMaintenance('dev-1', { scan });
     expect(mockResolveExecutionSafeGroupIds).toHaveBeenLastCalledWith(['grp-1'], { members: { scope: 'device', deviceId: 'dev-1', scan } });

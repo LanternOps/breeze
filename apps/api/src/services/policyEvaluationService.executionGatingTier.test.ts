@@ -17,7 +17,7 @@ const mockResolveExecutionSafeGroupIds = vi.fn(async (groupIds: string[]) => ({
 }));
 const mockAuditRefusedExecutionGroups = vi.fn();
 vi.mock('./executionTargetGating', () => ({
-  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set() }),
+  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set(), pending: new Map() }),
   resolveExecutionSafeGroupIds: (...args: [string[]]) => mockResolveExecutionSafeGroupIds(...args),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAuditRefusedExecutionGroups(...args),
 }));
