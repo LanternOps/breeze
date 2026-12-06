@@ -896,6 +896,25 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
     }
   });
 
+  it('subtitle does not mention instant boot while it is not previewed', async () => {
+    preview(['backup_vm_restore_new']);
+    mockWithSnapshots([plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    await screen.findByRole('button', { name: /Nightly Snapshot/i });
+    expect(screen.getByText('Restore a backup as a Hyper-V virtual machine.')).toBeTruthy();
+    expect(screen.queryByText('Restore a backup as a Hyper-V virtual machine or instant boot.')).toBeNull();
+  });
+
+  it('subtitle mentions instant boot while it is previewed', async () => {
+    preview(['backup_vm_restore_new', 'backup_instant_boot']);
+    mockWithSnapshots([plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    await screen.findByRole('button', { name: /Nightly Snapshot/i });
+    expect(screen.getByText('Restore a backup as a Hyper-V virtual machine or instant boot.')).toBeTruthy();
+  });
+
   it('only instant boot previewed: Instant Boot is offered and the default, Full Restore is not', async () => {
     preview(['backup_instant_boot']);
     mockWithSnapshots([plainSnapshot]);

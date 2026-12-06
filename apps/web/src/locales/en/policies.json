@@ -117,6 +117,7 @@
       "deleting": "Deleting..."
     },
     "featureTabs": {
+      "featureHidden": "This option is not available on this server.",
       "automationTab": {
         "schedule": "Schedule",
         "event": "Event",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Copied with a change",
       "notices": {
-        "consent_required": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone. Tick it in the copy to accept the licence again."
+        "consent_required": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone. Tick it in the copy to accept the licence again.",
+        "consent_required_not_offered": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone."
       },
       "confirm": "Copy policy",
       "copying": "Copying…",
