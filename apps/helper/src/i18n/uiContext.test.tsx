@@ -38,11 +38,11 @@ describe('UI context', () => {
     expect(productName(getUiContext())).toBe('Breeze Assist');
   });
 
-  it('switches copy to the session locale and back to English for an uncovered one', () => {
+  it('switches copy to the session locale and back to English for an unknown one', () => {
     render(<Probe />);
     act(() => setUiContext({ locale: 'pt-BR' }));
     expect(screen.getByTestId('p')).toHaveTextContent('Tentar novamente');
-    act(() => setUiContext({ locale: 'de-DE' }));
+    act(() => setUiContext({ locale: 'xx-YY' }));
     expect(screen.getByTestId('p')).toHaveTextContent('Retry');
   });
 

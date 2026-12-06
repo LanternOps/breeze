@@ -34,7 +34,7 @@
   "deviceInfo.status": "Status",
   "deviceInfo.lastCheckin": "Last Check-in",
   "deviceInfo.agentVersion": "Agent Version",
-  "deviceInfo.helperVersion": "Helper Version",
+  "deviceInfo.assistVersion": "Assist version",
   "deviceInfo.loadFailed": "Failed to load device info",
   "chat.greeting": "Hi! I'm {name}.",
   "chat.greetingNamed": "Hi, {user}! I'm {name}.",
@@ -71,5 +71,18 @@
   "tray.openAssistNamed": "Open {name}",
   "tray.requestSupport": "Request Support",
   "tray.openPortal": "Open Breeze Portal",
-  "tray.deviceInfo": "Device Info"
+  "tray.deviceInfo": "Device Info",
+  "history.untitled": "Untitled",
+  "history.turnOne": "1 turn",
+  "history.turns": "{count} turns",
+  "deviceInfo.online": "Online",
+  "deviceInfo.offline": "Offline",
+  "chat.thinking": "Thinking",
+  "chat.send": "Send",
+  "chat.tool.running": "Using {tool}...",
+  "chat.tool.runningGeneric": "Checking your system...",
+  "chat.tool.failed": "Couldn't use {tool}",
+  "chat.tool.failedGeneric": "Couldn't check your system",
+  "chat.tool.done": "Used {tool}",
+  "chat.tool.doneGeneric": "Checked your system"
 }

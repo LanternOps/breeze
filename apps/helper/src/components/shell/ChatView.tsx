@@ -170,14 +170,15 @@ function buildToolCallStates(
 }
 
 function ToolCallIndicator({ toolName, state }: { toolName?: string; state: ToolCallState }) {
+  const t = useT();
   const name = toolName?.replace(/_/g, ' ');
   // The label carries the outcome; the status glyph below is aria-hidden.
   const label =
     state === 'running'
-      ? name ? `Using ${name}...` : 'Checking your system...'
+      ? name ? t('chat.tool.running', { tool: name }) : t('chat.tool.runningGeneric')
       : state === 'failed'
-        ? name ? `Couldn't use ${name}` : "Couldn't check your system"
-        : name ? `Used ${name}` : 'Checked your system';
+        ? name ? t('chat.tool.failed', { tool: name }) : t('chat.tool.failedGeneric')
+        : name ? t('chat.tool.done', { tool: name }) : t('chat.tool.doneGeneric');
   return (
     <div
       className="helper-tool-indicator text-ws-secondary"
@@ -197,13 +198,14 @@ function ToolCallIndicator({ toolName, state }: { toolName?: string; state: Tool
 }
 
 function ThinkingIndicator() {
+  const t = useT();
   return (
     <div className="helper-message helper-message-assistant bg-ws-surface rounded-surface">
       <div className="helper-thinking">
         <span className="helper-thinking-dot" />
         <span className="helper-thinking-dot" />
         <span className="helper-thinking-dot" />
-        <span className="helper-thinking-label text-ws-secondary">Thinking</span>
+        <span className="helper-thinking-label text-ws-secondary">{t('chat.thinking')}</span>
       </div>
     </div>
   );
@@ -335,7 +337,7 @@ export default function ChatView({
           disabled={isStreaming || !draft.trim()}
           className="helper-btn helper-btn-send bg-ws-accent text-[var(--ws-accent-contrast)]"
         >
-          Send
+          {t('chat.send')}
         </button>
       </form>
     </>

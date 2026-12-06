@@ -11,6 +11,7 @@ import { chromeString } from '../../prompt/chrome';
 import { usePromptIdentity } from '../../prompt/identity';
 import ChatView from './ChatView';
 import { productName, useT, useUiContext } from '../../i18n/uiContext';
+import { formatRelativeTime } from '../../i18n/relativeTime';
 
 const isMacOS = navigator.platform.startsWith('Mac') || navigator.userAgent.includes('Macintosh');
 
@@ -41,20 +42,6 @@ function useIsWide() {
   return width >= SHELL_WIDE_MIN;
 }
 
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - d.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 1) return 'Just now';
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return d.toLocaleDateString();
-}
-
 function SessionHistory({
   onClose,
   onSelectSession,
@@ -69,6 +56,7 @@ function SessionHistory({
   }, [loadSessions]);
 
   const t = useT();
+  const { locale } = useUiContext();
   const handleSelect = (session: SessionSummary) => {
     loadSession(session.id);
     onSelectSession();
@@ -102,11 +90,12 @@ function SessionHistory({
             onClick={() => handleSelect(s)}
           >
             <span className="helper-history-item-title">
-              {s.title || 'Untitled'}
+              {s.title || t('history.untitled')}
             </span>
             <span className="helper-history-item-meta">
-              {formatDate(s.updatedAt)}
-              {s.turnCount > 0 && ` · ${s.turnCount} turns`}
+              {formatRelativeTime(s.updatedAt, locale)}
+              {s.turnCount > 0 &&
+                ` · ${s.turnCount === 1 ? t('history.turnOne') : t('history.turns', { count: s.turnCount })}`}
             </span>
           </button>
         ))}
@@ -147,6 +136,7 @@ function formatDeviceIdle(lastSeenAt: string | undefined): string | null {
 }
 
 function DeviceBadge({ ctx }: { ctx: DeviceContext }) {
+  const t = useT();
   const name = ctx.displayName || ctx.hostname;
   const isOnline = ctx.status === 'online';
   const deviceIdleText = !isOnline ? formatDeviceIdle(ctx.lastSeenAt) : null;
@@ -158,7 +148,9 @@ function DeviceBadge({ ctx }: { ctx: DeviceContext }) {
         <span className="helper-approval-device-name">{name}</span>
         <span className="helper-approval-device-sep">&middot;</span>
         <span className={isOnline ? 'helper-approval-device-active' : 'helper-approval-device-idle'}>
-          {isOnline ? 'online' : (deviceIdleText ? `offline ${deviceIdleText}` : 'offline')}
+          {isOnline
+            ? t('deviceInfo.online')
+            : [t('deviceInfo.offline'), deviceIdleText].filter(Boolean).join(' ')}
         </span>
       </div>
       {sessions.map((s, i) => {
@@ -311,6 +303,7 @@ type DeviceInfo = {
 
 function DeviceInfoView({ onClose }: { onClose: () => void }) {
   const t = useT();
+  const { locale } = useUiContext();
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -340,7 +333,7 @@ function DeviceInfoView({ onClose }: { onClose: () => void }) {
             agentVersion: data.agentVersion,
           });
         } else {
-          setError('Failed to load device info');
+          setError(t('deviceInfo.loadFailed'));
         }
       })
       .catch((e: Error) => setError(e.message || t('deviceInfo.loadFailed')))
@@ -377,13 +370,13 @@ function DeviceInfoView({ onClose }: { onClose: () => void }) {
             <div style={{ padding: '12px', border: '1px solid var(--helper-border, #e5e7eb)', borderRadius: '8px' }}>
               <div style={{ fontSize: '13px', color: 'var(--helper-muted, #6b7280)' }}>{t('deviceInfo.status')}</div>
               <div style={{ fontSize: '15px', fontWeight: 600, color: device.status === 'online' ? '#22c55e' : '#ef4444' }}>
-                {device.status}
+                {device.status === 'online' ? t('deviceInfo.online') : t('deviceInfo.offline')}
               </div>
             </div>
             {device.lastSeenAt && (
               <div style={{ padding: '12px', border: '1px solid var(--helper-border, #e5e7eb)', borderRadius: '8px' }}>
                 <div style={{ fontSize: '13px', color: 'var(--helper-muted, #6b7280)' }}>{t('deviceInfo.lastCheckin')}</div>
-                <div style={{ fontSize: '15px', fontWeight: 600 }}>{formatDate(device.lastSeenAt)}</div>
+                <div style={{ fontSize: '15px', fontWeight: 600 }}>{formatRelativeTime(device.lastSeenAt, locale)}</div>
               </div>
             )}
             {device.agentVersion && (
@@ -394,7 +387,7 @@ function DeviceInfoView({ onClose }: { onClose: () => void }) {
             )}
             {helperVersion && (
               <div style={{ padding: '12px', border: '1px solid var(--helper-border, #e5e7eb)', borderRadius: '8px' }}>
-                <div style={{ fontSize: '13px', color: 'var(--helper-muted, #6b7280)' }}>{t('deviceInfo.helperVersion')}</div>
+                <div style={{ fontSize: '13px', color: 'var(--helper-muted, #6b7280)' }}>{t('deviceInfo.assistVersion')}</div>
                 <div style={{ fontSize: '15px', fontWeight: 600 }}>{helperVersion}</div>
               </div>
             )}
