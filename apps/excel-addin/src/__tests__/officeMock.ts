@@ -369,10 +369,12 @@ class MockRange implements Syncable {
   private pendingClear: 'contents' | 'formats' | 'all' | null = null;
   private pendingSort: { fields: Array<{ key: number; ascending: boolean }>; hasHeaders: boolean } | null = null;
   private pendingConditional: MockConditionalFormat[] = [];
-  private _values: CellValue[][] = [];
-  private _formulas: string[][] = [];
-  private _numberFormat: string[][] = [];
-  private _valueTypes: string[][] = [];
+  private _values: CellValue[][] | null = [];
+  private _formulas: string[][] | null = [];
+  private _numberFormat: string[][] | null = [];
+  private _valueTypes: string[][] | null = [];
+  /** Props named by load(); null until a load names them (no load, or load() of everything). */
+  private loadedProps: Set<string> | null = null;
   private _address = '';
 
   constructor(
@@ -469,6 +471,8 @@ class MockRange implements Syncable {
       ? 'range:null'
       : `range:${this.sheetState!.name}!${rangeAddress(this.rect!.startRow, this.rect!.startCol, this.rect!.rows, this.rect!.cols)}`;
     this.ctx.state.loadCalls.push({ target, props });
+    const named = typeof props === 'string' ? props.split(',') : Array.isArray(props) ? props : null;
+    this.loadedProps = named ? new Set([...(this.loadedProps ?? []), ...named.map((p) => String(p).trim())]) : null;
     return this;
   }
 
@@ -491,9 +495,10 @@ class MockRange implements Syncable {
     });
   }
 
-  private read<T>(prop: string, value: T): T {
+  private read<T>(prop: string, value: T | null): T {
     if (!this.hydrated)
       throw new Error(`PropertyNotLoaded: Range.${prop} read before context.sync()`);
+    if (value === null) throw new Error(`PropertyNotLoaded: Range.${prop} was not in load()`);
     return value;
   }
 
@@ -593,10 +598,12 @@ class MockRange implements Syncable {
       sheet.clear(rect, this.pendingClear);
       this.pendingClear = null;
     }
-    this._values = sheet.getValues(rect);
-    this._formulas = sheet.getFormulas(rect);
-    this._numberFormat = sheet.getNumberFormats(rect);
-    this._valueTypes = sheet.getValueTypes(rect);
+    // Copy a cell grid only when load() asked for it, as Office.js does: a cap check on a huge selection loads just its size.
+    const wanted = (prop: string) => !this.loadedProps || this.loadedProps.has(prop);
+    this._values = wanted('values') ? sheet.getValues(rect) : null;
+    this._formulas = wanted('formulas') ? sheet.getFormulas(rect) : null;
+    this._numberFormat = wanted('numberFormat') ? sheet.getNumberFormats(rect) : null;
+    this._valueTypes = wanted('valueTypes') ? sheet.getValueTypes(rect) : null;
     this._address = `${sheet.name}!${rangeAddress(rect.startRow, rect.startCol, rect.rows, rect.cols)}`;
     this.hydrated = true;
   }
