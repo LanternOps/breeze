@@ -1186,14 +1186,28 @@ Rules for the split (advisor quorum: Codex, gpt-6.2-astra, high, read-only, 2026
 
 - **Task 8 still lands first** inside W02a. If its first failing hop is the Assist reload, the fix ships in W02a, confined to that function.
 - **Console controls ship with the Assist build that honours them.** W02a ships validators, resolution, the AI-tool description and the agent's field mapping; the `HelperTab.tsx` controls for the new fields move to W02b.
-- **W02a keeps the existing shared branding fixture byte-identical** and adds new ones. The heartbeat sends the identity block without `support` to a version-1 agent and with it to a version-2 agent. Deploy the API before a version-2 agent.
+- **W02a keeps the existing shared branding fixtures byte-identical**; the new fixture lives under `v2/`.
 - **W04a lands dark.** The rollout stage defaults to `off`; a device that is not enforced behaves as before; a version-0 agent is never enforced and gets no `assistIdentity` block.
 - **The agent's capability claim stays 0 until a capable Assist build is installed** (W04b). The minimum capable Assist version is one named constant that W04c sets. The claim reads the installed version, never a pending upgrade target.
 - **`assistantEnabled` off (W02a) is not "Assist is turned off" (Task 17).** Turning the assistant feature off never revokes a credential.
 - **One review of Tasks 16–20 together before the first W04 merge** (Task 21's security review). Then W04a → W04b → W04c, rollout `off`. Canary only after the mixed-version and two-account lab checks.
 - **Shared files in the first batch**, each a local edit and a mechanical rebase: `apps/api/src/routes/agents/heartbeat.ts` and `apps/api/src/services/helperSettings.ts` (W02a, W04a); `agent/internal/heartbeat/heartbeat.go` (W02a, W04b). One heartbeat response must be able to carry both the identity block and `assistIdentity`.
 - **In-wave fan-out.** W01: Tasks 1 and 2 run together, then 3 → 4 → 5 → 6 → 7. W02a: Task 8, then 9 and 10 together. W04a and W04b run their tasks in order. Sonnet subagents take the locale fan-out only; everything else stays on Opus.
-- **Migration slot.** W04a: `2027-02-11-100900-helper-principal-tokens.sql`, re-checked against `origin/main` before every push.
+- **Migration slots.** W04a: `2027-02-11-100900-helper-principal-tokens.sql` and `2027-02-11-101000-helper-principal-token-retention.sql`, re-checked against `origin/main` before every push.
+
+### Plan calls made during W02a, W04a and W04b review (2026-12-06)
+
+These replace the text of the tasks named. Each came from the wave's independent review round.
+
+1. **Support data is an additive capability, not a version bump (Task 10).** On the agent → API heartbeat the agent keeps `promptIdentityProtocolVersion: 1` and adds `promptIdentitySupportVersion: 1`. The API sends `support` only when both are present. An API older than this change still returns the partner name and logo to the new agent. The Assist ↔ agent IPC claim is a separate hop: W02b's Assist sends `promptIdentityProtocolVersion: 2` in its `AuthRequest` to receive `support`.
+2. **Support hours are complete or absent (Task 10).** Back-to-back and overlapping windows on a day are merged. If more than 14 windows remain, the device gets the contact with no `hours` key.
+3. **The portal inherits only an explicit support contact (Task 10).** Devices fall back from the support phone and email to the company phone and email, as §8 says. The public portal branding response falls back to the partner's support phone and email only. *Open for Todd: whether the portal should also fall back to the company contact.*
+4. **One credential per account per device (Tasks 17, 18).** All Assist sessions of one account share one issuance and one refresh; the agent revokes it when the last session closes.
+5. **Mint limits (Tasks 17, 18).** Server: 6 per hour per account, in front of the 60 per hour per device the plan states. Agent: at least 10 seconds between attempts per account, 48 attempts per rolling hour per device, new issuances stop at 24 so refreshes always have room. *Open for Todd: a shared computer with more than about 24 people starting Assist in one hour, or about 48 signed in at once, reaches these limits.*
+6. **Credential retention (Task 16).** A daily job deletes rows seven days after they expire or are revoked (`2027-02-11-101000-helper-principal-token-retention.sql`).
+7. **Capability claim source (Task 18).** The agent claims the capability only from a protected record of an Assist build it installed itself, with a matching executable digest, on every OS.
+8. **Credential lifetime uses server time (Task 18).** Lifetime is `expiresAt` minus the response `Date`, capped at the TTL; refresh at 80 % on the local monotonic clock.
+9. **Linux account epoch (Task 18, plan call 7).** The stored facts gain the home directory's birth time where the filesystem reports it, so a re-created home gets a new epoch even when its inode number is reused. An account re-created onto the same home directory keeps its key, as before.
 
 ## Plan calls (differences from the spec, for review)
 
