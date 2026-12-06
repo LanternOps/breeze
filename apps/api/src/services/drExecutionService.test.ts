@@ -468,6 +468,25 @@ describe('drExecutionService', () => {
     expect(db.insert).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['vm_restore_from_backup', 'backup_instant_boot'],
+    ['VM_INSTANT_BOOT', 'backup_vm_restore_new'],
+  ] as const)('refuses to start a plan with a %s group while its feature is hidden, before any group runs', async (stepType, otherPreviewed) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', otherPreviewed);
+    const sqlGroup = { ...groupRow(), id: '88888888-8888-4888-8888-888888888888', restoreConfig: { commandType: 'mssql_restore', payload: {} } };
+    const hiddenGroup = { ...groupRow(), sequence: 2, restoreConfig: { commandType: stepType, payload: { snapshotId: 'snap-1' } } };
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([sqlGroup, hiddenGroup]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+      .mockImplementation(() => snapshotRef() as any);
+    const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any })
+      .then(() => null, (e: unknown) => e);
+    expect(classifyDrExecutionAuthorizationError(error)).toEqual({ status: 400, code: 'step_type_unavailable' });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
+  });
+
   it('refuses to start a plan that already has a pending or running execution, under the lock', async () => {
     const activeQuery = createQueryChain([{ id: EXECUTION_ID }]);
     vi.mocked(db.select)
