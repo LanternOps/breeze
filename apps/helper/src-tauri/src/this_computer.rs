@@ -293,6 +293,29 @@ mod tests {
     /// The command refuses `message-*` windows (technician-authored content)
     /// like every other privileged command (lib.rs
     /// `privileged_commands_refuse_message_card_windows` checks the same).
+    /// Reading this computer never surfaces a window and never reaches the
+    /// network: it is OS calls and fixed local paths only.
+    #[test]
+    fn this_computer_never_opens_a_window_or_fetches() {
+        let prod = include_str!("this_computer.rs").split("\nmod tests {").next().unwrap();
+        for forbidden in [
+            "\"main\"",
+            "show_window(",
+            ".show()",
+            "set_focus",
+            "unminimize",
+            "show_chat_window",
+            "show_message_window",
+            "WebviewWindowBuilder",
+            "reqwest",
+            "http://",
+            "https://",
+            "TcpStream",
+        ] {
+            assert!(!prod.contains(forbidden), "this_computer.rs contains {forbidden}");
+        }
+    }
+
     #[test]
     fn get_this_computer_is_denied_to_message_windows() {
         let src = include_str!("this_computer.rs");
@@ -330,5 +353,17 @@ mod tests {
         );
         assert_eq!(v["storage"][0], serde_json::json!({ "mount": "C:\\", "totalBytes": 2, "freeBytes": 1 }));
         assert_eq!(v["account"]["realName"], "Dana Lopez");
+
+        // The webview's contract (`useThisComputer.ts` `ThisComputer`) has the same keys.
+        let ts = include_str!("../../src/computer/useThisComputer.ts");
+        let start = ts.find("export interface ThisComputer {").expect("TS interface");
+        let body = &ts[start..start + ts[start..].find("\n}\n").unwrap()];
+        let mut ts_keys: Vec<&str> = body
+            .lines()
+            .filter(|l| l.starts_with("  ") && !l.starts_with("   "))
+            .filter_map(|l| l.trim().split_once(':').map(|(k, _)| k))
+            .collect();
+        ts_keys.sort();
+        assert_eq!(ts_keys, keys, "ThisComputer vs useThisComputer.ts");
     }
 }

@@ -1,0 +1,178 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+const chat = vi.hoisted(() => {
+  let state: Record<string, unknown> = {
+    agentConfig: { api_url: 'https://example.test', agent_id: 'agent-1' },
+    connectionState: 'connected',
+  };
+  const listeners = new Set<(s: Record<string, unknown>, prev: Record<string, unknown>) => void>();
+  return {
+    getState: () => state,
+    set(partial: Record<string, unknown>) {
+      const prev = state;
+      state = { ...state, ...partial };
+      listeners.forEach((l) => l(state, prev));
+    },
+    subscribe(l: (s: Record<string, unknown>, prev: Record<string, unknown>) => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+});
+vi.mock('../stores/chatStore', () => {
+  const useChatStore = Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(chat.getState()) : chat.getState()), {
+    getState: chat.getState,
+    setState: chat.set,
+    subscribe: chat.subscribe,
+  });
+  return { useChatStore };
+});
+
+import { invoke } from '@tauri-apps/api/core';
+
+import {
+  CAPABILITIES_CACHE_KEY,
+  CAPABILITIES_REFRESH_MS,
+  composeCapabilities,
+  parseServerCapabilities,
+  resetCapabilitiesForTests,
+  startCapabilitiesRefresh,
+  useCapabilitiesStore,
+} from './capabilitiesStore';
+
+function mockDevice(config: unknown | 'offline', local: Record<string, unknown> = {}) {
+  vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    if (cmd === 'get_helper_config') return { show_device_info: true, assistant_enabled: true, first_tab: 'home', ...local };
+    if (cmd === 'helper_fetch') {
+      expect((args as { request: { url: string } }).request.url).toBe('https://example.test/api/v1/helper/config');
+      if (config === 'offline') throw new Error('network down');
+      return { status: 200, body: JSON.stringify(config) };
+    }
+    throw new Error(`unexpected ${cmd}`);
+  });
+}
+
+beforeEach(() => {
+  (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+  localStorage.clear();
+  resetCapabilitiesForTests();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  vi.mocked(invoke).mockReset();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('parseServerCapabilities', () => {
+  it('reads the three fields and ignores anything else', () => {
+    expect(
+      parseServerCapabilities({ assistant: { state: 'paused' }, requests: { state: 'off' }, firstTab: 'computer', enabled: true }),
+    ).toEqual({ assistant: 'paused', requests: 'off', firstTab: 'computer' });
+  });
+
+  it('is null for an older server that sends none of them', () => {
+    expect(parseServerCapabilities({ enabled: true, permissionLevel: 'basic' })).toBeNull();
+  });
+
+  it('defaults a value it does not know', () => {
+    expect(parseServerCapabilities({ assistant: { state: 'maybe' }, requests: { state: 1 }, firstTab: 'files' })).toEqual({
+      assistant: 'on',
+      requests: 'off',
+      firstTab: 'home',
+    });
+  });
+});
+
+describe('composeCapabilities', () => {
+  it('the policy switch on the device turns the assistant off whatever the server says', () => {
+    const caps = composeCapabilities(
+      { assistant: 'on', requests: 'off', firstTab: 'assistant' },
+      { assistantEnabled: false, firstTab: null, computer: true },
+      false,
+    );
+    expect(caps.assistant).toBe('off');
+  });
+
+  it('the first tab is the server\'s, else the device config\'s, else home', () => {
+    const local = { assistantEnabled: true, firstTab: 'computer' as const, computer: true };
+    expect(composeCapabilities({ assistant: 'on', requests: 'off', firstTab: 'assistant' }, local, false).firstTab).toBe('assistant');
+    expect(composeCapabilities(null, local, false).firstTab).toBe('computer');
+    expect(composeCapabilities(null, null, false).firstTab).toBe('home');
+  });
+
+  it('with nothing known: the assistant on, requests off, This computer shown', () => {
+    expect(composeCapabilities(null, null, true)).toEqual({
+      assistant: 'on',
+      requests: 'off',
+      files: true,
+      computer: true,
+      firstTab: 'home',
+    });
+  });
+
+  it('the This computer tab follows the device-info switch', () => {
+    expect(composeCapabilities(null, { assistantEnabled: true, firstTab: null, computer: false }, false).computer).toBe(false);
+  });
+});
+
+describe('capabilities store', () => {
+  it('keeps the last answer and reads it back on the next start', async () => {
+    mockDevice({ assistant: { state: 'paused' }, requests: { state: 'off' }, firstTab: 'computer' });
+    await useCapabilitiesStore.getState().refresh();
+    expect(useCapabilitiesStore.getState().server).toEqual({ assistant: 'paused', requests: 'off', firstTab: 'computer' });
+    expect(JSON.parse(localStorage.getItem(CAPABILITIES_CACHE_KEY)!)).toEqual({
+      assistant: 'paused',
+      requests: 'off',
+      firstTab: 'computer',
+    });
+
+    resetCapabilitiesForTests({ keepStorage: true });
+    expect(useCapabilitiesStore.getState().server).toEqual({ assistant: 'paused', requests: 'off', firstTab: 'computer' });
+  });
+
+  it('a failed refresh keeps the last-known answer', async () => {
+    mockDevice({ assistant: { state: 'off' }, requests: { state: 'off' }, firstTab: 'home' });
+    await useCapabilitiesStore.getState().refresh();
+    mockDevice('offline');
+    await useCapabilitiesStore.getState().refresh();
+    expect(useCapabilitiesStore.getState().server?.assistant).toBe('off');
+  });
+
+  it('reads the device config written by the agent', async () => {
+    mockDevice('offline', { assistant_enabled: false, first_tab: 'computer', show_device_info: false });
+    await useCapabilitiesStore.getState().loadLocal();
+    expect(useCapabilitiesStore.getState().local).toEqual({ assistantEnabled: false, firstTab: 'computer', computer: false });
+  });
+
+  it('refreshes on start, every five minutes and on reconnect', async () => {
+    vi.useFakeTimers();
+    mockDevice({ assistant: { state: 'on' }, requests: { state: 'off' }, firstTab: 'home' });
+    const fetches = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'helper_fetch').length;
+    const stop = startCapabilitiesRefresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches()).toBe(1);
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MS);
+    expect(fetches()).toBe(2);
+    expect(CAPABILITIES_REFRESH_MS).toBe(5 * 60 * 1000);
+    chat.set({ connectionState: 'error' });
+    chat.set({ connectionState: 'connected' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches()).toBe(3);
+    stop();
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MS * 2);
+    expect(fetches()).toBe(3);
+    // A refresh reads; it never surfaces the window.
+    const commands = new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd));
+    expect([...commands].sort()).toEqual(['get_helper_config', 'helper_fetch']);
+  });
+
+  it('never fetches outside Tauri or before the agent config is known', async () => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    await useCapabilitiesStore.getState().refresh();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});

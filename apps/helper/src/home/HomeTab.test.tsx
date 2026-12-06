@@ -21,6 +21,7 @@ import { ShellNavContext } from '../shell/nav';
 import { CapabilitiesContext } from '../shell/capabilities';
 import type { AssistCapabilities } from '../shell/tabs';
 import { resetOsAccountForTests } from './osAccount';
+import { resetThisComputerForTests } from '../computer/useThisComputer';
 import { HomeBand } from './BrandBand';
 import { HomeTab } from './HomeTab';
 
@@ -29,7 +30,7 @@ const NORTHWIND: ShellIdentity = {
   logoUrl: null,
   locale: 'en',
 };
-const CAPS: AssistCapabilities = { assistant: 'on', requests: 'off', files: false, firstTab: 'home' };
+const CAPS: AssistCapabilities = { assistant: 'on', requests: 'off', files: false, computer: true, firstTab: 'home' };
 
 const go = vi.fn();
 function wrap(node: ReactNode, identity: ShellIdentity = NORTHWIND, caps: AssistCapabilities = CAPS) {
@@ -57,6 +58,7 @@ const writeText = vi.fn(async () => {});
 
 beforeEach(() => {
   resetOsAccountForTests();
+  resetThisComputerForTests();
   go.mockReset();
   act(() => setUiContext({ locale: 'en' }));
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -177,5 +179,78 @@ describe('Home', () => {
   it('names the partner in the footer', async () => {
     render(wrap(<HomeTab />));
     expect(await screen.findByText('Provided by Northwind IT')).toBeInTheDocument();
+  });
+});
+
+// #13240 W02 (Task 12): local facts, the contact card, and Home with no connection.
+describe('Home with This computer and the contact card', () => {
+  const SUPPORT = { phone: '+1 555 0100', email: 'help@example.test', hours: null };
+  const WITH_SUPPORT: ShellIdentity = {
+    ...NORTHWIND,
+    identity: { ...NORTHWIND.identity!, support: SUPPORT },
+  };
+  const LOCAL = {
+    name: 'DANA-LT-042',
+    account: { username: 'dlopez', realName: 'Dana Lopez' },
+    ipAddresses: ['10.0.4.23'],
+    osName: 'Windows',
+    osVersion: '11 23H2',
+    model: null,
+    serial: null,
+    lastRestart: null,
+    storage: [],
+    memoryTotalBytes: 0,
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    resetThisComputerForTests();
+  });
+
+  it('Home shows the computer card and the phone number with no connection', async () => {
+    // Earlier, with a connection: the identity carried the contact, and the server the serial.
+    localStorage.setItem(
+      'breeze-assist-contact',
+      JSON.stringify({ partnerName: 'Northwind IT', support: SUPPORT }),
+    );
+    localStorage.setItem(
+      'breeze-assist-this-computer',
+      JSON.stringify({ serial: '5CG1234XYZ', model: null, lastCheckIn: null }),
+    );
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_os_account') return { username: 'dlopez', realName: 'Dana Lopez' };
+      if (cmd === 'get_this_computer') return LOCAL;
+      if (cmd === 'helper_fetch') throw new Error('network down');
+      throw new Error(`unexpected ${cmd}`);
+    });
+    // Now: no identity (the agent connection is gone).
+    render(wrap(<HomeTab />, { identity: null, logoUrl: null, locale: null }));
+    const card = await screen.findByTestId('home-computer');
+    expect(await within(card).findByText('DANA-LT-042')).toBeInTheDocument();
+    expect(within(card).getByText('10.0.4.23')).toBeInTheDocument();
+    expect(within(card).getByText('5CG1234XYZ')).toBeInTheDocument();
+    expect(within(card).queryByText('Failed to load device info')).toBeNull();
+    expect(screen.getByTestId('contact-card')).toHaveTextContent('+1 555 0100');
+  });
+
+  it('Home shows the contact card in place of the request tiles when requests are off', async () => {
+    const { unmount } = render(wrap(<HomeTab />, WITH_SUPPORT));
+    await screen.findByText('DANA-LT-042');
+    expect(screen.getByTestId('contact-card')).toHaveTextContent('help@example.test');
+    expect(screen.queryByRole('button', { name: /Send a request/ })).toBeNull();
+    unmount();
+
+    render(wrap(<HomeTab />, WITH_SUPPORT, { ...CAPS, requests: 'on' }));
+    await screen.findByText('DANA-LT-042');
+    expect(screen.queryByTestId('contact-card')).toBeNull();
+    expect(screen.getByRole('button', { name: /Send a request to Northwind IT/ })).toBeInTheDocument();
+  });
+
+  it('Home keeps working when the assistant is off', async () => {
+    render(wrap(<HomeTab />, WITH_SUPPORT, { ...CAPS, assistant: 'off' }));
+    expect(await screen.findByText('DANA-LT-042')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ask the assistant/ })).toBeNull();
+    expect(screen.getByTestId('contact-card')).toBeInTheDocument();
   });
 });

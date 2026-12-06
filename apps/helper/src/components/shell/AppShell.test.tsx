@@ -55,6 +55,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ status: 50
 
 import { listen } from '@tauri-apps/api/event';
 import AppShell from './AppShell';
+import { resetCapabilitiesForTests } from '../../shell/capabilitiesStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 
@@ -406,5 +407,52 @@ describe('Request Support from the session pill', () => {
       expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
       unmount();
     }
+  });
+});
+
+// #13240 W02 (Task 12): the shell follows what the server says Assist may
+// offer (last answer kept in localStorage, read at start).
+describe('server capabilities', () => {
+  const seed = (caps: Record<string, unknown>) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify(caps));
+    resetCapabilitiesForTests({ keepStorage: true });
+  };
+  afterEach(() => {
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  it('the first tab follows the server\'s firstTab', () => {
+    seed({ assistant: 'on', requests: 'off', firstTab: 'computer' });
+    render(<AppShell />);
+    expect(tab('This computer')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  });
+
+  it('opens on Home when the first tab is unavailable', () => {
+    seed({ assistant: 'off', requests: 'off', firstTab: 'assistant' });
+    render(<AppShell />);
+    expect(tab('Home')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('the assistant tab and tile are hidden when the server says off', () => {
+    seed({ assistant: 'off', requests: 'off', firstTab: 'home' });
+    render(<AppShell />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Home', 'This computer']);
+    expect(screen.queryByRole('button', { name: /Ask the assistant/ })).toBeNull();
+    // Home and This computer keep working.
+    expect(screen.getByTestId('home-computer')).toBeInTheDocument();
+    fireEvent.click(tab('This computer'));
+    expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  });
+
+  it('paused keeps the tab and shows the unavailable line', () => {
+    seed({ assistant: 'paused', requests: 'off', firstTab: 'home' });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    expect(screen.getByText("The assistant isn't available right now.")).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+    // Requests are off: no button to a tab that does not exist.
+    expect(screen.queryByRole('button', { name: 'Send a request' })).toBeNull();
   });
 });

@@ -2,6 +2,8 @@ import { useState } from 'react';
 
 import ChatView from '../components/shell/ChatView';
 import { useT } from '../i18n/uiContext';
+import { useCapabilities } from '../shell/capabilities';
+import { useShellNav } from '../shell/nav';
 import { useChatStore } from '../stores/chatStore';
 import { useChatDraft } from './draft';
 import { SessionHistory } from './SessionHistory';
@@ -12,6 +14,28 @@ import { SessionHistory } from './SessionHistory';
  * side panel beside Files on wide windows; the draft is the shell's.
  */
 export function AssistantTab() {
+  // A paused assistant keeps its tab and says so (#13240 W02, spec §3.1).
+  if (useCapabilities().assistant === 'paused') return <AssistantUnavailable />;
+  return <AssistantChat />;
+}
+
+function AssistantUnavailable() {
+  const t = useT();
+  const caps = useCapabilities();
+  const { go } = useShellNav();
+  return (
+    <div className="ws-assistant ws-assistant-unavailable" data-testid="assistant-tab">
+      <p role="status">{t('assistant.unavailable')}</p>
+      {caps.requests === 'on' && (
+        <button type="button" className="ws-button-primary" onClick={() => go('requests')}>
+          {t('assistant.sendRequest')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AssistantChat() {
   const t = useT();
   const { draft, setDraft } = useChatDraft();
   const { sessionId, error, isFlagged, clearMessages, flagSession } = useChatStore();

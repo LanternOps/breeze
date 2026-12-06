@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { act, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import supportFixture from '../../../../packages/shared/src/fixtures/prompt-host/v2/branding_sync.support.json';
+import { setUiContext } from '../i18n/uiContext';
+import { supportFromWire, type SupportContact } from '../prompt/identity';
+import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
+import { CONTACT_CACHE_KEY, ContactCard, formatSupportHours } from './ContactCard';
+
+const SUPPORT = supportFromWire(supportFixture.support)!;
+
+const identity = (support: SupportContact | null = SUPPORT): ShellIdentity => ({
+  identity: { partnerName: 'Example IT Services', primaryColor: null, logo: null, support },
+  logoUrl: null,
+  locale: 'en',
+});
+
+function wrap(node: ReactNode, value: ShellIdentity) {
+  return <ShellIdentityContext.Provider value={value}>{node}</ShellIdentityContext.Provider>;
+}
+
+// Wednesday 2026-12-02, 10:00 in Chicago.
+const WEDNESDAY = new Date('2026-12-02T16:00:00Z');
+// Saturday 2026-12-05.
+const SATURDAY = new Date('2026-12-05T16:00:00Z');
+
+beforeEach(() => {
+  localStorage.clear();
+  act(() => setUiContext({ locale: 'en' }));
+});
+afterEach(() => act(() => setUiContext(null)));
+
+describe('ContactCard', () => {
+  it('the contact card shows name, phone, email and hours from the identity', () => {
+    render(wrap(<ContactCard now={WEDNESDAY} />, identity()));
+    const card = screen.getByTestId('contact-card');
+    expect(card).toHaveTextContent('Your IT team');
+    expect(card).toHaveTextContent('Example IT Services');
+    expect(card).toHaveTextContent('+1 555 0100');
+    expect(card).toHaveTextContent('help@example.test');
+    expect(card).toHaveTextContent('Today: 8:00 AM – 5:00 PM');
+    expect(card).toHaveTextContent('Fri');
+    expect(card).toHaveTextContent('Times shown in America/Chicago');
+    // Plain text only: nothing in the card opens another app or a page.
+    expect(card.querySelector('a')).toBeNull();
+  });
+
+  it('is hidden when the identity has no support block', () => {
+    const { container } = render(wrap(<ContactCard now={WEDNESDAY} />, identity(null)));
+    expect(container).toBeEmptyDOMElement();
+    const none = render(wrap(<ContactCard now={WEDNESDAY} />, { identity: null, logoUrl: null, locale: null }));
+    expect(none.container).toBeEmptyDOMElement();
+  });
+
+  it('says Closed today when today has no hours', () => {
+    render(wrap(<ContactCard now={SATURDAY} />, identity()));
+    expect(screen.getByTestId('contact-card')).toHaveTextContent('Closed today');
+  });
+
+  it('shows the contact without hours when the partner has no calendar', () => {
+    render(wrap(<ContactCard now={WEDNESDAY} />, identity({ ...SUPPORT, hours: null })));
+    const card = screen.getByTestId('contact-card');
+    expect(card).toHaveTextContent('+1 555 0100');
+    expect(card).not.toHaveTextContent('Today');
+    expect(card).not.toHaveTextContent('Closed today');
+  });
+
+  it('keeps the last-known contact for when the identity is gone (no connection)', () => {
+    const { unmount } = render(wrap(<ContactCard now={WEDNESDAY} />, identity()));
+    unmount();
+    expect(JSON.parse(localStorage.getItem(CONTACT_CACHE_KEY) ?? 'null')).toMatchObject({
+      partnerName: 'Example IT Services',
+      support: { phone: '+1 555 0100' },
+    });
+    render(wrap(<ContactCard now={WEDNESDAY} />, { identity: null, logoUrl: null, locale: null }));
+    expect(screen.getByTestId('contact-card')).toHaveTextContent('+1 555 0100');
+  });
+
+  it('forgets the last-known contact when the partner removes it', () => {
+    localStorage.setItem(CONTACT_CACHE_KEY, JSON.stringify({ partnerName: 'Old', support: SUPPORT }));
+    const { container } = render(wrap(<ContactCard now={WEDNESDAY} />, identity(null)));
+    expect(container).toBeEmptyDOMElement();
+    expect(localStorage.getItem(CONTACT_CACHE_KEY)).toBeNull();
+  });
+
+  it('ignores a tampered last-known contact', () => {
+    localStorage.setItem(CONTACT_CACHE_KEY, JSON.stringify({ partnerName: 'X', support: { phone: 'a‮b' } }));
+    const { container } = render(wrap(<ContactCard now={WEDNESDAY} />, { identity: null, logoUrl: null, locale: null }));
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('formatSupportHours', () => {
+  it('groups windows by day in the device locale and finds today in the partner timezone', () => {
+    const hours = {
+      timezone: 'America/Chicago',
+      days: [
+        { day: 1, open: '08:00', close: '12:00' },
+        { day: 1, open: '13:00', close: '17:00' },
+        { day: 3, open: '08:00', close: '24:00' },
+      ],
+    };
+    const out = formatSupportHours(hours, 'en', WEDNESDAY);
+    expect(out.lines).toEqual(['Mon 8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM', 'Wed 8:00 AM – 12:00 AM']);
+    expect(out.today).toBe('8:00 AM – 12:00 AM');
+    // German weekday and 24-hour times (the exact abbreviation follows the ICU data).
+    const de = formatSupportHours(hours, 'de-DE', WEDNESDAY);
+    expect(de.lines[0]).toMatch(/^Mo\.? 0?8:00 – 12:00, 13:00 – 17:00$/);
+  });
+
+  it('falls back to the device clock for an unknown timezone', () => {
+    const out = formatSupportHours({ timezone: 'Not/AZone', days: [] }, 'en', WEDNESDAY);
+    expect(out.today).toBeNull();
+    expect(out.lines).toEqual([]);
+  });
+});

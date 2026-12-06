@@ -8,6 +8,7 @@ import { usePromptIdentity } from '../../prompt/identity';
 import { NotificationsTab, useNotificationList } from '../../prompt/NotificationsTab';
 import { HomeBand } from '../../home/BrandBand';
 import { CapabilitiesContext, useAssistCapabilities } from '../../shell/capabilities';
+import { startCapabilitiesRefresh } from '../../shell/capabilitiesStore';
 import { ShellIdentityContext } from '../../shell/identity';
 import { ShellNavContext, type ShellView } from '../../shell/nav';
 import { ShellHeader } from '../../shell/ShellHeader';
@@ -38,7 +39,20 @@ export default function AppShell() {
   const caps = useAssistCapabilities();
   const tabs = availableTabs(caps);
   const [view, setView] = useState<ShellView>(() => firstTabFor(caps));
-  const go = useCallback((next: ShellView) => setView(next), []);
+  // Until the person (or a tray item) picks a tab, the window follows the
+  // first-tab setting as it arrives (#13240 W02).
+  const [navigated, setNavigated] = useState(false);
+  const go = useCallback((next: ShellView) => {
+    setNavigated(true);
+    setView(next);
+  }, []);
+  const firstTab = firstTabFor(caps);
+  useEffect(() => {
+    if (!navigated) setView(firstTab);
+  }, [firstTab, navigated]);
+
+  // What Assist may offer: now, every five minutes and on reconnect.
+  useEffect(() => startCapabilitiesRefresh(), []);
   const [draft, setDraft] = useState('');
   const welcome = useWelcome();
 

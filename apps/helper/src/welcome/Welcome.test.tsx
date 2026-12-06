@@ -20,7 +20,7 @@ const NORTHWIND: ShellIdentity = {
   logoUrl: null,
   locale: 'en',
 };
-const CAPS: AssistCapabilities = { assistant: 'on', requests: 'off', files: false, firstTab: 'home' };
+const CAPS: AssistCapabilities = { assistant: 'on', requests: 'off', files: false, computer: true, firstTab: 'home' };
 
 function wrap(node: ReactNode, caps: AssistCapabilities = CAPS, identity: ShellIdentity = NORTHWIND) {
   return (
