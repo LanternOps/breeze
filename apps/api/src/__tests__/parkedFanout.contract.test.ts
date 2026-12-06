@@ -554,6 +554,7 @@ const EXEMPT: Record<string, string> = {
   'services/flows/triggerScope.ts': "org-pinned: enriches a flow trigger with the one device its event payload names, only when that device is in the run's own org (#5219); selects no targets and dispatches nothing",
   'services/devicePolicySet.ts': 'derived: every candidate policy assignment of the one device a heartbeat already identified (loaded in its org-scoped context); selects no work',
   'services/helperSettings.ts': 'derived: the effective Helper setting of the one device a heartbeat or Helper token already identified; selects no work',
+  'services/helperPrincipalTokens.ts': 'credential lookup: joins the device bound to one issuance to verify its install, org and ownership epoch; selects no work targets',
   'services/userRiskScoring.ts': 'org-pinned: Devices queried by orgId from job data; upstream org scan requires organizationUsers rows, which holding orgs never have',
   'services/vmRestoreRebuildEngine.ts': 'request path: Human-initiated restore route/AI tool; orgId + rebuildHostDeviceId pre-authorized by caller',
   'services/vulnerabilityManagementReport.ts': 'org-pinned: Report scoped to one real org via service-deliverable occurrence; holding org has no deliverables',
