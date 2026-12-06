@@ -17,13 +17,13 @@ vi.mock('./featureConfigResolver', () => ({
 // into a group via an agent-reported filter field must not be able to grant
 // itself that suppression. Mocked as a pass-through by default; a dedicated
 // test overrides it to prove the gate is wired in.
-const mockResolveExecutionSafeGroupIds = vi.fn(async (groupIds: string[]) => ({
+const mockResolveExecutionSafeGroupIds = vi.fn(async (groupIds: string[], _options?: unknown) => ({
   allowedGroupIds: groupIds,
   refusedGroups: [] as Array<{ id: string; refusedFields: string[] }>,
 }));
 const mockAuditRefusedExecutionGroups = vi.fn();
 vi.mock('./executionTargetGating', () => ({
-  resolveExecutionSafeGroupIds: (...args: [string[]]) => mockResolveExecutionSafeGroupIds(...args),
+  resolveExecutionSafeGroupIds: (...args: [string[], unknown?]) => mockResolveExecutionSafeGroupIds(...args),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAuditRefusedExecutionGroups(...args),
 }));
 
@@ -77,5 +77,16 @@ describe('isDeviceInMaintenance — standalone window device_group gated by fiel
       'maintenance_window.execution_target_refused_agent_reported_fields',
       [{ id: 'grp-1', refusedFields: ['hostname'] }],
     );
+  });
+
+  it('judges with the caller\'s scan when it passes one, and with none otherwise', async () => {
+    const scan = { rows: new Map(), notFound: new Set<string>(), pending: new Map<string, Promise<void>>() };
+    mockCalls([{ groupId: 'grp-1' }], []);
+    await isDeviceInMaintenance('dev-1', { scan });
+    expect(mockResolveExecutionSafeGroupIds).toHaveBeenLastCalledWith(['grp-1'], { members: { scope: 'device', deviceId: 'dev-1', scan } });
+
+    mockCalls([{ groupId: 'grp-1' }], []);
+    await isDeviceInMaintenance('dev-2');
+    expect(mockResolveExecutionSafeGroupIds).toHaveBeenLastCalledWith(['grp-1'], { members: { scope: 'device', deviceId: 'dev-2' } });
   });
 });

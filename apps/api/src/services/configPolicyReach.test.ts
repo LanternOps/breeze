@@ -36,7 +36,7 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
   },
   mockResolveSafe: vi.fn(async (groupIds: string[]) => ({
     allowedGroupIds: groupIds,
-    refusedGroups: [] as Array<{ id: string; refusedFields: string[] }>,
+    refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: 'refused_fields'; causeGroupId: string }>,
   })),
   mockAudit: vi.fn(),
   mockAccessCondition: vi.fn((): unknown => undefined),
@@ -268,16 +268,17 @@ describe('computePolicyReach', () => {
 
   it('reach never writes an audit row', async () => {
     // A group keyed on an agent-reported field: the scheduler audits it; reach must not.
-    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'] }] });
+    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
     state.devices = [device('d1', { groups: ['g1'] })];
     state.policies = [{ id: 'p1', orgId: ORG_A, partnerId: null }];
     state.assignments = [row('p1', 'device_group', 'g1')];
 
     const reach = await computePolicyReach(auth, ['p1']);
 
-    // Counted the way the scheduler resolves it ('resolve'), with no audit.
+    // Counted the way the scheduler resolves it ('resolve'), with no audit:
+    // nothing uses a verdict there, so the group is not judged.
     expect(reach.get('p1')?.direct).toBe(1);
-    expect(mockResolveSafe).toHaveBeenCalled();
+    expect(mockResolveSafe).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
@@ -450,7 +451,8 @@ describe('expandAssignmentsToDevices', () => {
     expect([...out.deviceIds]).toEqual(['d1']);
     expect(out.complete).toBe(false);
     expect(budget.remaining).toBe(0);
-    expect(mockResolveSafe).toHaveBeenCalledTimes(1);
+    // Charged two, a bound: the branch reads only the members.
+    expect(mockResolveSafe).not.toHaveBeenCalled();
     expect(state.candidateSelects).toBe(1);
   });
 });
@@ -672,7 +674,7 @@ describe('computeAssignmentDelta (the staged Apply dry run, #12466)', () => {
 
   it('never writes an audit row', async () => {
     state.devices = [device('d1', { groups: ['g1'] })];
-    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'] }] });
+    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
 
     await computeAssignmentDelta(auth, owner, [], [r('device_group', 'g1')]);
 
