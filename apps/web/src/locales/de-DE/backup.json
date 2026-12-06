@@ -849,7 +849,8 @@
     "executeErrorInvalidSourceReference": "Start nicht möglich: Eine Wiederherstellungsgruppe verweist auf eine Wiederherstellungsquelle, die keine gültige Kennung ist. Bearbeiten Sie die Gruppe und wählen Sie die Quelle erneut aus.",
     "executeErrorInvalidStepConfig": "Start nicht möglich: Eine Wiederherstellungsgruppe hat eine ungültige Schrittkonfiguration. Bearbeiten Sie die Gruppe und korrigieren Sie ihre Einstellungen.",
     "executeErrorResourceNotFound": "Start nicht möglich: Ein von diesem Plan referenzierter Snapshot existiert nicht mehr. Bearbeiten Sie die betroffene Gruppe und wählen Sie einen aktuellen Snapshot.",
-    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert."
+    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert.",
+    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",
