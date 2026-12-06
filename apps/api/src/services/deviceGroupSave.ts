@@ -46,7 +46,7 @@
  * from until a complete evaluation of the current rule narrows it
  * (`jobs/partnerGroupEvaluationJobs.ts`).
  */
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 import { db, withDbTransactionIfHeld } from '../db';
 import { deviceGroupMemberships, deviceGroups, sites } from '../db/schema';
@@ -75,6 +75,7 @@ import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEv
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
 import { pgErrorCode } from '../utils/pgErrors';
+import { lockGroupRows } from './deviceGroupRowLocks';
 import type { AuthContext } from '../middleware/auth';
 
 export type DeviceGroupRow = typeof deviceGroups.$inferSelect;
@@ -448,26 +449,6 @@ async function answerSaveFailure<T>(
     }
     throw error;
   }
-}
-
-/**
- * Locks the given group rows FOR NO KEY UPDATE in id order and returns them.
- * This serializes two saves of the same groups, and still lets a membership
- * writer that holds the org's export lock insert a membership row (its
- * foreign key check takes a key-share lock on the group row).
- *
- * Every whole-group evaluation outside a save (the org-group evaluation queue)
- * takes its group's row lock here first, in its own transaction: the
- * evaluation stamps the group row after its membership writes, so a row lock
- * taken there would come after the export lock a save waits for while holding
- * the row.
- */
-export async function lockGroupRows(ids: string[]) {
-  return db.select({ id: deviceGroups.id, filterConditions: deviceGroups.filterConditions, filterFieldsUsed: deviceGroups.filterFieldsUsed })
-    .from(deviceGroups)
-    .where(inArray(deviceGroups.id, ids))
-    .orderBy(asc(deviceGroups.id))
-    .for('no key update');
 }
 
 function sameFields(left: readonly string[], right: readonly string[]): boolean {

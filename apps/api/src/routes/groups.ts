@@ -34,6 +34,9 @@ import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGro
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
 import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGroupEvaluationState';
+import { requestGroupEvaluation } from '../services/groupEvaluationRequests';
+import { getRedis } from '../services/redis';
+import { ERROR_CODES } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
 export const groupRoutes = new Hono<GroupRouteEnv>();
@@ -842,6 +845,63 @@ groupRoutes.patch(
     });
 
     return c.json({ data: mapGroupRow(updated, saved.deviceCount, redactPartnerGroup(updated, auth)) });
+  }
+);
+
+// POST /:id/evaluate - Refresh: queue an evaluation of the group's members
+// (#13184 C4). The same access, permission and site checks as PATCH on the same
+// group; no MFA, since it changes no configuration. One request per group per
+// minute.
+const GROUP_REFRESH_WINDOW_SECONDS = 60;
+
+groupRoutes.post(
+  '/:id/evaluate',
+  requireScope('organization', 'partner', 'system'),
+  zValidator('param', groupIdParamSchema),
+  requireReadableGroup,
+  requireGroupWrite,
+  async (c) => {
+    const auth = c.get('auth');
+    const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    if (group.orgId === null && !canManagePartnerWidePolicies(auth))
+      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+    if (!groupSiteAllowed(group, perms)) return c.json({ error: 'Access to this site denied' }, 403);
+    if (group.type !== 'dynamic' || group.filterConditions === null || group.filterConditions === undefined) {
+      return c.json({ error: 'Only a dynamic group with a rule can be refreshed' }, 400);
+    }
+
+    const redis = getRedis();
+    if (!redis) return c.json({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503);
+    const key = `group-refresh:${group.id}`;
+    const claimed = await redis.set(key, '1', 'EX', GROUP_REFRESH_WINDOW_SECONDS, 'NX');
+    if (claimed !== 'OK') {
+      const ttl = await redis.ttl(key).catch(() => -1);
+      const retryAfterSeconds = ttl > 0 ? ttl : GROUP_REFRESH_WINDOW_SECONDS;
+      c.header('Retry-After', String(retryAfterSeconds));
+      return c.json({
+        error: 'This group was refreshed less than a minute ago.',
+        code: ERROR_CODES.GROUP_REFRESH_RATE_LIMITED,
+        retryAfterSeconds,
+      }, 429);
+    }
+    try {
+      await requestGroupEvaluation(group, 'refresh');
+    } catch (error) {
+      // Nothing was queued: release the window so the caller can try again.
+      console.error('[groups] refresh could not queue the evaluation', { groupId: group.id, error });
+      await redis.del(key).catch(() => undefined);
+      return c.json({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503);
+    }
+
+    writeRouteAudit(c, {
+      orgId: group.orgId,
+      action: 'device_group.refresh',
+      resourceType: 'device_group',
+      resourceId: group.id,
+      resourceName: group.name,
+    });
+    return c.json({ data: { evaluation: { ...groupEvaluationState(group), state: 'pending' } } }, 202);
   }
 );
 
