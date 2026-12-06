@@ -1116,7 +1116,7 @@ function asCaptureEnvelope(value: unknown): { artifact: Record<string, unknown>;
 export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string>>> = {
   // Full-control W18 PR B (#6789): portal text is typed by MSP staff and shown to customers; recipient names and
   // emails are contacts. None becomes instructions.
-  manage_org_portal_settings: new Set(['welcomeMessage', 'footerText', 'customCss', 'supportEmail', 'supportPhone', 'logoUrl', 'partnerInvoiceFooter', 'partnerLogoUrl']),
+  manage_org_portal_settings: new Set(['welcomeMessage', 'footerText', 'customCss', 'supportEmail', 'supportPhone', 'logoUrl', 'partnerInvoiceFooter', 'partnerLogoUrl', 'partnerName', 'partnerSupportEmail', 'partnerSupportPhone']),
   manage_report_recipients: new Set(['name', 'email']),
   // Full-control W16 PR A (#6786): the service name is the model's (and so a prompt's) text, echoed back; an
   // admission refusal's sentence, returned as `error`, can quote it.

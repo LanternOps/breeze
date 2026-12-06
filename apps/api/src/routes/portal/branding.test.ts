@@ -295,6 +295,13 @@ describe('GET /branding support contact fallback', () => {
     dbState.rows = [];
   });
 
+  it('returns partner support contact alone when the org has no branding row', async () => {
+    partnerSettingsMock.mockReturnValue(partnerSettings);
+    const response = await authenticatedApp.request('/branding');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ branding: { supportEmail: 'help@example.test', supportPhone: '555-0199' } });
+  });
+
   it('portal branding falls back to the partner support contact when the org has none', async () => {
     partnerSettingsMock.mockReturnValue(partnerSettings);
     dbState.rows = [{ orgId: ORG_ID, logoUrl: null, primaryColor: null, secondaryColor: null, supportEmail: null, supportPhone: '  ' }];

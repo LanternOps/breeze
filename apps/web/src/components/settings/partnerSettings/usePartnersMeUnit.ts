@@ -58,7 +58,7 @@ export type Partner = {
 export type PartnersMeState = {
   companyName: string;
   emailSignature: string;
-  contact: { name: string; email: string; phone: string; website: string };
+  contact: NonNullable<PartnerSettings['contact']>;
   address: NonNullable<PartnerSettings['address']>;
   timezone: string;
   dateFormat: DateFormat;
@@ -103,6 +103,8 @@ export function stateFromPartner(data: Partner): PartnersMeState {
       email: settings.contact?.email || '',
       phone: settings.contact?.phone || '',
       website: settings.contact?.website || '',
+      supportPhone: settings.contact?.supportPhone,
+      supportEmail: settings.contact?.supportEmail,
     },
     address: settings.address || {},
     // Prefer the legacy JSONB key the UI has always written, then the
@@ -138,7 +140,9 @@ export function buildPartnersMePayload(state: PartnersMeState): Record<string, u
       phone: contact.phone || undefined,
       // Trimmed to match the validity check, so a whitespace-only entry never
       // passes the client and then fails server-side.
-      website: contact.website.trim() || undefined,
+      website: contact.website?.trim() || undefined,
+      supportPhone: contact.supportPhone?.trim(),
+      supportEmail: contact.supportEmail?.trim(),
     },
     address: {
       street1: address.street1 || undefined,
@@ -266,7 +270,7 @@ export function partnersMeValidity(
   state: PartnersMeState,
   serverErrors: SecurityServerErrors = {},
 ): Partial<Record<TabKey, TabValidity>> {
-  const website = state.contact.website.trim();
+  const website = state.contact.website?.trim() || '';
   const mw = state.defaults.maintenanceWindow;
   const raw = state.aiBudgetsThresholdsRaw;
   const rejected = activeSecurityServerErrors(state.security, serverErrors);

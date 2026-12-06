@@ -51,7 +51,7 @@ import (
 // ProtocolVersion is reported as securityCapabilities.promptIdentityProtocolVersion.
 //
 // Version 2 adds the optional `support` object (the partner's phone, email
-// and support hours); the server sends it only to an agent reporting 2.
+// and support hours); the server sends it to agents reporting version 2 or later.
 const ProtocolVersion = 2
 
 // MaxLogoBytes caps the logo (spec §3.6: 256 KB).
@@ -116,7 +116,7 @@ const (
 )
 
 // SupportDay is one day's opening window; Day is 1..7, Open and Close are
-// "HH:MM" (24-hour, 00:00-23:59).
+// "HH:MM"; a close of 24:00 is the end of the day.
 type SupportDay struct {
 	Day   int    `json:"day"`
 	Open  string `json:"open"`
@@ -163,7 +163,7 @@ func sanitizeSupport(sb *SupportBlock) (*SupportBlock, error) {
 		}
 		days := make([]SupportDay, 0, len(h.Days))
 		for _, d := range h.Days {
-			if d.Day < 1 || d.Day > 7 || !clockRE.MatchString(d.Open) || !clockRE.MatchString(d.Close) {
+			if d.Day < 1 || d.Day > 7 || !clockRE.MatchString(d.Open) || (d.Close != "24:00" && !clockRE.MatchString(d.Close)) {
 				return nil, errors.New("support hours day entry")
 			}
 			days = append(days, d)

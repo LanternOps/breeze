@@ -1,3 +1,5 @@
+import { promptIdentitySupportSchema } from './support';
+export { promptIdentitySupportSchema, promptIdentitySupportHoursSchema } from './support';
 import { z } from 'zod';
 import { PROMPT_LOGO_MAX_BYTES, PROMPT_LOGO_MIMES } from '../promptHost/schema';
 import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from './sanitize';
@@ -12,7 +14,7 @@ import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from '
  * ignores unknown keys (forward compatibility).
  *
  * - Sent only to agents whose `securityCapabilities.promptIdentityProtocolVersion`
- *   is PROMPT_IDENTITY_PROTOCOL_VERSION; an absent block keeps the agent's
+ *   is the base or support protocol version; an absent block keeps the agent's
  *   last-known identity (resolution failure omits the block).
  * - `state: 'cleared'` deletes the cached identity.
  * - `partnerName` is already sanitized (sanitizePromptPartnerName); absent
@@ -42,29 +44,6 @@ export const promptIdentityLogoMetaSchema = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   mime: z.enum(PROMPT_LOGO_MIMES),
   bytes: z.number().int().min(1).max(PROMPT_LOGO_MAX_BYTES),
-});
-
-const SUPPORT_HOURS_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-export const promptIdentitySupportHoursSchema = z.strictObject({
-  timezone: z.string().min(1).max(64),
-  days: z
-    .array(
-      z.strictObject({
-        /** ISO weekday: Monday = 1 .. Sunday = 7. */
-        day: z.number().int().min(1).max(7),
-        open: z.string().regex(SUPPORT_HOURS_TIME),
-        close: z.string().regex(SUPPORT_HOURS_TIME),
-      }),
-    )
-    .max(14),
-});
-
-/** The partner's support contact; present only for agents at PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION or later. */
-export const promptIdentitySupportSchema = z.strictObject({
-  phone: z.string().min(1).max(50).optional(),
-  email: z.string().email().min(1).max(255).optional(),
-  hours: promptIdentitySupportHoursSchema.optional(),
 });
 
 export const promptIdentityBlockSchema = z.discriminatedUnion('state', [

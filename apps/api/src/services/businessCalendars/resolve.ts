@@ -114,7 +114,7 @@ function hhmm(minute: number): string | null {
 /**
  * Calendar intervals (weekday 0 = Sunday, minutes from local midnight) as the
  * device identity's hours (ISO weekday, Monday = 1, 'HH:MM'). An interval that
- * does not fit that shape (an end of 24:00, a malformed value) is skipped; the
+ * does not fit that shape (a malformed value) is skipped; the
  * result is null when no timezone or no entry is usable. Never throws.
  */
 export function calendarToSupportHours(timezone: unknown, intervals: readonly CalendarIntervalRow[]): SupportHours | null {
@@ -123,7 +123,7 @@ export function calendarToSupportHours(timezone: unknown, intervals: readonly Ca
   for (const iv of intervals) {
     if (!Number.isInteger(iv.weekday) || iv.weekday < 0 || iv.weekday > 6) continue;
     const open = hhmm(iv.startMinute);
-    const close = hhmm(iv.endMinute);
+    const close = iv.endMinute === 1440 ? '24:00' : hhmm(iv.endMinute);
     if (!open || !close || iv.endMinute <= iv.startMinute) continue;
     days.push({ day: iv.weekday === 0 ? 7 : iv.weekday, open, close });
   }

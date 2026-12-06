@@ -8,7 +8,7 @@ import { applyPortalCacheHeaders, buildWeakEtag, isEtagFresh } from './helpers';
 import { resolvePortalCapabilities } from './featureFlags';
 import { combinePortalCustomCss, loadPartnerPortalDefaults, type PartnerPortalDefaults } from './portalCustomCss';
 import { resolveDocumentBrand } from '../../services/partnerDocumentBrand';
-import { resolvePartnerSupportContact } from '../../services/promptIdentity';
+import { resolvePartnerSupportContact } from '../../services/partnerSupportContact';
 import { ERROR_CODES } from '@breeze/shared';
 
 export const brandingRoutes = new Hono();
@@ -33,8 +33,8 @@ function withPartnerDefaults<T extends {
   return {
     ...branding,
     ...resolveDocumentBrand(branding, partner.settings),
-    ...('supportEmail' in branding ? { supportEmail: branding.supportEmail?.trim() ? branding.supportEmail : support.email ?? branding.supportEmail ?? null } : {}),
-    ...('supportPhone' in branding ? { supportPhone: branding.supportPhone?.trim() ? branding.supportPhone : support.phone ?? branding.supportPhone ?? null } : {}),
+    ...('supportEmail' in branding ? { supportEmail: branding.supportEmail?.trim() || support.email } : {}),
+    ...('supportPhone' in branding ? { supportPhone: branding.supportPhone?.trim() || support.phone } : {}),
     customCss: combinePortalCustomCss(partner.customCss, branding.customCss),
   };
 }
@@ -45,7 +45,8 @@ function withPartnerDefaults<T extends {
  */
 function partnerOnlyBranding(partner: PartnerPortalDefaults): Record<string, string> | null {
   const brand = resolveDocumentBrand(undefined, partner.settings);
-  const entries = Object.entries({ customCss: partner.customCss, ...brand })
+  const support = resolvePartnerSupportContact(partner.settings);
+  const entries = Object.entries({ customCss: partner.customCss, ...brand, supportPhone: support.phone, supportEmail: support.email })
     .filter((entry): entry is [string, string] => entry[1] !== null);
   return entries.length > 0 ? Object.fromEntries(entries) : null;
 }

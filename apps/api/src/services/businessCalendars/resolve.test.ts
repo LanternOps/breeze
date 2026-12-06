@@ -102,12 +102,17 @@ describe('calendarToSupportHours', () => {
 
   it('skips entries that do not fit the wire shape and never throws', () => {
     expect(calendarToSupportHours('UTC', [
-      { weekday: 2, startMinute: 0, endMinute: 1440 },
+      { weekday: 2, startMinute: 0, endMinute: 1441 },
       { weekday: 9, startMinute: 60, endMinute: 120 },
       { weekday: 3, startMinute: 120, endMinute: 60 },
       { weekday: 3, startMinute: Number.NaN, endMinute: 60 },
       { weekday: 4, startMinute: 60, endMinute: 120 },
     ])).toEqual({ timezone: 'UTC', days: [{ day: 4, open: '01:00', close: '02:00' }] });
+  });
+
+  it('preserves a calendar open through the end of the day', () => {
+    expect(calendarToSupportHours('UTC', [{ weekday: 0, startMinute: 0, endMinute: 1440 }]))
+      .toEqual({ timezone: 'UTC', days: [{ day: 7, open: '00:00', close: '24:00' }] });
   });
 
   it('caps at 14 entries', () => {

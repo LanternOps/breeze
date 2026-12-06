@@ -587,7 +587,7 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
   });
 
   it.each([
-    ['version 3 (a future protocol)', 3],
+    ['a fractional version', 2.5],
     ['version 0', 0],
     ['a string', '1'],
     ['an object', { v: 1 }],
@@ -609,9 +609,9 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     expect(body.promptIdentity).not.toHaveProperty('support');
   });
 
-  it('a protocol version 2 agent receives the support block', async () => {
+  it.each([2, 3])('a protocol version %i agent receives the support block', async (version) => {
     buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
-    const body = await beat({ securityCapabilities: { promptIdentityProtocolVersion: 2 } });
+    const body = await beat({ securityCapabilities: { promptIdentityProtocolVersion: version } });
     expect(body.promptIdentity).toEqual(WITH_SUPPORT);
     expect(promptIdentityBlockSchema.safeParse(body.promptIdentity).success).toBe(true);
   });

@@ -155,6 +155,12 @@ describe('partner settings catalog', () => {
     expect([...covered].sort()).toEqual([...ALL_LEAF_PATHS].sort());
   });
 
+  it('places device support contact on the Company tab', () => {
+    for (const id of ['contact.supportPhone', 'contact.supportEmail']) {
+      expect(CATALOG_BY_ID[id]).toMatchObject({ tab: 'company', kind: 'partnerOnly' });
+    }
+  });
+
   it('ids are unique and stable', () => {
     const ids = PARTNER_SETTINGS_CATALOG.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);

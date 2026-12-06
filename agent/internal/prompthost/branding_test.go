@@ -69,7 +69,7 @@ func fixtureIdentity(t *testing.T) (*promptidentity.Identity, []byte) {
 }
 
 func TestBrandingSync_CarriesSupport(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(fixtureDir, "branding_sync.support.json"))
+	raw, err := os.ReadFile(filepath.Join(fixtureDir, "v2", "branding_sync.support.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

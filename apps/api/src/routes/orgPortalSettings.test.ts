@@ -183,7 +183,7 @@ describe('GET /organizations/:id/portal-settings', () => {
     dbSelectResult
       .mockResolvedValueOnce([{ id: ORG_ID, partnerId: 'p-1' }]) // org existence check
       .mockResolvedValueOnce([FULL_ROW])       // portal_branding row
-      .mockResolvedValueOnce([{ invoiceFooter: 'Partner footer', settings: { branding: { logoUrl: 'https://x/partner.png', primaryColor: '#0ea5e9', secondaryColor: '#123456' } } }]); // partner defaults
+      .mockResolvedValueOnce([{ name: 'Acme IT', invoiceFooter: 'Partner footer', settings: { contact: { phone: '123', email: 'support@example.test' }, branding: { logoUrl: 'https://x/partner.png', primaryColor: '#0ea5e9', secondaryColor: '#123456' } } }]); // partner defaults
     const res = await makeApp().request(`/organizations/${ORG_ID}/portal-settings`);
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -217,6 +217,9 @@ describe('GET /organizations/:id/portal-settings', () => {
       primaryColor: '#c2410c',
       secondaryColor: '#0b1b2d',
       customCss: 'body{}',
+      partnerName: 'Acme IT',
+      partnerSupportPhone: '123',
+      partnerSupportEmail: 'support@example.test',
       partnerInvoiceFooter: 'Partner footer',
       partnerLogoUrl: 'https://x/partner.png',
       partnerPrimaryColor: '#0ea5e9',
@@ -270,6 +273,9 @@ describe('GET /organizations/:id/portal-settings', () => {
       primaryColor: null,
       secondaryColor: null,
       customCss: null,
+      partnerName: null,
+      partnerSupportPhone: null,
+      partnerSupportEmail: null,
       partnerInvoiceFooter: null,
       partnerLogoUrl: null,
       partnerPrimaryColor: null,

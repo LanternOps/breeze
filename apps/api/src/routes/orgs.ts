@@ -1227,6 +1227,18 @@ orgRoutes.patch(
     ? { ...currentSettings, ...body.settings }
     : { ...currentSettings };
 
+  // Older Company tabs replace contact without the support fields. Keep those
+  // two values on omission; a blank string explicitly restores the fallback.
+  if (body.settings?.contact && currentSettings.contact && typeof currentSettings.contact === 'object') {
+    const previous = currentSettings.contact as Record<string, unknown>;
+    const contact = body.settings.contact;
+    newSettings.contact = {
+      ...(typeof previous.supportPhone === 'string' ? { supportPhone: previous.supportPhone } : {}),
+      ...(typeof previous.supportEmail === 'string' ? { supportEmail: previous.supportEmail } : {}),
+      ...contact,
+    };
+  }
+
   // Deep-merge the `security` sub-object: it carries many sibling fields (MFA
   // policy, session limits, ipAllowlist, ...), so a wholesale replace would let
   // a PATCH that merely omits `ipAllowlist` silently delete an active allowlist

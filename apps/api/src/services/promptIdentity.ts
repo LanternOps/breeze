@@ -32,9 +32,9 @@
  * authenticated agent's.
  */
 import { createHash } from 'node:crypto';
-import type { PartnerSettings } from '@breeze/shared';
+import { resolvePartnerSupportContact } from './partnerSupportContact';
+export { resolvePartnerSupportContact } from './partnerSupportContact';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
 import {
   promptIdentityBlockSchema,
   sanitizePromptPartnerName,
@@ -68,34 +68,6 @@ interface PromptIdentityBase {
   logoSource?: string;
   /** Present only when asked for (`includeSupport`). */
   support?: PromptIdentitySupport;
-}
-
-const PHONE_MAX = 50;
-const EMAIL_MAX = 255;
-const emailSchema = z.string().email();
-
-function firstNonBlank(...values: unknown[]): string | null {
-  for (const v of values) {
-    if (typeof v === 'string' && v.trim()) return v.trim();
-  }
-  return null;
-}
-
-/**
- * The partner's support contact for a device: `contact.supportPhone` else
- * `contact.phone`, `contact.supportEmail` else `contact.email`, trimmed. A
- * blank value is null. A value over its limit (50 / 255) or an email that is
- * not an email is null too: it is never truncated or repaired.
- */
-export function resolvePartnerSupportContact(settings: PartnerSettings | unknown): { phone: string | null; email: string | null } {
-  const contact = (settings && typeof settings === 'object' ? (settings as { contact?: unknown }).contact : null);
-  const c = (contact && typeof contact === 'object' ? contact : {}) as Record<string, unknown>;
-  const phone = firstNonBlank(c.supportPhone, c.phone);
-  const email = firstNonBlank(c.supportEmail, c.email);
-  return {
-    phone: phone && phone.length <= PHONE_MAX ? phone : null,
-    email: email && email.length <= EMAIL_MAX && emailSchema.safeParse(email).success ? email : null,
-  };
 }
 
 /**

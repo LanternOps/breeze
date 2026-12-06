@@ -1921,6 +1921,15 @@ describe('org routes', () => {
       });
     }
 
+    it('preserves support details omitted by an older Company tab and accepts an explicit clear', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ contact: { supportPhone: '123', supportEmail: 'support@example.test' } });
+      const getCaptured = mockUpdateCapture();
+      const res = await patchMe({ settings: { contact: { phone: '456', supportPhone: '' } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.contact).toEqual({ phone: '456', supportPhone: '', supportEmail: 'support@example.test' });
+    });
+
     it('preserves a pre-existing settings.ticketing.inbound.address override (blocker #1)', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({

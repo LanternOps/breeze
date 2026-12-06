@@ -26,6 +26,7 @@ import {
 } from '../validators/enrollmentDefaults';
 
 export const CATALOG_TAB_KEYS = [
+  'company',
   'regional',
   'defaults',
   'eventLogs',
@@ -240,8 +241,8 @@ const ENTRIES: CatalogEntry[] = [
 
   // Support contact: what a device shows a person to call or write. Partner-wide;
   // no org value reaches the device (an org's portal contact is a separate field).
-  { id: 'contact.supportPhone', tab: 'regional', paths: ['contact.supportPhone'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
-  { id: 'contact.supportEmail', tab: 'regional', paths: ['contact.supportEmail'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+  { id: 'contact.supportPhone', tab: 'company', paths: ['contact.supportPhone'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+  { id: 'contact.supportEmail', tab: 'company', paths: ['contact.supportEmail'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
 
   // Security
   unclassified('security', 'security.minLength', ['security.minLength']),
