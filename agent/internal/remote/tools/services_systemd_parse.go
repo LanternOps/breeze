@@ -107,6 +107,11 @@ func buildSystemdServices(rows []systemdUnitRow, unitFiles map[string]string, id
 		if row.Load == "not-found" && row.Active == "inactive" {
 			continue
 		}
+		// Targets reference some power/boot-state units, so they are often
+		// loaded; they are refused here, so they are not offered either.
+		if isSystemStateService(row.Unit) {
+			continue
+		}
 		var startup string
 		if row.Load == "masked" {
 			startup = "Masked"

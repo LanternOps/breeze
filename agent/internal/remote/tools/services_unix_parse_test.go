@@ -404,6 +404,17 @@ func TestSystemStateServicesAreRefusedAndHidden(t *testing.T) {
 	if strings.Join(got, ",") != "idle.service" {
 		t.Errorf("unloaded = %v, want only idle.service", got)
 	}
+	// Targets reference several of them, so systemd keeps them loaded
+	// (inactive) and list-units shows them: they must be hidden there too.
+	rows := []systemdUnitRow{
+		{"rescue.service", "loaded", "inactive", "dead"},
+		{"systemd-suspend.service", "loaded", "inactive", "dead"},
+		{"ssh.service", "loaded", "active", "running"},
+	}
+	services := buildSystemdServices(rows, nil, nil, func(string) string { return "Manual" })
+	if len(services) != 1 || services[0].Name != "ssh" {
+		t.Errorf("loaded services = %+v, want only ssh", services)
+	}
 }
 
 // A plist read only for its Label (plutil cannot turn plists with <date> or
