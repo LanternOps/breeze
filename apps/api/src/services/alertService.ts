@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { BUILTIN_ALERT_LIFECYCLE } from '@breeze/shared';
 import type { MonitorKind, AlertResolutionReason, ResolvedAlertLifecycle } from '@breeze/shared';
-import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
 import {
   alerts,
   alertRules,
@@ -35,6 +35,7 @@ import { alertOwnerKey, isDeviceOwned } from './alertOwner';
 import { resolveDeviceSiteId } from './deviceSiteResolver';
 import { captureException } from './sentry';
 import { scheduleStagedAlertDispatch } from './subjectAlertOutbox';
+import { stageRetiredSubjectResolution } from './hardwareHealth/retirementOutbox';
 import { stagedTriggerDispatch, type SubjectAlertDispatch } from './alertDispatchEnvelope';
 import { resolveMonitorsForDevice } from './monitors/monitorResolver';
 import { applyOverrides, getMonitorKindSpec } from './monitors/kinds';
@@ -1392,7 +1393,7 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     const applicableRules = await getApplicableRules(deviceId);
 
     if (applicableRules.length === 0) {
-      return null;
+      return { suppressAlerts, applicableRules, device: null };
     }
 
     // Get device info for template interpolation
@@ -1410,6 +1411,18 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   }, 'alertEvaluation.prelude');
 
   if (!prelude) {
+    return [];
+  }
+  if (!prelude.device) {
+    // #13081 — no rule applies any more (the device's last monitor was
+    // detached, or its only policy was unassigned or deactivated). Every open
+    // episode left on it belongs to a monitor that stopped applying, so the
+    // detach scan still runs and resolves their alerts; returning before it
+    // left them open forever. A failed monitor resolution throws above, so an
+    // empty list here is a real zero.
+    if (mode.kind === 'device_sweep' && !prelude.suppressAlerts) {
+      await detachUnresolvedMonitors(deviceId, new Set());
+    }
     return [];
   }
   const { suppressAlerts, applicableRules, device } = prelude;
@@ -1772,7 +1785,7 @@ async function detachUnresolvedMonitors(
 
       for (const row of open) {
         if (evaluatedMonitorIds.has(row.monitorId)) continue;
-        await detachMonitorFromDevice(row.monitorId, deviceId);
+        await detachMonitorAndRetireAlerts(row.monitorId, deviceId);
       }
     }, 'alertEvaluation.detach');
   } catch (error) {
@@ -1783,6 +1796,53 @@ async function detachUnresolvedMonitors(
       deviceId,
     });
   }
+}
+
+export const MONITOR_DETACHED_RESOLUTION_NOTE =
+  'Resolved automatically: the monitor no longer applies to this device (removed from its policy, or the policy was unassigned or deactivated).';
+
+/**
+ * #13081 — the monitor no longer resolves to this device: close its open
+ * episode AND resolve its open alerts on the device, `source_retired`, in one
+ * transaction. Without the second half the alert stayed open forever: nothing
+ * evaluates a detached monitor again, so auto-resolve never fires.
+ *
+ * Same contract as hardware retirement (`hardwareHealth/retire.ts`): every
+ * open alert of the pair is resolved whatever its lifecycle (requires-human
+ * included: the source is gone, there is nothing left to recover), and a
+ * subject alert's recovery envelope is staged in the retirement outbox in the
+ * same transaction, published only after commit by `drainRetirementOutbox`.
+ * A device-level alert takes resolveAlert's synchronous path, as the
+ * auto-resolve sweep does inside its own transaction. If anything here fails,
+ * the episode stays open too, so the next sweep retries the pair.
+ *
+ * Callers: the per-device sweep's detach scan (`detachUnresolvedMonitors`) and
+ * the network-check sweep, when a check's alert device moved
+ * (`monitors/networkCheckAlertSweep.ts`).
+ */
+export async function detachMonitorAndRetireAlerts(
+  monitorId: string,
+  deviceId: string,
+  now: Date = new Date(),
+): Promise<{ resolved: number }> {
+  return withSystemDbAccessContextIsolated(async () => {
+    await detachMonitorFromDevice(monitorId, deviceId, now);
+    const open = await db
+      .select({ id: alerts.id, subjectKey: alerts.subjectKey })
+      .from(alerts)
+      .where(and(
+        eq(alerts.monitorId, monitorId),
+        eq(alerts.deviceId, deviceId),
+        inArray(alerts.status, [...RESOLVABLE_ALERT_STATUSES]),
+      ));
+    let resolved = 0;
+    for (const alert of open) {
+      if (!await resolveAlert(alert.id, MONITOR_DETACHED_RESOLUTION_NOTE, undefined, true, 'source_retired')) continue;
+      if (alert.subjectKey) await stageRetiredSubjectResolution(alert.id);
+      resolved++;
+    }
+    return { resolved };
+  });
 }
 
 /**

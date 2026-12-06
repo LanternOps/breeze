@@ -1,8 +1,7 @@
 import { and, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { db, withDbTransactionIfHeld } from '../../db';
 import { monitorDeviceState, networkMonitors, organizations } from '../../db/schema';
-import { evaluateNetworkCheckAlertsForDevice } from '../alertService';
-import { detachMonitorFromDevice } from './episodeService';
+import { detachMonitorAndRetireAlerts, evaluateNetworkCheckAlertsForDevice } from '../alertService';
 import { resolveNetworkCheckAlertDeviceForMonitor } from './networkCheckAlertDevice';
 import { captureException } from '../sentry';
 import { notHoldingOrgCondition } from '../unassignedPool/selectorPredicate';
@@ -229,7 +228,7 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
           // was not evaluated this tick.
           if (!evaluatedMonitorIds.has(row.monitorId)) continue;
           if (alertDeviceByMonitor.get(row.monitorId) === row.deviceId) continue;
-          await detachMonitorFromDevice(row.monitorId, row.deviceId);
+          await detachMonitorAndRetireAlerts(row.monitorId, row.deviceId);
           detached++;
         }
         return detached;

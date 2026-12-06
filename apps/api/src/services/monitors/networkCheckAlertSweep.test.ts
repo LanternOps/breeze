@@ -77,8 +77,11 @@ vi.mock('../../db/schema', () => ({
     currentEpisodeId: 'monitor_device_state.currentEpisodeId',
   },
 }));
-vi.mock('../alertService', () => ({ evaluateNetworkCheckAlertsForDevice: evaluateForDeviceMock }));
-vi.mock('./episodeService', () => ({ detachMonitorFromDevice: detachMock }));
+// #13081: the detach closes the episode and resolves the old device's alerts.
+vi.mock('../alertService', () => ({
+  evaluateNetworkCheckAlertsForDevice: evaluateForDeviceMock,
+  detachMonitorAndRetireAlerts: detachMock,
+}));
 vi.mock('./networkCheckAlertDevice', () => ({ resolveNetworkCheckAlertDeviceForMonitor: resolveAlertDeviceMock }));
 vi.mock('../sentry', () => ({ captureException: captureExceptionMock }));
 

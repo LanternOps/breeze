@@ -123,6 +123,8 @@ vi.mock('../db', () => ({
   db: h.dbMock,
   withDbTransaction: h.withDbTransaction,
   withSystemDbAccessContext: h.withSystemDbAccessContext,
+  // A context is always held here, so the isolated form is a savepoint.
+  withSystemDbAccessContextIsolated: (fn: () => Promise<unknown>) => h.withDbTransaction(fn),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -458,14 +460,18 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
     expect(new Set(h.trace.map((t) => t.ctxId))).toEqual(new Set([1]));
   });
 
-  it('opens no rule context at all when no rule applies', async () => {
+  it('opens no rule context at all when no rule applies, but still runs the detach scan (#13081)', async () => {
     h.resultsQueue.push({ op: 'select:device', rows: [{ id: DEVICE_ID, orgId: DEVICE_ORG, siteId: 'site-1' }] });
     h.resultsQueue.push({ op: 'select:groupMemberships', rows: [] });
     h.resultsQueue.push({ op: 'select:owningOrg', rows: [{ partnerId: null }] });
     h.resultsQueue.push({ op: 'select:rules', rows: [] });
+    h.resultsQueue.push({ op: 'select:detachScan', rows: [{ monitorId: 'monitor-last' }] });
 
     await expect(evaluateDeviceAlerts(DEVICE_ID)).resolves.toEqual([]);
 
-    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude']);
+    // The device's last monitor stopped applying: its episode is closed (and
+    // its alerts resolved) even though no rule is left to evaluate.
+    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude', 'alertEvaluation.detach']);
+    expect(h.detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-last', DEVICE_ID);
   });
 });
