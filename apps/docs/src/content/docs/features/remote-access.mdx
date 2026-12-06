@@ -156,6 +156,8 @@ Remote desktop sessions can optionally stream system audio from the device to th
 
 ### Secure Desktop Capture
 
+<BetaNote feature="remote_prelogin" detail="This applies to capturing the sign-in screen." />
+
 Breeze can capture the Windows secure desktop (Ctrl+Alt+Del screen, UAC prompts, lock screen). This is possible because the helper process runs as SYSTEM with `GENERIC_ALL` access to the input desktop. Secure desktop capture is automatic — no additional configuration is required.
 
 From the 0.128.0 agent, the Windows sign-in screen is captured instead of showing a black frame. When the agent cannot confirm which desktop a frame came from, it still sends the frame and notes it in the agent log. Capture of the console sign-in screen was verified in the lab for this release; preferring the sign-in screen of an RDP session was not.

@@ -20,7 +20,7 @@
     "pam": [
       { "page": "features/pam", "mode": "sidebar" },
       { "page": "security/pam", "mode": "sidebar" },
-      { "page": "reference/pam-api", "mode": "section" }
+      { "page": "reference/pam-api", "mode": "sidebar" }
     ],
     "peripheral_control": [{ "page": "features/peripheral-control", "mode": "sidebar" }],
     "edr_framework": [
@@ -43,8 +43,8 @@
     "email_to_ticket": [{ "page": "features/ticketing", "mode": "section" }],
     "accounting_xero": [{ "page": "features/accounting-integrations", "mode": "section" }],
     "psa_alert_tickets": [{ "page": "features/psa-integrations", "mode": "section" }],
-    "m365": [{ "page": "features/identity-integrations", "mode": "section" }],
-    "google_workspace": [{ "page": "features/identity-integrations", "mode": "section" }],
+    "m365": [{ "page": "features/identity-integrations", "mode": "sidebar" }],
+    "google_workspace": [{ "page": "features/identity-integrations", "mode": "sidebar" }],
     "analytics": [{ "page": "features/reports", "mode": "section" }],
     "alert_correlations": [{ "page": "features/ml-insights", "mode": "section" }],
     "topology_map": [{ "page": "features/network-topology", "mode": "sidebar" }],

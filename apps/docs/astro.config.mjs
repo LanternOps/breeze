@@ -222,7 +222,7 @@ export default defineConfig({
                   label: 'Integration Connectors',
                   items: [
                     { slug: 'features/psa-integrations' },
-                    { slug: 'features/identity-integrations' },
+                    { slug: 'features/identity-integrations', badge: { text: 'Beta', variant: 'caution' } },
                     { slug: 'features/distributor-integrations' },
                     { slug: 'features/accounting-integrations' },
                     { slug: 'features/unifi-integration' },
