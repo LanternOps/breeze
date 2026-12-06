@@ -9,7 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { ConsentDialog } from '../windows/ConsentDialog';
 import { ToolApprovalPopup } from '../components/shell/AppShell';
-import { getUiContext, loadUiContext, productName, setUiContext, useT } from './uiContext';
+import { getUiContext, loadUiContext, productName, reapplyBrandingColors, setUiContext, useT } from './uiContext';
 
 const ADVERSARIAL = {
   displayName: 'Evil Co',
@@ -36,6 +36,18 @@ describe('UI context', () => {
     act(() => setUiContext({ locale: 'en' }));
     expect(getUiContext().branding).toEqual({});
     expect(productName(getUiContext())).toBe('Breeze Assist');
+  });
+
+  it('reapplyBrandingColors re-checks the colours against the theme now in force', () => {
+    act(() => setUiContext({ locale: 'en', branding: { primaryColor: '#1F3A93' } }));
+    expect(document.documentElement.style.getPropertyValue('--ws-accent')).toBe('#1F3A93');
+    // #1F3A93 is too dark to read on the dark canvas.
+    document.documentElement.setAttribute('data-theme', 'dark');
+    reapplyBrandingColors();
+    expect(document.documentElement.style.getPropertyValue('--ws-accent')).toBe('');
+    document.documentElement.removeAttribute('data-theme');
+    reapplyBrandingColors();
+    expect(document.documentElement.style.getPropertyValue('--ws-accent')).toBe('#1F3A93');
   });
 
   it('switches copy to the session locale and back to English for an unknown one', () => {
