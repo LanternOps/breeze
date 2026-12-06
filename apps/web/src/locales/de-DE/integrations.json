@@ -1396,6 +1396,7 @@
     "cadence": "alle {{minutes}} Min.",
     "lastSync": "Letzte Synchronisierung {{relative}}",
     "neverSynced": "Nie synchronisiert",
+    "neverSyncedFailed": "Nie synchronisiert – gescheitert",
     "never": "Nie",
     "tenants": "Mandanten",
     "unmappedTenants": "Nicht zugeordnete Mandanten",
