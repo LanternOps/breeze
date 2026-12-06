@@ -4,6 +4,7 @@ description: Configure permission-scoped AI agents and review their recorded run
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 An AI agent is a named, permission-scoped worker you configure once. It wakes on a trigger, gathers the context available for that trigger, and writes up what it found. Every run is recorded, and — unless the agent is in Act mode and the action is on its pre-approved list — anything it wants to *do* is proposed for a person to approve.
 
@@ -280,6 +281,8 @@ A **Weekly report** schedule has an agent write a plain-language summary of what
 Set it up the same way as a sweep, choosing **Weekly report** as the schedule type. It must fire exactly once a week — a specific minute and hour on a single day, for example `0 7 * * 1` for every Monday at 07:00.
 
 ## Ticket helpdesk lane
+
+<BetaNote feature="ai_helpdesk" />
 
 A newly created ticket can wake a helpdesk agent when all of these conditions are met:
 

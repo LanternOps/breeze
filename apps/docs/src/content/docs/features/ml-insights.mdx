@@ -4,6 +4,7 @@ description: Machine-learning features that surface metric anomalies, group corr
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze includes a suite of machine-learning features that turn raw fleet telemetry into actionable insight: it spots unusual metric behavior before it becomes an outage, groups noisy related alerts into a single incident, explains the likely root cause, suggests fixes, and projects when you'll run out of capacity.
 
@@ -138,6 +139,8 @@ A high share of episodes closing as `cleared` with a low hands-on share means mo
 ---
 
 ## Alert Correlation and Root Cause Analysis
+
+<BetaNote feature="alert_correlations" />
 
 When many related alerts fire at once — a network outage taking devices offline, a failing service triggering a cascade — Alert Correlation groups them into a single **incident** so your inbox shows one item to triage instead of dozens.
 

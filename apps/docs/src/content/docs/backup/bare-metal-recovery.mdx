@@ -2,11 +2,17 @@
 title: Bare Metal Recovery
 description: Boot the Breeze recovery media, enter a one-time code, and rebuild a Linux machine from a whole-machine snapshot onto a blank disk — or, as the fallback, reinstall an OS yourself and recover files or OS state into it with a recovery token.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 12
   label: "Bare Metal Recovery"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_bare_metal" />
 
 Bare Metal Recovery (BMR) has two modes.
 

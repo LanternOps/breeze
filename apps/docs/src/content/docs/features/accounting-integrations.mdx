@@ -6,12 +6,15 @@ sidebar:
 ---
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 The **Accounting** tab of the Integrations page is where you connect Breeze to the tools that handle your money: **QuickBooks Online** for your books, and **Stripe** for collecting card payments online. Open it at **Integrations → Accounting**.
 
 <Aside type="note">
   Accounting and payment integrations are **partner-account only**. They're set up once for your practice, not per customer. If you sign in with an organization (customer) account, the tab shows a message that the integration is available to partner accounts and there's nothing to configure.
 </Aside>
+
+<BetaNote feature="accounting_xero" detail="This applies to the Xero accounting connection." />
 
 The tab has two sub-tabs:
 

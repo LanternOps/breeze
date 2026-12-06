@@ -37,6 +37,9 @@ apps/web/src/components/devices/hardware/hardwareMonitoringDocs.test.ts apps/doc
 apps/web/src/components/devices/time/timeSyncEvidenceDocs.test.ts apps/docs/src/content/docs/features/time-sync.mdx
 apps/web/src/lib/__tests__/alertingDocs.test.ts apps/docs/src/content/docs/*
 apps/web/src/lib/__tests__/alertingDocs.test.ts apps/docs/astro.config.mjs
+apps/web/src/lib/__tests__/maturityDocs.test.ts apps/docs/src/content/docs/*
+apps/web/src/lib/__tests__/maturityDocs.test.ts apps/docs/astro.config.mjs
+apps/web/src/lib/__tests__/maturityDocs.test.ts apps/docs/maturity-map.json
 scripts/release/check-server-only-eligibility.test.mjs selfhost-signing-template/README.md
 scripts/release/release-path-policy.test.mjs selfhost-signing-template/README.md
 scripts/release/release-image-consumers.test.mjs apps/docs/src/content/docs/deploy/binaries.mdx

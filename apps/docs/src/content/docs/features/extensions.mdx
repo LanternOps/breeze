@@ -4,6 +4,9 @@ description: First-party extension modules compiled into the API image, off by d
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="extensions" />
 
 Extensions are **first-party modules compiled into the API image**. They are
 not downloaded, installed, or provisioned — the code is already in the image
@@ -30,6 +33,8 @@ The flag is strict: only the exact string `true` enables the extension.
 ---
 
 ## What an enabled extension contributes
+
+<BetaNote feature="knowledge_sources" detail="This applies to the knowledge connector." />
 
 When its flag is set, the extension's migrations are applied at API startup and
 its manifest-declared contributions become active:
