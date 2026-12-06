@@ -77,6 +77,10 @@ type Session struct {
 	// honours pam_close_dialog (#10370). Set once at auth by
 	// pamDialogCloseFromAuth, never changed afterwards.
 	SupportsPamDialogClose bool
+	// principalTokenProtocol is the per-person credential protocol this
+	// Assist helper advertised (principalTokenProtocolFromAuth), 0 for none.
+	// Set once at auth, read through PrincipalTokenProtocolVersion.
+	principalTokenProtocol int
 	ConnectedAt            time.Time
 	LastSeen               time.Time
 
