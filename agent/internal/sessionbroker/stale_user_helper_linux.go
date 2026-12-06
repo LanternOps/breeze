@@ -112,10 +112,12 @@ func StartStaleUserHelperRelaunch(stop <-chan struct{}) {
 		linuxStaleHelperSystemd{probe: &systemdVersionProbe{run: runSystemdRunVersion}},
 		exe,
 	)
+	defer recoverStaleHelperPanic()
 	if r.Plan() == 0 {
 		return
 	}
 	go func() {
+		defer recoverStaleHelperPanic()
 		ctx, cancel := context.WithTimeout(context.Background(), staleUserHelperSweepTimeout)
 		defer cancel()
 		go func() {
@@ -127,4 +129,13 @@ func StartStaleUserHelperRelaunch(stop <-chan struct{}) {
 		}()
 		r.Relaunch(ctx)
 	}()
+}
+
+// recoverStaleHelperPanic keeps a malformed /proc entry from taking the agent
+// down: this sweep is best effort.
+func recoverStaleHelperPanic() {
+	if v := recover(); v != nil {
+		staleHelperLogf("WARN", "the check of signed-in users' helpers failed; they take the new agent version at their next sign-in",
+			"panic", fmt.Sprint(v))
+	}
 }

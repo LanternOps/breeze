@@ -203,7 +203,7 @@ func (r *staleUserHelperRelauncher) Relaunch(ctx context.Context) {
 				return
 			}
 			if h.Unit != "" {
-				r.restartUnit(ctx, h, restarted)
+				r.restartUnit(ctx, h, restarted, unreachable)
 				continue
 			}
 			r.relaunch(ctx, h, unreachable)
@@ -212,13 +212,19 @@ func (r *staleUserHelperRelauncher) Relaunch(ctx context.Context) {
 }
 
 // restartUnit restarts the Breeze user unit that runs h, once per unit.
-func (r *staleUserHelperRelauncher) restartUnit(ctx context.Context, h staleUserHelper, restarted map[string]bool) {
+func (r *staleUserHelperRelauncher) restartUnit(ctx context.Context, h staleUserHelper, restarted map[string]bool, unreachable map[uint32]bool) {
 	key := h.Username + ":" + h.Unit
-	if restarted[key] {
+	if restarted[key] || unreachable[h.UID] {
 		return
 	}
 	restarted[key] = true
 	if err := r.systemd.RestartUnit(ctx, h.Username, h.Unit); err != nil {
+		if errors.Is(err, ErrLinuxDesktopUserManagerUnavailable) || errors.Is(err, ErrLinuxDesktopSpawnUnsupported) {
+			unreachable[h.UID] = true
+			staleHelperLogf("WARN", "cannot reach this user's systemd manager to restart their helper; it takes the new agent version at their next sign-in",
+				"user", h.Username, "unit", h.Unit, "error", err.Error())
+			return
+		}
 		staleHelperLogf("WARN", "could not restart a user's helper unit on the new agent binary; it takes the new version at the user's next sign-in",
 			"user", h.Username, "unit", h.Unit, "error", err.Error())
 		return
@@ -247,6 +253,11 @@ func (r *staleUserHelperRelauncher) relaunch(ctx context.Context, h staleUserHel
 			return
 		}
 		if !r.waitExit(ctx, h.PID) {
+			if ctx.Err() != nil {
+				staleHelperLogf("WARN", "the agent stopped while a user's helper was being moved to the new binary; it was asked to exit and returns at their next sign-in",
+					"user", h.Username, "pid", h.PID)
+				return
+			}
 			staleHelperLogf("WARN", "a user's helper running the previous agent binary did not exit; it keeps running until their next sign-in",
 				"user", h.Username, "pid", h.PID)
 			return
@@ -484,26 +495,43 @@ func (p procScanner) Scan(exes []string, max int) ([]staleUserHelper, error) {
 	}
 	var out []staleUserHelper
 	for _, pid := range pids {
-		if len(out) >= max {
-			break
-		}
 		if !p.IsStale(pid, exes) {
 			continue
 		}
+		if len(out) >= max {
+			staleHelperLogf("WARN", "more signed-in users' helpers run the previous agent binary than one pass handles; the rest take the new version at their next sign-in",
+				"limit", max, "skippedPid", pid)
+			break
+		}
 		uid, ok := p.uid(pid)
-		if !ok || uid == 0 {
+		if !ok {
+			staleHelperLogf("WARN", "could not read the owner of a helper running the previous agent binary; leaving it until its user's next sign-in", "pid", pid)
 			continue
+		}
+		if uid == 0 {
+			continue // a user helper never runs as root
 		}
 		username, err := p.lookupUser(uid)
 		if err != nil || !validLinuxUsername(username) {
+			staleHelperLogf("WARN", "could not resolve the user of a helper running the previous agent binary; leaving it until their next sign-in",
+				"pid", pid, "uid", uid, "error", fmt.Sprint(err))
 			continue
 		}
 		h := staleUserHelper{PID: pid, UID: uid, Username: username}
-		if cgroup, err := p.read(pid, "cgroup"); err == nil {
-			h.Unit = staleHelperUnitFromCgroup(cgroup, uid)
+		// Without the cgroup a unit-owned helper would be taken for an
+		// autostart one and get a second helper beside its unit's restart.
+		cgroup, err := p.read(pid, "cgroup")
+		if err != nil {
+			staleHelperLogf("WARN", "could not tell what started a helper running the previous agent binary; leaving it until its user's next sign-in",
+				"pid", pid, "user", username, "error", err.Error())
+			continue
 		}
+		h.Unit = staleHelperUnitFromCgroup(cgroup, uid)
 		if environ, err := p.read(pid, "environ"); err == nil {
 			h.Env = filterStaleHelperEnv(environ)
+		} else {
+			staleHelperLogf("WARN", "could not read a stale helper's session environment; its replacement starts without the display and session bus variables",
+				"pid", pid, "user", username, "error", err.Error())
 		}
 		out = append(out, h)
 	}

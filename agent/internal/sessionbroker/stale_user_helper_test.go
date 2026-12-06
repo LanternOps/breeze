@@ -550,3 +550,40 @@ func TestProcScannerFindsOnlyStaleUserHelpers(t *testing.T) {
 		t.Fatalf("Scan cap: got %d, want 1", len(got))
 	}
 }
+
+func TestStaleUserHelperUnitRestartUnreachableLogsOncePerUser(t *testing.T) {
+	logs := captureSessionbrokerLog(t)
+	procs := &fakeStaleProcs{
+		helpers: []staleUserHelper{
+			{PID: 70, UID: 1000, Username: "alice", Unit: "breeze-agent-user.service"},
+			{PID: 71, UID: 1000, Username: "alice", Unit: "app-breeze\\x2dagent\\x2duser@autostart.service"},
+			{PID: 72, UID: 1000, Username: "alice"},
+		},
+		stale: map[int]bool{70: true, 71: true, 72: true},
+	}
+	sd := &fakeStaleSystemd{restartErr: fmt.Errorf("%w: Failed to connect to bus", ErrLinuxDesktopUserManagerUnavailable)}
+	r := newTestRelauncher(procs, sd)
+	r.Plan()
+	r.Relaunch(context.Background())
+	if len(sd.restarts) != 1 || sd.reachChecks != 0 || len(procs.terminated) != 0 {
+		t.Fatalf("restarts=%v reachChecks=%d terminated=%v, want 1/0/none", sd.restarts, sd.reachChecks, procs.terminated)
+	}
+	if got := strings.Count(logs(), "next sign-in"); got != 1 {
+		t.Fatalf("want one next-sign-in line, got %d:\n%s", got, logs())
+	}
+}
+
+func TestProcScannerLogsHelpersItCannotAttribute(t *testing.T) {
+	logs := captureSessionbrokerLog(t)
+	root := t.TempDir()
+	helperCmd := testAgentExe + "\x00user-helper\x00"
+	writeFakeProc(t, root, 200, testAgentExe+" (deleted)", helperCmd, 1001, "0::/x\n", "")
+	p := procScanner{root: root, lookupUser: func(uint32) (string, error) { return "", errors.New("no such user") }}
+	got, err := p.Scan([]string{testAgentExe}, 10)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("Scan = %v, %v; want none", got, err)
+	}
+	if !strings.Contains(logs(), "could not resolve the user") {
+		t.Fatalf("unattributable stale helper not logged:\n%s", logs())
+	}
+}
