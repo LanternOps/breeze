@@ -3,6 +3,7 @@ mod chrome;
 mod ipc;
 mod requirements;
 mod single_instance;
+mod this_computer;
 mod timestamp;
 mod ui_context;
 mod workspace_open;
@@ -1331,7 +1332,7 @@ fn os_username() -> String {
 /// text only: nothing on the server is keyed on it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OsAccount {
+pub(crate) struct OsAccount {
     username: String,
     real_name: Option<String>,
 }
@@ -1358,13 +1359,18 @@ fn os_account_from(username: String, real_name: Option<String>) -> OsAccount {
 #[tauri::command]
 fn get_os_account(window: tauri::WebviewWindow) -> Result<OsAccount, String> {
     crate::ipc::message::deny_message_window(window.label())?;
+    Ok(current_os_account())
+}
+
+/// The signed-in account (shared by Home's greeting and This computer).
+pub(crate) fn current_os_account() -> OsAccount {
     let username = os_username();
     // The real name is read only for the account whoami itself reports: when
     // Assist runs as SYSTEM and the name came from the environment, the
     // process's own real name is not that person's.
     let own = whoami::username().map(|u| u == username).unwrap_or(false);
     let real_name = if own { whoami::realname().ok() } else { None };
-    Ok(os_account_from(username, real_name))
+    os_account_from(username, real_name)
 }
 
 #[tauri::command]
@@ -2060,6 +2066,7 @@ pub fn run() {
             minimize_window,
             get_os_username,
             get_os_account,
+            this_computer::get_this_computer,
             get_helper_config,
             get_ui_context,
             update_chat_active,
@@ -3035,6 +3042,7 @@ mod tests {
             ("chrome.rs", prod_of(include_str!("chrome.rs"))),
             ("requirements.rs", prod_of(include_str!("requirements.rs"))),
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
+            ("this_computer.rs", prod_of(include_str!("this_computer.rs"))),
             ("timestamp.rs", prod_of(include_str!("timestamp.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
@@ -3427,6 +3435,7 @@ mod tests {
                 Some(("workspace_open", name)) => {
                     (prod_of(include_str!("workspace_open.rs")), name)
                 }
+                Some(("this_computer", name)) => (prod_of(include_str!("this_computer.rs")), name),
                 Some((module, _)) => panic!(
                     "{cmd}: command module `{module}` is unknown to this test; add its source here"
                 ),
