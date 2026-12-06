@@ -207,7 +207,7 @@ describe('restore_as_vm while backup_vm_restore_new is hidden', () => {
       makeAuth(),
     ));
 
-    expect(result).toEqual({ error: 'Restore engine "hyperv" is not available on this server.' });
+    expect(result).toEqual({ error: 'Restore engine "hyperv" is not available on this server. Use engine "rebuild" with a rebuildHostDeviceId to rebuild the snapshot into a VHDX instead.' });
     expect(db.select).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
     expect(aiQueueCommandForExecution).not.toHaveBeenCalled();

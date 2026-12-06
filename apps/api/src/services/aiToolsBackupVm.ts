@@ -141,7 +141,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       // The Hyper-V engine is a hidden feature (feature maturity registry, backup_vm_restore_new);
       // the tool stays listed because the rebuild engine shares it.
       if (engine === 'hyperv' && !isFeatureVisible('backup_vm_restore_new')) {
-        return JSON.stringify({ error: 'Restore engine "hyperv" is not available on this server.' });
+        return JSON.stringify({ error: 'Restore engine "hyperv" is not available on this server. Use engine "rebuild" with a rebuildHostDeviceId to rebuild the snapshot into a VHDX instead.' });
       }
 
       if (engine === 'rebuild') {

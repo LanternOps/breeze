@@ -117,6 +117,13 @@ describe('c2c backup worker queue validation', () => {
     vi.useRealTimers();
   });
 
+  it('does not warn about schedules when the worker starts with Cloud Backup previewed', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    createC2cWorker();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('exports a direct subject-free C2C processor seam and delegates the exact queue envelope', async () => {
     const data = {
       type: 'run-sync' as const,
@@ -189,6 +196,14 @@ describe('c2c backup worker while c2c_backup is hidden', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
+  });
+
+  it('warns once when the worker starts that saved schedules start nothing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    createC2cWorker();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('c2c_backup');
+    warn.mockRestore();
   });
 
   it('check-schedules skips: a due, active configuration enqueues nothing and is not even read', async () => {

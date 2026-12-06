@@ -49,6 +49,13 @@ type C2cJobData = CheckSchedulesData | RunSyncData | ProcessRestoreData;
 // ── Worker ───────────────────────────────────────────────────────────────────
 
 export function createC2cWorker(): Worker<C2cJobData> {
+  // Visibility is fixed for the life of the process, so one line at start-up is the operator's
+  // signal that saved schedules are not running (the tick itself returns quietly).
+  if (!isFeatureVisible('c2c_backup')) {
+    console.warn(
+      '[C2CBackupWorker] Cloud Backup is not enabled on this server (add c2c_backup to BREEZE_PREVIEW_FEATURES); saved schedules start no syncs.',
+    );
+  }
   return new Worker<C2cJobData>(
     C2C_QUEUE,
     async (job: Job<C2cJobData>) => {
