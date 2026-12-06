@@ -97,6 +97,16 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const activeId = referencedGroupId(value);
   const activeGroup = activeId ? groups.find((group) => group.id === activeId) ?? null : null;
 
+  // The group whose rule "Edit rule" copied into the list filter. Kept while
+  // the list shows a rule (changed or not); a group reference or no filter
+  // ends it.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  useEffect(() => {
+    if (value === null || activeId !== null) setEditingId(null);
+  }, [value, activeId]);
+  const editingGroup = editingId && value && !activeId ? groups.find((group) => group.id === editingId) ?? null : null;
+  const ruleChanged = editingGroup !== null && !sameFilter(value, editingGroup.filterConditions);
+
   // A group the list refers to but the menu has not read yet (saved in another
   // tab, or just created): read the list again, once per id.
   useEffect(() => {
@@ -125,8 +135,12 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
     ? legacyFilters.filter((filter) => filter.name.toLocaleLowerCase().includes(needle))
     : legacyFilters;
 
-  const canRefresh = (group: MenuGroup) =>
-    hasEditableRule(group) && (group.ownerScope !== 'partner' || canWritePartnerGroups);
+  // The Device Groups page's rule for who may change a group: anyone who sees
+  // an organization group's rule, and partner-group writers for a partner group.
+  const canWriteGroup = (group: MenuGroup) =>
+    !group.redacted && (group.ownerScope !== 'partner' || canWritePartnerGroups);
+
+  const canRefresh = (group: MenuGroup) => hasEditableRule(group) && canWriteGroup(group);
 
   // Spec decision 11: only in the all-organizations view, only for a caller who
   // may create partner groups, and only for an organization group whose rule a
@@ -151,6 +165,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const editRule = (group: MenuGroup) => {
     if (!group.filterConditions) return;
     onApply(group.filterConditions);
+    setEditingId(group.id);
     close();
   };
 
@@ -244,6 +259,42 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
           }}
           className="absolute right-0 top-9 z-50 w-80 rounded-md border bg-popover p-1 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:mt-1 max-sm:w-auto"
         >
+          {editingGroup && value && (
+            <div data-testid="device-group-menu-editing" className="border-b px-2 pb-2 pt-1.5">
+              <p className="truncate text-sm font-medium">{t('deviceGroupMenu.editingRule', { name: editingGroup.name })}</p>
+              {ruleChanged && (
+                <>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{t('deviceGroupMenu.ruleChanged')}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {onSaveAsGroup && (
+                      <button
+                        type="button"
+                        data-testid="device-group-menu-save-as-new-group"
+                        onClick={() => {
+                          close();
+                          onSaveAsGroup();
+                        }}
+                        className="inline-flex h-7 items-center rounded-md border px-2 text-xs font-medium transition hover:bg-muted"
+                      >
+                        {t('deviceGroupMenu.saveAsNewGroup')}
+                      </button>
+                    )}
+                    {canWriteGroup(editingGroup) && (
+                      <button
+                        type="button"
+                        data-testid="device-group-menu-update-group"
+                        onClick={() => confirm({ kind: 'update', group: editingGroup, filter: value })}
+                        className="inline-flex h-7 items-center rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground transition hover:opacity-90"
+                      >
+                        {t('deviceGroupMenu.updateGroup')}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {activeGroup && (
             <div data-testid="device-group-menu-active" className="border-b px-2 pb-2 pt-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('deviceGroupMenu.showing')}</p>
@@ -386,9 +437,12 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
       <DeviceGroupMenuConfirm
         confirmation={confirmation}
         onClose={() => setConfirmation(null)}
-        onDone={() => {
+        onDone={(done) => {
           setConfirmation(null);
           void reload(true);
+          // The list shows the updated group by reference, the set every
+          // feature that targets it now sees.
+          if (done.kind === 'update') onApply(groupReference(done.group.id));
         }}
       />
     </div>
