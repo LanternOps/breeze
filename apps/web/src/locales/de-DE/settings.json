@@ -3084,6 +3084,10 @@
       "ticketAutonomousWritesHint": "Nur Organisationsüberschreibung — autonome Ticket-Schreibvorgänge erfordern den Aktionsmodus und diese Opt-in-Einstellung auf Organisationsebene",
       "ticketWorkRuns": "Ticket-Geräte diagnostizieren",
       "ticketWorkRunsHint": "Nur Organisationsüberschreibung. Sobald das Gerät eines Tickets bestätigt ist, liest der Helpdesk-Agent dieses Gerät und fügt eine private Notiz mit seinen Erkenntnissen hinzu. Ohne Genehmigung ändert er nichts. Ihre Notizen sind für alle sichtbar, die die privaten Notizen des Tickets lesen können.",
+      "ticketReplyMode": "Kundenantworten",
+      "ticketReplyModeDraft": "Entwurf, den ein Techniker sendet",
+      "ticketReplyModeReview": "Als KI-Assistent senden, nachdem ein Techniker zugestimmt hat",
+      "ticketReplyModeHint": "Nur Organisation. Ein Techniker genehmigt jede Antwort. Der Kunde erfährt, dass ein KI-Assistent sie verfasst hat.",
       "alertCategories": "Alarmkategorien",
       "alertCategoriesHint": "Nur Alarme, deren Vorlagenkategorie hier aufgeführt ist, wecken diesen Agenten. Leer lassen für jede Kategorie. Patch-Alarme tragen „patching“.",
       "alertCategoriesPlaceholder": "z. B. patching, monitor",
@@ -5222,7 +5226,8 @@
         "patch": "Läuft nach Zeitplan oder bei manueller Auslösung, um fehlende Patches zu prüfen.",
         "helpdesk": "Läuft, wenn ein Ticket erstellt wird, die erste Antwort erhält oder als gelöst markiert wird.",
         "maintenanceWindows": "Wartet Wartungsfenster ab.",
-        "ticketWrites": "Schreibt Ticket-Updates, ohne auf einen Techniker zu warten."
+        "ticketWrites": "Schreibt Ticket-Updates, ohne auf einen Techniker zu warten.",
+        "ticketReplyReview": "Kundenantworten werden als KI-Assistent gesendet, nachdem ein Techniker sie genehmigt hat"
       },
       "canRead": "Geräte-, Warnungs- und Flottendaten für {{scope}}: Inventar, Metriken, Protokolle, Patches, Backups, Tickets und Prüfhistorie ({{count}} schreibgeschützte Tools, immer aktiv).",
       "mayProposeNone": "Dieser Agent schlägt noch keine Operationen vor.",
@@ -9308,6 +9313,21 @@
       "tenantNotProven": "Weisen Sie den Microsoft-Mandanten dieser Organisation nach, bevor Sie ein Bereitstellungs-Token erstellen.",
       "limit": "Diese Organisation hat bereits zwei aktive Bereitstellungs-Token. Widerrufen Sie zuerst eines.",
       "notFound": "Dieses Bereitstellungs-Token existiert nicht mehr."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Hinweis auf KI-Antworten",
+      "description": "Jede als KI-Assistent gesendete Antwort endet mit dieser Zeile. Das Präfix ist fest, damit Kunden immer wissen, dass ein KI-Assistent geantwortet hat.",
+      "label": "Hinweissatz",
+      "placeholder": "Ihr Unternehmen setzt einen KI-Assistenten ein, um Routineanfragen zu beantworten. Antworten Sie auf diese Nachricht, um unser Team zu erreichen.",
+      "orgNote": "Gilt für jede Organisation",
+      "save": "Speichern",
+      "lockedPrefix": "KI-Assistent ·",
+      "invalid": "Geben Sie einen einfachen Satz mit 20 bis 250 Zeichen ein, ohne Links oder doppelte geschweifte Klammern.",
+      "saved": "Hinweis gespeichert",
+      "saveError": "Hinweis konnte nicht gespeichert werden",
+      "loadFailed": "Hinweis konnte nicht geladen werden"
     }
   }
 }

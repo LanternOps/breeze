@@ -42,6 +42,7 @@ function isPolledProvider(p: string): p is PolledMailboxProvider {
 import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type SenderResolver } from './threadMatcher';
 import { claimMessageLink, findLinkByMessageId, normalizeMessageId } from '../ticketEmailLinks';
 import { ownOutboundReason, ticketCreationLoopReason } from './loopPrevention';
+import { loopFactsOf } from './loopFacts';
 import { TicketMergedError } from '../ticketMerge/errors';
 
 // Synthetic actor for the inbound pipeline. Its userId is only ever written to
@@ -82,7 +83,14 @@ async function logInbound(
     parseStatus,
     ticketId,
     error: error ?? null,
-    raw: n.raw
+    raw: n.raw,
+    loopHeaders: loopFactsOf(n),
+    // Whether the sender gate's verdict NAMES the sender (`verdictNamesSender`:
+    // verified AND a provenance that authenticated the From domain), recorded on
+    // EVERY row (including the Message-ID fast path, which runs before the gate),
+    // so a row is never mistaken for evidence of who sent it: the AI reply release
+    // gate trusts the newest inbound row as the requester's only when this is true.
+    senderVerified: verdictNamesSender(n)
   });
 }
 
@@ -127,7 +135,9 @@ async function logInboundFailedDurable(
           parseStatus: 'failed' as InboundParseStatus,
           ticketId: null,
           error: message,
-          raw: n.raw
+          raw: n.raw,
+          loopHeaders: loopFactsOf(n),
+          senderVerified: verdictNamesSender(n)
         })
       )
     );
@@ -1114,7 +1124,8 @@ function warnLostClaim(
  * attribution rests on (the contact stamp and the portal-login attribution), so
  * the two cannot drift. Needs a `verified` verdict (the caller is already past
  * the R4 gate; this re-checks it so attribution never rides on an
- * unauthenticated From) whose provenance shows the receiving system
+ * unauthenticated From; intake also records it as `sender_verified` on every
+ * row, the AI reply release gate's requester evidence) whose provenance shows the receiving system
  * authenticated the From domain (`senderAuthNamesSender`, the same rule the
  * ticket's requester verification applies). An `exchange-internal` or
  * `mailbox-domain-stamp` verdict passes the R4 gate (it proves where the mail

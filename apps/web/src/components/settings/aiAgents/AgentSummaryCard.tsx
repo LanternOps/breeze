@@ -152,6 +152,7 @@ export default function AgentSummaryCard({
   }
   if (preview.triggers.respectMaintenanceWindows) runsWhenParts.push(t('aiAgentsPage.summary.runsWhen.maintenanceWindows'));
   if (preview.triggers.ticketAutonomousWrites) runsWhenParts.push(t('aiAgentsPage.summary.runsWhen.ticketWrites'));
+  if (preview.triggers.ticketReplyMode === 'review') runsWhenParts.push(t('aiAgentsPage.summary.runsWhen.ticketReplyReview'));
   const runsWhenText = runsWhenParts.join(' ');
 
   // --- Can read ---

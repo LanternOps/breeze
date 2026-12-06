@@ -309,6 +309,46 @@ A helpdesk agent can also diagnose the device a ticket is about. It reads that o
 - **Cards expire.** A run's pending cards expire when the ticket is resolved or closed, and when **Try again** or a customer reply starts a new run that replaces it. A card already approved still runs.
 - **Customer replies.** A reply from the ticket's verified requester continues the diagnosis with a new run. Replies from anyone else on the thread, such as a Cc'd person, do not. A requester counts as verified when they signed in to the portal, or when the receiving mail system authenticated their email for the sender's own domain and it matched a contact your staff created, imported or confirmed. Mail that only proves it came from inside your Microsoft 365 tenant does not count.
 
+### Customer replies
+
+The helpdesk agent has a **Customer replies** setting under **Settings → AI Agents →** the helpdesk agent **→ What it does**:
+
+- **Draft for a technician to send** (default). The reply stays a draft on the ticket, as described above.
+- **Send as the AI assistant after a technician approves** (review mode). When the triage run drafts a reply, the ticket shows a **Send as AI assistant** card.
+
+This is an organization setting. It applies only to the organization's own helpdesk agent; the value on a partner-wide agent never applies.
+
+#### Approving a reply
+
+A technician who can write tickets approves the reply with one click. If your own approval policy explicitly enforces a step-up for this tier, the button asks for the same step-up as the approvals inbox. **Send as me** stays available. On mobile the card is read-only (edit the reply on the web), and approving it uses the normal approval step-up.
+
+#### What the customer sees
+
+The reply is posted in the portal as **AI assistant**, with "Replies reach your IT team", and emailed to the ticket's verified requester only. The email ends with a disclosure line your MSP words in **Settings → Ticketing → Email → AI reply disclosure** (see [AI reply disclosure](/features/ticketing/#ai-reply-disclosure)). Staff see "AI assistant · approved by *name*" in the ticket feed. An AI reply does not count as the first response for SLA.
+
+#### When a reply is held
+
+Some replies are held back and stay a draft for a technician to send:
+
+- The requester is not verified.
+- The ticket mentions a sensitive topic.
+- Several requesters share the ticket.
+- The reply type is not one the AI may send. It may send information requests, status updates, fix confirmations and resolution summaries.
+- The recipient changed.
+- The organization's mailbox is a connected Microsoft 365 mailbox, which is not yet supported for AI replies.
+- The reply contains a link other than the ticket's portal link.
+- The last message looks automatic (an auto-reply, bulk or list mail, or a mail loop).
+- Review mode was switched off, or the agent was paused.
+- A limit was reached.
+
+#### Limits
+
+- At most 2 AI replies in a row before a person writes on the ticket.
+- 6 per requester per day.
+- 200 per organization per day.
+
+Every send is recorded in the audit log, with the approving technician, as sent, held, not offered, or email withheld.
+
 ## Anomaly lane
 
 A newly opened anomaly incident can wake a triage agent when all of these conditions are met:

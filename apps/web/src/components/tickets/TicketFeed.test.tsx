@@ -512,3 +512,18 @@ describe('TicketFeed — comments moved by a merge (#8972)', () => {
     expect(screen.getByTestId('ticket-comment-merged-from-moved-2')).toHaveTextContent('from a merged ticket');
   });
 });
+
+describe('TicketFeed AI reply badge', () => {
+  it('staff feed shows approved by', () => {
+    render(
+      <TicketFeed
+        comments={[
+          makeComment({ id: 'ai-1', authorName: 'Breeze', userId: null, authorType: 'ai_agent', originPrincipalKind: 'ai_agent', replyApprovedByName: 'Tess Tech' }),
+          makeComment({ id: 'human-1', authorName: 'Sam', replyApprovedByName: null }),
+        ]}
+      />
+    );
+    expect(screen.getByTestId('ticket-feed-ai-reply-badge')).toHaveTextContent('AI assistant · approved by Tess Tech');
+    expect(screen.getAllByTestId('ticket-feed-ai-reply-badge')).toHaveLength(1);
+  });
+});

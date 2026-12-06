@@ -546,6 +546,21 @@ describe('processInboundEmail', () => {
     expect(state.inserts.filter((i) => i.table === 'ticket_comments')).toHaveLength(0);
   });
 
+  // W07 (#4176): an AI reply is refused for automatic mail, so intake keeps the
+  // normalized loop signals on BOTH insert sites (logInbound and the durable
+  // failed row). A row without them reads as unknown, never as a pass.
+  it('loop facts round-trip through logInbound', async () => {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    await processInboundEmail(email({ autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>' }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.loopHeaders).toEqual(expect.objectContaining({
+      v: 1, autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>', outboundMarker: null, from: 'jane@customer.com', truncated: false,
+    }));
+    expect(rows[0]!.senderVerified).toBe(true);
+  });
+
   it('appends a public comment + reopens a resolved ticket on a threaded reply', async () => {
     resolveMock.mockResolvedValue('p-1');
     state.selectRows['ticket_email_inbound'] = []; // no dup
@@ -1009,6 +1024,9 @@ describe('processInboundEmail', () => {
     const log = inboundOf();
     expect(log[0]!.parseStatus).toBe('quarantined');
     expect(log[0]!.error).toBe('unverified sender (SPF/DKIM/DMARC)');
+    // The verdict stays on the row, so a technician converting it to a ticket
+    // never turns it into authenticated evidence for an AI reply.
+    expect(log[0]!.senderVerified).toBe(false);
     expect(captureMessageMock).not.toHaveBeenCalled();
   });
 
@@ -1149,6 +1167,9 @@ describe('processInboundEmail', () => {
     expect(failedRows[0]!.parseStatus).toBe('failed');
     expect(failedRows[0]!.partnerId).toBe('p-1');
     expect(String(failedRows[0]!.error)).toContain('deadlock');
+    // W07 (#4176): the durable failed row keeps the loop facts too.
+    expect(failedRows[0]!.loopHeaders).toEqual(expect.objectContaining({ v: 1, from: 'jane@customer.com', autoSubmitted: null }));
+    expect(failedRows[0]!.senderVerified).toBe(true);
 
     // (b) captureException was called with the error.
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
@@ -2212,6 +2233,90 @@ describe('processInboundEmail — cross-channel claim ledger (spec §4)', () => 
     expect(rows[0]!.parseStatus).toBe('matched');
     expect(rows[0]!.ticketId).toBe('t-addin');
     expect(String(rows[0]!.error)).toContain('addin_create');
+  });
+
+  // Strix r4810246399: the fast path runs before the sender gate, so its row
+  // records the verdict the gate would have reached. The AI reply release gate
+  // trusts a row only when it says the sender authenticated.
+  it('the claimed-message fast path records an unauthenticated sender as not verified', async () => {
+    findLinkByMessageIdMock.mockResolvedValue({
+      id: 'link-1', ticketId: 't-addin', orgId: 'o-1', partnerId: 'p-1', messageId: '<msg-1@customer.com>',
+      commentId: null, origin: 'addin_create', visibility: 'public', linkedBy: 'u-tech'
+    });
+    await processInboundEmail(email({ senderAuth: { spf: 'fail', dkim: 'fail', dmarc: 'fail', verified: false } }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.parseStatus).toBe('matched');
+    expect(rows[0]!.senderVerified).toBe(false);
+  });
+
+  it('the claimed-message fast path records an authenticated sender as verified, and a verdict for another domain as not', async () => {
+    findLinkByMessageIdMock.mockResolvedValue({
+      id: 'link-1', ticketId: 't-addin', orgId: 'o-1', partnerId: 'p-1', messageId: '<msg-1@customer.com>',
+      commentId: null, origin: 'addin_create', visibility: 'public', linkedBy: 'u-tech'
+    });
+    await processInboundEmail(email());
+    await processInboundEmail(email({
+      providerMessageId: 'other-domain-1',
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'elsewhere.example' }
+    }));
+    expect(inboundOf().map((r) => r.senderVerified)).toEqual([true, false]);
+  });
+
+  // #4176 W07 + W05 (#12388): `sender_verified` is the AI reply release gate's
+  // "the newest inbound came from the requester" evidence, so it records W05's
+  // `verdictNamesSender`, not the bare R4 verdict. A verified verdict whose
+  // provenance does not name the sender (it proves where the mail came from,
+  // not who sent it) records false, so the AI reply holds.
+  const NOT_NAMING_VERDICTS = [
+    ['exchange-internal', { spf: 'none', dkim: 'none', dmarc: 'none', source: 'exchange-internal' as const }],
+    ['mailbox-domain-stamp', { spf: 'pass', dkim: 'pass', dmarc: 'pass', source: 'mailbox-domain-stamp' as const }],
+    ['no provenance', { spf: 'pass', dkim: 'pass', dmarc: 'pass' }],
+  ] as const;
+  const NAMING_SOURCES = ['provider-stamp', 'exchange-online', 'trusted-arc-sealer'] as const;
+  const claimedLink = {
+    id: 'link-1', ticketId: 't-addin', orgId: 'o-1', partnerId: 'p-1', messageId: '<msg-1@customer.com>',
+    commentId: null, origin: 'addin_create', visibility: 'public', linkedBy: 'u-tech'
+  };
+
+  it.each(NOT_NAMING_VERDICTS)('logInbound records a verified %s verdict as not verified', async (_label, verdict) => {
+    findLinkByMessageIdMock.mockResolvedValue(claimedLink);
+    await processInboundEmail(email({ senderAuth: { ...verdict, verified: true, authenticatedDomain: 'customer.com' } }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.parseStatus).toBe('matched');
+    expect(rows[0]!.senderVerified).toBe(false);
+  });
+
+  it.each(NAMING_SOURCES)('logInbound records a verified %s verdict as verified', async (source) => {
+    findLinkByMessageIdMock.mockResolvedValue(claimedLink);
+    await processInboundEmail(email({
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source }
+    }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.senderVerified).toBe(true);
+  });
+
+  it.each(NOT_NAMING_VERDICTS)('the durable failed row records a verified %s verdict as not verified', async (_label, verdict) => {
+    resolveMock.mockResolvedValue('p-1');
+    findLinkByMessageIdMock.mockRejectedValue(new Error('ledger read failed'));
+    await expect(processInboundEmail(email({ senderAuth: { ...verdict, verified: true, authenticatedDomain: 'customer.com' } })))
+      .rejects.toBeInstanceOf(InboundEmailProcessingRecorded);
+    const failedRows = inboundOf().filter((r) => r.parseStatus === 'failed');
+    expect(failedRows).toHaveLength(1);
+    expect(failedRows[0]!.senderVerified).toBe(false);
+  });
+
+  it.each(NAMING_SOURCES)('the durable failed row records a verified %s verdict as verified', async (source) => {
+    resolveMock.mockResolvedValue('p-1');
+    findLinkByMessageIdMock.mockRejectedValue(new Error('ledger read failed'));
+    await expect(processInboundEmail(email({
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source }
+    }))).rejects.toBeInstanceOf(InboundEmailProcessingRecorded);
+    const failedRows = inboundOf().filter((r) => r.parseStatus === 'failed');
+    expect(failedRows).toHaveLength(1);
+    expect(failedRows[0]!.senderVerified).toBe(true);
   });
 
   it('does not consult the ledger when the message carries no Message-ID', async () => {

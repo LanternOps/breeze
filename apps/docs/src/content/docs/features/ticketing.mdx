@@ -148,6 +148,18 @@ Partners edit this notice, the ticket-received acknowledgement, and the resolved
 
 Which path sends the mail is unchanged. A connected Microsoft 365 support mailbox still sends via Graph from that mailbox; otherwise the platform email service (EmailService) sends. `EMAIL_PROVIDER=auto` with no SMTP, Resend, or Mailgun host is a no-op on the EmailService path -- nothing is sent that way. Graph still sends if a mailbox is connected.
 
+### AI reply disclosure
+
+When a technician approves a reply drafted by the helpdesk agent (see [Customer replies](/features/ai-agents/#customer-replies)), the email to the requester is different from a normal reply notice: it ends with a disclosure line so the customer knows an AI assistant wrote it. The line is a fixed prefix, `AI assistant ·`, followed by a sentence your MSP words.
+
+Set the sentence under **Settings → Ticketing → Email → AI reply disclosure**. It is a partner-level setting and applies to every organization you manage.
+
+- 20 to 250 characters.
+- One plain sentence, with no links.
+- Default: "*Your MSP name* uses an AI assistant to answer routine requests. Reply to this message to reach our team."
+
+Replying to the message reaches your technicians, not the assistant. Staff see "AI assistant · approved by *name*" in the ticket feed, and the portal shows the reply as "AI assistant" with "Replies reach your IT team". An AI reply does not count as the first response for SLA purposes.
+
 ### Attachments
 
 You can attach files to a reply or an internal note — a screenshot of the error, a photo of a serial number, a signed PDF.

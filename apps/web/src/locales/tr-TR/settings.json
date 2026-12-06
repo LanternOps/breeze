@@ -3084,6 +3084,10 @@
       "ticketAutonomousWritesHint": "Yalnızca organizasyon geçersiz kılması — otonom talep yazmaları eylem modunu ve bu organizasyon düzeyindeki katılımı gerektirir",
       "ticketWorkRuns": "Talep cihazlarını teşhis et",
       "ticketWorkRunsHint": "Yalnızca organizasyon geçersiz kılması. Bir talebin cihazı doğrulandığında yardım masası aracısı bu cihazı okur ve bulgularını içeren özel bir not ekler. Onay olmadan hiçbir şeyi değiştirmez. Notları, talebin özel notlarını okuyabilen herkes tarafından görülebilir.",
+      "ticketReplyMode": "Müşteri yanıtları",
+      "ticketReplyModeDraft": "Bir teknisyenin göndereceği taslak",
+      "ticketReplyModeReview": "Bir teknisyen onayladıktan sonra yapay zekâ asistanı olarak gönder",
+      "ticketReplyModeHint": "Yalnızca organizasyon. Her yanıtı bir teknisyen onaylar. Müşteriye yanıtı bir yapay zekâ asistanının yazdığı bildirilir.",
       "alertCategories": "Uyarı kategorileri",
       "alertCategoriesHint": "Yalnızca şablon kategorisi burada listelenen uyarılar bu aracıyı uyandırır. Herhangi bir kategori için boş bırakın. Yama uyarıları \"patching\" taşır.",
       "alertCategoriesPlaceholder": "örn. patching, monitor",
@@ -5222,7 +5226,8 @@
         "patch": "Eksik yamaları incelemek için bir zamanlamaya göre veya manuel olarak tetiklendiğinde çalışır.",
         "helpdesk": "Bir talep oluşturulduğunda, ilk yanıtını aldığında veya çözüldü olarak işaretlendiğinde çalışır.",
         "maintenanceWindows": "Bakım pencerelerinin bitmesini bekler.",
-        "ticketWrites": "Bir teknisyeni beklemeden talep güncellemeleri yazar."
+        "ticketWrites": "Bir teknisyeni beklemeden talep güncellemeleri yazar.",
+        "ticketReplyReview": "Müşteri yanıtları, bir teknisyen onayladıktan sonra yapay zekâ asistanı olarak gönderilir"
       },
       "canRead": "{{scope}} için cihaz, uyarı ve filo verileri: envanter, metrikler, günlükler, yamalar, yedekler, talepler ve denetim geçmişi ({{count}} salt okunur araç, her zaman etkin).",
       "mayProposeNone": "Bu aracı henüz herhangi bir işlem önermiyor.",
@@ -9308,6 +9313,21 @@
       "tenantNotProven": "Sağlama token'ı oluşturmadan önce bu kuruluşun Microsoft kiracısını kanıtlayın.",
       "limit": "Bu kuruluşta zaten iki etkin sağlama token'ı var. Önce birini iptal edin.",
       "notFound": "Bu sağlama token'ı artık yok."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Yapay zekâ yanıtı bildirimi",
+      "description": "Yapay zekâ asistanı olarak gönderilen her yanıt bu satırla biter. Önek sabittir; böylece müşteriler yanıtı bir yapay zekâ asistanının yazdığını her zaman bilir.",
+      "label": "Bildirim cümlesi",
+      "placeholder": "Şirketiniz rutin talepleri yanıtlamak için bir yapay zekâ asistanı kullanır. Ekibimize ulaşmak için bu iletiyi yanıtlayın.",
+      "orgNote": "Her organizasyon için geçerlidir",
+      "save": "Kaydet",
+      "lockedPrefix": "Yapay zekâ asistanı ·",
+      "invalid": "Bağlantı veya çift süslü parantez içermeyen, 20 ile 250 karakter arasında tek bir düz cümle girin.",
+      "saved": "Bildirim kaydedildi",
+      "saveError": "Bildirim kaydedilemedi",
+      "loadFailed": "Bildirim yüklenemedi"
     }
   }
 }

@@ -3084,6 +3084,10 @@
       "ticketAutonomousWritesHint": "Solo override a livello di organizzazione — le scritture autonome dei ticket richiedono la modalità azione e questa attivazione a livello di organizzazione",
       "ticketWorkRuns": "Diagnostica i dispositivi dei ticket",
       "ticketWorkRunsHint": "Solo override a livello di organizzazione. Quando il dispositivo di un ticket è confermato, l'agente helpdesk legge quel dispositivo e aggiunge una nota privata con i risultati. Non modifica nulla senza un'approvazione. Le sue note sono visibili a chiunque possa leggere le note private del ticket.",
+      "ticketReplyMode": "Risposte ai clienti",
+      "ticketReplyModeDraft": "Bozza che un tecnico invierà",
+      "ticketReplyModeReview": "Invia come assistente IA dopo l'approvazione di un tecnico",
+      "ticketReplyModeHint": "Solo organizzazione. Un tecnico approva ogni risposta. Il cliente viene informato che l'ha scritta un assistente IA.",
       "alertCategories": "Categorie di avvisi",
       "alertCategoriesHint": "Solo gli avvisi la cui categoria di modello è elencata qui attivano questo agente. Lasciare vuoto per qualsiasi categoria. Gli avvisi di patch portano \"patching\".",
       "alertCategoriesPlaceholder": "es. patching, monitor",
@@ -5222,7 +5226,8 @@
         "patch": "Si esegue secondo una pianificazione, o quando avviato manualmente, per verificare le patch mancanti.",
         "helpdesk": "Si esegue quando un ticket viene creato, riceve la prima risposta o viene contrassegnato come risolto.",
         "maintenanceWindows": "Attende la fine delle finestre di manutenzione.",
-        "ticketWrites": "Scrive aggiornamenti del ticket senza attendere un tecnico."
+        "ticketWrites": "Scrive aggiornamenti del ticket senza attendere un tecnico.",
+        "ticketReplyReview": "Le risposte ai clienti vengono inviate come assistente IA dopo l'approvazione di un tecnico"
       },
       "canRead": "Dati di dispositivi, avvisi e flotta per {{scope}}: inventario, metriche, log, patch, backup, ticket e cronologia di controllo ({{count}} strumenti di sola lettura, sempre attivi).",
       "mayProposeNone": "Questo agente non propone ancora alcuna operazione.",
@@ -9308,6 +9313,21 @@
       "tenantNotProven": "Dimostra il tenant Microsoft di questa organizzazione prima di creare un token di provisioning.",
       "limit": "Questa organizzazione ha già due token di provisioning attivi. Revocane prima uno.",
       "notFound": "Quel token di provisioning non esiste più."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Informativa sulle risposte IA",
+      "description": "Ogni risposta inviata come assistente IA termina con questa riga. Il prefisso è fisso, così i clienti sanno sempre che ha risposto un assistente IA.",
+      "label": "Frase dell'informativa",
+      "placeholder": "La tua azienda usa un assistente IA per rispondere alle richieste di routine. Rispondi a questo messaggio per contattare il nostro team.",
+      "orgNote": "Si applica a ogni organizzazione",
+      "save": "Salva",
+      "lockedPrefix": "Assistente IA ·",
+      "invalid": "Inserisci una frase semplice di 20-250 caratteri, senza link né parentesi graffe doppie.",
+      "saved": "Informativa salvata",
+      "saveError": "Impossibile salvare l'informativa",
+      "loadFailed": "Impossibile caricare l'informativa"
     }
   }
 }

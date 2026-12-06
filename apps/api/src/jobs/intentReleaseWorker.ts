@@ -1,4 +1,5 @@
 import { Job, Worker } from 'bullmq';
+import { ticketReplyHoldErrorCode } from '../services/ticketReply/releaseErrorCode';
 import {
   isWispWatchableOpKey,
   parseSweepTriggerKey,
@@ -2200,14 +2201,16 @@ export async function completeReleasedIntent(intent: ActionIntent, outcome: Rele
     // #5205 W04 (#5209): the operation row records the outcome BEFORE the CAS
     // is attempted, so a lost race cannot discard it (baseline §4).
     await persistTaskOperationOutcome(intent, storedResult, true);
+    // W07 (#4176, W00 C9): a held AI reply records its hold code.
+    const returnedErrorCode = ticketReplyHoldErrorCode(intent.actionName, storedResult) ?? 'tool_returned_error';
     const failed = await terminalizeIntent(intent, 'failed', {
       executedAt: returnedErrorExecutedAt(wispDispatch),
-      errorCode: 'tool_returned_error',
+      errorCode: returnedErrorCode,
       result: storedResult,
       wispDispatch,
     });
     if (failed) {
-      auditReleaseFailure(intent, 'tool_returned_error', { returnedError: true });
+      auditReleaseFailure(intent, returnedErrorCode, { returnedError: true });
     } else {
       // Lost the CAS after the tool ran — the side effect happened; surface it.
       // The operation row above already holds the result, so this is now a

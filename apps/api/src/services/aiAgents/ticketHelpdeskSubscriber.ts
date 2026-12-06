@@ -70,6 +70,8 @@ import * as dbModule from '../../db';
 import { aiAgentRuns, ticketComments, ticketDrafts, tickets } from '../../db/schema';
 import type { BreezeEvent } from '../eventBus';
 import { createAndEnqueueAgentRun } from './runService';
+import { resolveTicketReplyMode } from './ticketReplyMode';
+import { TICKET_TRIAGE_PROMPT_VERSION } from './ticketTriagePromptVersion';
 import { proposeTimeEntryFromOutboxClaim } from '../aiTimeEntryProposal';
 
 // #4085-style fix, same as dnsThreatAlerts.ts / policyAlertBridge.ts:
@@ -349,7 +351,7 @@ async function admitTriageRun(
   ticketId: string,
   dedupeKey: string,
   loopGuard: { humanCommentAt: Date } | 'skip',
-): Promise<void> {
+): Promise<boolean> {
   // Only the loop-guard probe, the ceiling read, and the ticket-filter-context
   // read run under a system context — see `runWithSystemDbAccess`'s header
   // comment (#1105 pool-hold seam).
@@ -362,7 +364,7 @@ async function admitTriageRun(
         '[ticketHelpdeskSubscriber] skipping admission — no human activity newer than the ticket\'s last agent action (loop guard)',
         { ticketId, orgId },
       );
-      return;
+      return false;
     }
   }
 
@@ -374,7 +376,7 @@ async function admitTriageRun(
       '[ticketHelpdeskSubscriber] skipping admission — ticket is at the per-ticket triage-run ceiling',
       { ticketId, orgId, ceiling: MAX_TRIAGE_RUNS_PER_TICKET },
     );
-    return;
+    return false;
   }
 
   // Load the ticket's category/priority for `runService.ts`'s trigger-filter
@@ -389,7 +391,7 @@ async function admitTriageRun(
       '[ticketHelpdeskSubscriber] skipping admission — ticket not found (or not in org)',
       { ticketId, orgId },
     );
-    return;
+    return false;
   }
 
   // Called with NO system DB context active — `createAndEnqueueAgentRun`
@@ -409,6 +411,7 @@ async function admitTriageRun(
     dedupeKey,
     // Task 6 (#4191) — a triage run, never the pre-existing `full` shape.
     profile: 'triage',
+    promptVersion: TICKET_TRIAGE_PROMPT_VERSION,
   });
 
   if (!result.created) {
@@ -418,6 +421,32 @@ async function admitTriageRun(
       reason: result.skipped,
     });
   }
+  return result.created;
+}
+
+/**
+ * AI helpdesk loop W07 Task 7a — a posted `ticket_work` findings/result note
+ * wakes ONE reply-drafting triage run, in review mode only (draft mode keeps
+ * the technician-driven flow). The loop guard is skipped because an AI note is
+ * this lane's trigger; the `ticket-after-work:<run>:<purpose>` dedupe key and
+ * the per-ticket triage ceiling bound it. Called by `ticketWorkNotes` after
+ * the note's context has committed, never inside it.
+ */
+export async function admitTriageAfterWork(input: {
+  orgId: string;
+  ticketId: string;
+  workRunId: string;
+  purpose: 'findings' | 'result';
+}): Promise<{ admitted: boolean; reason?: string }> {
+  const mode = await resolveTicketReplyMode(input.orgId);
+  if (mode.mode !== 'review') return { admitted: false, reason: 'mode_draft' };
+  const admitted = await admitTriageRun(
+    input.orgId,
+    input.ticketId,
+    `ticket-after-work:${input.workRunId}:${input.purpose}`,
+    'skip',
+  );
+  return admitted ? { admitted: true } : { admitted: false, reason: 'not_admitted' };
 }
 
 /**
