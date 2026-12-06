@@ -268,7 +268,7 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
     // The rewritten unit is loaded before the restart that uses it.
     const reloadAt = r.calls.findIndex((c) => c.startsWith('systemctl daemon-reload'));
     expect(reloadAt).toBeGreaterThan(-1);
-    expect(reloadAt).toBeLessThan(r.calls.indexOf(restarts[0]));
+    expect(reloadAt).toBeLessThan(r.calls.indexOf(restarts[0]!));
   });
 
   it('starts a fresh install with the same single restart', async () => {
