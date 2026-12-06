@@ -1939,6 +1939,58 @@ describe('featureLinks routes', () => {
         expect(removeFeatureLinkMock).not.toHaveBeenCalled();
       });
 
+      it('POST enabling collection under a parent that cannot be resolved counts as newly enabling: 403 FEATURE_HIDDEN', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          parentPolicyId: PARENT_POLICY_ID,
+          parentPolicy: null,
+          featureLinks: [],
+        });
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(addFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('PATCH enabling collection on a link consented against an older EULA counts as newly enabling: 403 FEATURE_HIDDEN', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          featureLinks: [{
+            id: LINK_ID,
+            featureType: 'warranty',
+            inlineSettings: { hpCmsl: { enabled: true, consent: { ...CONSENT, eulaId: 'hp-cmsl-eula-2020-01-01' } } },
+          }],
+        });
+        const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inlineSettings: { hpCmsl: { enabled: true, consent: CONSENT } } }),
+        });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(updateFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('POST of a second own warranty link while the first already collects passes the hidden-feature check and is refused 409 as a duplicate', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [collectingLink(LINK_ID)] });
+        addFeatureLinkMock.mockResolvedValueOnce(null);
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBeUndefined();
+        expect(addFeatureLinkMock).toHaveBeenCalled();
+      });
+
       it('PATCH turning collection OFF still succeeds (an existing policy can be switched off)', async () => {
         permState.permissions = WRITE_ONLY;
         getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [collectingLink(LINK_ID)] });
