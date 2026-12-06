@@ -622,9 +622,20 @@ describe("IntegrationsPage — URL hash deep-linking", () => {
   it("lists Google Workspace and Microsoft 365 by name under 'Cloud tenants'", () => {
     render(<IntegrationsPage />);
     expect(within(screen.getByTestId("integrations-nav")).getByText("Cloud tenants")).toBeTruthy();
-    expect(navLink("Google Workspace")).toBeTruthy();
-    expect(navLink("Microsoft 365")).toBeTruthy();
+    // Beta tag: the link's accessible name carries "(Beta)" for screen readers.
+    expect(navLink(/^Google Workspace\s*\(Beta\)$/)).toBeTruthy();
+    expect(navLink(/^Microsoft 365\s*\(Beta\)$/)).toBeTruthy();
     expect(queryNavLink("Identity")).toBeNull();
+  });
+
+  it("tags only the Beta integrations in the nav", () => {
+    render(<IntegrationsPage />);
+    const nav = within(screen.getByTestId("integrations-nav"));
+    expect(nav.getByTestId("maturity-badge-google_workspace")).toBeTruthy();
+    expect(nav.getByTestId("maturity-badge-m365")).toBeTruthy();
+    expect(nav.getByTestId("maturity-badge-edr_framework")).toBeTruthy();
+    // SentinelOne, Huntress, PSA and Backup carry no tag.
+    expect(nav.queryAllByTestId(/^maturity-badge-/)).toHaveLength(3);
   });
 
   it.each(["#cloud-tenants", "#identity"])(
@@ -693,7 +704,7 @@ describe("IntegrationsPage — writing & syncing the URL hash", () => {
   it("writes #google when Google Workspace is selected and keeps the Cloud tenants docs page", () => {
     openMock.mockClear();
     render(<IntegrationsPage />);
-    fireEvent.click(navLink("Google Workspace"));
+    fireEvent.click(navLink(/^Google Workspace\s*\(Beta\)$/));
     expect(window.location.hash).toBe("#google");
     expect(screen.getByTestId("stub-google")).toBeTruthy();
     fireEvent.click(screen.getByTestId("integrations-docs-link"));
