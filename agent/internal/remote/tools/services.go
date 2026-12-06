@@ -5,11 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/breeze-rmm/agent/internal/logging"
 )
-
-var servicesLog = logging.L("services")
 
 func validateServiceName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)

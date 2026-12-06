@@ -195,7 +195,7 @@ func isSystemStateService(name string) bool {
 // not line up with the request returns nil (resolution unknown).
 func resolveSystemdIDs(units []string, output string) map[string]string {
 	var resolved []string
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		if id, ok := strings.CutPrefix(strings.TrimSpace(line), "Id="); ok {
 			resolved = append(resolved, id)
 		}

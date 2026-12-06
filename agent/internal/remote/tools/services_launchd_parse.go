@@ -22,7 +22,7 @@ type launchdJob struct {
 // `launchctl print system/<label>`; nested blocks are indented further.
 func parseLaunchctlPrint(output string) launchdJob {
 	var job launchdJob
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		if !strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "\t\t") {
 			continue
 		}
@@ -36,7 +36,7 @@ func parseLaunchctlPrint(output string) launchdJob {
 		case "state":
 			job.Running = value == "running"
 		case "properties":
-			for _, prop := range strings.Split(value, "|") {
+			for prop := range strings.SplitSeq(value, "|") {
 				if strings.TrimSpace(prop) == "keepalive" {
 					job.KeepAlive = true
 				}
@@ -188,7 +188,7 @@ func launchdUnloadedDaemons(listed []ServiceInfo, plists map[string]daemonPlist,
 // every label that has an override.
 func parseLaunchctlPrintDisabled(output string) map[string]bool {
 	overrides := make(map[string]bool)
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		label, state, ok := strings.Cut(strings.TrimSpace(line), " => ")
 		if !ok {
 			continue
