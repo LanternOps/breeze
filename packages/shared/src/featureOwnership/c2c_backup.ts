@@ -1,7 +1,7 @@
 import type { HiddenFeatureOwnership } from './types';
 
 export const ownership: HiddenFeatureOwnership = {
-  key: 'c2c_backup', scope: 'whole', enforced: false,
+  key: 'c2c_backup', scope: 'whole', enforced: true,
   // Covers every /c2c route, including the public Microsoft 365 consent callback.
   apiRoutes: ['/api/v1/c2c'],
   webPaths: ['/c2c'],

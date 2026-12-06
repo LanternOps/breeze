@@ -97,6 +97,10 @@ const probe = vi.hoisted(() => ({
   USER_ID: '66666666-6666-4666-8666-666666666666',
   listCircuitDtos: vi.fn(async () => ({ items: [], nextCursor: null })),
   createCircuit: vi.fn(async (orgId: string, body: Record<string, unknown>) => ({ id: '44444444-4444-4444-8444-444444444444', orgId, ...body })),
+  // Backup and Cloud Backup handlers resolve the caller's org first; the probe records that call
+  // and answers "no org" so the handler stops (400) before it reads the database.
+  backupOrgResolved: vi.fn((): string | null => null),
+  c2cOrgResolved: vi.fn((): string | null => null),
 }));
 
 // Full-access caller for the behavioural probe. Only authMiddleware is replaced:
@@ -138,6 +142,14 @@ vi.mock('../services/circuits', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listCircuitDtos: probe.listCircuitDtos,
   createCircuit: probe.createCircuit,
+}));
+vi.mock('../routes/backup/helpers', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveScopedOrgId: probe.backupOrgResolved,
+}));
+vi.mock('../routes/c2c/helpers', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveScopedOrgId: probe.c2cOrgResolved,
 }));
 vi.mock('../services/auditEvents', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -331,6 +343,8 @@ interface ProbeRequest {
   reached: () => boolean;
 }
 
+const PROBE_UUID = '77777777-7777-4777-8777-777777777777';
+
 const PROBES: Partial<Record<HiddenFeatureKey, { read: ProbeRequest; write: ProbeRequest }>> = {
   asset_circuits: {
     read: {
@@ -345,6 +359,68 @@ const PROBES: Partial<Record<HiddenFeatureKey, { read: ProbeRequest; write: Prob
       missing: '/api/v1/circuits/__no_such_route__/probe',
       body: { providerName: 'Probe Telecom', cid: 'PROBE-1' },
       reached: () => probe.createCircuit.mock.calls.length > 0,
+    },
+  },
+  c2c_backup: {
+    read: {
+      method: 'GET',
+      path: '/api/v1/c2c/connections',
+      missing: '/api/v1/c2c/__no_such_route__/probe',
+      reached: () => probe.c2cOrgResolved.mock.calls.length > 0,
+    },
+    write: {
+      method: 'POST',
+      path: `/api/v1/c2c/configs/${PROBE_UUID}/run`,
+      missing: '/api/v1/c2c/__no_such_route__/probe',
+      reached: () => probe.c2cOrgResolved.mock.calls.length > 0,
+    },
+  },
+  backup_client_encryption: {
+    read: {
+      method: 'GET',
+      path: '/api/v1/backup/encryption/keys',
+      missing: '/api/v1/backup/encryption/__no_such_route__/probe',
+      reached: () => probe.backupOrgResolved.mock.calls.length > 0,
+    },
+    write: {
+      method: 'POST',
+      path: '/api/v1/backup/encryption/keys',
+      missing: '/api/v1/backup/encryption/__no_such_route__/probe',
+      body: { name: 'Probe key', encryptedPrivateKey: 'probe-encrypted-private-key', keyHash: 'probe-key-hash-0001' },
+      reached: () => probe.backupOrgResolved.mock.calls.length > 0,
+    },
+  },
+  backup_instant_boot: {
+    read: {
+      method: 'GET',
+      path: '/api/v1/backup/restore/instant-boot/active',
+      missing: '/api/v1/backup/__no_such_route__/probe',
+      reached: () => probe.backupOrgResolved.mock.calls.length > 0,
+    },
+    write: {
+      method: 'POST',
+      path: '/api/v1/backup/restore/instant-boot',
+      missing: '/api/v1/backup/__no_such_route__/probe',
+      body: { snapshotId: PROBE_UUID, targetDeviceId: PROBE_UUID, vmName: 'Probe VM' },
+      reached: () => probe.backupOrgResolved.mock.calls.length > 0,
+    },
+  },
+  // Owns no route: POST /backup/restore/as-vm also serves the rebuild engine, so the handler
+  // refuses the Hyper-V engine itself. Both probes are that request, engine defaulted and explicit.
+  backup_vm_restore_new: {
+    read: {
+      method: 'POST',
+      path: '/api/v1/backup/restore/as-vm',
+      missing: '/api/v1/backup/__no_such_route__/probe',
+      body: { snapshotId: PROBE_UUID, targetDeviceId: PROBE_UUID, hypervisor: 'hyperv', vmName: 'Probe VM' },
+      reached: () => probe.backupOrgResolved.mock.calls.length > 0,
+    },
+    write: {
+      method: 'POST',
+      path: '/api/v1/backup/restore/as-vm',
+      missing: '/api/v1/backup/__no_such_route__/probe',
+      body: { engine: 'hyperv', snapshotId: PROBE_UUID, targetDeviceId: PROBE_UUID, hypervisor: 'hyperv', vmName: 'Probe VM' },
+      reached: () => probe.backupOrgResolved.mock.calls.length > 0,
     },
   },
 };
