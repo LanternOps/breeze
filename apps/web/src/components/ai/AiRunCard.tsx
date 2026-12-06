@@ -6,6 +6,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { CeremonyError, decideIntentApproval, isNoApproverDeviceError } from '@/lib/intentApprovals';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { downloadArtifact } from '@/lib/downloadArtifact';
 import { formatCurrency } from '@/lib/i18n/format';
 import type { ChatRunProgressEntry, ChatRunState } from '@/stores/processStreamEvent';
@@ -375,6 +376,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
           className={`h-3.5 w-3.5 ${status === 'failed' ? 'text-red-600' : status === 'completed' ? 'text-green-600' : spinning ? 'animate-spin text-gray-500' : 'text-gray-500'}`}
         />
         <span>{t('aiRunCard.title')}</span>
+        <MaturityBadge feature="ai_analysis_runs" />
         {inChain && (
           <span data-testid="ai-run-card-step" className="text-muted-foreground">
             · {t('aiRunCard.chainStep', { step: chainStep })}

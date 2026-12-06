@@ -32,3 +32,15 @@ describe('WhatItDoesStep — ticketWorkRuns', () => {
     expect(screen.queryByTestId('ai-agent-ticket-work-runs')).toBeNull();
   });
 });
+
+describe('WhatItDoesStep — maturity label', () => {
+  it('shows the ai_helpdesk Beta badge for the helpdesk kind', () => {
+    setup();
+    expect(screen.getByTestId('maturity-badge-ai_helpdesk')).toBeInTheDocument();
+  });
+
+  it.each(['triage', 'patch', 'designer', 'research', 'troubleshoot'] as const)('shows no badge for the %s kind', (kind) => {
+    setup({ kind });
+    expect(screen.queryByTestId('maturity-badge-ai_helpdesk')).toBeNull();
+  });
+});
