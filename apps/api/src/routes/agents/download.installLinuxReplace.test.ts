@@ -97,6 +97,7 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
   let installDir: string;
   let shimDir: string;
   let callsFile: string;
+  let scratchTmp: string;
   let scriptFile: string;
   let server: Server;
   let port: number;
@@ -108,6 +109,8 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
     installDir = join(prefix, 'usr/local/bin');
     shimDir = join(tmp, 'shims');
     callsFile = join(tmp, 'calls');
+    scratchTmp = join(tmp, 'tmp');
+    mkdirSync(scratchTmp);
     for (const p of SYSTEM_PATHS) mkdirSync(join(prefix, p), { recursive: true });
     mkdirSync(shimDir);
     writeFileSync(callsFile, '');
@@ -152,7 +155,12 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
     // failed rename); otherwise they defer to the real tools.
     const realCp = execFileSync('bash', ['-c', 'command -v cp']).toString().trim();
     const realMv = execFileSync('bash', ['-c', 'command -v mv']).toString().trim();
-    shims.cp = `if [ -n "\${FIXTURE_FAIL_CP:-}" ]; then echo "cp: No space left on device" >&2; exit 1; fi\nexec ${realCp} "$@"`;
+    shims.cp = [
+      'if [ -n "${FIXTURE_FAIL_CP:-}" ]; then echo "cp: No space left on device" >&2; exit 1; fi',
+      // A copy that "succeeds" but is short/corrupt (silent truncation).
+      `if [ -n "\${FIXTURE_CORRUPT_CP:-}" ]; then ${realCp} "$@" || exit 1; for last in "$@"; do :; done; printf 'x' >> "$last"; exit 0; fi`,
+      `exec ${realCp} "$@"`,
+    ].join('\n');
     shims.mv = [
       'for last in "$@"; do :; done',
       `if [ -n "\${FIXTURE_FAIL_MV_TO:-}" ] && [ "$last" = "$FIXTURE_FAIL_MV_TO" ]; then echo "mv: injected failure" >&2; exit 1; fi`,
@@ -216,6 +224,8 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
             NO_PROXY: '*',
             FIXTURE_CALLS: callsFile,
             FIXTURE_BIN: agentPath(),
+            // The script's own downloads land here, so leaks are visible.
+            TMPDIR: scratchTmp,
             ...env,
           },
           timeout: 60_000,
@@ -243,6 +253,8 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
     expect(statSync(agentPath()).mode & 0o777).toBe(0o755);
     expect(readFileSync(backupPath(), 'utf8')).toBe(NEW_BACKUP);
     expect(strayFiles()).toEqual([]);
+    // Every download and metadata temp file is cleaned up on success.
+    expect(readdirSync(scratchTmp)).toEqual([]);
 
     expect(serviceCalls(r.calls, 'stop')).toEqual([]);
     expect(serviceCalls(r.calls, 'start')).toEqual([]);
@@ -253,6 +265,10 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
     // And the restart is the last thing done to the agent service.
     const agentCalls = r.calls.filter((c) => /^systemctl \S+ breeze-agent /.test(c));
     expect(agentCalls[agentCalls.length - 1]).toBe(restarts[0]);
+    // The rewritten unit is loaded before the restart that uses it.
+    const reloadAt = r.calls.findIndex((c) => c.startsWith('systemctl daemon-reload'));
+    expect(reloadAt).toBeGreaterThan(-1);
+    expect(reloadAt).toBeLessThan(r.calls.indexOf(restarts[0]));
   });
 
   it('starts a fresh install with the same single restart', async () => {
@@ -271,6 +287,21 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
     const r = await run({ FIXTURE_ACTIVE_RC: '0' });
 
     expect(r.code).not.toBe(0);
+    expect(r.output).toContain('Failed to download agent binary');
+    expect(readFileSync(agentPath(), 'utf8')).toBe(OLD_AGENT);
+    expect(serviceCalls(r.calls, 'stop')).toEqual([]);
+    expect(serviceCalls(r.calls, 'restart')).toEqual([]);
+    expect(strayFiles()).toEqual([]);
+    expect(readdirSync(scratchTmp)).toEqual([]);
+  });
+
+  it('changes nothing when the staged copy does not match the checksum (silent truncation)', async () => {
+    seedExistingInstall();
+    const r = await run({ FIXTURE_ACTIVE_RC: '0', FIXTURE_CORRUPT_CP: '1' });
+
+    expect(r.code).not.toBe(0);
+    expect(r.output).toContain('does not match the release checksum');
+    expect(r.output).toContain('Nothing was changed');
     expect(readFileSync(agentPath(), 'utf8')).toBe(OLD_AGENT);
     expect(serviceCalls(r.calls, 'stop')).toEqual([]);
     expect(serviceCalls(r.calls, 'restart')).toEqual([]);
@@ -310,6 +341,7 @@ describe('install.sh (Linux) replaces the agent binary without stranding the hos
 
     expect(r.code).not.toBe(0);
     expect(r.output).toContain('Enrollment failed');
+    expect(readFileSync(agentPath(), 'utf8')).toBe(NEW_AGENT);
     expect(serviceCalls(r.calls, 'stop')).toEqual([]);
     expect(serviceCalls(r.calls, 'restart')).toEqual([]);
     expect(strayFiles()).toEqual([]);

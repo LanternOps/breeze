@@ -1488,7 +1488,10 @@ if ! cp "\$TMPFILE" "\$STAGED_AGENT" || ! chmod 755 "\$STAGED_AGENT"; then
   fatal "Could not stage the new agent binary in \$INSTALL_DIR (is the disk full?). \$NOTHING_CHANGED"
 fi
 # Re-verify the copy that will actually be renamed into place.
-if [[ "\$(sha256_file "\$STAGED_AGENT" | tr 'A-F' 'a-f')" != "\$EXPECTED_SHA256" ]]; then
+if ! STAGED_SHA256="\$(sha256_file "\$STAGED_AGENT")"; then
+  fatal "Could not checksum the staged agent binary in \$INSTALL_DIR. \$NOTHING_CHANGED"
+fi
+if [[ "\$(printf '%s' "\$STAGED_SHA256" | tr 'A-F' 'a-f')" != "\$EXPECTED_SHA256" ]]; then
   fatal "The staged agent binary in \$INSTALL_DIR does not match the release checksum (is the disk full?). \$NOTHING_CHANGED"
 fi
 
@@ -1534,6 +1537,8 @@ if (
   BACKUP_TMPFILE="$(mktemp)"
   BACKUP_STAGED=""
   trap 'rm -f "\$BACKUP_TMPFILE" "\$BACKUP_METADATA_FILE"; if [[ -n "\$BACKUP_STAGED" ]]; then rm -f "\$BACKUP_STAGED"; fi' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   BACKUP_HTTP_CODE="$(curl -fsSL -w '%{http_code}' -o "\$BACKUP_TMPFILE" "\$BACKUP_DOWNLOAD_URL" 2>/dev/null)" || true
   if [[ "\$BACKUP_HTTP_CODE" != "200" ]]; then
@@ -1561,7 +1566,10 @@ if (
   if ! cp "\$BACKUP_TMPFILE" "\$BACKUP_STAGED" || ! chmod 755 "\$BACKUP_STAGED"; then
     fatal "Failed to stage breeze-backup in \$INSTALL_DIR."
   fi
-  if [[ "\$(sha256_file "\$BACKUP_STAGED" | tr 'A-F' 'a-f')" != "\$BACKUP_EXPECTED_SHA256" ]]; then
+  if ! BACKUP_STAGED_SHA256="\$(sha256_file "\$BACKUP_STAGED")"; then
+    fatal "Could not checksum the staged breeze-backup."
+  fi
+  if [[ "\$(printf '%s' "\$BACKUP_STAGED_SHA256" | tr 'A-F' 'a-f')" != "\$BACKUP_EXPECTED_SHA256" ]]; then
     fatal "The staged breeze-backup does not match the release checksum."
   fi
   if ! mv -f "\$BACKUP_STAGED" "\$INSTALL_DIR/breeze-backup"; then
@@ -1571,6 +1579,8 @@ if (
   if command -v restorecon &>/dev/null; then
     restorecon -v "\$INSTALL_DIR/breeze-backup" 2>/dev/null || true
   fi
+  # The download was copied, not moved, so remove it (and the metadata) here.
+  rm -f "\$BACKUP_TMPFILE" "\$BACKUP_METADATA_FILE"
   trap - EXIT
 ); then
   success "Installed \$INSTALL_DIR/breeze-backup"
@@ -1609,7 +1619,7 @@ fi
 # applies to this one invocation, never exported into this shell.
 if ! BREEZE_AGENT_ENROLLMENT_KEY="\$BREEZE_ENROLL_TOKEN" BREEZE_AGENT_ENROLLMENT_SECRET="\$BREEZE_ENROLLMENT_SECRET" \
     "\$INSTALL_DIR/\$BINARY_NAME" "\${ENROLL_ARGS[@]}"; then
-  fatal "Enrollment failed. Check the server URL and that the enrollment token is valid and not expired (plus the enrollment secret, if your server requires one). The new agent binary is installed; the agent service was not restarted, so an agent that was already running keeps running."
+  fatal "Enrollment failed. Check the server URL and that the enrollment token is valid and not expired (plus the enrollment secret, if your server requires one). The new agent binary is installed but the agent service was not restarted. Re-run this script with a valid token to finish."
 fi
 success "Agent enrolled successfully"
 
