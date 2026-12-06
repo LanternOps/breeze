@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_PICKER_FLOW_ENTRIES_MAX,
   AI_AGENT_TOOL_ALLOWLIST_MAX,
+  AI_AGENT_TOOL_REF_MAX_LENGTH,
   aiAgentActAssetsSchema,
   aiAgentLimitsPatchSchema,
   aiAgentLimitsSchema,
@@ -175,23 +177,43 @@ describe('aiAgents validators', () => {
     expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: ['bad tool name!'] }).success).toBe(false);
   });
 
-  // #13113: the web capability picker stops at this same number, so the two
-  // can never disagree about how many entries a save may carry.
-  it('caps toolAllowlist at AI_AGENT_TOOL_ALLOWLIST_MAX (300) on create, policy fields and update', () => {
-    expect(AI_AGENT_TOOL_ALLOWLIST_MAX).toBe(300);
+  // #13113 / #13236 W1: the bounds are payload limits, not policy. The picker
+  // stops at the same count, and agentToolGrants.contract.test.ts (API) keeps
+  // the count above every entry the picker can select.
+  it('the toolAllowlist bounds are 1,024 entries, 128 characters per entry, and 100 picker flow entries', () => {
+    expect(AI_AGENT_TOOL_ALLOWLIST_MAX).toBe(1024);
+    expect(AI_AGENT_TOOL_REF_MAX_LENGTH).toBe(128);
+    expect(AGENT_PICKER_FLOW_ENTRIES_MAX).toBe(100);
+  });
+
+  const create = { kind: 'triage', name: 'Triage', ownerScope: 'partner' };
+  const toolAllowlistSchemas: Array<[string, (toolAllowlist: string[]) => ReturnType<typeof updateAiAgentSchema.safeParse>]> = [
+    ['aiAgentPolicyFieldsSchema', (toolAllowlist) => aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist })],
+    ['createAiAgentSchema', (toolAllowlist) => createAiAgentSchema.safeParse({ ...create, toolAllowlist })],
+    ['updateAiAgentSchema', (toolAllowlist) => updateAiAgentSchema.safeParse({ toolAllowlist })],
+    ['previewAiAgentSchema', (toolAllowlist) => previewAiAgentSchema.safeParse({ kind: 'triage', ownerScope: 'partner', toolAllowlist })],
+  ];
+
+  it.each(toolAllowlistSchemas)('%s accepts exactly AI_AGENT_TOOL_ALLOWLIST_MAX entries and refuses one more at the array path', (_name, parse) => {
     const full = Array.from({ length: AI_AGENT_TOOL_ALLOWLIST_MAX }, (_, i) => `tool_${i}`);
-    const over = [...full, 'tool_extra'];
-    const create = { kind: 'triage', name: 'Triage', ownerScope: 'partner' };
-    expect(createAiAgentSchema.safeParse({ ...create, toolAllowlist: full }).success).toBe(true);
-    expect(createAiAgentSchema.safeParse({ ...create, toolAllowlist: over }).success).toBe(false);
-    expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: full }).success).toBe(true);
-    expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: over }).success).toBe(false);
-    expect(updateAiAgentSchema.safeParse({ toolAllowlist: full }).success).toBe(true);
-    const refused = updateAiAgentSchema.safeParse({ toolAllowlist: over });
+    const accepted = parse(full);
+    expect(accepted.success).toBe(true);
+    expect((accepted.data as { toolAllowlist?: string[] }).toolAllowlist).toEqual(full);
+    const refused = parse([...full, 'tool_extra']);
     expect(refused.success).toBe(false);
     // The web maps this refusal by its field path (the array itself, not an
     // entry such as `toolAllowlist.3`), so pin that the cap is reported there.
-    expect(refused.error?.issues.map((i) => i.path.join('.'))).toEqual(['toolAllowlist']);
+    expect(refused.error?.issues.map((i) => i.path)).toEqual([['toolAllowlist']]);
+  });
+
+  it.each(toolAllowlistSchemas)('%s accepts a 128-character entry and refuses a 129-character one at the entry path', (_name, parse) => {
+    const atLimit = `a${'b'.repeat(127)}`;
+    const overLimit = `${atLimit}c`;
+    expect(atLimit).toHaveLength(128);
+    expect(parse(['run_script', atLimit]).success).toBe(true);
+    const refused = parse(['run_script', overLimit]);
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues.map((i) => i.path)).toEqual([['toolAllowlist', 1]]);
   });
 
   it('create requires kind + name; update forbids ownerScope/kind/orgId', () => {

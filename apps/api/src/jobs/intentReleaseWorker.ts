@@ -15,6 +15,7 @@ import { approvalRequests } from '../db/schema/approvals';
 import { devices } from '../db/schema/devices';
 import { organizationUsers } from '../db/schema/users';
 import { getBullMQConnection } from '../services/redis';
+import { isToolMaturityHidden, toolMaturityFeature } from '../services/aiToolEnvGates';
 import { captureException } from '../services/sentry';
 import {
   claimTaskLinkedIntentForDispatch,
@@ -1585,6 +1586,17 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
   }
   let { auth } = revalidation;
 
+  // Feature maturity registry: the tool's feature was hidden after the approval (or the
+  // preview list changed). Refuse terminally before any dispatch path (executeTool, the
+  // headless providers, a tenant executor), never retry, and log why server-side.
+  if (isToolMaturityHidden(intent.actionName)) {
+    console.warn(
+      `[featureMaturity] refused released intent ${intent.id} (${intent.actionName}): ${toolMaturityFeature(intent.actionName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`,
+    );
+    await failIntent(intent, 'tool_unavailable', { details: { actionName: intent.actionName } });
+    return;
+  }
+
   // W5 PR C (#5220, Decision 8): an INVOKED-FLOW intent (a chat Tier-3
   // `flow__<slug>` call) starts a flow run with the APPROVER as its
   // triggerer. It never reaches executeTool (a flow tool is not a registered
@@ -2857,6 +2869,7 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
   // troubleshooting run is a Wisp specialist) settles a run this misses.
   if (INTENT_FINAL_EVENTS.has(data.eventType)) {
     await settleRunAfterFinalStep(data.intentId);
+    await postTicketWorkResultAfterFinalStep(data.intentId);
   }
 
   if (
@@ -3094,6 +3107,30 @@ async function settleRunAfterFinalStep(intentId: string): Promise<void> {
     console.error(`[IntentReleaseWorker] settling the run of intent ${intentId} failed; the grant reconciler's sweep retries it:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
       op: 'aiAgents.approvalSettlement.release', intentId,
+    });
+  }
+}
+
+/**
+ * AI-run helpdesk loop W04 (#4176): a ticket_work run's result note, once its
+ * last card is final. The final-step outbox event is written with the step's
+ * own state change, so this runs after the step committed; a
+ * no-op for every other intent and while any of the run's cards is open.
+ * Best effort, never allowed to fail the job (the card already settled, and a
+ * retried job would re-run the requester notification): a failure is
+ * reported to Sentry, and the run's finish hook also attempts the note for
+ * cards that settled before the run ended. The note's (run, purpose) key
+ * makes any repeat a no-op. Lazy, like the settle above.
+ */
+async function postTicketWorkResultAfterFinalStep(intentId: string): Promise<void> {
+  try {
+    const { logTicketWorkNoteSkip, postTicketWorkResultNote } = await import('../services/aiAgents/ticketWorkNotes');
+    const post = await runOutsideDbContext(() => postTicketWorkResultNote(intentId));
+    if (post.reason !== 'not_ticket_work') logTicketWorkNoteSkip('result', { intentId }, post);
+  } catch (err) {
+    console.error(`[IntentReleaseWorker] ticket_work result note for intent ${intentId} failed:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+      op: 'aiAgents.ticketWorkNotes.result', intentId,
     });
   }
 }

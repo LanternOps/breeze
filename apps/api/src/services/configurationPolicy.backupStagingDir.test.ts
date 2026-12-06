@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// #13261: the built-in backup monitor attach has its own integration test
+// (builtInBackupMonitorAttach.integration.test.ts); these suites drive only
+// the backup settings write, so the attach is stubbed out of their mocked tx.
+vi.mock('./monitors/builtInBackupMonitorAttach', () => ({
+  attachBuiltInBackupMonitorsToPolicy: vi.fn(async () => []),
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),

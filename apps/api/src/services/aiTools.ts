@@ -195,6 +195,7 @@ import { registerWispConcernTools } from './wisp/concernTools';
 import { registerWispLinkTools } from './wisp/linkTools';
 import { registerWispCheckInTools } from './wisp/checkInTools';
 import { registerWispTools } from './aiToolsWisp';
+import { registerTicketReplyTools } from './aiToolsTicketReply';
 // M365 helpdesk tools are session-aware (handler signature includes a sessionId)
 // so they are NOT registered in the `aiTools` execution registry — they run via
 // makeSessionAwareHandler in the SDK server. Their tiers still must be visible to
@@ -429,6 +430,7 @@ export { resolveWritableToolOrgId } from './aiToolWriteOrg';
 export { aiTools, hasCoreAiToolName } from './aiToolNames';
 import { aiTools, hasCoreAiToolName, isAlwaysLoadedToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { isToolMaturityHidden, toolMaturityFeature } from './aiToolEnvGates';
 
 // Register all domain modules
 registerAgentLogTools(aiTools);
@@ -596,6 +598,9 @@ registerWispCheckInTools(aiTools);
 // Wisp W07 specialists: launch_specialist (inert without auth.wispGrant) and
 // the human-only approval carrier wisp_specialist_request.
 registerWispTools(aiTools);
+// AI-run helpdesk loop W06: the human-only reply approval carrier ticket_ai_reply
+// (inert release until W07).
+registerTicketReplyTools(aiTools);
 
 // A-W05 (D12): the compactor's truncation guidance follows the tool's real
 // paging shape. Covers extension-contributed tools too — they live in the
@@ -683,14 +688,30 @@ export function getToolTier(
 }
 
 /**
- * All CORE (non-extension) registered tool names — the same three sources
- * `getToolTier` reads: the headless `aiTools` execution registry plus the two
- * session-aware M365/Google tier maps (those tools dispatch outside `aiTools`
- * but still have a real tier). Extension tools are per-tenant/dynamic and
- * deliberately excluded — classification contracts like the tier-3
- * supervised/four_eyes split operate on the fixed core surface.
+ * All CORE (non-extension) registered tool names this deployment exposes — the
+ * same three sources `getToolTier` reads: the headless `aiTools` execution
+ * registry plus the two session-aware M365/Google tier maps (those tools
+ * dispatch outside `aiTools` but still have a real tier) — minus every tool a
+ * maturity-hidden, un-previewed feature owns (`isToolMaturityHidden`), so a
+ * caller-visible enumeration never reveals one (no existence oracle). Read at
+ * call time: do not cache the result across a BREEZE_PREVIEW_FEATURES change.
+ * Extension tools are per-tenant/dynamic and deliberately excluded.
+ *
+ * The default accessor. Registry-parity and classification contract tests,
+ * which must cover hidden tools too, use
+ * `getAllRegisteredToolNamesIncludingHidden`.
  */
 export function getAllRegisteredToolNames(): string[] {
+  return getAllRegisteredToolNamesIncludingHidden().filter((name) => !isToolMaturityHidden(name));
+}
+
+/**
+ * Every CORE registered tool name, INCLUDING maturity-hidden ones. Never feed
+ * this to a caller-visible surface: it is for registry-parity / classification
+ * contract tests and for internal lookups that apply `isToolMaturityHidden`
+ * themselves (pamRuleTierDrift's case-insensitive index).
+ */
+export function getAllRegisteredToolNamesIncludingHidden(): string[] {
   return [
     ...aiTools.keys(),
     ...Object.keys(m365ToolTiers),
@@ -836,6 +857,15 @@ export async function executeTool(
   const extensionTool = resolveExtensionTool(toolName, registry);
   const tool = coreTool ?? extensionTool;
   if (!tool) throw new Error(`Unknown tool: ${toolName}`);
+  // Feature maturity registry: a hidden, un-previewed feature's tool answers exactly like an
+  // unregistered one (no existence oracle), before the scope gate and the handler. Upstream
+  // surfaces (MCP tools/call, the chat template) drop the tool before any approval; an approval
+  // released after the feature became hidden is refused here.
+  // Logged server-side so a refusal after BREEZE_PREVIEW_FEATURES changes is not mistaken for a typo.
+  if (isToolMaturityHidden(toolName)) {
+    console.warn(`[featureMaturity] refused ${toolName}: ${toolMaturityFeature(toolName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`);
+    throw new Error(`Unknown tool: ${toolName}`);
+  }
 
   // Cross-replica ENABLED gate for extension-contributed tools, mirroring the
   // HTTP gateway's per-request check (enabledGate.ts). The registry's

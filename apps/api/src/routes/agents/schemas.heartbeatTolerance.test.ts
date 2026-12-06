@@ -1217,6 +1217,31 @@ describe('heartbeatSchema — controlPlaneBlock tolerance (#8868)', () => {
   });
 });
 
+describe('heartbeatSchema — Hyper-V checkpoint capability (#13125 W05a)', () => {
+  const base = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  it('keeps a number and an explicit null; a malformed value reads as absent', () => {
+    for (const v of [1, 0, null]) {
+      const r = heartbeatSchema.safeParse({ ...base, backupHypervCheckpointProtocolVersion: v });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.backupHypervCheckpointProtocolVersion).toBe(v);
+    }
+    for (const bad of ['1', 1.5, true, {}]) {
+      const r = heartbeatSchema.safeParse({ ...base, backupHypervCheckpointProtocolVersion: bad });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.backupHypervCheckpointProtocolVersion).toBeUndefined();
+    }
+  });
+
+  // What a server without this wave does with the new field: the plain
+  // z.object drops a key it does not know, and the beat still parses.
+  it('the heartbeat schema strips a key it does not know', () => {
+    const r = heartbeatSchema.parse({ ...base, backupWriteProtocolVersion: 2, backupFutureProtocolVersion: 1 });
+    expect(Object.hasOwn(r, 'backupFutureProtocolVersion')).toBe(false);
+    expect(r.backupWriteProtocolVersion).toBe(2);
+  });
+});
+
 describe('heartbeatSchema — ECH keys (#8869)', () => {
   const base = { status: 'ok' as const, agentVersion: '0.65.15' };
 

@@ -27,10 +27,11 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 
 import { aiTools } from './aiToolNames';
 import { TOOL_TIERS, SESSION_TOOL_DESCRIPTIONS, attachRegistryMeta, buildBreezeSdkTools } from './aiAgentSdkTools';
-import { getAllRegisteredToolNames, getToolTier, getToolAlwaysLoad, getToolSearchHint } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolTier, getToolAlwaysLoad, getToolSearchHint } from './aiTools';
 import { HUMAN_ONLY_TOOLS } from './aiToolExposure';
 import { listAgentReachableTools } from './aiAgents/agentToolCatalog';
 
@@ -74,7 +75,7 @@ const KNOWN_UNREGISTERED_TOOL_TIERS: ReadonlySet<string> = new Set([
  */
 describe('aiTools registry ⊆ TOOL_TIERS ∪ HUMAN_ONLY_TOOLS — a registered tool must be reachable from chat (#3300)', () => {
   it('every registered tool is tiered, or human-only with a reason', () => {
-    const uncovered = getAllRegisteredToolNames()
+    const uncovered = getAllRegisteredToolNamesIncludingHidden()
       .filter((n) => !(n in TOOL_TIERS) && !HUMAN_ONLY_TOOLS.has(n))
       .sort();
     expect(
@@ -84,7 +85,7 @@ describe('aiTools registry ⊆ TOOL_TIERS ∪ HUMAN_ONLY_TOOLS — a registered 
   });
 
   it('HUMAN_ONLY_TOOLS entries are registered, untiered, and carry a reason', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const bad = humanOnlyProblems(HUMAN_ONLY_TOOLS, registered, TOOL_TIERS);
     expect(bad).toEqual([]);
   });
@@ -105,7 +106,7 @@ describe('aiTools registry ⊆ TOOL_TIERS ∪ HUMAN_ONLY_TOOLS — a registered 
 
 describe('TOOL_TIERS ⊆ aiTools registry — an advertised tool must be executable (#3300)', () => {
   it('every TOOL_TIERS key is a registered tool, or is a known dead entry', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const unbacked = Object.keys(TOOL_TIERS)
       .filter((name) => !registered.has(name))
       .filter((name) => !KNOWN_UNREGISTERED_TOOL_TIERS.has(name))
@@ -121,7 +122,7 @@ describe('TOOL_TIERS ⊆ aiTools registry — an advertised tool must be executa
   });
 
   it('KNOWN_UNREGISTERED_TOOL_TIERS contains no stale entries — the list may only shrink', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const resolved = [...KNOWN_UNREGISTERED_TOOL_TIERS]
       .filter((name) => registered.has(name) || !(name in TOOL_TIERS))
       .sort();
@@ -183,6 +184,8 @@ const ALL_FLAGS_ON = {
   IS_HOSTED: 'true',
   BREEZE_AI_AGENTS_ENABLED: 'true',
   BREEZE_WISP_ENABLED: 'true',
+  // Feature maturity registry: preview every hidden feature so their tools stay in the parity run.
+  BREEZE_PREVIEW_FEATURES: HIDDEN_FEATURE_KEYS.join(','),
 };
 
 function declaredOnMainServer(): Set<string> {
@@ -267,7 +270,7 @@ import { TOOL_SDK_INPUT_SHAPES } from './aiToolSchemasBackup';
 
 describe('manage_delivery has every registration', () => {
   it('does not add a frozen-gap exception', () => {
-    expect(getAllRegisteredToolNames()).toContain('manage_delivery');
+    expect(getAllRegisteredToolNamesIncludingHidden()).toContain('manage_delivery');
     expect(TOOL_TIERS.manage_delivery).toBe(1);
   });
   it.each(['resolve', 'list_routing', 'list_escalation'])('%s is read-only', action => {

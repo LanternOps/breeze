@@ -76,7 +76,7 @@ export interface AgentSaveIssueContext {
 /**
  * #13113: a toolAllowlist longer than `AI_AGENT_TOOL_ALLOWLIST_MAX` comes back
  * as the shared zValidator's 400 (`apps/api/src/lib/validation.ts`), whose
- * text is zod's own ("Too big: expected array to have <=300 items") and whose
+ * text is zod's own ("Too big: expected array to have <=N items", N the constant) and whose
  * envelope carries no issue code. It is recognised by its FIELD instead — an
  * issue on the array path `toolAllowlist` itself, not on an entry such as
  * `toolAllowlist.3` — together with the count the save actually sent being

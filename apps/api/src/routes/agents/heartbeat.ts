@@ -36,6 +36,7 @@ import {
   backupHelperVersionPredates,
   normalizeBackupIntegrityProtocolVersion,
   normalizeBackupWriteProtocolVersion,
+  hypervCheckpointProtocolColumnWrite,
 } from '../../services/backupHelperProtocols';
 import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
@@ -527,11 +528,18 @@ export function normalizeBackupReadProtocolVersion(value: unknown): 0 | 1 {
 
 /** Backup-helper protocols reported in the heartbeat, by device column. */
 const BACKUP_HELPER_CAPABILITY_FIELDS: ReadonlyArray<
-  readonly [BackupHelperCapability, 'backupReadProtocolVersion' | 'backupIntegrityProtocolVersion' | 'backupWriteProtocolVersion']
+  readonly [
+    BackupHelperCapability,
+    | 'backupReadProtocolVersion'
+    | 'backupIntegrityProtocolVersion'
+    | 'backupWriteProtocolVersion'
+    | 'backupHypervCheckpointProtocolVersion',
+  ]
 > = [
   ['read', 'backupReadProtocolVersion'],
   ['integrity', 'backupIntegrityProtocolVersion'],
   ['write', 'backupWriteProtocolVersion'],
+  ['hyperv_checkpoint', 'backupHypervCheckpointProtocolVersion'],
 ];
 
 // #5250 — the agent recomputes `checkedAt` (and, on macOS/Linux, the whole
@@ -1325,6 +1333,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     });
     if (value !== undefined) deviceUpdates[field] = value;
   }
+  // Hyper-V checkpoint capability (#13125 W05a): written on every beat. A
+  // null beat writes NULL and never keeps a stored positive value; an absent
+  // field (older agent or helper) writes 0.
+  deviceUpdates.backupHypervCheckpointProtocolVersion = hypervCheckpointProtocolColumnWrite(
+    data.backupHypervCheckpointProtocolVersion,
+  );
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
   // devices are visible in the UI (the log/Sentry above are once per process
@@ -2481,6 +2495,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     reportedBackupReadProtocolVersion: backupHelperProtocolForDelivery(data.backupReadProtocolVersion, normalizeBackupReadProtocolVersion),
     reportedBackupIntegrityProtocolVersion: backupHelperProtocolForDelivery(data.backupIntegrityProtocolVersion, normalizeBackupIntegrityProtocolVersion),
     reportedBackupWriteProtocolVersion: backupHelperProtocolForDelivery(data.backupWriteProtocolVersion, normalizeBackupWriteProtocolVersion),
+    // The checkpoint capability's null is carried through: a checkpoint
+    // command delivered on a beat whose probe got no answer is deferred
+    // (services/hypervCheckpointDelivery.ts).
+    reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
+      data.backupHypervCheckpointProtocolVersion,
+    ),
   });
 
   let networkContextReceipt;

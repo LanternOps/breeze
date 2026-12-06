@@ -169,6 +169,7 @@ export function getCaptureSystemPrompt(surface: CaptureSurface): string {
       return buildHelperSystemPrompt({ ...HELPER_CAPTURE_FIXTURE, permissionLevel: surface.helperPermissionLevel });
     case 'agent-full':
     case 'agent-full-remediation':
+    case 'agent-full-whole-catalog':
       // Production runLoop.driveSdkLoop uses this pure builder with run context.
       return buildAgentRunSystemPrompt(AGENT_CAPTURE_FIXTURE);
     case 'agent-analysis':

@@ -61,6 +61,7 @@ import {
   SYSTEM_CLEANUP_ACTION_IDS,
 } from '@breeze/shared/validators';
 import { aiRunContextInputShape } from './scriptRunRequest';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
 import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
@@ -555,11 +556,16 @@ export const wispSpecialistRequestSchema = z.strictObject({
   pinnedDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 
+// AI-run helpdesk loop W06 (#4176): the ticket_ai_reply carrier's arguments.
+export { ticketReplyIntentSchema };
+
 // Tool schemas
 export const toolInputSchemas: Record<string, z.ZodType> = {
   // Wisp W07 specialists.
   launch_specialist: launchSpecialistInputSchema,
   wisp_specialist_request: wispSpecialistRequestSchema,
+  // AI-run helpdesk loop W06: the human-only reply approval carrier.
+  ticket_ai_reply: ticketReplyIntentSchema,
   // Wisp W03 memory (services/wisp/memoryTools.ts).
   recall: z.object(recallShape),
   remember: rememberInputSchema,

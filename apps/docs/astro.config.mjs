@@ -91,7 +91,6 @@ export default defineConfig({
                 { slug: 'features/pam' },
                 { slug: 'features/cis-hardening' },
                 { slug: 'features/audit-baselines' },
-                { slug: 'features/browser-security' },
                 { slug: 'features/dns-security' },
                 { slug: 'features/edr-integrations' },
                 { slug: 'features/edr-provider-framework' },
@@ -224,7 +223,6 @@ export default defineConfig({
                   items: [
                     { slug: 'features/psa-integrations' },
                     { slug: 'features/identity-integrations' },
-                    { slug: 'features/monitoring-integrations' },
                     { slug: 'features/distributor-integrations' },
                     { slug: 'features/accounting-integrations' },
                     { slug: 'features/unifi-integration' },
@@ -232,7 +230,6 @@ export default defineConfig({
                 },
                 { slug: 'features/identity-console' },
                 { slug: 'features/webhooks' },
-                { slug: 'features/plugins' },
                 { slug: 'features/extensions' },
                 { slug: 'features/community-ecosystem' },
                 { slug: 'features/branding' },
@@ -257,6 +254,7 @@ export default defineConfig({
           label: 'Monitoring',
           items: [
             { slug: 'monitoring/alerts' },
+            { slug: 'monitoring/database-storage' },
             { slug: 'monitoring/health' },
             { slug: 'monitoring/stack' },
           ],

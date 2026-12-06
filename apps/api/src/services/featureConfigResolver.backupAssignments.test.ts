@@ -560,7 +560,16 @@ describe('resolveBackupConfigForDevice partner-wide visibility', () => {
     const resolved = await resolveBackupConfigForDevice('device-1');
 
     expect(resolved?.selectionSpecs).toEqual([
-      { backupMode: 'hyperv', targets: { consistencyType: 'application', excludeVms: [], stagingDir: 'D:\\S' } },
+      {
+        backupMode: 'hyperv',
+        targets: {
+          consistencyType: 'application',
+          excludeVms: [],
+          method: 'export',
+          crashConsistentFallback: false,
+          stagingDir: 'D:\\S',
+        },
+      },
     ]);
   });
 });
@@ -611,7 +620,16 @@ describe('resolveAllBackupAssignedDevices Hyper-V staging location (#13128)', ()
 
     expect(result).toHaveLength(1);
     expect(result[0]!.selectionSpecs).toEqual([
-      { backupMode: 'hyperv', targets: { consistencyType: 'application', excludeVms: [], stagingDir: 'E:\\Stage' } },
+      {
+        backupMode: 'hyperv',
+        targets: {
+          consistencyType: 'application',
+          excludeVms: [],
+          method: 'export',
+          crashConsistentFallback: false,
+          stagingDir: 'E:\\Stage',
+        },
+      },
     ]);
   });
 });

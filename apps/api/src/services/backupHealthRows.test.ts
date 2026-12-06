@@ -46,6 +46,8 @@ const breezeLeg = (o: Partial<BreezeLegRow> = {}): BreezeLegRow => ({
   totalSize: 1024,
   errorsCount: 0,
   hasJobs: true,
+  lastTestRestoreAt: null,
+  lastTestRestoreStatus: null,
   ...o,
 });
 
@@ -77,6 +79,29 @@ const providerLeg = (o: Partial<ProviderLegRow> = {}): ProviderLegRow => ({
   verifiedBootable: null,
   verifiedBootableFailedChecks: null,
   ...o,
+});
+
+describe('last test restore fields', () => {
+  it('toBreezeHealthRow carries the newest test restore with an ISO timestamp', () => {
+    const row = toBreezeHealthRow(
+      breezeLeg({ lastTestRestoreAt: new Date('2026-11-20T04:00:00.000Z'), lastTestRestoreStatus: 'failed' }),
+      { now: NOW },
+    );
+    expect(row.lastTestRestoreAt).toBe('2026-11-20T04:00:00.000Z');
+    expect(row.lastTestRestoreStatus).toBe('failed');
+  });
+
+  it('toBreezeHealthRow is null for a device that was never test-restored', () => {
+    const row = toBreezeHealthRow(breezeLeg(), { now: NOW });
+    expect(row.lastTestRestoreAt).toBeNull();
+    expect(row.lastTestRestoreStatus).toBeNull();
+  });
+
+  it('toProviderHealthRow is always null: a vendor row has no Breeze test restore', () => {
+    const row = toProviderHealthRow(providerLeg(), { now: NOW, labels: 'vendor' });
+    expect(row.lastTestRestoreAt).toBeNull();
+    expect(row.lastTestRestoreStatus).toBeNull();
+  });
 });
 
 describe('verified-bootable fields', () => {

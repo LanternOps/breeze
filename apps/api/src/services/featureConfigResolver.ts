@@ -66,6 +66,7 @@ import type { AutomationAssignmentLevel } from '../jobs/queueSchemas';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { hypervMethodFromTargets } from './hypervBackupMethod';
 
 // ============================================
 // Types
@@ -2398,6 +2399,9 @@ export function backupSelectionSpecs(
         consistencyType:
           typeof s.hyperv.consistencyType === 'string' ? s.hyperv.consistencyType : 'application',
         excludeVms: Array.isArray(s.hyperv.excludeVms) ? s.hyperv.excludeVms : [],
+        // Backup method (#13125 W07a): read through hypervMethodFromResolvedConfig
+        // and dispatched only where the rollout flag allows the device's org.
+        ...hypervMethodFromTargets(s.hyperv),
         // The staging location is set on the policy link, not the profile
         // (#13125 W03): the caller passes the winning link's value.
         ...(context?.hypervStagingDir ? { stagingDir: context.hypervStagingDir } : {}),

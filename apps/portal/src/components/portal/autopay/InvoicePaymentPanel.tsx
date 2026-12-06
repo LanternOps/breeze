@@ -172,7 +172,8 @@ export function InvoicePaymentPanel(p: InvoicePaymentPanelProps) {
   const chosen: Option = (option === 'card_save' && !saveAvailable) || (option === 'bank' && !bankAvailable) ? 'card' : option;
 
   const amount = money(p.charge.amount, p.currency);
-  const paid = p.status === 'paid';
+  // A refunded invoice is as closed as a paid one: nothing is owed and nothing can be paid.
+  const paid = p.status === 'paid' || p.status === 'refunded';
   const overdue = p.status === 'overdue';
   const deposit = p.charge.isDeposit && !paid;
   // V-15: automatic payments are already on (this invoice has a live schedule), so saving

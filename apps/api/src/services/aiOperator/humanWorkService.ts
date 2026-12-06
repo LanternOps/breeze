@@ -590,7 +590,7 @@ export interface OverdueHumanWorkRow {
  *    and the Operator is not a `users` row.
  *  - `addAiTriageNote` DOES accept a null user id, but it is keyed on an
  *    `ai_agent_runs.id` and is idempotent per run
- *    (`ticket_comments_one_ai_note_per_run_uq`), so a second reminder for the
+ *    (`ticket_comments_one_ai_note_per_run_purpose_uq`), so a second reminder for the
  *    same run would silently return the FIRST comment. A reminder is not a
  *    per-run artifact.
  *

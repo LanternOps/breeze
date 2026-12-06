@@ -3,6 +3,7 @@ import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { SETTINGS_CATALOG } from './settingsCatalog';
 import { isNavGateVisible, navItemHref, type NavGateContext } from './navGates';
 import type { SettingsTranslate } from './settingsSearch';
+import { isFeatureHiddenForViewer } from './featureMaturity';
 
 /**
  * Cmd+K "Pages" and Partner Settings section results (#12210, #12216). Derived
@@ -186,6 +187,7 @@ export function searchPartnerSettingsTabs(
   const hits: PaletteIndexHit[] = [];
   for (const tab of ALL_TABS) {
     if (CAPABILITY_GATED.has(tab.key)) continue;
+    if (tab.feature && isFeatureHiddenForViewer(tab.feature, ctx.previewFeatures)) continue;
     const title = translate(`settings:${tab.label}`, tab.key);
     const description = translate(`settings:${tab.description}`, '');
     const href = tab.kind === 'link' && tab.href ? tab.href : `/settings/partner#${tab.hash}`;

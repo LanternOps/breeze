@@ -26,7 +26,7 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
+import type { AddinTicketSummary, AiNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -110,6 +110,12 @@ export type TicketServiceErrorCode =
   // #8313 W1: an imported file claimed with a stored type outside the
   // allowlist and application/octet-stream (spec 2026-10-19 §4.4).
   | 'IMPORT_ATTACHMENT_TYPE_INVALID'
+  // AI-run helpdesk loop W06 (#4176): a reply intent on anything but a public
+  // AI reply by its run; a public AI comment without one; an edit of a sent
+  // AI reply.
+  | 'REPLY_INTENT_NOT_ALLOWED'
+  | 'REPLY_INTENT_REQUIRED'
+  | 'AI_REPLY_IMMUTABLE'
   // Partner API alert-origin create errors, thrown inside the create transaction.
   | 'partner_alert_not_found'
   | 'partner_ticket_alert_org_mismatch';
@@ -2774,6 +2780,24 @@ export interface AddCommentInput {
    * live write.
    */
   imported?: ImportedCommentAuthorship;
+  /**
+   * AI-run helpdesk loop W06 (#4176, W00 C8): the approved `ticket_ai_reply`
+   * intent this AI reply consumes. Accepted only for an `ai_agent` actor with
+   * a runId, a public live comment and no attachments; the database guard
+   * `ticket_comments_ai_reply_guard` validates the intent itself. A public AI
+   * comment without one is refused here before the CHECK would refuse it.
+   */
+  replyIntentId?: string;
+}
+
+/**
+ * The one rule every first-response writer uses (AI-run helpdesk spec §4.4,
+ * §9 call 6): a public comment counts unless an AI agent wrote it. The
+ * response clock measures when a person first answered. Import mode
+ * additionally requires a staff author.
+ */
+export function countsAsFirstResponse(comment: { isPublic: boolean; originPrincipalKind: string }): boolean {
+  return comment.isPublic && comment.originPrincipalKind !== 'ai_agent';
 }
 
 export interface ImportedCommentAuthorship {
@@ -2841,6 +2865,23 @@ export async function addTicketComment(
   if (importMode && attachmentIds.length > 0) {
     throw new TicketServiceError('An imported comment claims its imported attachments only', 400, 'INVALID_INPUT');
   }
+  // W06 (#4176): an AI-origin public comment is a reply, and a reply consumes
+  // exactly one approved ticket_ai_reply intent. Refused before any write.
+  const replyIntentId = input.replyIntentId ?? null;
+  // The TicketActor discriminant (who authors the comment), not an
+  // AuthContext principal branch.
+  const aiAuthor = actor.kind === 'ai_agent' ? actor : null;
+  if (replyIntentId !== null) {
+    if (!(aiAuthor?.runId && input.isPublic && !importMode && attachmentIds.length === 0)) {
+      throw new TicketServiceError(
+        'A reply intent is accepted only on a public AI reply written by its run, with no attachments',
+        400,
+        'REPLY_INTENT_NOT_ALLOWED'
+      );
+    }
+  } else if (aiAuthor && input.isPublic) {
+    throw new TicketServiceError('A public AI comment needs an approved reply intent', 400, 'REPLY_INTENT_REQUIRED');
+  }
   const importedAttachments = importMode ? imported?.attachments ?? [] : [];
   // §4.4: an imported file is stored as one of the sniffed allowlisted types
   // or application/octet-stream, nothing else (the routes serve the stored
@@ -2882,6 +2923,13 @@ export async function addTicketComment(
       commentType: input.isPublic ? 'comment' : 'internal',
       content: input.content,
       isPublic: input.isPublic,
+      // W06: the guard binds this row to the intent's ticket, run and text.
+      // agent_run_id also falls under ticket_comments_one_ai_note_per_run_uq
+      // (one AI-origin row per run) until W04/W07's per-purpose index and
+      // ai_note_purpose = 'reply' (W00 C7) give a reply its own slot.
+      ...(replyIntentId !== null && aiAuthor
+        ? { replyIntentId, agentRunId: aiAuthor.runId }
+        : {}),
       ...(importMode && imported
         ? {
             authorName: imported.author.name.slice(0, 255),
@@ -2897,14 +2945,15 @@ export async function addTicketComment(
     if (!row) throw new TicketServiceError('Failed to add comment', 500);
 
     // First PUBLIC technician response stamps firstResponseAt (spec §2).
-    // Internal notes do NOT stamp it.
+    // Internal notes do NOT stamp it, and neither does an AI reply (W06,
+    // countsAsFirstResponse): read off the stored row.
     let stamped = false;
     if (importMode && imported) {
       // Only a STAFF reply is a first response; a requester's own public
       // message is not. LEAST keeps the earliest one when a resume inserts a
       // comment older than the stamp. As on a live comment, updated_at moves
       // only with that stamp (never backwards); other comments leave it.
-      if (input.isPublic && imported.author.kind === 'staff') {
+      if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && imported.author.kind === 'staff') {
         const at = importMode.at.toISOString();
         await tx.update(tickets)
           .set({
@@ -2916,7 +2965,7 @@ export async function addTicketComment(
           .where(eq(tickets.id, ticketId));
         stamped = !ticket.firstResponseAt;
       }
-    } else if (input.isPublic && !ticket.firstResponseAt) {
+    } else if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && !ticket.firstResponseAt) {
       const respondedAt = new Date();
       await tx.update(tickets)
         .set({
@@ -3073,11 +3122,7 @@ function isUniqueViolation(err: unknown): boolean {
  * `originPrincipalKind !== 'user'` (`ticketHelpdeskSubscriber.ts`), which
  * this row satisfies by construction.
  *
- * Idempotent per run via `ticket_comments_one_ai_note_per_run_uq` (partial
- * unique on `agent_run_id` WHERE `agent_run_id IS NOT NULL AND
- * origin_principal_kind = 'ai_agent'`): a retry after a partial failure (the
- * caller observed an error but the insert actually committed) returns the
- * EXISTING row rather than erroring or duplicating the note.
+ * A delegate of `addAiTicketNote` with purpose `triage` (#4176 W04).
  */
 export async function addAiTriageNote(
   ticketId: string,
@@ -3089,6 +3134,38 @@ export async function addAiTriageNote(
   // the RUN is `agent_run_id`. Null when the caller only knows the run.
   agentId: string | null = null
 ): Promise<{ comment: { id: string } }> {
+  const { comment } = await addAiTicketNote({ ticketId, runId, orgId, content, purpose: 'triage', agentName, agentId });
+  return { comment };
+}
+
+/**
+ * The one writer of AI-authored internal ticket notes (#4176 W04, W00 C7),
+ * keyed per (run, purpose): a ticket_work run's `findings` and `result`
+ * notes sit beside its ticket's `triage` note.
+ *
+ * Idempotent per (run, purpose) via
+ * `ticket_comments_one_ai_note_per_run_purpose_uq` (partial unique on
+ * `(agent_run_id, COALESCE(ai_note_purpose, 'triage'))` WHERE `agent_run_id IS
+ * NOT NULL AND origin_principal_kind = 'ai_agent'`): a retry after a partial
+ * failure (the caller observed an error but the insert actually committed)
+ * returns the EXISTING row for the same purpose, with `created: false`. A
+ * legacy AI note with no purpose counts as `triage`.
+ *
+ * Must run inside a transaction (request or system context): the ticket row
+ * lock below needs one.
+ */
+export async function addAiTicketNote(input: {
+  ticketId: string;
+  runId: string;
+  orgId: string;
+  content: string;
+  purpose: AiNotePurpose;
+  agentName?: string;
+  agentId?: string | null;
+}): Promise<{ comment: { id: string }; created: boolean }> {
+  const { ticketId, runId, orgId, content, purpose } = input;
+  const agentName = input.agentName ?? 'AI Agent';
+  const agentId = input.agentId ?? null;
   const ticket = await getTicketOrThrow(ticketId);
   if (ticket.orgId !== orgId) {
     throw new TicketServiceError('Ticket not found', 404);
@@ -3122,10 +3199,11 @@ export async function addAiTriageNote(
       isPublic: false,
       originPrincipalKind: 'ai_agent',
       originPrincipalId: agentId,
-      agentRunId: runId
+      agentRunId: runId,
+      aiNotePurpose: purpose
     }).returning({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId }));
     const comment = inserted[0];
-    if (!comment) throw new TicketServiceError('Failed to add AI triage note', 500);
+    if (!comment) throw new TicketServiceError('Failed to add AI note', 500);
 
     // #4209 (W03) review: the audit write is FIRST among the post-insert side
     // effects, deliberately. Once the savepoint above commits, the comment row
@@ -3154,7 +3232,7 @@ export async function addAiTriageNote(
       action: 'ticket.comment',
       resourceType: 'ticket',
       resourceId: ticketId,
-      details: { commentId: comment.id, agentRunId: runId, isInternal: true, isPublic: false },
+      details: { commentId: comment.id, agentRunId: runId, aiNotePurpose: purpose, isInternal: true, isPublic: false },
       result: 'success',
       initiatedBy: 'ai'
     });
@@ -3167,18 +3245,24 @@ export async function addAiTriageNote(
       actorUserId: null,
       payload: { commentId: comment.id, isPublic: false }
     });
-    await writeTicketOutbox(ticket.orgId, ticketId, 'ticket.commented', { commentId: comment.id, isPublic: false, originPrincipalKind: comment.originPrincipalKind, originPrincipalId: comment.originPrincipalId });
+    await writeTicketOutbox(ticket.orgId, ticketId, 'ticket.commented', { commentId: comment.id, isPublic: false, originPrincipalKind: comment.originPrincipalKind, originPrincipalId: comment.originPrincipalId, aiNotePurpose: purpose });
 
-    return { comment };
+    return { comment, created: true };
   } catch (err) {
     if (isUniqueViolation(err)) {
+      // The same (run, purpose) key the unique index is on: a retried
+      // findings write must get the findings row back, never the triage row.
       const existing = await db
         .select({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId })
         .from(ticketComments)
-        .where(and(eq(ticketComments.agentRunId, runId), eq(ticketComments.originPrincipalKind, 'ai_agent')))
+        .where(and(
+          eq(ticketComments.agentRunId, runId),
+          eq(ticketComments.originPrincipalKind, 'ai_agent'),
+          sql`coalesce(${ticketComments.aiNotePurpose}, 'triage') = ${purpose}`,
+        ))
         .limit(1);
       const row = existing[0];
-      if (row) return { comment: row };
+      if (row) return { comment: row, created: false };
     }
     throw err;
   }
@@ -3644,9 +3728,10 @@ export async function sendTicketDraft(
     throw new TicketServiceError('Draft was already consumed', 409);
   }
 
-  // Same first-PUBLIC-response stamping rule as addTicketComment.
+  // Same first-PUBLIC-response stamping rule as addTicketComment (W06:
+  // countsAsFirstResponse; this row is the technician's own send, so it counts).
   let firstResponseStamped = false;
-  if (!ticket.firstResponseAt) {
+  if (countsAsFirstResponse({ isPublic: true, originPrincipalKind: comment.originPrincipalKind }) && !ticket.firstResponseAt) {
     const respondedAt = new Date();
     await db.update(tickets)
       .set({
@@ -3904,13 +3989,20 @@ async function loadCommentWithTicket(commentId: string) {
 function assertCommentEditable(
   comment: typeof ticketComments.$inferSelect,
   actor: TicketActor,
-  canManageAny: boolean
+  canManageAny: boolean,
+  mode: 'edit' | 'delete'
 ) {
   if (isSystemAuthoredComment(comment)) {
     throw new TicketServiceError('System-generated entries cannot be edited or deleted', 409, 'SYSTEM_COMMENT_READ_ONLY');
   }
   if (comment.deletedAt) {
     throw new TicketServiceError('Comment already deleted', 409);
+  }
+  // W06 (#4176): a sent AI reply is exactly the text a person approved; the
+  // database guard freezes it too. A soft delete changes only deleted_at and
+  // stays allowed.
+  if (mode === 'edit' && comment.replyIntentId !== null && comment.replyIntentId !== undefined) {
+    throw new TicketServiceError('A sent AI reply cannot be edited', 409, 'AI_REPLY_IMMUTABLE');
   }
   const isAuthor = actorOwnsComment(actor, comment);
   if (!isAuthor && !canManageAny) {
@@ -3936,7 +4028,8 @@ async function lockCommentForWrite(
   commentId: string,
   ticketId: string,
   actor: TicketActor,
-  canManageAny: boolean
+  canManageAny: boolean,
+  mode: 'edit' | 'delete'
 ) {
   const lockedTicket = await lockTicketForWrite(tx, ticketId);
   if (!lockedTicket) throw new TicketServiceError('Ticket not found', 404);
@@ -3949,7 +4042,7 @@ async function lockCommentForWrite(
     .limit(1)
     .for('update');
   if (!locked || locked.ticketId !== ticketId) throw new TicketServiceError('Comment not found', 404);
-  assertCommentEditable(locked, actor, canManageAny);
+  assertCommentEditable(locked, actor, canManageAny, mode);
   return locked;
 }
 
@@ -3965,10 +4058,10 @@ export async function editTicketComment(
   if (opts.expectedTicketId !== undefined && comment.ticketId !== opts.expectedTicketId) {
     throw new TicketServiceError('Comment not found', 404);
   }
-  assertCommentEditable(comment, actor, opts.canManageAny);
+  assertCommentEditable(comment, actor, opts.canManageAny, 'edit');
 
   const { previousContent, row } = await db.transaction(async (tx) => {
-    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny);
+    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny, 'edit');
     const updated = await tx
       .update(ticketComments)
       .set({ content: input.content, editedAt: new Date() })
@@ -4006,10 +4099,10 @@ export async function deleteTicketComment(
   if (opts.expectedTicketId !== undefined && comment.ticketId !== opts.expectedTicketId) {
     throw new TicketServiceError('Comment not found', 404);
   }
-  assertCommentEditable(comment, actor, opts.canManageAny);
+  assertCommentEditable(comment, actor, opts.canManageAny, 'delete');
 
   const { previousContent, deleted } = await db.transaction(async (tx) => {
-    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny);
+    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny, 'delete');
     const rows = await tx
       .update(ticketComments)
       .set({ deletedAt: new Date() })
@@ -4573,7 +4666,7 @@ export async function moveTicketOrg(
     // and that (not agent_run_id) is what the helpdesk loop guard keys on when
     // it refuses to re-admit non-user content, so severing here cannot open a
     // feedback loop. Nulling also drops the row out of the partial unique index
-    // ticket_comments_one_ai_note_per_run_uq, whose predicate requires
+    // ticket_comments_one_ai_note_per_run_purpose_uq, whose predicate requires
     // agent_run_id IS NOT NULL, so it can never collide.
     //
     // Scope note: the DEVICE axis has this same reverse-pointer gap — a device

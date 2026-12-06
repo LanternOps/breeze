@@ -259,6 +259,8 @@ const OUT_OF_SCOPE_SITES: Record<string, string> = {
   "services/ticketService.ts:case 'ai_agent': return actor.runId ? { agentRunId: actor.runId } : {};": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent':": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent': return 'ai_agent';": 'TicketActor discriminant',
+  // AI-run helpdesk loop W06 (#4176): addTicketComment's reply-intent gate.
+  "services/ticketService.ts:const aiAuthor = actor.kind === 'ai_agent' ? actor : null;": 'TicketActor discriminant',
 };
 
 /** Value shapes tagged ai_agent — records, not principal branches. */

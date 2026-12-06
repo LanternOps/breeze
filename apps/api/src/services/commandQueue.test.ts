@@ -2336,6 +2336,28 @@ describe('command queue service', () => {
       expect(insertValues).not.toHaveBeenCalled();
     });
 
+    it('refuses a checkpoint-method Hyper-V backup to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', backupMethod: 'checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('refuses a restore of a hyperv_checkpoint snapshot to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupIntegrityProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_restore', { snapshotId: 'snap-1', vmName: 'vm', backupKind: 'hyperv_checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('lets an export Hyper-V backup through to a helper reporting checkpoint capability 0 (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
+    });
+
     it('lets a Hyper-V backup with a staging location through to a protocol-2 helper (#13128)', async () => {
       const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2 });
       await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1', timeoutMs: 10 });

@@ -22,6 +22,7 @@ type BackupMetricsRecorder = {
   onSnapshotPublishRefused: (reason: string, count?: number) => void;
   onRestoreIntegrity: (commandType: string, status: string, reason: string, count?: number) => void;
   onSnapshotFileIndex: (event: string, outcome: string, count?: number) => void;
+  onSnapshotIndexDeltaRatio: (ratio: number) => void;
 };
 
 const noop = () => {};
@@ -46,6 +47,7 @@ let recorder: BackupMetricsRecorder = {
   onSnapshotPublishRefused: noop,
   onRestoreIntegrity: noop,
   onSnapshotFileIndex: noop,
+  onSnapshotIndexDeltaRatio: noop,
 };
 
 export function setBackupMetricsRecorder(next: Partial<BackupMetricsRecorder> | null | undefined): void {
@@ -69,6 +71,7 @@ export function setBackupMetricsRecorder(next: Partial<BackupMetricsRecorder> | 
     onSnapshotPublishRefused: next?.onSnapshotPublishRefused ?? noop,
     onRestoreIntegrity: next?.onRestoreIntegrity ?? noop,
     onSnapshotFileIndex: next?.onSnapshotFileIndex ?? noop,
+    onSnapshotIndexDeltaRatio: next?.onSnapshotIndexDeltaRatio ?? noop,
   };
 }
 
@@ -122,7 +125,7 @@ export function recordBackupReadDispatch(
 }
 
 /** Backup-helper protocols a device reports (routes/agents/heartbeat.ts). */
-export type BackupHelperCapability = 'read' | 'integrity' | 'write';
+export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint';
 
 /**
  * A device's backup helper reported a LOWER protocol version than the one
@@ -294,9 +297,18 @@ export type RestoreIntegrityMetricStatus = 'attested' | 'unattested' | 'absent' 
  * or a HydrationFailure code. `statistics` (#11209): a large publish refreshed
  * the table's planner statistics, by `analyzed`, `busy` or `error`. The outcome
  * is a closed set, never free text.
+ *
+ * `publish` (#12741): one per successful publish, by the format it wrote
+ * (`rows`, `delta`, or `checkpoint` when it wrote a new checkpoint), counting
+ * the rows it wrote to the table that format fills.
  */
-export function recordSnapshotFileIndex(event: 'inline_dropped' | 'hydration' | 'statistics', outcome: string, count = 1): void {
+export function recordSnapshotFileIndex(event: 'inline_dropped' | 'hydration' | 'statistics' | 'publish', outcome: string, count = 1): void {
   recorder.onSnapshotFileIndex(event, outcome, count);
+}
+
+/** `(adds + tombstones) / checkpoint entries` of one delta publish: how far the tree drifted from its checkpoint (#12741). */
+export function recordSnapshotIndexDeltaRatio(ratio: number): void {
+  recorder.onSnapshotIndexDeltaRatio(ratio);
 }
 
 export function recordRestoreIntegrity(
