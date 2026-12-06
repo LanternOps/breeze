@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // #12726: every integration behind these fixtures' agent rows is connected.
 // The disconnected case runs on real Postgres in
@@ -160,6 +160,10 @@ function mockGeneratorQueries(over: Partial<Record<number, any[]>> = {}, opts: {
 describe('generateSecurityCompliancePostureReport', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The positional query sequence above includes the Cloud Backup query (slot 9), which
+    // runs only while c2c_backup is previewed (feature maturity registry). The hidden-by-default
+    // behaviour is pinned in postureEvidence.test.ts.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
     backupProviderMocks.loadBackupProviderEvidence.mockResolvedValue({ evidence: [], coveredDeviceCount: 0 });
     postureScoreMocks.listLatestPostureScoresByOrgs.mockResolvedValue([]);
     vulnerabilityMocks.loadOpenVulnerabilityCounts.mockResolvedValue(
@@ -168,6 +172,9 @@ describe('generateSecurityCompliancePostureReport', () => {
         ['dev-2', { high: 1, critical: 0 }],
       ]),
     );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('preserves backupConfigured for an org with only native C2C backup', async () => {
