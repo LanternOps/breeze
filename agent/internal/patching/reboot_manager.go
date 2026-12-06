@@ -783,6 +783,19 @@ func (r *RebootManager) cancelLocked() {
 	}
 }
 
+// recentRebootsLocked counts the restarts in the 24 hours before now, the
+// number the circuit breaker compares to maxRebootsPerDay. Callers hold r.mu.
+func (r *RebootManager) recentRebootsLocked(now time.Time) int {
+	cutoff := now.Add(-24 * time.Hour)
+	n := 0
+	for _, t := range r.rebootHistory {
+		if t.After(cutoff) {
+			n++
+		}
+	}
+	return n
+}
+
 // emitNotification delivers one rung of the warning ladder, as an interactive
 // prompt when this rung may offer a postponement and as a plain notification
 // otherwise.
@@ -804,6 +817,14 @@ func (r *RebootManager) emitNotification(gen uint64, rung rebootRung) {
 		held := r.dropHeldLocked(now)
 		r.mu.Unlock()
 		held.announce(r)
+		return
+	}
+	// The closing rung fires with the OS timer, which will refuse a restart the
+	// breaker blocks and say so. Presenting "Restarting now" beside that message
+	// contradicts it, so the closing rung stands down. Once the OS path has
+	// committed, the count includes this restart and the warning must show.
+	if rung.final && !r.osInvoking && !r.osInvoked && r.recentRebootsLocked(r.nowFn()) >= r.maxRebootsPerDay {
+		r.mu.Unlock()
 		return
 	}
 	notifyFn := r.notifyFn
@@ -1011,13 +1032,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 
 	// Circuit breaker: check reboot frequency
 	now := r.nowFn()
-	cutoff := now.Add(-24 * time.Hour)
-	recentCount := 0
-	for _, t := range r.rebootHistory {
-		if t.After(cutoff) {
-			recentCount++
-		}
-	}
+	recentCount := r.recentRebootsLocked(now)
 
 	if recentCount >= r.maxRebootsPerDay {
 		r.state.RebootScheduled = false
@@ -1027,7 +1042,9 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.dropPendingLocked("the circuit breaker blocking a restart")
 		notifyFn := r.notifyFn
 		maxPerDay := r.maxRebootsPerDay
+		surface, campaign := r.surface, r.campaign
 		r.mu.Unlock()
+		r.tellCancelled(surface, campaign)
 
 		log.Warn("reboot blocked by circuit breaker",
 			"recentReboots", recentCount, "maxPerDay", maxPerDay)
