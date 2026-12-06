@@ -460,10 +460,10 @@ describe('the allowlist follows the engine', () => {
     expect([...polarity].sort()).toEqual(listed.sort());
   });
 
-  it('has reviewed every field the engine compares with its own code', () => {
+  it('gives a kind to every field the engine compares with its own code', () => {
     // A field named in buildConditionSQL or getColumnForField is compared in a
-    // way of its own; a new one must be reviewed and given a kind above.
-    const reviewed = [
+    // way of its own; a new one must be given a kind above and listed here.
+    const ownCode = [
       'alerts.critical', 'architecture', 'daysSinceEnrolled', 'daysSinceLastSeen', 'groupId', 'hardware.health',
       'logShippingFailing', 'networkIsolation.active', 'patches.pending', 'software.installed', 'software.vendor',
       'software.version', 'system.rebootRequired', 'warranty.status', 'workloadRuntimes',
@@ -472,7 +472,7 @@ describe('the allowlist follows the engine', () => {
     for (const name of ['buildConditionSQL', 'getColumnForField']) {
       for (const match of engineFunction(name).matchAll(/field === '([^']+)'/g)) named.add(match[1]!);
     }
-    expect([...named].sort()).toEqual(reviewed);
+    expect([...named].sort()).toEqual(ownCode);
   });
 
   it('reads an object value with the keys applyOperator reads, for every operator that reads one', () => {
