@@ -37,6 +37,9 @@ describe('device group save path: assistant and API parity', () => {
     const f = await setup();
     const viaRoute = await call(f, 'POST', '/groups', { name: unique('route web'), type: 'dynamic', filterConditions: WEB_RULE });
     expect(viaRoute.status).toBe(201);
+    // The signed-in creator reads it as theirs; the creator id is not on the wire (#13184 W3b).
+    expect(viaRoute.body.data.createdByMe).toBe(true);
+    expect(viaRoute.body.data).not.toHaveProperty('createdBy');
 
     const viaTool = await runTool(f.auth, { action: 'create', name: unique('tool web'), type: 'dynamic', filterConditions: WEB_RULE });
     expect(viaTool.error).toBeUndefined();
