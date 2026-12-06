@@ -715,7 +715,7 @@ export async function decideApprovalRequest(
   // below (which only re-check on 'approved', because a deny there is
   // harmless), denying a PAM elevation is itself a PAM decision and requires
   // the same authority as approving one. Resolved the same way
-  // `routes/approvals.ts`'s `makeOrgDecideAuthorizer` does: a bare
+  // `makeOrgDecideAuthorizer` (`services/approvals/liveAuthorization.ts`) does: a bare
   // `withSystemDbAccessContext` from inside the ambient request context is a
   // no-op passthrough (db/index.ts), so `runOutsideDbContext` is required to
   // actually elevate.
