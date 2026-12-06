@@ -371,5 +371,9 @@
   "authPage": {
     "description": "Breeze RMM - Giriş yapın veya hesap oluşturun",
     "tagline": "Başlamak için giriş yapın veya hesabınızı oluşturun."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "Bu özellik beta aşamasındadır. Çalışır, ancak değişebilir ve her yapılandırmada test edilmemiştir."
   }
 }

@@ -371,5 +371,9 @@
   "authPage": {
     "description": "Breeze RMM - Connectez-vous ou créez votre compte",
     "tagline": "Connectez-vous ou créez votre compte pour commencer."
+  },
+  "maturity": {
+    "beta": "Bêta",
+    "betaDisclaimer": "Cette fonctionnalité est en version bêta. Elle fonctionne, mais elle peut changer et n’a pas été testée sur toutes les configurations."
   }
 }

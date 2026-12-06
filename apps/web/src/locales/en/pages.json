@@ -371,5 +371,9 @@
   "authPage": {
     "description": "Breeze RMM - Sign in or create your account",
     "tagline": "Sign in or create your account to get started."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "This feature is in beta. It works, but it may change, and it has not been tested on every configuration."
   }
 }

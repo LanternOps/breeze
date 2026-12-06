@@ -241,10 +241,6 @@
     },
     "help": "Ayuda",
     "more": "Más",
-    "alpha": {
-      "label": "Alfa",
-      "disclaimer": "Esta característica está en acceso temprano. La funcionalidad puede cambiar y es posible que algunas operaciones no funcionen como se esperaba. No recomendado para uso en producción sin pruebas."
-    },
     "mcp": {
       "connecting": "¿Conectando un agente AI?",
       "title": "Dirija a su agente AI aquí",

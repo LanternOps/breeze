@@ -450,6 +450,8 @@ x-api-env: &api-env
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}
   # Browser remote desktop rollout flag (#9557). Off by default; temporary.
   BREEZE_BROWSER_DESKTOP_ENABLED: ${BREEZE_BROWSER_DESKTOP_ENABLED:-false}
+  # Unsupported preview of hidden features (feature maturity registry). Empty by default.
+  BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
   BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST: ${BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST:-}
   BREEZE_OEM_UPDATES_DISABLED_LANES: ${BREEZE_OEM_UPDATES_DISABLED_LANES:-}
   # Scheduled runs and overnight reboots started per 10-minute tick. Empty keeps the default.
@@ -1375,7 +1377,7 @@ services:
     secrets:
       - turn_secret
     volumes:
-      # #6163 — TURN over TLS is opt-in. coturn skips the 5349 listener SILENTLY
+      # #6163 — TURN over TLS is opt-in. coturn skips the TLS listener SILENTLY
       # when it has no --cert/--pkey, so the flags were advertised but dead. A
       # static `command:` list cannot make a flag conditional, so the pair is
       # mounted here and the entrypoint wrapper below appends the flags only
@@ -1401,7 +1403,7 @@ services:
         umask 077
         printf 'static-auth-secret=%s\n' "$$(cat /run/secrets/turn_secret)" > /tmp/turn-secret.conf
         if [ -r /etc/coturn/tls/cert.pem ] && [ -r /etc/coturn/tls/privkey.pem ]; then
-          echo 'coturn: TLS certificate found — TURNS will listen on 5349.' >&2
+          echo "coturn: TLS certificate found — TURNS will listen on ${TURN_TLS_PORT:-5349}." >&2
           # Readability is checked as the uid this shell runs as, which is the
           # uid the server process inherits — so `-r` is exactly the right test.
           # Expiry is not fatal (coturn still binds), but it must not pass
@@ -1413,13 +1415,17 @@ services:
           fi
           set -- "$$@" --cert=/etc/coturn/tls/cert.pem --pkey=/etc/coturn/tls/privkey.pem
         else
-          echo 'coturn: no readable certificate at /etc/coturn/tls — TURNS (5349) is disabled; only 3478 will listen.' >&2
+          echo "coturn: no readable certificate at /etc/coturn/tls — TURNS (${TURN_TLS_PORT:-5349}) is disabled; only 3478 will listen." >&2
           echo 'Set TURN_TLS_DIR to a directory holding cert.pem + privkey.pem readable by uid 65534 (nobody). See /deploy/turn-server/.' >&2
         fi
         exec turnserver -c /tmp/turn-secret.conf "$$@"
       - turnserver
       - --listening-port=3478
-      - --tls-listening-port=5349
+      # Follows TURN_TLS_PORT, the port the API advertises in `turns:` URLs.
+      # 443 is the value for clients on networks that allow only 80/443
+      # (#11838); it needs this host's 443 free (no web server on the same IP).
+      # coturn also opens TURN_TLS_PORT+1 as its alternate TLS port.
+      - --tls-listening-port=${TURN_TLS_PORT:-5349}
       - --fingerprint
       - --use-auth-secret
       - --relay-threads=4

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAllRegisteredToolNames, getToolTier } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolTier } from './aiTools';
 import { toolActionEnum } from './aiToolActions';
 import {
   checkGuardrails, isReadOnlyResolution, TIER1_NON_READONLY_TOOLS, TIER1_READ_ACTIONS,
@@ -17,7 +17,7 @@ import {
  * default to unclassified and fail CI, never to read.
  */
 
-const tier1Multiplexers = () => getAllRegisteredToolNames()
+const tier1Multiplexers = () => getAllRegisteredToolNamesIncludingHidden()
   .filter((n) => getToolTier(n) === 1 && !TIER1_NON_READONLY_TOOLS.has(n) && toolActionEnum(n) !== null)
   .sort();
 

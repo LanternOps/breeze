@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ENV_SCHEMA_KEYS, buildEnvParseInput, validateConfig } from './validate';
+import { ENV_SCHEMA_KEYS, RETENTION_ENFORCE_BY_DEFAULT_FLAGS, buildEnvParseInput, validateConfig } from './validate';
 
 function withEnv(overrides: Record<string, string>, fn: () => void) {
   const original: Record<string, string | undefined> = {};
@@ -57,6 +57,103 @@ const validEnv = {
 };
 
 describe('validateConfig', () => {
+  describe('BREEZE_PREVIEW_FEATURES (feature maturity registry)', () => {
+    const previewWarnings = (spy: { mock: { calls: unknown[][] } }): string[] =>
+      spy.mock.calls
+        .flat()
+        .filter((m): m is string => typeof m === 'string' && m.includes('BREEZE_PREVIEW_FEATURES'));
+
+    it('emits no preview warning when unset', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(0);
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns once, naming the key, for a hidden feature key', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'asset_circuits' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('Unsupported preview features enabled: asset_circuits');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('warns about unknown and non-hidden tokens without refusing boot', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'nope,dr_plans' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('nope');
+        expect(w[0]).toContain('dr_plans');
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('bounds what an ignored token can put in the log (control characters, length, count)', () => {
+      const secret = `sk_live_${'x'.repeat(200)}`;
+      const many = Array.from({ length: 12 }, (_, i) => `nope${i}`).join(',');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: `${secret},bad\u001b[31mred,${many}` }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).not.toContain(secret);
+        expect(w[0]).not.toContain('x'.repeat(40));
+        // Not even a prefix of something that is not shaped like a key.
+        expect(w[0]).not.toContain('sk_live');
+        expect(w[0]).not.toContain('bad');
+        expect(w[0]).toContain('nope0');
+        expect(w[0]).not.toMatch(/[\u0000-\u001f\u007f]/);
+        expect(w[0]).toMatch(/\(\d+ more\)/);
+        expect(w[0]!.length).toBeLessThan(600);
+      });
+      warnSpy.mockRestore();
+    });
+
+    it('emits no preview warning when the variable is absent', () => {
+      const saved = process.env.BREEZE_PREVIEW_FEATURES;
+      delete process.env.BREEZE_PREVIEW_FEATURES;
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        withEnv({ ...validEnv }, () => {
+          expect(() => validateConfig()).not.toThrow();
+          expect(previewWarnings(warnSpy)).toHaveLength(0);
+        });
+      } finally {
+        warnSpy.mockRestore();
+        if (saved !== undefined) process.env.BREEZE_PREVIEW_FEATURES = saved;
+      }
+    });
+
+    // A graduated or mistyped key left in an operator's .env must never fail an upgrade, in any
+    // deployment shape (production is where the boot refusals live).
+    it.each([
+      { shape: 'production, hosted', NODE_ENV: 'production', IS_HOSTED: 'true' },
+      { shape: 'production, self-hosted', NODE_ENV: 'production', IS_HOSTED: 'false' },
+      { shape: 'development, self-hosted', NODE_ENV: 'development', IS_HOSTED: 'false' },
+    ])('still boots and warns ($shape)', ({ NODE_ENV, IS_HOSTED }) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({
+        ...validEnv,
+        NODE_ENV,
+        IS_HOSTED,
+        CORS_ALLOWED_ORIGINS: 'https://app.breeze.io',
+        TRUST_PROXY_HEADERS: 'true',
+        BREEZE_PREVIEW_FEATURES: 'asset_circuits,graduated_key,*',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        expect(previewWarnings(warnSpy)).toHaveLength(2);
+      });
+      warnSpy.mockRestore();
+    });
+  });
+
   afterEach(() => {
     // Reset singleton between tests by reimporting is not practical,
     // but validateConfig() can be called multiple times safely
@@ -1436,6 +1533,72 @@ describe('validateConfig', () => {
     });
     warnSpy.mockRestore();
   });
+
+  // Retention enforce-by-default (the four operational-telemetry jobs): the boot
+  // log must say what the unset default now does, and how to opt out.
+  const ENFORCE_BY_DEFAULT_RETENTION = [
+    'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
+    'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
+    'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+    'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+  ];
+  const retentionLines = (warnSpy: { mock: { calls: unknown[][] } }) =>
+    warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('RETENTION_ENFORCE'));
+
+  it('states at boot, naming each variable, that unset retention flags ENFORCE by default and how to opt out', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv }, () => {
+      validateConfig();
+      const lines = retentionLines(warnSpy);
+      expect(lines).toHaveLength(1);
+      for (const name of ENFORCE_BY_DEFAULT_RETENTION) expect(lines[0]).toContain(name);
+      expect(lines[0]).toContain('ENFORCE by default');
+      expect(lines[0]).toContain('<NAME>=false');
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('lists only the retention flags still on the enforcing default', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: 'false', USER_NOTIFICATION_READ_RETENTION_ENFORCE: '1' }, () => {
+      validateConfig();
+      const lines = retentionLines(warnSpy);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE');
+      expect(lines[0]).not.toContain('FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE');
+      expect(lines[0]).not.toContain('USER_NOTIFICATION_READ_RETENTION_ENFORCE');
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('is silent when every enforcing-default retention flag is set explicitly', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const explicit = Object.fromEntries(ENFORCE_BY_DEFAULT_RETENTION.map((name) => [name, 'false']));
+    withEnv({ ...validEnv, ...explicit }, () => {
+      validateConfig();
+      expect(retentionLines(warnSpy)).toHaveLength(0);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('names the same four flags the code enforces by default', () => {
+    expect([...RETENTION_ENFORCE_BY_DEFAULT_FLAGS]).toEqual(ENFORCE_BY_DEFAULT_RETENTION);
+  });
+
+  it.each(ENFORCE_BY_DEFAULT_RETENTION.flatMap((name) => ['yes', 'on', 'no'].map((value) => [name, value])))(
+    'warns that %s=%j runs report-only despite the enforcing default',
+    (name, value) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, [name]: value }, () => {
+        validateConfig();
+        const lines = retentionLines(warnSpy).filter((l) => l.includes(`"${value}"`));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(name);
+        expect(lines[0]).toContain('report-only');
+      });
+      warnSpy.mockRestore();
+    },
+  );
 
   it.each(['2147483648', '52428800', ''])('does not warn about TICKET_IMPORT_MAX_BYTES_PER_HOUR=%j', (value) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -2821,6 +2984,16 @@ describe('validateConfig', () => {
     it('warns when TURN_TLS_DIR is set without TURN_TLS_HOST (listener nobody is told about)', () => {
       const calls = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls' });
       expect(calls.join('\n')).toMatch(/TURN_TLS_DIR is set but TURN_TLS_HOST is not/);
+    });
+
+    it('names the configured TURN_TLS_PORT in the warnings, not a fixed 5349 (#11838)', () => {
+      const hostOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com', TURN_TLS_PORT: '443' });
+      expect(hostOnly.join('\n')).toMatch(/will not bind 443\b/);
+      expect(hostOnly.join('\n')).not.toContain('5349');
+      const dirOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls', TURN_TLS_PORT: '443' });
+      expect(dirOnly.join('\n')).toMatch(/serve TURNS on 443\b/);
+      const defaults = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com' });
+      expect(defaults.join('\n')).toMatch(/will not bind 5349\b/);
     });
 
     it('warns when TURN_TLS_HOST is set but TURN_HOST is empty (no TURN advertised at all)', () => {
