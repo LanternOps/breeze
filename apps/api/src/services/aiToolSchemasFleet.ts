@@ -6,7 +6,7 @@
 
 import { z } from 'zod';
 import { filterConditionSchema } from '@breeze/shared/validators';
-import { describeGroupRule, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
+import { describeGroupRule, groupDescriptionText, MAX_GROUP_DESCRIPTION_TEXT, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
 import { FULLY_COMPARED_SOFTWARE_VERSION, isRuleDateText, RULE_DATE_TEXT } from './deviceGroupRuleValues';
 import { pageZodShape } from './aiToolPagination';
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
@@ -150,6 +150,20 @@ const groupRuleSchema = toolFilterGroupSchema.superRefine((rule, ctx) => {
   }
 });
 
+/**
+ * A device group description; null (update) clears it. Shown quoted in the
+ * approval impact text, in full, so one whose shown text is too long is
+ * refused before filing, as a rule is.
+ */
+const groupDescriptionSchema = z.string().max(1000).superRefine((description, ctx) => {
+  if (groupDescriptionText(description).length > MAX_GROUP_DESCRIPTION_TEXT) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `This description is too long to show in full for approval. ${MAKE_IT_IN_THE_WEB_APP}`,
+    });
+  }
+});
+
 export const fleetToolInputSchemas: Record<string, z.ZodType> = {
   manage_deployments: z.object({
     action: z.enum(['list', 'get', 'device_status', 'create', 'start', 'pause', 'resume', 'cancel']),
@@ -236,6 +250,7 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
     action: z.enum(['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices']),
     groupId: uuid.optional(),
     name: z.string().min(1).max(255).optional(),
+    description: groupDescriptionSchema.nullable().optional(),
     type: z.enum(['static', 'dynamic']).optional(),
     siteId: uuid.optional(),
     // A group (AND/OR) of conditions and nested groups, as the group routes

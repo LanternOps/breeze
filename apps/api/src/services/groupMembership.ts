@@ -528,6 +528,16 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
     }
   }
 
+  // The group's membership now follows the rule revision read above. A
+  // concurrent rule change keeps the group pending: `greatest` never moves the
+  // evaluated revision past the one this run read. Every caller holds this
+  // group's row lock already (a save, or lockGroupRows in the evaluation
+  // queue), so this write takes no new lock after the membership writes.
+  await db.update(deviceGroups).set({
+    evaluatedRevision: sql`greatest(${deviceGroups.evaluatedRevision}, ${group.filterRevision})`,
+    evaluatedAt: new Date(),
+  }).where(eq(deviceGroups.id, groupId));
+
   return {
     evaluatedGroups: 1,
     added: toAdd.length,

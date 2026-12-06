@@ -53,7 +53,8 @@ vi.mock('../services/filterEngine', () => ({
     evaluatedAt: new Date('2026-01-01')
   }),
   extractFieldsFromFilter: vi.fn().mockReturnValue(['osType']),
-  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] })
+  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+  FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {}
 }));
 
 vi.mock('../services/groupMembership', async () => {
@@ -688,6 +689,10 @@ describe('groups routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 3 }]) })
       } as any);
+      // readSavedGroup: the row as the evaluation stamped it.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([created]) }) })
+      } as any);
 
       let releaseEvaluation!: () => void;
       const evaluationHeld = new Promise<void>((resolve) => { releaseEvaluation = resolve; });
@@ -847,6 +852,10 @@ describe('groups routes', () => {
         // getDeviceCountForGroup, read after the (mocked) evaluateGroupMembership.
         vi.mocked(db.select).mockReturnValueOnce({
           from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 2 }]) })
+        } as any);
+        // readSavedGroup: the row as the evaluation stamped it.
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type: 'dynamic' })]) }) })
         } as any);
         const filterConditions = {
           operator: 'AND' as const,

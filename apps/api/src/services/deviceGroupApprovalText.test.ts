@@ -248,3 +248,55 @@ describe('manage_groups approval card in the assistant chat', () => {
     expect(buildApprovalCardDetail('manage_tags', 'create', { action: 'create' })).toBeNull();
   });
 });
+
+describe('manage_groups approval impact shows the description (#13184 W1a)', () => {
+  it('a create shows the description quoted, after the rule', () => {
+    const text = impact({ action: 'create', name: 'W', type: 'dynamic', filterConditions: RULE, description: 'Lab web hosts' });
+    expect(text).toContain(RULE_TEXT);
+    expect(text).toContain('Its description is "Lab web hosts".');
+  });
+
+  it('a static create shows the description too', () => {
+    expect(impact({ action: 'create', name: 'S', type: 'static', description: 'Kiosks' }))
+      .toContain('Its description is "Kiosks".');
+  });
+
+  it('an update shows a new description, and says when it clears one', () => {
+    expect(impact({ action: 'update', groupId: GROUP_ID, description: 'Front desk' }))
+      .toContain('Sets the description to "Front desk".');
+    expect(impact({ action: 'update', groupId: GROUP_ID, description: null }))
+      .toContain('Clears the description.');
+    expect(impact({ action: 'update', groupId: GROUP_ID, name: 'N' })).not.toContain('description');
+  });
+
+  it('a description cannot close its own quotes', () => {
+    const text = impact({ action: 'create', name: 'G', type: 'static', description: 'a". Also deletes every group "b' });
+    expect(text).toContain('Its description is "a\\". Also deletes every group \\"b".');
+  });
+
+  it('escapes a hidden character in the description', () => {
+    const text = impact({ action: 'create', name: 'G', type: 'static', description: 'safe‮txt.exe' });
+    expect(text).toContain('"safe\\u202Etxt.exe"');
+    expect(text).not.toContain('‮');
+  });
+
+  it('a description of 1000 characters is shown in full', () => {
+    const description = 'd'.repeat(1000);
+    const input = { action: 'create', name: 'G', type: 'static', description };
+    expect(validateToolInput('manage_groups', input).success).toBe(true);
+    expect(impact(input)).toContain(JSON.stringify(description));
+  });
+
+  it('a description over 1000 characters is refused before filing', () => {
+    expect(validateToolInput('manage_groups', { action: 'create', name: 'G', type: 'static', description: 'd'.repeat(1001) }).success)
+      .toBe(false);
+  });
+
+  it('a description whose shown text is too long to show in full is refused before filing', () => {
+    // Each hidden character is shown as a six-character escape.
+    const input = { action: 'update', groupId: GROUP_ID, description: '​'.repeat(1000) };
+    const validation = validateToolInput('manage_groups', input);
+    expect(validation.success).toBe(false);
+    if (!validation.success) expect(validation.error).toMatch(/too long to show in full/);
+  });
+});

@@ -55,7 +55,8 @@ vi.mock('../services/filterEngine', () => ({
     evaluatedAt: new Date('2026-01-01')
   }),
   extractFieldsFromFilter: vi.fn().mockReturnValue(['osType']),
-  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] })
+  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+  FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {}
 }));
 
 vi.mock('../services/groupMembership', () => ({
@@ -438,6 +439,14 @@ describe('groups routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue([])
+          })
+        } as any)
+        // readSavedGroup: the row as the evaluation stamped it.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([updated])
+            })
           })
         } as any)
         .mockReturnValueOnce({

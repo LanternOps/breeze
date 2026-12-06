@@ -202,7 +202,7 @@ describe('partner-owned groups W3', () => {
   let app: Hono;
   const setScope = (scope: 'organization' | 'partner' | 'system', access = 'all', partnerId: string | null = PARTNER_ID, siteRestricted: boolean | string[] = false, denyWrite = false) => {
     vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
-      c.set('auth', { scope, orgId: ORG_ID, partnerId: scope === 'organization' ? null : partnerId, partnerOrgAccess: access, accessibleOrgIds: [ORG_ID], canAccessOrg: (id: string) => id === ORG_ID });
+      c.set('auth', { user: { id: 'user-123', email: 'test@example.com', name: 'Test User' }, scope, orgId: ORG_ID, partnerId: scope === 'organization' ? null : partnerId, partnerOrgAccess: access, accessibleOrgIds: [ORG_ID], canAccessOrg: (id: string) => id === ORG_ID });
       if (siteRestricted || denyWrite) c.set('permissions', { ...(siteRestricted ? {allowedSiteIds: Array.isArray(siteRestricted) ? siteRestricted : [SITE_ID]} : {}), denyWrite });
       return next();
     });

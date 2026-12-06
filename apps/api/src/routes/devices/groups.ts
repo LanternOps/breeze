@@ -10,7 +10,7 @@ import { getPagination, ensureOrgAccess } from './helpers';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import { createGroupSchema, updateGroupSchema } from './schemas';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { applyOrgGroupUpdate, planOrgGroupUpdate } from '../../services/deviceGroupSave';
+import { applyOrgGroupUpdate, createOrgDeviceGroup, planOrgGroupUpdate } from '../../services/deviceGroupSave';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from '../../services/deviceGroupDelete';
 
@@ -160,17 +160,19 @@ groupsRoutes.post(
       }
     }
 
-    const [group] = await db
-      .insert(deviceGroups)
-      .values({
-        orgId: data.orgId,
-        name: data.name,
-        siteId: data.siteId,
-        type: data.type,
-        rules: data.rules,
-        parentId: data.parentId
-      })
-      .returning();
+    // The one save path (services/deviceGroupSave.ts); this route's own
+    // access, site and parent checks ran above.
+    const saved = await createOrgDeviceGroup({
+      orgId: data.orgId,
+      name: data.name,
+      siteId: data.siteId,
+      type: data.type,
+      rules: data.rules,
+      parentId: data.parentId,
+      createdBy: auth.user.id,
+    }, { parent: async () => null });
+    if (!saved.ok) return c.json(saved.refusal.body, saved.refusal.status);
+    const group = saved.group;
 
     writeRouteAudit(c, {
       orgId: group?.orgId ?? data.orgId,

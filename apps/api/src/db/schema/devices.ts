@@ -782,6 +782,7 @@ export const deviceGroups = pgTable('device_groups', {
   partnerId: uuid('partner_id').references(() => partners.id),
   siteId: uuid('site_id').references(() => sites.id),
   name: varchar('name', { length: 255 }).notNull(),
+  description: text('description'),
   type: deviceGroupTypeEnum('type').notNull().default('static'),
   rules: jsonb('rules'),
   filterConditions: jsonb('filter_conditions'),
@@ -791,6 +792,7 @@ export const deviceGroups = pgTable('device_groups', {
   evaluatedAt: timestamp('evaluated_at'),
   evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
   parentId: uuid('parent_id'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({

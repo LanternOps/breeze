@@ -19,6 +19,18 @@ import { escapeInvisible, quoted, readCondition } from './deviceGroupRuleValues'
 /** Longest rule text an approver is shown; a longer rule is refused before filing. */
 export const MAX_GROUP_RULE_TEXT = 4000;
 
+/**
+ * Longest description text an approver is shown, quoted and with escapes; a
+ * longer one is refused before filing. A description holds at most 1000
+ * characters, so only escapes (six characters each) reach this bound.
+ */
+export const MAX_GROUP_DESCRIPTION_TEXT = 2000;
+
+/** The description as the approver sees it: JSON-quoted, invisible characters escaped. */
+export function groupDescriptionText(description: string): string {
+  return quoted(description);
+}
+
 /** Operator words for a condition whose value is not shown. */
 const OPERATOR_WORDS: Readonly<Record<string, string>> = {
   equals: 'is',
@@ -157,14 +169,29 @@ const REFERENCING_GROUPS = 'Device groups whose rules refer to this group are ev
 
 /**
  * Approval impact text for the assistant's group create or update: the
- * group name and the whole rule, nothing cut. The text is built from the
- * request alone, so each sentence holds for every stored group the tool
- * saves: an update without a rule is refused for a dynamic group that has no
- * rule, and any filterConditions for a static group (`manage_groups` in
- * `aiToolsFleet.ts`); `filterConditions: null` reads the same whether or not
- * the group had a rule. The rule text is always last.
+ * group name, the whole rule and the description, nothing cut. The input
+ * schema refuses a description whose shown text is longer than
+ * `MAX_GROUP_DESCRIPTION_TEXT`. The text is built from the request alone, so
+ * each sentence holds for every stored group the tool saves: an update
+ * without a rule is refused for a dynamic group that has no rule, and any
+ * filterConditions for a static group (`manage_groups` in `aiToolsFleet.ts`);
+ * `filterConditions: null` reads the same whether or not the group had a
+ * rule. The rule is the last thing in the membership sentence; the
+ * description, when sent, follows it.
  */
 export function describeGroupSaveImpact(action: 'create' | 'update', input: Record<string, unknown>): string {
+  return `${describeGroupSaveMembership(action, input)}${descriptionClause(action, input.description)}`;
+}
+
+function descriptionClause(action: 'create' | 'update', description: unknown): string {
+  if (typeof description === 'string') {
+    const text = groupDescriptionText(description);
+    return action === 'create' ? ` Its description is ${text}.` : ` Sets the description to ${text}.`;
+  }
+  return action === 'update' && description === null ? ' Clears the description.' : '';
+}
+
+function describeGroupSaveMembership(action: 'create' | 'update', input: Record<string, unknown>): string {
   const filter = input.filterConditions;
   if (action === 'create') {
     const name = groupNameText(input.name);
