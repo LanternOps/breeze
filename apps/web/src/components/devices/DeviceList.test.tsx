@@ -673,10 +673,10 @@ describe('DeviceList — sortable columns (every column sorts on header click)',
     expect(screen.getByTestId('device-e2e2e2e2-0000-0000-0000-000000000002-helper-version')).toHaveTextContent('0.9.0');
     expect(screen.getByTestId('device-e2e2e2e2-0000-0000-0000-000000000003-helper-version')).toHaveTextContent('N/A');
 
-    clickHeader('Sort by helper version');
+    clickHeader('Sort by Assist version');
     expect(rowOrder(container)).toEqual(['host-nine', 'host-ten', 'host-none']);
 
-    clickHeader('Sort by helper version');
+    clickHeader('Sort by Assist version');
     expect(rowOrder(container)).toEqual(['host-ten', 'host-nine', 'host-none']);
   });
 

@@ -271,6 +271,12 @@ describe('WispHomeContent', () => {
     expect(await screen.findByTestId('wisp-home-start-button')).toBeInTheDocument();
   });
 
+  it('the framed heading carries the wisp Beta badge', async () => {
+    render(<WispHomeContent />);
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(within(heading).getByTestId('maturity-badge-wisp')).toBeInTheDocument();
+  });
+
   it('start and locked states still render the framed heading', async () => {
     const framed = () => {
       expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();

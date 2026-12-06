@@ -799,6 +799,7 @@ apps/web/src/lib/__tests__/alertTemplatesRetired.test.ts
 apps/web/src/lib/__tests__/alertingVerification.test.ts
 apps/web/src/lib/__tests__/featureMaturity.contract.test.ts
 apps/web/src/lib/__tests__/maturityBadgeAstro.test.ts
+apps/web/src/lib/__tests__/maturityPlacements.b.test.ts
 apps/web/src/lib/__tests__/network-asset-single-writer.test.ts
 apps/web/src/lib/__tests__/no-bare-hash-anchor.test.ts
 apps/web/src/lib/__tests__/no-clipped-tables.test.ts
@@ -845,6 +846,7 @@ apps/web/src/locales/deviceFilesystemTabKeys.test.ts
 apps/web/src/locales/filterAddDropdownKeys.test.ts
 apps/web/src/locales/humanizedKeyRegression.test.ts
 apps/web/src/locales/monitoringNoInternalWaveNames.test.ts
+apps/web/src/locales/navigationNames.test.ts
 apps/web/src/locales/partnerBrandingCopy.test.ts
 apps/web/src/locales/printersPluralCoverage.test.ts
 apps/web/src/locales/restorePointsLanguage.test.ts

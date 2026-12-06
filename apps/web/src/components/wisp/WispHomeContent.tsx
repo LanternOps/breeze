@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Brain, MessagesSquare, Sparkles } from 'lucide-react';
 import type { CurrentActivity, WispThreadLink } from '@breeze/shared';
 import { FeatureLock } from '@/components/shared/FeatureLock';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { useAiStore, type WispState } from '@/stores/aiStore';
 import { useOrgStore } from '@/stores/orgStore';
@@ -313,7 +314,8 @@ function HomeFrame({ children, links = true }: { children: React.ReactNode; link
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-lg font-semibold">
           <Sparkles className="h-5 w-5 text-primary" aria-hidden="true" />
-          {t('pages:titles.wisp')}
+          {t('pages:titles.wisp')}{' '}
+          <MaturityBadge feature="wisp" />
         </h1>
         {links && (
           <nav className="flex items-center gap-1 text-sm" aria-label={t('pages:titles.wisp')}>

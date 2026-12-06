@@ -1,6 +1,6 @@
 {
-  "title": "Approvals",
-  "description": "Review high-impact actions waiting for your decision.",
+  "title": "Action approvals",
+  "description": "Review AI actions and other high-impact requests waiting for your decision.",
   "loading": "Loading approvals…",
   "loadError": "Approvals could not be loaded. Try again.",
   "retry": "Retry",

@@ -22,6 +22,16 @@ const hrefs = (q: string, c = ctx({ isPlatformAdmin: true })) => searchNavPages(
 const tabHrefs = (q: string, c = ctx(), t = translate) =>
   searchPartnerSettingsTabs(q, c, t).map((h) => h.href);
 
+describe('searchNavPages: renamed pages stay findable by their old names', () => {
+  it.each([
+    ['ai risk', '/ai-risk'],
+    ['incident response', '/incidents'],
+    ['security incidents', '/incidents'],
+  ])('finds %s -> %s', (query, href) => {
+    expect(hrefs(query)).toContain(href);
+  });
+});
+
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
     for (const item of topLevelNav.filter((i) => !i.requiresAutopay && !i.requiresPreAssignment)) {
