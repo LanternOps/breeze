@@ -329,13 +329,17 @@ function astroFileToRoute(relFromPages: string): string {
 /**
  * True when the page's frontmatter answers like an unknown URL while `key` is not previewed on
  * the web server: `if (!isFeatureVisibleOnServer('<key>')) return Astro.rewrite('/404');`, with
- * the helper imported from lib/featureMaturity.server.
+ * the helper imported from lib/featureMaturity.server. Comments are ignored, and both the import
+ * and the check must be top-level statements (start of a line, not nested in another block).
  */
 function hasServerNotFound(src: string, key: string): boolean {
-  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(src)?.[1] ?? '';
-  const imported = /import\s*\{[^}]*\bisFeatureVisibleOnServer\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/featureMaturity\.server['"]/.test(frontmatter);
+  const frontmatter = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(src)?.[1] ?? '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+  const imported = /^import\s*\{[^}]*\bisFeatureVisibleOnServer\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/featureMaturity\.server['"]/m.test(frontmatter);
   const check = new RegExp(
-    `if\\s*\\(\\s*!\\s*isFeatureVisibleOnServer\\(\\s*['"]${key}['"]\\s*\\)\\s*\\)\\s*(?:\\{\\s*)?return\\s+Astro\\.rewrite\\(\\s*['"]/404['"]\\s*\\)`,
+    `^if\\s*\\(\\s*!\\s*isFeatureVisibleOnServer\\(\\s*['"]${key}['"]\\s*\\)\\s*\\)\\s*(?:\\{\\s*)?return\\s+Astro\\.rewrite\\(\\s*['"]/404['"]\\s*\\)`,
+    'm',
   ).test(frontmatter);
   return imported && check;
 }
@@ -518,6 +522,13 @@ describe('feature maturity contract — scanners', () => {
     expect(
       pageGateProblems(manifests, [page("if (!isFeatureVisibleOnServer('device_compare')) return Astro.rewrite('/404');\n")]),
     ).toHaveLength(1);
+    // A commented-out check or import, or a check nested inside another block, does not count.
+    const importHelper = "import { isFeatureVisibleOnServer } from '../../lib/featureMaturity.server';\n";
+    const call = "if (!isFeatureVisibleOnServer('device_compare')) return Astro.rewrite('/404');\n";
+    expect(pageGateProblems(manifests, [page(`${importHelper}// ${call}`)])).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(`${importHelper}/*\n${call}*/\n`)])).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(`// ${importHelper}${call}`)])).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(`${importHelper}if (Astro.url.search) {\n  ${call}}\n`)])).toHaveLength(1);
   });
 
   it('maps Astro page files to routes', () => {

@@ -575,9 +575,11 @@ describe('feature maturity route behaviour', () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
     // Feature-exclusive group: like a path no router owns. Shared router: like its missing
     // sibling, which that router's authentication answers (401) for every path under its prefix.
-    const reference = inExclusiveGroup(HIDDEN_FEATURE_OWNERSHIP[key], request.path, mountPaths) ? UNMOUNTED_PATH : request.missing;
+    const exclusive = inExclusiveGroup(HIDDEN_FEATURE_OWNERSHIP[key], request.path, mountPaths);
+    const reference = exclusive ? UNMOUNTED_PATH : request.missing;
     const hidden = await send(request, request.path, { signedIn: false });
     const missing = await send(request, reference, { signedIn: false });
+    expect(hidden.status).toBe(exclusive ? 404 : 401);
     expect(withoutPath(hidden, request.path)).toEqual(withoutPath(missing, reference));
     expect(request.reached(), 'the route handler ran without credentials').toBe(false);
   });
