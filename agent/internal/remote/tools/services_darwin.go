@@ -59,7 +59,7 @@ func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
 	// Daemons installed in /Library/LaunchDaemons but not loaded (never
 	// bootstrapped, or booted out by Stop) are listed as Stopped so they can
 	// be started. Best effort: the loaded list stands on its own.
-	all = append(all, launchdUnloadedDaemons(all, installedDaemonPlists(), launchdDisabledLabels())...)
+	all = append(all, launchdUnloadedDaemons(all, installedDaemonPlists(), launchdDisabledOverrides())...)
 
 	searchLower := strings.ToLower(search)
 	services := make([]ServiceInfo, 0, len(all))
@@ -75,32 +75,46 @@ func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
 	return services, nil
 }
 
-// installedDaemonPlists maps label → plist path for /Library/LaunchDaemons.
-// The label is read from the plist (it need not match the file name).
-func installedDaemonPlists() map[string]string {
+// readDaemonPlist reads a launch daemon plist. A plist that plutil cannot
+// turn into JSON (it holds <date> or <data> values) still yields its Label.
+func readDaemonPlist(p string) (daemonPlist, bool) {
+	if out, err := procspawn.Command("plutil", "-convert", "json", "-o", "-", p).Output(); err == nil {
+		if plist, err := parseDaemonPlistJSON(p, out); err == nil {
+			return plist, true
+		}
+	}
+	out, err := procspawn.Command("plutil", "-extract", "Label", "raw", "-o", "-", p).Output()
+	if err != nil {
+		servicesLog.Debug("launch daemon plist has no readable Label", "path", p, "error", err.Error())
+		return daemonPlist{}, false
+	}
+	label := strings.TrimSpace(string(out))
+	return daemonPlist{Label: label, Path: p}, label != ""
+}
+
+// installedDaemonPlists maps label → plist for /Library/LaunchDaemons. The
+// label is read from the plist (it need not match the file name).
+func installedDaemonPlists() map[string]daemonPlist {
 	paths, err := filepath.Glob(filepath.Join(launchdDaemonsDir, "*.plist"))
 	if err != nil {
 		servicesLog.Warn("could not list launch daemon plists", "error", err.Error())
 		return nil
 	}
-	plists := make(map[string]string, len(paths))
+	plists := make(map[string]daemonPlist, len(paths))
 	for _, p := range paths {
-		out, err := procspawn.Command("plutil", "-extract", "Label", "raw", "-o", "-", p).Output()
-		if err != nil {
-			servicesLog.Debug("launch daemon plist has no readable Label", "path", p, "error", err.Error())
-			continue
-		}
-		if label := strings.TrimSpace(string(out)); label != "" {
-			plists[label] = p
+		if plist, ok := readDaemonPlist(p); ok {
+			plists[plist.Label] = plist
 		}
 	}
 	return plists
 }
 
-func launchdDisabledLabels() map[string]bool {
+// launchdDisabledOverrides is `launchctl print-disabled system`: label →
+// disabled, for the jobs that have an override.
+func launchdDisabledOverrides() map[string]bool {
 	out, err := procspawn.Command("launchctl", "print-disabled", "system").Output()
 	if err != nil {
-		servicesLog.Warn("launchctl print-disabled failed; unloaded daemons are reported Automatic", "error", err.Error())
+		servicesLog.Warn("launchctl print-disabled failed; unloaded daemons use their plist's Disabled key", "error", err.Error())
 		return nil
 	}
 	return parseLaunchctlPrintDisabled(string(out))
@@ -108,13 +122,12 @@ func launchdDisabledLabels() map[string]bool {
 
 // daemonPlistFor finds the /Library/LaunchDaemons plist whose Label is label,
 // trying <label>.plist first.
-func daemonPlistFor(label string) (string, bool) {
-	direct := filepath.Join(launchdDaemonsDir, label+".plist")
-	if out, err := procspawn.Command("plutil", "-extract", "Label", "raw", "-o", "-", direct).Output(); err == nil && strings.TrimSpace(string(out)) == label {
-		return direct, true
+func daemonPlistFor(label string) (daemonPlist, bool) {
+	if plist, ok := readDaemonPlist(filepath.Join(launchdDaemonsDir, label+".plist")); ok && plist.Label == label {
+		return plist, true
 	}
-	p, ok := installedDaemonPlists()[label]
-	return p, ok
+	plist, ok := installedDaemonPlists()[label]
+	return plist, ok
 }
 
 // loadedLaunchdJob reports the loaded job for label, or false when launchd
@@ -171,11 +184,12 @@ func startServiceOS(name string) error {
 	if !ok {
 		return fmt.Errorf("failed to start service: %s is not loaded and no plist for it was found in %s", name, launchdDaemonsDir)
 	}
-	if out, err := procspawn.Command("launchctl", "bootstrap", "system", plist).CombinedOutput(); err != nil {
+	if out, err := procspawn.Command("launchctl", "bootstrap", "system", plist.Path).CombinedOutput(); err != nil {
 		return serviceCommandError("start", err, out)
 	}
-	// A job without RunAtLoad is loaded but idle after bootstrap; kickstart
-	// runs it (and is a no-op for one already running).
+	if !launchdStartNeedsKickstart(plist) {
+		return nil
+	}
 	if out, err := procspawn.Command("launchctl", "kickstart", "system/"+name).CombinedOutput(); err != nil {
 		return serviceCommandError("start", err, out)
 	}
@@ -185,7 +199,11 @@ func startServiceOS(name string) error {
 func stopServiceOS(name string) error {
 	job, loaded := loadedLaunchdJob(name)
 	if loaded {
-		switch launchdStopPlan(job) {
+		var installed *daemonPlist
+		if plist, ok := daemonPlistFor(name); ok {
+			installed = &plist
+		}
+		switch launchdStopPlan(job, installed) {
 		case launchdStopBootout:
 			out, err := procspawn.Command("launchctl", "bootout", "system/"+name).CombinedOutput()
 			if err != nil {
@@ -193,7 +211,7 @@ func stopServiceOS(name string) error {
 			}
 			return nil
 		case launchdStopRefuse:
-			return fmt.Errorf("cannot stop %s: launchd keeps it running (KeepAlive) and restarts it after a stop, and its plist is not in %s, so it cannot be unloaded and started again from here", name, launchdDaemonsDir)
+			return fmt.Errorf("cannot stop %s: launchd keeps it running (KeepAlive) and restarts it after a stop, and the plist it was loaded from is not installed in %s, so it cannot be unloaded and started again from here", name, launchdDaemonsDir)
 		}
 	}
 

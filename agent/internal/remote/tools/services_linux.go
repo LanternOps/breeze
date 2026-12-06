@@ -31,7 +31,7 @@ func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
 		unitFiles = nil
 	}
 
-	all := buildSystemdServices(rows, unitFiles, func(unit string) string {
+	all := buildSystemdServices(rows, unitFiles, systemdUnitIDs(unloadedSystemdUnits(rows, unitFiles)), func(unit string) string {
 		return getServiceStartType(listedServiceName(unit))
 	})
 
@@ -49,6 +49,26 @@ func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
 	return services, nil
 }
 
+// systemdUnitIDs asks systemd which unit each name resolves to, so an alias
+// whose unit-file state is not "alias" (systemd before v250) is not listed
+// twice. Best effort: on failure every unit is taken as its own.
+func systemdUnitIDs(units []string) map[string]string {
+	if len(units) == 0 {
+		return nil
+	}
+	args := append([]string{"show", "--property=Id", "--"}, units...)
+	out, err := procspawn.Command("systemctl", args...).Output()
+	if err != nil {
+		servicesLog.Warn("systemctl show --property=Id failed; aliases of installed units may be listed", "error", err.Error())
+		return nil
+	}
+	ids := resolveSystemdIDs(units, string(out))
+	if ids == nil {
+		servicesLog.Warn("systemctl show --property=Id output did not match the request; aliases of installed units may be listed", "units", len(units))
+	}
+	return ids
+}
+
 func getServiceOS(name string) (*ServiceInfo, error) {
 	// Get service status
 	cmd := procspawn.Command("systemctl", "show",
@@ -63,17 +83,8 @@ func getServiceOS(name string) (*ServiceInfo, error) {
 		return nil, err
 	}
 
-	status := "Unknown"
-	switch props["ActiveState"] {
-	case "active":
-		status = "Running"
-	case "inactive", "dead":
-		status = "Stopped"
-	case "failed":
-		status = "Failed"
-	default:
-		status = props["ActiveState"]
-	}
+	// Same mapping as the list, so a unit reads the same in both.
+	status := systemdListStatus(systemdUnitRow{Active: props["ActiveState"], Sub: props["SubState"]})
 
 	return &ServiceInfo{
 		Name:        name,

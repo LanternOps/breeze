@@ -36,7 +36,7 @@ func onlySystemdEscapes(name string) bool {
 		if name[i] != '\\' {
 			continue
 		}
-		if i+3 >= len(name) || name[i+1] != 'x'|| !isHexDigit(name[i+2]) || !isHexDigit(name[i+3]) {
+		if i+3 >= len(name) || name[i+1] != 'x' || !isHexDigit(name[i+2]) || !isHexDigit(name[i+3]) {
 			return false
 		}
 		i += 3

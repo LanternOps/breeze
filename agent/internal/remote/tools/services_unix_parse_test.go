@@ -104,9 +104,56 @@ func TestParseSystemctlListUnitsIgnoresLegend(t *testing.T) {
 }
 
 func TestParseLaunchctlPrintDisabled(t *testing.T) {
-	got := parseLaunchctlPrintDisabled("\tdisabled services = {\n\t\t\"com.apple.screensharing\" => enabled\n\t\t\"com.breezelab.off\" => disabled\n\t\t\"com.example.legacy\" => true\n\t}\n")
-	if len(got) != 2 || !got["com.breezelab.off"] || !got["com.example.legacy"] {
-		t.Errorf("disabled = %v", got)
+	got := parseLaunchctlPrintDisabled("\tdisabled services = {\n\t\t\"com.apple.screensharing\" => enabled\n\t\t\"com.breezelab.off\" => disabled\n\t\t\"com.example.legacy\" => true\n\t\t\"com.example.on\" => false\n\t}\n")
+	want := map[string]bool{"com.apple.screensharing": false, "com.breezelab.off": true, "com.example.legacy": true, "com.example.on": false}
+	if len(got) != len(want) {
+		t.Fatalf("overrides = %v, want %v", got, want)
+	}
+	for label, disabled := range want {
+		if v, ok := got[label]; !ok || v != disabled {
+			t.Errorf("override %s = %v (present %v), want %v", label, v, ok, disabled)
+		}
+	}
+}
+
+// A unit whose name starts with "UNIT" is a unit, not the header.
+func TestParseSystemctlListUnitsKeepsUnitPrefixedNames(t *testing.T) {
+	rows, err := parseSystemctlListUnits("UNIT-monitor.service loaded active running Monitor\n")
+	if err != nil || len(rows) != 1 || rows[0].Unit != "UNIT-monitor.service" {
+		t.Errorf("rows = %+v, %v", rows, err)
+	}
+}
+
+// systemd before v250 lists an alias with its target's state, not "alias";
+// `systemctl show -p Id` names the unit it resolves to.
+func TestResolveSystemdIDs(t *testing.T) {
+	ids := resolveSystemdIDs([]string{"a.service", "sshd.service", "c.service"}, "Id=a.service\n\nId=ssh.service\n\nId=c.service\n")
+	want := map[string]string{"a.service": "a.service", "sshd.service": "ssh.service", "c.service": "c.service"}
+	if len(ids) != len(want) {
+		t.Fatalf("ids = %v", ids)
+	}
+	for k, v := range want {
+		if ids[k] != v {
+			t.Errorf("ids[%s] = %q, want %q", k, ids[k], v)
+		}
+	}
+	// Output that does not line up with the request is not trusted.
+	if ids := resolveSystemdIDs([]string{"a.service", "b.service"}, "Id=a.service\n"); ids != nil {
+		t.Errorf("mismatched output resolved to %v", ids)
+	}
+}
+
+func TestBuildSystemdServicesSkipsOldStyleAliases(t *testing.T) {
+	rows := []systemdUnitRow{{"ssh.service", "loaded", "active", "running"}}
+	files := map[string]string{"ssh.service": "enabled", "sshd.service": "enabled", "idle.service": "disabled"}
+	ids := map[string]string{"sshd.service": "ssh.service", "idle.service": "idle.service"}
+	got := buildSystemdServices(rows, files, ids, func(string) string { return "Manual" })
+	names := make([]string, 0, len(got))
+	for _, s := range got {
+		names = append(names, s.Name)
+	}
+	if strings.Join(names, ",") != "ssh,idle" {
+		t.Errorf("services = %v, want ssh,idle (sshd is ssh)", names)
 	}
 }
 
@@ -129,7 +176,7 @@ func TestBuildSystemdServicesListsInstalledUnits(t *testing.T) {
 	}
 
 	var fallback []string
-	got := buildSystemdServices(rows, files, func(unit string) string {
+	got := buildSystemdServices(rows, files, nil, func(unit string) string {
 		fallback = append(fallback, unit)
 		return "Manual"
 	})
@@ -210,38 +257,89 @@ func TestParseLaunchctlPrint(t *testing.T) {
 	}
 }
 
-func TestLaunchdStopPlan(t *testing.T) {
+func TestParseDaemonPlistJSON(t *testing.T) {
 	tests := []struct {
 		name string
-		job  launchdJob
-		want launchdStopAction
+		json string
+		want daemonPlist
 	}{
-		{"no keepalive: signal it", launchdJob{Path: "/Library/LaunchDaemons/x.plist"}, launchdStopKill},
-		// launchd relaunches a KeepAlive job after a signal; only bootout stops it,
-		// and Start can bootstrap it again from /Library/LaunchDaemons.
-		{"keepalive in /Library/LaunchDaemons: boot out", launchdJob{Path: "/Library/LaunchDaemons/x.plist", KeepAlive: true}, launchdStopBootout},
-		{"keepalive elsewhere: refuse", launchdJob{Path: "/System/Library/LaunchDaemons/com.apple.syslogd.plist", KeepAlive: true}, launchdStopRefuse},
-		{"keepalive in a subfolder: refuse", launchdJob{Path: "/Library/LaunchDaemons/sub/x.plist", KeepAlive: true}, launchdStopRefuse},
-		{"keepalive with no path: refuse", launchdJob{KeepAlive: true}, launchdStopRefuse},
+		{"plain", `{"Label":"com.x","RunAtLoad":true}`, daemonPlist{Label: "com.x", Path: "/p", RunAtLoad: true}},
+		{"keepalive true", `{"Label":"com.x","KeepAlive":true}`, daemonPlist{Label: "com.x", Path: "/p", KeepAlive: true}},
+		{"keepalive false", `{"Label":"com.x","KeepAlive":false}`, daemonPlist{Label: "com.x", Path: "/p"}},
+		// A conditional KeepAlive (SuccessfulExit, PathState, ...) relaunches
+		// after a signal too; launchctl print does not always say keepalive.
+		{"keepalive conditions", `{"Label":"com.x","KeepAlive":{"SuccessfulExit":false}}`, daemonPlist{Label: "com.x", Path: "/p", KeepAlive: true}},
+		{"keepalive empty dict", `{"Label":"com.x","KeepAlive":{}}`, daemonPlist{Label: "com.x", Path: "/p"}},
+		{"disabled by default", `{"Label":"com.x","Disabled":true}`, daemonPlist{Label: "com.x", Path: "/p", Disabled: true}},
 	}
 	for _, tt := range tests {
-		if got := launchdStopPlan(tt.job); got != tt.want {
-			t.Errorf("%s: launchdStopPlan(%+v) = %v, want %v", tt.name, tt.job, got, tt.want)
+		got, err := parseDaemonPlistJSON("/p", []byte(tt.json))
+		if err != nil || got != tt.want {
+			t.Errorf("%s: got %+v, %v; want %+v", tt.name, got, err, tt.want)
 		}
+	}
+	if _, err := parseDaemonPlistJSON("/p", []byte(`{"RunAtLoad":true}`)); err == nil {
+		t.Errorf("a plist without a Label must be an error")
+	}
+}
+
+func TestLaunchdStopPlan(t *testing.T) {
+	installed := &daemonPlist{Label: "x", Path: "/Library/LaunchDaemons/x.plist"}
+	installedKeepAlive := &daemonPlist{Label: "x", Path: "/Library/LaunchDaemons/x.plist", KeepAlive: true}
+	tests := []struct {
+		name  string
+		job   launchdJob
+		plist *daemonPlist
+		want  launchdStopAction
+	}{
+		{"no keepalive: signal it", launchdJob{Path: "/Library/LaunchDaemons/x.plist"}, installed, launchdStopKill},
+		// launchd relaunches a KeepAlive job after a signal; only bootout stops it,
+		// and Start bootstraps it again from its plist in /Library/LaunchDaemons.
+		{"keepalive with its plist installed: boot out", launchdJob{Path: "/Library/LaunchDaemons/x.plist", KeepAlive: true}, installed, launchdStopBootout},
+		{"conditional keepalive from the plist: boot out", launchdJob{Path: "/Library/LaunchDaemons/x.plist"}, installedKeepAlive, launchdStopBootout},
+		{"keepalive elsewhere: refuse", launchdJob{Path: "/System/Library/LaunchDaemons/com.apple.syslogd.plist", KeepAlive: true}, nil, launchdStopRefuse},
+		// The plist was deleted (or now carries another label) after the job
+		// loaded: booting it out would leave nothing for Start to load.
+		{"keepalive, plist gone: refuse", launchdJob{Path: "/Library/LaunchDaemons/x.plist", KeepAlive: true}, nil, launchdStopRefuse},
+		{"keepalive, label now in another plist: refuse", launchdJob{Path: "/Library/LaunchDaemons/x.plist", KeepAlive: true}, &daemonPlist{Label: "x", Path: "/Library/LaunchDaemons/y.plist"}, launchdStopRefuse},
+		{"keepalive with no path: refuse", launchdJob{KeepAlive: true}, nil, launchdStopRefuse},
+	}
+	for _, tt := range tests {
+		if got := launchdStopPlan(tt.job, tt.plist); got != tt.want {
+			t.Errorf("%s: launchdStopPlan(%+v, %+v) = %v, want %v", tt.name, tt.job, tt.plist, got, tt.want)
+		}
+	}
+}
+
+// bootstrap already runs a RunAtLoad job; a kickstart after a short one
+// exits would run it a second time.
+func TestLaunchdStartNeedsKickstart(t *testing.T) {
+	if launchdStartNeedsKickstart(daemonPlist{RunAtLoad: true}) {
+		t.Errorf("RunAtLoad job kickstarted after bootstrap")
+	}
+	if !launchdStartNeedsKickstart(daemonPlist{}) {
+		t.Errorf("on-demand job not kickstarted after bootstrap")
 	}
 }
 
 func TestLaunchdUnloadedDaemons(t *testing.T) {
 	listed := []ServiceInfo{{Name: "com.breezelab.svc", Status: "Running"}}
-	plists := map[string]string{
-		"com.breezelab.svc":       "/Library/LaunchDaemons/com.breezelab.svc.plist",
-		"com.breezelab.notloaded": "/Library/LaunchDaemons/com.breezelab.notloaded.plist",
-		"com.breezelab.off":       "/Library/LaunchDaemons/off.plist",
+	plists := map[string]daemonPlist{
+		"com.breezelab.svc":       {Label: "com.breezelab.svc", Path: "/Library/LaunchDaemons/com.breezelab.svc.plist"},
+		"com.breezelab.notloaded": {Label: "com.breezelab.notloaded", Path: "/Library/LaunchDaemons/com.breezelab.notloaded.plist"},
+		"com.breezelab.off":       {Label: "com.breezelab.off", Path: "/Library/LaunchDaemons/off.plist"},
+		"com.breezelab.default":   {Label: "com.breezelab.default", Path: "/Library/LaunchDaemons/default.plist", Disabled: true},
+		"com.breezelab.reenabled": {Label: "com.breezelab.reenabled", Path: "/Library/LaunchDaemons/re.plist", Disabled: true},
 	}
-	got := launchdUnloadedDaemons(listed, plists, map[string]bool{"com.breezelab.off": true})
+	// print-disabled overrides win over the plist's own Disabled key.
+	overrides := map[string]bool{"com.breezelab.off": true, "com.breezelab.reenabled": false}
+	got := launchdUnloadedDaemons(listed, plists, overrides)
+	// No Path: the plist is the job's configuration, not its executable.
 	want := []ServiceInfo{
-		{Name: "com.breezelab.notloaded", DisplayName: "com.breezelab.notloaded", Status: "Stopped", StartupType: "Automatic", Path: "/Library/LaunchDaemons/com.breezelab.notloaded.plist"},
-		{Name: "com.breezelab.off", DisplayName: "com.breezelab.off", Status: "Stopped", StartupType: "Disabled", Path: "/Library/LaunchDaemons/off.plist"},
+		{Name: "com.breezelab.default", DisplayName: "com.breezelab.default", Status: "Stopped", StartupType: "Disabled"},
+		{Name: "com.breezelab.notloaded", DisplayName: "com.breezelab.notloaded", Status: "Stopped", StartupType: "Automatic"},
+		{Name: "com.breezelab.off", DisplayName: "com.breezelab.off", Status: "Stopped", StartupType: "Disabled"},
+		{Name: "com.breezelab.reenabled", DisplayName: "com.breezelab.reenabled", Status: "Stopped", StartupType: "Automatic"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)

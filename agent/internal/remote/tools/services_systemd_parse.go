@@ -23,11 +23,9 @@ func parseSystemctlListUnits(output string) ([]systemdUnitRow, error) {
 	var rows []systemdUnitRow
 	scanner := newBoundedScanner(output)
 	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" || strings.HasPrefix(line, "UNIT") {
-			continue
-		}
-		fields := strings.Fields(line)
+		// The header ("UNIT LOAD ...") and the legend lines are not .service
+		// units, so the suffix check drops them; a unit may start with "UNIT".
+		fields := strings.Fields(scanner.Text())
 		if len(fields) < 4 || !strings.HasSuffix(fields[0], ".service") {
 			continue
 		}
@@ -97,11 +95,9 @@ func systemdStartupType(state string) string {
 // (foo@.service) and aliases are not services of their own. startupFor is
 // the per-unit fallback for loaded units without a unit-file row of their
 // own (instances of a template).
-func buildSystemdServices(rows []systemdUnitRow, unitFiles map[string]string, startupFor func(unit string) string) []ServiceInfo {
+func buildSystemdServices(rows []systemdUnitRow, unitFiles map[string]string, ids map[string]string, startupFor func(unit string) string) []ServiceInfo {
 	services := make([]ServiceInfo, 0, len(rows)+len(unitFiles))
-	loaded := make(map[string]bool, len(rows))
 	for _, row := range rows {
-		loaded[row.Unit] = true
 		var startup string
 		if row.Load == "masked" {
 			startup = "Masked"
@@ -119,15 +115,12 @@ func buildSystemdServices(rows []systemdUnitRow, unitFiles map[string]string, st
 		})
 	}
 
-	unloaded := make([]string, 0, len(unitFiles))
-	for unit, state := range unitFiles {
-		if loaded[unit] || state == "alias" || strings.HasSuffix(unit, "@.service") || !strings.HasSuffix(unit, ".service") {
+	for _, unit := range unloadedSystemdUnits(rows, unitFiles) {
+		// An alias of another unit (older systemd lists it with its target's
+		// state, not "alias") is that unit, listed already or on its own row.
+		if id, ok := ids[unit]; ok && id != unit {
 			continue
 		}
-		unloaded = append(unloaded, unit)
-	}
-	sort.Strings(unloaded)
-	for _, unit := range unloaded {
 		name := listedServiceName(unit)
 		services = append(services, ServiceInfo{
 			Name:        name,
@@ -137,6 +130,45 @@ func buildSystemdServices(rows []systemdUnitRow, unitFiles map[string]string, st
 		})
 	}
 	return services
+}
+
+// unloadedSystemdUnits returns, sorted, the installed service unit files that
+// list-units did not show. Templates and units listed as aliases are left out.
+func unloadedSystemdUnits(rows []systemdUnitRow, unitFiles map[string]string) []string {
+	loaded := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		loaded[row.Unit] = true
+	}
+	unloaded := make([]string, 0, len(unitFiles))
+	for unit, state := range unitFiles {
+		if loaded[unit] || state == "alias" || strings.HasSuffix(unit, "@.service") {
+			continue
+		}
+		unloaded = append(unloaded, unit)
+	}
+	sort.Strings(unloaded)
+	return unloaded
+}
+
+// resolveSystemdIDs reads `systemctl show --property=Id -- <units...>` and
+// maps each requested unit to the unit it resolves to.
+// systemd prints one Id= line per unit, in request order. Output that does
+// not line up with the request returns nil (resolution unknown).
+func resolveSystemdIDs(units []string, output string) map[string]string {
+	var resolved []string
+	for _, line := range strings.Split(output, "\n") {
+		if id, ok := strings.CutPrefix(strings.TrimSpace(line), "Id="); ok {
+			resolved = append(resolved, id)
+		}
+	}
+	if len(resolved) != len(units) {
+		return nil
+	}
+	ids := make(map[string]string, len(units))
+	for i, unit := range units {
+		ids[unit] = resolved[i]
+	}
+	return ids
 }
 
 func systemdUnitName(name string) string {
