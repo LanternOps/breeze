@@ -82,17 +82,14 @@ helperRoutes.use('*', helperAuth);
 
 // #13240: a policy that turns the assistant off is enforced here, not only by
 // the tabs Assist shows. The routes that start or drive an assistant turn
-// refuse; Assist itself, the session list, history, close and flag still work.
+// refuse (each lists it first in its own chain); Assist itself, the session
+// list, history, close and flag still work.
 const requireAssistant: MiddlewareHandler = async (c, next) => {
   if (c.get('helperSettings')?.assistantEnabled === false) {
     return c.json({ error: 'The assistant is turned off for this device.', code: 'assistant_off' }, 403);
   }
   await next();
 };
-helperRoutes.post('/chat/sessions', requireAssistant);
-helperRoutes.post('/chat/sessions/:id/messages', requireAssistant);
-helperRoutes.post('/chat/sessions/:id/tool-results', requireAssistant);
-helperRoutes.post('/screenshots', requireAssistant);
 
 // ============================================
 // Helper Pre-flight Checks
@@ -286,6 +283,7 @@ function generateSessionTitle(content: string): string {
 
 helperRoutes.post(
   '/chat/sessions',
+  requireAssistant,
   zValidator('json', z.object({
     helperUser: z.string().max(100).optional(),
     clientTools: clientToolsSchema.optional(),
@@ -375,6 +373,7 @@ helperRoutes.post(
 
 helperRoutes.post(
   '/chat/sessions/:id/messages',
+  requireAssistant,
   zValidator('json', z.object({
     content: z.string().min(1).max(10000),
   })),
@@ -600,6 +599,7 @@ helperRoutes.post(
 
 helperRoutes.post(
   '/chat/sessions/:id/tool-results',
+  requireAssistant,
   zValidator('json', z.object({
     toolUseId: z.string().min(1).max(200),
     output: z.unknown().optional(),
@@ -809,6 +809,7 @@ helperRoutes.get('/config', async (c) => {
 
 helperRoutes.post(
   '/screenshots',
+  requireAssistant,
   zValidator('json', z.object({
     imageBase64: z.string().max(2_000_000),
     width: z.number().int().min(1).max(10000),
