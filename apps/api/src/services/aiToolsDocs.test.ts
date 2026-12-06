@@ -442,6 +442,13 @@ describe('searchDocsIndex — feature maturity registry', () => {
     expect(titlesOf(searchDocsIndex(MATURITY_FIXTURE, 'mailbox sync'))).toContain('Title: Renamed Feature');
   });
 
+  it('drops a not-previewed page within a section filter too', () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    expect(titlesOf(searchDocsIndex(MATURITY_FIXTURE, 'mailbox', 'backup'))).toEqual(['Title: Backup Overview']);
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+    expect(titlesOf(searchDocsIndex(MATURITY_FIXTURE, 'mailbox', 'backup'))).toContain('Title: Cloud-to-Cloud Backup');
+  });
+
   it('leaves a page with no feature key unchanged whether or not anything is previewed', () => {
     for (const previewed of ['', 'c2c_backup']) {
       vi.stubEnv('BREEZE_PREVIEW_FEATURES', previewed);

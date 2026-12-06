@@ -174,6 +174,26 @@ describe('drPlanWrites — step types of features hidden by default', () => {
     expect(result.status).toBe('written');
   });
 
+  it('refuses an update that moves a group with no stored step type to a hidden one', async () => {
+    queueReads(LOCKED, NO_EXECUTION, [{ restoreConfig: {} }]);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_instant_boot' } },
+    });
+    expect(result).toEqual({ status: 'step_type_unavailable' });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('reports group_not_found when the stored group is not in this plan and org', async () => {
+    queueReads(LOCKED, NO_EXECUTION, []);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_instant_boot' } },
+    });
+    expect(result).toEqual({ status: 'group_not_found' });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
   it('refuses an update that swaps one hidden step type for another', async () => {
     queueReads(LOCKED, NO_EXECUTION, [{ restoreConfig: { commandType: 'vm_instant_boot' } }]);
     const result = await updateDrPlanGroup({

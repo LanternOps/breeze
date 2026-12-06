@@ -183,6 +183,26 @@ describe('generateSecurityCompliancePostureReport', () => {
     expect((result.summary as any).controls.backupConfigured).toBe(true);
   });
 
+  it.each([
+    ['previewed', 'c2c_backup', true],
+    ['not previewed', '', false],
+  ] as const)('counts native Cloud Backup toward backupConfigured only while c2c_backup is %s', async (_label, preview, expected) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', preview);
+    mockGeneratorQueries({ 8: [] }, { noPartner: true });
+    vi.mocked(db.select).mockReset(); // drop the positional queue
+    // Keyed on the select shape, not on query order: the organization, one device, and an
+    // active Cloud Backup connection ({ status, provider }); every other query is empty.
+    vi.mocked(db.select).mockImplementation(((selection: Record<string, unknown> | undefined) => {
+      const keys = selection ? Object.keys(selection).sort().join(',') : '';
+      if (keys === 'id,name,partnerId') return selectChain([{ id: ORG, name: 'Acme Co', partnerId: null }]);
+      if (selection && 'hostname' in selection) return selectChain([{ id: 'dev-1', hostname: 'pc-1', osType: 'windows', siteName: 'HQ' }]);
+      if (keys === 'provider,status') return selectChain([{ status: 'active', provider: 'm365' }]);
+      return selectChain([]);
+    }) as never);
+    const result = await generateSecurityCompliancePostureReport(ORG, {});
+    expect((result.summary as any).controls.backupConfigured).toBe(expected);
+  });
+
   it('keeps endpoint backup unconfigured with provider SaaS evidence alone', async () => {
     mockGeneratorQueries({ 8: [] });
     vi.mocked(db.select).mockImplementation(((selection: Record<string, unknown>) => selectChain(selection?.accountType ? [{

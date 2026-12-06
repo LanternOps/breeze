@@ -226,7 +226,8 @@ function planWriteRefusal(c: Context, result: Exclude<DrPlanWriteResult<unknown>
       return c.json({
         error: GROUP_HAS_DEPENDENTS_MESSAGE,
         code: 'dr_plan_group_has_dependents',
-      }, 409);    // Same status and code as execution start refusing the plan.
+      }, 409);
+    // Same status and code as execution start refusing the plan.
     case 'step_type_unavailable':
       return c.json({ error: DR_STEP_TYPE_UNAVAILABLE, code: DR_STEP_TYPE_UNAVAILABLE }, 400);
   }

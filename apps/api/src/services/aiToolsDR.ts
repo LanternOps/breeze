@@ -232,7 +232,8 @@ function planWriteReply<T>(result: DrPlanWriteResult<T>, key: 'plan' | 'group'):
     case 'invalid_dependency':
       return JSON.stringify({ error: DEPENDS_ON_GROUP_DENIED });
     case 'group_has_dependents':
-      return JSON.stringify({ error: GROUP_HAS_DEPENDENTS_MESSAGE });    // Same answer as execute_dr_plan refusing the plan.
+      return JSON.stringify({ error: GROUP_HAS_DEPENDENTS_MESSAGE });
+    // Same answer as execute_dr_plan refusing the plan.
     case 'step_type_unavailable':
       return JSON.stringify({ error: DR_STEP_TYPE_UNAVAILABLE });
   }
