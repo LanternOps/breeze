@@ -36,6 +36,7 @@ import { previewPartnerGroup } from '../services/partnerGroupPreview';
 import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGroupEvaluationState';
 import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
+import { unconvertedSavedFiltersHandler } from './groupsUnconverted';
 import { ERROR_CODES } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
@@ -568,6 +569,15 @@ groupRoutes.get(
 
     return c.json({ data, total: data.length });
   }
+);
+
+// GET /unconverted-saved-filters - saved filters the conversion leaves
+// unconverted, with the reason (#13184 C10). Before `/:id`, which would take it.
+groupRoutes.get(
+  '/unconverted-saved-filters',
+  requireScope('organization', 'partner', 'system'),
+  requireGroupRead,
+  unconvertedSavedFiltersHandler,
 );
 
 // GET /:id - Get single group
