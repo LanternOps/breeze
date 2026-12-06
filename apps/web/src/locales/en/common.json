@@ -241,10 +241,6 @@
     },
     "help": "Help",
     "more": "More",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "This feature is in early access. Functionality may change, and some operations may not work as expected. Not recommended for production use without testing."
-    },
     "mcp": {
       "connecting": "Connecting an AI agent?",
       "title": "Direct your AI agent here",

@@ -266,7 +266,16 @@ const createProviderSchema = z.object({
   ownerScope: z.enum(['organization', 'partner']).default('organization'),
   orgId: z.string().guid().optional(),
   name: z.string().min(1).max(255),
-  type: z.enum(['oidc', 'saml']),
+  // Providers are set up with OpenID Connect only. SAML sign-in is not
+  // implemented (login, link, re-auth and test all refuse a SAML row), so a
+  // `saml` provider could never be used; reject it explicitly instead of
+  // storing a dead row. Rows already stored as `saml` (the DB enum keeps the
+  // value) stay listable, readable, editable and deletable. PATCH does not use
+  // this rule: a provider's type is immutable after creation (see
+  // updateProviderSchema and the PATCH handler).
+  type: z.literal('oidc', {
+    error: 'Only OIDC providers are accepted; SAML is not supported.'
+  }),
   preset: presetSchema,
   issuer: nullableOptional(z.string().url()),
   clientId: z.string().optional(),
@@ -293,12 +302,21 @@ const createProviderSchema = z.object({
 // key that has no column and throws at runtime. PATCH never applied a preset
 // anyway — omit it. (Same class as the ownerScope omit above.)
 const updateProviderSchema = createProviderSchema
-  .omit({ orgId: true, ownerScope: true, preset: true })
+  .omit({ orgId: true, ownerScope: true, preset: true, type: true })
   .partial()
-  // #4068: confirm-through for the lockout guard. NOT a column — must be
-  // stripped before the `...body` spread into db.update().set() (same class
-  // as the `preset` omit above).
-  .extend({ acknowledgeLockout: z.boolean().optional() });
+  .extend({
+    // A provider's type is immutable after creation. PATCH may repeat the
+    // STORED type (an edit form opened before an upgrade still sends it); the
+    // PATCH handler rejects any other value against the row, the one place
+    // that rule lives. Never a column write: stripped before the update.
+    type: z.enum(['oidc', 'saml']).optional(),
+    // #4068: confirm-through for the lockout guard. NOT a column — must be
+    // stripped before the `...body` spread into db.update().set() (same class
+    // as the `preset` omit above).
+    acknowledgeLockout: z.boolean().optional()
+  });
+
+const PROVIDER_TYPE_IMMUTABLE_MESSAGE = "A provider's type cannot be changed after creation.";
 const tokenExchangeSchema = z.object({
   code: z.string().min(1)
 });
@@ -1195,8 +1213,10 @@ ssoRoutes.patch(
   const auth = c.get('auth') as AuthContext;
   const { id: providerId } = c.req.valid('param');
   // acknowledgeLockout is a request-level confirmation, not a column — keep it
-  // out of `body`, which is spread straight into db.update().set().
-  const { acknowledgeLockout, ...body } = c.req.valid('json');
+  // out of `body`, which is spread straight into db.update().set(). `type` is
+  // immutable (checked against the stored row below), so it never reaches the
+  // update either.
+  const { acknowledgeLockout, type: requestedType, ...body } = c.req.valid('json');
 
   const existing = await withAuthDbAccessContext(auth, async () => {
     const [row] = await db
@@ -1224,6 +1244,16 @@ ssoRoutes.patch(
 
   if (!canWriteProviderRow(auth, existing)) {
     return c.json({ error: 'Access denied' }, 403);
+  }
+
+  // A provider's type is immutable after creation: repeating the stored type
+  // is a no-op, anything else is refused. `existing` was read in the caller's
+  // DB access context above. Same body shape as a schema validation 400.
+  if (requestedType !== undefined && requestedType !== existing.type) {
+    return c.json({
+      error: `type: ${PROVIDER_TYPE_IMMUTABLE_MESSAGE}`,
+      details: { formErrors: [], fieldErrors: { type: [PROVIDER_TYPE_IMMUTABLE_MESSAGE] } }
+    }, 400);
   }
 
   // #4068: this PATCH is one of the two transitions that make enforcement live
@@ -1310,7 +1340,7 @@ ssoRoutes.patch(
   // withAuthDbAccessContext) — do not add a db op to this block.
   const issuerChanged = body.issuer !== undefined && body.issuer !== existing.issuer;
   const rediscovered: Partial<typeof ssoProviders.$inferInsert> = {};
-  if (issuerChanged && (body.type ?? existing.type) === 'oidc') {
+  if (issuerChanged && existing.type === 'oidc') {
     // The web form resubmits every field, so a blanked Issuer arrives as
     // issuer:'' → null (nullableOptional). An OIDC provider cannot function
     // without an issuer, and discoverOIDCConfig(null) would null-deref into an

@@ -48,6 +48,10 @@ export const CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
   // step-up challenge.
   'Mcp-Session-Id',
   'WWW-Authenticate',
+  // Retirement notices on deprecated endpoints (RFC 9745, RFC 8594).
+  'Deprecation',
+  'Sunset',
+  'Link',
 ]);
 
 export const CORS_MIDDLEWARE_OPTIONS: Parameters<typeof cors>[0] = {

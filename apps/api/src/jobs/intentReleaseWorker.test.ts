@@ -1778,6 +1778,33 @@ describe('releaseApprovedIntent', () => {
       expect(metricsMock.recordActionIntentMetric).toHaveBeenCalledWith(intent.source, intent.actionName, 'executed');
     });
 
+    // Feature maturity registry: an approved intent for a hidden feature's tool (the feature was
+    // hidden after approval) fails terminally before any dispatch, and the server log says why.
+    // Fixture index: no hidden feature owns a tool yet.
+    it('tool_unavailable: a hidden feature\'s tool is refused terminally, never executed', async () => {
+      const { _setAiToolFeatureIndexForTest } = await import('../services/aiToolEnvGates');
+      const intent = baseIntent();
+      _setAiToolFeatureIndexForTest(new Map([[intent.actionName, 'asset_circuits']]));
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        primeThroughRevalidation(intent);
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true); // executing -> failed
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
+        expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+          intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_unavailable' }),
+        );
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`[featureMaturity] refused released intent ${intent.id}`));
+      } finally {
+        _setAiToolFeatureIndexForTest(null);
+        vi.unstubAllEnvs();
+        warn.mockRestore();
+      }
+    });
+
     // Topology M4-D3 (#6000): a tool whose pin is MANDATORY never inherits the
     // "NULL digest means nothing to check" fallback.
     it('digest_required: diagnose_connectivity with no pinned digest fails before any recompute or execution', async () => {

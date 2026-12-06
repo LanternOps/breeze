@@ -522,6 +522,121 @@ describe("server-only releases", () => {
       );
     });
 
+    it("keeps a versioned copy of each directory under <prefix>/versions/<volume VERSION> (#12843)", async () => {
+      localEnv("0.118.0");
+      process.env.BREEZE_VERSION = "0.118.2";
+      process.env.BREEZE_BINARIES_VERSION = "0.118.0";
+      registrationRows(complete);
+      s3Mocks.isS3Configured.mockReturnValue(true);
+      vi.stubGlobal("fetch", vi.fn());
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "log").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      const prefixes = s3Mocks.syncDirectory.mock.calls.map((c) => c[1]);
+      expect(prefixes).toContain("agent/versions/0.118.0");
+      expect(prefixes).toContain("viewer/versions/0.118.0");
+      // Keyed by the volume's VERSION file, never the server's own version.
+      expect(prefixes.some((p: string) => p.includes("0.118.2"))).toBe(false);
+    });
+
+    it("a failed kept-copy upload is alertable (own log tag + Sentry tag) and not fatal (#12843)", async () => {
+      localEnv("0.118.0");
+      process.env.BREEZE_VERSION = "0.118.2";
+      process.env.BREEZE_BINARIES_VERSION = "0.118.0";
+      registrationRows(complete);
+      s3Mocks.isS3Configured.mockReturnValue(true);
+      s3Mocks.syncDirectory.mockImplementation(async (_dir: string, prefix: string) =>
+        prefix === "agent/versions/0.118.0"
+          ? {
+              uploaded: 0,
+              skipped: 0,
+              errors: ["breeze-agent-linux-amd64: upload failed after 3 attempt(s): InternalError; previous object deleted"],
+              failedKeys: ["agent/versions/0.118.0/breeze-agent-linux-amd64"],
+            }
+          : { uploaded: 0, skipped: 1, errors: [], failedKeys: [] },
+      );
+      vi.stubGlobal("fetch", vi.fn());
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const { captureException } = await import("./sentry");
+
+      await expect(syncBinaries()).resolves.toBeUndefined();
+
+      const errors = errorSpy.mock.calls.map((c) => String(c[0]));
+      expect(
+        errors.some((m) =>
+          m.includes("S3_VERSIONED_COPY_FAILED prefix=agent/versions/0.118.0 keys=agent/versions/0.118.0/breeze-agent-linux-amd64"),
+        ),
+      ).toBe(true);
+      // The current release's keys are a separate mirror and did not fail.
+      expect(errors.some((m) => m.includes("S3_SYNC_UPLOAD_FAILED"))).toBe(false);
+      expect(vi.mocked(captureException)).toHaveBeenCalledWith(
+        expect.any(Error),
+        undefined,
+        expect.objectContaining({ binary_s3_sync: "versioned_copy_failed", binary_s3_prefix: "agent/versions/0.118.0" }),
+      );
+    });
+
+    it("syncs kept copies without evicting an existing copy on failure, and alerts when the directory cannot be read (#12843)", async () => {
+      localEnv("0.118.0");
+      process.env.BREEZE_VERSION = "0.118.2";
+      process.env.BREEZE_BINARIES_VERSION = "0.118.0";
+      registrationRows(complete);
+      s3Mocks.isS3Configured.mockReturnValue(true);
+      s3Mocks.syncDirectory.mockImplementation(async (_dir: string, prefix: string) =>
+        prefix === "viewer/versions/0.118.0"
+          ? { uploaded: 0, skipped: 0, errors: ["Failed to read directory /x: ENOENT"], failedKeys: [], readFailed: true }
+          : { uploaded: 0, skipped: 1, errors: [], failedKeys: [] },
+      );
+      vi.stubGlobal("fetch", vi.fn());
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const { captureException } = await import("./sentry");
+
+      await syncBinaries();
+
+      // The mock factory declares (dir, prefix); the real call also passes options.
+      const calls = s3Mocks.syncDirectory.mock.calls as unknown as Array<
+        [string, string, { evictOnFailure?: boolean }?]
+      >;
+      const keptCalls = calls.filter((c) => c[1].includes("/versions/"));
+      expect(keptCalls.length).toBeGreaterThan(0);
+      for (const call of keptCalls) expect(call[2]).toEqual(expect.objectContaining({ evictOnFailure: false }));
+      // The current-release mirror keeps its eviction default.
+      const currentCalls = calls.filter((c) => !c[1].includes("/versions/"));
+      for (const call of currentCalls) expect(call[2]?.evictOnFailure).not.toBe(false);
+      expect(vi.mocked(captureException)).toHaveBeenCalledWith(
+        expect.any(Error),
+        undefined,
+        expect.objectContaining({ binary_s3_sync: "versioned_copy_failed", binary_s3_prefix: "viewer/versions/0.118.0" }),
+      );
+    });
+
+    it("keeps no versioned copy, and says why, when the volume version is not a release version (#12843)", async () => {
+      // A volume with no readable VERSION: binarySync falls back to "unknown".
+      localEnv("unknown");
+      process.env.BREEZE_VERSION = "0.118.2";
+      process.env.BREEZE_BINARIES_VERSION = "0.118.0";
+      registrationRows(complete);
+      s3Mocks.isS3Configured.mockReturnValue(true);
+      vi.stubGlobal("fetch", vi.fn());
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "log").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      const prefixes = s3Mocks.syncDirectory.mock.calls.map((c) => c[1]);
+      expect(prefixes.some((p: string) => p.includes("/versions/"))).toBe(false);
+      expect(
+        warnSpy.mock.calls.some((c) => String(c[0]).includes("not keeping a versioned S3 copy")),
+      ).toBe(true);
+    });
+
     it("local mode, hosted, volume behind the pairing: fails closed naming both versions and BREEZE_BINARIES_IMAGE_REF", async () => {
       localEnv("0.117.0");
       process.env.BINARY_EDITION = "hosted";

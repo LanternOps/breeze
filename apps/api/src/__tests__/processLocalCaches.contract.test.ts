@@ -113,6 +113,9 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/middleware/bearerTokenAuth.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/cfAccessJwt.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/cfAccessJwt.ts#cachedConfigKey': { kind: 'process-local', reason: ENV },
+  // Parse of BREEZE_PREVIEW_FEATURES, memoised on the raw env string (feature maturity registry).
+  'apps/api/src/services/featureMaturity.ts#memoKeys': { kind: 'process-local', reason: ENV },
+  'apps/api/src/services/featureMaturity.ts#memoRaw': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/clientAiEntraJwt.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/portalOidc/entraClient.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/portalOidc/googleClient.ts#cachedJwks': { kind: 'process-local', reason: JWKS },

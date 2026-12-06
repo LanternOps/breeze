@@ -241,10 +241,6 @@
     },
     "help": "Yardım",
     "more": "Daha Fazla",
-    "alpha": {
-      "label": "Alfa",
-      "disclaimer": "Bu özellik erken erişim aşamasındadır. İşlevsellik değişebilir ve bazı işlemler beklendiği gibi çalışmayabilir. Test edilmeden üretimde kullanılması önerilmez."
-    },
     "mcp": {
       "connecting": "Bir yapay zeka temsilcisine mi bağlanıyorsunuz?",
       "title": "AI temsilcinizi buraya yönlendirin",

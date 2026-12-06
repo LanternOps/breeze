@@ -3,11 +3,9 @@ import { BookOpen } from "lucide-react";
 import { DOCS_BASE_URL } from "@breeze/shared";
 import { PageHeader } from "../shared/PageHeader";
 import WebhooksPage from "../webhooks/WebhooksPage";
-import CommunicationIntegrations from "./CommunicationIntegrations";
 import PsaConnectionsPage from "../psa/PsaConnectionsPage";
 import SecurityIntegration from "./SecurityIntegration";
 import HuntressIntegration from "./HuntressIntegration";
-import MonitoringIntegration from "./MonitoringIntegration";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import M365TenantSection from "./M365TenantSection";
 import M365ActionsStaleManifestTable from "./M365ActionsStaleManifestTable";
@@ -51,10 +49,8 @@ import {
 type TabId =
   | "overview"
   | "webhooks"
-  | "notifications"
   | "psa"
   | "security"
-  | "monitoring"
   | "cloud-tenants"
   | "distributors"
   | "accounting"
@@ -72,12 +68,10 @@ const tabs: { id: TabId; labelKey: string }[] = [
   { id: "psa", labelKey: "integrationsPage.psa" },
   { id: "security", labelKey: "integrationsPage.security" },
   { id: "cloud-tenants", labelKey: "integrationsPage.cloudTenants" },
-  { id: "monitoring", labelKey: "integrationsPage.monitoring" },
   { id: "backup", labelKey: "integrationsPage.backup" },
   { id: "unifi", labelKey: "integrationsPage.unifi" },
   { id: "distributors", labelKey: "integrationsPage.distributors" },
   { id: "accounting", labelKey: "integrationsPage.accounting" },
-  { id: "notifications", labelKey: "integrationsPage.notifications" },
   { id: "webhooks", labelKey: "integrationsPage.webhooks" },
 ];
 
@@ -86,9 +80,7 @@ const tabs: { id: TabId; labelKey: string }[] = [
 const tabScope: Record<TabId, "org" | "partner" | null> = {
   overview: null,
   webhooks: "org",
-  notifications: "org",
   psa: "org",
-  monitoring: "org",
   "cloud-tenants": "org",
   security: "partner",
   distributors: "partner",
@@ -133,10 +125,8 @@ const accountingSubTabs: AccountingSubTab[] = [...ACCOUNTING_PROVIDER_IDS, "stri
 const tabDocsPaths: Record<TabId, string> = {
   overview: "/features/integrations/",
   webhooks: "/features/webhooks/",
-  notifications: "/features/notifications/",
   psa: "/features/psa-integrations/",
   security: "/features/edr-integrations/",
-  monitoring: "/features/monitoring-integrations/",
   // The docs page keeps its original slug; only the tab was renamed.
   "cloud-tenants": "/features/identity-integrations/",
   distributors: "/features/distributor-integrations/",
@@ -825,7 +815,6 @@ export default function IntegrationsPage({
             </div>
           )}
           {activeTab === "webhooks" && <WebhooksPage embedded />}
-          {activeTab === "notifications" && <CommunicationIntegrations />}
           {activeTab === "psa" && <PsaConnectionsPage embedded />}
           {activeTab === "security" && securitySubTab === "sentinelone" && (
             <SecurityIntegration />
@@ -836,7 +825,6 @@ export default function IntegrationsPage({
           {activeTab === "security" && securitySubTab === "edr" && (
             <EdrProvidersIntegration />
           )}
-          {activeTab === "monitoring" && <MonitoringIntegration />}
           {activeTab === "cloud-tenants" && cloudTenantsSubTab === "google" && (
             <GoogleWorkspaceIntegration />
           )}

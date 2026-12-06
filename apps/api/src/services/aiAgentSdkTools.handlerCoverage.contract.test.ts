@@ -16,7 +16,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { getAllRegisteredToolNames } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 
 const SOURCE = readFileSync(new URL('./aiAgentSdkTools.ts', import.meta.url), 'utf8');
 
@@ -37,7 +37,7 @@ const KNOWN_UNBACKED_DECLARATIONS: ReadonlySet<string> = new Set<string>([]);
 
 describe('createBreezeMcpServer: every makeHandler declaration is executable (execution-plane §12)', () => {
   it('every makeHandler(name) has a registered handler executeTool can dispatch', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const unbacked = [...new Set(makeHandlerNames())]
       .filter((name) => !registered.has(name))
       .filter((name) => !KNOWN_UNBACKED_DECLARATIONS.has(name))
@@ -52,7 +52,7 @@ describe('createBreezeMcpServer: every makeHandler declaration is executable (ex
   });
 
   it('KNOWN_UNBACKED_DECLARATIONS stays empty and never rots', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const stale = [...KNOWN_UNBACKED_DECLARATIONS].filter((name) => registered.has(name));
     expect(stale).toEqual([]);
     expect(KNOWN_UNBACKED_DECLARATIONS.size).toBe(0);

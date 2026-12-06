@@ -235,13 +235,19 @@ describe.each([
     expect(bucket.reads).toHaveLength(1);
   });
 
-  it('syncs each binaries directory exactly once', () => {
-    const dirs = bucket.syncCalls.map((call) => call.dir);
+  it('syncs each binaries directory exactly once, plus one kept copy for its release (#12843)', () => {
+    const current = bucket.syncCalls.filter((call) => !call.prefix.includes('/versions/'));
+    const kept = bucket.syncCalls.filter((call) => call.prefix.includes('/versions/'));
+    const dirs = current.map((call) => call.dir);
     expect(new Set(dirs).size).toBe(dirs.length);
-    const prefixes = bucket.syncCalls.map((call) => call.prefix);
+    const prefixes = current.map((call) => call.prefix);
     expect(new Set(prefixes).size).toBe(prefixes.length);
     // agent + viewer + helper, or agent + viewer when the helper shares the agent dir.
     expect(dirs).toHaveLength(sharedHelperDir ? 2 : 3);
+    // The kept copy mirrors the same directories, keyed by the volume VERSION.
+    expect(kept.map((call) => [call.dir, call.prefix])).toEqual(
+      current.map((call) => [call.dir, `${call.prefix}/versions/0.119.0`]),
+    );
   });
 });
 
