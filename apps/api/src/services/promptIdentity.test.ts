@@ -1,3 +1,4 @@
+import { calendarToSupportHours } from './businessCalendars/resolve';
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { promptIdentityBlockSchema } from '@breeze/shared/promptCatalog';
@@ -16,6 +17,8 @@ const h = vi.hoisted(() => ({
   readCachedLogo: vi.fn(),
   peekLogo: vi.fn(),
   hours: null as unknown,
+  inSavepoint: false,
+  captureException: vi.fn(),
   hoursPartnerIds: [] as string[],
 }));
 
@@ -24,6 +27,14 @@ vi.mock('../db', async () => {
   const keyed = create(() => h.rows as Record<string, TableRows>, () => h.ctx);
   return {
     db: keyed.db,
+    withDbTransaction: async (fn: () => unknown) => {
+      h.inSavepoint = true;
+      try {
+        return await fn();
+      } finally {
+        h.inSavepoint = false;
+      }
+    },
     runOutsideDbContext: async (fn: () => unknown) => {
       h.outsideContexts += 1;
       return fn();
@@ -46,6 +57,7 @@ vi.mock('../db/partnerAxisRead', () => ({
     return fn();
   },
 }));
+vi.mock('./sentry', () => ({ captureException: h.captureException }));
 vi.mock('./devicePolicyCache', () => ({
   readDevicePolicyCache: async (feature: string, deviceId: string, orgId: string | null, parse?: (v: unknown) => unknown) => {
     const hit = h.cache.get(`${feature}:${deviceId}`);
@@ -61,6 +73,10 @@ vi.mock('./businessCalendars/resolve', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./businessCalendars/resolve')>()),
   resolvePartnerSupportHours: async (_db: unknown, partnerId: string) => {
     h.hoursPartnerIds.push(partnerId);
+    if (h.hours instanceof Error) {
+      expect(h.inSavepoint).toBe(true);
+      throw h.hours;
+    }
     return h.hours;
   },
 }));
@@ -116,6 +132,7 @@ beforeEach(() => {
   h.cache.clear();
   h.cacheWrites = [];
   h.hours = null;
+  h.captureException.mockReset();
   h.hoursPartnerIds = [];
   h.loadLogo.mockReset();
   h.loadLogo.mockResolvedValue(LOGO);
@@ -318,20 +335,20 @@ describe('the support contact', () => {
   const HOURS = { timezone: 'America/Chicago', days: [{ day: 1, open: '08:00', close: '17:00' }] };
 
   it('support contact falls back to the company phone and email', () => {
-    expect(resolvePartnerSupportContact({ contact: { phone: ' 555-0100 ', email: 'office@example.test' } }))
+    expect(resolvePartnerSupportContact({ contact: { phone: ' 555-0100 ', email: 'office@example.test' } }, 'device'))
       .toEqual({ phone: '555-0100', email: 'office@example.test' });
-    expect(resolvePartnerSupportContact({ contact: { phone: '555-0100', email: 'office@example.test', supportPhone: ' 555-0199 ', supportEmail: 'help@example.test' } }))
+    expect(resolvePartnerSupportContact({ contact: { phone: '555-0100', email: 'office@example.test', supportPhone: ' 555-0199 ', supportEmail: 'help@example.test' } }, 'device'))
       .toEqual({ phone: '555-0199', email: 'help@example.test' });
-    expect(resolvePartnerSupportContact({ contact: { phone: '555-0100', supportPhone: '   ', supportEmail: '' } }))
+    expect(resolvePartnerSupportContact({ contact: { phone: '555-0100', supportPhone: '   ', supportEmail: '' } }, 'device'))
       .toEqual({ phone: '555-0100', email: null });
-    expect(resolvePartnerSupportContact(null)).toEqual({ phone: null, email: null });
-    expect(resolvePartnerSupportContact({ contact: 'x' })).toEqual({ phone: null, email: null });
+    expect(resolvePartnerSupportContact(null, 'device')).toEqual({ phone: null, email: null });
+    expect(resolvePartnerSupportContact({ contact: 'x' }, 'device')).toEqual({ phone: null, email: null });
   });
 
   it('over-long values are dropped, never truncated', () => {
-    expect(resolvePartnerSupportContact({ contact: { supportPhone: '1'.repeat(51), supportEmail: `${'a'.repeat(250)}@example.test` } }))
+    expect(resolvePartnerSupportContact({ contact: { supportPhone: '1'.repeat(51), supportEmail: `${'a'.repeat(250)}@example.test` } }, 'device'))
       .toEqual({ phone: null, email: null });
-    expect(resolvePartnerSupportContact({ contact: { supportPhone: '1'.repeat(50) } }).phone).toBe('1'.repeat(50));
+    expect(resolvePartnerSupportContact({ contact: { supportPhone: '1'.repeat(50) } }, 'device').phone).toBe('1'.repeat(50));
   });
 
   it('the identity block carries the partner contact even when the org has its own portal contact', async () => {
@@ -344,6 +361,25 @@ describe('the support contact', () => {
     expect(block).toMatchObject({ state: 'set', support: { phone: '555-0199', email: 'help@example.test', hours: HOURS } });
     expect(promptIdentityBlockSchema.safeParse(block).success).toBe(true);
     expect(h.hoursPartnerIds).toEqual([PARTNER]);
+  });
+
+  it('keeps contact without hours for a fragmented week', async () => {
+    setRows({ partner: [{ name: 'Example', settings: { contact: { supportPhone: '555-0100' } } }] });
+    h.hours = calendarToSupportHours('UTC', Array.from({ length: 15 }, (_, i) => ({
+      weekday: i % 7, startMinute: i * 30, endMinute: i * 30 + 10,
+    })));
+    const block = await buildHeartbeatPromptIdentity(args);
+    expect(block?.state === 'set' && block.support).toEqual({ phone: '555-0100' });
+  });
+
+  it('retains the identity and reports an hours lookup failure after rollback', async () => {
+    setRows({ partner: [{ name: 'Example', settings: { contact: { phone: '555-0100' } } }] });
+    h.hours = new Error('calendar query unavailable');
+    h.captureException.mockImplementation(() => expect(h.inSavepoint).toBe(false));
+    const block = await buildHeartbeatPromptIdentity(args);
+    expect(block).toMatchObject({ state: 'set', partnerName: 'Example', support: { phone: '555-0100' } });
+    expect(block).not.toHaveProperty('support.hours');
+    expect(h.captureException).toHaveBeenCalledWith(h.hours, undefined, { phase: 'prompt_identity_support_hours', partnerId: PARTNER });
   });
 
   it('omits support when phone, email and hours are all absent', async () => {

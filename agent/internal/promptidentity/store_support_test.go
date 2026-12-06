@@ -1,6 +1,8 @@
 package promptidentity
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,9 +23,9 @@ func supportFixtureBlock(t *testing.T) *HeartbeatBlock {
 	return b
 }
 
-func TestProtocolVersionIsTwo(t *testing.T) {
-	if ProtocolVersion != 2 {
-		t.Fatalf("ProtocolVersion = %d, want 2", ProtocolVersion)
+func TestBaseIdentityProtocolVersion(t *testing.T) {
+	if ProtocolVersion != 1 {
+		t.Fatalf("ProtocolVersion = %d, want 1", ProtocolVersion)
 	}
 }
 
@@ -74,6 +76,25 @@ func TestStore_IdentityWithoutSupportClearsIt(t *testing.T) {
 	}
 	if id, _ := s.Current(); id.Support == nil {
 		t.Fatal("absent block cleared support")
+	}
+}
+
+func TestStore_WarnsOncePerInvalidSupportReason(t *testing.T) {
+	var logs bytes.Buffer
+	s := Open(t.TempDir(), Options{Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	b := supportFixtureBlock(t)
+	badPhone := &SupportBlock{Phone: strings.Repeat("1", 51)}
+	badEmail := &SupportBlock{Email: "invalid"}
+	for _, support := range []*SupportBlock{badPhone, badPhone, badEmail, badPhone} {
+		b.Support = support
+		if _, _, err := s.Apply(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, reason := range []string{"support phone too long", "support email has no @"} {
+		if n := strings.Count(logs.String(), reason); n != 1 {
+			t.Fatalf("logged %q %d times, want 1", reason, n)
+		}
 	}
 }
 

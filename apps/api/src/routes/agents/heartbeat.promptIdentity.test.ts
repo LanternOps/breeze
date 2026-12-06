@@ -609,11 +609,17 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     expect(body.promptIdentity).not.toHaveProperty('support');
   });
 
-  it.each([2, 3])('a protocol version %i agent receives the support block', async (version) => {
+  it.each([
+    [1, undefined, SET_BLOCK], [2, undefined, SET_BLOCK], [3, undefined, SET_BLOCK],
+    [1, 1, WITH_SUPPORT], [2, 2, WITH_SUPPORT], [1, '1', SET_BLOCK],
+    [2, 0, SET_BLOCK], [2, 1.5, SET_BLOCK], [2, Number.MAX_SAFE_INTEGER + 1, SET_BLOCK],
+    [undefined, 1, undefined], [0, 1, undefined], ['1', 1, undefined],
+  ] as const)('additive identity claims base=%s support=%s', async (protocol, support, expected) => {
     buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
-    const body = await beat({ securityCapabilities: { promptIdentityProtocolVersion: version } });
-    expect(body.promptIdentity).toEqual(WITH_SUPPORT);
-    expect(promptIdentityBlockSchema.safeParse(body.promptIdentity).success).toBe(true);
+    const body = await beat({ securityCapabilities: {
+      promptIdentityProtocolVersion: protocol, promptIdentitySupportVersion: support,
+    } });
+    expect(body.promptIdentity).toEqual(expected);
   });
 
   it('capability 1: carries the resolved block, which parses with the shared contract', async () => {

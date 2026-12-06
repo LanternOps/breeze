@@ -954,7 +954,7 @@
     "country": "Ülke",
     "contact": "İletişim",
     "contactDescription": "MSP için birincil iletişim kişisi.",
-    "supportFallback": "Yukarıdaki şirket telefonunu veya e-posta adresini kullanmak için ilgili destek alanını boş bırakın.",
+    "supportFallback": "Son kullanıcılar destek telefon numarasını ve e-posta adresini cihazlarında ve müşteri portalında görür. Bir destek alanı boş bırakıldığında cihazlarda o alan için şirketin telefon numarası veya e-posta adresi gösterilir.",
     "contactName": "Kişi Adı",
     "email": "E-posta",
     "phone": "Telefon",

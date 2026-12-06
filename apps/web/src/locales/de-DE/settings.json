@@ -954,7 +954,7 @@
     "country": "Land",
     "contact": "Kontakt",
     "contactDescription": "Hauptansprechpartner für Ihre MSP.",
-    "supportFallback": "Lassen Sie ein Supportfeld leer, um die oben angegebene Telefonnummer oder E-Mail-Adresse des Unternehmens zu verwenden.",
+    "supportFallback": "Endnutzer sehen die Support-Telefonnummer und die Support-E-Mail-Adresse auf ihren Geräten und im Kundenportal. Bleibt ein Supportfeld leer, zeigen die Geräte dafür die Telefonnummer oder E-Mail-Adresse des Unternehmens an.",
     "contactName": "Kontaktname",
     "email": "E-Mail",
     "phone": "Telefon",

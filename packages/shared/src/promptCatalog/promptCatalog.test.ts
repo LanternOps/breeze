@@ -6,7 +6,7 @@ import localeFixture from '../fixtures/prompt-catalog/locale-negotiation.json';
 import sanitizeFixture from '../fixtures/prompt-catalog/identity-name-sanitize.json';
 import {
   PROMPT_IDENTITY_PROTOCOL_VERSION,
-  PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION,
+  PROMPT_IDENTITY_SUPPORT_VERSION,
   promptIdentityBlockSchema,
   PROMPT_CATALOG,
   PROMPT_LOCALES,
@@ -246,7 +246,7 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
 
   it('pins the capability version the agent advertises', () => {
     expect(PROMPT_IDENTITY_PROTOCOL_VERSION).toBe(1);
-    expect(PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION).toBe(2);
+    expect(PROMPT_IDENTITY_SUPPORT_VERSION).toBe(1);
   });
 });
 

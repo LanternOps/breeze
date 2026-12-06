@@ -497,16 +497,6 @@ export function normalizeRetainStateProtocolVersion(value: unknown): 0 | 1 {
 }
 
 /**
- * Normalize the prompt identity protocol (#10190 W03): whether THIS beat's
- * agent caches the response's `promptIdentity` block. Negotiate at most
- * v2 (support contact). Missing or invalid claims receive no block.
- */
-export function normalizePromptIdentityProtocolVersion(value: unknown): 0 | 1 | 2 {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) return 0;
-  return value === 1 ? 1 : 2;
-}
-
-/**
  * Normalize the only workload-inventory protocol version implemented here
  * (#3834). Absent, malformed, or a future version this server does not speak
  * is 0; the device Workloads view then reports "agent too old" rather than
@@ -3327,15 +3317,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // (#1105). A sibling of helperSettings, not inside it: native prompts need
   // the identity on a device with no helper policy.
   let promptIdentity: Awaited<ReturnType<typeof buildHeartbeatPromptIdentity>>;
-  const promptIdentityProtocol = normalizePromptIdentityProtocolVersion(data.securityCapabilities?.promptIdentityProtocolVersion);
-  if (promptIdentityProtocol >= 1 && hierarchyOutcome === 'loaded') {
+  if (data.securityCapabilities?.promptIdentityProtocolVersion && hierarchyOutcome === 'loaded') {
     try {
       promptIdentity = await buildHeartbeatPromptIdentity({
         deviceId: scoped.deviceId,
         orgId: scoped.deviceOrgId,
         partnerId: agent.partnerId,
       });
-      if (promptIdentityProtocol === 1 && promptIdentity?.state === 'set') {
+      if (!data.securityCapabilities?.promptIdentitySupportVersion && promptIdentity?.state === 'set') {
         const { support: _support, ...baseIdentity } = promptIdentity;
         promptIdentity = baseIdentity;
       }

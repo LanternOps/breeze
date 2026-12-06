@@ -954,7 +954,7 @@
     "country": "País",
     "contact": "Contacto",
     "contactDescription": "Contacto principal para su MSP.",
-    "supportFallback": "Deje un campo de soporte en blanco para usar el teléfono o el correo electrónico de la empresa indicado arriba.",
+    "supportFallback": "Los usuarios finales ven el teléfono y el correo electrónico de soporte en sus dispositivos y en el portal de clientes. Si un campo de soporte está en blanco, los dispositivos muestran el teléfono o el correo electrónico de la empresa para ese campo.",
     "contactName": "Nombre de contacto",
     "email": "Correo electrónico",
     "phone": "Teléfono",

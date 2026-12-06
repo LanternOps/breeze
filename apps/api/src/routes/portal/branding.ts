@@ -18,8 +18,7 @@ export const brandingRoutes = new Hono();
  * partner's Custom CSS applies ahead of the org's own. #9673: the logo and
  * colours resolve through resolveDocumentBrand, so the portal shows what the
  * org's quotes and invoices show (partner default, org override). The support
- * email and phone fall back to the partner's support contact, the same one
- * devices show.
+ * email and phone fall back only to the partner's explicit support fields.
  */
 function withPartnerDefaults<T extends {
   logoUrl: string | null;
@@ -29,7 +28,7 @@ function withPartnerDefaults<T extends {
   supportEmail?: string | null;
   supportPhone?: string | null;
 }>(branding: T, partner: PartnerPortalDefaults) {
-  const support = resolvePartnerSupportContact(partner.settings);
+  const support = resolvePartnerSupportContact(partner.settings, 'portal');
   return {
     ...branding,
     ...resolveDocumentBrand(branding, partner.settings),
@@ -45,7 +44,7 @@ function withPartnerDefaults<T extends {
  */
 function partnerOnlyBranding(partner: PartnerPortalDefaults): Record<string, string> | null {
   const brand = resolveDocumentBrand(undefined, partner.settings);
-  const support = resolvePartnerSupportContact(partner.settings);
+  const support = resolvePartnerSupportContact(partner.settings, 'portal');
   const entries = Object.entries({ customCss: partner.customCss, ...brand, supportPhone: support.phone, supportEmail: support.email })
     .filter((entry): entry is [string, string] => entry[1] !== null);
   return entries.length > 0 ? Object.fromEntries(entries) : null;

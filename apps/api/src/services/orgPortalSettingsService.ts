@@ -257,7 +257,7 @@ export async function getOrgPortalSettings(org: { id: string; partnerId: string 
     .from(partners)
     .where(eq(partners.id, org.partnerId))
     .limit(1);
-  const support = resolvePartnerSupportContact(partnerRow?.settings);
+  const support = resolvePartnerSupportContact(partnerRow?.settings, 'portal');
   const partnerBrand = partnerDocumentBrand(partnerRow?.settings);
   // No auto-insert on read: defaults are reported until the first PATCH.
   return {

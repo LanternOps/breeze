@@ -954,7 +954,7 @@
     "country": "Country",
     "contact": "Contact",
     "contactDescription": "Primary contact for your MSP.",
-    "supportFallback": "Leave a support field blank to use the company phone or email above.",
+    "supportFallback": "End users see the support phone and email on their devices and in the customer portal. When a support field is blank, devices show the company phone or email for that field.",
     "contactName": "Contact Name",
     "email": "Email",
     "phone": "Phone",

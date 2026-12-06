@@ -48,11 +48,10 @@ import (
 	"github.com/breeze-rmm/agent/internal/promptcatalog"
 )
 
-// ProtocolVersion is reported as securityCapabilities.promptIdentityProtocolVersion.
-//
-// Version 2 adds the optional `support` object (the partner's phone, email
-// and support hours); the server sends it to agents reporting version 2 or later.
-const ProtocolVersion = 2
+// ProtocolVersion and SupportVersion are independent heartbeat capabilities.
+// Older servers require exactly version 1 to send the base identity.
+const ProtocolVersion = 1
+const SupportVersion = 1
 
 // MaxLogoBytes caps the logo (spec §3.6: 256 KB).
 const MaxLogoBytes = 262144
@@ -289,6 +288,8 @@ type Store struct {
 	// applyMu serialises Apply and Clear; it is taken before mu and held
 	// across OnScopeChange, which runs without mu.
 	applyMu sync.Mutex
+	// Only fixed validation reasons are stored; guarded by applyMu.
+	warnedSupportErrors map[string]bool
 
 	mu     sync.Mutex
 	cur    *persistedIdentity
@@ -311,7 +312,7 @@ func Open(dataDir string, opts Options) *Store {
 	if opts.prepDir == nil {
 		opts.prepDir = config.EnsureUserReadableDir
 	}
-	s := &Store{dir: filepath.Join(dataDir, DirName), opts: opts, log: opts.Log}
+	s := &Store{dir: filepath.Join(dataDir, DirName), opts: opts, log: opts.Log, warnedSupportErrors: make(map[string]bool)}
 	if s.log == nil {
 		s.log = logging.L("promptidentity")
 	}
@@ -496,7 +497,8 @@ func (s *Store) Apply(b *HeartbeatBlock) (changed, scopeChanged bool, err error)
 	// An invalid support block costs only the support contact; a block with
 	// no support (the partner has none) clears the stored one.
 	sup, supErr := sanitizeSupport(b.Support)
-	if supErr != nil {
+	if supErr != nil && !s.warnedSupportErrors[supErr.Error()] {
+		s.warnedSupportErrors[supErr.Error()] = true
 		s.log.Warn("promptIdentity support block ignored", "error", supErr.Error())
 	}
 	next.Support = sup

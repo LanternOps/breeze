@@ -16,7 +16,7 @@ export const promptIdentitySupportHoursSchema = z.strictObject({
     .max(14),
 });
 
-/** The partner's support contact; present only for agents at PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION or later. */
+/** The partner's support contact; present only for agents advertising the separate promptIdentitySupportVersion capability. */
 export const promptIdentitySupportSchema = z.strictObject({
   phone: z.string().min(1).max(50).optional(),
   email: z.string().email().min(1).max(255).optional(),

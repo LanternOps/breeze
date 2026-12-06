@@ -954,7 +954,7 @@
     "country": "Paese",
     "contact": "Contatto",
     "contactDescription": "Contatto principale per il tuo MSP.",
-    "supportFallback": "Lascia vuoto un campo di assistenza per usare il numero di telefono o l’indirizzo email aziendale indicato sopra.",
+    "supportFallback": "Gli utenti vedono il numero di telefono e l’indirizzo email dell’assistenza sui loro dispositivi e nel portale clienti. Se un campo di assistenza è vuoto, i dispositivi mostrano il numero di telefono o l’indirizzo email aziendale per quel campo.",
     "contactName": "Nome contatto",
     "email": "email",
     "phone": "Telefono",

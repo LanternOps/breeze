@@ -104,7 +104,8 @@ export type SupportHours = {
 export type CalendarIntervalRow = { weekday: number; startMinute: number; endMinute: number };
 
 /** The most `days` entries the device identity carries. */
-const SUPPORT_HOURS_MAX_DAYS = 14;
+const SUPPORT_HOURS_MAX_WINDOWS = 14;
+const warnedFragmentedPartners = new Set<string>();
 
 function hhmm(minute: number): string | null {
   if (!Number.isInteger(minute) || minute < 0 || minute > 1439) return null;
@@ -115,9 +116,9 @@ function hhmm(minute: number): string | null {
  * Calendar intervals (weekday 0 = Sunday, minutes from local midnight) as the
  * device identity's hours (ISO weekday, Monday = 1, 'HH:MM'). An interval that
  * does not fit that shape (a malformed value) is skipped; the
- * result is null when no timezone or no entry is usable. Never throws.
+ * result is null when there is no usable schedule or the merged week exceeds the wire limit.
  */
-export function calendarToSupportHours(timezone: unknown, intervals: readonly CalendarIntervalRow[]): SupportHours | null {
+export function calendarToSupportHours(timezone: unknown, intervals: readonly CalendarIntervalRow[], partnerId?: string): SupportHours | null {
   if (typeof timezone !== 'string' || timezone.length < 1 || timezone.length > 64) return null;
   const days: SupportHours['days'] = [];
   for (const iv of intervals) {
@@ -129,7 +130,23 @@ export function calendarToSupportHours(timezone: unknown, intervals: readonly Ca
   }
   if (days.length === 0) return null;
   days.sort((a, b) => (a.day - b.day) || a.open.localeCompare(b.open));
-  return { timezone, days: days.slice(0, SUPPORT_HOURS_MAX_DAYS) };
+  const merged: SupportHours['days'] = [];
+  for (const window of days) {
+    const previous = merged.at(-1);
+    if (previous && previous.day === window.day && previous.close >= window.open) {
+      if (previous.close < window.close) previous.close = window.close;
+      continue;
+    }
+    merged.push(window);
+    if (merged.length > SUPPORT_HOURS_MAX_WINDOWS) {
+      if (partnerId && !warnedFragmentedPartners.has(partnerId)) {
+        warnedFragmentedPartners.add(partnerId);
+        console.warn('[businessCalendars] support hours omitted: more than 14 separate windows', { partnerId });
+      }
+      return null;
+    }
+  }
+  return { timezone, days: merged };
 }
 
 type HoursRow = { timezone: string; weekday: number | null; start_minute: number | null; end_minute: number | null };
@@ -154,5 +171,5 @@ export async function resolvePartnerSupportHours(
   const intervals = rows
     .filter((r) => r.weekday !== null && r.start_minute !== null && r.end_minute !== null)
     .map((r) => ({ weekday: Number(r.weekday), startMinute: Number(r.start_minute), endMinute: Number(r.end_minute) }));
-  return calendarToSupportHours(first.timezone, intervals);
+  return calendarToSupportHours(first.timezone, intervals, partnerId);
 }

@@ -115,9 +115,31 @@ describe('calendarToSupportHours', () => {
       .toEqual({ timezone: 'UTC', days: [{ day: 7, open: '00:00', close: '24:00' }] });
   });
 
-  it('caps at 14 entries', () => {
-    const intervals = Array.from({ length: 20 }, (_, i) => ({ weekday: i % 7, startMinute: i, endMinute: i + 30 }));
-    expect(calendarToSupportHours('UTC', intervals)?.days).toHaveLength(14);
+  it.each([720, 660])('merges 21 windows across seven days when the third opens at minute %i', (thirdStart) => {
+    const intervals = Array.from({ length: 7 }, (_, weekday) => [
+      { weekday, startMinute: 600, endMinute: 720 },
+      { weekday, startMinute: 480, endMinute: 600 },
+      { weekday, startMinute: thirdStart, endMinute: 780 },
+    ]).flat();
+    expect(calendarToSupportHours('UTC', intervals)?.days).toEqual(
+      Array.from({ length: 7 }, (_, i) => ({ day: i + 1, open: '08:00', close: '13:00' })),
+    );
+  });
+
+  it('omits a fragmented week and warns once per affected partner', async () => {
+    const rows = Array.from({ length: 21 }, (_, i) => ({
+      timezone: 'UTC', weekday: i % 7, start_minute: Math.floor(i / 7) * 120, end_minute: Math.floor(i / 7) * 120 + 60,
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const partner of ['fragmented-a', 'fragmented-a', 'fragmented-b']) {
+        const execute = vi.fn().mockResolvedValueOnce([{ calendar_id: 'c', revision_id: 'r' }]).mockResolvedValueOnce(rows);
+        expect(await resolvePartnerSupportHours({ execute } as never, partner)).toBeNull();
+      }
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('is null with no usable timezone or no usable entry', () => {

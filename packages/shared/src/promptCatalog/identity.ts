@@ -14,7 +14,7 @@ import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from '
  * ignores unknown keys (forward compatibility).
  *
  * - Sent only to agents whose `securityCapabilities.promptIdentityProtocolVersion`
- *   is the base or support protocol version; an absent block keeps the agent's
+ *   is a positive safe integer; an absent block keeps the agent's
  *   last-known identity (resolution failure omits the block).
  * - `state: 'cleared'` deletes the cached identity.
  * - `partnerName` is already sanitized (sanitizePromptPartnerName); absent
@@ -29,11 +29,8 @@ import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from '
  */
 export const PROMPT_IDENTITY_PROTOCOL_VERSION = 1 as const;
 
-/**
- * The first protocol version whose `set` block may carry `support`. An agent
- * that advertises only PROMPT_IDENTITY_PROTOCOL_VERSION never receives it.
- */
-export const PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION = 2 as const;
+/** Independent heartbeat claim: securityCapabilities.promptIdentitySupportVersion. */
+export const PROMPT_IDENTITY_SUPPORT_VERSION = 1 as const;
 
 /** Agent-authenticated; answers only for the current sha256, else 404. */
 export const PROMPT_IDENTITY_LOGO_ROUTE = '/api/v1/agents/:id/prompt-identity/logo?sha256=<hex>' as const;

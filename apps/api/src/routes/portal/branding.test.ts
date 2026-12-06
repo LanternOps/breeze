@@ -295,6 +295,22 @@ describe('GET /branding support contact fallback', () => {
     dbState.rows = [];
   });
 
+  it.each([
+    [{}, null, null],
+    [{ supportEmail: 'help@example.test', supportPhone: ' ' }, 'help@example.test', null],
+    [{ supportPhone: '555-0199' }, null, '555-0199'],
+  ] as const)('public branding publishes only explicit support fields %j', async (explicit, email, phone) => {
+    partnerSettingsMock.mockReturnValue({ contact: {
+      phone: '555-0100', email: 'office@example.test', ...explicit,
+    } });
+    dbState.rows = [{ orgId: ORG_ID, customDomain: 'portal.example.test', domainVerified: true, supportPhone: null, supportEmail: null }];
+    const app = new Hono();
+    app.route('/', brandingRoutes);
+    const response = await app.request('/branding/portal.example.test');
+    expect(response.status).toBe(200);
+    expect((await response.json()).branding).toMatchObject({ supportEmail: email, supportPhone: phone });
+  });
+
   it('returns partner support contact alone when the org has no branding row', async () => {
     partnerSettingsMock.mockReturnValue(partnerSettings);
     const response = await authenticatedApp.request('/branding');

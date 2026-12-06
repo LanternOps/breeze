@@ -41,11 +41,12 @@ import {
   type PromptIdentityBlock,
   type PromptIdentitySupport,
 } from '@breeze/shared/promptCatalog';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { organizations, partners, portalBranding } from '../db/schema';
 import { resolvePartnerSupportHours } from './businessCalendars/resolve';
 import { readDevicePolicyCache, writeDevicePolicyCache } from './devicePolicyCache';
+import { captureException } from './sentry';
 import { partnerDocumentBrand, resolveDocumentBrand } from './partnerDocumentBrand';
 import {
   loadPromptIdentityLogo,
@@ -144,8 +145,11 @@ export async function resolvePromptIdentity(
 
   let support: PromptIdentitySupport | undefined;
   if (options.includeSupport) {
-    const { phone, email } = resolvePartnerSupportContact(partner.settings);
-    const hours = await resolvePartnerSupportHours(db, partnerId);
+    const { phone, email } = resolvePartnerSupportContact(partner.settings, 'device');
+    const hours = await withDbTransaction(() => resolvePartnerSupportHours(db, partnerId)).catch((err: unknown) => {
+      captureException(err, undefined, { phase: 'prompt_identity_support_hours', partnerId });
+      return null;
+    });
     if (phone || email || hours) {
       support = { ...(phone ? { phone } : {}), ...(email ? { email } : {}), ...(hours ? { hours } : {}) };
     }

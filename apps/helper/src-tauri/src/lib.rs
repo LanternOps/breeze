@@ -1748,6 +1748,10 @@ fn uuid_v4() -> String {
 // Tray menu builder
 // ---------------------------------------------------------------------------
 
+fn tray_reload_baseline(rendered: &HelperConfig) -> String {
+    serde_norway::to_string(rendered).unwrap_or_default()
+}
+
 /// Tray menu item ids, in display order. The tray icon itself is always drawn
 /// (#8138) — it is the only way back to a window that starts hidden, and on
 /// Linux (appindicator) left-click does not fire, so "Open Breeze Assist" is
@@ -2174,7 +2178,7 @@ pub fn run() {
             let reload_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 // Start from the snapshot used to build the menu above.
-                let mut last_config = serde_norway::to_string(&config).unwrap_or_default();
+                let mut last_config = tray_reload_baseline(&config);
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let new_config = load_helper_config();
@@ -2423,19 +2427,18 @@ mod tests {
 
     #[test]
     fn tray_reload_uses_the_config_rendered_at_startup() {
-        // A policy can change after the initial menu is built and before the
-        // polling task starts. A second disk read there loses that update.
-        let setup = include_str!("lib.rs").split("// Periodic config reload").nth(1).unwrap();
-        let baseline = setup.split("loop {").next().unwrap();
-        assert!(!baseline.contains("load_helper_config()"), "reload discarded the rendered config");
+        let mut rendered = HelperConfig {
+            show_device_info: false,
+            portal_url: Some("https://before.example.test".into()),
+            ..HelperConfig::default()
+        };
+        let baseline = tray_reload_baseline(&rendered);
+        let snapshot: HelperConfig = serde_norway::from_str(&baseline).unwrap();
+        assert!(!snapshot.show_device_info);
+        assert_eq!(snapshot.portal_url, rendered.portal_url);
 
-        let initial = HelperConfig::default();
-        let next: HelperConfig = serde_norway::from_str(
-            "show_device_info: false\nportal_url: https://portal.example.test\n"
-        ).unwrap();
-        assert_ne!(serde_norway::to_string(&initial).unwrap(), serde_norway::to_string(&next).unwrap());
-        assert!(!tray_menu_item_ids(&next).contains(&"device_info"));
-        assert_eq!(next.portal_url.as_deref(), Some("https://portal.example.test"));
+        rendered.portal_url = Some("https://after.example.test".into());
+        assert_ne!(tray_reload_baseline(&rendered), baseline);
     }
 
     // #8487: the YAML crate was swapped (serde_yaml -> serde_norway). Pin the
