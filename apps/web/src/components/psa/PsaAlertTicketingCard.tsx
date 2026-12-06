@@ -1,3 +1,4 @@
+import MaturityBadge from '../shared/MaturityBadge';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -217,6 +218,7 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
         <h2 className="text-base font-semibold" data-testid="psa-alert-ticketing-title">
           {t('longTail.psa.PsaAlertTicketingCard.title')}
           <span className="ml-2 text-sm font-normal text-muted-foreground">{connectionName}</span>
+          <MaturityBadge feature="psa_alert_tickets" className="ml-2 align-middle" />
         </h2>
         {loadErrorAlert}
       </section>
@@ -334,6 +336,7 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
         <h2 className="text-base font-semibold" data-testid="psa-alert-ticketing-title">
           {t('longTail.psa.PsaAlertTicketingCard.title')}
           <span className="ml-2 text-sm font-normal text-muted-foreground">{connectionName}</span>
+          <MaturityBadge feature="psa_alert_tickets" className="ml-2 align-middle" />
         </h2>
         <p className="text-sm text-muted-foreground" data-testid="psa-alert-ticketing-scope-note">
           {t('longTail.psa.PsaAlertTicketingCard.scopeNote')}

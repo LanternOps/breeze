@@ -1,6 +1,6 @@
 import { isIP } from 'net';
 import { parseCimdAllowedHosts } from '../oauth/cimdHosts';
-import { MAX_BOOTSTRAP_TOKEN_TTL_MINUTES, OEM_LANES } from '@breeze/shared';
+import { MAX_BOOTSTRAP_TOKEN_TTL_MINUTES, OEM_LANES, parsePreviewFeatures } from '@breeze/shared';
 import { parseUnattendedPrincipals } from '../services/mcpUnattendedPrincipals';
 import { knownVendorPairs, VENDOR_CANARY_MAX_PARTNERS } from '../services/vendorCanary';
 import { TICKET_IMPORT_LIMIT_ENV_VARS } from '../services/ticketImport/importLimits';
@@ -661,6 +661,13 @@ const envObjectSchema = z
       .string()
       .optional()
       .describe('Set to true to let directory deprovisioning disable customer-portal sign-ins; unset = report only.'),
+    // Retention jobs that ENFORCE by default (retentionEnforceFromEnv with a
+    // true code default): operational telemetry only. Declared so
+    // collectWarnings() can tell the operator at boot what an unset flag does.
+    AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
+    SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
+    FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
+    USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -878,6 +885,8 @@ const envObjectSchema = z
     // Tool Catalog W3 (#5218). Platform kill switch for Flows, read at runtime
     // by flowsEnabled() in env.ts. Boolean-format validation only.
     FLOWS_ENABLED: z.string().optional(),
+    // Unsupported preview of hidden features; never refuses boot (collectWarnings reports it).
+    BREEZE_PREVIEW_FEATURES: z.string().optional(),
     LEARNED_NETWORKS_INGEST_ENABLED: z.string().optional(),
     // Tool catalog W04 (#5219): approval window of a parked Tier-3 flow step,
     // in hours (flowApprovalTtlHours() in env.ts). Integer 1..168 when set.
@@ -3030,6 +3039,19 @@ const envSchema = envObjectSchema
 // Inferred config type from the schema
 export type AppConfig = z.infer<typeof envSchema>;
 
+/**
+ * The only `<NAME>_RETENTION_ENFORCE` flags whose code default is `true`
+ * (retentionEnforceFromEnv(..., true)): operational telemetry. Every other
+ * retention flag defaults to report-only. `jobs/retentionEnforceDefaults.test.ts`
+ * scans every call site and fails if this list and the code disagree.
+ */
+export const RETENTION_ENFORCE_BY_DEFAULT_FLAGS = [
+  'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
+  'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
+  'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+  'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+] as const;
+
 // ---------------------------------------------------------------------------
 // Parse input
 // ---------------------------------------------------------------------------
@@ -3121,10 +3143,38 @@ interface ConfigWarning {
   message: string;
 }
 
+const MAX_LOGGED_PREVIEW_TOKENS = 5;
+/** Shaped like a feature key (or the `*` some operators try). Anything else is counted, never echoed. */
+const LOGGABLE_PREVIEW_TOKEN = /^(?:[a-z0-9_]{1,40}|\*)$/;
+
 function collectWarnings(env: Record<string, string | undefined>): ConfigWarning[] {
   const warnings: ConfigWarning[] = [];
   const nodeEnv = env.NODE_ENV ?? 'development';
   const isProduction = nodeEnv === 'production';
+
+  // BREEZE_PREVIEW_FEATURES un-hides hidden features for testing. It must never
+  // fail boot (a graduated key left in an operator's .env must not break an
+  // upgrade), so unknown or non-hidden tokens are reported and ignored.
+  {
+    const preview = parsePreviewFeatures(env.BREEZE_PREVIEW_FEATURES);
+    if (preview.keys.length > 0) {
+      warnings.push({
+        key: 'BREEZE_PREVIEW_FEATURES',
+        message: `Unsupported preview features enabled: ${preview.keys.join(', ')}; this lifts the hidden state only, permissions and other switches still apply.`,
+      });
+    }
+    if (preview.ignored.length > 0) {
+      // The tokens are operator input that could be anything (a pasted secret): only tokens
+      // shaped like a key are echoed, at most a few; the rest are counted.
+      const shown = preview.ignored.filter((t) => LOGGABLE_PREVIEW_TOKEN.test(t)).slice(0, MAX_LOGGED_PREVIEW_TOKENS);
+      const more = preview.ignored.length - shown.length;
+      const listed = shown.length > 0 ? shown.join(', ') : 'none shown';
+      warnings.push({
+        key: 'BREEZE_PREVIEW_FEATURES',
+        message: `BREEZE_PREVIEW_FEATURES ignored unknown or non-hidden keys: ${listed}${more > 0 ? ` (${more} more)` : ''}.`,
+      });
+    }
+  }
 
   // MCP_UNATTENDED_TIER3_PRINCIPALS lifts interactive approval for the named
   // principals, so a deploy that sets it must say so at boot, and an entry
@@ -3332,6 +3382,34 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       message:
         `"${env.PORTAL_DIRECTORY_DEPROVISION_ENFORCE}" is not true/1 or false/0; directory deprovisioning ` +
         'runs report-only (nothing is disabled).',
+    });
+  }
+
+  // Retention jobs that ENFORCE by default. Each reads its flag through
+  // retentionEnforceFromEnv(..., true): unset or empty enforces, false/0 opts
+  // out, and any other value runs report-only (deletion cannot be undone, so an
+  // ambiguous value fails toward counting). Say so once at boot.
+  const retentionOnDefault: string[] = [];
+  for (const key of RETENTION_ENFORCE_BY_DEFAULT_FLAGS) {
+    const raw = (env[key] ?? '').trim();
+    const value = raw.toLowerCase();
+    if (value === '') {
+      retentionOnDefault.push(key);
+    } else if (!['true', '1', 'false', '0'].includes(value)) {
+      warnings.push({
+        key,
+        message:
+          `"${raw}" is not true/1 or false/0; this retention job runs report-only ` +
+          '(it counts what it would delete and deletes nothing) although its default is to enforce.',
+      });
+    }
+  }
+  if (retentionOnDefault.length > 0) {
+    warnings.push({
+      key: 'RETENTION_ENFORCE_DEFAULTS',
+      message:
+        `${retentionOnDefault.join(', ')} not set: these retention jobs ENFORCE by default and delete rows past ` +
+        'their retention window (operational telemetry only). Set <NAME>=false to keep that job report-only.',
     });
   }
 

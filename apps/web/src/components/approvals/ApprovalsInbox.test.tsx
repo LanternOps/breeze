@@ -192,6 +192,27 @@ describe('ApprovalsInbox', () => {
     expect(screen.queryByTestId('approver-assurance-default-notice')).toBeNull();
   });
 
+  it('links a ticket-originated row to its ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: { id: 'ticket-9', number: 'T-0042' } }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    const link = await screen.findByTestId('approval-ticket-link');
+    expect(link).toHaveAttribute('href', '/tickets/ticket-9');
+    expect(link).toHaveTextContent('T-0042');
+  });
+
+  it('renders no ticket link when the row has no ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: null }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    expect(screen.queryByTestId('approval-ticket-link')).toBeNull();
+  });
+
   it('renders pending approval details', async () => {
     render(<ApprovalsInbox />);
 

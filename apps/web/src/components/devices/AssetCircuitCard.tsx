@@ -7,6 +7,7 @@ import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import FeatureGate from '../shared/FeatureGate';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -102,7 +103,19 @@ function formatBandwidth(bps: number): string {
   return `${Number((bps / 1e6).toFixed(2))} Mbps`;
 }
 
-export default function AssetCircuitCard({ subject, id }: AssetCircuitCardProps) {
+/**
+ * Circuits are a hidden feature (`asset_circuits`): the card, its reads and its
+ * WAN-role writes stay unmounted unless the server previews the feature.
+ */
+export default function AssetCircuitCard(props: AssetCircuitCardProps) {
+  return (
+    <FeatureGate feature="asset_circuits">
+      <AssetCircuitCardBody {...props} />
+    </FeatureGate>
+  );
+}
+
+function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
   const canWrite = can('devices', 'write');

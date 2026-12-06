@@ -9,6 +9,8 @@ import { getJwtClaims } from '../../lib/authScope';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { useWispEnabled } from '../../lib/wispVisibility';
 import { isNavGateVisible } from '../../lib/navGates';
+import { usePreviewFeatures } from '../../lib/featureMaturity';
+import MaturityBadge from '../shared/MaturityBadge';
 import { SETTINGS_CATALOG, SETTINGS_GROUPS, type SettingsGroup } from '../../lib/settingsCatalog';
 import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
 
@@ -28,6 +30,8 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
   const wispEnabled = useWispEnabled();
   const { enabled: toolSourcesEnabled } = useToolSourcesGate();
   const { enabled: flowsEnabled } = useFlowsGate();
+  // Hidden features the server previews (/config, loaded by the gates above).
+  const previewFeatures = usePreviewFeatures();
   const extensionNav = useExtensionNavigation();
   // An extension is loaded when its registry entry contributes navigation; the
   // hook only yields hrefs it validated as `/extensions/<name>/...`.
@@ -49,6 +53,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
       wispEnabled,
       serviceManagementMode,
       loadedExtensions,
+      previewFeatures,
     };
     const q = query.trim().toLowerCase();
     return SETTINGS_CATALOG.filter((e) => !e.sidebarOnly && (!group || e.group === group) && isNavGateVisible(e, ctx))
@@ -58,7 +63,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
         description: e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : '',
       }))
       .filter((e) => !q || `${e.title} ${e.description}`.toLowerCase().includes(q));
-  }, [isPlatformAdmin, permissions, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, group, query, t]);
+  }, [isPlatformAdmin, permissions, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, previewFeatures, group, query, t]);
 
   return (
     <div className="space-y-6" data-testid="settings-catalog">
@@ -103,7 +108,10 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
                   >
                     <Icon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="space-y-1">
-                      <span className="block font-medium">{e.title}</span>
+                      <span className="flex items-center gap-2 font-medium">
+                        <span>{e.title}</span>
+                        {e.feature && <MaturityBadge feature={e.feature} variant="tag" />}
+                      </span>
                       {e.description && (
                         <span className="block text-sm text-muted-foreground">{e.description}</span>
                       )}

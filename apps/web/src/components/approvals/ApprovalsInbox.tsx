@@ -1527,6 +1527,15 @@ export default function ApprovalsInbox() {
             >
               {approval.orgName ?? t('unknownOrganization')}
             </p>
+            {approval.ticket && (
+              <a
+                href={`/tickets/${encodeURIComponent(approval.ticket.id)}`}
+                className="text-xs font-medium text-primary underline"
+                data-testid="approval-ticket-link"
+              >
+                {t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
+              </a>
+            )}
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
               <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
                 {approval.actionLabel}

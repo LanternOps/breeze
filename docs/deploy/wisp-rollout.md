@@ -12,7 +12,7 @@ Two independent switches carry the feature:
 | Flag | Gates | Needs |
 |---|---|---|
 | `BREEZE_WISP_ENABLED` | The Wisp **engine and home**: grants, assessments, concerns, nudges, memory, specialists, `/admin/wisp`. | `IS_HOSTED=true` and `BREEZE_AI_AGENTS_ENABLED=true`. Production refuses to boot with it on otherwise. |
-| `BREEZE_WORKSPACE_ENABLED` (alias `BREEZE_WISP_CONNECTOR_ENABLED`) | Wisp's **knowledge connector** (the `ee/workspace` file/email index). The UI labels it "Wisp knowledge connector" ("Wisp Sources", "Wisp Dashboard"); its technical identity stays `workspace`. Either variable name enables it. | A Postgres image with **pgvector**. Optional: the engine runs without it. |
+| `BREEZE_WORKSPACE_ENABLED` (alias `BREEZE_WISP_CONNECTOR_ENABLED`) | Wisp's **knowledge connector** (the `ee/workspace` file/email index). The UI labels it "Knowledge connector" ("Knowledge sources", "Knowledge dashboard"); its technical identity stays `workspace`. Either variable name enables it. | A Postgres image with **pgvector**. Optional: the engine runs without it. |
 
 `BREEZE_WISP_ENABLED` never implies the connector, and the connector flag never
 enables the engine or home. Set each deliberately.

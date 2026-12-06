@@ -27,7 +27,7 @@ import { describe, expect, it } from 'vitest';
 import { TIER3_ACTIONS, TIER3_INPUT_AWARE_ACTIONS, checkGuardrails, isReadOnlyResolution } from '../aiGuardrails';
 import { TOOL_ACTION_INPUT_KEYS } from '../aiToolActionKey';
 import { toolActionEnum } from '../aiToolActions';
-import { getAllRegisteredToolNames } from '../aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from '../aiTools';
 import { toolInputSchemas } from '../aiToolSchemas';
 import { TICKET_REQUESTER_FIELD_KEYS } from '../aiToolActionKey';
 import { buildImpactSummary, genericImpactSummary, isProseImpactText } from './intentService';
@@ -188,7 +188,7 @@ function approvalGatedPairs(): Pair[] {
     const key = action === undefined ? toolName : `${toolName}:${action}`;
     if (!pairs.has(key) && checkGuardrails(toolName, input).tier === 3) pairs.set(key, { key, toolName, action, input });
   };
-  for (const toolName of getAllRegisteredToolNames()) {
+  for (const toolName of getAllRegisteredToolNamesIncludingHidden()) {
     for (const action of toolActionEnum(toolName) ?? [undefined]) add(toolName, action, actionInput(toolName, action));
   }
   for (const [toolName, actions] of Object.entries(TIER3_ACTIONS)) {
@@ -210,7 +210,7 @@ function approvalGatedPairs(): Pair[] {
  */
 function agentCardTier2Pairs(): Pair[] {
   const pairs: Pair[] = [];
-  for (const toolName of getAllRegisteredToolNames()) {
+  for (const toolName of getAllRegisteredToolNamesIncludingHidden()) {
     for (const action of toolActionEnum(toolName) ?? [undefined]) {
       const input = actionInput(toolName, action);
       const check = checkGuardrails(toolName, input);

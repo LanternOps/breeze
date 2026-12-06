@@ -1,4 +1,5 @@
 import TopologyEntry from '../topology/TopologyEntry';
+import type { FeatureKey } from "@breeze/shared";
 import { useState, useEffect, useReducer, useRef, useCallback, type ReactNode } from "react";
 import { useHashState } from "@/lib/useHashState";
 import { eventLogFilterFromHash, type EventLogFilter } from "@/lib/deviceEventLogLink";
@@ -541,6 +542,7 @@ export default function DeviceDetails({
     primary?: boolean;
     group?: string;
     count?: number;
+    feature?: FeatureKey;
   }[] = [
     // --- Summary ---
     {
@@ -763,6 +765,7 @@ export default function DeviceDetails({
       : []),
     {
       id: "playbooks",
+      feature: "playbooks",
       group: groups.management,
       label: t("deviceDetails.playbooks"),
       icon: <Activity className="h-4 w-4" />,
@@ -841,6 +844,7 @@ export default function DeviceDetails({
       icon: tab.icon,
       title: tab.title,
       count: tab.count,
+      feature: tab.feature,
       group: tab.group,
       secondary: !tab.primary,
       separator: tab.primary ? Boolean(tab.group && prev?.group !== tab.group) : undefined,

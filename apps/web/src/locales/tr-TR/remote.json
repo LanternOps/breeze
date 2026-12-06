@@ -669,8 +669,6 @@
     "stopService": "Hizmeti Durdur\n__BREEZE_TOKEN_2__ üzerindeki __BREEZE_TOKEN_1__ hizmetlerinden ",
     "summary": "{{device}} üzerindeki {{total}} hizmetten {{shown}} tanesi",
     "title": "Hizmetler",
-    "windowsOnlyDescription": "Hizmetler Yöneticisi yalnızca Windows cihazlar için kullanılabilir. {{device}}, {{os}} çalıştırıyor.",
-    "windowsOnlyTitle": "Yalnızca Windows",
     "monitorThis": "Bunu izle"
   },
   "sessionHistory": {

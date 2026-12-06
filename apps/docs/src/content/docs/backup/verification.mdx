@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 A backup you can't restore is worthless. The Verification tab helps you continuously validate that your backups are recoverable and measure how prepared each device is for a recovery scenario.
 
@@ -70,6 +71,8 @@ Breeze runs verifications automatically on a schedule:
 No setup is needed — automated verifications run as soon as backup is configured. If a device is offline when a scheduled verification window arrives, Breeze skips that run and logs the skip instead of creating a synthetic verification record.
 
 ### Scheduled test restore coverage
+
+<BetaNote feature="backup_test_restore" />
 
 Test restores are scheduled per organization, so every organization with backups gets them, whatever its size:
 

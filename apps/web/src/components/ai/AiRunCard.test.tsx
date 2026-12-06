@@ -62,6 +62,11 @@ beforeEach(() => {
 });
 
 describe('AiRunCard (spec §5.5)', () => {
+  it('the card title carries the ai_analysis_runs Beta badge', () => {
+    const { getByTestId } = render(<AiRunCard runId={RUN} initialStatus="queued" run={undefined} />);
+    expect(getByTestId('maturity-badge-ai_analysis_runs')).toBeTruthy();
+  });
+
   it('renders the queued state from the tool result before any poll returns', () => {
     const { getByTestId } = render(<AiRunCard runId={RUN} initialStatus="queued" run={undefined} />);
     expect(getByTestId('ai-run-card-status').textContent).toContain('queued');
@@ -102,6 +107,16 @@ describe('AiRunCard (spec §5.5)', () => {
       .toContain('aiRunCard.resultOnRunPage');
     expect((await findByTestId('ai-run-card-open')).getAttribute('href'))
       .toBe(`/ai-agents/runs/${RUN}`);
+  });
+
+  it('polls pollPath when given, and hides the full-run link', async () => {
+    const { findByTestId, queryByTestId } = render(
+      <AiRunCard runId={RUN} initialStatus="queued" run={undefined} pollPath="/tickets/T/ai-work/runs/R1" />,
+    );
+    await findByTestId('ai-run-card-summary');
+    expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/T/ai-work/runs/R1');
+    expect(fetchWithAuth).not.toHaveBeenCalledWith(`/ai/agents/runs/${RUN}`);
+    expect(queryByTestId('ai-run-card-open')).toBeNull();
   });
 
   it('omits that notice when the result was delivered live into this conversation', async () => {

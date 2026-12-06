@@ -14,6 +14,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import SessionPickerModal from './SessionPickerModal';
+import MaturityBadge from '../shared/MaturityBadge';
 
 /**
  * A third-party remote tool this device can be opened with, as GET
@@ -818,6 +819,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             {status === 'loginWindow'
               ? t('connectDesktopButton.loginWindow.title')
               : t('connectDesktopButton.loginWindow.unavailableTitle')}
+            {status === 'loginWindow' && <MaturityBadge feature="remote_prelogin" className="ml-2 align-middle" />}
           </p>
           <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
             {status === 'loginWindow'

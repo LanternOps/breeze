@@ -79,7 +79,7 @@ import {
   linkIdParamSchema,
 } from './schemas';
 import { AutomationReferenceAuthorizationError } from '../../services/automationReferenceAuthorization';
-import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
+import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
 import { mayArmSecurityAgents } from './securityAgentsGate';
@@ -291,7 +291,10 @@ featureLinkRoutes.post(
     // feature-link write needs. Keyed on the RESULT of the write, not the
     // feature type: an alert-threshold edit installs nothing and stays ungated.
     if (data.featureType === 'warranty' && warrantyHpCmslRequested(data.inlineSettings)) {
-      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined, {
+        // Hidden-feature rule: only a write that turns collection on where it is not in force today is refused.
+        newlyEnables: !warrantyCollectionInForce(policy),
+      });
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -704,7 +707,10 @@ featureLinkRoutes.patch(
     // whole replacement blob (warranty updates are replace, not merge — D5), so
     // the request predicate reads the post-write state directly.
     if (existingLink.featureType === 'warranty' && warrantyHpCmslRequested(data.inlineSettings)) {
-      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined, {
+        // Hidden-feature rule: the stored link already delivers collection, so this write keeps it on.
+        newlyEnables: !warrantyLinkEnablesCollection([existingLink]),
+      });
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 

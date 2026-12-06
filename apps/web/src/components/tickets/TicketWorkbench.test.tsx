@@ -788,6 +788,16 @@ describe('TicketWorkbench AI drafts (#4191, Task 11)', () => {
     expect(within(note).queryByTestId('ticket-ai-draft-reply-class')).toBeNull();
   });
 
+  it('both AI draft card headers carry the ai_helpdesk Beta badge', async () => {
+    mockDraftsApi([replyDraft, resolutionDraft]);
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+
+    for (const kind of ['reply', 'resolution_note']) {
+      const card = await screen.findByTestId(`ticket-ai-draft-${kind}`);
+      expect(within(card).getByTestId('maturity-badge-ai_helpdesk')).toBeInTheDocument();
+    }
+  });
+
   it('renders a reply and a resolution_note draft simultaneously with per-kind testids', async () => {
     mockDraftsApi([replyDraft, resolutionDraft]);
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);

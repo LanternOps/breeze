@@ -1835,6 +1835,24 @@ describe("agentVersions routes", () => {
       }
     });
 
+    // Public, unauthenticated route: a NUL byte in :version reached the
+    // agent_versions query, which Postgres rejects, so a malformed request
+    // became a database fault (500) instead of a refusal.
+    it.each([
+      ["a NUL byte", "1.0.0%00"],
+      ["a control character", "1.0.0%01"],
+      ["DEL", "1.0.0%7F"],
+    ])("400s a version with %s without querying agent_versions", async (_label, version) => {
+      vi.mocked(db.select).mockClear();
+
+      const res = await app.request(
+        `/agent-versions/${version}/download?platform=linux&arch=amd64`,
+      );
+
+      expect(res.status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
     it("rejects an unrecognized component value with 400 (componentEnum boundary)", async () => {
       const res = await app.request(
         "/agent-versions/1.0.0/download?platform=linux&arch=amd64&component=not-a-real-component",

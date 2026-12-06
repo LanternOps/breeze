@@ -62,6 +62,7 @@ export default function PamTab({
   const meta = FEATURE_META.pam;
   return (
     <FeatureTabShell
+      featureType="pam"
       title={meta.label}
       description={meta.description}
       icon={<KeyRound className="h-5 w-5" />}

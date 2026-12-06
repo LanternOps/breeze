@@ -1,6 +1,6 @@
 {
-  "title": "Approbations",
-  "description": "Examinez les actions à fort impact qui attendent votre décision.",
+  "title": "Approbations d'actions",
+  "description": "Examinez les actions d'IA et les autres demandes à fort impact qui attendent votre décision.",
   "loading": "Chargement des approbations…",
   "loadError": "Impossible de charger les approbations. Réessayez.",
   "retry": "Réessayer",
@@ -221,5 +221,6 @@
       "expired": "Expirée",
       "cancelled": "Annulée"
     }
-  }
+  },
+  "ticketLink": "Ticket nº {{number}}"
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import MaturityBadge from '../shared/MaturityBadge';
 import {
   fetchAccountingProviders,
   isAccountingProviderVisible,
@@ -97,7 +98,10 @@ export default function AccountingProviderCards({ selected, onSelect, onLoaded, 
                 blocked ? 'cursor-not-allowed opacity-50' : 'hover:bg-muted'
               } ${isSelected ? 'border-primary bg-primary/5' : 'border-border'}`}
             >
-              <div className="font-medium">{p.displayName}</div>
+              <div className="font-medium">
+                {p.displayName}
+                {p.id === 'xero' && <MaturityBadge feature="accounting_xero" className="ml-2 align-middle" />}
+              </div>
               <div className="text-sm text-muted-foreground">
                 {blocked
                   ? blockedByPendingTenant

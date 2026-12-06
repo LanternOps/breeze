@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ALERT_SEVERITIES, type AgentCeilingDto, type AgentToolCatalogDto } from '@breeze/shared';
 import CapabilityPicker from '../CapabilityPicker';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { listField } from '../agentFields';
 import { ALERT_SEVERITY_KINDS, commaSeparated, lines, toggle, type Draft } from '../agentDraft';
 
@@ -94,6 +95,9 @@ export default function WhatItDoesStep({
             set here. */}
         {draft.kind === 'helpdesk' && (
           <>
+          <div>
+            <MaturityBadge feature="ai_helpdesk" />
+          </div>
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -124,6 +128,34 @@ export default function WhatItDoesStep({
               {t('aiAgentsPage.fields.ticketWorkRunsHint')}
             </p>
           </div>
+          <fieldset className="space-y-1">
+            <legend className="text-sm">{t('aiAgentsPage.fields.ticketReplyMode')}</legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="ticket-reply-mode"
+                checked={draft.ticketReplyMode !== 'review'}
+                disabled={draft.ownerScope !== 'organization'}
+                onChange={() => patch({ ticketReplyMode: 'draft' })}
+                data-testid="ai-agent-ticket-reply-mode-draft"
+              />
+              {t('aiAgentsPage.fields.ticketReplyModeDraft')}
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="ticket-reply-mode"
+                checked={draft.ticketReplyMode === 'review'}
+                disabled={draft.ownerScope !== 'organization'}
+                onChange={() => patch({ ticketReplyMode: 'review' })}
+                data-testid="ai-agent-ticket-reply-mode-review"
+              />
+              {t('aiAgentsPage.fields.ticketReplyModeReview')}
+            </label>
+            <p className="pl-6 text-xs text-muted-foreground">
+              {t('aiAgentsPage.fields.ticketReplyModeHint')}
+            </p>
+          </fieldset>
           </>
         )}
         {draft.kind === 'patch' && (

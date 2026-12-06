@@ -1,6 +1,6 @@
 {
-  "title": "Genehmigungen",
-  "description": "Prüfen Sie Aktionen mit großer Auswirkung, die auf Ihre Entscheidung warten.",
+  "title": "Aktionsfreigaben",
+  "description": "Prüfen Sie KI-Aktionen und andere folgenreiche Anfragen, die auf Ihre Entscheidung warten.",
   "loading": "Genehmigungen werden geladen…",
   "loadError": "Genehmigungen konnten nicht geladen werden. Versuchen Sie es erneut.",
   "retry": "Erneut versuchen",
@@ -221,5 +221,6 @@
       "expired": "Abgelaufen",
       "cancelled": "Abgebrochen"
     }
-  }
+  },
+  "ticketLink": "Ticket-Nr. {{number}}"
 }

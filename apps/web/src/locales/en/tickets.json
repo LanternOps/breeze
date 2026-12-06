@@ -161,6 +161,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "AI assistant",
+    "aiReplyApprovedBy": "approved by {{name}}",
     "empty": "No activity yet.",
     "commentDeleted": "{{author}} — deleted",
     "commentFallback": "A comment",
@@ -634,6 +636,30 @@
       "sent": "Draft sent",
       "discardFailed": "Could not discard the AI draft.",
       "discarded": "Draft discarded",
+      "sendAsAi": "Send as AI assistant",
+      "sendingAsAi": "Sending…",
+      "reviewHint": "Sent as the AI assistant, approved by you",
+      "recipient": "To: {{recipient}}",
+      "notApprover": "You can't approve this reply. Use Send as me.",
+      "heldTitle": "Not sent as the AI assistant",
+      "stepUpHint": "Confirm on your approver device to send.",
+      "stepUpNeedsDevice": "Set up an approver device to send as the AI assistant, or use Send as me.",
+      "pendingSent": "Approved. The reply will appear in a moment.",
+      "hold": {
+        "reply_requester_unverified": "The requester's identity is not verified, so a technician should reply.",
+        "reply_sensitive_topic": "The ticket mentions a sensitive topic, so a technician should reply.",
+        "reply_class_not_allowed": "This kind of reply is not allowed to be sent by the AI assistant.",
+        "reply_recipient_mismatch": "The reply would not go to the ticket requester, so it was not sent.",
+        "reply_consecutive_limit": "The AI assistant has already sent several replies in a row on this ticket.",
+        "reply_daily_cap": "Today's limit of AI assistant replies has been reached.",
+        "reply_loop_suspected": "The conversation looks like an automated loop, so a technician should reply.",
+        "reply_multi_requester_ticket": "This ticket has more than one requester, so a technician should reply.",
+        "reply_claim_unsupported": "The draft makes a claim the ticket does not support.",
+        "reply_intent_invalid": "The approval no longer matches this reply. Review it and try again.",
+        "reply_mode_inactive": "AI assistant replies are no longer in review mode for this organization.",
+        "reply_channel_unpinned": "This ticket's email channel is not set up for AI assistant replies.",
+        "reply_content_disallowed": "The reply contains a link or content that is not allowed."
+      },
       "replyClass": {
         "info_request": "Asks for information",
         "status_update": "Status update",
@@ -834,7 +860,7 @@
     "incident": "Incident",
     "service_request": "Service request",
     "problem": "Problem",
-    "change": "Change"
+    "change": "Change request"
   },
   "ticketLinks": {
     "title": "Related tickets",
@@ -967,6 +993,24 @@
       "linkCount_one": "{{count}} linked",
       "linkCount_other": "{{count}} linked",
       "approvals": "Approvals"
+    }
+  },
+  "ticketWork": {
+    "title": "AI diagnosis",
+    "diagnose": "Diagnose",
+    "tryAgain": "Try again",
+    "limitReached": "This ticket has used its 3 diagnosis runs.",
+    "refused": {
+      "device_link_untrusted": "Confirm the device on this ticket first.",
+      "no_device": "Link a device to this ticket first.",
+      "stage_disabled": "AI diagnosis is not turned on for this organization.",
+      "agent_off": "The helpdesk agent is turned off for this organization.",
+      "run_active": "A diagnosis is already running.",
+      "ticket_run_ceiling": "This ticket has used its 3 diagnosis runs.",
+      "ticket_closed": "This ticket is resolved or closed.",
+      "ticket_work_run_active": "A diagnosis is already running.",
+      "ticket_work_ceiling": "This ticket has used its 3 diagnosis runs.",
+      "other": "AI diagnosis could not start."
     }
   }
 }
