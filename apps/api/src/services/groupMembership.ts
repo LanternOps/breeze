@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { FilterConditionGroup } from './filterEngine';
 import { db, getCurrentDbAccessContext, hasDbAccessContext, runAfterDbContextCommit } from '../db';
 import { deviceGroups, deviceGroupMemberships, devices, groupMembershipLog, organizations } from '../db/schema';
@@ -231,12 +231,6 @@ function sameFieldSet(left: string[], right: string[]): boolean {
   if (left.length !== right.length) return false;
   const rightSet = new Set(right);
   return left.every(field => rightSet.has(field));
-}
-
-function hasFieldOverlap(filterFields: string[], changedFields: string[]): boolean {
-  if (filterFields.length === 0 || changedFields.length === 0) return false;
-  const changedSet = new Set(changedFields);
-  return filterFields.some(field => changedSet.has(field));
 }
 
 async function ensureFilterFieldsUsed(
@@ -669,16 +663,21 @@ export async function evaluateDeviceGroupMemberships(
   if (!options.all && changedFields.length === 0) return summary;
   const device = await readEvaluationDevice(deviceId);
   if (!device) return summary;
+  // Candidates are chosen in SQL from the stored field list (#13184 C6): every
+  // group for a created device or a site change, otherwise the groups whose
+  // field list overlaps the changed fields. A group whose list is empty is
+  // always a candidate, so a group saved before field lists existed is still
+  // evaluated.
+  const fieldOverlap = options.all || changedFields.includes('siteId') ? undefined
+    : or(arrayOverlaps(deviceGroups.filterFieldsUsed, changedFields),
+      sql`cardinality(coalesce(${deviceGroups.filterFieldsUsed}, '{}'::text[])) = 0`);
   const groups = await db.select().from(deviceGroups).where(and(
     or(eq(deviceGroups.orgId, device.orgId), canJoinPartnerGroups(device)
       ? and(isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, device.partnerId)) : undefined),
     eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions),
+    fieldOverlap,
   )).orderBy(deviceGroups.id);
-  let candidates = groups.filter(group => {
-    if (!isFilterConditionGroup(group.filterConditions)) return false;
-    const fields = extractFieldsFromFilter(group.filterConditions);
-    return options.all || changedFields.includes('siteId') || hasFieldOverlap(fields, changedFields);
-  });
+  let candidates = groups.filter(group => isFilterConditionGroup(group.filterConditions));
   const partnerGroups = candidates.filter(group => group.orgId === null);
   if (partnerGroups.length > 0) {
     await acquirePartnerGroupRowLocks(partnerGroups.map(group => group.id));

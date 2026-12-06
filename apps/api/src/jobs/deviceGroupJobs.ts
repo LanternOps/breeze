@@ -47,6 +47,8 @@ import { devices } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
+import { Counter } from 'prom-client';
+import { metricsRegistry } from '../services/metricsRegistry';
 import {
   createDeviceChangeEvent,
   emitDeviceChange,
@@ -359,6 +361,30 @@ export function requestStatusTransitionReevaluation(args: {
   });
 }
 
+export const DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC = 'breeze_device_group_reeval_changed_field_total';
+
+/**
+ * The changed fields per-device re-evaluation jobs carry, once per field per
+ * processed job (#13184 W1a): the field mix the org-group benchmark's rule mix
+ * is read from. Every `custom.*` field counts under `custom` (custom field
+ * keys are tenant-chosen, so they never become label values); a created
+ * device counts under `device.created`.
+ */
+const changedFieldCounter: Counter<'field'> =
+  (metricsRegistry.getSingleMetric(DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC) as Counter<'field'> | undefined)
+  ?? new Counter({
+    name: DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC,
+    help: 'Changed fields carried by processed per-device device group re-evaluation jobs, once per field per job (#13184)',
+    labelNames: ['field'],
+    registers: [metricsRegistry],
+  });
+
+function countChangedFields(data: DeviceGroupReevaluationJobData): void {
+  const labels = new Set((data.changedFields ?? []).map((field) => (field.startsWith('custom.') ? 'custom' : field)));
+  if (data.eventType === 'device.created') labels.add('device.created');
+  for (const field of labels) changedFieldCounter.inc({ field });
+}
+
 /**
  * Run one re-evaluation. Assumes it is already inside a system DB access
  * context (the worker wraps it; the integration test wraps it explicitly).
@@ -410,6 +436,7 @@ export async function processDeviceGroupReevaluation(
   // index.ts's bootstrap — without this the handler registry would be empty and
   // every job would be a silent no-op. Idempotent.
   initializeDeviceEventHandlers();
+  countChangedFields(data);
 
   await emitDeviceChange(
     createDeviceChangeEvent(data.eventType, data.deviceId, device.orgId, data.changedFields ?? []),
