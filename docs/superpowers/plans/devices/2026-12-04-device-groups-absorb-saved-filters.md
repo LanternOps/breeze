@@ -131,7 +131,7 @@ names, re-checked against `origin/main` when the wave starts and again before en
 migration must not sort after ours; the pre-push hook checks this):
 
 - W1a: `2027-02-04-100000-device-groups-description-created-by.sql`
-- W2a: `2027-02-04-110000-saved-filters-converted-at.sql`
+- W2a: `2027-02-04-110000-saved-filters-converted-at.sql` (as built: `2027-02-11-120000-saved-filters-converted-at.sql`)
 - ~~W5b~~: no slot; moved to #13183 (Q3 b)
 - W6b: `<date after the newest>-drop-saved-filters.sql`
 
@@ -317,7 +317,7 @@ it in the same task and move its test cases).
 - File `apps/api/src/jobs/savedFilterConversion.ts`:
 
 ```ts
-export type SavedFilterSkipReason = 'invalid_json' | 'invalid_filter' | 'partner_group_reference' | 'cycle' | 'id_conflict';
+export type SavedFilterSkipReason = 'invalid_json' | 'invalid_filter' | 'partner_group_reference' | 'cycle' | 'id_conflict' | 'evaluation_failed';
 export interface SavedFilterConversionReport {
   mode: 'report' | 'enforce';
   rows: number; alreadyConverted: number; converted: number; wouldConvert: number;
@@ -352,6 +352,47 @@ export function classifySavedFilter(row: SavedFilterRow): { ok: true; filter: Fi
 - CLI `apps/api/scripts/saved-filter-conversion-report.ts`, package script
   `saved-filter-conversion:report`: runs `runSavedFilterConversion('report')` once and prints the JSON.
 - Groups with `evaluated_at IS NULL` among converted ids are re-enqueued on each run (lost enqueue).
+
+**As built (W2a, #13187).** Amended by the wave brief; these win over the text above.
+- **Through the save service.** The job writes no `device_groups` row itself. It calls
+  `createConvertedOrgDeviceGroup` (`services/deviceGroupSave.ts`), the service's one fixed-id entry:
+  it takes the saved filter's `id`, `createdBy`, `description`, `createdAt` and `updatedAt`, refuses to
+  run outside system scope, and is reached by no route (`deviceGroupSave.conversionEntry.test.ts`).
+  It runs `checkConvertedOrgGroup` (the rule's shape, `validateFilter`, the partner-wide reference
+  check pinned to the org's own partner with `findPartnerOwnedGroupIdsOfPartner`, self-reference and
+  cycle over `readOrgRuleGroups(orgId)`, the referencing-group walk and its limit, and an org-scoped
+  id conflict), then the save path's sorted row locks on the id and every referencing group, the
+  insert, the evaluation and the re-evaluation of the referencing groups, in one savepoint.
+- **Evaluation is in the conversion transaction**, so a converted group is `current` on commit.
+  `requestOrgGroupEvaluationAfterCommit(id, 'conversion')` and the re-enqueue of converted ids with
+  `evaluated_at IS NULL` are not built.
+- `SavedFilterSkipReason` adds `'evaluation_failed'`: the save refused (a referencing group that
+  cannot be evaluated, more referencing groups than one save re-evaluates, a lock race that is not a
+  retry) or could not evaluate (timeout, deadline). Nothing is written; the row is tried again after
+  a backoff of about 1, 2, 4 hours (±20% jitter, at most 24 hours) kept in Redis under
+  `saved-filter-conversion:backoff:<id>:<updated_at>` (7-day TTL), so an edit resets it.
+- `classifySavedFilter(row, partnerId): Promise<{ ok: true } | { ok: false; reason; details }>` is
+  async (it reads the org's rules and partner groups) and reuses `checkConvertedOrgGroup`. A row past
+  the referencing-group limit classifies `ok` (enforce attempts it and counts `evaluation_failed`).
+- `runSavedFilterConversion(mode, options?)`; options `orgIds`, `store`, `now`, `perOrgLimit` (25),
+  `rowDeadlineMs` (60 s), `beforeMark` (test seam). The report adds `rowsInUnavailableOrgs`,
+  `deferred` (backoff, or over the per-org limit) and `retryNextRun` (org busy, or the row changed).
+  `report` writes nothing and evaluates nothing; its `evaluation_failed` is always 0.
+- **Per row (enforce):** one system transaction with `lock_timeout` 10 s and `statement_timeout` =
+  the row deadline; `pg_try_advisory_xact_lock(hashtextextended('saved_filter_conversion:<orgId>', 0))`
+  (busy → retry next run, no backoff); the org row `FOR SHARE`, refused unless its status is in
+  `AUTOMATION_ELIGIBLE_ORG_STATUSES` and `deleted_at IS NULL` (so no group for an org whose erasure or
+  merge has started; a merge fence waits for a running conversion); the save; then
+  `UPDATE saved_filters SET converted_at = now() WHERE id AND org_id AND updated_at = <as read> AND
+  converted_at IS NULL`. Zero rows rolls the whole attempt back (retry next run). No `saved_filters`
+  row lock is held before that mark. A unique violation on the insert (another org holds the id) is
+  `id_conflict`.
+- **Bounded work:** at most 25 due rows per org per run, taken one per org in turn.
+- Audits after commit: `device_group.converted_from_saved_filter` (resource `device_group`);
+  `device_group.saved_filter_conversion_skipped` (resource `saved_filter`) at most once per row per
+  day (`saved-filter-conversion:skip-audit:<id>`, `SET NX EX 86400`), none without Redis.
+- Cron key `saved-filter-conversion`, `'22 * * * *'`; a startup job at worker init; `off` enqueues
+  nothing and removes the schedule. Migration `2027-02-11-120000-saved-filters-converted-at.sql`.
 
 ### C8. `/filters` shim (W2a, lives until W6b)
 
@@ -392,6 +433,10 @@ siteId, software.installed, tags, custom field). Options: `--org-groups=10,50,20
 `{ data: Array<{ id; orgId; name; description: string | null; conditions: unknown; reason: SavedFilterSkipReason; details: string[] }> }`
 — rows with `converted_at IS NULL` that `classifySavedFilter` refuses, recomputed on read. Removed in
 W6b.
+
+**As built (W2a, #13187).** Also lists rows with a recorded evaluation failure from the job's retry
+state (`reason: 'evaluation_failed'`, `details` from the failure); nothing is evaluated on read. The
+handler is `routes/groupsUnconverted.ts`, registered in `routes/groups.ts` before `/:id`.
 
 ### C11. Web components (W3)
 

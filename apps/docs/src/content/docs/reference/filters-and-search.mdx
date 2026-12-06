@@ -12,7 +12,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Breeze RMM provides two complementary systems for locating and segmenting devices:
 
-- **Saved Filters** -- Persistent, reusable rule sets that match devices based on field conditions. Filters are scoped to an organization and support nested AND/OR logic across dozens of device fields (core attributes, hardware, network, metrics, software, hierarchy, custom fields, and computed values). Saved filters are also used as targeting criteria by the Deployment engine and Dynamic Device Groups.
+- **Saved Filters** -- Persistent, reusable rule sets that match devices based on field conditions. Filters are scoped to an organization and support nested AND/OR logic across dozens of device fields (core attributes, hardware, network, metrics, software, hierarchy, custom fields, and computed values). Deployments and dynamic device groups copy a saved filter's conditions when they use it. Later edits to the saved filter do not change those copies.
 - **Global Search** -- A fast, multi-category search endpoint that queries devices, scripts, alerts, and settings pages simultaneously using case-insensitive substring matching.
 
 Both systems enforce multi-tenant access control. Organization-scoped users see only their own resources; partner-scoped users see resources across their accessible organizations.
@@ -21,7 +21,15 @@ Both systems enforce multi-tenant access control. Organization-scoped users see 
 
 ## Saved Filters
 
-Saved filters let you define a set of conditions that dynamically match devices in your fleet. Once created, a filter can be previewed (to see which devices currently match), shared with other users in the same organization, and referenced by deployments and dynamic groups.
+Saved filters let you define a set of conditions that dynamically match devices in your fleet. Users in the same organization can share filters and preview matching devices.
+
+### Conversion to Device Groups
+
+A background job can convert saved filters to dynamic device groups in the same organization. Each group keeps the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on until the name is unique. See [Device Groups](/features/device-groups/).
+
+`SAVED_FILTER_CONVERSION_MODE` controls the job. `off` disables it. The default, `report`, only logs counts. Operators can also run `pnpm --filter @breeze/api saved-filter-conversion:report`. Conversion starts only when an operator sets the mode to `enforce`.
+
+Filters with conversion blockers or evaluation failures remain saved filters. `GET /api/v1/groups/unconverted-saved-filters` lists them with the reason and details. See the [API reference](/reference/api/#device-groups).
 
 ### Creating a Saved Filter
 
@@ -60,9 +68,9 @@ Saved filters let you define a set of conditions that dynamically match devices 
 
 ### Sharing Filters
 
-Saved filters are scoped to the organization they belong to. Any authenticated user with access to that organization can list, view, and preview the filter. There is no separate sharing or visibility toggle -- all filters within an organization are visible to all users who have access to that organization.
+Saved filters are scoped to the organization they belong to. Users with access to that organization and `devices:read` can list, view, and preview unconverted filters. Unconverted filters have no separate sharing or visibility toggle.
 
-Partner-scoped users can list filters across all of their accessible organizations in a single request. The `GET /filters` endpoint returns filters from every organization the caller can access, sorted by creation date (newest first).
+Partner-scoped users can list filters across all of their accessible organizations in a single request. The `GET /filters` endpoint sorts visible filters by creation date (newest first). Converted filters follow device group visibility rules. Site-restricted users cannot see organization-wide groups.
 
 ### Filter Rules
 
@@ -454,13 +462,15 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
 
 ### Filters
 
+The saved filter CRUD endpoints and saved filter preview are deprecated and retained for one release. Each returns `Deprecation: true`. A `Sunset` date will be announced later. Ad-hoc preview remains unchanged.
+
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/filters` | List saved filters for accessible organizations |
 | `POST` | `/filters` | Create a new saved filter |
 | `GET` | `/filters/:id` | Get a single saved filter by ID |
-| `PATCH` | `/filters/:id` | Update a saved filter (name, description, conditions) |
-| `DELETE` | `/filters/:id` | Delete a saved filter |
+| `PATCH` | `/filters/:id` | Update an unconverted saved filter (name, description, conditions) |
+| `DELETE` | `/filters/:id` | Delete an unconverted saved filter |
 | `POST` | `/filters/preview` | Preview matching devices for ad-hoc conditions |
 | `POST` | `/filters/:id/preview` | Preview matching devices for a saved filter |
 
@@ -483,6 +493,7 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
       "name": "My Filter",
       "description": "Optional description",
       "conditions": { "operator": "AND", "conditions": [...] },
+      "converted": false,
       "createdBy": "user-uuid",
       "createdAt": "2026-02-18T12:00:00.000Z",
       "updatedAt": "2026-02-18T12:00:00.000Z"
@@ -491,6 +502,8 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
   "total": 1
 }
 ```
+
+Both `GET /filters` and `GET /filters/:id` include the boolean `converted`. For a converted filter, `name`, `description` and `conditions` come from the current group. If the group was deleted or the caller cannot see it, the list omits the filter and the single-filter request returns `404`.
 
 #### `POST /filters`
 
@@ -503,7 +516,7 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
 | `conditions` | `ConditionGroup` | Yes | Must contain at least one condition |
 | `orgId` | `string` (UUID) | Conditional | Required for partner and system scope; ignored for organization scope |
 
-**Response:** `201 Created` with the saved filter object.
+**Response:** `201 Created` with the saved filter object. An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`.
 
 #### `PATCH /filters/:id`
 
@@ -520,6 +533,8 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
 #### `DELETE /filters/:id`
 
 **Response:** `200 OK` with the deleted saved filter object.
+
+For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Update or delete the group under `/groups`.
 
 #### `POST /filters/preview`
 
@@ -540,7 +555,7 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
 |---|---|---|
 | `limit` | `number` (optional) | 1-100 |
 
-**Response:** `200 OK` with preview result.
+**Response:** `200 OK` with preview result. For a converted filter, the preview uses the group's current rule.
 
 ### Search
 
