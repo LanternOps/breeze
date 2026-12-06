@@ -968,5 +968,23 @@
       "linkCount_other": "{{count}} verknüpft",
       "approvals": "Genehmigungen"
     }
+  },
+  "ticketWork": {
+    "title": "KI-Diagnose",
+    "diagnose": "Diagnostizieren",
+    "tryAgain": "Erneut versuchen",
+    "limitReached": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+    "refused": {
+      "device_link_untrusted": "Bestätigen Sie zuerst das Gerät in diesem Ticket.",
+      "no_device": "Verknüpfen Sie zuerst ein Gerät mit diesem Ticket.",
+      "stage_disabled": "Die KI-Diagnose ist für diese Organisation nicht aktiviert.",
+      "agent_off": "Der Helpdesk-Agent ist für diese Organisation ausgeschaltet.",
+      "run_active": "Eine Diagnose läuft bereits.",
+      "ticket_run_ceiling": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+      "ticket_closed": "Dieses Ticket ist gelöst oder geschlossen.",
+      "ticket_work_run_active": "Eine Diagnose läuft bereits.",
+      "ticket_work_ceiling": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+      "other": "Die KI-Diagnose konnte nicht gestartet werden."
+    }
   }
 }

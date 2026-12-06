@@ -968,5 +968,23 @@
       "linkCount_other": "{{count}} bağlı",
       "approvals": "Onaylar"
     }
+  },
+  "ticketWork": {
+    "title": "Yapay zekâ tanılaması",
+    "diagnose": "Tanıla",
+    "tryAgain": "Yeniden dene",
+    "limitReached": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+    "refused": {
+      "device_link_untrusted": "Önce bu talepteki cihazı doğrulayın.",
+      "no_device": "Önce bu talebe bir cihaz bağlayın.",
+      "stage_disabled": "Yapay zekâ tanılaması bu organizasyon için açık değil.",
+      "agent_off": "Yardım masası aracısı bu organizasyon için kapalı.",
+      "run_active": "Bir tanılama zaten çalışıyor.",
+      "ticket_run_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+      "ticket_closed": "Bu talep çözüldü veya kapatıldı.",
+      "ticket_work_run_active": "Bir tanılama zaten çalışıyor.",
+      "ticket_work_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+      "other": "Yapay zekâ tanılaması başlatılamadı."
+    }
   }
 }

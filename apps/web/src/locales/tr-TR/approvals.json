@@ -221,5 +221,6 @@
       "expired": "Süresi doldu",
       "cancelled": "İptal edildi"
     }
-  }
+  },
+  "ticketLink": "Talep {{number}}"
 }

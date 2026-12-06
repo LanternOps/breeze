@@ -10,6 +10,7 @@ import {
 } from '../services/aiToolHandoff';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { lookupTicketWorkRefs } from '../services/aiAgents/ticketWorkApprovalRefs';
 import { authMiddleware, hasSatisfiedMfa, isInteractiveUserSession } from '../middleware/auth';
 import { approvalRequests } from '../db/schema/approvals';
 import { diagnosticAccessGrants } from '../db/schema/diagnosticAccess';
@@ -795,6 +796,13 @@ async function serializePage(page: AuthorizedApproval[]) {
   const executionOrgs = await lookupExecutionOrgs(page.map((r) => r.approval));
   // W03b (D2, D11): the read-only line of a Wisp attempt Breeze's policy decided.
   const wispLines = await wispHandledLines(page);
+  // #4176 W05: a diagnosis card (a ticket_work run's intent) links to its
+  // ticket. One query per page.
+  const ticketRefs = await lookupTicketWorkRefs(page.map(({ approval, targetRef }) => ({
+    key: approval.id,
+    runId: targetRef?.requestingAgentRunId ?? null,
+    orgId: targetRef?.orgId ?? null,
+  })));
   return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
     const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
     const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
@@ -816,6 +824,7 @@ async function serializePage(page: AuthorizedApproval[]) {
         outcome && wispHandled?.state === 'ended' ? { ...outcome, reason: wispHandled.sentence } : outcome,
       ),
       wispHandled,
+      ticket: ticketRefs.get(approval.id) ?? null,
     };
   });
 }

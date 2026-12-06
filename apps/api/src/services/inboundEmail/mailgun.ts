@@ -183,7 +183,10 @@ function extractSenderAuth(b: Record<string, string>): SenderAuth {
   // header too. More than one From there names no single sender.
   const headerFroms = parseHeaderAll(b['message-headers'], 'From');
   const fromAddress = headerFroms.length <= 1 ? parseSingleMailbox(b.from)?.address ?? null : null;
-  return { spf, dkim, dmarc, verified, authenticatedDomain: dmarcAuthenticatedDomain(trusted, fromAddress, [b.from, ...headerFroms]) };
+  return {
+    spf, dkim, dmarc, verified, source: 'provider-stamp',
+    authenticatedDomain: dmarcAuthenticatedDomain(trusted, fromAddress, [b.from, ...headerFroms]),
+  };
 }
 
 // Return EVERY Authentication-Results header value carrying a Mailgun-family authserv-id (the

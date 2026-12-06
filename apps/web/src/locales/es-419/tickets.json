@@ -968,5 +968,23 @@
       "linkCount_other": "{{count}} vinculados",
       "approvals": "Aprobaciones"
     }
+  },
+  "ticketWork": {
+    "title": "Diagnóstico con IA",
+    "diagnose": "Diagnosticar",
+    "tryAgain": "Reintentar",
+    "limitReached": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+    "refused": {
+      "device_link_untrusted": "Primero confirma el dispositivo de este ticket.",
+      "no_device": "Primero vincula un dispositivo a este ticket.",
+      "stage_disabled": "El diagnóstico con IA no está activado para esta organización.",
+      "agent_off": "El agente de mesa de ayuda está desactivado para esta organización.",
+      "run_active": "Ya hay un diagnóstico en curso.",
+      "ticket_run_ceiling": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+      "ticket_closed": "Este ticket está resuelto o cerrado.",
+      "ticket_work_run_active": "Ya hay un diagnóstico en curso.",
+      "ticket_work_ceiling": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+      "other": "No se pudo iniciar el diagnóstico con IA."
+    }
   }
 }

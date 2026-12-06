@@ -89,6 +89,13 @@ interface AiRunCardProps {
    * message. Calls no API itself; the button renders only when provided.
    */
   onContinue?: (runId: string) => void;
+  /**
+   * Overrides the read path (default `/ai/agents/runs/:id`). Ticket-scoped
+   * callers pass their own, because the generic one needs ai_agents:read.
+   * When set, the "open the full run" link is hidden: that page needs the
+   * same permission.
+   */
+  pollPath?: string;
 }
 
 /**
@@ -161,7 +168,7 @@ function formatBytes(bytes: number): string {
  * name is rendered as a React text child, so an artifact called
  * `<img src=x onerror=…>` is escaped, never parsed.
  */
-export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiRunCardProps) {
+export default function AiRunCard({ runId, initialStatus, run, onContinue, pollPath }: AiRunCardProps) {
   const { t } = useTranslation('ai');
   const [polled, setPolled] = useState<PolledRun | null>(null);
   // Bumped after a decide so the poll effect restarts and re-reads at once
@@ -209,7 +216,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
     const tick = async () => {
       if (cancelled || settled) return;
       try {
-        const res = await fetchWithAuth(`/ai/agents/runs/${runId}`);
+        const res = await fetchWithAuth(pollPath ?? `/ai/agents/runs/${runId}`);
         // A non-OK response falls THROUGH to the reschedule below, deliberately.
         // Returning here would exit before the `setTimeout` and stop polling
         // permanently on a single 500 — or on a 403 after an org-access change —
@@ -276,7 +283,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
     };
   // `liveSettled` restarts the poll when a live approval park arrives, so its
   // steps load at once instead of on the next 5 s tick.
-  }, [runId, liveSettled, deliveredLive, pollNonce]);
+  }, [runId, pollPath, liveSettled, deliveredLive, pollNonce]);
 
   const summary = polled?.summary ?? run?.summary ?? null;
   const polledArtifacts = polled?.artifacts;
@@ -521,7 +528,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
         </button>
       )}
 
-      {(runIsTerminal || status === 'awaiting_approval') && (
+      {!pollPath && (runIsTerminal || status === 'awaiting_approval') && (
         <a
           data-testid="ai-run-card-open"
           href={`/ai-agents/runs/${runId}`}

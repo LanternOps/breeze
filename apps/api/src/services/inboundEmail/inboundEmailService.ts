@@ -21,12 +21,13 @@ import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { maybeSendAutoresponse } from './autoresponder';
 import { applyDefaultInboundAssignee } from './defaultAssignee';
 import { insertEmailAuthoredComment } from './emailComments';
+import { matchContactByEmail } from '../contacts/crud';
 import { hasStoredAttachments, persistInboundAttachments, withInboundAttachmentNote } from './inboundAttachments';
 import { captureException, captureMessage } from '../sentry';
 import { getConfig } from '../../config/validate';
 import { portalLoginEmailEquals, soleCaseInsensitiveMatch } from '../portalLoginEmail';
 import type { NormalizedInboundEmail, InboundParseStatus } from './types';
-import { inboundRequesterVerification, type EmailTicketRequester } from './requesterVerification';
+import { inboundRequesterVerification, senderAuthNamesSender, type EmailTicketRequester } from './requesterVerification';
 import {
   POLLED_MAILBOX_PROVIDERS,
   type MailboxGenerationContext,
@@ -414,11 +415,13 @@ export async function processInboundEmail(
     // known-portal-user match must NOT be trusted to append a PUBLIC comment, reopen a
     // ticket, or create a ticket as a trusted sender unless the sender's domain is
     // authenticated. We rely on the verdicts the provider already computed at its MX
-    // boundary (aligned SPF+DKIM, or DMARC pass). On a Microsoft 365 mailbox three more
-    // sources count (senderAuth.source, normalizeGraphMessage): Exchange's intra-tenant
-    // stamp ('exchange-internal', #8299), Exchange's own DMARC stamp on external mail
+    // boundary (aligned SPF+DKIM, or DMARC pass). On a Microsoft 365 mailbox four more
+    // sources count (senderAuth.source, normalizeGraphMessage): a mailbox-domain
+    // stamp ('mailbox-domain-stamp'), Exchange's intra-tenant stamp
+    // ('exchange-internal', #8299), Exchange's own DMARC stamp on external mail
     // ('exchange-online') and a trusted ARC sealer's verdict ('trusted-arc-sealer',
-    // #10862). When NOT verified, route the
+    // #10862). Passing this gate is not proof of WHO sent it: only the sources in
+    // `senderAuthNamesSender` may identify a contact or requester. When NOT verified, route the
     // message to the EXISTING quarantine/review path instead of auto-acting — mail is
     // never dropped.
     //
@@ -483,7 +486,7 @@ export async function processInboundEmail(
       }
 
       // Append a public inbound comment, then reopen if resolved.
-      const commentId = await appendInboundComment(matched.id, n, partnerId, senderResolver);
+      const commentId = await appendInboundComment(matched.id, matched.orgId, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
       if (matched.status === 'resolved') {
         await reopenResolvedTicket(matched.id, partnerId);
@@ -1105,21 +1108,54 @@ function warnLostClaim(
   );
 }
 
+/**
+ * #4176 W05 (#12388): does this message's verdict NAME its sender, so the From
+ * address may be attributed to a person? The one predicate every reply
+ * attribution rests on (the contact stamp and the portal-login attribution), so
+ * the two cannot drift. Needs a `verified` verdict (the caller is already past
+ * the R4 gate; this re-checks it so attribution never rides on an
+ * unauthenticated From) whose provenance shows the receiving system
+ * authenticated the From domain (`senderAuthNamesSender`, the same rule the
+ * ticket's requester verification applies). An `exchange-internal` or
+ * `mailbox-domain-stamp` verdict passes the R4 gate (it proves where the mail
+ * came from, not who sent it) but names nobody; unknown provenance fails closed.
+ */
+function verdictNamesSender(n: NormalizedInboundEmail): boolean {
+  return senderVerdictFor(n) === 'verified' && senderAuthNamesSender(n.senderAuth?.source);
+}
+
+/**
+ * #4176 W05 (W00 C5): the contact the reply's authenticated sender is, in the
+ * matched ticket's org, or null. Read-only: a reply never creates a contact
+ * (so never `resolveEmailRequester`). Null unless `verdictNamesSender`. One
+ * exact contact only: a shared mailbox, no match or an unusable address stamps
+ * null.
+ */
+async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string): Promise<string | null> {
+  if (!verdictNamesSender(n)) return null;
+  const match = await matchContactByEmail(db, ticketOrgId, n.from);
+  return match.kind === 'contact' ? match.contactId : null;
+}
+
 async function appendInboundComment(
   ticketId: string,
+  ticketOrgId: string,
   n: NormalizedInboundEmail,
   partnerId: string,
   senderResolver: SenderResolver
 ): Promise<string> {
-  const sender = await senderResolver.portalUser();
-  // appendInboundComment is only reached on the verified-sender match path (R4 gate
-  // upstream), so a matched portal user is an authenticated identity: prefer their
-  // STORED name over the spoofable From display name. Fall back to the header only
-  // when the sender isn't a known portal user (still verified by SPF/DKIM/DMARC).
+  // The reply is attributed to the From address's portal login (its id and its
+  // STORED name, preferred over the spoofable From display name) only when the
+  // verdict names the sender: the same predicate as the contact stamp below.
+  // Otherwise the comment carries the header's display name, like any sender
+  // who is not a known portal user.
+  const sender = verdictNamesSender(n) ? await senderResolver.portalUser() : null;
   const authorName = sender?.name ?? n.fromName ?? n.from;
+  const senderContactId = await senderContactIdFor(n, ticketOrgId);
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
     senderPortalUserId: sender?.id ?? null,
+    senderContactId,
     authorName,
     content: withInboundAttachmentNote(n.text, n)
   });

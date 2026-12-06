@@ -221,5 +221,6 @@
       "expired": "Expired",
       "cancelled": "Cancelled"
     }
-  }
+  },
+  "ticketLink": "Ticket {{number}}"
 }

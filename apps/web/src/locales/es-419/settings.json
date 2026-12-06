@@ -3083,7 +3083,7 @@
       "ticketAutonomousWrites": "Escrituras autónomas de tickets",
       "ticketAutonomousWritesHint": "Solo anulación de la organización — las escrituras autónomas de tickets requieren el modo de actuación y esta activación a nivel de organización",
       "ticketWorkRuns": "Diagnosticar dispositivos de tickets",
-      "ticketWorkRunsHint": "Solo anulación de la organización. Cuando se confirma el dispositivo de un ticket, el agente de mesa de ayuda lee ese dispositivo y agrega una nota privada con sus hallazgos. No cambia nada sin una aprobación.",
+      "ticketWorkRunsHint": "Solo anulación de la organización. Cuando se confirma el dispositivo de un ticket, el agente de mesa de ayuda lee ese dispositivo y agrega una nota privada con sus hallazgos. No cambia nada sin una aprobación. Sus notas son visibles para todos los que pueden leer las notas privadas del ticket.",
       "alertCategories": "Categorías de alertas",
       "alertCategoriesHint": "Solo las alertas cuya categoría de plantilla aparece aquí activan este agente. Déjelo vacío para cualquier categoría. Las alertas de parches llevan \"patching\".",
       "alertCategoriesPlaceholder": "p. ej. patching, monitor",

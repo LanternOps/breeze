@@ -221,5 +221,6 @@
       "expired": "Expirada",
       "cancelled": "Cancelada"
     }
-  }
+  },
+  "ticketLink": "Chamado {{number}}"
 }

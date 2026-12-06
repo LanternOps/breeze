@@ -109,6 +109,16 @@ describe('AiRunCard (spec §5.5)', () => {
       .toBe(`/ai-agents/runs/${RUN}`);
   });
 
+  it('polls pollPath when given, and hides the full-run link', async () => {
+    const { findByTestId, queryByTestId } = render(
+      <AiRunCard runId={RUN} initialStatus="queued" run={undefined} pollPath="/tickets/T/ai-work/runs/R1" />,
+    );
+    await findByTestId('ai-run-card-summary');
+    expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/T/ai-work/runs/R1');
+    expect(fetchWithAuth).not.toHaveBeenCalledWith(`/ai/agents/runs/${RUN}`);
+    expect(queryByTestId('ai-run-card-open')).toBeNull();
+  });
+
   it('omits that notice when the result was delivered live into this conversation', async () => {
     const { findByTestId, queryByTestId } = render(
       <AiRunCard

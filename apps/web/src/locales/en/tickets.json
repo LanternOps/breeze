@@ -968,5 +968,23 @@
       "linkCount_other": "{{count}} linked",
       "approvals": "Approvals"
     }
+  },
+  "ticketWork": {
+    "title": "AI diagnosis",
+    "diagnose": "Diagnose",
+    "tryAgain": "Try again",
+    "limitReached": "This ticket has used its 3 diagnosis runs.",
+    "refused": {
+      "device_link_untrusted": "Confirm the device on this ticket first.",
+      "no_device": "Link a device to this ticket first.",
+      "stage_disabled": "AI diagnosis is not turned on for this organization.",
+      "agent_off": "The helpdesk agent is turned off for this organization.",
+      "run_active": "A diagnosis is already running.",
+      "ticket_run_ceiling": "This ticket has used its 3 diagnosis runs.",
+      "ticket_closed": "This ticket is resolved or closed.",
+      "ticket_work_run_active": "A diagnosis is already running.",
+      "ticket_work_ceiling": "This ticket has used its 3 diagnosis runs.",
+      "other": "AI diagnosis could not start."
+    }
   }
 }

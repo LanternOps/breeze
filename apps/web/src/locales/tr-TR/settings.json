@@ -3083,7 +3083,7 @@
       "ticketAutonomousWrites": "Otonom talep yazmaları",
       "ticketAutonomousWritesHint": "Yalnızca organizasyon geçersiz kılması — otonom talep yazmaları eylem modunu ve bu organizasyon düzeyindeki katılımı gerektirir",
       "ticketWorkRuns": "Talep cihazlarını teşhis et",
-      "ticketWorkRunsHint": "Yalnızca organizasyon geçersiz kılması. Bir talebin cihazı doğrulandığında yardım masası aracısı bu cihazı okur ve bulgularını içeren özel bir not ekler. Onay olmadan hiçbir şeyi değiştirmez.",
+      "ticketWorkRunsHint": "Yalnızca organizasyon geçersiz kılması. Bir talebin cihazı doğrulandığında yardım masası aracısı bu cihazı okur ve bulgularını içeren özel bir not ekler. Onay olmadan hiçbir şeyi değiştirmez. Notları, talebin özel notlarını okuyabilen herkes tarafından görülebilir.",
       "alertCategories": "Uyarı kategorileri",
       "alertCategoriesHint": "Yalnızca şablon kategorisi burada listelenen uyarılar bu aracıyı uyandırır. Herhangi bir kategori için boş bırakın. Yama uyarıları \"patching\" taşır.",
       "alertCategoriesPlaceholder": "örn. patching, monitor",
