@@ -732,6 +732,8 @@ Every write, and every live event-log read, needs a session that has completed M
 
 AI agents can read these tools. Their link-group and manual-asset writes need an allowlist entry; a manual-asset delete and a warranty refresh become proposals that a person approves. Agents are never offered `manage_tenant_variables` writes (an agent that runs scripts must not also choose their inputs) or `manage_device_function` (set): a device's function decides dynamic-group membership, which can widen what an agent may act on. A session bound to specific devices cannot change link groups or use manual assets, and its reads only show the devices it may see.
 
+A saved device filter is a device group. To save one, use `manage_groups` with the `create` action; creating a group is Tier 3, so it is approved before it runs.
+
 ---
 
 ## Context-Aware Help Panel
@@ -781,8 +783,6 @@ Breeze also provides AI tools for the PSA side of the platform — tickets, invo
 | `search_catalog` / `get_catalog_item` | Search the partner billing catalog, including per-organization price overrides and bundles |
 | `lookup_distributor_product` | Look up live TD SYNNEX price and availability for a distributor SKU that isn't in your catalog yet — handy when pricing a quote line for a product you don't stock. Reseller cost is hidden for organization-scoped callers |
 | `list_contracts` / `get_contract` / `manage_contracts` | Browse recurring contracts and manage drafts, lines, and lifecycle (activate, pause, resume, cancel) |
-
-To save a device filter, use `manage_groups` with the `create` action. Creating the group requires Tier 3 approval.
 
 The ticket, quote, billing-catalog, and PSA admin write tools are tiered per action:
 
