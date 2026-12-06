@@ -1,4 +1,51 @@
-/** Home (spec §3.1). Filled in by #13240 W01 Task 4. */
+import { useT } from '../i18n/uiContext';
+import { useCapabilities } from '../shell/capabilities';
+import { usePartnerName } from '../shell/identity';
+import { useShellNav } from '../shell/nav';
+import { ActionTile, TileIcons } from './ActionTile';
+import { ComputerCard } from './ComputerCard';
+
+/**
+ * Home (spec §3.1): what this is and whose it is. The band (greeting and the
+ * partner line) sits in the shell header; this is the body: a tile for each
+ * thing that is available, the computer card, and who provides the app.
+ */
 export function HomeTab() {
-  return <div className="ws-home" data-testid="home-tab" />;
+  const t = useT();
+  const caps = useCapabilities();
+  const { go } = useShellNav();
+  const partner = usePartnerName();
+
+  return (
+    <div className="ws-home" data-testid="home-tab">
+      <div className="ws-home-grid">
+        <div className="ws-home-tiles">
+          {caps.assistant !== 'off' && (
+            <ActionTile
+              primary
+              icon={TileIcons.assistant}
+              title={t('home.tile.assistant')}
+              hint={t('home.tile.assistantHint')}
+              onPress={() => go('assistant')}
+            />
+          )}
+          {caps.requests === 'on' && (
+            <>
+              <ActionTile
+                icon={TileIcons.request}
+                title={partner ? t('home.tile.request', { partnerName: partner }) : t('home.tile.requestGeneric')}
+                hint={t('home.tile.requestHint')}
+                onPress={() => go('requests')}
+              />
+              <ActionTile icon={TileIcons.list} title={t('home.tile.myRequests')} onPress={() => go('requests')} />
+            </>
+          )}
+        </div>
+        <ComputerCard />
+      </div>
+      <footer className="ws-home-footer">
+        <span>{partner ? t('home.providedBy', { partnerName: partner }) : t('home.providedByGeneric')}</span>
+      </footer>
+    </div>
+  );
 }

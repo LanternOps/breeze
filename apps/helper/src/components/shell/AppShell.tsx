@@ -6,7 +6,8 @@ import { useT } from '../../i18n/uiContext';
 import { chromeString } from '../../prompt/chrome';
 import { usePromptIdentity } from '../../prompt/identity';
 import { NotificationsTab, useNotificationList } from '../../prompt/NotificationsTab';
-import { useAssistCapabilities } from '../../shell/capabilities';
+import { HomeBand } from '../../home/BrandBand';
+import { CapabilitiesContext, useAssistCapabilities } from '../../shell/capabilities';
 import { ShellIdentityContext } from '../../shell/identity';
 import { ShellNavContext, type ShellView } from '../../shell/nav';
 import { ShellHeader } from '../../shell/ShellHeader';
@@ -105,6 +106,7 @@ export default function AppShell() {
   const draftCtx = useMemo(() => ({ draft, setDraft }), [draft]);
 
   return (
+    <CapabilitiesContext.Provider value={caps}>
     <ShellIdentityContext.Provider value={identity}>
       <ShellNavContext.Provider value={nav}>
         <ChatDraftContext.Provider value={draftCtx}>
@@ -113,7 +115,7 @@ export default function AppShell() {
               tabs={options}
               value={current}
               onSelect={(key) => go(key as ShellView)}
-              band={current === 'home' ? <div className="ws-band-body" /> : undefined}
+              band={current === 'home' ? <HomeBand /> : undefined}
             />
             <main className="helper-shell-main">
               {current === 'notifications' ? (
@@ -132,5 +134,6 @@ export default function AppShell() {
         </ChatDraftContext.Provider>
       </ShellNavContext.Provider>
     </ShellIdentityContext.Provider>
+    </CapabilitiesContext.Provider>
   );
 }

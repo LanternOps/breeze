@@ -1,3 +1,5 @@
+import { createContext, useContext } from 'react';
+
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import type { AssistCapabilities } from './tabs';
 
@@ -10,4 +12,13 @@ import type { AssistCapabilities } from './tabs';
 export function useAssistCapabilities(): AssistCapabilities {
   const files = useWorkspaceStore((s) => s.available) === true;
   return { assistant: 'on', requests: 'off', files, firstTab: 'home' };
+}
+
+const DEFAULT: AssistCapabilities = { assistant: 'on', requests: 'off', files: false, firstTab: 'home' };
+
+/** The shell's capabilities, for tabs and tiles that show only what is available. */
+export const CapabilitiesContext = createContext<AssistCapabilities>(DEFAULT);
+
+export function useCapabilities(): AssistCapabilities {
+  return useContext(CapabilitiesContext);
 }
