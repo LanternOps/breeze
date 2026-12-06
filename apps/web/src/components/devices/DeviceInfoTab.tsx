@@ -22,6 +22,7 @@ import {
   vpnList,
   getVpnProviderLabel,
   getVpnProviderIcon,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
@@ -1415,7 +1416,9 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                         value={
                           vpn.active
                             ? t("deviceInfoTab.vpnConnected")
-                            : t("deviceInfoTab.vpnDisconnected")
+                            : isVpnTunnelStateUnknown(vpn)
+                              ? t("deviceInfoTab.vpnClientRunning")
+                              : t("deviceInfoTab.vpnDisconnected")
                         }
                       />
                       {vpn.interfaceName && (
