@@ -1788,6 +1788,10 @@ fn uuid_v4() -> String {
 // Tray menu builder
 // ---------------------------------------------------------------------------
 
+fn tray_reload_baseline(rendered: &HelperConfig) -> String {
+    serde_norway::to_string(rendered).unwrap_or_default()
+}
+
 /// Tray menu item ids, in display order. The tray icon itself is always drawn
 /// (#8138) — it is the only way back to a window that starts hidden, and on
 /// Linux (appindicator) left-click does not fire, so "Open Breeze Assist" is
@@ -2214,8 +2218,8 @@ pub fn run() {
             // Periodic config reload — rebuild tray menu every 60s on config change
             let reload_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                let mut last_config =
-                    serde_norway::to_string(&load_helper_config()).unwrap_or_default();
+                // Start from the snapshot used to build the menu above.
+                let mut last_config = tray_reload_baseline(&config);
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let new_config = load_helper_config();
@@ -2460,6 +2464,22 @@ mod tests {
             .expect("parse helper config written by a pre-#8138 agent");
         assert!(cfg.show_open_portal);
         assert!(cfg.show_request_support);
+    }
+
+    #[test]
+    fn tray_reload_uses_the_config_rendered_at_startup() {
+        let mut rendered = HelperConfig {
+            show_device_info: false,
+            portal_url: Some("https://before.example.test".into()),
+            ..HelperConfig::default()
+        };
+        let baseline = tray_reload_baseline(&rendered);
+        let snapshot: HelperConfig = serde_norway::from_str(&baseline).unwrap();
+        assert!(!snapshot.show_device_info);
+        assert_eq!(snapshot.portal_url, rendered.portal_url);
+
+        rendered.portal_url = Some("https://after.example.test".into());
+        assert_ne!(tray_reload_baseline(&rendered), baseline);
     }
 
     // #8487: the YAML crate was swapped (serde_yaml -> serde_norway). Pin the

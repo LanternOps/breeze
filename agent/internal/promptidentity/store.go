@@ -37,16 +37,21 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/promptcatalog"
 )
 
-// ProtocolVersion is reported as securityCapabilities.promptIdentityProtocolVersion.
+// ProtocolVersion and SupportVersion are independent heartbeat capabilities.
+// Older servers require exactly version 1 to send the base identity.
 const ProtocolVersion = 1
+const SupportVersion = 1
 
 // MaxLogoBytes caps the logo (spec §3.6: 256 KB).
 const MaxLogoBytes = 262144
@@ -96,6 +101,91 @@ type HeartbeatBlock struct {
 	PartnerName  string    `json:"partnerName,omitempty"`
 	PrimaryColor string    `json:"primaryColor,omitempty"`
 	Logo         *LogoMeta `json:"logo,omitempty"`
+	// Support is the partner's support contact. A support block that fails
+	// validation is dropped on its own; the rest of the identity applies.
+	Support *SupportBlock `json:"support,omitempty"`
+}
+
+// Support contact limits (packages/shared/src/promptCatalog/identity.ts).
+const (
+	maxSupportPhone    = 50
+	maxSupportEmail    = 255
+	maxSupportTimezone = 64
+	maxSupportDays     = 14
+)
+
+// SupportDay is one day's opening window; Day is 1..7, Open and Close are
+// "HH:MM"; a close of 24:00 is the end of the day.
+type SupportDay struct {
+	Day   int    `json:"day"`
+	Open  string `json:"open"`
+	Close string `json:"close"`
+}
+
+// SupportHours are the support hours in an IANA timezone.
+type SupportHours struct {
+	Timezone string       `json:"timezone"`
+	Days     []SupportDay `json:"days"`
+}
+
+// SupportBlock is the partner's support contact.
+type SupportBlock struct {
+	Phone string        `json:"phone,omitempty"`
+	Email string        `json:"email,omitempty"`
+	Hours *SupportHours `json:"hours,omitempty"`
+}
+
+var clockRE = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+
+// sanitizeSupport returns a copy of sb when it is valid, nil when it is
+// absent or holds nothing, and an error when any field is out of bounds.
+func sanitizeSupport(sb *SupportBlock) (*SupportBlock, error) {
+	if sb == nil {
+		return nil, nil
+	}
+	if utf8.RuneCountInString(sb.Phone) > maxSupportPhone {
+		return nil, errors.New("support phone too long")
+	}
+	if utf8.RuneCountInString(sb.Email) > maxSupportEmail {
+		return nil, errors.New("support email too long")
+	}
+	if sb.Email != "" && !strings.Contains(sb.Email, "@") {
+		return nil, errors.New("support email has no @")
+	}
+	out := &SupportBlock{Phone: sb.Phone, Email: sb.Email}
+	if h := sb.Hours; h != nil {
+		if n := utf8.RuneCountInString(h.Timezone); n < 1 || n > maxSupportTimezone {
+			return nil, errors.New("support hours timezone length")
+		}
+		if len(h.Days) > maxSupportDays {
+			return nil, errors.New("support hours has too many days")
+		}
+		days := make([]SupportDay, 0, len(h.Days))
+		for _, d := range h.Days {
+			if d.Day < 1 || d.Day > 7 || !clockRE.MatchString(d.Open) || (d.Close != "24:00" && !clockRE.MatchString(d.Close)) {
+				return nil, errors.New("support hours day entry")
+			}
+			days = append(days, d)
+		}
+		out.Hours = &SupportHours{Timezone: h.Timezone, Days: days}
+	}
+	if out.Phone == "" && out.Email == "" && out.Hours == nil {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func cloneSupport(sb *SupportBlock) *SupportBlock {
+	if sb == nil {
+		return nil
+	}
+	c := *sb
+	if sb.Hours != nil {
+		h := *sb.Hours
+		h.Days = append([]SupportDay(nil), sb.Hours.Days...)
+		c.Hours = &h
+	}
+	return &c
 }
 
 // DecodeBlock decodes the raw block. Absent or null returns (nil, nil): keep
@@ -149,6 +239,8 @@ type Identity struct {
 	PrimaryColor string
 	// Logo is the last-known verified logo of this scope (nil = none yet).
 	Logo *Logo
+	// Support is the partner's support contact (nil = none).
+	Support *SupportBlock
 }
 
 // Options configure a store.
@@ -183,6 +275,8 @@ type persistedIdentity struct {
 	// Logo is the logo the server announced; StoredLogo the one in logo.bin.
 	Logo       *LogoMeta `json:"logo,omitempty"`
 	StoredLogo *LogoMeta `json:"storedLogo,omitempty"`
+	// Support is persisted with the identity so it survives a restart.
+	Support *SupportBlock `json:"support,omitempty"`
 }
 
 // Store is the identity cache. Safe for concurrent use.
@@ -194,6 +288,8 @@ type Store struct {
 	// applyMu serialises Apply and Clear; it is taken before mu and held
 	// across OnScopeChange, which runs without mu.
 	applyMu sync.Mutex
+	// Only fixed validation reasons are stored; guarded by applyMu.
+	warnedSupportErrors map[string]bool
 
 	mu     sync.Mutex
 	cur    *persistedIdentity
@@ -216,7 +312,7 @@ func Open(dataDir string, opts Options) *Store {
 	if opts.prepDir == nil {
 		opts.prepDir = config.EnsureUserReadableDir
 	}
-	s := &Store{dir: filepath.Join(dataDir, DirName), opts: opts, log: opts.Log}
+	s := &Store{dir: filepath.Join(dataDir, DirName), opts: opts, log: opts.Log, warnedSupportErrors: make(map[string]bool)}
 	if s.log == nil {
 		s.log = logging.L("promptidentity")
 	}
@@ -260,6 +356,12 @@ func (s *Store) load() {
 	if id.PrimaryColor != "" && !colorRE.MatchString(id.PrimaryColor) {
 		id.PrimaryColor = ""
 	}
+	// Re-validated on load; an invalid support block is dropped on its own.
+	sup, supErr := sanitizeSupport(id.Support)
+	if supErr != nil {
+		s.log.Warn("prompt identity cache has an invalid support block; ignoring it", "error", supErr.Error())
+	}
+	id.Support = sup
 	s.cur = id
 	if sl := id.StoredLogo; sl != nil {
 		data, err := os.ReadFile(filepath.Join(s.dir, LogoFile))
@@ -293,7 +395,7 @@ func (s *Store) Current() (Identity, bool) {
 	if s.cur == nil {
 		return Identity{}, false
 	}
-	id := Identity{ScopeID: s.cur.ScopeID, PartnerName: s.cur.PartnerName, PrimaryColor: s.cur.PrimaryColor}
+	id := Identity{ScopeID: s.cur.ScopeID, PartnerName: s.cur.PartnerName, PrimaryColor: s.cur.PrimaryColor, Support: cloneSupport(s.cur.Support)}
 	if sl := s.cur.StoredLogo; sl != nil && s.logo != nil {
 		id.Logo = &Logo{Sha256: sl.Sha256, Mime: sl.Mime, Data: append([]byte(nil), s.logo...)}
 	}
@@ -392,6 +494,14 @@ func (s *Store) Apply(b *HeartbeatBlock) (changed, scopeChanged bool, err error)
 		l := *b.Logo
 		next.Logo = &l
 	}
+	// An invalid support block costs only the support contact; a block with
+	// no support (the partner has none) clears the stored one.
+	sup, supErr := sanitizeSupport(b.Support)
+	if supErr != nil && !s.warnedSupportErrors[supErr.Error()] {
+		s.warnedSupportErrors[supErr.Error()] = true
+		s.log.Warn("promptIdentity support block ignored", "error", supErr.Error())
+	}
+	next.Support = sup
 	// The same answer as before the callback: applyMu kept Apply and Clear
 	// out, and nothing else changes the scope.
 	last := s.lastScopeLocked()
@@ -420,7 +530,7 @@ func (s *Store) Apply(b *HeartbeatBlock) (changed, scopeChanged bool, err error)
 
 func sameIdentity(a, b *persistedIdentity) bool {
 	return a.ScopeID == b.ScopeID && a.PartnerName == b.PartnerName && a.PrimaryColor == b.PrimaryColor &&
-		sameMeta(a.Logo, b.Logo) && sameMeta(a.StoredLogo, b.StoredLogo)
+		sameMeta(a.Logo, b.Logo) && sameMeta(a.StoredLogo, b.StoredLogo) && reflect.DeepEqual(a.Support, b.Support)
 }
 
 func sameMeta(a, b *LogoMeta) bool {

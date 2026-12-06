@@ -925,6 +925,63 @@ describe('featureLinks routes', () => {
     });
   });
 
+  describe('helper inline settings validation (#13240 W02)', () => {
+    beforeEach(() => {
+      getConfigPolicyMock.mockResolvedValue(STUB_POLICY);
+      validateFeaturePolicyExistsMock.mockResolvedValue({ valid: true });
+      addFeatureLinkMock.mockResolvedValue({ id: LINK_ID, featureType: 'helper' });
+    });
+
+    const post = (inlineSettings: unknown) => app.request(`/${POLICY_ID}/features`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ featureType: 'helper', inlineSettings }),
+    });
+
+    it('featureLinks rejects helper inline settings with a javascript: link', async () => {
+      const res = await post({ enabled: true, customLinks: [{ label: 'Bad', url: 'javascript:alert(1)' }] });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as Record<string, unknown>).error).toBe('Invalid helper settings');
+      expect(addFeatureLinkMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown first tab', async () => {
+      const res = await post({ enabled: true, firstTab: 'files' });
+      expect(res.status).toBe(400);
+      expect(addFeatureLinkMock).not.toHaveBeenCalled();
+    });
+
+    it('accepts today\'s settings and the Assist fields, storing them as sent', async () => {
+      const inlineSettings = {
+        enabled: true,
+        showDeviceInfo: false,
+        portalUrl: 'https://portal.example.test',
+        assistantEnabled: false,
+        firstTab: 'requests',
+        firstRunNotice: true,
+        customLinks: [{ label: 'Status', url: 'https://status.example.test' }],
+      };
+      const res = await post(inlineSettings);
+      expect(res.status).toBe(201);
+      const [, , , inlineSettingsArg] = addFeatureLinkMock.mock.calls[0]!;
+      expect(inlineSettingsArg).toEqual(inlineSettings);
+    });
+
+    it('PATCH rejects an http custom link with 400', async () => {
+      getConfigPolicyMock.mockResolvedValue({
+        ...STUB_POLICY,
+        featureLinks: [{ id: LINK_ID, featureType: 'helper' }],
+      });
+      const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inlineSettings: { enabled: true, customLinks: [{ label: 'Old', url: 'http://example.test' }] } }),
+      });
+      expect(res.status).toBe(400);
+      expect(updateFeatureLinkMock).not.toHaveBeenCalled();
+    });
+  });
+
   // ============================================================
   // alert_rule offline-duration cap vs the re-eval horizon (issue #1982)
   // ============================================================

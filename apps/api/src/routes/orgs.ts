@@ -818,6 +818,8 @@ const partnerSettingsSchema = z.object({
     // unvalidated scheme here is stored XSS against the partner's own
     // customers.
     website: httpUrlField('Website'),
+    supportPhone: z.string().max(50).optional(),
+    supportEmail: z.string().email().max(255).optional().or(z.literal('')),
   }).optional(),
   address: z.object({
     street1: z.string().max(255).optional(),
@@ -1252,6 +1254,18 @@ orgRoutes.patch(
   const newSettings: Record<string, unknown> = body.settings
     ? { ...currentSettings, ...body.settings }
     : { ...currentSettings };
+
+  // Older Company tabs replace contact without the support fields. Keep those
+  // two values on omission; a blank string explicitly restores the fallback.
+  if (body.settings?.contact && currentSettings.contact && typeof currentSettings.contact === 'object') {
+    const previous = currentSettings.contact as Record<string, unknown>;
+    const contact = body.settings.contact;
+    newSettings.contact = {
+      ...(typeof previous.supportPhone === 'string' ? { supportPhone: previous.supportPhone } : {}),
+      ...(typeof previous.supportEmail === 'string' ? { supportEmail: previous.supportEmail } : {}),
+      ...contact,
+    };
+  }
 
   // Deep-merge the `security` sub-object: it carries many sibling fields (MFA
   // policy, session limits, ipAllowlist, ...), so a wholesale replace would let

@@ -1783,6 +1783,30 @@ describe('org routes', () => {
       );
     });
 
+    describe('contact.supportPhone and contact.supportEmail limits', () => {
+      async function patchContact(contact: Record<string, string>) {
+        setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+        const setSpy = vi.fn();
+        vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+        const res = await app.request('/orgs/partners/me', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ settings: { contact } })
+        });
+        return { res, setSpy };
+      }
+
+      it.each([
+        ['a support phone over 50 characters', { supportPhone: '1'.repeat(51) }],
+        ['a support email that is not an email', { supportEmail: 'not-an-email' }],
+        ['a support email over 255 characters', { supportEmail: `${'a'.repeat(250)}@example.test` }],
+      ])('rejects %s with 400 and never writes it', async (_label, contact) => {
+        const { res, setSpy } = await patchContact(contact);
+        expect(res.status).toBe(400);
+        expect(setSpy).not.toHaveBeenCalled();
+      });
+    });
+
     // The three sibling URL fields share the same helper as contact.website but
     // had NO coverage of their own — the suite stayed 213/213 green with all
     // three guards deleted (#3430 review). They are defense-in-depth (egress is
@@ -1896,6 +1920,15 @@ describe('org routes', () => {
         body: JSON.stringify(body),
       });
     }
+
+    it('preserves support details omitted by an older Company tab and accepts an explicit clear', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ contact: { supportPhone: '123', supportEmail: 'support@example.test' } });
+      const getCaptured = mockUpdateCapture();
+      const res = await patchMe({ settings: { contact: { phone: '456', supportPhone: '' } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.contact).toEqual({ phone: '456', supportPhone: '', supportEmail: 'support@example.test' });
+    });
 
     it('preserves a pre-existing settings.ticketing.inbound.address override (blocker #1)', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });

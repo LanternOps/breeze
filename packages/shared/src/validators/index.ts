@@ -27,6 +27,7 @@ export * from './reliability';
 export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
+export * from './helperPolicySettings';
 export * from './httpUrl';
 export * from './securityLimits';
 export * from './currency';

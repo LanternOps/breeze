@@ -93,7 +93,23 @@ func (h *Host) brandingSync(r RendererSession) ipc.PromptBrandingSync {
 	if l := id.Logo; l != nil && len(l.Data) > 0 {
 		b.Logo = &ipc.PromptLogo{Sha256: l.Sha256, Mime: l.Mime, Bytes: len(l.Data), Data: base64.StdEncoding.EncodeToString(l.Data)}
 	}
+	b.Support = promptSupport(id.Support)
 	return b
+}
+
+func promptSupport(s *promptidentity.SupportBlock) *ipc.PromptSupport {
+	if s == nil {
+		return nil
+	}
+	out := &ipc.PromptSupport{Phone: s.Phone, Email: s.Email}
+	if s.Hours != nil {
+		days := make([]ipc.PromptSupportDay, 0, len(s.Hours.Days))
+		for _, d := range s.Hours.Days {
+			days = append(days, ipc.PromptSupportDay{Day: d.Day, Open: d.Open, Close: d.Close})
+		}
+		out.Hours = &ipc.PromptSupportHours{Timezone: s.Hours.Timezone, Days: days}
+	}
+	return out
 }
 
 // queueBrandingSync queues a branding sync to r on the outbox. The message
