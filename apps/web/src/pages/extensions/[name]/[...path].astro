@@ -16,6 +16,7 @@
 // exact string comparison against the fetched registry.
 import DashboardLayout from '../../../layouts/DashboardLayout.astro';
 import ExtensionPageHost from '../../../components/extensions/ExtensionPageHost';
+import { resolveExtensionPageRoute } from '../../../lib/extensions/pagePath';
 
 const NAME_RE = /^[a-z][a-z0-9-]{1,31}$/;
 
@@ -31,19 +32,23 @@ const UNMATCHABLE_EXTENSION_PATH = ' ';
 
 const { name } = Astro.params;
 const rawPath = Astro.params.path; // rest param: undefined | 'a' | 'a/b/c'
-const pathSegments = rawPath ? rawPath.split('/') : [];
 
 const nameValid = typeof name === 'string' && NAME_RE.test(name);
-const pathValid = pathSegments.every(
-  (segment) => segment !== '' && segment !== '.' && segment !== '..' && !segment.includes('\\'),
-);
+const extensionName = nameValid ? (name as string) : '';
+// Manifest page paths are extension-relative (`/sources`), so the rest of the
+// URL after `/extensions/<name>` is the lookup key. A legacy doubled URL
+// (`/extensions/<name>/extensions/<name>/...`) redirects to its canonical form.
+const route = resolveExtensionPageRoute(extensionName, rawPath);
 
-if (!nameValid || !pathValid) {
+if (nameValid && route.redirectTo) {
+  return Astro.redirect(route.redirectTo + Astro.url.search, 301);
+}
+
+if (!nameValid || route.path === null) {
   Astro.response.status = 404;
 }
 
-const extensionName = nameValid ? (name as string) : '';
-const extensionPath = pathValid ? '/' + pathSegments.join('/') : UNMATCHABLE_EXTENSION_PATH;
+const extensionPath = route.path ?? UNMATCHABLE_EXTENSION_PATH;
 ---
 
 <DashboardLayout titleKey="titles.extensionsNamePath">

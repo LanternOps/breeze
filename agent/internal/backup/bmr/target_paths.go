@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Target path mappings (#12650).
@@ -179,7 +181,7 @@ func newTargetPathMap(overrides map[string]string, hostSep byte) (*targetPathMap
 	sort.Strings(sources)
 	for _, source := range sources {
 		if strings.TrimSpace(source) == "" || strings.TrimSpace(overrides[source]) == "" {
-			return nil, fmt.Errorf("target path mapping %q=%q needs a non-empty source and target", source, overrides[source])
+			return nil, fmt.Errorf("target path mapping %s=%s needs a non-empty source and target", quotePath(source), quotePath(overrides[source]))
 		}
 	}
 	for _, source := range sources {
@@ -191,8 +193,8 @@ func newTargetPathMap(overrides map[string]string, hostSep byte) (*targetPathMap
 		target := overrides[source]
 		if existing, dup := m.folders[k]; dup {
 			if existing.target != target {
-				return nil, fmt.Errorf("target path mappings %q and %q name the same path with different targets (%q, %q)",
-					existing.sources[0], source, existing.target, target)
+				return nil, fmt.Errorf("target path mappings %s and %s name the same path with different targets (%s, %s)",
+					quotePath(existing.sources[0]), quotePath(source), quotePath(existing.target), quotePath(target))
 			}
 			existing.sources = append(existing.sources, source)
 			continue
@@ -253,7 +255,7 @@ func (m *targetPathMap) resolve(origPath string) (restoreTarget, error) {
 	}
 	if !parsed {
 		if len(m.folders) > 0 {
-			return restoreTarget{matched: matched}, fmt.Errorf("path %q has a . or .. component and cannot be compared with the folder mappings", origPath)
+			return restoreTarget{matched: matched}, fmt.Errorf("path %s has a . or .. component and cannot be compared with the folder mappings", quotePath(origPath))
 		}
 		return restoreTarget{path: origPath}, nil
 	}
@@ -271,7 +273,7 @@ func (m *targetPathMap) resolve(origPath string) (restoreTarget, error) {
 		// A POSIX name may contain `\`; on a Windows host it would split
 		// into more components (`..\..\x`), so it cannot be restored there.
 		if strings.ContainsRune(c, rune(m.hostSep)) || strings.ContainsRune(c, '/') {
-			return restoreTarget{matched: matched}, fmt.Errorf("path %q has a component %q that cannot be a file name on this machine", origPath, c)
+			return restoreTarget{matched: matched}, fmt.Errorf("path %s has a component %s that cannot be a file name on this machine", quotePath(origPath), quotePath(c))
 		}
 	}
 	base := strings.TrimRight(best.target, `/`+sep)
@@ -300,10 +302,10 @@ func checkFolderTarget(target, source string, lstat func(string) (fs.FileInfo, e
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		return fmt.Errorf("the target %q of folder mapping %q cannot be checked: %w", target, source, err)
+		return fmt.Errorf("the target %s of folder mapping %s cannot be checked: %w", quotePath(target), quotePath(source), err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("the target %q of folder mapping %q is not a directory; a folder mapping must name a real directory, not a link to one", target, source)
+		return fmt.Errorf("the target %s of folder mapping %s is not a directory; a folder mapping must name a real directory, not a link to one", quotePath(target), quotePath(source))
 	}
 	return nil
 }
@@ -312,7 +314,7 @@ func checkFolderTarget(target, source string, lstat func(string) (fs.FileInfo, e
 type targetPathPlan struct {
 	m *targetPathMap
 	// linkDests holds the destinations (hostPathKey form) of mapped
-	// symlink entries. A mapped entry at or below one of them would be
+	// symlink and junction entries. A mapped entry at or below one of them would be
 	// written through a link this same recovery creates (or an earlier,
 	// interrupted run of it created) and is refused.
 	linkDests map[string]struct{}
@@ -400,12 +402,16 @@ func planTargetPathsFor(manifest *snapshotManifest, overrides map[string]string,
 		dests = make(map[string]placed, len(manifest.Files))
 	}
 	var collision error
-	// allLinkDests holds the destination of every symlink entry, mapped or
-	// restored in place (hostPathKey form).
+	// allLinkDests holds the destination of every symlink and junction
+	// entry, mapped or restored in place (hostPathKey form).
 	allLinkDests := map[string]struct{}{}
 
-	for _, file := range manifest.Files {
-		origPath := restoreSourcePath(file)
+	// consider plans one entry. kind is the file entry's Kind, or
+	// "junction" for a manifest junction (#13338): a junction is placed
+	// like a file, so it counts toward its mapping (a mapping that names
+	// only junctions matches), registers its folder target and takes part
+	// in the collision check.
+	consider := func(origPath, kind string) {
 		rt, resolveErr := m.resolve(origPath)
 		for _, source := range rt.matched {
 			delete(unmatched, source)
@@ -413,12 +419,15 @@ func planTargetPathsFor(manifest *snapshotManifest, overrides map[string]string,
 		if resolveErr != nil {
 			// Refused per entry by restoreFiles; the entry still counts
 			// as covered by its mapping.
-			continue
+			return
 		}
 		if rt.folderRoot != "" && !isAbs(rt.folderRoot) {
 			badTarget[rt.folderRoot] = rt.matched[0]
 		}
-		if file.Kind == "symlink" {
+		// A junction is a link too: nothing mapped may be written at or
+		// below one (an interrupted earlier run may already have created
+		// it), and no folder mapping may target one.
+		if kind == "symlink" || kind == "junction" {
 			if rt.mapped {
 				plan.linkDests[hostPathKey(rt.path, hostSep)] = struct{}{}
 			}
@@ -433,19 +442,25 @@ func planTargetPathsFor(manifest *snapshotManifest, overrides map[string]string,
 			}
 		}
 		if dests == nil || collision != nil {
-			continue
+			return
 		}
 		k := hostPathKey(rt.path, hostSep)
-		cur := placed{orig: origPath, folder: rt.folderRoot != "", dir: file.Kind == "dir"}
+		cur := placed{orig: origPath, folder: rt.folderRoot != "", dir: kind == "dir"}
 		prev, seen := dests[k]
 		if !seen {
 			dests[k] = cur
-			continue
+			return
 		}
 		bothDirs := prev.dir && cur.dir
 		if (prev.folder || cur.folder) && !bothDirs && !sameOriginalPath(prev.orig, origPath) {
-			collision = fmt.Errorf("bmr: refusing target path mappings: %q and %q would both be restored to %q", prev.orig, origPath, rt.path)
+			collision = fmt.Errorf("bmr: refusing target path mappings: %s and %s would both be restored to %s", quotePath(prev.orig), quotePath(origPath), quotePath(rt.path))
 		}
+	}
+	for _, file := range manifest.Files {
+		consider(restoreSourcePath(file), file.Kind)
+	}
+	for _, j := range manifest.Junctions {
+		consider(j.restorePath(), "junction")
 	}
 
 	if len(unmatched) > 0 {
@@ -461,7 +476,7 @@ func planTargetPathsFor(manifest *snapshotManifest, overrides map[string]string,
 		}
 		quoted := make([]string, len(names))
 		for i, n := range names {
-			quoted[i] = fmt.Sprintf("%q", n)
+			quoted[i] = quotePath(n)
 		}
 		return nil, fmt.Errorf("bmr: refusing target path mappings: %s%s matched no file in the snapshot; nothing was restored",
 			strings.Join(quoted, ", "), more)
@@ -472,19 +487,34 @@ func planTargetPathsFor(manifest *snapshotManifest, overrides map[string]string,
 			roots = append(roots, root)
 		}
 		sort.Strings(roots)
-		return nil, fmt.Errorf("bmr: refusing target path mappings: the target %q of folder mapping %q is not an absolute path on this machine",
-			roots[0], badTarget[roots[0]])
+		return nil, fmt.Errorf("bmr: refusing target path mappings: the target %s of folder mapping %s is not an absolute path on this machine",
+			quotePath(roots[0]), quotePath(badTarget[roots[0]]))
 	}
 	if collision != nil {
 		return nil, collision
 	}
 	for _, ft := range plan.folderTargets {
 		if _, ok := allLinkDests[hostPathKey(ft.target, hostSep)]; ok {
-			return nil, fmt.Errorf("bmr: refusing target path mappings: the target %q of folder mapping %q is where this snapshot restores a symlink; a folder mapping must name a real directory; nothing was restored",
-				ft.target, ft.source)
+			return nil, fmt.Errorf("bmr: refusing target path mappings: the target %s of folder mapping %s is where this snapshot restores a symlink or junction; a folder mapping must name a real directory; nothing was restored",
+				quotePath(ft.target), quotePath(ft.source))
 		}
 	}
 	return plan, nil
+}
+
+// quotePath quotes a path for a refusal message the operator reads and
+// retypes. %q doubles every backslash, so `C:\Folder\name` printed as
+// "C:\\Folder\\name" (#13338); a path is printed between plain double
+// quotes instead. Go quoting is kept only for a path carrying a double
+// quote or a character that is not printable, where plain quotes would be
+// ambiguous or unreadable.
+func quotePath(p string) string {
+	for _, r := range p {
+		if r == '"' || !unicode.IsPrint(r) {
+			return strconv.Quote(p)
+		}
+	}
+	return `"` + p + `"`
 }
 
 // sameOriginalPath reports whether two manifest paths name the same file (a

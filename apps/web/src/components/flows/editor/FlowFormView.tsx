@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowFormAction, FlowFormTarget, FlowFormTrigger, FlowFormValues, FlowIssue } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
+import { fetchAllScripts } from '../../../lib/scriptsFetch';
 import { ActionsSection, type ChannelOption, type ScriptOption } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
 import { TargetSection } from './TargetSection';
@@ -58,7 +59,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   useEffect(() => {
     let cancelled = false;
     void Promise.allSettled([
-      readList<ScriptOption>('/scripts', ['data', 'scripts']),
+      fetchAllScripts<ScriptOption>({ includeSystem: true }).then((r) => r.data),
       readList<ChannelOption>('/alerts/channels', ['data', 'channels']),
     ]).then(([s, c]) => {
       if (cancelled) return;

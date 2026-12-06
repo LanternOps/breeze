@@ -1014,6 +1014,7 @@
     "readError": "Could not read image. Please try a different file.",
     "blobError": "Blob URLs are temporary and cannot be saved. Upload the file instead.",
     "urlError": "URL not supported. Use an https:// URL or upload a file.",
+    "colorError": "Enter a hex colour such as #2563eb (3 or 6 digits), or clear the field.",
     "primaryColor": "Primary Color",
     "secondaryColor": "Secondary Color",
     "theme": "Theme",

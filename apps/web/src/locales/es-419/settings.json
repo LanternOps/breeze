@@ -1014,6 +1014,7 @@
     "readError": "No se pudo leer la imagen. Pruebe con un archivo diferente.",
     "blobError": "Las URL de blobs son temporales y no se pueden guardar. Suba el archivo en su lugar.",
     "urlError": "URL no es compatible. Utilice https:// URL o cargue un archivo.",
+    "colorError": "Ingrese un color hexadecimal como #2563eb (3 o 6 dígitos) o deje el campo vacío.",
     "primaryColor": "Color primario",
     "secondaryColor": "Color secundario",
     "theme": "Tema",
