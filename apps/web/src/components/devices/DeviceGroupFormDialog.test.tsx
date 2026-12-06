@@ -39,8 +39,8 @@ function serve(saved: unknown = { id: 'saved-group', name: 'Saved' }) {
   });
 }
 
-// The shared Dialog focuses its first control on the next animation frame;
-// typing before that frame would lose the keys typed after it.
+// The shared Dialog moves focus to its first control on the next animation
+// frame; let that run before typing, as a user's first key would.
 const settle = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 
 const savedCall = (method: string) => mockFetch.mock.calls.find(([, options]) => options?.method === method);
