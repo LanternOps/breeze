@@ -22,7 +22,7 @@ import (
 func TestPrincipalTokensReconnectLimit(t *testing.T) {
 	h := newPrincipalHarness(t)
 	h.m.setMintAllowed(true)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		s := h.addSession(t, fmt.Sprint(i), 1, "alice")
 		h.m.reconcile()
 		h.m.sessionClosed(s.session)
@@ -44,7 +44,7 @@ func TestPrincipalTokensDeviceBudgetReservesRefresh(t *testing.T) {
 	alice := h.addSession(t, "alice", 1, "alice")
 	h.m.reconcile()
 	awaitPrincipalFrame(t, alice.client)
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		s := h.addSession(t, fmt.Sprint(i), 1, fmt.Sprint(i))
 		h.m.reconcile()
 		h.sessions = h.sessions[:1]
@@ -207,7 +207,7 @@ func TestPrincipalTokensConcurrentPassAndClose(t *testing.T) {
 	var once sync.Once
 	var work sync.WaitGroup
 	h.api.afterMint = func() { once.Do(func() { close(entered) }); <-release }
-	h.m.async = func(f func()) { work.Add(1); go func() { defer work.Done(); f() }() }
+	h.m.async = work.Go
 	h.m.setMintAllowed(true)
 	h.m.reconcile()
 	select {
@@ -341,7 +341,7 @@ func TestPrincipalTokensRetireOnLossOfInstalledCapability(t *testing.T) {
 
 func TestPrincipalTokensRollingDeviceCeiling(t *testing.T) {
 	h := newPrincipalHarness(t)
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		key := fmt.Sprint(i)
 		h.addSession(t, key, 1, key)
 	}

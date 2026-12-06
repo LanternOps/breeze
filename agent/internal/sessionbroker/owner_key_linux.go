@@ -37,7 +37,7 @@ func linuxHomeFacts(name, home string) (linuxAccountFacts, error) {
 	if err != nil {
 		return linuxAccountFacts{}, fmt.Errorf("home directory: %w", err)
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }()
 	var stat unix.Statx_t
 	err = unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_INO|unix.STATX_BTIME, &stat)
 	facts := linuxAccountFacts{Username: name}

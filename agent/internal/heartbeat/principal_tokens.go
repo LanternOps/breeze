@@ -238,7 +238,7 @@ func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req princ
 	if err != nil {
 		return principalMintResult{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, principalResponseMaxBytes+1))
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return principalMintResult{}, principalRateLimitFrom(resp.Header)
@@ -292,7 +292,7 @@ func (a heartbeatPrincipalAPI) revokePrincipalToken(ctx context.Context, issuanc
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, principalResponseMaxBytes))
 	if resp.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("assist credential revoke refused: HTTP %d", resp.StatusCode)
@@ -302,7 +302,7 @@ func (a heartbeatPrincipalAPI) revokePrincipalToken(ctx context.Context, issuanc
 
 // printableASCII reports whether v is visible ASCII with no spaces.
 func printableASCII(v string) bool {
-	for i := 0; i < len(v); i++ {
+	for i := range len(v) {
 		if v[i] <= ' ' || v[i] > '~' {
 			return false
 		}

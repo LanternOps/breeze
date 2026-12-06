@@ -107,7 +107,7 @@ func (h *principalHarness) addSession(t *testing.T, id string, protocol int, key
 	t.Helper()
 	s := newHelperTokenSession(t, id, []string{ipc.ScopeAssist})
 	s.session.PrincipalTokenProtocolVersion = protocol
-	t.Cleanup(func() { s.client.Close(); s.session.Close() })
+	t.Cleanup(func() { _ = s.client.Close(); _ = s.session.Close() })
 	h.sessions = append(h.sessions, s.session)
 	if key != "" {
 		h.owners[s.session] = principalOwner{key: key, kind: "linux_uid", display: "person-" + id}
@@ -124,7 +124,9 @@ func (h *principalHarness) advance(d time.Duration) {
 // no frame arrived before the deadline.
 func awaitPrincipalFrame(t *testing.T, c *ipc.Conn) (ipc.HelperPrincipalToken, bool) {
 	t.Helper()
-	c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if err := c.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+		t.Fatalf("set principal frame read deadline: %v", err)
+	}
 	env, err := c.Recv()
 	if err != nil {
 		return ipc.HelperPrincipalToken{}, false
@@ -177,12 +179,12 @@ func TestPrincipalTokens_NeverMintsForASessionThatDidNotAdvertise(t *testing.T) 
 	// A non-assist session that somehow carries the flag is not eligible either.
 	user := newHelperTokenSession(t, "user", []string{"notify", "run_as_user"})
 	user.session.PrincipalTokenProtocolVersion = 1
-	t.Cleanup(func() { user.client.Close(); user.session.Close() })
+	t.Cleanup(func() { _ = user.client.Close(); _ = user.session.Close() })
 	h.sessions = append(h.sessions, user.session)
 	h.owners[user.session] = principalOwner{key: "lin:1001:e2", kind: "linux_uid"}
 	// A wildcard is not the Assist-specific grant.
 	wild := newHelperTokenSession(t, "wild", []string{"*"})
-	t.Cleanup(func() { wild.client.Close(); wild.session.Close() })
+	t.Cleanup(func() { _ = wild.client.Close(); _ = wild.session.Close() })
 	wild.session.PrincipalTokenProtocolVersion = 1
 	h.sessions = append(h.sessions, wild.session)
 	h.owners[wild.session] = principalOwner{key: "lin:1002:e3", kind: "linux_uid"}

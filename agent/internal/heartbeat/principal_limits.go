@@ -140,10 +140,10 @@ func (m *principalTokenManager) reserveAttemptLocked(l *principalLease, now time
 // A route-level deferral returned before HTTP. Release this owner's single
 // in-flight reservation and one matching timestamp from the device window.
 func (m *principalTokenManager) refundAttemptLocked(s *principalOwnerState, start time.Time) {
-	if n := len(s.attempts); n > 0 && s.attempts[n-1].at == start {
+	if n := len(s.attempts); n > 0 && s.attempts[n-1].at.Equal(start) {
 		s.attempts = s.attempts[:n-1]
 	}
-	if i := slices.Index(m.attempts, start); i >= 0 {
+	if i := slices.IndexFunc(m.attempts, start.Equal); i >= 0 {
 		m.attempts = slices.Delete(m.attempts, i, i+1)
 	}
 }
