@@ -162,6 +162,18 @@ site children only), so the `ADD COLUMN` needs no export lock. Both group create
 `routes/groups.ts` (partner :645-669, org :674+) and `manage_groups` create (`aiToolsFleet.ts` create
 branch) set `createdBy: auth.user.id` and accept `description` (max 1000).
 
+**As built (W1a, #13185).** Every create and update goes through `services/deviceGroupSave.ts`:
+`createOrgDeviceGroup` / `createPartnerDeviceGroup` take `createdBy: string | null` (required) and
+`description`; the org and partner patches take `description` (`null` clears it). Callers pass
+`createdBy` from their authenticated user: `POST /groups` (both owner kinds), the legacy
+`POST /devices/groups` (now through `createOrgDeviceGroup`) and `manage_groups` create. Migration
+`2027-02-11-110000-device-groups-description-created-by.sql` (FK `device_groups_created_by_users_id_fk`).
+`manage_groups:create` writes a users FK, so it is in `USER_OWNED_RELEASE_ACTIONS`
+(`jobs/intentReleaseWorker.ts`) and checks `approverReleaseMismatch` before the write. The tool takes
+`description` (create and update, max 1000) and the approval impact text shows it quoted and escaped
+(`describeGroupSaveImpact`); a description whose shown text exceeds `MAX_GROUP_DESCRIPTION_TEXT`
+(2000) is refused before filing. The group routes return `description` (redacted to `null`).
+
 ### C2. Group evaluation state (W1a)
 
 `mapGroupRow` (`routes/groups.ts:341`, mapping :360-363) returns for every group the caller may see
@@ -178,6 +190,16 @@ Org groups: `failedOrgs` is 0; `state` is `pending` while `evaluatedRevision < f
 on success only, sets `evaluatedRevision = greatest(evaluatedRevision, <read revision>)` and
 `evaluatedAt = now()` (precedent: `jobs/partnerGroupEvaluationJobs.ts:161-162`).
 
+**As built (W1a, #13185).** The state is computed by `groupEvaluationState`
+(`services/deviceGroupEvaluationState.ts`). A save evaluates an org group in its own transaction, so
+a create or a `PATCH` of the rule, the site, or a change to dynamic bumps `filterRevision`, evaluates,
+stamps and answers `current`; a refused save (400, 409, 422) changes neither counter; the groups the
+save re-evaluates are stamped too. An org group is `pending` only while its evaluated revision is
+behind (every group that existed before W1a, until its first stamp, which `initial_stamp` queues).
+An org group with no rule in effect (static, or dynamic with no rule) is
+`{ state: 'current', evaluatedAt: null, failedOrgs: 0 }`. The stamp writes the group row, so every
+caller holds that row's lock first (C3).
+
 ### C3. Org-group evaluation queue (W1a)
 
 File `apps/api/src/jobs/orgGroupEvaluationJobs.ts`. Queue `org-group-evaluation`, worker concurrency 2,
@@ -192,6 +214,19 @@ export function requestOrgGroupEvaluationAfterCommit(groupId: string, reason: Or
 
 jobId `org-group-eval:<groupId>` coalesces; the processor runs
 `runOutsideDbContext(() => withSystemDbAccessContext(() => evaluateGroupMembership(groupId)))`.
+
+**As built (W1a, #13185).** BullMQ refuses `:` in a custom job id, so the id is
+`org-group-eval-<groupId>` (`orgGroupEvaluationJobId`); a request while the job runs adds a
+follow-up (`org-group-eval-<groupId>-follow-up`). Delay 2 s, `attempts: 3`, exponential backoff.
+The reason union adds `'referenced_group_changed'`. The processor is
+`processOrgGroupEvaluation(data, deps)`, which runs `evaluateOrgGroupUnderRowLock`
+(`services/orgGroupEvaluation.ts`): in one fresh system transaction it takes the group's row lock with
+the save path's `lockGroupRows` (moved to `services/deviceGroupRowLocks.ts`), then evaluates and
+stamps. When the members changed it enqueues `requestOrgGroupEvaluation(id, 'referenced_group_changed')`
+for each org group whose rule references the group directly (`orgGroupsReferencing`); nothing when
+nothing changed. The 6-hourly software sweep (`runPartnerGroupSweep`) evaluates org groups through
+`processOrgGroupEvaluation(..., 'periodic_sweep')`. `initial_stamp` runs at worker init, guarded by
+the Redis marker `device-groups:org-initial-stamp:done:v1`, set only when every enqueue succeeded.
 Dispatcher for callers that hold either owner kind, `apps/api/src/services/groupEvaluationRequests.ts`:
 
 ```ts
@@ -211,6 +246,10 @@ request per group per 60 s via Redis `SET group-refresh:<id> 1 NX EX 60`; a seco
 `filterConditions` answers 400. Success: 202 `{ data: { evaluation } }` (C2 shape, state `pending`).
 New error code in `packages/shared/src/constants/errorCodes.ts`; its `errors.json` copy lands with
 the web wave that shows it (W3a).
+
+**As built (W1a, #13185).** The 429 also sets a `Retry-After` header. With no Redis the route answers
+503 (fail closed: the window cannot be enforced); a failed enqueue releases the window and answers
+503. Audit action `device_group.refresh`.
 
 ### C5. Status-transition and time-relative re-evaluation (W1a)
 
@@ -234,6 +273,10 @@ the web wave that shows it (W3a).
   cron key `device-group-time-relative-sweep` in `jobs/scheduleRegistry.ts`, four runs an hour on
   minutes ≡ 2 (mod 5) that `scheduleRegistry.contract.test.ts:540` accepts (the registry is dense;
   pick by running the test). Maximum lag stated in docs: 15 minutes.
+  **As built (W1a, #13185):** `'12,27,42,57 * * * *'` (sub-hourly, so outside the coarse collision
+  check; the quarter-hour set in the ≡ 2 lane with the fewest coarse neighbours). The sweep has its own
+  queue and worker (`timeRelativeGroupSweep` in the worker registry); partner groups go to
+  `schedulePartnerGroupEvaluation`.
 
 ### C6. Per-device discovery by SQL overlap (W1a)
 

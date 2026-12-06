@@ -39,7 +39,7 @@ Dynamic groups use a `filterConditions` object to define membership rules. When 
 - You cannot manually add or remove devices from a dynamic group. Use pinning instead.
 
 <Aside type="tip">
-Dynamic group membership is also re-evaluated when individual device attributes change, but only for groups whose `filterFieldsUsed` overlap with the changed fields. This avoids unnecessary re-evaluation across the entire group set.
+Dynamic group membership is also re-evaluated when individual device attributes change. For most changes, Breeze selects groups whose `filterFieldsUsed` overlap with the changed fields or whose stored field list is empty. A site change checks all eligible dynamic groups.
 
 From v0.123.0 this includes changes to a device's **tags** and **custom field values**, whether they are edited on the device, imported from CSV, written back by a script or changed by the AI assistant. A custom-field write re-evaluates only when the value actually changed. Before v0.123.0 a group that filtered on tags or custom fields stayed stale until someone re-saved it.
 </Aside>
@@ -99,7 +99,7 @@ To reuse the group for another partner-owned configuration policy, open the poli
 
 <Steps>
 
-1. Choose a **name** (1--255 characters) and a **type** (`static` or `dynamic`).
+1. Choose a **name** (1--255 characters) and a **type** (`static` or `dynamic`). Optionally add a **description** (up to 1000 characters).
 
 2. Specify the **organization** the group belongs to. Optionally scope it to a **site**. Partner administrators can instead choose **All organizations** to create a [partner-wide group](#partner-wide-groups).
 
@@ -107,7 +107,7 @@ To reuse the group for another partner-owned configuration policy, open the poli
 
 4. Optionally set a **parent group** to create a hierarchy. The parent must belong to the same organization.
 
-5. Submit the request. For dynamic groups, membership evaluation runs asynchronously after creation.
+5. Submit the request. For an organization group with a dynamic rule, Breeze evaluates membership in the same request. For a partner-wide group, evaluation runs after the save.
 
 </Steps>
 
@@ -460,6 +460,36 @@ A rule the assistant refuses can still be made in the web app or through the API
 
 A partner-wide group's members are evaluated after the save, one organization at a time. Until every organization has been evaluated with the new rule, its stored field list (`filterFieldsUsed`) keeps the fields of the old rule as well as the new one.
 
+## Evaluation status and Refresh
+
+Unreleased: group responses include `evaluation` with `state`, `evaluatedAt` and `failedOrgs`. For an organization session viewing a partner-wide group, `evaluation` is `null`.
+
+| Group | Evaluation status |
+|---|---|
+| Organization group with a rule | `current` once membership has been evaluated against the current rule. `pending` while the current rule is still waiting for evaluation. |
+| Static organization group or dynamic organization group with no rule | `current` with `evaluatedAt: null`. |
+| Partner-wide group | `pending` while the evaluated revision trails the filter revision. Once that revision is evaluated, `partial` if some organizations failed and `current` otherwise. |
+
+`failedOrgs` is always `0` for organization groups. After the upgrade, a one-time job queues evaluation for every existing dynamic organization group with a rule and no evaluation timestamp. Those groups are `pending` until their first evaluation is recorded.
+
+**Evaluated at** (`evaluation.evaluatedAt`) shows when Breeze last evaluated the group's membership against its rule. For a dynamic organization group with a rule, changing the rule or site evaluates the group in the same save request and updates this timestamp. A completed Refresh or time-relative sweep evaluation also updates it. A per-device status re-evaluation leaves the whole-group timestamp as it was.
+
+**Refresh** queues an evaluation through `POST /api/v1/groups/:id/evaluate` or `POST /api/v1/device-groups/:id/evaluate`. It requires `devices:write` and the same organization and site access as editing the group. Refreshing a partner-wide group also requires partner-wide write access. Refresh changes no configuration and requires no MFA.
+
+| Status | When |
+|---|---|
+| `202` | Evaluation is queued. The response has `data.evaluation.state` set to `"pending"`. |
+| `400` | The group is static or is dynamic with no rule. |
+| `404` | The group does not exist or is outside your read scope. |
+| `429` | The group was refreshed within the last minute. The response includes code `GROUP_REFRESH_RATE_LIMITED`, a `retryAfterSeconds` field and a `Retry-After` header. |
+| `503` | Refresh is unavailable, for example when Redis is unavailable. |
+
+Refresh, sweeps and the one-time upgrade job all queue evaluations. When one of these evaluations changes an organization group's membership, Breeze queues every dynamic group in that organization that references it directly through the **Device Group** field. The same rule applies at each step in a chain. If membership stays the same, Breeze queues no referencing groups.
+
+**Status** changes, such as a device going online or offline, trigger a membership check for that device within seconds. Changes close together are combined into one check per device. A status-only check selects groups whose stored field list includes **Status**, along with eligible groups whose list is empty.
+
+**Time-relative rules** can change membership even when no device data changes. This includes rules using "within the last", "not within the last", **Days Since Last Seen**, **Days Since Enrolled** or **Log Shipping Failing**. A sweep queues every group with one of these rules four times an hour. Allow up to **15 minutes** for a clock-based change. A window shorter than the sweep interval is unreliable.
+
 ## Group hierarchy
 
 Groups support a parent-child relationship through the `parentId` field. This lets you organize groups into trees:
@@ -580,9 +610,10 @@ All group endpoints require authentication and one of the following scopes: `org
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/` | List groups. Query params: `ownerScope` (`organization`, `partner`, `all`; default `organization`), `orgId`, `siteId`, `type`, `parentId`, `search` |
-| `POST` | `/` | Create a group. Body: `ownerScope` (`organization` or `partner`; default `organization`) |
+| `POST` | `/` | Create a group. Accepts `ownerScope` (`organization` or `partner`, default `organization`) and an optional `description` (up to 1000 characters). |
 | `GET` | `/:id` | Get a single group |
-| `PATCH` | `/:id` | Update a group |
+| `PATCH` | `/:id` | Update a group. Set `description` to a string of up to 1000 characters or to `null` to clear it. |
+| `POST` | `/:id/evaluate` | Queue a [Refresh](#evaluation-status-and-refresh) for a dynamic group with a rule. Returns `202`. |
 | `DELETE` | `/:id` | Delete a group (fails if it has child groups) |
 | `GET` | `/:id/devices` | List devices in a group |
 | `POST` | `/:id/devices` | Add devices to a static group |
@@ -600,19 +631,11 @@ Partner groups must be dynamic and supply `filterConditions`. Creation rejects b
 
 `GET /?ownerScope=all` combines organization and partner groups. `orgId` narrows the organization groups and partner membership counts. `siteId` or `parentId` excludes partner groups; `type` and `search` apply to both owner kinds. Partner users with selected organization access can read their partner's definitions, but counts, members, logs, and previews include only accessible organizations. Partner users with no organization access see no partner groups.
 
-Organization users can list and get their own partner's groups and list their own organization's members. Their group DTO carries the name and the All orgs badge fields (`ownerScope: "partner"`, `orgId: null`, `partnerId`), with `filterConditions: null`, `rules: null`, `filterFieldsUsed: []`, `evaluation: null`, and no `policy`. Counts are restricted to their own organization. These users cannot preview, edit, delete, or read membership logs for a partner group. Site-restricted organization users see no partner groups in lists; direct group and member reads return 403 because partner groups have no site.
+Organization users can list and get their own partner's groups and list their own organization's members. Their group DTO carries the name and the All orgs badge fields (`ownerScope: "partner"`, `orgId: null`, `partnerId`), with `description: null`, `filterConditions: null`, `rules: null`, `filterFieldsUsed: []`, `evaluation: null`, and no `policy`. Counts are restricted to their own organization. These users cannot preview, edit, delete, or read membership logs for a partner group. Site-restricted organization users see no partner groups in lists; direct group and member reads return 403 because partner groups have no site.
 
-Group DTOs include `orgId`, `partnerId`, `ownerScope`, and `evaluation`. Organization groups have `partnerId: null` and `evaluation: null`. For partner users and system users, a partner group's `evaluation` is:
+Group DTOs include `orgId`, `partnerId`, `ownerScope`, `description` and [`evaluation`](#evaluation-status-and-refresh). Organization groups have `partnerId: null`. When present, `evaluation.evaluatedAt` is an ISO timestamp or `null`. Creating a partner-wide group or editing its filter queues membership evaluation.
 
-```json
-{
-  "state": "pending",
-  "evaluatedAt": null,
-  "failedOrgs": 0
-}
-```
-
-`state` is `pending` while the evaluated revision trails the filter revision, `partial` when that revision is evaluated but some organizations failed, and `current` otherwise. `evaluatedAt` is an ISO timestamp or `null`. Create and filter edits enqueue membership evaluation. Partner previews evaluate eligible organizations sequentially within a 5-second budget, exclude Quick Support and holding organizations, and return `partial`, `evaluatedOrgs`, and `totalOrgs` alongside `totalCount`, `devices`, and `evaluatedAt`. Device rows include `orgId`.
+Partner previews evaluate eligible organizations sequentially within a 5-second budget, exclude Quick Support and holding organizations, and return `partial`, `evaluatedOrgs`, and `totalOrgs` alongside `totalCount`, `devices`, and `evaluatedAt`. Device rows include `orgId`.
 
 Partner-owned configuration policies may target their own partner's groups. These assignments use device-group precedence (priority 4), above organization- and site-level assignments. Organization-owned policies cannot target partner groups.
 
@@ -648,11 +671,17 @@ The feature uses three tables:
 | `partner_id` | uuid (FK, nullable) | Owning partner; exactly one of `org_id` and `partner_id` is set |
 | `site_id` | uuid (FK, nullable) | Optional site scope |
 | `name` | varchar(255) | Group name |
+| `description` | text (nullable) | Optional group description |
 | `type` | enum | `static` or `dynamic` |
 | `rules` | jsonb | Legacy rules field |
 | `filter_conditions` | jsonb | Structured filter for dynamic groups |
 | `filter_fields_used` | text[] | Cached list of fields referenced by the filter |
+| `filter_revision` | integer | Current filter revision |
+| `evaluated_revision` | integer | Last evaluated filter revision |
+| `evaluated_at` | timestamp (nullable) | Time of the last whole-group evaluation |
+| `evaluation_failed_orgs` | integer | Count of organizations that failed during partner-wide evaluation |
 | `parent_id` | uuid (nullable) | Parent group for hierarchy |
+| `created_by` | uuid (FK to `users`, nullable) | Creator reference, cleared when the user is deleted |
 | `created_at` | timestamp | Creation timestamp |
 | `updated_at` | timestamp | Last update timestamp |
 
@@ -681,10 +710,11 @@ The feature uses three tables:
 
 ### Devices not appearing in a dynamic group
 
-1. **Check filter conditions** -- Use the `POST /api/v1/groups/:id/preview` endpoint to verify that the filter matches the expected devices.
-2. **Verify organization scope** -- Dynamic filters only evaluate devices within the group's `orgId`. Devices in other organizations are never matched.
-3. **Inspect `filterFieldsUsed`** -- The system caches which fields a filter references. If the cache is stale, the incremental re-evaluation (`updateDeviceMembership`) may skip the group because it sees no field overlap with the device change. Updating the group's filter conditions triggers a full re-evaluation and refreshes the cache.
-4. **Check the membership log** -- Query `GET /api/v1/groups/:id/membership-log` with the device ID to see if the device was added and then removed.
+1. **Check when the group was evaluated** -- Read `evaluation.evaluatedAt`. Select **Refresh** if it is available, or call `POST /api/v1/groups/:id/evaluate`. Time-relative rules can lag the clock by up to 15 minutes between sweeps.
+2. **Check filter conditions** -- Use the `POST /api/v1/groups/:id/preview` endpoint to verify that the filter matches the expected devices.
+3. **Verify organization scope** -- Dynamic filters only evaluate devices within the group's `orgId`. Devices in other organizations are never matched.
+4. **Inspect `filterFieldsUsed`** -- Per-device re-evaluation selects eligible groups whose stored field list overlaps the changed fields. A group with an empty list is always selected. Device creation and site changes check all eligible dynamic groups. A stale, nonempty list can cause Breeze to skip the group. Updating the rule triggers a full re-evaluation and refreshes the list.
+5. **Check the membership log** -- Query `GET /api/v1/groups/:id/membership-log` with the device ID to see if the device was added and then removed.
 
 ### Cannot add devices to a group
 
