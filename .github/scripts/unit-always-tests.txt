@@ -776,6 +776,7 @@ apps/web/src/components/layout/shellTextFloor.test.ts
 apps/web/src/components/monitoring/conversion/unconvertibleReasonCoverage.test.ts
 apps/web/src/components/monitoring/monitorKindFields.test.ts
 apps/web/src/components/reports/noHardcodedComplianceReports.test.ts
+apps/web/src/components/reports/ReportBuilderPage.adhoc.test.tsx
 apps/web/src/components/settings/ContactsCard.test.tsx
 apps/web/src/components/settings/OrgPortalSettingsEditor.test.tsx
 apps/web/src/components/settings/orgDomains/orgDomainsGoogleDark.test.ts
