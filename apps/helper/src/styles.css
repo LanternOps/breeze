@@ -1011,58 +1011,6 @@ body {
 }
 
 /* ----------------------------------------------------------
-   Username Prompt
-   ---------------------------------------------------------- */
-.helper-username-prompt {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 24px;
-  max-width: 300px;
-}
-
-.helper-username-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.helper-username-subtitle {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.helper-username-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
-.helper-username-input {
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  outline: none;
-  transition: border-color var(--transition-fast);
-  text-align: center;
-}
-
-.helper-username-input::placeholder {
-  color: var(--text-placeholder);
-}
-
-.helper-username-input:focus {
-  border-color: var(--accent);
-}
-
-/* ----------------------------------------------------------
    Session History
    ---------------------------------------------------------- */
 .helper-history {
@@ -2228,7 +2176,7 @@ body {
   white-space: normal;
 }
 .helper-file-mismatch {
-  border-left: 2px solid var(--helper-border);
+  border-left: 2px solid var(--ws-border);
   padding-left: 6px;
   color: var(--text-primary);
 }

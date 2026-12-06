@@ -438,3 +438,52 @@
   background: var(--ws-accent-soft);
   border-radius: var(--ws-radius-control);
 }
+
+/* ---- Focus and forced colours (#13240 W01 Task 7) ---- */
+.ws-tile:focus-visible,
+.ws-suggest-chip:focus-visible,
+.ws-link:focus-visible,
+.ws-button-primary:focus-visible,
+.ws-shell-tabs .ws-segmented-item:focus-visible {
+  outline: 2px solid var(--ws-accent);
+  outline-offset: 2px;
+}
+
+/* On the band the ring takes the band's ink, so it shows on any MSP colour. */
+.ws-band :focus-visible {
+  outline-color: var(--ws-band-fg);
+}
+
+@media (forced-colors: active) {
+  /* High contrast wins: system colours, never the band or brand colour. */
+  .ws-band,
+  .ws-band .ws-shell-titlebar,
+  .ws-band .ws-band-body,
+  .ws-band .ws-shell-name {
+    background: Canvas;
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+  .ws-band .ws-logo {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .ws-tile,
+  .ws-card,
+  .ws-suggest-chip {
+    border: 1px solid ButtonText;
+  }
+  .ws-tile-icon {
+    background: Canvas;
+    color: ButtonText;
+  }
+  .ws-tile:focus-visible,
+  .ws-suggest-chip:focus-visible,
+  .ws-link:focus-visible,
+  .ws-button-primary:focus-visible,
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
