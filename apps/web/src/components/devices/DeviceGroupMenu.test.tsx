@@ -172,17 +172,24 @@ describe('DeviceGroupMenu', () => {
       const onApply = vi.fn();
       const { rerender } = render(<DeviceGroupMenu value={null} onApply={onApply} />);
       await waitFor(() => expect(onApply).toHaveBeenCalledWith(groupRef('g-theirs')));
-      rerender(<DeviceGroupMenu value={null} onApply={onApply} />);
+      // The toolbar hands the menu a new callback on every render. The user
+      // then picks a filter and clears it: the default must not come back.
+      const later = vi.fn();
+      rerender(<DeviceGroupMenu value={groupRef('g-theirs')} onApply={later} />);
+      rerender(<DeviceGroupMenu value={windowsRule} onApply={later} />);
+      rerender(<DeviceGroupMenu value={null} onApply={later} />);
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(onApply).toHaveBeenCalledTimes(1);
+      expect(later).not.toHaveBeenCalled();
     });
 
     it('never replaces a filter that is already active', async () => {
       window.localStorage.setItem(DEFAULT_KEY, 'g-theirs');
       const onApply = vi.fn();
       render(<DeviceGroupMenu value={windowsRule} onApply={onApply} />);
-      await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/device-groups?ownerScope=all'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.click(screen.getByTestId('device-group-menu-button'));
+      // The groups have loaded (so the default was considered) before the check.
+      await screen.findByTestId('device-group-menu-item-g-theirs');
       expect(onApply).not.toHaveBeenCalled();
     });
 
@@ -191,8 +198,9 @@ describe('DeviceGroupMenu', () => {
       filtersResponse = response({ data: [legacy] });
       const onApply = vi.fn();
       render(<DeviceGroupMenu value={null} onApply={onApply} />);
-      await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/filters'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.click(screen.getByTestId('device-group-menu-button'));
+      await screen.findByTestId('device-group-menu-item-g-theirs');
+      await screen.findByTestId('device-group-menu-saved-filter-f-legacy');
       expect(onApply).not.toHaveBeenCalled();
       expect(window.localStorage.getItem(DEFAULT_KEY)).toBe('f-legacy');
     });

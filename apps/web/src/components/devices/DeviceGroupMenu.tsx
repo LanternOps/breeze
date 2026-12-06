@@ -390,6 +390,8 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                           data-testid={`device-group-menu-saved-filter-${filter.id}`}
                           onClick={() => {
                             onApply(filter.conditions);
+                            // The list no longer shows the edited group's rule.
+                            setEditingId(null);
                             close();
                           }}
                           title={t('deviceGroupMenu.applySavedFilterTitle', { name: filter.name })}

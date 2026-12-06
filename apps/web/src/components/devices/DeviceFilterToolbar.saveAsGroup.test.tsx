@@ -118,6 +118,27 @@ describe('Save as group', () => {
   });
 });
 
+describe('Groups menu through the toolbar', () => {
+  it('copies a group\'s rule into the list exactly as stored (Edit rule is not merged by the chip rules)', async () => {
+    // Two `equals` on one field: the chip bar would merge them into one `in`,
+    // which widens the rule. A copied rule must keep its meaning.
+    const stored: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [
+        { field: 'status', operator: 'equals', value: 'online' },
+        { field: 'status', operator: 'equals', value: 'offline' },
+      ],
+    };
+    mockFetch.mockImplementation(async (url) => String(url).startsWith('/device-groups')
+      ? response({ data: [{ id: 'g-1', orgId: 'org-1', ownerScope: 'organization', name: 'Odd rule', type: 'dynamic', filterConditions: stored, evaluation: null, createdByMe: true }] })
+      : response({ data: [] }));
+    const { onChange } = renderToolbar({ value: null });
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    fireEvent.click(await screen.findByTestId('device-group-menu-edit-rule-g-1'));
+    expect(onChange).toHaveBeenLastCalledWith(stored);
+  });
+});
+
 describe('New group', () => {
   it('opens the same dialog from the Add filter picker, without leaving the page', async () => {
     renderToolbar({ listFilters: { search: 'web', vpn: 'all' } });

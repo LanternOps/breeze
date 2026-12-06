@@ -26,6 +26,7 @@ const changedRule: FilterConditionGroup = {
   operator: 'AND',
   conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }, { field: 'status', operator: 'equals', value: 'online' }],
 };
+const legacyRule: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'macos' }] };
 const orgGroup = { id: 'g-org', orgId: 'org-1', ownerScope: 'organization', name: 'Windows desktops', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: true };
 const partnerGroup = { id: 'g-partner', orgId: null, partnerId: 'p-1', ownerScope: 'partner', name: 'Every Windows desktop', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: false };
 
@@ -76,6 +77,7 @@ beforeEach(() => {
     const path = String(url);
     if (init?.method === 'PATCH') return patchResponse;
     if (path.startsWith('/device-groups')) return response({ data: groups, total: groups.length });
+    if (path === '/filters') return response({ data: [{ id: 'f-legacy', name: 'Old laptops', conditions: legacyRule, converted: false }] });
     return response({ data: [] });
   });
   signIn();
@@ -143,6 +145,16 @@ describe('changing an opened group\'s rule', () => {
     signIn({ partnerWide: false });
     await editRuleThenChange('g-partner');
     expect(screen.getByTestId('device-group-menu-save-as-new-group')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
+  });
+
+  it('stops naming the group once a saved filter replaces the rule, so Update group cannot write the saved filter into it', async () => {
+    await editRuleThenChange('g-org');
+    fireEvent.click(await screen.findByTestId('device-group-menu-saved-filter-f-legacy'));
+    expect(onApply).toHaveBeenLastCalledWith(legacyRule);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    await screen.findByTestId('device-group-menu');
+    expect(screen.queryByTestId('device-group-menu-editing')).not.toBeInTheDocument();
     expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
   });
 

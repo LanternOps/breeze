@@ -493,7 +493,10 @@ export function DeviceFilterToolbar({
               recall stays separate from building chips. */}
           <DeviceGroupMenu
             value={value}
-            onApply={onChange}
+            // Raw, not `onChange`: the menu applies stored objects (a group
+            // reference, a group's rule, a saved filter) and the chip merge in
+            // `normalizeGroup` would change what a stored rule matches.
+            onApply={rawOnChange}
             onSaveAsGroup={openGroupDialog}
             reloadKey={groupsReloadKey}
           />
