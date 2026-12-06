@@ -11,66 +11,41 @@ import (
 )
 
 func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
-	// Use systemctl to list all services
-	cmd := procspawn.Command("systemctl", "list-units", "--type=service", "--all", "--no-pager", "--plain")
-	output, err := cmd.Output()
+	output, err := procspawn.Command("systemctl", "list-units", "--type=service", "--all", "--no-pager", "--plain", "--no-legend").Output()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list services: %w", err)
 	}
-
-	var services []ServiceInfo
-	searchLower := strings.ToLower(search)
-	scanner := newBoundedScanner(string(output))
-
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" || strings.HasPrefix(line, "UNIT") {
-			continue
-		}
-
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
-			continue
-		}
-
-		name := listedServiceName(fields[0])
-		status := "Unknown"
-		if len(fields) > 3 {
-			switch fields[3] {
-			case "running":
-				status = "Running"
-			case "exited", "dead":
-				status = "Stopped"
-			case "failed":
-				status = "Failed"
-			default:
-				status = fields[3]
-			}
-		}
-
-		info := ServiceInfo{
-			Name:        name,
-			DisplayName: name,
-			Status:      status,
-			StartupType: getServiceStartType(name),
-		}
-
-		// Apply search filter
-		if search != "" && !strings.Contains(strings.ToLower(info.Name), searchLower) {
-			continue
-		}
-
-		// Apply status filter
-		if statusFilter != "" && !strings.EqualFold(info.Status, statusFilter) {
-			continue
-		}
-
-		services = append(services, info)
-	}
-	if err := scanner.Err(); err != nil {
+	rows, err := parseSystemctlListUnits(string(output))
+	if err != nil {
 		return nil, fmt.Errorf("failed to parse systemctl list output: %w", err)
 	}
 
+	// Installed unit files: their startup type in one call, and the units
+	// systemd has not loaded. Without them the list still works (loaded
+	// units, startup type per unit), so a failure here is logged, not fatal.
+	var unitFiles map[string]string
+	if filesOut, err := procspawn.Command("systemctl", "list-unit-files", "--type=service", "--no-pager", "--no-legend").Output(); err != nil {
+		servicesLog.Warn("systemctl list-unit-files failed; listing loaded units only", "error", err.Error())
+	} else if unitFiles, err = parseSystemctlListUnitFiles(string(filesOut)); err != nil {
+		servicesLog.Warn("could not parse systemctl list-unit-files output; listing loaded units only", "error", err.Error())
+		unitFiles = nil
+	}
+
+	all := buildSystemdServices(rows, unitFiles, func(unit string) string {
+		return getServiceStartType(listedServiceName(unit))
+	})
+
+	searchLower := strings.ToLower(search)
+	services := make([]ServiceInfo, 0, len(all))
+	for _, info := range all {
+		if search != "" && !strings.Contains(strings.ToLower(info.Name), searchLower) {
+			continue
+		}
+		if statusFilter != "" && !strings.EqualFold(info.Status, statusFilter) {
+			continue
+		}
+		services = append(services, info)
+	}
 	return services, nil
 }
 
@@ -114,9 +89,9 @@ func startServiceOS(name string) error {
 	if err := refuseSystemStateUnit(name); err != nil {
 		return err
 	}
-	cmd := procspawn.Command("systemctl", "start", "--", systemdUnitName(name))
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("failed to start service: %w", err)
+	out, err := procspawn.Command("systemctl", "start", "--", systemdUnitName(name)).CombinedOutput()
+	if err != nil {
+		return serviceCommandError("start", err, out)
 	}
 	return nil
 }
@@ -125,9 +100,9 @@ func stopServiceOS(name string) error {
 	if err := refuseSystemStateUnit(name); err != nil {
 		return err
 	}
-	cmd := procspawn.Command("systemctl", "stop", "--", systemdUnitName(name))
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("failed to stop service: %w", err)
+	out, err := procspawn.Command("systemctl", "stop", "--", systemdUnitName(name)).CombinedOutput()
+	if err != nil {
+		return serviceCommandError("stop", err, out)
 	}
 	return nil
 }
@@ -136,9 +111,9 @@ func restartServiceOS(name string) error {
 	if err := refuseSystemStateUnit(name); err != nil {
 		return err
 	}
-	cmd := procspawn.Command("systemctl", "restart", "--", systemdUnitName(name))
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("failed to restart service: %w", err)
+	out, err := procspawn.Command("systemctl", "restart", "--", systemdUnitName(name)).CombinedOutput()
+	if err != nil {
+		return serviceCommandError("restart", err, out)
 	}
 	return nil
 }
@@ -159,39 +134,9 @@ func refuseSystemStateUnit(name string) error {
 	return nil
 }
 
-func systemdUnitName(name string) string {
-	switch path.Ext(name) {
-	case ".service", ".socket", ".timer", ".mount", ".target", ".path",
-		".slice", ".scope", ".device", ".swap", ".automount":
-		return name
-	}
-	return name + ".service"
-}
-
-// A listed name must map back to the same unit, or actions on it hit another
-// one: trimmed, snap.foo.timer.service would become the timer unit.
-func listedServiceName(unit string) string {
-	if name := strings.TrimSuffix(unit, ".service"); systemdUnitName(name) == unit {
-		return name
-	}
-	return unit
-}
-
 func getServiceStartType(name string) string {
-	cmd := procspawn.Command("systemctl", "is-enabled", "--", systemdUnitName(name))
-	output, _ := cmd.Output()
-	result := strings.TrimSpace(string(output))
-
-	switch result {
-	case "enabled":
-		return "Automatic"
-	case "disabled":
-		return "Disabled"
-	case "masked":
-		return "Disabled"
-	default:
-		return "Manual"
-	}
+	output, _ := procspawn.Command("systemctl", "is-enabled", "--", systemdUnitName(name)).Output()
+	return systemdStartupType(string(output))
 }
 
 func parseSystemctlProperties(output string) (map[string]string, error) {

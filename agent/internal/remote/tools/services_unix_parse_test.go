@@ -1,0 +1,272 @@
+package tools
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// Tag-free: these cover the systemd and launchd decisions behind Remote
+// Tools → Services on every platform's CI (#13357).
+
+func TestSystemdListStatus(t *testing.T) {
+	tests := []struct {
+		active, sub string
+		want        string
+	}{
+		{"active", "running", "Running"},
+		// One-shot unit with RemainAfterExit=yes: systemd reports it active.
+		{"active", "exited", "Running"},
+		{"reloading", "reload", "Running"},
+		{"inactive", "dead", "Stopped"},
+		{"failed", "failed", "Failed"},
+		{"activating", "start", "Starting"},
+		{"deactivating", "stop-sigterm", "Stopping"},
+	}
+	for _, tt := range tests {
+		row := systemdUnitRow{Unit: "x.service", Load: "loaded", Active: tt.active, Sub: tt.sub}
+		if got := systemdListStatus(row); got != tt.want {
+			t.Errorf("systemdListStatus(%s/%s) = %q, want %q", tt.active, tt.sub, got, tt.want)
+		}
+	}
+}
+
+func TestSystemdStartupType(t *testing.T) {
+	tests := map[string]string{
+		"enabled":         "Automatic",
+		"enabled-runtime": "Automatic",
+		"disabled":        "Disabled",
+		"masked":          "Masked",
+		"masked-runtime":  "Masked",
+		"masked\n":        "Masked",
+		"static":          "Manual",
+		"indirect":        "Manual",
+		"generated":       "Manual",
+		"":                "Manual",
+	}
+	for state, want := range tests {
+		if got := systemdStartupType(state); got != want {
+			t.Errorf("systemdStartupType(%q) = %q, want %q", state, got, want)
+		}
+	}
+}
+
+func TestParseSystemctlListUnits(t *testing.T) {
+	out := "brzlab-inst@a\\x2db.service loaded active running Breeze lab instance a\\x2db\n" +
+		"brzlab-oneshot.service      loaded active exited  Breeze lab one-shot\n" +
+		"brzlab-masked.service       masked active running brzlab-masked.service\n" +
+		"ghost.service               not-found inactive dead ghost.service\n"
+	rows, err := parseSystemctlListUnits(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []systemdUnitRow{
+		{`brzlab-inst@a\x2db.service`, "loaded", "active", "running"},
+		{"brzlab-oneshot.service", "loaded", "active", "exited"},
+		{"brzlab-masked.service", "masked", "active", "running"},
+		{"ghost.service", "not-found", "inactive", "dead"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("got %d rows, want %d: %+v", len(rows), len(want), rows)
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Errorf("row %d = %+v, want %+v", i, rows[i], want[i])
+		}
+	}
+}
+
+// systemctl prints a legend and a count after the rows unless --no-legend is
+// given; neither is a unit.
+func TestParseSystemctlListUnitsIgnoresLegend(t *testing.T) {
+	out := "UNIT LOAD ACTIVE SUB DESCRIPTION\n" +
+		"ssh.service loaded active running OpenBSD Secure Shell server\n" +
+		"\n" +
+		"LOAD   = Reflects whether the unit definition was properly loaded.\n" +
+		"ACTIVE = The high-level unit activation state, i.e. generalization of SUB.\n" +
+		"SUB    = The low-level unit activation state, values depend on unit type.\n" +
+		"175 loaded units listed.\n" +
+		"To show all installed unit files use 'systemctl list-unit-files'.\n"
+	rows, err := parseSystemctlListUnits(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Unit != "ssh.service" {
+		t.Errorf("rows = %+v, want only ssh.service", rows)
+	}
+	files, err := parseSystemctlListUnitFiles("UNIT FILE STATE PRESET\nssh.service enabled enabled\n\n247 unit files listed.\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files["ssh.service"] != "enabled" {
+		t.Errorf("unit files = %v, want only ssh.service", files)
+	}
+}
+
+func TestParseLaunchctlPrintDisabled(t *testing.T) {
+	got := parseLaunchctlPrintDisabled("\tdisabled services = {\n\t\t\"com.apple.screensharing\" => enabled\n\t\t\"com.breezelab.off\" => disabled\n\t\t\"com.example.legacy\" => true\n\t}\n")
+	if len(got) != 2 || !got["com.breezelab.off"] || !got["com.example.legacy"] {
+		t.Errorf("disabled = %v", got)
+	}
+}
+
+func TestBuildSystemdServicesListsInstalledUnits(t *testing.T) {
+	rows := []systemdUnitRow{
+		{"brzlab-svc.service", "loaded", "active", "running"},
+		{`brzlab-inst@a\x2db.service`, "loaded", "active", "running"},
+		{"brzlab-masked.service", "masked", "active", "running"},
+	}
+	files, err := parseSystemctlListUnitFiles(
+		"brzlab-svc.service          enabled  enabled\n" +
+			"brzlab-inst@.service        static   -\n" +
+			"brzlab-masked.service       masked   enabled\n" +
+			"brzlab-neverloaded.service  disabled enabled\n" +
+			"brzlab-masked2.service      masked   enabled\n" +
+			"dbus-org.example.service    alias    -\n" +
+			"brzlab-static.service       static   -\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var fallback []string
+	got := buildSystemdServices(rows, files, func(unit string) string {
+		fallback = append(fallback, unit)
+		return "Manual"
+	})
+
+	want := map[string]ServiceInfo{
+		"brzlab-svc":         {Name: "brzlab-svc", DisplayName: "brzlab-svc", Status: "Running", StartupType: "Automatic"},
+		`brzlab-inst@a\x2db`: {Name: `brzlab-inst@a\x2db`, DisplayName: `brzlab-inst@a\x2db`, Status: "Running", StartupType: "Manual"},
+		"brzlab-masked":      {Name: "brzlab-masked", DisplayName: "brzlab-masked", Status: "Running", StartupType: "Masked"},
+		// Installed but not loaded: systemd's list-units never shows these,
+		// including a disabled unit right after it is stopped.
+		"brzlab-neverloaded": {Name: "brzlab-neverloaded", DisplayName: "brzlab-neverloaded", Status: "Stopped", StartupType: "Disabled"},
+		"brzlab-masked2":     {Name: "brzlab-masked2", DisplayName: "brzlab-masked2", Status: "Stopped", StartupType: "Masked"},
+		"brzlab-static":      {Name: "brzlab-static", DisplayName: "brzlab-static", Status: "Stopped", StartupType: "Manual"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d services, want %d (templates and aliases are not services): %+v", len(got), len(want), got)
+	}
+	for _, svc := range got {
+		w, ok := want[svc.Name]
+		if !ok {
+			t.Errorf("unexpected service %+v", svc)
+			continue
+		}
+		if svc != w {
+			t.Errorf("service %s = %+v, want %+v", svc.Name, svc, w)
+		}
+	}
+	// Only the instance unit has no unit-file row of its own.
+	if len(fallback) != 1 || fallback[0] != `brzlab-inst@a\x2db.service` {
+		t.Errorf("per-unit startup lookups = %v, want only the instance unit", fallback)
+	}
+}
+
+func TestValidateServiceNameSystemdEscapes(t *testing.T) {
+	for _, name := range []string{`brzlab-inst@a\x2db`, `systemd-fsck@dev-disk-by\x2duuid-0A1B`, `getty@tty1`} {
+		if got, err := validateServiceName(name); err != nil || got != name {
+			t.Errorf("validateServiceName(%q) = %q, %v; want accepted", name, got, err)
+		}
+	}
+	for _, name := range []string{`a\b`, `a\x2`, `a\xZZ`, `a\`, `a\\x2d`, `a\x2d\..`} {
+		if got, err := validateServiceName(name); err == nil {
+			t.Errorf("validateServiceName(%q) = %q, want error", name, got)
+		}
+	}
+}
+
+const launchctlPrintKeepAlive = `system/com.breezelab.keepalive = {
+	active count = 1
+	path = /Library/LaunchDaemons/com.breezelab.keepalive.plist
+	type = LaunchDaemon
+	state = running
+
+	program = /bin/sleep
+	arguments = {
+		/bin/sleep
+		86400
+	}
+
+	endpoints = {
+		"com.example.x" = {
+			path = /nested/should/not/win
+			properties = keepalive
+		}
+	}
+
+	properties = keepalive | runatload | inferred program
+}
+`
+
+func TestParseLaunchctlPrint(t *testing.T) {
+	job := parseLaunchctlPrint(launchctlPrintKeepAlive)
+	if job.Path != "/Library/LaunchDaemons/com.breezelab.keepalive.plist" || !job.KeepAlive {
+		t.Errorf("keepalive job = %+v", job)
+	}
+	plain := parseLaunchctlPrint("system/x = {\n\tpath = /Library/LaunchDaemons/x.plist\n\tproperties = runatload | inferred program\n}\n")
+	if plain.KeepAlive || plain.Path != "/Library/LaunchDaemons/x.plist" {
+		t.Errorf("plain job = %+v", plain)
+	}
+}
+
+func TestLaunchdStopPlan(t *testing.T) {
+	tests := []struct {
+		name string
+		job  launchdJob
+		want launchdStopAction
+	}{
+		{"no keepalive: signal it", launchdJob{Path: "/Library/LaunchDaemons/x.plist"}, launchdStopKill},
+		// launchd relaunches a KeepAlive job after a signal; only bootout stops it,
+		// and Start can bootstrap it again from /Library/LaunchDaemons.
+		{"keepalive in /Library/LaunchDaemons: boot out", launchdJob{Path: "/Library/LaunchDaemons/x.plist", KeepAlive: true}, launchdStopBootout},
+		{"keepalive elsewhere: refuse", launchdJob{Path: "/System/Library/LaunchDaemons/com.apple.syslogd.plist", KeepAlive: true}, launchdStopRefuse},
+		{"keepalive in a subfolder: refuse", launchdJob{Path: "/Library/LaunchDaemons/sub/x.plist", KeepAlive: true}, launchdStopRefuse},
+		{"keepalive with no path: refuse", launchdJob{KeepAlive: true}, launchdStopRefuse},
+	}
+	for _, tt := range tests {
+		if got := launchdStopPlan(tt.job); got != tt.want {
+			t.Errorf("%s: launchdStopPlan(%+v) = %v, want %v", tt.name, tt.job, got, tt.want)
+		}
+	}
+}
+
+func TestLaunchdUnloadedDaemons(t *testing.T) {
+	listed := []ServiceInfo{{Name: "com.breezelab.svc", Status: "Running"}}
+	plists := map[string]string{
+		"com.breezelab.svc":       "/Library/LaunchDaemons/com.breezelab.svc.plist",
+		"com.breezelab.notloaded": "/Library/LaunchDaemons/com.breezelab.notloaded.plist",
+		"com.breezelab.off":       "/Library/LaunchDaemons/off.plist",
+	}
+	got := launchdUnloadedDaemons(listed, plists, map[string]bool{"com.breezelab.off": true})
+	want := []ServiceInfo{
+		{Name: "com.breezelab.notloaded", DisplayName: "com.breezelab.notloaded", Status: "Stopped", StartupType: "Automatic", Path: "/Library/LaunchDaemons/com.breezelab.notloaded.plist"},
+		{Name: "com.breezelab.off", DisplayName: "com.breezelab.off", Status: "Stopped", StartupType: "Disabled", Path: "/Library/LaunchDaemons/off.plist"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestServiceCommandErrorCarriesToolOutput(t *testing.T) {
+	exit := errors.New("exit status 1")
+	err := serviceCommandError("restart", exit, []byte("Failed to restart brzlab-masked.service: Unit brzlab-masked.service is masked.\n"))
+	if err == nil || err.Error() != "failed to restart service: Failed to restart brzlab-masked.service: Unit brzlab-masked.service is masked." {
+		t.Errorf("err = %v", err)
+	}
+	if !errors.Is(err, exit) {
+		t.Errorf("error does not wrap the exit error")
+	}
+	if err := serviceCommandError("stop", exit, nil); err == nil || err.Error() != "failed to stop service: exit status 1" {
+		t.Errorf("no output: err = %v", err)
+	}
+	long := serviceCommandError("start", exit, []byte(strings.Repeat("x", 2000)))
+	if len(long.Error()) > 600 {
+		t.Errorf("tool output not bounded: %d bytes", len(long.Error()))
+	}
+}

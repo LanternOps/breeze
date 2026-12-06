@@ -1,0 +1,158 @@
+package tools
+
+import (
+	"path"
+	"sort"
+	"strings"
+)
+
+// Tag-free so every platform's CI runs the systemd table tests;
+// services_linux.go only runs systemctl and hands the output here.
+
+// systemdUnitRow is one line of `systemctl list-units --plain --no-legend`.
+type systemdUnitRow struct {
+	Unit   string
+	Load   string
+	Active string
+	Sub    string
+}
+
+// parseSystemctlListUnits reads `systemctl list-units --type=service --all
+// --no-pager --plain --no-legend` output: UNIT LOAD ACTIVE SUB DESCRIPTION.
+func parseSystemctlListUnits(output string) ([]systemdUnitRow, error) {
+	var rows []systemdUnitRow
+	scanner := newBoundedScanner(output)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" || strings.HasPrefix(line, "UNIT") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 || !strings.HasSuffix(fields[0], ".service") {
+			continue
+		}
+		rows = append(rows, systemdUnitRow{Unit: fields[0], Load: fields[1], Active: fields[2], Sub: fields[3]})
+	}
+	return rows, scanner.Err()
+}
+
+// parseSystemctlListUnitFiles reads `systemctl list-unit-files --type=service
+// --no-pager --no-legend` output (UNIT FILE, STATE, PRESET) into unit → state.
+func parseSystemctlListUnitFiles(output string) (map[string]string, error) {
+	states := make(map[string]string)
+	scanner := newBoundedScanner(output)
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 2 || !strings.HasSuffix(fields[0], ".service") {
+			continue
+		}
+		states[fields[0]] = fields[1]
+	}
+	return states, scanner.Err()
+}
+
+// systemdListStatus maps a list-units row to the status the UI shows. It
+// reads ACTIVE, not SUB: a one-shot unit with RemainAfterExit=yes is
+// "active (exited)", which systemd treats as started (Stop runs its ExecStop,
+// Start is a no-op), so it is Running, not Stopped.
+func systemdListStatus(row systemdUnitRow) string {
+	switch row.Active {
+	case "active", "reloading", "refreshing":
+		return "Running"
+	case "inactive":
+		return "Stopped"
+	case "failed":
+		return "Failed"
+	case "activating":
+		return "Starting"
+	case "deactivating":
+		return "Stopping"
+	default:
+		return "Unknown"
+	}
+}
+
+// systemdStartupType maps a unit-file state (`systemctl is-enabled`, or the
+// STATE column of list-unit-files) to the reported startup type. A masked
+// unit is reported apart from a disabled one: systemd refuses to start a
+// masked unit at all, while a disabled one only does not start at boot.
+func systemdStartupType(state string) string {
+	switch strings.TrimSpace(state) {
+	case "enabled", "enabled-runtime":
+		return "Automatic"
+	case "disabled":
+		return "Disabled"
+	case "masked", "masked-runtime":
+		return "Masked"
+	default:
+		return "Manual"
+	}
+}
+
+// buildSystemdServices turns list-units rows and the unit-file states into
+// the service list. list-units shows only units systemd has loaded, and
+// systemd unloads a stopped unit nothing references, so a disabled service
+// drops out of it the moment it is stopped; installed unit files that are
+// not loaded are listed as Stopped so they can be started again. Templates
+// (foo@.service) and aliases are not services of their own. startupFor is
+// the per-unit fallback for loaded units without a unit-file row of their
+// own (instances of a template).
+func buildSystemdServices(rows []systemdUnitRow, unitFiles map[string]string, startupFor func(unit string) string) []ServiceInfo {
+	services := make([]ServiceInfo, 0, len(rows)+len(unitFiles))
+	loaded := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		loaded[row.Unit] = true
+		var startup string
+		if row.Load == "masked" {
+			startup = "Masked"
+		} else if state, ok := unitFiles[row.Unit]; ok {
+			startup = systemdStartupType(state)
+		} else {
+			startup = startupFor(row.Unit)
+		}
+		name := listedServiceName(row.Unit)
+		services = append(services, ServiceInfo{
+			Name:        name,
+			DisplayName: name,
+			Status:      systemdListStatus(row),
+			StartupType: startup,
+		})
+	}
+
+	unloaded := make([]string, 0, len(unitFiles))
+	for unit, state := range unitFiles {
+		if loaded[unit] || state == "alias" || strings.HasSuffix(unit, "@.service") || !strings.HasSuffix(unit, ".service") {
+			continue
+		}
+		unloaded = append(unloaded, unit)
+	}
+	sort.Strings(unloaded)
+	for _, unit := range unloaded {
+		name := listedServiceName(unit)
+		services = append(services, ServiceInfo{
+			Name:        name,
+			DisplayName: name,
+			Status:      "Stopped",
+			StartupType: systemdStartupType(unitFiles[unit]),
+		})
+	}
+	return services
+}
+
+func systemdUnitName(name string) string {
+	switch path.Ext(name) {
+	case ".service", ".socket", ".timer", ".mount", ".target", ".path",
+		".slice", ".scope", ".device", ".swap", ".automount":
+		return name
+	}
+	return name + ".service"
+}
+
+// A listed name must map back to the same unit, or actions on it hit another
+// one: trimmed, snap.foo.timer.service would become the timer unit.
+func listedServiceName(unit string) string {
+	if name := strings.TrimSuffix(unit, ".service"); systemdUnitName(name) == unit {
+		return name
+	}
+	return unit
+}
