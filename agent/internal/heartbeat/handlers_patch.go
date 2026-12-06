@@ -399,6 +399,16 @@ func handleScheduleReboot(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 	opts.DeadlineAction = action
 
+	// #12321: the server-only BitLocker request, read at the top level only.
+	suspend, err := tools.ParsePayloadTrue(cmd.Payload, tools.SuspendBitLockerKey)
+	if err != nil {
+		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	opts.SuspendBitLocker = suspend
+	if suspend {
+		opts.SuspendOwner = cmd.ID
+	}
+
 	if err := h.rebootMgr.ScheduleWithOptions(delay, deadline, reason, source, opts); err != nil {
 		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
 	}

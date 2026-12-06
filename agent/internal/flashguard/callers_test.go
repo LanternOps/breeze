@@ -66,15 +66,15 @@ var powerSites = map[site]admission{
 	{"internal/patching/reboot_surface.go", "NewRebootManagerWithSeams", "execOSReboot"}:  {"internal/patching/reboot_manager.go", "runOSReboot"},
 
 	// Remote reboot, shutdown, force reboot and safe mode.
-	{"internal/remote/tools/system.go", "shutdownArgv", "shutdown"}:                                  {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Reboot", "buildShutdownCommand"}:                            {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Shutdown", "buildShutdownCommand"}:                          {"internal/remote/tools/system.go", "Shutdown"},
-	{"internal/remote/tools/system.go", packageLevel, "runShutdownCommand"}:                          {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Reboot", "runShutdownCommand"}:                              {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Shutdown", "runShutdownCommand"}:                            {"internal/remote/tools/system.go", "Shutdown"},
-	{"internal/remote/tools/system.go", "ForceReboot", "runShutdownCommand"}:                         {"internal/remote/tools/system.go", "ForceReboot"},
-	{"internal/remote/tools/system.go", "ForceReboot", "ForceRebootArgv"}:                            {"internal/remote/tools/system.go", "ForceReboot"},
-	{"internal/remote/tools/system_safemode_windows.go", "RebootToSafeMode", "buildShutdownCommand"}: {"internal/remote/tools/system_safemode_windows.go", "RebootToSafeMode"},
+	{"internal/remote/tools/system.go", "shutdownArgv", "shutdown"}:                                    {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "RebootAs", "buildShutdownCommand"}:                            {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "Shutdown", "buildShutdownCommand"}:                            {"internal/remote/tools/system.go", "Shutdown"},
+	{"internal/remote/tools/system.go", packageLevel, "runShutdownCommand"}:                            {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "RebootAs", "runShutdownCommand"}:                              {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "Shutdown", "runShutdownCommand"}:                              {"internal/remote/tools/system.go", "Shutdown"},
+	{"internal/remote/tools/system.go", "ForceRebootAs", "runShutdownCommand"}:                         {"internal/remote/tools/system.go", "ForceRebootAs"},
+	{"internal/remote/tools/system.go", "ForceRebootAs", "ForceRebootArgv"}:                            {"internal/remote/tools/system.go", "ForceRebootAs"},
+	{"internal/remote/tools/system_safemode_windows.go", "RebootToSafeModeAs", "buildShutdownCommand"}: {"internal/remote/tools/system_safemode_windows.go", "RebootToSafeModeAs"},
 
 	// Agent replacement and restart.
 	{"internal/heartbeat/heartbeat.go", "doUpgradeAttempt", "UpdateToWithOptions"}:              {"internal/heartbeat/heartbeat.go", "doUpgradeAttempt"},

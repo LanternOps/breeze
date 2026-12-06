@@ -62,6 +62,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
 	"github.com/breeze-rmm/agent/internal/remote/desktop/x11"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/restartsuspend"
 	rollbackstate "github.com/breeze-rmm/agent/internal/rollback"
 	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/security"
@@ -106,8 +107,11 @@ type HeartbeatPayload struct {
 	Status              string                     `json:"status"`
 	AgentVersion        string                     `json:"agentVersion"`
 	RollbackObservation *rollbackstate.Observation `json:"rollbackObservation,omitempty"`
-	IPHistoryUpdate     *IPHistoryUpdate           `json:"ipHistoryUpdate,omitempty"`
-	PendingReboot       bool                       `json:"pendingReboot"`
+	// RestartBitLockerEvents are BitLocker restart-suspend outcomes (#12321),
+	// oldest first, resent until the server acknowledges them.
+	RestartBitLockerEvents []restartsuspend.Event `json:"restartBitLockerEvents,omitempty"`
+	IPHistoryUpdate        *IPHistoryUpdate       `json:"ipHistoryUpdate,omitempty"`
+	PendingReboot          bool                   `json:"pendingReboot"`
 	// RebootStatus is the scheduled-restart snapshot from RebootManager
 	// (#3207 W5). Sent unconditionally — NO omitempty — for the same reason
 	// SecurityCapabilities below is: the server has to tell an old agent (the
@@ -419,6 +423,9 @@ type HeartbeatResponse struct {
 	// against the currently-pinned key it names.
 	ManifestKeyDelegations            []api.ManifestKeyDelegation `json:"manifestKeyDelegations,omitempty"`
 	AcknowledgedRollbackObservationID string                      `json:"acknowledgedRollbackObservationId,omitempty"`
+	// AcknowledgedRestartBitLockerEventIDs are restart-suspend events the
+	// server recorded (#12321); only these are deleted from the outbox.
+	AcknowledgedRestartBitLockerEventIDs []string `json:"acknowledgedRestartBitLockerEventIds,omitempty"`
 	// RecoveryMarkerAck (W04a) is true only when this beat's recoveryMarker
 	// matched — its absence means no ack yet (or no marker was sent).
 	RecoveryMarkerAck bool `json:"recoveryMarkerAck,omitempty"`
@@ -2481,6 +2488,8 @@ func bootstrapThenListenWithRetry(ctx context.Context, bootstrap func() error, l
 
 func (h *Heartbeat) Start() {
 	h.startHardwareHealth()
+	// #12321 — wired before anything can run a restart command.
+	wireRestartSuspend()
 	h.startContainment()
 	h.startTimeSync()
 	h.startWorkloads()
@@ -2524,6 +2533,10 @@ func (h *Heartbeat) Start() {
 	// #11065 — after a firmware update's reboot, report BitLocker and the BIOS
 	// version once. A no-op when nothing is pending.
 	go h.verifyOemUpdates()
+
+	// #12321 — switch BitLocker back on after a restart this agent suspended
+	// it for (the guard itself is wired at the top of Start).
+	go h.watchRestartSuspend()
 
 	// Proactively spawn helpers into user sessions so remote desktop works
 	// instantly after reboot (Windows service only). The SCM session event
@@ -5891,6 +5904,7 @@ func (h *Heartbeat) sendHeartbeat() {
 	if componentVersions, complete := h.rollbackComponentVersions(); complete {
 		payload.RollbackComponentVersions = componentVersions
 	}
+	payload.RestartBitLockerEvents = restartBitLockerEvents()
 	if h.rollbackController != nil {
 		if observation, err := h.rollbackController.PendingObservation(); err != nil {
 			log.Warn("failed to load pending rollback observation", "error", err.Error())
@@ -6340,6 +6354,7 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 		h.SetRecoveryMarker(nil)
 	}
 	h.acknowledgeRollbackObservation(response.AcknowledgedRollbackObservationID)
+	applyRestartBitLockerAck(response)
 	if len(response.ConfigUpdate) > 0 {
 		h.applyConfigUpdate(response.ConfigUpdate)
 	}
