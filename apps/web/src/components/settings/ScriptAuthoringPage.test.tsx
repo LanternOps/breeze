@@ -437,7 +437,7 @@ describe('ScriptAuthoringPage', () => {
 
     fireEvent.click(getByTestId('script-authoring-save'));
 
-    await waitFor(() => expect(getByTestId('script-authoring-error')).toBeInTheDocument());
+    await waitFor(() => expect(getByTestId('script-org-error')).toBeInTheDocument());
   });
 
   it('renders the partner card read-only for an org-scoped user', async () => {
@@ -490,7 +490,7 @@ describe('ScriptAuthoringPage', () => {
       await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
       expect(putCalls('/partner/ai/script-policy')[0]).not.toHaveProperty('stepUpGrant');
       expect(showToast).not.toHaveBeenCalled();
-      expect(queryByTestId('script-authoring-error')).toBeNull();
+      expect(queryByTestId('script-partner-error')).toBeNull();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
 
       // Saving with an empty code does nothing — the box is already showing.
@@ -611,7 +611,7 @@ describe('ScriptAuthoringPage', () => {
       fireEvent.click(getByTestId('script-partner-save'));
       await waitFor(() => expect(putCalls('/partner/ai/script-policy')).toHaveLength(2));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-      expect(getByTestId('script-authoring-error')).toBeInTheDocument();
+      expect(getByTestId('script-partner-error')).toBeInTheDocument();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
     });
 
@@ -625,8 +625,8 @@ describe('ScriptAuthoringPage', () => {
 
       fireEvent.click(getByTestId('script-partner-unattended-allowed'));
       fireEvent.click(getByTestId('script-partner-save'));
-      await waitFor(() => expect(getByTestId('script-authoring-error')).toBeInTheDocument());
-      expect(getByTestId('script-authoring-error').textContent).not.toMatch(/authenticator app or passkey/);
+      await waitFor(() => expect(getByTestId('script-partner-error')).toBeInTheDocument());
+      expect(getByTestId('script-partner-error').textContent).not.toMatch(/authenticator app or passkey/);
     });
 
     it('tells an account with no usable factor why instead of showing an unusable prompt', async () => {
@@ -636,9 +636,51 @@ describe('ScriptAuthoringPage', () => {
 
       fireEvent.click(getByTestId('script-partner-unattended-allowed'));
       fireEvent.click(getByTestId('script-partner-save'));
-      await waitFor(() => expect(getByTestId('script-authoring-error')).toBeInTheDocument());
+      await waitFor(() => expect(getByTestId('script-partner-error')).toBeInTheDocument());
       expect(queryByTestId('script-partner-stepup')).toBeNull();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+
+    it('clears the typed code when the save fails after the grant minted (#12888)', async () => {
+      mockRoutes({ partner: partnerGetBody(true), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+        if (url === '/partner/ai/script-policy' && init?.method === 'PUT' && JSON.parse(String(init.body)).stepUpGrant) {
+          return Promise.resolve(jsonRes({ error: 'boom' }, 500));
+        }
+        return base(url, init);
+      });
+      const { getByTestId } = renderPage();
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeInTheDocument());
+
+      fireEvent.click(getByTestId('script-partner-unattended-allowed'));
+      fireEvent.click(getByTestId('script-partner-save'));
+      await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
+      const input = within(getByTestId('script-partner-stepup')).getByTestId('approver-stepup-code') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.click(getByTestId('script-partner-save'));
+
+      await waitFor(() => expect(getByTestId('script-partner-error')).toBeInTheDocument());
+      expect(input.value).toBe('');
+    });
+
+    it('shows a mint failure beside the partner Save with a toast, and clears the typed code (#12888)', async () => {
+      mockRoutes({ partner: partnerGetBody(true), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      mintStepUpGrant.mockRejectedValueOnce(new StepUpMintError('invalid', 'Code rejected'));
+      const { getByTestId } = renderPage();
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeInTheDocument());
+
+      fireEvent.click(getByTestId('script-partner-unattended-allowed'));
+      fireEvent.click(getByTestId('script-partner-save'));
+      await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
+      const input = within(getByTestId('script-partner-stepup')).getByTestId('approver-stepup-code') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.click(getByTestId('script-partner-save'));
+
+      await waitFor(() => expect(getByTestId('script-partner-error')).toHaveAttribute('role', 'alert'));
+      expect(getByTestId('script-partner-error').textContent).toBe('Code rejected');
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+      expect(input.value).toBe('');
     });
   });
 
