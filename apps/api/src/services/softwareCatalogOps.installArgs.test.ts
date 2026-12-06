@@ -19,7 +19,7 @@ vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => ({
       from: () => ({
-        where: async () => (h.existingVersion ? [h.existingVersion] : []),
+        where: () => Object.assign(Promise.resolve(h.existingVersion ? [h.existingVersion] : []), { limit: async () => [] }),
       }),
     })),
   },
