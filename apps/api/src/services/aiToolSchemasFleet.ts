@@ -31,6 +31,11 @@ export const MAX_GROUP_RULE_LIST_ITEMS = 50;
 export const STATIC_GROUP_RULE_REFUSAL =
   'A static group has no rule. Create it with type "dynamic" to use filterConditions, or leave filterConditions out.';
 
+/** The assistant's refusal of an update without filterConditions to a dynamic group that has no rule. */
+export const RULE_LESS_GROUP_UPDATE_REFUSAL =
+  'This group is dynamic and has no rule, and saving it removes the devices a former rule added. '
+  + 'Send filterConditions: null to save it with no rule, or send a rule.';
+
 const MAKE_IT_IN_THE_WEB_APP = 'Ask the user to create or edit this group in the Breeze web app instead.';
 
 interface RuleSize { conditions: number; depth: number; problems: Set<string> }

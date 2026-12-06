@@ -36,6 +36,18 @@ vi.mock('../jobs/peripheralJobs', () => ({
   schedulePeripheralPolicyDevice: mockSchedulePeripheralPolicyDevice,
 }));
 
+// The save path runs as written; the spy shows whether the handler reached it.
+const { mockUpdateOrgDeviceGroup, actualSave } = vi.hoisted(() => ({
+  mockUpdateOrgDeviceGroup: vi.fn(),
+  actualSave: { updateOrgDeviceGroup: undefined as unknown as (...args: unknown[]) => unknown },
+}));
+vi.mock('./deviceGroupSave', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./deviceGroupSave')>();
+  actualSave.updateOrgDeviceGroup = actual.updateOrgDeviceGroup as never;
+  mockUpdateOrgDeviceGroup.mockImplementation(actual.updateOrgDeviceGroup);
+  return { ...actual, updateOrgDeviceGroup: mockUpdateOrgDeviceGroup };
+});
+
 vi.mock('./deviceGroupDelete', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./deviceGroupDelete')>();
   return { ...actual, deleteDeviceGroup: mockDeleteDeviceGroup };
@@ -274,6 +286,7 @@ vi.mock('./aiDispatch', async (importOriginal) => ({
 
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
+import { RULE_LESS_GROUP_UPDATE_REFUSAL } from './aiToolSchemasFleet';
 import type { AiTool } from './aiTools';
 import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/helpers';
 import { listFleetFindings } from './fleetFindings/query';
@@ -403,6 +416,65 @@ describe('manage_groups peripheral reconciliation', () => {
     expect(db.update).not.toHaveBeenCalled();
     expect(db.delete).not.toHaveBeenCalled();
     expect(mockDeleteDeviceGroup).not.toHaveBeenCalled();
+  });
+
+  describe('update of a dynamic group that has no rule', () => {
+    const storedGroup = (filterConditions: unknown) => {
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([{
+          id: 'group-1', orgId: 'org-1', partnerId: null, siteId: null, name: 'Servers', type: 'dynamic', filterConditions,
+        }]),
+      }) }) } as any);
+    };
+    const saved = { ok: true, group: { id: 'group-1' }, deviceCount: 1, addedDeviceIds: [] };
+    // A queued result the handler never used must not reach a later test.
+    afterEach(() => {
+      mockUpdateOrgDeviceGroup.mockReset();
+      mockUpdateOrgDeviceGroup.mockImplementation(actualSave.updateOrgDeviceGroup);
+    });
+
+    it.each([
+      ['a stored rule of null', null],
+      ['no stored rule', undefined],
+    ])('without filterConditions is refused and nothing is written (%s)', async (_label, filterConditions) => {
+      storedGroup(filterConditions);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toEqual({ error: RULE_LESS_GROUP_UPDATE_REFUSAL });
+      expect(mockUpdateOrgDeviceGroup).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('with filterConditions null is saved with no rule', async () => {
+      storedGroup(null);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed', filterConditions: null }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'group-1' }),
+        { name: 'Renamed', filterConditions: null },
+        expect.any(Object),
+      );
+    });
+
+    it('with a rule is saved with that rule', async () => {
+      storedGroup(null);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const rule = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] };
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', filterConditions: rule }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { filterConditions: rule }, expect.any(Object));
+    });
+
+    it('a dynamic group with a rule is renamed without filterConditions', async () => {
+      storedGroup({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] });
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { name: 'Renamed' }, expect.any(Object));
+    });
   });
 
   it('schedules exactly the memberships inserted by the direct AI path', async () => {

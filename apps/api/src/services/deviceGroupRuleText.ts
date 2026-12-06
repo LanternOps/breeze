@@ -144,14 +144,18 @@ export function describeGroupSaveHeadline(action: 'create' | 'update', input: Re
     const notice = filter === undefined || filter === null ? '(no rule)' : '(see request for rule)';
     return `Create dynamic device group ${notice}: ${name}`;
   }
-  const notice = filter === undefined ? '(rule unchanged)' : filter === null ? '(clears its rule)' : '(see request for new rule)';
+  const notice = filter === undefined ? '(rule unchanged)' : filter === null ? '(saves with no rule)' : '(see request for new rule)';
   const head = `Update device group ${groupIdText(input.groupId)} ${notice}`;
   return present(input.name) ? `${head}: rename to ${groupNameText(input.name)}` : head;
 }
 
 /**
  * Approval impact text for the assistant's group create or update: the
- * group name and the whole rule, nothing cut.
+ * group name and the whole rule, nothing cut. The text is built from the
+ * request alone, so each sentence holds for every stored group the tool
+ * saves: an update without a rule is refused for a dynamic group that has no
+ * rule (`manage_groups` in `aiToolsFleet.ts`), and `filterConditions: null`
+ * reads the same whether or not the group had a rule.
  */
 export function describeGroupSaveImpact(action: 'create' | 'update', input: Record<string, unknown>): string {
   const filter = input.filterConditions;
@@ -163,6 +167,6 @@ export function describeGroupSaveImpact(action: 'create' | 'update', input: Reco
   }
   const rename = present(input.name) ? `Renames the group to ${groupNameText(input.name)}. ` : '';
   if (filter === undefined) return `${rename}Updates the group; its rule is unchanged, so its members stay the same.`;
-  if (filter === null) return `${rename}Clears the group rule; the devices the rule added leave the group, and pinned and hand-added devices stay.`;
+  if (filter === null) return `${rename}Saves the group with no rule; the devices a rule added leave the group, and pinned and hand-added devices stay.`;
   return `${rename}Replaces the group rule. Its members become the devices that match this rule, plus pinned devices: ${ruleClause(filter)}.`;
 }

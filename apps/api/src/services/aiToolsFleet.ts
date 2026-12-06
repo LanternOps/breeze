@@ -6,8 +6,8 @@
  * Each tool wraps existing DB schema and service logic with org-scoped isolation.
  */
 
-import { createOrgDeviceGroup, updateOrgDeviceGroup } from './deviceGroupSave';
-import { STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
+import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
+import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
 import type { FilterConditionGroup } from './filterEngine';
 import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY } from './deviceGroupOwnership';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
@@ -2118,6 +2118,12 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // group would never be in effect: refused, as on create.
         if (existing.type !== 'dynamic' && input.filterConditions !== undefined && input.filterConditions !== null) {
           return JSON.stringify({ error: STATIC_GROUP_RULE_REFUSAL });
+        }
+        // Every save of a dynamic group with no rule removes the rows a former
+        // rule added, so an update that leaves the rule out would do more than
+        // its approval text says: the assistant must send filterConditions.
+        if (input.filterConditions === undefined && isRuleLessDynamicGroup(existing.type, existing.filterConditions)) {
+          return JSON.stringify({ error: RULE_LESS_GROUP_UPDATE_REFUSAL });
         }
 
         // The API's save path: `filterConditions: null` clears the rule, and the

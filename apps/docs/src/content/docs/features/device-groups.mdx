@@ -414,6 +414,8 @@ Unreleased: the web app, the API (`POST` and `PATCH /api/v1/groups`, `PATCH /api
 | Change a static group to dynamic with no rule | Pinned and hand-added devices stay. |
 | Any save of a dynamic group with no rule | Devices a former rule added leave the group; pinned and hand-added devices stay. Saving such a group again, even with nothing changed, is how to remove rows a former rule left behind. |
 
+The AI assistant refuses an update without `filterConditions` to a dynamic group that has no rule, and saves nothing; it sends `filterConditions: null` to save such a group with no rule.
+
 Unpinning a device on a dynamic group with no rule removes it from the group, logged with the reason `unpinned`.
 
 ### Groups that reference the saved group

@@ -69,10 +69,11 @@ describe('manage_groups approval headline names the action and the group, not th
       .toBe('Update device group 0123abcd... (rule unchanged): rename to "Renamed"');
   });
 
-  it('an update that clears the rule says so, before the new name', () => {
-    expect(headline({ action: 'update', groupId: GROUP_ID, filterConditions: null })).toBe('Update device group 0123abcd... (clears its rule)');
+  // True whether or not the group already has a rule: the text is built from the request only.
+  it('an update with no rule says the group is saved with no rule, before the new name', () => {
+    expect(headline({ action: 'update', groupId: GROUP_ID, filterConditions: null })).toBe('Update device group 0123abcd... (saves with no rule)');
     expect(headline({ action: 'update', groupId: GROUP_ID, filterConditions: null, name: 'R' }))
-      .toBe('Update device group 0123abcd... (clears its rule): rename to "R"');
+      .toBe('Update device group 0123abcd... (saves with no rule): rename to "R"');
   });
 
   it('a static create carries no rule wording', () => {
@@ -85,7 +86,7 @@ describe('manage_groups approval headline names the action and the group, not th
     ['a dynamic create with no rule', { action: 'create', type: 'dynamic' }, '(no rule)'],
     ['an update that sets a rule', { action: 'update', groupId: GROUP_ID, filterConditions: RULE }, '(see request for new rule)'],
     ['a rename', { action: 'update', groupId: GROUP_ID }, '(rule unchanged)'],
-    ['an update that clears the rule', { action: 'update', groupId: GROUP_ID, filterConditions: null }, '(clears its rule)'],
+    ['an update with no rule', { action: 'update', groupId: GROUP_ID, filterConditions: null }, '(saves with no rule)'],
   ] as const) {
     it(`${what}: a cut at 60 or 140 characters keeps the notice and drops only the name's tail`, () => {
       const text = headline({ ...input, name: 'N'.repeat(300) });
@@ -107,11 +108,17 @@ describe('manage_groups approval impact shows the whole rule', () => {
   });
 
   it('a rename-only update says the rule is unchanged', () => {
-    expect(impact({ action: 'update', groupId: GROUP_ID, name: 'Renamed' })).toMatch(/rule is unchanged/);
+    expect(impact({ action: 'update', groupId: GROUP_ID, name: 'Renamed' }))
+      .toBe('Renames the group to "Renamed". Updates the group; its rule is unchanged, so its members stay the same.');
+    expect(impact({ action: 'update', groupId: GROUP_ID }))
+      .toBe('Updates the group; its rule is unchanged, so its members stay the same.');
   });
 
-  it('an update that clears the rule says which members stay', () => {
-    expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: null })).toMatch(/pinned/);
+  // True whether or not the group already has a rule: the text is built from the request only.
+  it('an update with no rule says the devices a rule added leave and which members stay', () => {
+    const text = 'Saves the group with no rule; the devices a rule added leave the group, and pinned and hand-added devices stay.';
+    expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: null })).toBe(text);
+    expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: null, name: 'R' })).toBe(`Renames the group to "R". ${text}`);
   });
 
   it('a rule value cannot close its own quotes', () => {

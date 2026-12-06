@@ -236,6 +236,14 @@ export interface OrgGroupPatch {
   parentId?: string | null;
 }
 
+/**
+ * The group is dynamic and has no rule. Every save of such a group removes the
+ * rows a former rule added (see the module header).
+ */
+export function isRuleLessDynamicGroup(type: string, filterConditions: unknown): boolean {
+  return type === 'dynamic' && (filterConditions ?? null) === null;
+}
+
 /** A group whose rule references the saved group, as the save re-evaluates it. */
 type ReferencingGroup = Pick<OrgRuleGroup, 'id' | 'name' | 'siteId'>;
 
@@ -287,7 +295,7 @@ export async function planOrgGroupUpdate(
   const typeBecameDynamic = effectiveType === 'dynamic' && group.type !== 'dynamic';
   const typeBecameStatic = effectiveType === 'static' && group.type === 'dynamic';
   const savedFilter = filterChanged ? (rule.filter ?? null) : (group.filterConditions ?? null);
-  const ruleLess = effectiveType === 'dynamic' && savedFilter === null;
+  const ruleLess = isRuleLessDynamicGroup(effectiveType, savedFilter);
 
   // The rule this save puts into effect: a new rule, or the stored rule when
   // the type becomes dynamic. It gets every check a new rule gets.

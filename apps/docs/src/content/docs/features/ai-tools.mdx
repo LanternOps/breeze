@@ -35,6 +35,7 @@ Read-only command types `list_processes`, `file_list`, and `event_logs_list` ski
 - **The approval shows the whole rule.** The headline names the action and the group; the impact text under it shows every condition, operator and value in full, with grouping. Values and the group name are quoted, and invisible or line-breaking characters appear as `\u` escapes (for example `\u202E`).
 - **Rule size limits.** At most 25 conditions, groups nested at most 3 levels, at most 500 characters per text value or list item, at most 50 list items, and a rule whose text is at most 4000 characters. A larger rule is refused before anything is sent for approval; make that group in the web app.
 - **No rule on a static group.** A static group create with `filterConditions`, or an update that sets a rule on a static group, is refused. Create the group as `dynamic`, or leave `filterConditions` out. `filterConditions: null` clears a dynamic group's rule.
+- **A dynamic group with no rule.** Saving such a group removes the devices a former rule added, so an update that leaves `filterConditions` out is refused and nothing is saved; send `filterConditions: null` to save it with no rule, or send a rule.
 - Conditions with `isNull`, `isNotNull`, `isEmpty` or `isNotEmpty` take no `value`.
 
 What a save does to members, and the refusals it can answer, are described in [Device groups](/features/device-groups/#saving-a-group).

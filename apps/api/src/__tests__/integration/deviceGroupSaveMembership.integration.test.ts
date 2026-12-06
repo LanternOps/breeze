@@ -12,7 +12,9 @@
  *   3. A stored rule put into effect by a type change gets the checks a new
  *      rule gets (partner-wide group reference, membership cycle), through
  *      both route families.
- *   4. The assistant refuses a rule for a group that is static.
+ *   4. The assistant refuses a rule for a group that is static, and an
+ *      update without filterConditions for a dynamic group that has no rule;
+ *      with `filterConditions: null` it saves that group with no rule.
  *   5. Conditions with no value (isNull, isNotNull) are accepted.
  */
 import './setup';
@@ -129,12 +131,36 @@ describe('device group save: only rows a rule added are removed', () => {
     });
   }
 
-  runDb('the assistant\'s rename of a dynamic group with no rule removes rows a former rule added', async () => {
+});
+
+describe('device group save: the assistant and a dynamic group with no rule', () => {
+  /** A dynamic group with no rule holding web1, added by a former rule, and db1, added by hand. */
+  async function ruleLessGroup(f: Fixture): Promise<{ id: string; name: string }> {
+    const name = unique('no rule');
+    const group = await call(f, 'POST', '/groups', { name, type: 'dynamic' });
+    expect(group.status).toBe(201);
+    const id = group.body.data.id as string;
+    await seedRows(f, id, [{ deviceId: f.web1, addedBy: 'dynamic_rule' }, { deviceId: f.db1, addedBy: 'manual' }]);
+    return { id, name };
+  }
+
+  runDb('an update without filterConditions is refused and changes nothing', async () => {
     const f = await setup();
-    const id = await ruleLessGroupWithLeftovers(f);
+    const { id, name } = await ruleLessGroup(f);
     const res = await runTool(f.auth, { action: 'update', groupId: id, name: unique('renamed') });
+    expect(res.success).toBeUndefined();
+    expect(res.error).toMatch(/dynamic and has no rule/);
+    expect((await groupRow(id))!.name).toBe(name);
+    expect(await members(id)).toEqual(sorted([f.web1, f.db1]));
+  });
+
+  runDb('an update with filterConditions null removes the device a rule added and keeps the hand-added one', async () => {
+    const f = await setup();
+    const { id } = await ruleLessGroup(f);
+    const res = await runTool(f.auth, { action: 'update', groupId: id, filterConditions: null });
     expect(res.error).toBeUndefined();
-    expect(await members(id)).toEqual(sorted([f.web2, f.db1]));
+    expect(res.success).toBe(true);
+    expect(await members(id)).toEqual([f.db1]);
   });
 });
 
