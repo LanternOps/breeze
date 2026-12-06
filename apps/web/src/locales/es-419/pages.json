@@ -108,6 +108,7 @@
     "remoteTools": "Herramientas remotas",
     "remoteVncTunnel": "Escritorio remoto VNC",
     "reportsBuilder": "Generador de informes",
+    "reportsAdhoc": "Informe ad hoc",
     "reportsDetailEdit": "Editar informe",
     "reports": "Informes",
     "reportsNew": "Crear informe",
@@ -347,6 +348,10 @@
     "breadcrumbBuilder": "Generador",
     "heading": "Generador de informes",
     "description": "Diseña, programa y distribuye informes con vistas previas en tiempo real."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Informes",
+    "breadcrumbAdhoc": "Ad hoc"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Informes",
