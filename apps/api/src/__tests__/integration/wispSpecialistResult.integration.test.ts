@@ -9,7 +9,9 @@
  *   - a run stopped by a paused grant still posts and says why (Review Focus 2);
  *     a revoked grant, or an org out of the ceiling, posts nothing;
  *   - a continuation's seed reads the prior run's real intents and labels, and
- *     a second continuation replays the first.
+ *     a second continuation replays the first;
+ *   - the run read returns a pending step's approval row only to a caller who
+ *     can still decide it.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
@@ -50,6 +52,7 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
+import { clearPermissionCache } from '../../services/permissions';
 
 usePlatformAiKeyPlaceholder();
 
@@ -436,5 +439,32 @@ describe('run-detail intents for the caller (real Postgres, user RLS)', () => {
     expect(theirs).toMatchObject({ id: intent.id, approvalRequestId: null, riskSummary: null });
     const [outsiderNoRls] = await sys(() => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId: outsider.id, orgCondition: undefined }));
     expect(outsiderNoRls).toMatchObject({ approvalRequestId: null, riskSummary: null });
+  });
+
+  it('an approver who can no longer decide the step gets nulls; the intent is still listed', async () => {
+    const t = await seedTenant();
+    const { runId, auth } = await admit(t);
+    const intent = await propose(t, auth, 'Profile looks corrupt');
+    const [row] = await sys(() => db.select({ id: approvalRequests.id, actionLabel: approvalRequests.actionLabel, riskSummary: approvalRequests.riskSummary })
+      .from(approvalRequests).where(and(
+        eq(approvalRequests.intentId, intent.id), eq(approvalRequests.userId, t.admin.id), eq(approvalRequests.status, 'pending'),
+      )));
+    expect(row).toBeDefined();
+
+    const readAs = (userId: string) => withDbAccessContext({
+      scope: 'partner', orgId: null, accessibleOrgIds: [t.org.id], accessiblePartnerIds: [t.partner.id], userId,
+    } as DbAccessContext, () => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId, orgCondition: undefined }));
+
+    const [before] = await readAs(t.admin.id);
+    expect(before).toMatchObject({ id: intent.id, approvalRequestId: row!.id, actionLabel: row!.actionLabel, riskSummary: row!.riskSummary });
+
+    // The approver's role in the partner is removed; the pending row stays theirs.
+    await sys(() => db.delete(partnerUsers).where(and(eq(partnerUsers.userId, t.admin.id), eq(partnerUsers.partnerId, t.partner.id))));
+    await clearPermissionCache(t.admin.id);
+    const [stillPending] = await sys(() => db.select({ status: approvalRequests.status }).from(approvalRequests).where(eq(approvalRequests.id, row!.id)));
+    expect(stillPending!.status).toBe('pending');
+
+    const [after] = await readAs(t.admin.id);
+    expect(after).toMatchObject({ id: intent.id, status: 'pending_approval', approvalRequestId: null, actionLabel: null, riskSummary: null });
   });
 });

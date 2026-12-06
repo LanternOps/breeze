@@ -431,8 +431,18 @@ const { selectDistinctOnMock, updateMock, withAgentRowLockedMock, recordAgentMut
 vi.mock('../db', () => ({
   db: { select: selectMock, selectDistinctOn: selectDistinctOnMock, update: updateMock },
   runOutsideDbContext: (fn: () => unknown) => fn(),
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: dbCtxMock.withSystemDbAccessContext,
   getCurrentDbAccessContext: () => undefined,
+}));
+
+// The run read returns a pending step's approval row only to a caller who can
+// still decide it; the rule itself has its own suites.
+const isIntentRowLiveAuthorizedMock = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../services/approvals/liveAuthorization', () => ({
+  isIntentRowLiveAuthorized: isIntentRowLiveAuthorizedMock,
+  makeOrgDecideAuthorizer: () => async () => true,
+  makeAgentDecideAuthorizer: () => async () => true,
 }));
 
 const resolveOrgPartnerIdMock = vi.hoisted(() => vi.fn());
@@ -1823,7 +1833,9 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
           riskSummary: 'Restarts the Print Spooler service on WS-01' },
         { id: DONE, status: 'completed', actionName: 'set_device_context', approvalScope: 'supervised', decidedVia: 'human',
           approvalRequestId: null, actionLabel: null, riskSummary: null },
-      ]));
+      ]))
+      // The pending intent as the decide check reads it.
+      .mockReturnValueOnce(selectChain([{ id: PENDING, status: 'pending_approval', approvalScope: 'supervised' }]));
     const res = await buildApp().request(`/ai-agents/runs/${RUN_ID}`);
     expect(res.status).toBe(200);
     const parsed = runDetailResponseSchema.parse(await res.json());
@@ -1832,6 +1844,25 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
       expect.objectContaining({ id: PENDING, approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
         riskSummary: 'Restarts the Print Spooler service on WS-01' }),
       expect.objectContaining({ id: DONE, approvalRequestId: null, actionLabel: null, riskSummary: null }),
+    ]);
+  });
+
+  it('a pending intent carries nulls for a caller who can no longer decide its approval row', async () => {
+    const PENDING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    isIntentRowLiveAuthorizedMock.mockResolvedValueOnce(false);
+    selectMock
+      .mockReturnValueOnce(selectChain([runRow({ sessionId: null, profile: 'device_troubleshooting' })]))
+      .mockReturnValueOnce(selectChain([
+        { id: PENDING, status: 'pending_approval', actionName: 'manage_services', approvalScope: 'supervised', decidedVia: null,
+          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+          riskSummary: 'Restarts the Print Spooler service on WS-01' },
+      ]))
+      .mockReturnValueOnce(selectChain([{ id: PENDING, status: 'pending_approval', approvalScope: 'supervised' }]));
+    const res = await buildApp().request(`/ai-agents/runs/${RUN_ID}`);
+    expect(res.status).toBe(200);
+    const parsed = runDetailResponseSchema.parse(await res.json());
+    expect(parsed.data.intents).toEqual([
+      expect.objectContaining({ id: PENDING, status: 'pending_approval', approvalRequestId: null, actionLabel: null, riskSummary: null }),
     ]);
   });
 
