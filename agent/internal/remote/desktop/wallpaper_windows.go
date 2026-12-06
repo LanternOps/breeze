@@ -3,8 +3,12 @@
 package desktop
 
 import (
+	"errors"
+	"fmt"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -14,6 +18,26 @@ const (
 	spifSendChange      = 0x02
 	maxWallpaperPath    = 260
 )
+
+// Suppress changes the wallpaper for the running session only: without
+// SPIF_UPDATEINIFILE the user's profile keeps the original, so a reboot
+// mid-session brings it back by itself (#13043). Restore persists, which also
+// puts the original back in the profile for a record whose suppress (before
+// #13043) persisted the black.
+const (
+	wallpaperSuppressFlags = spifSendChange
+	wallpaperRestoreFlags  = spifUpdateINIFile | spifSendChange
+)
+
+// wallpaperCallError wraps a failed SystemParametersInfoW call. Failing for
+// want of an interactive window station (session 0) is the process's fault,
+// not the record's, so it is marked for crash recovery not to count.
+func wallpaperCallError(op string, err error) error {
+	if errors.Is(err, windows.ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION) {
+		return fmt.Errorf("%s: %w: %w", op, errWallpaperNoInteractiveDesktop, err)
+	}
+	return err
+}
 
 var (
 	// Reuse user32 LazyDLL from input_windows.go (same package).
@@ -35,7 +59,7 @@ func (b *windowsWallpaperBackend) GetCurrent() (*WallpaperState, error) {
 		0,
 	)
 	if ret == 0 {
-		return nil, err
+		return nil, wallpaperCallError("read wallpaper", err)
 	}
 	return &WallpaperState{
 		WallpaperPath: syscall.UTF16ToString(buf),
@@ -50,10 +74,10 @@ func (b *windowsWallpaperBackend) SetSolidBlack() error {
 		spiSetDeskWallpaper,
 		0,
 		uintptr(unsafe.Pointer(&empty[0])),
-		spifUpdateINIFile|spifSendChange,
+		wallpaperSuppressFlags,
 	)
 	if ret == 0 {
-		return err
+		return wallpaperCallError("suppress wallpaper", err)
 	}
 	return nil
 }
@@ -70,10 +94,10 @@ func (b *windowsWallpaperBackend) Restore(state *WallpaperState) error {
 		spiSetDeskWallpaper,
 		0,
 		uintptr(unsafe.Pointer(path)),
-		spifUpdateINIFile|spifSendChange,
+		wallpaperRestoreFlags,
 	)
 	if ret == 0 {
-		return sysErr
+		return wallpaperCallError("restore wallpaper", sysErr)
 	}
 	return nil
 }

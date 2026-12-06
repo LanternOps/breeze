@@ -1583,7 +1583,10 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// Initialize service & process monitoring
 	h.monitor = monitoring.New(h.sendMonitoringResults)
 
-	// Trigger wallpaper crash recovery (restores wallpaper if agent crashed mid-session)
+	// Trigger wallpaper crash recovery (restores wallpaper if agent crashed
+	// mid-session). The Windows service, in session 0, cannot set a wallpaper:
+	// the manager skips recovery there and leaves the record for the SYSTEM
+	// helper in the user's session, which recovers it at start (#13043).
 	_ = desktop.GetWallpaperManager()
 
 	// Initialize audit logger if enabled
