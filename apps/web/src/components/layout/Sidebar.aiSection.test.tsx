@@ -123,11 +123,21 @@ describe('Sidebar — the AI section (#10135)', () => {
     const { container } = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
     expect(aiSectionEntries(container)).toEqual([
-      'Wisp (Beta)', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'AI Tasks', 'Findings', 'Impact', 'Breeze AI for Office (Beta)',
+      'Wisp (Beta)', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'AI Tasks', 'Findings', 'Impact', 'Breeze AI for Office (Beta)', 'AI governance',
     ]);
     expect(aiSectionHrefs(container)).toEqual([
-      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office',
+      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office', '/ai-risk',
     ]);
+  });
+
+  it('lists AI governance as the last, un-headed AI entry and not under Security', () => {
+    const ai = navSections.find((s) => s.id === 'ai')!;
+    const last = ai.items[ai.items.length - 1];
+    expect(last).toMatchObject({ href: '/ai-risk', labelKey: 'nav.aiRisk' });
+    expect(last.heading).toBeUndefined();
+    const security = navSections.find((s) => s.id === 'security')!;
+    expect(security.items.map((i) => i.href)).not.toContain('/ai-risk');
+    expect(i18n.t('nav.aiRisk', { lng: 'en' })).toBe('AI governance');
   });
 
   it('shows no Workers heading to a user who holds only ai_sessions:use', async () => {

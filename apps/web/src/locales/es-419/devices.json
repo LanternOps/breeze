@@ -1607,7 +1607,7 @@
     "agent": "Agente",
     "agentVersion": "Versión del agente",
     "watchdogVersion": "Versión de vigilancia",
-    "helperVersion": "Versión del asistente",
+    "helperVersion": "Versión de Assist",
     "status": "Estado",
     "lastSeen": "Visto por última vez",
     "enrolled": "Inscrito",
@@ -3026,7 +3026,7 @@
       "networkIsolation": {
         "active": "Aislado"
       },
-      "helperVersion": "Versión del asistente",
+      "helperVersion": "Versión de Assist",
       "deviceFunction": "Función del dispositivo",
       "hostsWorkloads": "Aloja cargas de trabajo",
       "workloadRuntimes": "Entornos de ejecución de cargas de trabajo",

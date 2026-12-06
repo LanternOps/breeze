@@ -834,7 +834,7 @@
     "incident": "Incidente",
     "service_request": "Richiesta di servizio",
     "problem": "Problema",
-    "change": "Modifica"
+    "change": "Richiesta di modifica"
   },
   "ticketLinks": {
     "title": "Ticket correlati",

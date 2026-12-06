@@ -834,7 +834,7 @@
     "incident": "Incident",
     "service_request": "Service request",
     "problem": "Problem",
-    "change": "Change"
+    "change": "Change request"
   },
   "ticketLinks": {
     "title": "Related tickets",

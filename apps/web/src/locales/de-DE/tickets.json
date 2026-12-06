@@ -834,7 +834,7 @@
     "incident": "Störung",
     "service_request": "Serviceanfrage",
     "problem": "Problem",
-    "change": "Änderung"
+    "change": "Änderungsanfrage"
   },
   "ticketLinks": {
     "title": "Verknüpfte Tickets",
