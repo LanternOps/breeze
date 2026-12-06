@@ -863,6 +863,7 @@ apps/web/src/pages/__tests__/aiChatRedirects.test.ts
 apps/web/src/pages/devices/__tests__/networkRedirect.test.ts
 apps/web/src/pages/remote/bareLayoutToastHost.test.ts
 apps/web/src/pages/settings/__tests__/checklistTemplatesRedirect.test.ts
+apps/web/src/pages/settings/__tests__/retiredIntegrationTabsRedirect.test.ts
 apps/web/src/pages/settings/webhooks/__tests__/redirect.test.ts
 apps/web/src/stores/processStreamEvent.test.ts
 apps/web/src/styles/densityIsolation.test.ts
