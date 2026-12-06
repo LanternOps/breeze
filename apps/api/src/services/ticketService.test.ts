@@ -1833,6 +1833,15 @@ describe('listActiveTicketDrafts (P2-4, #4191, Task A10)', () => {
     expect(result).toEqual(rows);
     expect(orderByMock).toHaveBeenCalled();
   });
+
+  it('projects the saved edit beside the original, so a card can show the text an offer pins (W07 #4176)', async () => {
+    dbMocks.selectResult.mockResolvedValueOnce([]);
+    const { db } = await import('../db');
+    await listActiveTicketDrafts('t-1');
+    // The schema is mocked; the projection's keys are what this pins.
+    const projection = vi.mocked(db.select).mock.lastCall?.[0] as Record<string, unknown>;
+    expect(Object.keys(projection)).toEqual(expect.arrayContaining(['content', 'editedBody']));
+  });
 });
 
 describe('assignTicket', () => {

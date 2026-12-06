@@ -22,8 +22,10 @@
  * `preverifiedAssurance` is passed ONLY for a `ticket_ai_reply` row, only on
  * the not-enforcing branch (pinned by preverifiedAssurance.contract.test.ts).
  *
- * An edit is saved on the draft (`edited_body`), the old offer is withdrawn
- * BEFORE the new one is minted, and the new intent is decided. A late
+ * The request always carries the text the card displayed, and only an intent
+ * pinning that text is decided. Text that differs from the standing offer is
+ * saved on the draft (`edited_body`), the old offer is withdrawn BEFORE the
+ * new one is minted, and the new intent is decided. A late
  * approval of the old intent publishes nothing (its draft no longer names
  * it). Nothing waits for the release: the route returns once the decision is
  * recorded and the worker publishes.
@@ -59,6 +61,7 @@ import { resolveApprovalAssurance, type AssuranceDecision } from '../authenticat
 import { isEnforcing, resolveEffectivePolicy } from '../authenticatorPolicy';
 import { isMergedTombstone } from '../ticketMerge/errors';
 import { lockTicketForWrite } from '../ticketRowLock';
+import { pendingReplyIntentPinsBody } from './approvalDetail';
 import { cancelOfferedReplyIntent } from './cancelOfferedReply';
 import { loadAiReplyDisclosure } from './disclosure';
 import { offerReviewReply } from './offerReviewReply';
@@ -156,34 +159,48 @@ async function saveEdit(orgId: string, draftId: string, editedBody: string): Pro
   }, 'ticketReply.sendAsAi.edit');
 }
 
+/**
+ * `body` is the text the approver's card displayed, and is required: the text
+ * published under this click is the text this request carried. A standing
+ * offer is decided only when its pinned digest is `body`'s; otherwise `body`
+ * is saved and re-offered, and the new offer must pin it too, or nothing is
+ * decided (409 `reply_text_changed`, the draft changed meanwhile).
+ */
 export async function sendDraftAsAi(
   auth: AuthContext,
   ticket: { id: string; orgId: string },
   draftId: string,
-  editedBody: string | undefined,
+  body: string,
   ceremony: SendAsAiCeremony = {},
 ): Promise<SendAsAiResult> {
   const draft = await loadDraft(ticket.orgId, ticket.id, draftId);
   if (!draft || draft.kind !== 'reply') throw new SendAsAiError(404, { error: 'Draft not found' });
   if (draft.state !== 'active') throw new SendAsAiError(409, { error: 'Draft is no longer active' });
 
-  // Edited: compared with the OFFERED text, so a step-up retry after an edit
-  // decides the new intent instead of withdrawing and minting again.
+  // A standing offer is reused only when it pins exactly `body` (so a step-up
+  // retry after an edit decides the new intent instead of minting again). An
+  // offer pinning any other text, such as an edit saved by someone whose send
+  // never completed, is withdrawn: `body` is saved and offered in its place.
   const offeredText = draft.editedBody ?? draft.content;
-  let intentId = draft.intentStatus === 'pending_approval' ? draft.intentId : null;
-  if (editedBody !== undefined && !sameText(editedBody, offeredText)) {
-    const { previousIntentId } = await saveEdit(ticket.orgId, draftId, editedBody);
+  const standing = draft.intentStatus === 'pending_approval' ? draft.intentId : null;
+  let intentId = standing && await pendingReplyIntentPinsBody(standing, ticket.orgId, body) ? standing : null;
+  if (!intentId && (standing || !sameText(body, offeredText))) {
+    const { previousIntentId } = await saveEdit(ticket.orgId, draftId, body);
     if (previousIntentId) await cancelOfferedReplyIntent(previousIntentId);
-    intentId = null;
   }
 
-  // Offer (or re-offer) when no pending intent stands for the current text.
+  // Offer (or re-offer) when no pending intent stands for `body`.
   if (!intentId) {
     const offer = await offerReviewReply({ draftId });
     if (!offer.offered) {
       const hold = asHold(offer.reason);
       if (hold) return { sent: false, hold };
       throw new SendAsAiError(409, { error: 'This reply can no longer be sent as the AI assistant', reason: offer.reason });
+    }
+    // The offer mints from the draft as it is NOW; a concurrent edit may have
+    // replaced `body` since it was saved. Decide only an intent that pins it.
+    if (!(await pendingReplyIntentPinsBody(offer.intentId, ticket.orgId, body))) {
+      throw new SendAsAiError(409, { error: 'reply_text_changed' });
     }
     intentId = offer.intentId;
   }

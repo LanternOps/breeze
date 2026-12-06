@@ -63,8 +63,8 @@ describe('useTicketAiAssist sendAiDraftAsAi', () => {
     const sent = posts();
     expect(sent).toHaveLength(2);
     expect(sent[0][0]).toBe('/tickets/tk-1/ai-drafts/draft-1/send-as-ai');
-    expect(JSON.parse((sent[0][1] as RequestInit).body as string)).toEqual({ editedBody: 'Edited' });
-    expect(JSON.parse((sent[1][1] as RequestInit).body as string)).toEqual({ editedBody: 'Edited', proof });
+    expect(JSON.parse((sent[0][1] as RequestInit).body as string)).toEqual({ body: 'Edited' });
+    expect(JSON.parse((sent[1][1] as RequestInit).body as string)).toEqual({ body: 'Edited', proof });
     expect(outcome).toEqual({ kind: 'pending' });
     expect(afterMutation).toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -75,7 +75,7 @@ describe('useTicketAiAssist sendAiDraftAsAi', () => {
     fetchMock.mockResolvedValueOnce(json(403, { error: 'step_up_required', approvalRequestId: 'apr-1' }));
     const { result } = setup();
 
-    await act(async () => { await result.current.sendAiDraftAsAi(draft); });
+    await act(async () => { await result.current.sendAiDraftAsAi(draft, 'Hello'); });
 
     expect(posts()).toHaveLength(1);
     expect(result.current.aiSendOutcome[draft.id]).toEqual({ kind: 'needs_device' });
@@ -87,7 +87,7 @@ describe('useTicketAiAssist sendAiDraftAsAi', () => {
     fetchMock.mockResolvedValueOnce(json(403, { error: 'step_up_required', approvalRequestId: 'apr-1' }));
     const { result } = setup();
 
-    await act(async () => { await result.current.sendAiDraftAsAi(draft); });
+    await act(async () => { await result.current.sendAiDraftAsAi(draft, 'Hello'); });
 
     expect(posts()).toHaveLength(1);
     expect(result.current.aiSendOutcome[draft.id]).toBeUndefined();
@@ -103,7 +103,7 @@ describe('useTicketAiAssist sendAiDraftAsAi', () => {
     const { result } = setup();
 
     let outcome: unknown;
-    await act(async () => { outcome = await result.current.sendAiDraftAsAi(draft); });
+    await act(async () => { outcome = await result.current.sendAiDraftAsAi(draft, 'Hello'); });
 
     expect(outcome).toEqual({ kind: 'failed' });
     expect(result.current.aiSendOutcome[draft.id]).toEqual({ kind: 'failed' });
@@ -117,7 +117,7 @@ describe('useTicketAiAssist sendAiDraftAsAi', () => {
     const { result } = setup();
 
     let outcome: unknown;
-    await act(async () => { outcome = await result.current.sendAiDraftAsAi(draft); });
+    await act(async () => { outcome = await result.current.sendAiDraftAsAi(draft, 'Hello'); });
 
     expect(outcome).toEqual({ kind: 'hold', code: 'reply_daily_cap' });
     expect(result.current.aiSendOutcome[draft.id]).toEqual({ kind: 'hold', code: 'reply_daily_cap' });
@@ -131,9 +131,23 @@ describe('useTicketAiAssist sendAiDraftAsAi', () => {
       .mockResolvedValue(json(200, { data: [] }));
     const { result } = setup();
 
-    await act(async () => { await result.current.sendAiDraftAsAi(draft); });
+    await act(async () => { await result.current.sendAiDraftAsAi(draft, 'Hello'); });
 
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(assertionMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('useTicketAiAssist draft list (W07 #4176)', () => {
+  beforeEach(() => { fetchMock.mockReset(); });
+
+  it('seeds a card from the saved edit when there is one, else the original', async () => {
+    fetchMock.mockResolvedValue(json(200, { data: [
+      { ...draft, id: 'draft-1', content: 'Original', editedBody: 'Saved edit' },
+      { ...draft, id: 'draft-2', kind: 'resolution_note', content: 'Note', editedBody: null },
+    ] }));
+    const { result } = setup();
+    await act(async () => { await result.current.refetchAiDrafts('tk-1'); });
+    expect(result.current.draftContent).toEqual({ 'draft-1': 'Saved edit', 'draft-2': 'Note' });
   });
 });

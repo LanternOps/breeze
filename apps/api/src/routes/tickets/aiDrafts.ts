@@ -125,10 +125,13 @@ async function offeredIntentOf(orgId: string, draftId: string): Promise<string |
 }
 
 // W07 (#4176, W00 C8): "Send as AI assistant". Same gates as "Send as me",
-// plus an interactive human session. `proof` and `stepUpGrantId` are parsed
-// as POST /approvals/:id/approve parses them; a malformed value is 400.
+// plus an interactive human session. `body` is the text the card displayed
+// and is required: only an intent pinning exactly that text is decided, so a
+// click never publishes text its request did not carry. `proof` and
+// `stepUpGrantId` are parsed as POST /approvals/:id/approve parses them; a
+// malformed value is 400.
 const sendAsAiSchema = z.object({
-  editedBody: z.string().trim().min(1).max(4000).optional(),
+  body: z.string().trim().min(1).max(4000),
   proof: z.union([mobileHwKeyProofSchema, assertionProofSchema]).optional(),
   stepUpGrantId: z.string().uuid().optional(),
 }).strict();
@@ -158,7 +161,7 @@ ticketAiDraftsRoutes.post(
         auth,
         { id, orgId: found.orgId },
         draftId,
-        body.editedBody,
+        body.body,
         {
           ...(body.proof !== undefined ? { proof: body.proof } : {}),
           ...(body.stepUpGrantId !== undefined ? { stepUpGrantId: body.stepUpGrantId } : {}),

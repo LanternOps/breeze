@@ -380,6 +380,7 @@ describe('W07: the AI reply card on the drafts routes', () => {
   beforeEach(resetAuth);
   const INTENT = 'dddddddd-1111-4222-8333-444455556666';
   const ROW = 'eeeeeeee-1111-4222-8333-444455556666';
+  const SHOWN_BODY = JSON.stringify({ body: 'Which printer?' });
   const state = { mode: 'review', offeredIntentId: INTENT, viewerApprovalRequestId: ROW, canSendAsAi: true, recipient: 'requester@example.com', disclosureLine: 'AI assistant · x', lastHold: null };
 
   it('the list carries replyState on reply drafts only', async () => {
@@ -401,7 +402,7 @@ describe('W07: the AI reply card on the drafts routes', () => {
     getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
     w07.sendDraftAsAi.mockResolvedValue({ sent: false, pending: true, intentId: INTENT });
     const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, {
-      method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ editedBody: 'Edited text.' }),
+      method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ body: 'Edited text.' }),
     });
     expect(res.status).toBe(200);
     expect((await res.json()).data).toEqual({ sent: false, pending: true, intentId: INTENT });
@@ -412,7 +413,7 @@ describe('W07: the AI reply card on the drafts routes', () => {
   it('a hold is a 200 outcome, not an error', async () => {
     getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
     w07.sendDraftAsAi.mockResolvedValue({ sent: false, hold: 'reply_sensitive_topic' });
-    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: '{}' });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
     expect(res.status).toBe(200);
     expect((await res.json()).data).toEqual({ sent: false, hold: 'reply_sensitive_topic' });
   });
@@ -420,14 +421,23 @@ describe('W07: the AI reply card on the drafts routes', () => {
   it('the route answers 403 step_up_required with approvalRequestId', async () => {
     getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
     w07.sendDraftAsAi.mockResolvedValue({ sent: false, stepUpRequired: true, requiredLevel: 3, approvalRequestId: ROW });
-    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: '{}' });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'step_up_required', requiredLevel: 3, approvalRequestId: ROW });
   });
 
   it('400 for a malformed proof or grant, before any work', async () => {
     getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
-    for (const body of [{ proof: { nope: true } }, { stepUpGrantId: 'not-a-uuid' }, { revision: 1 }]) {
+    for (const body of [{ body: 'x', proof: { nope: true } }, { body: 'x', stepUpGrantId: 'not-a-uuid' }, { body: 'x', revision: 1 }]) {
+      const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) });
+      expect(res.status).toBe(400);
+    }
+    expect(w07.sendDraftAsAi).not.toHaveBeenCalled();
+  });
+
+  it('400 when the request carries no text: a send always names the text it publishes', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    for (const body of [{}, { body: '   ' }, { editedBody: 'Edited text.' }, { proof: { type: 'mobile_hw_key', deviceId: 'd', signature: 's', nonce: 'n' } }]) {
       const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) });
       expect(res.status).toBe(400);
     }
@@ -438,14 +448,14 @@ describe('W07: the AI reply card on the drafts routes', () => {
     getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
     const { SendAsAiError } = await import('../../services/ticketReply/sendAsAi');
     w07.sendDraftAsAi.mockRejectedValue(new SendAsAiError(403, { error: 'not_an_approver' }));
-    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: '{}' });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'not_an_approver' });
   });
 
   it('send-as-ai 404s out of scope', async () => {
     getScopedTicketOr404Mock.mockResolvedValue(null);
-    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: '{}' });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
     expect(res.status).toBe(404);
     expect(w07.sendDraftAsAi).not.toHaveBeenCalled();
   });

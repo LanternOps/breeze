@@ -19,7 +19,7 @@ vi.mock('../../db', () => ({
 }));
 vi.mock('./disclosure', () => ({ loadAiReplyDisclosure: h.loadAiReplyDisclosure }));
 
-import { ticketReplyApprovalDetail } from './approvalDetail';
+import { pendingReplyIntentPinsBody, ticketReplyApprovalDetail } from './approvalDetail';
 import { composeAiReplyContent, computeReplyContentDigest } from './replyContent';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -93,5 +93,40 @@ describe('ticketReplyApprovalDetail', () => {
     expect(await ticketReplyApprovalDetail(INTENT, ORG)).toEqual({ readable: false });
     h.selects = [[intentRow()], []];
     expect(await ticketReplyApprovalDetail(INTENT, ORG)).toEqual({ readable: false });
+  });
+});
+
+describe('pendingReplyIntentPinsBody (W07 #4176: the text a send-as-AI request carried)', () => {
+  const pending = (over: Record<string, unknown> = {}, args: Record<string, unknown> = {}) =>
+    intentRow({ status: 'pending_approval', ...over }, args);
+
+  it('true only for the text the pending intent pinned, compared canonically', async () => {
+    h.selects = [[pending()]];
+    expect(await pendingReplyIntentPinsBody(INTENT, ORG, BODY)).toBe(true);
+    h.selects = [[pending()]];
+    expect(await pendingReplyIntentPinsBody(INTENT, ORG, `  ${BODY}\r\n`)).toBe(true);
+  });
+
+  it('false for any other text, even one the draft now holds', async () => {
+    h.selects = [[pending()]];
+    expect(await pendingReplyIntentPinsBody(INTENT, ORG, 'Which printer is it? Also, when did it stop?')).toBe(false);
+  });
+
+  it('false for an intent that is not pending, not a reply, or in another org', async () => {
+    for (const row of [pending({ status: 'cancelled' }), pending({ status: 'approved' }), pending({ actionName: 'run_script' }), pending({ orgId: OTHER_ORG })]) {
+      h.selects = [[row]];
+      expect(await pendingReplyIntentPinsBody(INTENT, ORG, BODY)).toBe(false);
+    }
+    h.selects = [[]];
+    expect(await pendingReplyIntentPinsBody(INTENT, ORG, BODY)).toBe(false);
+  });
+
+  it('false when the disclosure changed since the offer, or the text cannot be composed', async () => {
+    h.loadAiReplyDisclosure.mockResolvedValue({ disclosureLine: LINE, disclosureVersion: '2' });
+    h.selects = [[pending()]];
+    expect(await pendingReplyIntentPinsBody(INTENT, ORG, BODY)).toBe(false);
+    h.loadAiReplyDisclosure.mockResolvedValue({ disclosureLine: LINE, disclosureVersion: '1' });
+    h.selects = [[pending()]];
+    expect(await pendingReplyIntentPinsBody(INTENT, ORG, 'x'.repeat(5000))).toBe(false);
   });
 });

@@ -10,7 +10,7 @@ import TicketComposer from './TicketComposer';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
 import type { TicketAiAssist } from './useTicketAiAssist';
-import { translatedPriorityLabel } from './ticketWorkbenchTypes';
+import { draftDisplayText, translatedPriorityLabel } from './ticketWorkbenchTypes';
 
 export interface ResolveFormState {
   open: boolean;
@@ -137,7 +137,7 @@ export default function TicketComposerZone({
         const reviewState = draft.kind === 'reply' && draft.replyState?.mode === 'review' ? draft.replyState : null;
         const sendOutcome = ai.aiSendOutcome[draft.id];
         const heldCode = reviewState ? (sendOutcome?.kind === 'hold' ? sendOutcome.code : reviewState.lastHold) : null;
-        const currentText = draftContent[draft.id] ?? draft.content;
+        const currentText = draftContent[draft.id] ?? draftDisplayText(draft);
         const sendingAsAi = ai.sendingAsAiId === draft.id;
         return (
         // At most one `reply` + one `resolution_note` draft can be active at
@@ -209,7 +209,7 @@ export default function TicketComposerZone({
             {reviewState && (
               <button
                 type="button"
-                onClick={() => void ai.sendAiDraftAsAi(draft, currentText !== draft.content ? currentText : undefined)}
+                onClick={() => void ai.sendAiDraftAsAi(draft, currentText)}
                 disabled={!reviewState.canSendAsAi || sendingAsAi || sendingDraftId === draft.id || discardingDraftId === draft.id || !currentText.trim()}
                 className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
                 data-testid="ticket-ai-draft-reply-send-as-ai"

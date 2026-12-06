@@ -25,7 +25,7 @@ import { offerReviewReply, type OfferReviewReplyResult } from '../../services/ti
 import type { Hono } from 'hono';
 import { createAccessToken } from '../../services/jwt';
 import { runValues } from './agentRunLineageFixtures';
-import { createIntegrationTestClient, type IntegrationTestClient } from './db-utils';
+import { assignUserToOrganization, createIntegrationTestClient, createUser, type IntegrationTestClient } from './db-utils';
 import { seedReplyWorld, type ReplyWorld } from './aiReplyIntentFixtures';
 import { getTestDb } from './setup';
 
@@ -266,7 +266,22 @@ export async function insertExtraTicket(w: ReviewWorld, label: string, submitter
  * test token (mfa false) does not pass.
  */
 export async function createMfaClient(app: Hono): Promise<IntegrationTestClient> {
-  const base = await createIntegrationTestClient(app, { scope: 'organization' });
+  return mfaClientFor(app, await createIntegrationTestClient(app, { scope: 'organization' }));
+}
+
+/**
+ * A second technician in `first`'s org, with the same role and an MFA token.
+ * Create it before the reply is offered: the offer fans approval rows out to
+ * the approvers that exist at mint time.
+ */
+export async function createSecondMfaClient(app: Hono, first: IntegrationTestClient): Promise<IntegrationTestClient> {
+  const { env } = first;
+  const user = await createUser({ partnerId: env.partner.id, orgId: env.organization.id });
+  await assignUserToOrganization(user.id, env.organization.id, env.role.id);
+  return mfaClientFor(app, { ...first, env: { ...env, user } });
+}
+
+async function mfaClientFor(app: Hono, base: IntegrationTestClient): Promise<IntegrationTestClient> {
   const { env } = base;
   const token = await createAccessToken({
     sub: env.user.id,

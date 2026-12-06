@@ -8,7 +8,7 @@ import { getApprovalAssertion } from '../../stores/authenticator';
 import { isNoApproverDeviceError } from '../../lib/intentApprovals';
 import { showToast } from '../shared/Toast';
 import type { TicketDetail } from './ticketConfig';
-import type { TFunction, TicketAiDraft, TicketTriageSuggestion } from './ticketWorkbenchTypes';
+import { draftDisplayText, type TFunction, type TicketAiDraft, type TicketTriageSuggestion } from './ticketWorkbenchTypes';
 
 /** What a "Send as AI assistant" attempt left on the card (kept per draft id). */
 export type AiSendOutcome =
@@ -104,7 +104,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
       setDraftContent((prev) => {
         const next = { ...prev };
         for (const draft of drafts) {
-          if (!(draft.id in next)) next[draft.id] = draft.content;
+          if (!(draft.id in next)) next[draft.id] = draftDisplayText(draft);
         }
         return next;
       });
@@ -257,7 +257,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
     // one card while the other was mid-request, even though the button
     // itself wasn't visually disabled.
     if (sendingDraftId === draft.id || discardingDraftId === draft.id) return;
-    const content = (draftContent[draft.id] ?? draft.content).trim();
+    const content = (draftContent[draft.id] ?? draftDisplayText(draft)).trim();
     if (!content) return;
     setSendingDraftId(draft.id);
     try {
@@ -292,11 +292,12 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
   // decideIntentApproval pattern). Every other first response is handed to
   // runAction untouched, so toasts and error mapping live in one place. A hold
   // is an outcome (200 `{ hold }`), not an error: it is returned, never toasted.
-  const sendAiDraftAsAi = useCallback(async (draft: TicketAiDraft, editedBody?: string): Promise<AiSendOutcome | null> => {
+  // `text` is the text the card displays, sent on every attempt: the server
+  // decides only an offer that pins exactly that text, and re-offers otherwise.
+  const sendAiDraftAsAi = useCallback(async (draft: TicketAiDraft, text: string): Promise<AiSendOutcome | null> => {
     if (sendingAsAiId === draft.id || sendingDraftId === draft.id || discardingDraftId === draft.id) return null;
     const url = `/tickets/${ticketId}/ai-drafts/${draft.id}/send-as-ai`;
-    const body: { editedBody?: string } = {};
-    if (editedBody !== undefined) body.editedBody = editedBody;
+    const body: { body: string } = { body: text };
     const setOutcome = (outcome: AiSendOutcome | null) =>
       setAiSendOutcome((prev) => {
         const next = { ...prev };
@@ -323,7 +324,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
       }
 
       // Set only after a successful ceremony: the second POST, carrying the proof.
-      let withProof: { editedBody?: string; proof: unknown } | null = null;
+      let withProof: { body: string; proof: unknown } | null = null;
       if (first.status === 403) {
         const stepUp = await first.clone().json().catch(() => null) as { error?: unknown; approvalRequestId?: unknown } | null;
         if (stepUp?.error === 'step_up_required' && typeof stepUp.approvalRequestId === 'string') {

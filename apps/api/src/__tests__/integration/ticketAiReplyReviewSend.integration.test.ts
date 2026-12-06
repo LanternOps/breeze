@@ -44,6 +44,7 @@ import {
   approveIntent,
   composedContent,
   createMfaClient,
+  createSecondMfaClient,
   discardDraft,
   DRAFT_BODY,
   insertExtraTicket,
@@ -179,7 +180,7 @@ describe('W07 reviewed AI replies: the review send', () => {
     const run = await w.newReviewRun(w.ticket.id);
     const draft = await insertReplyDraft(w, { ticketId: w.ticket.id, runId: run.id });
 
-    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draft.id}/send-as-ai`, {});
+    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draft.id}/send-as-ai`, { body: DRAFT_BODY });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: { sent: boolean; pending?: boolean; intentId: string } };
     expect(body.data).toMatchObject({ sent: false, pending: true });
@@ -412,7 +413,7 @@ describe('W07 reviewed AI replies: edits, concurrency and caps', () => {
     expect((await intentRow(oldIntent)).status).toBe('pending_approval');
 
     const edited = 'Hello, we have reviewed this and need the printer model number to continue.';
-    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draftId}/send-as-ai`, { editedBody: edited });
+    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draftId}/send-as-ai`, { body: edited });
     expect(res.status).toBe(200);
     const newIntent = ((await res.json()) as { data: { intentId: string } }).data.intentId;
     expect(newIntent).not.toBe(oldIntent);
@@ -485,8 +486,92 @@ describe('W07 reviewed AI replies: approval ceremony and the generic decide', ()
     app.route('/approvals', approvalRoutes);
     const client = await createMfaClient(app);
     const w = await seedReviewWorld({ partnerId: client.env.partner.id, orgId: client.env.organization.id });
-    return { client, w };
+    return { app, client, w };
   }
+
+  /**
+   * Strix r4814347996: a technician edits the reply and presses "Send as AI
+   * assistant" under a partner policy that enforces step-up; the decide is
+   * refused and the ceremony abandoned, so the edit's offer stays pending. The
+   * partner then relaxes the policy and a SECOND approver opens the ticket.
+   */
+  async function abandonedEditWorld() {
+    const { app, client: first, w } = await routerWorld();
+    const second = await createSecondMfaClient(app, first);
+    const run = await w.newReviewRun(w.ticket.id);
+    const draft = await insertReplyDraft(w, { ticketId: w.ticket.id, runId: run.id });
+    const url = `/tickets/${w.ticket.id}/ai-drafts/${draft.id}/send-as-ai`;
+    await withSystemDbAccessContext(() =>
+      db.insert(authenticatorPolicies).values({
+        partnerId: w.partner.id,
+        requireEnrollment: true,
+        floorOverrides: {},
+        enforceFrom: new Date(Date.now() - 60 * 60_000),
+      }),
+    );
+    const edited = 'Hello, thanks for the report. Could you send a photo of the printer display so we can read the error code?';
+
+    const refused = await first.post(url, { body: edited });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: 'step_up_required' });
+    const pending = (await intentsOfTicket(w.ticket.id)).filter((i) => i.status === 'pending_approval');
+    expect(pending).toHaveLength(1);
+    const editIntent = pending[0]!;
+    expect(editIntent.decidedByUserId).toBeNull();
+    expect(await draftRow(draft.id)).toMatchObject({ state: 'active', content: DRAFT_BODY, editedBody: edited, intentId: editIntent.id });
+
+    await withSystemDbAccessContext(() => db.delete(authenticatorPolicies).where(eq(authenticatorPolicies.partnerId, w.partner.id)));
+    return { first, second, w, draft, url, edited, editIntent };
+  }
+
+  it('an edit saved under a refused decide: the second approver\'s card shows the edit, they send it, and that is what is published', async () => {
+    const { second, w, draft, url, edited, editIntent } = await abandonedEditWorld();
+
+    const list = await second.get(`/tickets/${w.ticket.id}/ai-drafts`);
+    expect(list.status).toBe(200);
+    const cards = ((await list.json()) as { data: Array<{ id: string; content: string; editedBody: string | null; replyState?: { offeredIntentId: string | null; canSendAsAi: boolean } }> }).data;
+    const card = cards.find((d) => d.id === draft.id)!;
+    expect(card).toMatchObject({ content: DRAFT_BODY, editedBody: edited, replyState: { offeredIntentId: editIntent.id, canSendAsAi: true } });
+    const shownText = card.editedBody ?? card.content;
+
+    const res = await second.post(url, { body: shownText });
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as { data: { sent: boolean; pending: boolean; intentId: string } };
+    expect(data).toEqual({ sent: false, pending: true, intentId: editIntent.id });
+    expect(await intentRow(editIntent.id)).toMatchObject({ status: 'approved', decidedByUserId: second.env.user.id });
+
+    expect(await releaseApproved(editIntent.id)).toMatchObject({ sent: true });
+    const replies = await aiReplyComments(w.ticket.id);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.content).toBe((await composedContent(w.org.id, shownText)).content);
+  });
+
+  it('an edit saved under a refused decide: a request with no text is refused, and stale text is re-offered, so only the text the second approver sent is published', async () => {
+    const { second, w, draft, url, edited, editIntent } = await abandonedEditWorld();
+
+    // No text: refused before any work; the edit's offer stays pending and undecided.
+    const empty = await second.post(url, {});
+    expect(empty.status).toBe(400);
+    expect(await intentRow(editIntent.id)).toMatchObject({ status: 'pending_approval', decidedByUserId: null });
+
+    // A card still showing the original text: the edit's offer is withdrawn,
+    // the text this request carried is saved and offered, and only that is decided.
+    const res = await second.post(url, { body: DRAFT_BODY });
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as { data: { sent: boolean; pending: boolean; intentId: string } };
+    expect(data).toMatchObject({ sent: false, pending: true });
+    expect(data.intentId).not.toBe(editIntent.id);
+    expect(await intentRow(editIntent.id)).toMatchObject({ status: 'cancelled', decidedByUserId: null });
+    expect(await intentRow(data.intentId)).toMatchObject({ status: 'approved', decidedByUserId: second.env.user.id });
+    expect(await draftRow(draft.id)).toMatchObject({ state: 'active', editedBody: DRAFT_BODY, intentId: data.intentId });
+
+    expectHold(JSON.parse(await releaseTicketReply(editIntent.id)), 'reply_intent_invalid');
+    expect(await releaseApproved(data.intentId)).toMatchObject({ sent: true });
+    const replies = await aiReplyComments(w.ticket.id);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.content).toBe((await composedContent(w.org.id, DRAFT_BODY)).content);
+    expect(replies[0]!.content).not.toContain(edited);
+  });
 
   it('send-as-ai under an explicit partner policy enforcing high, without a proof: 403 step_up_required, the intent stays pending, zero comments', async () => {
     const { client, w } = await routerWorld();
@@ -501,7 +586,7 @@ describe('W07 reviewed AI replies: approval ceremony and the generic decide', ()
     const run = await w.newReviewRun(w.ticket.id);
     const draft = await insertReplyDraft(w, { ticketId: w.ticket.id, runId: run.id });
 
-    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draft.id}/send-as-ai`, {});
+    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draft.id}/send-as-ai`, { body: DRAFT_BODY });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: 'step_up_required', approvalRequestId: expect.any(String) });
 
@@ -520,7 +605,7 @@ describe('W07 reviewed AI replies: approval ceremony and the generic decide', ()
     const draft = await insertReplyDraft(w, { ticketId: w.ticket.id, runId: run.id });
     const edited = 'Hello, thanks for the report. Could you confirm the printer model so we can check the driver?';
 
-    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draft.id}/send-as-ai`, { editedBody: edited });
+    const res = await client.post(`/tickets/${w.ticket.id}/ai-drafts/${draft.id}/send-as-ai`, { body: edited });
     expect(res.status).toBe(200);
     const { data } = (await res.json()) as { data: { sent: boolean; pending: boolean; intentId: string } };
     expect(data).toMatchObject({ sent: false, pending: true });

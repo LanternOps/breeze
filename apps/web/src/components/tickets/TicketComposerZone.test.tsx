@@ -16,8 +16,8 @@ const reviewState: TicketReplyState = {
   lastHold: null,
 };
 
-function draftWith(replyState?: TicketReplyState): TicketAiDraft {
-  return { id: 'draft-1', kind: 'reply', content: 'Hello Pat', createdAt: '2026-12-04T00:00:00Z', runId: null, replyState };
+function draftWith(replyState?: TicketReplyState, editedBody: string | null = null): TicketAiDraft {
+  return { id: 'draft-1', kind: 'reply', content: 'Hello Pat', editedBody, createdAt: '2026-12-04T00:00:00Z', runId: null, replyState };
 }
 
 function renderZone(draft: TicketAiDraft, aiOverrides: Record<string, unknown> = {}) {
@@ -64,11 +64,19 @@ describe('TicketComposerZone AI reply card', () => {
     expect(screen.getByTestId('ticket-ai-draft-reply-send')).toBeInTheDocument();
 
     fireEvent.click(button);
-    expect(sendAiDraftAsAi).toHaveBeenCalledWith(expect.objectContaining({ id: 'draft-1' }), undefined);
+    // The displayed text is always sent, edited or not: the server compares it with what the offer pins.
+    expect(sendAiDraftAsAi).toHaveBeenCalledWith(expect.objectContaining({ id: 'draft-1' }), 'Hello Pat');
     expect(sendAiDraft).not.toHaveBeenCalled();
   });
 
-  it('sends the edited text as editedBody only when it differs from the draft', () => {
+  it('a draft with a saved edit shows the edit and sends it, never the original', () => {
+    const { sendAiDraftAsAi } = renderZone(draftWith(reviewState, 'Hello Pat, saved edit'));
+    expect(screen.getByTestId('ticket-ai-draft-reply-content')).toHaveValue('Hello Pat, saved edit');
+    fireEvent.click(screen.getByTestId('ticket-ai-draft-reply-send-as-ai'));
+    expect(sendAiDraftAsAi).toHaveBeenCalledWith(expect.anything(), 'Hello Pat, saved edit');
+  });
+
+  it('sends the text being edited on the card', () => {
     const { sendAiDraftAsAi } = renderZone(draftWith(reviewState), { draftContent: { 'draft-1': 'Hello Pat, edited' } });
     fireEvent.click(screen.getByTestId('ticket-ai-draft-reply-send-as-ai'));
     expect(sendAiDraftAsAi).toHaveBeenCalledWith(expect.anything(), 'Hello Pat, edited');

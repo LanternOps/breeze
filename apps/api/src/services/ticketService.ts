@@ -3643,6 +3643,11 @@ export interface ActiveTicketDraftRow {
   id: string;
   kind: 'reply' | 'resolution_note';
   content: string;
+  /**
+   * W07 (#4176): the technician's saved edit, NULL when there is none. A
+   * pending AI reply offer pins `editedBody ?? content`, so a card shows that.
+   */
+  editedBody: string | null;
   createdAt: Date;
   runId: string | null;
   /** W01 (#4176): reply drafts written after W01; NULL otherwise. */
@@ -3660,6 +3665,7 @@ export async function listActiveTicketDrafts(ticketId: string): Promise<ActiveTi
       id: ticketDrafts.id,
       kind: ticketDrafts.kind,
       content: ticketDrafts.content,
+      editedBody: ticketDrafts.editedBody,
       createdAt: ticketDrafts.createdAt,
       runId: ticketDrafts.runId,
       replyClass: ticketDrafts.replyClass,
