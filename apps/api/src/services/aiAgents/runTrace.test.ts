@@ -1303,11 +1303,11 @@ describe('projectRunTraceIntents (#4176 W05)', () => {
   it('projects exactly the run page\'s intent fields, including the caller\'s approval row', () => {
     const rows = [{
       id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null,
-      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1', arguments: { secret: 'x' },
+      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1', riskSummary: 'Restarts the Spooler service', arguments: { secret: 'x' },
     }];
     expect(projectRunTraceIntents(rows as never)).toEqual([{
       id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null,
-      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1',
+      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1', riskSummary: 'Restarts the Spooler service',
     }]);
   });
 
