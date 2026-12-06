@@ -89,7 +89,7 @@ export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
   modules: ['features', 'enable', 'service desk', 'products'],
   defaults: ['default settings', 'agent defaults'],
   'event-logs': ['retention', 'logs'],
-  'remote-access': ['rdp', 'remote desktop', 'consent', 'session recording'],
+  'remote-access': ['rdp', 'remote desktop', 'consent'],
   'known-guests': ['wifi', 'guest network'],
   security: ['mfa', '2fa', 'password policy', 'session timeout', 'ip allowlist'],
   'caller-verification': ['phone', 'callers', 'voice'],
