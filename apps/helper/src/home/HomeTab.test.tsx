@@ -83,6 +83,25 @@ describe('Home', () => {
     expect(await screen.findByText('How can we help?')).toBeInTheDocument();
   });
 
+  it('a "Last, First" real name greets by the first name', async () => {
+    mockTauri({ username: 'dlopez', realName: 'Lopez, Dana' });
+    render(wrap(<HomeBand />));
+    expect(await screen.findByText('Hi Dana. How can we help?')).toBeInTheDocument();
+  });
+
+  it('the computer card says so when the details cannot be loaded', async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_os_account') return { username: 'dlopez', realName: null };
+      if (cmd === 'helper_fetch') return { status: 500, body: '' };
+      throw new Error(`unexpected ${cmd}`);
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(wrap(<HomeTab />));
+    const card = await screen.findByTestId('home-computer');
+    expect(await within(card).findByText('Failed to load device info')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Copy the computer name' })).toBeNull();
+  });
+
   it('Home shows a tile only for an available capability', async () => {
     const { unmount } = render(wrap(<HomeTab />));
     await screen.findByText('DANA-LT-042');

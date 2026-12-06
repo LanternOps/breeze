@@ -487,3 +487,9 @@
     outline-offset: 2px;
   }
 }
+
+.ws-card-note {
+  margin: 0;
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+}

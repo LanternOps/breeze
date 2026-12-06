@@ -25,7 +25,7 @@ export interface DeviceInfoState {
 }
 
 export function useDeviceInfo(): DeviceInfoState {
-  const { agentConfig } = useChatStore();
+  const agentConfig = useChatStore((s) => s.agentConfig);
   const [state, setState] = useState<DeviceInfoState>({ device: null, loading: !!agentConfig, failed: false });
 
   useEffect(() => {

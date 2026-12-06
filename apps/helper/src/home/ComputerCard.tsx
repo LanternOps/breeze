@@ -10,7 +10,7 @@ import { useOsAccount } from './osAccount';
  */
 export function ComputerCard() {
   const t = useT();
-  const { device } = useDeviceInfo();
+  const { device, failed } = useDeviceInfo();
   const account = useOsAccount();
   const [copied, setCopied] = useState(false);
 
@@ -37,6 +37,11 @@ export function ComputerCard() {
       <h2 id="home-computer-title" className="ws-card-title">
         {t('home.computer.title')}
       </h2>
+      {failed && (
+        <p className="ws-card-note" role="status">
+          {t('deviceInfo.loadFailed')}
+        </p>
+      )}
       {device?.hostname && (
         <div className="ws-computer-name-row">
           <span className="ws-computer-name">{device.hostname}</span>

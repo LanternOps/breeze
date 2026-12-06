@@ -31,7 +31,8 @@ const BAND_VARS = ['--ws-band-bg', '--ws-band-fg'] as const;
 
 /**
  * Sets the band tokens on `root` from `primary`, or clears them so the
- * stylesheet default applies. Never called for security windows.
+ * stylesheet default applies. Security windows get empty branding, so this
+ * clears the tokens for them.
  */
 export function applyBandColors(primary: string | null | undefined, root: HTMLElement = document.documentElement): void {
   const band = bandColors(primary);

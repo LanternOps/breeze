@@ -7,10 +7,12 @@ import { usePartnerName, useShellIdentity } from '../shell/identity';
 import { useOsAccount } from './osAccount';
 
 /**
- * The band's colours as CSS custom properties: the policy colour, else the
- * prompt identity's (spec §3 "Which name goes where"), each only when an ink
- * reaches 4.5 on it (`bandColors`). Undefined keeps the default band tokens.
- * Forced colours and more-contrast always keep the defaults.
+ * The band's colours as CSS custom properties. The colour is the policy's if
+ * set, otherwise the prompt identity's; it is used only when an ink reaches
+ * the shared contrast minimum on it (`bandColors`), else the default band
+ * applies (a low-contrast policy colour does not fall through to the
+ * identity's). Undefined keeps the default band tokens. Forced colours and
+ * more-contrast always keep the defaults.
  */
 export function useBandStyle(): CSSProperties | undefined {
   const policy = useUiContext().branding.primaryColor;

@@ -24,8 +24,14 @@ function fromWire(raw: unknown): OsAccount {
   const r = (raw ?? {}) as { username?: unknown; realName?: unknown };
   const username = typeof r.username === 'string' ? r.username : '';
   const realName = typeof r.realName === 'string' && r.realName.trim() ? r.realName.trim() : null;
-  const firstName = realName ? (realName.split(/\s+/)[0] ?? null) : null;
-  return { username, realName, firstName };
+  return { username, realName, firstName: realName ? firstNameOf(realName) : null };
+}
+
+/** "Dana Lopez" → "Dana"; directory-style "Lopez, Dana" → "Dana". */
+function firstNameOf(realName: string): string | null {
+  const comma = realName.indexOf(',');
+  const given = comma >= 0 ? realName.slice(comma + 1).trim() : realName;
+  return given.split(/\s+/)[0] || null;
 }
 
 function load(): Promise<OsAccount> {
@@ -35,6 +41,7 @@ function load(): Promise<OsAccount> {
       .then((raw) => (cached = fromWire(raw)))
       .catch((err) => {
         console.warn('[assist] could not read the OS account', err);
+        // Not cached: the next mount asks again.
         pending = null;
         return EMPTY;
       });

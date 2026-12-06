@@ -96,7 +96,7 @@ export function applyBrandingColors(
   const accent = brandAccentFor(branding.accentColor, theme);
   if (accent) root.style.setProperty('--ws-brand-accent', accent);
   // The Home/Welcome band (lib/brandBand.ts): the MSP colour when an ink
-  // reaches 4.5 on it, else the stylesheet default. Forced colours and
+  // reaches the shared contrast minimum on it, else the stylesheet default. Forced colours and
   // more-contrast keep the default, like the accent above.
   applyBandColors(theme === 'forced' || theme === 'more' ? null : branding.primaryColor, root);
 }

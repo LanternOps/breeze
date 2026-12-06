@@ -1297,7 +1297,7 @@ fn os_account_from(username: String, real_name: Option<String>) -> OsAccount {
         .filter(|r| {
             !r.chars().any(|c| {
                 c.is_control()
-                    || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+                    || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
             })
         });
     OsAccount { username, real_name }
@@ -2559,7 +2559,7 @@ mod tests {
 
     #[test]
     fn os_account_drops_a_real_name_that_is_not_plain_text() {
-        for bad in ["Dana\nLopez", "Dana\u{202E}Lopez", "Dana\u{0}", &"x".repeat(121)] {
+        for bad in ["Dana\nLopez", "Dana\u{202E}Lopez", "Dana\u{0}", "Dana\u{061C}Lopez", "Dana\u{00AD}", "Dana\u{180E}", &"x".repeat(121)] {
             assert_eq!(os_account_from("dana".into(), Some(bad.into())).real_name, None, "{bad:?}");
         }
         let json = serde_json::to_value(os_account_from("dlopez".into(), Some("Dana Lopez".into()))).unwrap();

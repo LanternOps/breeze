@@ -21,7 +21,8 @@ export const WELCOME_SEEN_KEY = 'breeze-assist-welcome-seen';
 function seen(): boolean {
   try {
     return localStorage.getItem(WELCOME_SEEN_KEY) === '1';
-  } catch {
+  } catch (err) {
+    console.warn('[assist] could not read whether Welcome was seen', err);
     return false;
   }
 }

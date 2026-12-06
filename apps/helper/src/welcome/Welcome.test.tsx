@@ -46,6 +46,30 @@ describe('useWelcome', () => {
     expect(result.current.open).toBe(true);
   });
 
+  it('closes for this run when the seen flag cannot be written', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    try {
+      const { result } = renderHook(() => useWelcome());
+      act(() => result.current.dismiss());
+      expect(result.current.open).toBe(false);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it('opens on demand even after it was seen', () => {
+    localStorage.setItem(WELCOME_SEEN_KEY, '1');
+    const { result } = renderHook(() => useWelcome());
+    expect(result.current.open).toBe(false);
+    act(() => result.current.show());
+    expect(result.current.open).toBe(true);
+  });
+
   it('starts closed once seen', () => {
     localStorage.setItem(WELCOME_SEEN_KEY, '1');
     resetWelcomeForTests();
