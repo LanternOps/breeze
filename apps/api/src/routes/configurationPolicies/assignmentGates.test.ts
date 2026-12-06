@@ -19,6 +19,9 @@ import { checkAddArming, checkAddLevel, checkPolicyAssignableBy } from './assign
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../../services/configurationPolicy';
 import { HP_CMSL_EULA_ID } from '@breeze/shared/validators';
 
+// The HP rules below are permission/MFA rules; the switch is a hidden feature, so preview it here.
+vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
+
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const PARTNER_ID = '66666666-6666-6666-6666-666666666666';
 

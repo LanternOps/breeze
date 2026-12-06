@@ -48,6 +48,9 @@ import {
 } from './db-utils';
 import { getTestDb } from './setup';
 
+// The HP rules in this file are permission/MFA rules; the switch is a hidden feature, so preview it here.
+vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
+
 // Lets one case make the SECOND link write of a copy fail with an error the
 // copy maps to a 400, after the policy row and the first link were written.
 const failure = vi.hoisted(() => ({ onCall: 0, calls: 0 }));
