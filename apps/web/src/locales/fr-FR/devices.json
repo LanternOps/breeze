@@ -1607,7 +1607,7 @@
     "agent": "Agent",
     "agentVersion": "Version de l’agent",
     "watchdogVersion": "Version du watchdog",
-    "helperVersion": "Version de l'assistant",
+    "helperVersion": "Version d'Assist",
     "status": "Statut",
     "lastSeen": "Dernière apparition",
     "enrolled": "Inscrit",
@@ -1626,7 +1626,7 @@
     "reason": "Raison",
     "lastChecked": "Dernière vérification",
     "reasonLoginWindow": "Fenêtre de connexion (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "La portée des fenêtres de connexion n’est annoncée que pour les installations gérées avec l’assistant de bureau déployé.",
+    "loginWindowReachabilityIsOnlyAdvertised": "La portée des fenêtres de connexion n’est annoncée que pour les installations gérées avec Breeze Assist déployé.",
     "theNativeLoginWindowDesktopPath": "Le chemin de bureau de la fenêtre de connexion natif est verrouillé derrière l’approbation des droits Apple.",
     "theNativeLoginWindowDesktopPath2": "Le chemin natif de la fenêtre de connexion sur le bureau n’est pas encore prêt sur cet appareil.",
     "tags": "Étiquettes",
@@ -3026,7 +3026,7 @@
       "networkIsolation": {
         "active": "Isolé"
       },
-      "helperVersion": "Version de l'assistant",
+      "helperVersion": "Version d'Assist",
       "deviceFunction": "Fonction de l'appareil",
       "hostsWorkloads": "Héberge des charges de travail",
       "workloadRuntimes": "Environnements d'exécution des charges de travail",

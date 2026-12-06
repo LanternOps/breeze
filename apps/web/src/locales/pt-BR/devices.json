@@ -1607,7 +1607,7 @@
     "agent": "Agente",
     "agentVersion": "Versão do agente",
     "watchdogVersion": "Versão do watchdog",
-    "helperVersion": "Versão do assistente",
+    "helperVersion": "Versão do Assist",
     "status": "Status",
     "lastSeen": "Visto por último",
     "enrolled": "Registrado",
@@ -1626,7 +1626,7 @@
     "reason": "Motivo",
     "lastChecked": "Última verificação",
     "reasonLoginWindow": "Janela de login (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "A acessibilidade da janela de login só é informada em instalações gerenciadas que tenham o auxiliar de área de trabalho implantado.",
+    "loginWindowReachabilityIsOnlyAdvertised": "A acessibilidade da janela de login só é informada em instalações gerenciadas que tenham o Breeze Assist implantado.",
     "theNativeLoginWindowDesktopPath": "O acesso nativo à área de trabalho pela janela de login depende da aprovação do direito de acesso pela Apple.",
     "theNativeLoginWindowDesktopPath2": "O acesso nativo à área de trabalho pela janela de login ainda não está pronto neste dispositivo.",
     "tags": "Tags",
@@ -3026,7 +3026,7 @@
       "networkIsolation": {
         "active": "Isolado"
       },
-      "helperVersion": "Versão do assistente",
+      "helperVersion": "Versão do Assist",
       "deviceFunction": "Função do dispositivo",
       "hostsWorkloads": "Hospeda cargas de trabalho",
       "workloadRuntimes": "Runtimes de cargas de trabalho",

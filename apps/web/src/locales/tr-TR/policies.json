@@ -649,7 +649,7 @@
         "customPortalURL": "Özel Portal URL'si",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (varsayılan olarak sunucu URL'sidir)",
         "leaveBlankToUseTheDefaultBreeze": "Varsayılan Breeze sunucu URL'sini kullanmak için boş bırakın.\nRD Oturumu Ana Bilgisayarlarında ",
-        "lifecycleMode": "Yardımcı yaşam döngüsü",
+        "lifecycleMode": "Assist yaşam döngüsü",
         "lifecycleModeAuto": "Otomatik (RDS ana bilgisayarlarında isteğe bağlı)",
         "lifecycleModeAlwaysOn": "Her zaman açık (oturum başına yardımcı)",
         "lifecycleModeOnDemand": "Talep üzerine (hedeflendiğinde ortaya çıkar)",
@@ -663,8 +663,8 @@
         "endpointMessagingHelp": "Teknisyenlerin cihazdaki kişiye mesaj göndermesini sağlar.",
         "allowUserReply": "Kullanıcının yanıtlarına izin ver",
         "allowUserReplyHelp": "Cihazdaki kişinin, teknisyenin başlattığı bir sohbette yanıt vermesine izin verir. Kapalıyken sohbetler tek yönlüdür.",
-        "brandingTitle": "Helper markalaması",
-        "brandingHelp": "Helper'da gösterilen metinler ve renkler. Devralmak için alanı boş bırakın. Logolar, bağlantılar ve özel stiller desteklenmez.",
+        "brandingTitle": "Assist markalaması",
+        "brandingHelp": "Assist'te gösterilen metinler ve renkler. Devralmak için alanı boş bırakın. Logolar, bağlantılar ve özel stiller desteklenmez.",
         "brandingDisplayName": "Görünen ad",
         "brandingCompanyName": "Şirket adı",
         "brandingWelcomeTitle": "Karşılama başlığı",
@@ -679,7 +679,7 @@
         "brandingErrorTooLong": "En fazla {{max}} karakter kullanın.",
         "brandingErrorControl": "Kontrol veya görünmez biçimlendirme karakterlerini kaldırın.",
         "brandingErrorColor": "#RRGGBB biçiminde bir renk kullanın, örneğin #1A3C8F.",
-        "brandingErrorContrast": "Bu renk Helper arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
+        "brandingErrorContrast": "Bu renk Assist arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
       },
       "inlineEntityPicker": {
         "search": "Ara...",
@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Yeniden başlatma gecikmesi (dakika)",
         "rebootDelayMinutesDescription": "Oturum açmış kullanıcının yama sonrası yeniden başlatmadan önce ne kadar süreyle uyarılacağı.",
         "rebootAllowDeferral": "Kullanıcıların yeniden başlatmayı ertelemesine izin ver",
-        "rebootAllowDeferralDescription": "Oturum açmış kullanıcıya Ertele düğmesi bulunan bir istem gösterin. Kullanıcının oturumunda Breeze yardımcısının çalışıyor olması gerekir; Linux cihazlar terminal uyarısına geri döner. Erteleme hakkı bittiğinde yeniden başlatma yine de son tarihte gerçekleşir.",
+        "rebootAllowDeferralDescription": "Oturum açmış kullanıcıya Ertele düğmesi bulunan bir istem gösterin. Kullanıcının oturumunda Breeze Assist'in çalışıyor olması gerekir; Linux cihazlar terminal uyarısına geri döner. Erteleme hakkı bittiğinde yeniden başlatma yine de son tarihte gerçekleşir.",
         "rebootMaxDeferrals": "En fazla erteleme sayısı",
         "rebootMaxDeferralsDescription": "Bir kullanıcının tek bir yeniden başlatmayı, işlem devam etmeden önce kaç kez erteleyebileceği.",
         "rebootDeferralMinutes": "Erteleme süresi (dakika)",

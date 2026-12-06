@@ -2648,8 +2648,8 @@ export default function DeviceList({
       header: () =>
         sortHeader(
           "helperVersion",
-          "Helper Version",
-          "Sort by helper version",
+          "Assist version",
+          "Sort by Assist version",
         ),
       cell: (device) => (
         <td

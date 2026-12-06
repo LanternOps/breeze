@@ -1607,7 +1607,7 @@
     "agent": "Agent",
     "agentVersion": "Agent Version",
     "watchdogVersion": "Watchdog Version",
-    "helperVersion": "Helper Version",
+    "helperVersion": "Assist version",
     "status": "Status",
     "lastSeen": "Last Seen",
     "enrolled": "Enrolled",
@@ -1626,7 +1626,7 @@
     "reason": "Reason",
     "lastChecked": "Last Checked",
     "reasonLoginWindow": "Login Window (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "Login-window reachability is only advertised for managed installs with the desktop helper deployed.",
+    "loginWindowReachabilityIsOnlyAdvertised": "Login-window reachability is only advertised for managed installs with Breeze Assist deployed.",
     "theNativeLoginWindowDesktopPath": "The native login-window desktop path is gated behind Apple entitlement approval.",
     "theNativeLoginWindowDesktopPath2": "The native login-window desktop path is not ready on this device yet.",
     "tags": "Tags",
@@ -3026,7 +3026,7 @@
       "networkIsolation": {
         "active": "Isolated"
       },
-      "helperVersion": "Helper Version",
+      "helperVersion": "Assist version",
       "deviceFunction": "Device Function",
       "hostsWorkloads": "Hosts Workloads",
       "workloadRuntimes": "Workload Runtimes",

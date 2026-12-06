@@ -295,9 +295,9 @@
       "off": "Her kuruluş için kapalı"
     },
     "aiAccessHelp": "Bu, müşterilerinizin yapay zeka açma/kapama anahtarıdır, bir bütçe ayarı değildir. Ayarlandığında her kuruluşun kendi yapay zeka anahtarının yerine geçer. Aşağıdaki bütçe alanları her durumda geçerlidir.",
-    "offWarning": "Bu iş ortağının altındaki her kuruluş için yapay zeka kapalı. Sohbet, helper, Office eklentileri, yapay zeka ajanları ve zenginleştirme siz bunu değiştirene kadar reddedilir.",
+    "offWarning": "Bu iş ortağının altındaki her kuruluş için yapay zeka kapalı. Sohbet, Breeze Assist, Office eklentileri, yapay zeka ajanları ve zenginleştirme siz bunu değiştirene kadar reddedilir.",
     "offConfirmTitle": "Yapay zeka her kuruluş için kapatılsın mı?",
-    "offConfirmMessage": "Bu iş ortağının altındaki her kuruluş yapay zekayı kaybeder: sohbet, helper, Office eklentileri, yapay zeka ajanları ve zenginleştirme reddedilir ve kuruluşlar onu kendileri yeniden açamaz. Kaydedene kadar hiçbir şey değişmez.",
+    "offConfirmMessage": "Bu iş ortağının altındaki her kuruluş yapay zekayı kaybeder: sohbet, Breeze Assist, Office eklentileri, yapay zeka ajanları ve zenginleştirme reddedilir ve kuruluşlar onu kendileri yeniden açamaz. Kaydedene kadar hiçbir şey değişmez.",
     "offConfirmAction": "Yapay zekayı kapat",
     "monthlyBudget": "Aylık Bütçe ($)",
     "dailyBudget": "Günlük Bütçe ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Sohbet",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Betik oluşturucu",
       "script_reviewer": "Betik gözden geçirici",
       "office_chat": "Office eklentisi sohbeti",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze, modelin bilinen bağlam penceresine sığan en büyük profili seçer. Pencere bilinmediği sürece tüm araçlar kullanılabilir kalır.",
           "full": "Her özelliğin bugün sunduğu tüm araçlar.",
-          "standard": "Günlük yardım masası araçları ve daha kısa bir istem (sohbette yaklaşık 40 araç; Helper’da, betik oluşturucuda ve Office'te daha az).",
+          "standard": "Günlük yardım masası araçları ve daha kısa bir istem (sohbette yaklaşık 40 araç; Breeze Assist’te, betik oluşturucuda ve Office'te daha az).",
           "minimal": "Yaklaşık bir düzine salt okunur araç ve kısa bir prompt, küçük yerel modeller için.",
           "custom": "Bu modeli kullanan her özellikte yalnızca listelediğiniz araç alanları ve araçlar."
         },

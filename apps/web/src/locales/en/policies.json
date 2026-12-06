@@ -649,7 +649,7 @@
         "customPortalURL": "Custom Portal URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (defaults to server URL)",
         "leaveBlankToUseTheDefaultBreeze": "Leave blank to use the default Breeze server URL.",
-        "lifecycleMode": "Helper lifecycle on RD Session Hosts",
+        "lifecycleMode": "Assist lifecycle on RD Session Hosts",
         "lifecycleModeAuto": "Auto (on-demand on RDS hosts)",
         "lifecycleModeAlwaysOn": "Always on (helper per session)",
         "lifecycleModeOnDemand": "On demand (spawn when targeted)",
@@ -663,8 +663,8 @@
         "endpointMessagingHelp": "Lets technicians send messages to the person at the device.",
         "allowUserReply": "Allow replies from the user",
         "allowUserReplyHelp": "Lets the person at the device reply in a chat a technician starts. When off, chats are one-way.",
-        "brandingTitle": "Helper branding",
-        "brandingHelp": "Text and colors shown in the Helper. Leave a field blank to inherit. Logos, links and custom styles are not supported.",
+        "brandingTitle": "Assist branding",
+        "brandingHelp": "Text and colors shown in Assist. Leave a field blank to inherit. Logos, links and custom styles are not supported.",
         "brandingDisplayName": "Display name",
         "brandingCompanyName": "Company name",
         "brandingWelcomeTitle": "Welcome title",
@@ -679,7 +679,7 @@
         "brandingErrorTooLong": "Use at most {{max}} characters.",
         "brandingErrorControl": "Remove control or invisible formatting characters.",
         "brandingErrorColor": "Use a color in the form #RRGGBB, for example #1A3C8F.",
-        "brandingErrorContrast": "This color is hard to read on the Helper background. Choose a darker or lighter color."
+        "brandingErrorContrast": "This color is hard to read on the Assist background. Choose a darker or lighter color."
       },
       "inlineEntityPicker": {
         "search": "Search...",
@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Reboot delay (minutes)",
         "rebootDelayMinutesDescription": "How long the logged-in user is warned before a post-patch reboot.",
         "rebootAllowDeferral": "Let users postpone the restart",
-        "rebootAllowDeferralDescription": "Show the signed-in user a prompt with a Postpone button. Requires the Breeze helper to be running in the user's session; Linux devices fall back to the terminal warning. The restart still happens at the deadline once the postponements run out.",
+        "rebootAllowDeferralDescription": "Show the signed-in user a prompt with a Postpone button. Requires Breeze Assist to be running in the user's session; Linux devices fall back to the terminal warning. The restart still happens at the deadline once the postponements run out.",
         "rebootMaxDeferrals": "Maximum postponements",
         "rebootMaxDeferralsDescription": "How many times one user may postpone a single restart before it proceeds.",
         "rebootDeferralMinutes": "Postpone by (minutes)",

@@ -1607,7 +1607,7 @@
     "agent": "Agent",
     "agentVersion": "Agent-Version",
     "watchdogVersion": "Watchdog-Version",
-    "helperVersion": "Helper-Version",
+    "helperVersion": "Assist-Version",
     "status": "Status",
     "lastSeen": "Zuletzt gesehen",
     "enrolled": "Registriert",
@@ -1626,7 +1626,7 @@
     "reason": "Grund",
     "lastChecked": "Zuletzt überprüft",
     "reasonLoginWindow": "Anmeldefenster (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "Die Erreichbarkeit des Anmeldefensters wird nur für verwaltete Installationen mit bereitgestelltem Desktop-Helper angekündigt.",
+    "loginWindowReachabilityIsOnlyAdvertised": "Die Erreichbarkeit des Anmeldefensters wird nur für verwaltete Installationen mit bereitgestelltem Breeze Assist angekündigt.",
     "theNativeLoginWindowDesktopPath": "Der native Desktop-Pfad im Anmeldefenster ist hinter der Berechtigungsgenehmigung von Apple geschützt.",
     "theNativeLoginWindowDesktopPath2": "Der native Desktop-Pfad für das Anmeldefenster ist auf diesem Gerät noch nicht bereit.",
     "tags": "Schlagworte",
@@ -3026,7 +3026,7 @@
       "networkIsolation": {
         "active": "Isoliert"
       },
-      "helperVersion": "Helper-Version",
+      "helperVersion": "Assist-Version",
       "deviceFunction": "Gerätefunktion",
       "hostsWorkloads": "Hostet Workloads",
       "workloadRuntimes": "Workload-Laufzeiten",

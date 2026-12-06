@@ -649,7 +649,7 @@
         "customPortalURL": "URL personalizada do portal",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (o padrão é a URL do servidor)",
         "leaveBlankToUseTheDefaultBreeze": "Deixe em branco para usar a URL padrão do servidor Breeze.",
-        "lifecycleMode": "Ciclo de vida do assistente em hosts de sessão RD",
+        "lifecycleMode": "Ciclo de vida do Assist em hosts de sessão RD",
         "lifecycleModeAuto": "Automático (sob demanda em hosts RDS)",
         "lifecycleModeAlwaysOn": "Sempre ativo (um assistente por sessão)",
         "lifecycleModeOnDemand": "Sob demanda (iniciar quando selecionado)",
@@ -663,8 +663,8 @@
         "endpointMessagingHelp": "Permite que técnicos enviem mensagens para a pessoa que usa o dispositivo.",
         "allowUserReply": "Permitir respostas do usuário",
         "allowUserReplyHelp": "Permite que a pessoa no dispositivo responda em um chat iniciado por um técnico. Desativado, os chats são unidirecionais.",
-        "brandingTitle": "Marca do Helper",
-        "brandingHelp": "Textos e cores exibidos no Helper. Deixe um campo em branco para herdar. Logotipos, links e estilos personalizados não são compatíveis.",
+        "brandingTitle": "Marca do Assist",
+        "brandingHelp": "Textos e cores exibidos no Assist. Deixe um campo em branco para herdar. Logotipos, links e estilos personalizados não são compatíveis.",
         "brandingDisplayName": "Nome de exibição",
         "brandingCompanyName": "Nome da empresa",
         "brandingWelcomeTitle": "Título de boas-vindas",
@@ -679,7 +679,7 @@
         "brandingErrorTooLong": "Use no máximo {{max}} caracteres.",
         "brandingErrorControl": "Remova caracteres de controle ou de formatação invisíveis.",
         "brandingErrorColor": "Use uma cor no formato #RRGGBB, por exemplo #1A3C8F.",
-        "brandingErrorContrast": "Esta cor é difícil de ler no fundo do Helper. Escolha uma cor mais escura ou mais clara."
+        "brandingErrorContrast": "Esta cor é difícil de ler no fundo do Assist. Escolha uma cor mais escura ou mais clara."
       },
       "inlineEntityPicker": {
         "search": "Pesquisar...",
@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Atraso para reinicialização (minutos)",
         "rebootDelayMinutesDescription": "Tempo de aviso ao usuário conectado antes da reinicialização após a aplicação de patches.",
         "rebootAllowDeferral": "Permitir que os usuários adiem a reinicialização",
-        "rebootAllowDeferralDescription": "Exibe ao usuário conectado uma mensagem com o botão Adiar. O auxiliar do Breeze precisa estar em execução na sessão do usuário; em dispositivos Linux, o aviso é exibido no terminal. A reinicialização ocorrerá no prazo definido após o esgotamento dos adiamentos.",
+        "rebootAllowDeferralDescription": "Exibe ao usuário conectado uma mensagem com o botão Adiar. O Breeze Assist precisa estar em execução na sessão do usuário; em dispositivos Linux, o aviso é exibido no terminal. A reinicialização ocorrerá no prazo definido após o esgotamento dos adiamentos.",
         "rebootMaxDeferrals": "Número máximo de adiamentos",
         "rebootMaxDeferralsDescription": "Quantas vezes um usuário pode adiar uma mesma reinicialização antes que ela seja executada.",
         "rebootDeferralMinutes": "Adiar por (minutos)",

@@ -1607,7 +1607,7 @@
     "agent": "Agent",
     "agentVersion": "Versione agent",
     "watchdogVersion": "Versione watchdog",
-    "helperVersion": "Versione helper",
+    "helperVersion": "Versione di Assist",
     "status": "Stato",
     "lastSeen": "Ultima attività",
     "enrolled": "Registrato",
@@ -1626,7 +1626,7 @@
     "reason": "Motivo",
     "lastChecked": "Ultimo controllo",
     "reasonLoginWindow": "Finestra di login (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "La raggiungibilità della finestra di login viene dichiarata solo per le installazioni gestite con l'helper desktop distribuito.",
+    "loginWindowReachabilityIsOnlyAdvertised": "La raggiungibilità della finestra di login viene dichiarata solo per le installazioni gestite con Breeze Assist distribuito.",
     "theNativeLoginWindowDesktopPath": "Il percorso desktop nativo della finestra di login è vincolato all'approvazione dell'entitlement Apple.",
     "theNativeLoginWindowDesktopPath2": "Il percorso desktop nativo della finestra di login non è ancora pronto su questo dispositivo.",
     "tags": "Tag",
@@ -3026,7 +3026,7 @@
       "networkIsolation": {
         "active": "Isolato"
       },
-      "helperVersion": "Versione helper",
+      "helperVersion": "Versione di Assist",
       "deviceFunction": "Funzione del dispositivo",
       "hostsWorkloads": "Ospita carichi di lavoro",
       "workloadRuntimes": "Runtime dei carichi di lavoro",
