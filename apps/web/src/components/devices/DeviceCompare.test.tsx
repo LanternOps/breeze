@@ -28,6 +28,7 @@ describe('DeviceCompare feature gate', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     render(<DeviceCompare />);
     expect(await screen.findByTestId('feature-gate-not-found')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).toBeNull(); // no Devices / Compare trail over the not-found panel
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
