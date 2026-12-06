@@ -40,7 +40,11 @@ import { settingsSecretWouldFollowNewOrigin } from '../../services/credentialOri
 import { isPrivateIp } from '../../services/urlSafety';
 import { canonicalIpLiteral, classifyNonRoutableHostname, isIpLiteralHost } from '../../services/ipRanges';
 import { terminateDeviceRemoteSessions, TEARDOWN_FAILED } from '../../services/remoteSessionTeardown';
-import { requestDeviceGroupReevaluationAfterCommit } from '../../jobs/deviceGroupJobs';
+import {
+  previousDeviceStatus,
+  requestDeviceGroupReevaluationAfterCommit,
+  requestStatusTransitionReevaluation,
+} from '../../jobs/deviceGroupJobs';
 import {
   getAgentMtlsBindingMode,
   normalizeCertificateSerial,
@@ -871,14 +875,24 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
     //
     // #8318 §6.4: bound to the bearer context's id + agent_id through
     // updateOwnDeviceRow; a stale install cannot quarantine the row's new owner.
-    const quarantined = await withSystemDbAccessContext(async () =>
-      updateOwnDeviceRow(db, { deviceId: device.id, agentId: device.agentId }, {
+    const quarantined = await withSystemDbAccessContext(async () => {
+      const rows = await updateOwnDeviceRow(db, { deviceId: device.id, agentId: device.agentId }, {
         status: 'quarantined',
         quarantinedAt: new Date(),
         quarantinedReason: 'mtls_cert_expired',
         updatedAt: new Date(),
-      })
-    );
+      }, { returning: { id: devices.id, previousStatus: previousDeviceStatus() } });
+      // Groups whose rule uses `status`, after this transaction commits.
+      if (rows.length === 1) {
+        requestStatusTransitionReevaluation({
+          deviceId: device.id,
+          orgId: device.orgId,
+          from: rows[0]!.previousStatus,
+          to: 'quarantined',
+        });
+      }
+      return rows;
+    });
 
     if (quarantined.length !== 1) {
       console.error('[agents] mTLS quarantine write affected 0 rows, failing closed:', device.id);
@@ -1602,6 +1616,16 @@ mtlsRoutes.post('/:id/approve', authMiddleware, requirePermission('devices', 'wr
   if (approved.length !== 1) {
     return c.json({ error: 'Device quarantine state changed' }, 409);
   }
+
+  // The WHERE above admits only a row whose status was 'quarantined', so that
+  // is the previous status. Groups whose rule uses `status` are re-evaluated
+  // once this request's transaction commits.
+  requestStatusTransitionReevaluation({
+    deviceId: device.id,
+    orgId: device.orgId,
+    from: 'quarantined',
+    to: 'online',
+  });
 
   const mtlsCert = await issueMtlsCertForDevice(device.id, device.orgId);
 

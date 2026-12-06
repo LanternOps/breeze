@@ -132,6 +132,8 @@ vi.mock('../db', () => {
     withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
     runOutsideDbContext: vi.fn((fn: any) => fn()),
+    // The maintenance lease registers a dynamic-group re-evaluation for after commit.
+    runAfterDbContextCommit: vi.fn(),
     SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
   };
   return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };

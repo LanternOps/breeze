@@ -40,7 +40,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { Job, Queue, Worker } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
@@ -307,6 +307,55 @@ export function requestDeviceGroupReevaluationAfterCommit(
       }
     });
     return current;
+  });
+}
+
+/**
+ * A `RETURNING` field that yields the status a `devices` UPDATE replaced, read
+ * in the same statement: the scalar subquery runs on the statement's snapshot,
+ * which does not include the statement's own write. Use it only on an UPDATE
+ * of the unaliased `devices` table. The outer column is spelled out as
+ * `"devices"."id"` rather than interpolated: drizzle renders interpolated
+ * columns unqualified in a single-table statement, and a bare `"id"` here would
+ * bind to `prev` (#9692).
+ *
+ * If another transaction changed the status after this statement's snapshot
+ * was taken and committed before the row lock was granted, the value is the
+ * one from before that write. That writer requests its own re-evaluation, and
+ * the job reads the device's current state when it runs, so membership still
+ * ends on the final status.
+ */
+export function previousDeviceStatus(): SQL<string | null> {
+  return sql<string | null>`(SELECT prev.status::text FROM devices AS prev WHERE prev.id = "devices"."id")`;
+}
+
+/**
+ * Called by every `devices.status` writer after its write. Does nothing when
+ * the status did not change (`from === to`, e.g. an online device's heartbeat).
+ * Otherwise requests a `device.updated` re-evaluation with `changedFields:
+ * ['status']`, so only dynamic groups whose rule uses `status` are evaluated.
+ *
+ * The enqueue goes through `requestDeviceGroupReevaluationAfterCommit`: it waits
+ * for the caller's outermost transaction to commit (and is dropped if it rolls
+ * back), and starts at once when the caller holds no DB context. A device that
+ * flaps coalesces into its one per-device job during the delay window.
+ *
+ * `from` is null when the writer could not read the previous status; that
+ * counts as a transition.
+ */
+export function requestStatusTransitionReevaluation(args: {
+  deviceId: string;
+  orgId: string;
+  from: string | null;
+  to: string;
+}): void {
+  if (args.from === args.to) return;
+  requestDeviceGroupReevaluationAfterCommit({
+    deviceId: args.deviceId,
+    orgId: args.orgId,
+    eventType: 'device.updated',
+    changedFields: ['status'],
+    reason: 'status_transition',
   });
 }
 
