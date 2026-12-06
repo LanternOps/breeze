@@ -148,6 +148,20 @@ func InstallJunction(base, relative, target string, winAttrs uint32) ([]error, e
 	return installJunction(base, clean, target, winAttrs)
 }
 
+// ErrReparsePointAlong is what EnsureNoReparsePointsAlong's error matches
+// (errors.Is) when it found a reparse point on the path, as opposed to
+// failing to check the path at all (access denied, a volume that cannot be
+// opened). A caller may treat the first as a policy refusal and the second
+// as a failure.
+var ErrReparsePointAlong = errors.New("reparse point on the path")
+
+// reparseAlongError keeps the walk's own message and matches
+// ErrReparsePointAlong.
+type reparseAlongError struct{ msg string }
+
+func (e *reparseAlongError) Error() string        { return e.msg }
+func (e *reparseAlongError) Is(target error) bool { return target == ErrReparsePointAlong }
+
 // EnsureNoReparsePointsAlong refuses when any component of relative beneath
 // base that already exists is a reparse point (a symlink, junction or mount
 // point). The restore calls it on a junction target it rewrote into the
