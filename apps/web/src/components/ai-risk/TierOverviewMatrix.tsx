@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { formatToolName } from "../../lib/utils";
+import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
 import { TIER_DEFINITIONS, groupByCategory } from "./tierConfig";
 import type { ToolCategory, TierIconName } from "./tierConfig";
 
@@ -75,15 +76,18 @@ function TierCard({
 }) {
   const { t } = useTranslation("security");
   const Icon = TIER_ICONS[tier.iconName];
+  // Tools of hidden features the server does not preview are not listed.
+  const previewFeatures = usePreviewFeatures();
   const filteredTools = useMemo(() => {
-    if (!search) return tier.tools;
-    return tier.tools.filter(
+    const tools = tier.tools.filter((t) => !isToolHiddenForViewer(t.name, previewFeatures));
+    if (!search) return tools;
+    return tools.filter(
       (t) =>
         t.name.toLowerCase().includes(search) ||
         formatToolName(t.name).toLowerCase().includes(search) ||
         t.description.toLowerCase().includes(search),
     );
-  }, [tier.tools, search]);
+  }, [tier.tools, search, previewFeatures]);
   const groups = useMemo(() => groupByCategory(filteredTools), [filteredTools]);
   if (search && filteredTools.length === 0) return null;
   return (

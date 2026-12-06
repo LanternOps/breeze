@@ -3,6 +3,7 @@ import { navSections, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
 import type { NavGateContext } from './navGates';
+import { isHiddenFeatureKey } from '@breeze/shared';
 
 const allPerms = [{ resource: '*', action: '*' }] as unknown as NavGateContext['permissions'];
 const ctx = (over: Partial<NavGateContext> = {}): NavGateContext => ({
@@ -57,7 +58,8 @@ describe('searchNavPages (#12210)', () => {
   it('finds every visible sidebar section item by its own name', () => {
     for (const s of navSections) {
       for (const item of s.items.filter(
-        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !i.hubGroup && !i.ticketType,
+        // Hidden-feature entries are offered only when previewed (paletteIndex.maturity.test.ts).
+        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !i.hubGroup && !i.ticketType && !isHiddenFeatureKey(i.feature),
       )) {
         expect(hrefs(item.name), `${s.id}/${item.name}`).toContain(item.href);
       }
