@@ -225,24 +225,7 @@ All endpoints require authentication and `organization`, `partner`, or `system` 
 
 ### Script Library
 
-All endpoints require authentication and `organization`, `partner`, or `system` scope. Mounted at `/api/v1/script-library`.
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/categories` | List all categories |
-| `POST` | `/categories` | Create a category |
-| `GET` | `/categories/:id` | Get a category |
-| `PATCH` | `/categories/:id` | Update a category |
-| `DELETE` | `/categories/:id` | Delete a category |
-| `GET` | `/tags` | List all tags |
-| `POST` | `/tags` | Create a tag |
-| `DELETE` | `/tags/:id` | Delete a tag |
-| `GET` | `/templates` | List templates (optional `categoryId` or `category` filter) |
-| `POST` | `/from-template/:templateId` | Create a new script from a template |
-| `GET` | `/scripts/:id/versions` | List version history for a script |
-| `POST` | `/scripts/:id/versions` | Create a new version (save current, update content) |
-| `POST` | `/scripts/:id/rollback/:versionId` | Roll back to a previous version |
-| `GET` | `/scripts/:id/usage-stats` | Get execution statistics for a script |
+The `/api/v1/script-library` endpoints are deprecated (see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires)); use the Scripts API under `/api/v1/scripts` for scripts and version history, `GET /api/v1/scripts/system-library` for built-in scripts, and `POST /api/v1/scripts/import/:id` to copy one.
 
 ---
 
