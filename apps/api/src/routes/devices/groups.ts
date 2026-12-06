@@ -10,7 +10,7 @@ import { getPagination, ensureOrgAccess } from './helpers';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import { createGroupSchema, updateGroupSchema } from './schemas';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { pruneGroupMembershipsOutsideSite } from '../../services/groupMembership';
+import { applyOrgGroupUpdate, planOrgGroupUpdate } from '../../services/deviceGroupSave';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from '../../services/deviceGroupDelete';
 
@@ -263,43 +263,25 @@ groupsRoutes.patch(
       }
     }
 
-    const siteChanged = data.siteId !== undefined && data.siteId !== group.siteId;
-
-    const groupOrgId = group.orgId;
-    let prunedDeviceIds: string[] = [];
-    const updated = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(deviceGroups)
-        .set({ ...data, updatedAt: new Date() })
-        .where(eq(deviceGroups.id, groupId))
-        .returning();
-
-      if (siteChanged && row?.siteId) {
-        const pruned = await pruneGroupMembershipsOutsideSite(
-          groupId,
-          row.siteId,
-          groupOrgId,
-          tx,
-          { deferPeripheralReconciliation: true },
-        );
-        prunedDeviceIds = pruned.deviceIds ?? [];
-      }
-
-      return row;
+    // The save path's definition checks and membership (services/deviceGroupSave.ts):
+    // a type change that puts the stored rule into effect checks and evaluates
+    // it, a change to static keeps pinned and hand-added devices, and a site change
+    // prunes members outside the new site.
+    const orgGroup = { ...group, orgId: group.orgId };
+    const planned = await planOrgGroupUpdate(orgGroup, data);
+    if (!planned.ok) return c.json(planned.refusal.body, planned.refusal.status);
+    const applied = await applyOrgGroupUpdate(orgGroup, planned.plan, {
+      groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
     });
-
-    await Promise.all(prunedDeviceIds.map((deviceId) =>
-      schedulePeripheralPolicyDevice(deviceId, 'dynamic_membership_changed').catch((error) => {
-        console.error(`[deviceGroups] failed to schedule peripheral reconciliation for ${deviceId}:`, error);
-      })
-    ));
+    if (!applied.ok) return c.json(applied.refusal.body, applied.refusal.status);
+    const updated = applied.group;
 
     writeRouteAudit(c, {
       orgId: group.orgId,
       action: 'device_group.update',
       resourceType: 'device_group',
-      resourceId: updated?.id ?? groupId,
-      resourceName: updated?.name ?? group.name,
+      resourceId: updated.id,
+      resourceName: updated.name,
       details: { changedFields: Object.keys(data) }
     });
 

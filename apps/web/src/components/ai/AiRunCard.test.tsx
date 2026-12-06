@@ -1033,3 +1033,42 @@ describe('analysis chain surface (W06)', () => {
     expect(queryByTestId('ai-run-card-files')).not.toBeNull();
   });
 });
+
+describe('AiRunCard step approvals show what the step does', () => {
+  const awaiting = (intent: Record<string, unknown>) => detail({
+    status: 'awaiting_approval',
+    intents: [{
+      id: 'i1', status: 'pending_approval', actionName: 'manage_groups', approvalScope: 'supervised',
+      decidedVia: null, actionLabel: 'Create dynamic device group (see request for rule): "Web"', approvalRequestId: 'req-i1',
+      ...intent,
+    }],
+  });
+  const card = () => render(
+    <AiRunCard
+      runId={RUN}
+      initialStatus="running"
+      run={{ runId: RUN, status: 'awaiting_approval', summary: null, artifacts: [], progress: [], pendingIntentCount: 1 }}
+    />,
+  );
+
+  it('shows the impact text under the label and before the Approve and Deny buttons, kept as written', async () => {
+    const summary = 'Creates device group "Web" with the rule:\nHostname starts with "web"';
+    fetchWithAuth.mockResolvedValue(awaiting({ riskSummary: summary }));
+    const { findByTestId } = card();
+    const approve = await findByTestId('ai-run-card-step-approve-i1');
+    const impact = await findByTestId('ai-run-card-step-impact-i1');
+    expect(impact.textContent).toBe(summary);
+    expect(impact.className).toContain('break-words');
+    expect(impact.className).toContain('whitespace-pre-wrap');
+    // Before the buttons in reading order.
+    expect(impact.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows only the label when the step has no impact text', async () => {
+    fetchWithAuth.mockResolvedValue(awaiting({ riskSummary: null }));
+    const { findByTestId, queryByTestId, getByText } = card();
+    await findByTestId('ai-run-card-step-approve-i1');
+    expect(getByText('Create dynamic device group (see request for rule): "Web"')).toBeTruthy();
+    expect(queryByTestId('ai-run-card-step-impact-i1')).toBeNull();
+  });
+});

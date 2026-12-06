@@ -72,6 +72,8 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(() => ({
       from: vi.fn(() => ({
@@ -2290,7 +2292,7 @@ describe('manage_groups partner ownership W3', () => {
   it.each(['create', 'update'])('%s refuses org filters referencing a partner group', async (action) => {
     vi.mocked(findPartnerOwnedGroupIds).mockResolvedValue([group.id]);
     if (action === 'create') vi.mocked(db.insert).mockReturnValueOnce({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'org-group' }]) }) } as never);
-    if (action === 'update') selectRows([{ ...group, orgId: 'org-1', partnerId: null }]);
+    if (action === 'update') selectRows([{ ...group, orgId: 'org-1', partnerId: null, type: 'dynamic' }]);
     const response = JSON.parse(await tool.handler({ action, orgId: 'org-1', groupId: 'org-group', name: 'Org',
       filterConditions: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: group.id }] },
     }, partnerAuth));

@@ -53,6 +53,7 @@ import { ONBOARDING_ORG_LIMIT } from './wisp/assessableOrgs';
 import { iocHuntFourEyesDeviceThreshold } from './securityScanSweepConfig';
 import { IOC_HUNT_RUN_ACTION } from './iocHuntActions';
 import { PORTAL_TOOL_SENSITIVE_LABELS } from './portal/portalSensitiveParents';
+import { describeGroupSaveHeadline } from './deviceGroupRuleText';
 
 // Re-exported so every existing importer of AGENT_HUMAN_ONLY_TOOLS keeps
 // working unchanged after the move to aiToolExposure.ts (W01 quorum
@@ -4929,7 +4930,8 @@ export function buildApprovalDescription(
       break;
 
     case 'manage_groups':
-      if (action === 'create') parts.push(`Create ${input.type ?? 'static'} device group "${input.name}"`);
+      // The action and the group; the rule is in the impact text and on the chat card.
+      if (action === 'create' || action === 'update') parts.push(describeGroupSaveHeadline(action, input));
       else if (action === 'delete') parts.push(`Delete device group ${(input.groupId as string)?.slice(0, 8)}...`);
       else if (action === 'add_devices' || action === 'remove_devices') {
         const count = Array.isArray(input.deviceIds) ? input.deviceIds.length : 0;

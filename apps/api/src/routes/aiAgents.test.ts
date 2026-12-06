@@ -1225,9 +1225,11 @@ const runDetailResponseSchema = z.object({
       actionName: z.string(),
       approvalScope: z.string(),
       decidedVia: z.string().nullable(),
-      // W2 #11085: the caller's own pending approval row (label + id) for inline approve.
+      // W2 #11085: the caller's own pending approval row (label + id) for inline approve,
+      // and that row's impact text, which the run card shows before Approve.
       actionLabel: z.string().nullable(),
       approvalRequestId: z.string().nullable(),
+      riskSummary: z.string().nullable(),
     }).strict()),
     // Wave 6 PR 3 (#3828, Task 4); reshaped in P2-4 (#4191) onto the
     // `TicketTriageProposal` outcome (@breeze/shared) — no args/toolInput/
@@ -1806,27 +1808,30 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
   });
 
 
-  it('W2 #11085: a pending intent carries the caller\'s own approval row (id + label); others carry nulls; profile is on the DTO', async () => {
+  it('W2 #11085: a pending intent carries the caller\'s own approval row (id, label, impact text); others carry nulls; profile is on the DTO', async () => {
     const PENDING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     const DONE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
     selectMock
       .mockReturnValueOnce(selectChain([runRow({ sessionId: null, profile: 'device_troubleshooting' })]))
       .mockReturnValueOnce(selectChain([
         { id: PENDING, status: 'pending_approval', actionName: 'manage_services', approvalScope: 'supervised', decidedVia: null,
-          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01' },
+          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+          riskSummary: 'Restarts the Print Spooler service on WS-01' },
         // A duplicate join row for the same intent never doubles it.
         { id: PENDING, status: 'pending_approval', actionName: 'manage_services', approvalScope: 'supervised', decidedVia: null,
-          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01' },
+          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+          riskSummary: 'Restarts the Print Spooler service on WS-01' },
         { id: DONE, status: 'completed', actionName: 'set_device_context', approvalScope: 'supervised', decidedVia: 'human',
-          approvalRequestId: null, actionLabel: null },
+          approvalRequestId: null, actionLabel: null, riskSummary: null },
       ]));
     const res = await buildApp().request(`/ai-agents/runs/${RUN_ID}`);
     expect(res.status).toBe(200);
     const parsed = runDetailResponseSchema.parse(await res.json());
     expect(parsed.data.profile).toBe('device_troubleshooting');
     expect(parsed.data.intents).toEqual([
-      expect.objectContaining({ id: PENDING, approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01' }),
-      expect.objectContaining({ id: DONE, approvalRequestId: null, actionLabel: null }),
+      expect.objectContaining({ id: PENDING, approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+        riskSummary: 'Restarts the Print Spooler service on WS-01' }),
+      expect.objectContaining({ id: DONE, approvalRequestId: null, actionLabel: null, riskSummary: null }),
     ]);
   });
 
@@ -2625,7 +2630,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
     expect(sqlParams(intentWhere)).toContain(RUN_ID);
     expect(parsed.data.intents).toEqual([{
       id: SWEEP_INTENT_ID, status: 'completed', actionName: 'manage_services:restart',
-      approvalScope: 'supervised', decidedVia: 'policy', actionLabel: null, approvalRequestId: null,
+      approvalScope: 'supervised', decidedVia: 'policy', actionLabel: null, approvalRequestId: null, riskSummary: null,
     }]);
     expect(parsed.data.artifacts).toEqual([]);
     expect(parsed.data.workspace).toBeNull();
