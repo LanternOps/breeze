@@ -47,7 +47,8 @@ const defaults: WarrantySettings = {
 function readSettings(
   inlineSettings: Record<string, unknown> | null | undefined,
 ): Partial<WarrantySettings> {
-  if (!inlineSettings) return {};
+  // No link in force: collection is off, never left over from a link that was just removed.
+  if (!inlineSettings) return { hpCmslEnabled: false };
   const out: Partial<WarrantySettings> = {};
   if (typeof inlineSettings.enabled === "boolean") out.enabled = inlineSettings.enabled;
   if (typeof inlineSettings.warnDays === "number") out.warnDays = inlineSettings.warnDays;

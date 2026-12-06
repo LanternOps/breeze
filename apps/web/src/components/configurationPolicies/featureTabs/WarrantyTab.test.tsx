@@ -261,6 +261,19 @@ describe('WarrantyTab while hp_warranty_collection is hidden', () => {
     expect(screen.getByTestId('warranty-tab-inheritance-warning')).toBeInTheDocument();
   });
 
+  it('does not keep sending collection on after the collecting link is removed', async () => {
+    const { rerender } = render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('l1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    rerender(<WarrantyTab {...baseProps} existingLink={undefined} />);
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-toggle')).toBeNull();
+    clickSave();
+    expect(savedSettings().hpCmsl).toEqual({ enabled: false });
+  });
+
   it('does not show a warning about a parent that does not collect', () => {
     render(<WarrantyTab {...baseProps} parentLink={link('p1', { enabled: true, hpCmsl: { enabled: false } })} />);
     expect(screen.queryByTestId('warranty-tab-inheritance-warning')).toBeNull();
