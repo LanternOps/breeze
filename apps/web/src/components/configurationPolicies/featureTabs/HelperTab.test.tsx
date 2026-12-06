@@ -337,3 +337,57 @@ describe('HelperTab', () => {
     });
   });
 });
+
+// #13240 W02: the Assist side of the policy (assistant switch, first tab) and
+// the two existing switches named for what they now govern in Assist.
+describe('HelperTab — Assist', () => {
+  it('saves assistantEnabled and firstTab into inline settings', async () => {
+    saveMock.mockClear();
+    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
+    const assistant = screen.getByRole('switch', { name: 'Assistant' });
+    expect(assistant.getAttribute('aria-checked')).toBe('true');
+    const firstTab = screen.getByRole('combobox', { name: 'Tab that opens first' }) as HTMLSelectElement;
+    expect(firstTab.value).toBe('home');
+    expect(Array.from(firstTab.options).map((o) => o.value)).toEqual(['home', 'assistant', 'requests', 'computer']);
+
+    fireEvent.click(assistant);
+    fireEvent.change(firstTab, { target: { value: 'computer' } });
+    expect(assistant.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByText('Save'));
+    await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
+    expect(call[1].inlineSettings.assistantEnabled).toBe(false);
+    expect(call[1].inlineSettings.firstTab).toBe('computer');
+  });
+
+  it('reads stored values, defaults an absent or unknown firstTab to home, and keeps assistant on when absent', () => {
+    const { unmount } = render(
+      <HelperTab
+        {...baseProps}
+        existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, assistantEnabled: false, firstTab: 'requests' } }}
+      />,
+    );
+    expect(screen.getByRole('switch', { name: 'Assistant' }).getAttribute('aria-checked')).toBe('false');
+    expect((screen.getByRole('combobox', { name: 'Tab that opens first' }) as HTMLSelectElement).value).toBe('requests');
+    unmount();
+    render(
+      <HelperTab {...baseProps} existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, firstTab: 'files' } }} />,
+    );
+    expect(screen.getByRole('switch', { name: 'Assistant' }).getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByRole('combobox', { name: 'Tab that opens first' }) as HTMLSelectElement).value).toBe('home');
+  });
+
+  it('disables the Assist controls while deploy is off', () => {
+    render(<HelperTab {...baseProps} existingLink={helperLink(false)} />);
+    expect((screen.getByRole('switch', { name: 'Assistant' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('combobox', { name: 'Tab that opens first' }) as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it('relabels the two existing switches', () => {
+    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
+    expect(screen.getByText('Requests in Assist')).toBeTruthy();
+    expect(screen.getByText('This computer tab')).toBeTruthy();
+    expect(screen.queryByText('Request Support')).toBeNull();
+    expect(screen.queryByText('Device Info')).toBeNull();
+  });
+});
