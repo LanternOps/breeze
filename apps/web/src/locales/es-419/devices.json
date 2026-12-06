@@ -2603,14 +2603,29 @@
     "toasts": {
       "actionQueued": "{{action}} en cola para \"{{name}}\"",
       "couldNotQueue": "{{action}} no se pudo poner en cola",
-      "updateVersionQueued": "Actualización de {{version}} en cola para \"{{name}}\""
+      "updateVersionQueued": "Actualización de {{version}} en cola para \"{{name}}\"",
+      "uninstallFailed": "Falló la desinstalación de \"{{name}}\"",
+      "uninstallSucceeded": "Se desinstaló \"{{name}}\""
     },
     "uninstallTitle": "Desinstalar este paquete",
     "unknownSoftware": "Software desconocido",
     "updateTitle": "Poner en cola una actualización para este paquete",
     "updatesAvailable": "{{count}} actualizaciones disponibles",
     "updatesAvailable_one": "Actualización {{count}} disponible",
-    "updatesAvailable_other": "{{count}} actualizaciones disponibles"
+    "updatesAvailable_other": "{{count}} actualizaciones disponibles",
+    "failureHints": {
+      "anotherInstall": "Ya hay otra instalación en curso en el dispositivo. Espere a que termine e inténtelo de nuevo.",
+      "cancelledOrInUse": "Se canceló el instalador o la aplicación estaba en uso. Ciérrela e inténtelo de nuevo.",
+      "noSilentMode": "Este desinstalador no tiene modo silencioso, por lo que no se ejecutó.",
+      "perUser": "No se encontró una entrada de desinstalación para todo el equipo. Es posible que la aplicación esté instalada solo para un usuario.",
+      "timeout": "La desinstalación superó el tiempo de espera antes de terminar."
+    },
+    "uninstallState": {
+      "failed": "Falló la desinstalación",
+      "noReason": "El dispositivo no informó un motivo.",
+      "running": "Desinstalando…",
+      "succeeded": "Desinstalado"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Activo",

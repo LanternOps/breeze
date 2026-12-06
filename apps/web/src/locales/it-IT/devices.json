@@ -2603,14 +2603,29 @@
     "toasts": {
       "actionQueued": "Comando {{action}} in coda per \"{{name}}\"",
       "couldNotQueue": "Impossibile mettere in coda il comando {{action}}",
-      "updateVersionQueued": "Aggiornamento a {{version}} in coda per \"{{name}}\""
+      "updateVersionQueued": "Aggiornamento a {{version}} in coda per \"{{name}}\"",
+      "uninstallFailed": "Disinstallazione di \"{{name}}\" non riuscita",
+      "uninstallSucceeded": "\"{{name}}\" disinstallato"
     },
     "uninstallTitle": "Disinstalla questo pacchetto",
     "unknownSoftware": "Software sconosciuto",
     "updateTitle": "Accoda un aggiornamento per questo pacchetto",
     "updatesAvailable": "{{count}} aggiornamenti disponibili",
     "updatesAvailable_one": "{{count}} aggiornamento disponibile",
-    "updatesAvailable_other": "{{count}} aggiornamenti disponibili"
+    "updatesAvailable_other": "{{count}} aggiornamenti disponibili",
+    "failureHints": {
+      "anotherInstall": "Un'altra installazione è già in corso sul dispositivo. Attendi che termini e riprova.",
+      "cancelledOrInUse": "Il programma di installazione è stato annullato oppure l'app era in uso. Chiudila e riprova.",
+      "noSilentMode": "Questo programma di disinstallazione non ha una modalità silenziosa, quindi non è stato eseguito.",
+      "perUser": "Non è stata trovata una voce di disinstallazione per l'intero computer. L'app potrebbe essere installata per un solo utente.",
+      "timeout": "La disinstallazione è scaduta prima di terminare."
+    },
+    "uninstallState": {
+      "failed": "Disinstallazione non riuscita",
+      "noReason": "Il dispositivo non ha indicato un motivo.",
+      "running": "Disinstallazione in corso…",
+      "succeeded": "Disinstallato"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Attivo",
