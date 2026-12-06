@@ -7,13 +7,11 @@ import (
 	"testing"
 )
 
-func boolRef(b bool) *bool { return &b }
-
 func TestSettingsToConfig_CarriesAssistFields(t *testing.T) {
 	links := []CustomLink{{Label: "Status", URL: "https://status.example.test"}}
 	cfg := settingsToConfig(&Settings{
 		Enabled:          true,
-		AssistantEnabled: boolRef(false),
+		AssistantEnabled: new(false),
 		FirstTab:         "requests",
 		FirstRunNotice:   true,
 		CustomLinks:      links,
@@ -23,6 +21,17 @@ func TestSettingsToConfig_CarriesAssistFields(t *testing.T) {
 	}
 	if cfg.FirstTab != "requests" || !cfg.FirstRunNotice || !reflect.DeepEqual(cfg.CustomLinks, links) {
 		t.Fatalf("assist fields lost: %+v", cfg)
+	}
+}
+
+func TestSettingsToConfig_UsesSharedLinkLengthLimits(t *testing.T) {
+	// The shared string limits count Unicode code points. A valid translated URL can
+	// occupy more than 500 UTF-8 bytes on the agent.
+	link := CustomLink{Label: strings.Repeat("😀", 40), URL: "https://example.test/" + strings.Repeat("é", 479)}
+	tooLong := CustomLink{Label: link.Label + "a", URL: link.URL}
+	cfg := settingsToConfig(&Settings{CustomLinks: []CustomLink{link, tooLong}})
+	if !reflect.DeepEqual(cfg.CustomLinks, []CustomLink{link}) {
+		t.Fatalf("expected only the link within the shared length limits, got %+v", cfg.CustomLinks)
 	}
 }
 
@@ -37,7 +46,7 @@ func TestSettingsToConfig_OmitsAssistFieldsAnOlderServerDidNotSend(t *testing.T)
 
 func TestSettingsToConfig_DropsValuesAssistMustNotReceive(t *testing.T) {
 	var many []CustomLink
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		many = append(many, CustomLink{Label: "L", URL: "https://example.test/"})
 	}
 	cfg := settingsToConfig(&Settings{
@@ -65,8 +74,8 @@ func TestSettingsToConfig_DropsValuesAssistMustNotReceive(t *testing.T) {
 // A change to an Assist field alone rewrites helper_config.yaml.
 func TestApply_AssistFieldChangeRewritesConfig(t *testing.T) {
 	mgr, dir := brandingHarness(t, "1")
-	mgr.Apply(&Settings{Enabled: true, AssistantEnabled: boolRef(true), FirstTab: "home"})
-	mgr.Apply(&Settings{Enabled: true, AssistantEnabled: boolRef(false), FirstTab: "computer", FirstRunNotice: true,
+	mgr.Apply(&Settings{Enabled: true, AssistantEnabled: new(true), FirstTab: "home"})
+	mgr.Apply(&Settings{Enabled: true, AssistantEnabled: new(false), FirstTab: "computer", FirstRunNotice: true,
 		CustomLinks: []CustomLink{{Label: "Status", URL: "https://status.example.test"}}})
 	raw, err := os.ReadFile(sessionPath(dir, "1"))
 	if err != nil {

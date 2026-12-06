@@ -109,17 +109,25 @@ describe('helper policy resolution (dual-axis + disabled precedence)', () => {
       });
     }
 
+    const assist = {
+      assistantEnabled: false, firstTab: 'computer', firstRunNotice: true,
+      customLinks: [{ label: 'Status', url: 'https://status.example.test' }],
+    };
     await addPolicy({ orgId: null, partnerId }, 'partner', partnerId, {
+      ...assist,
       enabled: true, showDeviceInfo: false, portalUrl: 'https://partner.example.test',
     });
     const fromPartner = await withSystemDbAccessContext(() => resolveDeviceHelperSettings(deviceId));
-    expect(fromPartner).toMatchObject({ enabled: true, showDeviceInfo: false, portalUrl: 'https://partner.example.test' });
+    expect(fromPartner).toMatchObject({ ...assist, enabled: true, showDeviceInfo: false, portalUrl: 'https://partner.example.test' });
 
     await addPolicy({ orgId, partnerId: null }, 'organization', orgId, {
       enabled: true, showDeviceInfo: true, portalUrl: 'https://org.example.test',
     });
     const fromOrg = await withSystemDbAccessContext(() => resolveDeviceHelperSettings(deviceId));
-    expect(fromOrg).toMatchObject({ enabled: true, showDeviceInfo: true, portalUrl: 'https://org.example.test' });
+    expect(fromOrg).toMatchObject({
+      enabled: true, showDeviceInfo: true, portalUrl: 'https://org.example.test',
+      assistantEnabled: true, firstTab: 'home', firstRunNotice: false, customLinks: [],
+    });
   });
 
   runDb('resolves a PARTNER-OWNED helper policy assigned at partner level (bug 1)', async () => {

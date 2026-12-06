@@ -55,6 +55,13 @@ describe('helperInlineSettingsSchema', () => {
     expect(assistCustomLinkSchema.safeParse({ label: 'x'.repeat(40), url: 'https://example.test' }).success).toBe(true);
   });
 
+  it('accepts localized links up to the label and URL limits', () => {
+    const link = { label: '😀'.repeat(40), url: 'https://example.test/' + 'é'.repeat(479) };
+    expect(assistCustomLinkSchema.safeParse(link).success).toBe(true);
+    expect(assistCustomLinkSchema.safeParse({ ...link, label: link.label + 'a' }).success).toBe(false);
+    expect(assistCustomLinkSchema.safeParse({ ...link, url: link.url + 'a' }).success).toBe(false);
+  });
+
   it("rejects firstTab 'files'", () => {
     expect(ASSIST_FIRST_TABS).toEqual(['home', 'assistant', 'requests', 'computer']);
     expect(helperInlineSettingsSchema.safeParse({ firstTab: 'files' }).success).toBe(false);

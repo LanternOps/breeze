@@ -76,7 +76,7 @@ func validCustomLinks(in []CustomLink) []CustomLink {
 		if label == "" || utf8.RuneCountInString(label) > maxCustomLinkLabel {
 			continue
 		}
-		if len(l.URL) > maxCustomLinkURL || !strings.HasPrefix(l.URL, "https://") {
+		if utf8.RuneCountInString(l.URL) > maxCustomLinkURL || !strings.HasPrefix(l.URL, "https://") {
 			continue
 		}
 		u, err := url.Parse(l.URL)
