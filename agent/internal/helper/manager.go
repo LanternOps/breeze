@@ -1124,14 +1124,52 @@ func (m *Manager) CheckUpdate(targetVersion string) {
 
 // InstalledVersion returns the installed helper version: the version stamped
 // into the on-disk binary where the platform can read it, otherwise the first
-// readable per-session helper status version.
+// readable per-session helper status version. It is "" when the helper binary
+// is not on disk, which is what the heartbeat reports as "not installed".
 func (m *Manager) InstalledVersion() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.installedVersionLocked()
 }
 
+// DowngradeFloorVersion returns the version the heartbeat's helper downgrade
+// guard compares a server offer against. While the binary is on disk it is
+// InstalledVersion. When the binary is gone it is still the last version the
+// helper's status files name, so deleting the install does not turn an older
+// signed release into an acceptable "fresh install" (see helperUpgradeAllowed).
+// A reinstall of that version or a newer one is still allowed.
+func (m *Manager) DowngradeFloorVersion() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastKnownVersionLocked()
+}
+
+// installedVersionLocked is the helper version actually installed, or "" when
+// the binary is not on disk (#13141). The status files lastKnownVersionLocked
+// falls back to are written by a running helper and outlive it: after an admin
+// deleted the install folder, they kept the heartbeat reporting the old
+// version, so the server never took its bootstrap-install path ("no helper
+// version reported") and the device waited for an offer that never came.
+//
+// No race with an install: every install path (downloadAndInstall, rollback)
+// runs with m.mu held, and so does this read, so a binary being rewritten in
+// place is never observed mid-write.
+//
+// Must be called with m.mu held.
 func (m *Manager) installedVersionLocked() string {
+	if !m.isInstalled() {
+		// Reset the unreadable-version dedupe as lastKnownVersionLocked would,
+		// so a reinstall that hits the same read error still warns.
+		m.lastBinaryVersionErr = ""
+		return ""
+	}
+	return m.lastKnownVersionLocked()
+}
+
+// lastKnownVersionLocked reads the binary's stamped version, falling back to
+// the helper status files. It does not check that the binary exists: use
+// installedVersionLocked for what is installed. Must be called with m.mu held.
+func (m *Manager) lastKnownVersionLocked() string {
 	// The on-disk binary is authoritative (#6252). The status files below are
 	// written by a RUNNING helper, so they are empty whenever no helper has run
 	// in a tracked session yet — a new Windows session id after logoff/logon,

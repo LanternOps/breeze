@@ -225,3 +225,71 @@ func TestRebootStatusReportTimestampsParseAsRFC3339(t *testing.T) {
 		}
 	}
 }
+
+// #12796 item 2: once the OS holds the countdown (Restart now hands it over
+// at offset zero) the manager's RebootScheduled is false. The report must
+// still go out, with the decision, so the server writes the
+// device.reboot.user_restart_now row; reporting null here dropped it.
+func TestBuildRebootStatusReportKeepsReportingWhileTheOSCountsDown(t *testing.T) {
+	scheduledAt := time.Now().Add(time.Minute)
+	decided := time.Now().Add(-time.Second)
+	state := patching.RebootState{
+		RebootScheduled:  false,
+		OSCountdownArmed: true,
+		ScheduledAt:      scheduledAt,
+		Source:           "patch_job",
+		LastUserAction:   &patching.RebootUserAction{Action: patching.UserActionRestartNow, At: decided, Renderer: "assist"},
+	}
+	first := buildRebootStatusReport(state)
+	if first == nil || first.LastUserAction == nil {
+		t.Fatalf("report = %+v, want the restart and its restart_now decision", first)
+	}
+	if first.LastUserAction.Action != "restart_now" || first.LastUserAction.Renderer != "assist" || first.LastUserAction.AtUnixMs != decided.UnixMilli() {
+		t.Fatalf("lastUserAction = %+v", first.LastUserAction)
+	}
+	// Every beat re-sends the same decision timestamp: it is the server's
+	// dedupe key, so the decision is audited exactly once.
+	second := buildRebootStatusReport(state)
+	if second == nil || second.LastUserAction == nil || second.LastUserAction.AtUnixMs != first.LastUserAction.AtUnixMs {
+		t.Fatalf("second beat = %+v, want the same decision timestamp", second)
+	}
+}
+
+// End to end through a real manager: the Restart now answer on today's dialog,
+// the shortest plan, the OS hand-off, then what the next heartbeat reports.
+func TestRebootStatusForHeartbeatReportsRestartNowAfterTheOSHandOff(t *testing.T) {
+	var pending []func()
+	seams := tempRebootSeams(t)
+	seams.AfterFunc = func(d time.Duration, f func()) *time.Timer {
+		if d <= 0 {
+			pending = append(pending, f)
+		}
+		return time.NewTimer(time.Hour) // never runs f; Stop is all the manager does with it
+	}
+	var osCalls int
+	seams.ExecOSReboot = func(time.Duration) error { osCalls++; return nil }
+	prompt := func(_, _, _ string, actions []string, _ time.Duration) (string, bool) {
+		return actions[0], true // Restart now
+	}
+	mgr := patching.NewRebootManagerWithSeams(func(string, string, string) {}, prompt, 3, seams)
+	t.Cleanup(mgr.Stop)
+	h := &Heartbeat{rebootMgr: mgr}
+
+	if err := mgr.ScheduleWithOptions(15*time.Minute, time.Now().Add(5*time.Hour), "Patch install", "patch_job", patching.RebootOptions{
+		Deferral: patching.DeferralPolicy{Allowed: true, MaxDeferrals: 3, DeferralMinutes: 60},
+	}); err != nil {
+		t.Fatalf("schedule: %v", err)
+	}
+	for i := 0; len(pending) > 0 && i < 20; i++ {
+		f := pending[0]
+		pending = pending[1:]
+		f()
+	}
+	if osCalls != 1 {
+		t.Fatalf("OS hand-offs = %d, want 1 (Restart now plans the OS countdown at offset zero)", osCalls)
+	}
+	report := h.rebootStatusForHeartbeat()
+	if report == nil || report.LastUserAction == nil || report.LastUserAction.Action != "restart_now" {
+		t.Fatalf("heartbeat report after Restart now = %+v, want the restart_now decision", report)
+	}
+}
