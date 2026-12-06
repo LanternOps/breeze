@@ -62,6 +62,11 @@ beforeEach(() => {
 });
 
 describe('AiRunCard (spec §5.5)', () => {
+  it('the card title carries the ai_analysis_runs Beta badge', () => {
+    const { getByTestId } = render(<AiRunCard runId={RUN} initialStatus="queued" run={undefined} />);
+    expect(getByTestId('maturity-badge-ai_analysis_runs')).toBeTruthy();
+  });
+
   it('renders the queued state from the tool result before any poll returns', () => {
     const { getByTestId } = render(<AiRunCard runId={RUN} initialStatus="queued" run={undefined} />);
     expect(getByTestId('ai-run-card-status').textContent).toContain('queued');

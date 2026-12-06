@@ -295,9 +295,9 @@
       "off": "Desativada para todas as organizações"
     },
     "aiAccessHelp": "Este é o botão de IA dos seus clientes, não uma configuração de orçamento. Quando definido, ele substitui o botão de IA de cada organização. Os campos de orçamento abaixo valem de qualquer forma.",
-    "offWarning": "A IA está desativada para todas as organizações deste parceiro. Chat, helper, suplementos do Office, agentes de IA e enriquecimento são recusados até você mudar isso.",
+    "offWarning": "A IA está desativada para todas as organizações deste parceiro. Chat, Breeze Assist, suplementos do Office, agentes de IA e enriquecimento são recusados até você mudar isso.",
     "offConfirmTitle": "Desativar a IA para todas as organizações?",
-    "offConfirmMessage": "Todas as organizações deste parceiro perdem a IA: chat, helper, suplementos do Office, agentes de IA e enriquecimento são recusados, e as organizações não podem reativá-la por conta própria. Nada muda até você salvar.",
+    "offConfirmMessage": "Todas as organizações deste parceiro perdem a IA: chat, Breeze Assist, suplementos do Office, agentes de IA e enriquecimento são recusados, e as organizações não podem reativá-la por conta própria. Nada muda até você salvar.",
     "offConfirmAction": "Desativar IA",
     "monthlyBudget": "Orçamento mensal (US$)",
     "dailyBudget": "Orçamento diário (US$)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Construtor de scripts",
       "script_reviewer": "Revisor de scripts",
       "office_chat": "Chat do suplemento do Office",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "O Breeze escolhe o maior perfil que cabe na janela de contexto conhecida do modelo. Enquanto a janela for desconhecida, todas as ferramentas continuam disponíveis.",
           "full": "Todas as ferramentas que cada recurso oferece hoje.",
-          "standard": "Ferramentas de suporte do dia a dia e um prompt mais curto (cerca de 40 ferramentas no chat, menos no helper, no construtor de scripts e no Office).",
+          "standard": "Ferramentas de suporte do dia a dia e um prompt mais curto (cerca de 40 ferramentas no chat, menos no Breeze Assist, no construtor de scripts e no Office).",
           "minimal": "Cerca de uma dúzia de ferramentas somente leitura e um prompt curto, para modelos locais pequenos.",
           "custom": "Somente as áreas de ferramentas e as ferramentas que você listar, em todos os recursos que usam este modelo."
         },

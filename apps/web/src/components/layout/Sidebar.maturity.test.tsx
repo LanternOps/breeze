@@ -111,7 +111,7 @@ describe('Sidebar feature maturity', () => {
   it('names a beta link with " (Beta)" in the icon rail, without the visible tag', async () => {
     localStorage.setItem('sidebar-mode', 'collapsed');
     const { container } = render(<Sidebar currentPath="/" />);
-    const link = await screen.findByRole('link', { name: betaName('Security Incidents'), hidden: true });
+    const link = await screen.findByRole('link', { name: betaName('Security Response'), hidden: true });
     expect(link).toHaveAttribute('href', '/incidents');
     const tag = container.querySelector('a[href="/incidents"] [data-testid="maturity-badge-security_incidents"]');
     expect(tag?.querySelector('[aria-hidden="true"]')).toBeNull();
