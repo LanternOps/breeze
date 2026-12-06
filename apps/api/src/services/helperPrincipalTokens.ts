@@ -113,6 +113,7 @@ export async function mintPrincipalToken(
 export async function revokePrincipalTokens(
   deviceId: string,
   opts: { issuanceId?: string; principalKey?: string; reason: PrincipalRevokeReason },
+  tx: Pick<typeof db, 'update'> = db,
 ): Promise<number> {
   const conditions: SQL[] = [
     eq(helperPrincipalTokens.deviceId, deviceId),
@@ -121,7 +122,7 @@ export async function revokePrincipalTokens(
   if (opts.issuanceId !== undefined) conditions.push(eq(helperPrincipalTokens.id, opts.issuanceId));
   if (opts.principalKey !== undefined) conditions.push(eq(helperPrincipalTokens.principalKey, opts.principalKey));
 
-  const revoked = await db
+  const revoked = await tx
     .update(helperPrincipalTokens)
     .set({ revokedAt: sql`now()`, revokeReason: opts.reason })
     .where(and(...conditions))
@@ -130,6 +131,8 @@ export async function revokePrincipalTokens(
 }
 
 export interface HelperPrincipalRow {
+  agentId: string;
+  ownershipEpoch: number;
   id: string;
   deviceId: string;
   orgId: string;
@@ -150,6 +153,8 @@ export async function lookupLivePrincipalToken(tokenHash: string): Promise<Helpe
     .select({
       id: helperPrincipalTokens.id,
       deviceId: helperPrincipalTokens.deviceId,
+      agentId: helperPrincipalTokens.agentId,
+      ownershipEpoch: helperPrincipalTokens.ownershipEpoch,
       orgId: helperPrincipalTokens.orgId,
       principalKey: helperPrincipalTokens.principalKey,
       principalKind: helperPrincipalTokens.principalKind,

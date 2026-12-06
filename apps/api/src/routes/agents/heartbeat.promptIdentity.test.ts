@@ -562,9 +562,9 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     buildHeartbeatPromptIdentityMock.mockResolvedValue(SET_BLOCK);
   });
 
-  function resetSelects() {
+  function resetSelects(stamp: Date | null = null) {
     selectMock.mockReset();
-    selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+    selectMock.mockReturnValueOnce(selectChainResolving([{ ...pendingDevice, assistIdentityEnforcedAt: stamp }]));
     selectMock.mockReturnValue(selectChainResolving([]));
   }
 
@@ -579,6 +579,48 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
   }
 
   const CAPABLE = { securityCapabilities: { promptIdentityProtocolVersion: 1 } };
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  function captureWrites() {
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: () => whereResultWithReturning() }));
+    updateMock.mockReturnValue({ set });
+    return () => set.mock.calls.map(([values]) => values).find(values => 'lastSeenAt' in values);
+  }
+
+  it('the first capable heartbeat stamps enforcement and carries both identities; rollback keeps the stamp', async () => {
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    const written = captureWrites();
+    const report = { securityCapabilities: { promptIdentityProtocolVersion: 1, assistPrincipalProtocolVersion: 1 } };
+    expect(await beat(report)).toMatchObject({ promptIdentity: SET_BLOCK, assistIdentity: { mint: true } });
+    expect(written()).toMatchObject({ assistPrincipalProtocolVersion: 1, assistIdentityEnforcedAt: expect.anything() });
+
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+    resetSelects(new Date());
+    const rollback = captureWrites();
+    expect((await beat(report)).assistIdentity).toEqual({ mint: true });
+    expect(rollback()).not.toHaveProperty('assistIdentityEnforcedAt');
+  });
+
+  it('a capable heartbeat with the rollout off leaves enforcement unset', async () => {
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', '');
+    const written = captureWrites();
+    const body = await beat({ securityCapabilities: { assistPrincipalProtocolVersion: 1 } });
+    expect(body.assistIdentity).toEqual({ mint: false });
+    expect(written()).toMatchObject({ assistPrincipalProtocolVersion: 1 });
+    expect(written()).not.toHaveProperty('assistIdentityEnforcedAt');
+  });
+
+  it.each(['canary', 'on'])('a version-0 agent in %s is never stamped and gets no assistIdentity', async stage => {
+    const partnerId = '11111111-1111-4111-8111-111111111111';
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', stage);
+    vi.stubEnv('ASSIST_IDENTITY_PARTNER_IDS', partnerId);
+    const written = captureWrites();
+    const body = await beat({ securityCapabilities: { assistPrincipalProtocolVersion: 0 } }, { partnerId });
+    expect(written()).toMatchObject({ assistPrincipalProtocolVersion: 0 });
+    expect(written()).not.toHaveProperty('assistIdentityEnforcedAt');
+    expect(body).not.toHaveProperty('assistIdentity');
+  });
 
   it('block omitted for agents without the capability (and the resolver is never asked)', async () => {
     const body = await beat();

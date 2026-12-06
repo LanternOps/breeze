@@ -510,6 +510,7 @@ export const heartbeatSchema = z.object({
     // MSP name, colour and logo metadata drawn on every device prompt) and
     // fetches the logo from GET /:id/prompt-identity/logo. Parse-only, never
     // persisted; anything but exactly 1 gets no block.
+    assistPrincipalProtocolVersion: z.number().int().optional().catch(undefined),
     promptIdentityProtocolVersion: z.number().int().optional().catch(undefined),
     // #8318 wave 1b — the bounded rebind (reinstall reattach, §6.2). Recorded
     // non-sticky on every main and parked beat; 1 makes the device eligible to

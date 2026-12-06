@@ -1,0 +1,102 @@
+import { randomUUID } from 'node:crypto';
+import { Hono, type MiddlewareHandler } from 'hono';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { agentRoutes } from './index';
+
+const mocks = vi.hoisted(() => ({
+  lock: vi.fn(), mint: vi.fn(), revoke: vi.fn(), settings: vi.fn(), limit: vi.fn(),
+}));
+vi.mock('../../services/agentOwnDeviceRow', async (original) => ({
+  ...await original<typeof import('../../services/agentOwnDeviceRow')>(), selectOwnDeviceRowForUpdate: mocks.lock,
+}));
+vi.mock('../../services/helperPrincipalTokens', async (original) => ({
+  ...await original<typeof import('../../services/helperPrincipalTokens')>(),
+  mintPrincipalToken: mocks.mint, revokePrincipalTokens: mocks.revoke,
+}));
+vi.mock('../../services/helperSettings', async (original) => ({
+  ...await original<typeof import('../../services/helperSettings')>(), buildHelperConfigUpdate: mocks.settings,
+}));
+vi.mock('../../services/rate-limit', async (original) => ({
+  ...await original<typeof import('../../services/rate-limit')>(), rateLimiter: mocks.limit,
+}));
+vi.mock('../../db', async (original) => ({
+  ...await original<typeof import('../../db')>(),
+  withDbAccessContext: async (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
+}));
+vi.mock('../../middleware/agentAuth', async (original) => ({
+  ...await original<typeof import('../../middleware/agentAuth')>(),
+  agentAuthMiddleware: ((c, next) => {
+    c.set('agent', { ...agent, authTokenHash: c.req.header('authorization') });
+    return next();
+  }) satisfies MiddlewareHandler,
+}));
+
+const agent = { deviceId: randomUUID(), agentId: 'agent-one', orgId: randomUUID(), siteId: randomUUID(),
+  partnerId: randomUUID(), role: 'agent' as const, installIncarnation: 1 };
+const owner = { principalKey: 'win:S-1-5-21-1001', principalKind: 'windows_sid' };
+const device = { id: agent.deviceId, orgId: agent.orgId, agentId: agent.agentId, ownershipEpoch: 3,
+  agentTokenHash: 'current', assistIdentityEnforcedAt: null, assistPrincipalProtocolVersion: 1 };
+const app = new Hono().route('/agents', agentRoutes);
+function post(body: unknown = owner, token = 'current', path = agent.agentId + '/assist-credentials') {
+  return app.request('/agents/' + path, {method: 'POST',
+    headers: { authorization: token, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+  mocks.lock.mockResolvedValue(device);
+  mocks.settings.mockResolvedValue({ enabled: true });
+  mocks.limit.mockResolvedValue({ allowed: true });
+  mocks.mint.mockResolvedValue({ id: 'issuance', token: 'brz_p_test', expiresAt: new Date(3600000) });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+it('mints only for the device the agent credential belongs to', async () => {
+  expect((await post()).status).toBe(201);
+  expect(mocks.mint).toHaveBeenCalledWith(expect.objectContaining({ ...owner, deviceId: agent.deviceId, ownershipEpoch: 3 }));
+  expect((await post(owner, 'current', 'another-agent/assist-credentials')).status).toBe(404);
+  expect(mocks.mint).toHaveBeenCalledTimes(1);
+});
+it.each(['previous', 'pending'])('refuses a %s agent credential under the device lock', async token => {
+  expect((await post(owner, token)).status).toBe(401);
+  expect(mocks.lock).toHaveBeenCalled();
+  expect(mocks.mint).not.toHaveBeenCalled();
+});
+it.each([
+  { agentTokenSuspendedAt: new Date() }, { status: 'decommissioned' }, { status: 'quarantined' },
+])('checks credential lifecycle changes on the locked row', async patch => {
+  mocks.lock.mockResolvedValue({ ...device, ...patch });
+  const response = await post();
+  expect([401, 403]).toContain(response.status);
+  expect(mocks.mint).not.toHaveBeenCalled();
+});
+
+it('refuses with assist_identity_off outside the rollout or with Assist disabled', async () => {
+  vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+  const off = await post();
+  expect(off.status).toBe(403);
+  expect(await off.json()).toMatchObject({ code: 'assist_identity_off' });
+  vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+  mocks.settings.mockResolvedValue({ enabled: false });
+  expect(await (await post()).json()).toMatchObject({ code: 'assist_identity_off' });
+  expect(mocks.mint).not.toHaveBeenCalled();
+});
+it('refuses a principalKey that does not match its kind', async () => {
+  expect((await post({ ...owner, principalKind: 'linux_uid' })).status).toBe(400);
+});
+it('the 61st mint in an hour is rate limited', async () => {
+  let count = 0;
+  mocks.limit.mockImplementation(async (_redis, key, limit, seconds) => {
+    expect([key, seconds]).toEqual(['assist_mint:' + agent.deviceId, 3600]);
+    return { allowed: ++count <= limit };
+  });
+  for (let i = 0; i < 60; i++) expect((await post()).status).toBe(201);
+  expect((await post()).status).toBe(429);
+  expect(mocks.mint).toHaveBeenCalledTimes(60);
+});
+it('revoke by issuance id leaves a newer credential for the same owner live', async () => {
+  const issuanceId = randomUUID();
+  const res = await post({ issuanceId, reason: 'session_ended' }, 'current', agent.agentId + '/assist-credentials/revoke');
+  expect(res.status).toBe(204);
+  expect(mocks.revoke).toHaveBeenCalledWith(agent.deviceId, { issuanceId, reason: 'session_ended' });
+});

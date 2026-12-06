@@ -20,6 +20,7 @@ import { deviceHardware, deviceNetwork, devices } from '../../db/schema';
 import { CLEARED_AGENT_CREDENTIALS } from '../../services/agentCredentialHashes';
 import { normalizeRebindProtocolVersion } from '../../services/deviceReattach/protocol';
 import { markTopologyIdentityDirty } from '../../services/topology/identityDirty';
+import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { generateAgentId, generateApiKey } from './helpers';
 import type { enrollSchema } from './schemas';
 
@@ -162,6 +163,7 @@ export function reenrollDeviceSet(input: {
     // A new install: what the previous one reported about its backup
     // helper no longer holds. Backups and restores for this device
     // wait for the new install's first heartbeat, as for a new device.
+    assistPrincipalProtocolVersion: 0,
     backupReadProtocolVersion: null,
     backupIntegrityProtocolVersion: null,
     backupWriteProtocolVersion: null,
@@ -230,6 +232,7 @@ export async function writeEnrollmentInventory(
   data: EnrollBody,
   options: { freshRow: boolean },
 ): Promise<void> {
+  if (!options.freshRow) await revokePrincipalTokens(dev.id, { reason: 'reenrolled' }, tx);
   if (data.hardwareInfo) {
     await tx
       .insert(deviceHardware)

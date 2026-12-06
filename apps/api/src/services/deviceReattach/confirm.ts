@@ -76,6 +76,7 @@ import {
   publishAgentCredentialRevocation,
   type AgentCredentialRevocationCloseCode,
 } from '../../routes/agentWs';
+import { revokePrincipalTokens } from '../helperPrincipalTokens';
 import { CLEARED_AGENT_CREDENTIALS, collectAgentCredentialHashes, sha256Hex } from '../agentCredentialHashes';
 import {
   enforceRebindConfirmCertificateBinding,
@@ -393,6 +394,7 @@ async function confirmUnderLocks(
     .set({ ...CLEARED_AGENT_CREDENTIALS, updatedAt: now })
     .where(and(eq(devices.id, source.id), eq(devices.agentId, intent.sourceAgentId)))
     .returning({ id: devices.id });
+  await revokePrincipalTokens(source.id, { reason: 'reenrolled' }, tx);
   if (sourceCleared.length !== 1) throw new Error(`reattach source ${source.id} credentials were not cleared`);
   await tx
     .update(deviceMtlsCertificates)

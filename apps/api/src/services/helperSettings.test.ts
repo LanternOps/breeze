@@ -7,7 +7,7 @@ const queue: Array<{ rows?: unknown[]; error?: Error }> = [];
 function chain(outcome: { rows?: unknown[]; error?: Error }) {
   const settle = () => (outcome.error ? Promise.reject(outcome.error) : Promise.resolve(outcome.rows ?? []));
   const node: Record<string, unknown> = {};
-  for (const method of ['from', 'where', 'innerJoin', 'limit', 'orderBy']) {
+  for (const method of ['from', 'where', 'innerJoin', 'limit', 'orderBy', 'for']) {
     node[method] = vi.fn(() => node);
   }
   node.then = (onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) =>
@@ -16,6 +16,8 @@ function chain(outcome: { rows?: unknown[]; error?: Error }) {
 }
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => work(),
+  withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
   db: {
     select: vi.fn(() => chain(queue.shift() ?? { rows: [] })),
   },
@@ -42,6 +44,9 @@ vi.mock('./configPolicyOwnership', () => ({
   policyOwnershipCondition: vi.fn(() => ({})),
 }));
 
+const revoke = vi.hoisted(() => vi.fn());
+vi.mock('./helperPrincipalTokens', () => ({ revokePrincipalTokens: revoke }));
+
 const redis = { get: vi.fn(), set: vi.fn() };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redis) }));
 
@@ -63,6 +68,24 @@ describe('buildHelperConfigUpdate', () => {
     queue.length = 0;
     redis.get.mockResolvedValue(null);
     redis.set.mockResolvedValue('OK');
+  });
+
+  it.each([false, true])('revokes only for whole-Assist disable (enabled=%s, assistantEnabled=false)', async enabled => {
+    queueNoPolicyMatch();
+    queue[3] = { rows: [{ level: 'device', assignmentPriority: 0, inlineSettings: { enabled, assistantEnabled: false } }] };
+    queue.push({ rows: [{ id: 'dev-1' }] });
+    await buildHelperConfigUpdate('dev-1', 'org-1');
+    if (enabled) expect(revoke).not.toHaveBeenCalled();
+    else expect(revoke).toHaveBeenCalledWith('dev-1', { reason: 'assist_disabled' });
+  });
+
+  it('read-only settings probes leave credential writes to heartbeat and credential checks', async () => {
+    queueNoPolicyMatch();
+    const settings = await buildHelperConfigUpdate('dev-1', 'org-1', {
+      skipCacheRead: true, skipCacheWrite: true, loadOrgHelperSettings: async () => ({ enabled: false }),
+    });
+    expect(settings.enabled).toBe(false);
+    expect(revoke).not.toHaveBeenCalled();
   });
 
   it('uses the org flag when no policy matches, and caches the result', async () => {
