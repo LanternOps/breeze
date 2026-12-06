@@ -630,7 +630,7 @@ describe('ApprovalsInbox', () => {
     // The approver-device notice reads /authenticator/policy once on mount;
     // it is not part of the approvals poll, so count approvals calls only.
     const approvalsCalls = () =>
-      fetchMock.mock.calls.filter(([url]) => !String(url).includes('/authenticator/policy')).length;
+      fetchMock.mock.calls.filter(([url]) => !/\/authenticator\/policy|\/me\/approver-devices/.test(String(url))).length;
     await act(async () => {});
     expect(approvalsCalls()).toBe(2);
 
