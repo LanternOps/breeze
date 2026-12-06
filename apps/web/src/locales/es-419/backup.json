@@ -605,7 +605,8 @@
     "sendAlertWhenSlaIsBreached": "Enviar alerta cuando se infringe SLA",
     "active": "Activo",
     "enableSlaMonitoring": "Habilitar monitoreo SLA",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "scopeRequired": "Elija al menos un dispositivo o grupo de dispositivos."
   },
   "sLADashboard": {
     "loadingSlaData": "Cargando datos de SLA...",
@@ -629,7 +630,12 @@
     "device": "Dispositivo",
     "eventType": "Tipo de evento",
     "detected": "Detectado",
-    "resolved": "Resuelto"
+    "resolved": "Resuelto",
+    "notMeasured": "No medido",
+    "noSlaConfiguredPrompt": "No hay un SLA configurado. Agregue una configuración de SLA para empezar a medir el cumplimiento de los respaldos.",
+    "noTargetedConfigsPrompt": "Ninguna configuración de SLA activa apunta a un dispositivo o grupo, por lo que no se está midiendo nada.",
+    "unscopedConfigsWarning": "{{count}} configuración(es) de SLA no apuntan a ningún dispositivo ni grupo. No se miden y no cuentan para el cumplimiento. Edítelas para elegir un alcance.",
+    "noTargets": "Sin destinos"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",

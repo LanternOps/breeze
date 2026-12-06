@@ -605,7 +605,8 @@
     "sendAlertWhenSlaIsBreached": "Senden Sie eine Benachrichtigung, wenn SLA verletzt wird",
     "active": "Aktiv",
     "enableSlaMonitoring": "Aktivieren Sie die SLA-Überwachung",
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus."
   },
   "sLADashboard": {
     "loadingSlaData": "SLA-Daten werden geladen...",
@@ -629,7 +630,12 @@
     "device": "Gerät",
     "eventType": "Ereignistyp",
     "detected": "Erkannt",
-    "resolved": "Gelöst"
+    "resolved": "Gelöst",
+    "notMeasured": "Nicht gemessen",
+    "noSlaConfiguredPrompt": "Keine SLA konfiguriert. Fügen Sie eine SLA-Konfiguration hinzu, um die Backup-Compliance zu messen.",
+    "noTargetedConfigsPrompt": "Keine aktive SLA-Konfiguration zielt auf ein Gerät oder eine Gruppe ab, daher wird nichts gemessen.",
+    "unscopedConfigsWarning": "{{count}} SLA-Konfiguration(en) zielen auf keine Geräte oder Gruppen. Sie werden nicht gemessen und fließen nicht in die Compliance ein. Bearbeiten Sie sie, um einen Geltungsbereich festzulegen.",
+    "noTargets": "Keine Ziele"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",

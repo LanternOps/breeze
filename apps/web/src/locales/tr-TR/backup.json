@@ -605,7 +605,8 @@
     "sendAlertWhenSlaIsBreached": "SLA ihlal edildiğinde uyarı gönder",
     "active": "Aktif",
     "enableSlaMonitoring": "SLA izlemeyi etkinleştir",
-    "cancel": "İptal"
+    "cancel": "İptal",
+    "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
   },
   "sLADashboard": {
     "loadingSlaData": "SLA verileri yükleniyor...",
@@ -629,7 +630,12 @@
     "device": "Cihaz",
     "eventType": "Etkinlik Türü",
     "detected": "Algılandı",
-    "resolved": "Çözüldü"
+    "resolved": "Çözüldü",
+    "notMeasured": "Ölçülmedi",
+    "noSlaConfiguredPrompt": "Yapılandırılmış SLA yok. Yedekleme uyumluluğunu ölçmeye başlamak için bir SLA yapılandırması ekleyin.",
+    "noTargetedConfigsPrompt": "Etkin hiçbir SLA yapılandırması bir cihazı veya grubu hedeflemiyor, bu nedenle hiçbir şey ölçülmüyor.",
+    "unscopedConfigsWarning": "{{count}} SLA yapılandırması hiçbir cihazı veya grubu hedeflemiyor. Ölçülmezler ve uyumluluğa dahil edilmezler. Kapsam seçmek için düzenleyin.",
+    "noTargets": "Hedef yok"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Anlık görüntüler yükleniyor...",

@@ -605,7 +605,8 @@
     "sendAlertWhenSlaIsBreached": "Send alert when SLA is breached",
     "active": "Active",
     "enableSlaMonitoring": "Enable SLA monitoring",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "scopeRequired": "Choose at least one device or device group."
   },
   "sLADashboard": {
     "loadingSlaData": "Loading SLA data...",
@@ -629,7 +630,12 @@
     "device": "Device",
     "eventType": "Event Type",
     "detected": "Detected",
-    "resolved": "Resolved"
+    "resolved": "Resolved",
+    "notMeasured": "Not measured",
+    "noSlaConfiguredPrompt": "No SLA configured. Add an SLA config to start measuring backup compliance.",
+    "noTargetedConfigsPrompt": "No active SLA config targets a device or group, so nothing is being measured.",
+    "unscopedConfigsWarning": "{{count}} SLA config(s) target no devices or groups. They are not measured and do not count toward compliance. Edit them to choose a scope.",
+    "noTargets": "No targets"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
