@@ -117,6 +117,7 @@
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
     "featureTabs": {
+      "featureHidden": "Diese Option ist auf diesem Server nicht verfügbar.",
       "automationTab": {
         "schedule": "Zeitplan",
         "event": "Ereignis",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Mit Änderung kopiert",
       "notices": {
-        "consent_required": "„HP-Garantiedaten auf dem Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie im Namen anderer. Aktivieren Sie es in der Kopie, um die Lizenz erneut zu akzeptieren."
+        "consent_required": "„HP-Garantiedaten auf dem Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie im Namen anderer. Aktivieren Sie es in der Kopie, um die Lizenz erneut zu akzeptieren.",
+        "consent_required_not_offered": "„Garantiedaten von HP vom Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie für jemanden."
       },
       "confirm": "Richtlinie kopieren",
       "copying": "Wird kopiert…",

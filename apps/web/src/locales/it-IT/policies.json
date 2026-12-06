@@ -117,6 +117,7 @@
       "deleteBlockedByChildren": "Elimina prima i criteri che ereditano da questo:"
     },
     "featureTabs": {
+      "featureHidden": "Questa opzione non è disponibile su questo server.",
       "automationTab": {
         "schedule": "Pianificazione",
         "event": "Evento",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Copiato con una modifica",
       "notices": {
-        "consent_required": "«Raccogli la garanzia HP dal dispositivo» viene copiato disattivato: una copia non accetta mai la licenza HP per conto di nessuno. Selezionalo nella copia per accettare di nuovo la licenza."
+        "consent_required": "«Raccogli la garanzia HP dal dispositivo» viene copiato disattivato: una copia non accetta mai la licenza HP per conto di nessuno. Selezionalo nella copia per accettare di nuovo la licenza.",
+        "consent_required_not_offered": "“Raccogli la garanzia HP dal dispositivo” viene copiato disattivato: una copia non accetta mai la licenza HP per conto di nessuno."
       },
       "confirm": "Copia criterio",
       "copying": "Copia in corso…",
