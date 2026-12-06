@@ -5492,5 +5492,23 @@
     "refreshFailed": "Grup yenilenemedi",
     "retryAfter_one": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin.",
     "retryAfter_other": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} kayıtlı filtre cihaz grubuna dönüştürülemedi",
+    "title_other": "{{count}} kayıtlı filtre cihaz grubuna dönüştürülemedi",
+    "intro": "Kayıtlı filtreler cihaz gruplarına dönüştürülüyor. Bu filtreler dönüştürülemedi. Bir filtreyi düzenleyicide açıp kuralını düzeltin ve grup olarak kaydedin veya filtreyi indirin.",
+    "openInEditor": "Düzenleyicide aç",
+    "download": "JSON indir",
+    "loadFailed": "Dönüştürülemeyen kayıtlı filtreler yüklenemedi.",
+    "retry": "Yeniden dene",
+    "reasons": {
+      "invalid_json": "Filtrenin kayıtlı kuralı okunamadı.",
+      "invalid_filter": "Kural, cihaz gruplarında kullanılamayan bir alan, işleç veya değer içeriyor.",
+      "partner_group_reference": "Kural, kuruluş gruplarında kullanılamayan iş ortağı genelindeki bir gruba başvuruyor.",
+      "cycle": "Kural, kendileri de bu filtreye başvuran gruplara başvuruyor.",
+      "id_conflict": "Aynı kimliğe sahip bir cihaz grubu zaten var.",
+      "evaluation_failed": "Kural henüz değerlendirilemedi. Değerlendirme otomatik olarak yeniden denenecek.",
+      "unknown": "Filtre dönüştürülemedi."
+    }
   }
 }

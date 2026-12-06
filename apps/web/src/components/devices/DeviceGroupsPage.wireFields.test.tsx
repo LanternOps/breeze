@@ -75,4 +75,17 @@ describe('DeviceGroupsPage keeps the new group fields from the list response', (
     expect(screen.queryByTestId('group-evaluation-org-group')).not.toBeInTheDocument();
     expect(screen.queryByTestId('group-refresh-org-group')).not.toBeInTheDocument();
   });
+
+  it('lists the saved filters the conversion left unconverted', async () => {
+    mockFetch.mockImplementation(async (url) => {
+      const path = String(url).split('?')[0];
+      if (path === '/device-groups') return response({ data: [wireGroup] });
+      if (path === '/device-groups/unconverted-saved-filters') {
+        return response({ data: [{ id: 'filter-1', orgId: 'org-1', name: 'Old filter', description: null, conditions: filter, reason: 'cycle', details: [] }] });
+      }
+      return response({ data: [], total: 0 });
+    });
+    render(<DeviceGroupsPage />);
+    expect(await screen.findByTestId('unconverted-saved-filter-filter-1')).toBeInTheDocument();
+  });
 });

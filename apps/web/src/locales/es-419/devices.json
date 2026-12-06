@@ -5492,5 +5492,23 @@
     "refreshFailed": "No se pudo actualizar el grupo",
     "retryAfter_one": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundo.",
     "retryAfter_other": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundos."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtro guardado no se convirtió en un grupo de dispositivos",
+    "title_other": "{{count}} filtros guardados no se convirtieron en grupos de dispositivos",
+    "intro": "Los filtros guardados se están convirtiendo en grupos de dispositivos. No se pudieron convertir estos filtros. Abre uno en el editor para corregir su regla y guardarlo como grupo, o descárgalo.",
+    "openInEditor": "Abrir en el editor",
+    "download": "Descargar JSON",
+    "loadFailed": "No se pudieron cargar los filtros guardados que no se convirtieron.",
+    "retry": "Reintentar",
+    "reasons": {
+      "invalid_json": "No se pudo leer la regla almacenada.",
+      "invalid_filter": "La regla usa un campo, un operador o un valor que los grupos de dispositivos no aceptan.",
+      "partner_group_reference": "La regla hace referencia a un grupo de todo el socio, que un grupo de la organización no puede usar.",
+      "cycle": "La regla hace referencia a grupos que, a su vez, hacen referencia al filtro.",
+      "id_conflict": "Ya existe un grupo de dispositivos con el mismo ID.",
+      "evaluation_failed": "Todavía no se ha podido evaluar la regla. Se volverá a intentar automáticamente.",
+      "unknown": "No se pudo convertir el filtro."
+    }
   }
 }

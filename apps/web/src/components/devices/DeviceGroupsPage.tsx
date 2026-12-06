@@ -12,6 +12,7 @@ import { AllOrgsBadge, PartnerGroupMembers } from "./PartnerGroupDetails";
 import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./GroupEvaluationStatus";
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
+import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { asList } from "@/lib/asList";
 import { runAction, ActionError } from "@/lib/runAction";
@@ -1117,6 +1118,8 @@ export default function DeviceGroupsPage() {
           </div>
         </div>
       )}
+
+      <UnconvertedSavedFilters />
 
       <DeviceGroupFormDialog
         open={modalMode === "create" || modalMode === "edit"}

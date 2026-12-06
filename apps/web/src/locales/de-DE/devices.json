@@ -5492,5 +5492,23 @@
     "refreshFailed": "Die Gruppe konnte nicht aktualisiert werden",
     "retryAfter_one": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunde erneut.",
     "retryAfter_other": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunden erneut."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} gespeicherter Filter wurde nicht in eine Gerätegruppe umgewandelt",
+    "title_other": "{{count}} gespeicherte Filter wurden nicht in Gerätegruppen umgewandelt",
+    "intro": "Gespeicherte Filter werden in Gerätegruppen umgewandelt. Diese Filter konnten nicht umgewandelt werden. Öffnen Sie einen davon im Editor, um seine Regel zu korrigieren und ihn als Gruppe zu speichern, oder laden Sie ihn herunter.",
+    "openInEditor": "Im Editor öffnen",
+    "download": "JSON herunterladen",
+    "loadFailed": "Die gespeicherten Filter, die nicht umgewandelt wurden, konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "reasons": {
+      "invalid_json": "Die gespeicherte Regel konnte nicht gelesen werden.",
+      "invalid_filter": "Die Regel enthält ein für Gerätegruppen unzulässiges Feld, einen unzulässigen Operator oder einen unzulässigen Wert.",
+      "partner_group_reference": "Die Regel verweist auf eine partnerweite Gruppe, die eine Organisationsgruppe nicht verwenden kann.",
+      "cycle": "Die Regel verweist auf Gruppen, die ihrerseits auf diesen Filter verweisen.",
+      "id_conflict": "Eine Gerätegruppe mit derselben ID ist bereits vorhanden.",
+      "evaluation_failed": "Die Regel konnte noch nicht ausgewertet werden. Die Auswertung wird automatisch erneut versucht.",
+      "unknown": "Der Filter konnte nicht umgewandelt werden."
+    }
   }
 }

@@ -5492,5 +5492,23 @@
     "refreshFailed": "Could not refresh the group",
     "retryAfter_one": "Refreshed less than a minute ago. Try again in {{count}} second.",
     "retryAfter_other": "Refreshed less than a minute ago. Try again in {{count}} seconds."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} saved filter was not converted to a device group",
+    "title_other": "{{count}} saved filters were not converted to device groups",
+    "intro": "Saved filters are becoming device groups. These could not be converted. Open one in the editor to fix its rule and save it as a group, or download it.",
+    "openInEditor": "Open in editor",
+    "download": "Download JSON",
+    "loadFailed": "Could not load the saved filters that were not converted.",
+    "retry": "Retry",
+    "reasons": {
+      "invalid_json": "Its stored rule could not be read.",
+      "invalid_filter": "Its rule uses a field, operator or value that device groups do not accept.",
+      "partner_group_reference": "Its rule refers to a partner-wide group, which an organization group cannot use.",
+      "cycle": "Its rule refers to groups that refer back to it.",
+      "id_conflict": "A device group with the same id already exists.",
+      "evaluation_failed": "It could not be evaluated yet; it is retried automatically.",
+      "unknown": "It could not be converted."
+    }
   }
 }

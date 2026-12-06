@@ -5492,5 +5492,23 @@
     "refreshFailed": "Impossible d’actualiser le groupe",
     "retryAfter_one": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} seconde.",
     "retryAfter_other": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} secondes."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtre enregistré n’a pas été converti en groupe d’appareils",
+    "title_other": "{{count}} filtres enregistrés n’ont pas été convertis en groupes d’appareils",
+    "intro": "Les filtres enregistrés sont en cours de conversion en groupes d’appareils. Ces filtres n’ont pas pu être convertis. Ouvrez l’un d’eux dans l’éditeur pour corriger sa règle et l’enregistrer comme groupe, ou téléchargez-le.",
+    "openInEditor": "Ouvrir dans l’éditeur",
+    "download": "Télécharger le fichier JSON",
+    "loadFailed": "Impossible de charger les filtres enregistrés qui n’ont pas été convertis.",
+    "retry": "Réessayer",
+    "reasons": {
+      "invalid_json": "Impossible de lire la règle enregistrée.",
+      "invalid_filter": "La règle utilise un champ, un opérateur ou une valeur que les groupes d’appareils n’acceptent pas.",
+      "partner_group_reference": "La règle fait référence à un groupe à l’échelle du partenaire, qu’un groupe d’organisation ne peut pas utiliser.",
+      "cycle": "La règle fait référence à des groupes qui font à leur tour référence à ce filtre.",
+      "id_conflict": "Un groupe d’appareils portant le même identifiant existe déjà.",
+      "evaluation_failed": "La règle n’a pas encore pu être évaluée. Une nouvelle tentative est lancée automatiquement.",
+      "unknown": "Impossible de convertir le filtre."
+    }
   }
 }
