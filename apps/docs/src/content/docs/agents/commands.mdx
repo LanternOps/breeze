@@ -13,8 +13,6 @@ The Breeze agent supports **120+ commands** organized into 30+ categories. Comma
 
 ### Other Command Categories
 
-<BetaNote feature="agent_rollback" detail="This applies to the agent_rollback_v1 command." />
-
 The categories below exist in the agent but aren't covered in detail on this page. Most are driven by dedicated features elsewhere in the docs rather than sent ad hoc:
 
 | Category | Actions | Purpose |
@@ -27,6 +25,8 @@ The categories below exist in the agent but aren't covered in detail on this pag
 | PAM actuation | `actuate_elevation`, `pam_apply_v2`, `pam_cleanup_v2` | Type an approved elevation credential into the Windows UAC consent prompt, and apply/clean up PAM policy state -- see [PAM](/security/pam/) |
 | Wake-on-LAN | `wake_on_lan` | Send a WOL magic packet to wake a sleeping device on the local network |
 | Agent rollback | `agent_rollback_v1` | Roll the agent binary back to a previously installed version after a failed update |
+
+<BetaNote feature="agent_rollback" detail="This applies to the agent_rollback_v1 command in the table above." />
 
 ## Command Flow
 
