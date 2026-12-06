@@ -21,6 +21,7 @@ import {
   ReauthRequiredError,
   type AssuranceDecision,
 } from '../authenticatorAssurance';
+import { stepUpRequiredBody } from '../stepUpRequiredBody';
 import {
   isApprovalDecideGrantEligible,
   mintApprovalDecideGrant,
@@ -1573,7 +1574,7 @@ export async function decideApprovalRequest(
       });
     } catch (err) {
       if (err instanceof StepUpRequiredError) {
-        return { httpStatus: 403, body: { error: 'step_up_required', requiredLevel: err.requiredLevel } };
+        return { httpStatus: 403, body: stepUpRequiredBody(err) };
       }
       if (err instanceof ReauthRequiredError) {
         // Critical (L4) approve with a valid signature but no fresh re-auth — tell
