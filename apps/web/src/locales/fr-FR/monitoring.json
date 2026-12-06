@@ -383,6 +383,8 @@
   },
   "deploy": {
     "title": "Déployer le moniteur",
+    "monitor": "Moniteur à déployer",
+    "selectMonitor": "Sélectionnez un moniteur",
     "existingPolicy": "Joindre à une politique de configuration existante",
     "newPolicy": "Créer une politique pour",
     "levels": {
@@ -403,7 +405,8 @@
       "loadGroups": "Impossible de charger les groupes d’appareils.",
       "attach": "Impossible de joindre le moniteur",
       "detach": "Impossible de détacher le moniteur",
-      "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre."
+      "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre.",
+      "loadMonitors": "Impossible de charger les moniteurs."
     },
     "partnerWideGroups": "Toutes les org. (à l’échelle du partenaire)",
     "organizationGroups": "Groupes d’organisation"

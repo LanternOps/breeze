@@ -383,6 +383,8 @@
   },
   "deploy": {
     "title": "Implantar monitor",
+    "monitor": "Monitor a implantar",
+    "selectMonitor": "Selecione um monitor",
     "existingPolicy": "Anexar a uma política de configuração existente",
     "newPolicy": "Criar uma política para",
     "levels": {
@@ -403,7 +405,8 @@
       "loadGroups": "Não foi possível carregar os grupos de dispositivos.",
       "attach": "Falha ao anexar o monitor",
       "detach": "Falha ao desanexar o monitor",
-      "linkedFeature": "Os monitores desta política vêm de uma política de recurso compartilhada. Edite essa política ou escolha outra."
+      "linkedFeature": "Os monitores desta política vêm de uma política de recurso compartilhada. Edite essa política ou escolha outra.",
+      "loadMonitors": "Não foi possível carregar os monitores."
     },
     "partnerWideGroups": "Todas as org. (de todo o parceiro)",
     "organizationGroups": "Grupos da organização"

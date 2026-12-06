@@ -88,4 +88,21 @@ describe('DeviceGroupsPage keeps the new group fields from the list response', (
     render(<DeviceGroupsPage />);
     expect(await screen.findByTestId('unconverted-saved-filter-filter-1')).toBeInTheDocument();
   });
+
+  it('opens "Monitor this group" from the row menu with the group chosen', async () => {
+    mockFetch.mockImplementation(async (url) => {
+      const path = String(url).split('?')[0];
+      if (path === '/device-groups') return response({ data: [wireGroup] });
+      if (path === '/groups') return response({ data: [{ id: 'org-group', name: 'Web servers', ownerScope: 'organization' }] });
+      if (path === '/monitor-definitions') return response({ data: [{ id: 'm-1', name: 'Disk space', orgId: 'org-1' }] });
+      return response({ data: [], total: 0 });
+    });
+    render(<DeviceGroupsPage />);
+    await userEvent.click(await screen.findByTestId('group-actions-org-group'));
+    await userEvent.click(screen.getByTestId('group-monitor-org-group'));
+    expect(await screen.findByTestId('deploy-monitor-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('deploy-monitor-monitor-select')).toBeInTheDocument();
+    expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('device_group');
+    expect(await screen.findByTestId('deploy-monitor-target-select')).toHaveValue('org-group');
+  });
 });

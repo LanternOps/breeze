@@ -383,6 +383,8 @@
   },
   "deploy": {
     "title": "Monitörü dağıt",
+    "monitor": "Dağıtılacak monitör",
+    "selectMonitor": "Bir monitör seçin",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
     "newPolicy": "Şunun için bir politika oluştur:",
     "levels": {
@@ -403,7 +405,8 @@
       "loadGroups": "Cihaz grupları yüklenemedi.",
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
-      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin."
+      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
+      "loadMonitors": "Monitörler yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
     "organizationGroups": "Kuruluş grupları"

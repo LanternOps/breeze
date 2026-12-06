@@ -383,6 +383,8 @@
   },
   "deploy": {
     "title": "Desplegar monitor",
+    "monitor": "Monitor a desplegar",
+    "selectMonitor": "Seleccione un monitor",
     "existingPolicy": "Adjuntar a una política de configuración existente",
     "newPolicy": "Crear una política para",
     "levels": {
@@ -403,7 +405,8 @@
       "loadGroups": "No se pudieron cargar los grupos de dispositivos.",
       "attach": "No se pudo adjuntar el monitor",
       "detach": "No se pudo separar el monitor",
-      "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra."
+      "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra.",
+      "loadMonitors": "No se pudieron cargar los monitores."
     },
     "partnerWideGroups": "Todas las org. (de todo el socio)",
     "organizationGroups": "Grupos de la organización"

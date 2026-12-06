@@ -383,6 +383,8 @@
   },
   "deploy": {
     "title": "Deploy monitor",
+    "monitor": "Monitor to deploy",
+    "selectMonitor": "Select a monitor",
     "existingPolicy": "Attach to an existing configuration policy",
     "newPolicy": "Create a policy for",
     "levels": {
@@ -403,7 +405,8 @@
       "loadGroups": "Couldn't load device groups.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
-      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one."
+      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
+      "loadMonitors": "Couldn't load monitors."
     },
     "partnerWideGroups": "All orgs (partner-wide)",
     "organizationGroups": "Organization groups"

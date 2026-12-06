@@ -13,6 +13,8 @@ import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
+import { ActionMenu } from "../shared/ActionMenu";
+import DeployMonitorDialog from "../monitoring/DeployMonitorDialog";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { asList } from "@/lib/asList";
 import { runAction, ActionError } from "@/lib/runAction";
@@ -94,7 +96,8 @@ type ModalMode =
   | "edit"
   | "delete"
   | "bulk-script"
-  | "bulk-policy";
+  | "bulk-policy"
+  | "monitor";
 
 // `/devices/groups#create` opens the create dialog on load. Linked from the
 // Devices page Add-filter picker (DevicesPage `createGroupHref`, #9865).
@@ -1015,6 +1018,21 @@ export default function DeviceGroupsPage() {
                         {t("deviceGroupsPage.delete")}{" "}
                       </button>
                       </>}
+                      {!isRedacted && (
+                        <ActionMenu
+                          label={t("deviceGroupsPage.moreActionsFor", { name: group.name })}
+                          testId={`group-actions-${group.id}`}
+                          items={[{
+                            id: "monitor",
+                            label: t("deviceGroupsPage.monitorThisGroup"),
+                            testId: `group-monitor-${group.id}`,
+                            onSelect: () => {
+                              setSelectedGroup(group);
+                              setModalMode("monitor");
+                            },
+                          }]}
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -1120,6 +1138,15 @@ export default function DeviceGroupsPage() {
       )}
 
       <UnconvertedSavedFilters />
+
+      {modalMode === "monitor" && selectedGroup && (
+        <DeployMonitorDialog
+          preselectedGroupId={selectedGroup.id}
+          open
+          onClose={handleCloseModal}
+          onDeployed={handleCloseModal}
+        />
+      )}
 
       <DeviceGroupFormDialog
         open={modalMode === "create" || modalMode === "edit"}

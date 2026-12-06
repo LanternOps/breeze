@@ -1397,7 +1397,9 @@
     "managedByPartner": "Gestito dal tuo fornitore di servizi. Le regole di appartenenza non sono mostrate; vedi i dispositivi della tua organizzazione.",
     "partnerDynamicType": "Dinamico · Tutte le org.",
     "partnerDeleteWarning": "Questa operazione rimuove il gruppo da ogni organizzazione ed elimina le relative assegnazioni dei criteri.",
-    "policyRefusedForGroup": "Non è stato applicato nulla. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Non è stato applicato nulla. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitora questo gruppo",
+    "moreActionsFor": "Altre azioni per {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Impossibile recuperare l'inventario hardware",

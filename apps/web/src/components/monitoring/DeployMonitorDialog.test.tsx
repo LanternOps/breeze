@@ -149,4 +149,51 @@ describe('DeployMonitorDialog (#5289)', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/groups?ownerScope=all');
   });
 
+  describe('opened from a group (preselectedGroupId)', () => {
+    const monitors = [
+      { id: 'm-org', name: 'Disk space', orgId: 'org1' },
+      { id: 'm-partner', name: 'CPU load', orgId: null },
+    ];
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return json({}, true, 201);
+        if (input.startsWith('/monitor-definitions')) return json({ data: monitors });
+        if (input.startsWith('/groups')) return json({ data: [{ id: 'group-1', name: 'Workstations', ownerScope: 'organization' }] });
+        return json({ data: [] });
+      });
+    });
+
+    it('opens on a new policy for the device group with that group selected', async () => {
+      render(<DeployMonitorDialog preselectedGroupId="group-1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+      expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked();
+      expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('device_group');
+      await waitFor(() => expect(screen.getByTestId('deploy-monitor-target-select')).toHaveValue('group-1'));
+    });
+
+    it('asks which monitor to deploy and attaches the chosen one to the group', async () => {
+      const onDeployed = vi.fn();
+      render(<DeployMonitorDialog preselectedGroupId="group-1" open onClose={vi.fn()} onDeployed={onDeployed} />);
+      const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+      expect(fetchMock).toHaveBeenCalledWith('/monitor-definitions');
+      expect(screen.getByTestId('deploy-monitor-submit')).toBeDisabled();
+      await waitFor(() => expect(picker.querySelectorAll('option')).toHaveLength(3));
+      fireEvent.change(picker, { target: { value: 'm-org' } });
+      await waitFor(() => expect(screen.getByTestId('deploy-monitor-target-select')).toHaveValue('group-1'));
+      fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+
+      await waitFor(() => expect(onDeployed).toHaveBeenCalled());
+      const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === 'POST');
+      expect(call![0]).toBe('/monitor-definitions/m-org/attachments');
+      expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({
+        createPolicyFor: { level: 'device_group', targetId: 'group-1', name: 'Monitors — Workstations' },
+      });
+    });
+
+    it('shows no monitor picker when the monitor is given', async () => {
+      render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(screen.queryByTestId('deploy-monitor-monitor-select')).not.toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalledWith('/monitor-definitions');
+    });
+  });
 });
