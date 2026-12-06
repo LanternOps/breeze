@@ -17,7 +17,7 @@
 // - "Saved filters" lists the saved filters the conversion left unconverted,
 //   and applies their conditions. Nothing here creates or changes them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, FolderTree, Loader2, Pencil, Star } from 'lucide-react';
+import { Check, ExternalLink, FolderTree, Loader2, Pencil, Plus, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FilterConditionGroup } from '@breeze/shared';
 import '../../lib/i18n';
@@ -54,6 +54,8 @@ export interface DeviceGroupMenuProps {
   value: FilterConditionGroup | null;
   /** Replace the list's filter (a group reference, a rule, or null). */
   onApply(filter: FilterConditionGroup | null): void;
+  /** Save as group: opens the shared group dialog with the current filter. */
+  onSaveAsGroup?(): void;
   /** Bumped by the toolbar after it saves a group, so the menu re-reads the list. */
   reloadKey?: number;
 }
@@ -63,7 +65,7 @@ function hasEditableRule(group: MenuGroup): boolean {
   return !group.redacted && group.type === 'dynamic' && group.filterConditions !== null;
 }
 
-export function DeviceGroupMenu({ value, onApply, reloadKey = 0 }: DeviceGroupMenuProps) {
+export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }: DeviceGroupMenuProps) {
   const { t } = useTranslation('devices');
   const { canWritePartnerGroups } = usePartnerGroupCapabilities();
   const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey);
@@ -87,6 +89,7 @@ export function DeviceGroupMenu({ value, onApply, reloadKey = 0 }: DeviceGroupMe
     if (open) searchRef.current?.focus();
   }, [open]);
 
+  const hasFilter = value !== null && value.conditions.length > 0;
   const activeId = referencedGroupId(value);
   const activeGroup = activeId ? groups.find((group) => group.id === activeId) ?? null : null;
 
@@ -322,6 +325,22 @@ export function DeviceGroupMenu({ value, onApply, reloadKey = 0 }: DeviceGroupMe
           </div>
 
           <hr className="my-1" />
+          {onSaveAsGroup && (
+            <button
+              type="button"
+              data-testid="device-group-menu-save-as-group"
+              onClick={() => {
+                close();
+                onSaveAsGroup();
+              }}
+              disabled={!hasFilter}
+              title={hasFilter ? t('deviceGroupMenu.saveAsGroupTitle') : t('deviceGroupMenu.buildFilterFirst')}
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              {t('deviceGroupMenu.saveAsGroup')}
+            </button>
+          )}
           <a
             href="/devices/groups"
             data-testid="device-group-menu-manage"

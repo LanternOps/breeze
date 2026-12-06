@@ -2545,9 +2545,9 @@ export default function DevicesPage() {
           groups={deviceGroups}
           softwareOptions={softwareOptions}
           onSoftwareSearch={handleSoftwareSearch}
-          // One create path for groups (#9865): the Device Groups page flow
-          // has the org picker and static-member chooser this page lacked.
-          createGroupHref="/devices/groups#create"
+          // Save as group lists the device class as list state a group
+          // cannot hold (#13184 W3b).
+          deviceClass={effectiveDeviceClass}
         />
       ) : (
         <DeviceFilterBar

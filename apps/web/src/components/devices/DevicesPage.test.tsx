@@ -172,8 +172,8 @@ vi.mock('./AddDeviceModal', () => ({
 vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
-  DeviceFilterToolbar: ({ createGroupHref }: { createGroupHref?: string }) => (
-    <div data-testid="device-filter-toolbar-stub" data-create-group-href={createGroupHref ?? ''} />
+  DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
+    <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
   ),
 }));
 vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
@@ -476,17 +476,14 @@ describe('DevicesPage — optional warranty loading', () => {
   });
 });
 
-describe('DevicesPage — Add filter "New group…" shortcut (#9865)', () => {
-  // The page's own create modal made empty static groups with no org owner;
-  // the shortcut now links to the Device Groups page, which opens its create
-  // dialog on `#create` (DeviceGroupsPage CREATE_HASH).
-  it('links the toolbar shortcut to the Device Groups create flow', async () => {
+describe('DevicesPage — Save as group list state (#13184 W3b)', () => {
+  // New group and Save as group open the shared group dialog inside the
+  // toolbar; the page hands it the device class so the dialog can say the
+  // class is not saved with the group.
+  it('passes the list device class to the toolbar', async () => {
     render(<DevicesPage />);
 
-    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute(
-      'data-create-group-href',
-      '/devices/groups#create',
-    );
+    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute('data-device-class', 'all');
   });
 });
 
