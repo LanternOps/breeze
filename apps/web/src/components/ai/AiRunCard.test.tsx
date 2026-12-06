@@ -17,7 +17,12 @@ vi.mock('react-i18next', () => ({
 }));
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth,
+  // #13279: the step approvals read the signed-in account for the re-auth field.
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
+  fetchAndApplyPreferences: vi.fn(async () => undefined),
+}));
 const decideIntentApproval = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/intentApprovals', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/intentApprovals')>()),
@@ -631,7 +636,9 @@ describe('AiRunCard (spec §5.5)', () => {
           fireEvent.click(getByTestId('ai-run-card-step-approve-a'));
           await vi.advanceTimersByTimeAsync(0);
         });
-        expect(decideIntentApproval).toHaveBeenCalledWith('req-a', 'approve', undefined, 'supervised');
+        expect(decideIntentApproval).toHaveBeenCalledWith('req-a', 'approve', undefined, 'supervised', expect.objectContaining({
+          reauthRequiredMessage: expect.any(String),
+        }));
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
         expect(getAllByTestId('ai-run-card-step-approval')).toHaveLength(1);
         expect(getAllByTestId('ai-run-card-step-approval')[0].textContent).toContain('Label b');
