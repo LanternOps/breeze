@@ -73,7 +73,7 @@
         "exclude": []
       },
       "workspace_file_enrichment": {
-        "include": ["id", "org_id", "file_index_id", "inferred_project_key", "inferred_project_label", "inferred_doc_type", "doc_date", "declared_project_key", "declared_project_label", "email_meta", "confidence", "model", "enriched_at", "created_at", "updated_at"],
+        "include": ["id", "org_id", "file_index_id", "inferred_project_key", "inferred_project_label", "inferred_doc_type", "doc_date", "declared_project_key", "declared_project_label", "email_meta", "confidence", "model", "classify_attempts", "classify_error", "enriched_at", "created_at", "updated_at"],
         "exclude": []
       },
       "workspace_file_index": {
