@@ -39,6 +39,14 @@ const COVERAGE_BURNDOWN_TOOLS = [
   ['AI agents', 'get_ai_agent_run'],
 ] as const;
 
+describe('integrations vocabulary', () => {
+  // Cloud Backup is a hidden feature (feature maturity registry, c2c_backup); its tools leave the
+  // chat surface while hidden, so the always-on index does not name it either.
+  it('does not name cloud-to-cloud backup', () => {
+    expect(DOMAIN_VOCABULARY.integrations.toLowerCase()).not.toContain('cloud-to-cloud');
+  });
+});
+
 describe('A-W06 tool discoverability', () => {
   it.each(COVERAGE_BURNDOWN_TOOLS)('renders %s tool %s under its domain', (label, name) => {
     const text = renderToolIndexByDomain(listChatSurfaceToolNames());
@@ -428,14 +436,14 @@ describe('W19 lazy chat tool index (#10065)', () => {
   // always-on index or any domain block. With FLOWS_ENABLED=true the
   // always-on index stays at W04's measured 2,494 B and the scripts block is
   // unchanged by any number of flow tools.
-  it('flow tools never enter the index: always-on 2,551 B with flows on, blocks unchanged', () => {
+  it('flow tools never enter the index: always-on 2,528 B with flows on, blocks unchanged', () => {
     vi.stubEnv('FLOWS_ENABLED', 'true');
     try {
       const flagOnNames = listChatSurfaceToolNames();
       expect(flagOnNames.some((n) => n.startsWith('flow__'))).toBe(false);
       const flowNames = ['flow__disk_cleanup', 'flow__sweep_offline', 'flow__weekly_report'];
       const withFlows = [...flagOnNames, ...flowNames];
-      expect(bytes(renderAlwaysOnIndex(flagOnNames))).toBe(2551);
+      expect(bytes(renderAlwaysOnIndex(flagOnNames))).toBe(2528);
       expect(renderAlwaysOnIndex(withFlows)).toBe(renderAlwaysOnIndex(flagOnNames));
       expect(renderDomainBlock('scripts', withFlows)).toBe(renderDomainBlock('scripts', flagOnNames));
       expect(renderToolIndexByDomain(withFlows)).not.toMatch(/flow__/);

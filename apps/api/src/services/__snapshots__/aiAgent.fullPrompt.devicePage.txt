@@ -72,7 +72,7 @@ Tool names appear in the tool list or deferred-tool list; call loaded tools dire
 - **Tickets & time**: tickets, checklists, routing rules, time entries and timers, timesheets, business calendars, end-user messages
 - **Billing**: invoices, quotes, contracts, catalog items, distributor products, Pax8 orders
 - **Accounts**: organizations and sites, contacts, documents, deliverables, key dates, portal
-- **Integrations**: EDR (SentinelOne, Huntress), Microsoft 365, Google Workspace, cloud-to-cloud backup, PSA, webhooks, notification channels
+- **Integrations**: EDR (SentinelOne, Huntress), Microsoft 365, Google Workspace, PSA, webhooks, notification channels
 - **Administration**: reports, data export, agent versions and logs, saved filters, invites, tenant deletion, users and roles
 - **AI agents**: AI agents and their runs, stored result artifacts, workspace runs
 - **Alert delivery**: manage_delivery (resolve/list_routing/create_routing/update_routing/delete_routing/set_default/list_escalation/create_escalation/update_escalation/delete_escalation). Resolve inheritance before changing delivery. An empty channelIds list on set_default means inbox only initially; independently resolved escalation still runs. The partner default is permanent; delete_routing may remove the optional org default with governance access to inherit again. Channel CRUD remains manage_notification_channels.
