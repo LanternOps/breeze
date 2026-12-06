@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -38,8 +39,9 @@ const maxOwnerKeyLen = 200
 // linuxAccountFacts is what the Linux owner key is derived from besides the
 // kernel uid: the account's current name and its home directory's inode.
 type linuxAccountFacts struct {
-	Username  string
-	HomeInode uint64
+	Username      string
+	HomeInode     uint64
+	HomeBirthTime *time.Time
 }
 
 // ownerKeySources are the platform lookups behind OwnerKeyForSession. The
@@ -230,9 +232,10 @@ type linuxEpochFile struct {
 }
 
 type linuxEpochAccount struct {
-	Username  string `json:"username"`
-	HomeInode uint64 `json:"homeInode"`
-	Epoch     string `json:"epoch"`
+	Username      string     `json:"username"`
+	HomeInode     uint64     `json:"homeInode"`
+	HomeBirthTime *time.Time `json:"homeBirthTime,omitempty"`
+	Epoch         string     `json:"epoch"`
 }
 
 // Read under the broker's lock on every lookup. A missing file starts
@@ -272,7 +275,9 @@ func (k *ownerKeyState) epochFor(uid uint32, facts linuxAccountFacts) (string, e
 	}
 	id := strconv.FormatUint(uint64(uid), 10)
 	acct := data.Accounts[id]
-	if acct.Username == facts.Username && acct.HomeInode == facts.HomeInode {
+	sameBirth := acct.HomeBirthTime == nil && facts.HomeBirthTime == nil ||
+		acct.HomeBirthTime != nil && facts.HomeBirthTime != nil && acct.HomeBirthTime.Equal(*facts.HomeBirthTime)
+	if sameBirth && acct.Username == facts.Username && acct.HomeInode == facts.HomeInode {
 		if epoch, err := uuid.Parse(acct.Epoch); err == nil && epoch.Version() == 4 && epoch.String() == acct.Epoch {
 			return acct.Epoch, nil
 		}
@@ -281,7 +286,7 @@ func (k *ownerKeyState) epochFor(uid uint32, facts linuxAccountFacts) (string, e
 	if err != nil {
 		return "", err
 	}
-	next := linuxEpochAccount{Username: facts.Username, HomeInode: facts.HomeInode, Epoch: epoch.String()}
+	next := linuxEpochAccount{Username: facts.Username, HomeInode: facts.HomeInode, HomeBirthTime: facts.HomeBirthTime, Epoch: epoch.String()}
 	data.Accounts[id] = next
 	if err := persistLinuxEpochs(k.accountsPath, data); err != nil {
 		return "", err

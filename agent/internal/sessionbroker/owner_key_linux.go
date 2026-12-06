@@ -5,9 +5,10 @@ package sessionbroker
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
-	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func platformOwnerKeySources() ownerKeySources {
@@ -28,13 +29,34 @@ func linuxAccountForUID(uid uint32) (linuxAccountFacts, error) {
 	if err != nil {
 		return linuxAccountFacts{}, err
 	}
-	fi, err := os.Stat(home)
+	return linuxHomeFacts(name, home)
+}
+
+func linuxHomeFacts(name, home string) (linuxAccountFacts, error) {
+	fd, err := unix.Open(home, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return linuxAccountFacts{}, fmt.Errorf("home directory: %w", err)
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok || !fi.IsDir() {
-		return linuxAccountFacts{}, errors.New("home directory is not a directory")
+	defer unix.Close(fd)
+	var stat unix.Statx_t
+	err = unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_INO|unix.STATX_BTIME, &stat)
+	facts := linuxAccountFacts{Username: name}
+	if err == nil {
+		if stat.Mask&unix.STATX_BTIME != 0 {
+			birth := time.Unix(stat.Btime.Sec, int64(stat.Btime.Nsec)).UTC()
+			facts.HomeBirthTime = &birth
+		}
+		if stat.Mask&unix.STATX_INO != 0 {
+			facts.HomeInode = stat.Ino
+			return facts, nil
+		}
+	} else if !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.EOPNOTSUPP) && !errors.Is(err, unix.EPERM) {
+		return linuxAccountFacts{}, err
 	}
-	return linuxAccountFacts{Username: name, HomeInode: uint64(st.Ino)}, nil //nolint:unconvert // Ino width differs by arch
+	var basic unix.Stat_t
+	if err := unix.Fstat(fd, &basic); err != nil {
+		return linuxAccountFacts{}, err
+	}
+	facts.HomeInode = uint64(basic.Ino)
+	return facts, nil
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/config"
+	"github.com/breeze-rmm/agent/internal/helper"
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
@@ -28,7 +29,6 @@ type fakePrincipalAPI struct {
 	afterMint func()
 	failMint  error
 	n         int
-	now       func() time.Time
 }
 
 func (f *fakePrincipalAPI) mintPrincipalToken(_ context.Context, req principalMintRequest) (principalMintResult, error) {
@@ -45,7 +45,7 @@ func (f *fakePrincipalAPI) mintPrincipalToken(_ context.Context, req principalMi
 	return principalMintResult{
 		IssuanceID: fmt.Sprintf("iss-%d", f.n),
 		Token:      fmt.Sprintf("brz_p_secret-%d", f.n),
-		ExpiresAt:  f.now().Add(principalTokenTTL),
+		Lifetime:   principalTokenTTL,
 	}, nil
 }
 
@@ -88,7 +88,7 @@ func newPrincipalHarness(t *testing.T) *principalHarness {
 		clock:  time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC),
 		owners: map[*sessionbroker.Session]principalOwner{},
 	}
-	h.api = &fakePrincipalAPI{now: func() time.Time { return h.clock }}
+	h.api = &fakePrincipalAPI{}
 	h.m = newPrincipalTokenManager(h.api,
 		func() []*sessionbroker.Session { return h.sessions },
 		func(s *sessionbroker.Session) (principalOwner, bool) {
@@ -382,10 +382,12 @@ func TestPrincipalTokens_MintFinishingAfterCloseIsRevoked(t *testing.T) {
 
 func TestPrincipalTokens_NeverMintsWhileAssistClaimIsZero(t *testing.T) {
 	h := newPrincipalHarness(t)
-	hb := &Heartbeat{principalTokens: h.m}
+	hb := &Heartbeat{principalTokens: h.m, helperMgr: helper.New(context.Background(), nil, nil, "", helper.WithMachineInstallOwner(true))}
+	h.addSession(t, "a", 1, "owner")
 	h.m.capable = hb.hasPrincipalCapableAssist
 	hb.applyAssistIdentity(&HeartbeatResponse{AssistIdentity: &AssistIdentityDirective{Mint: true}})
-	if h.m.mintAllowedNow() {
+	h.m.reconcile()
+	if h.api.mintCount() != 0 || h.m.mintAllowedNow() {
 		t.Fatal("a server mint directive must not enable minting while this agent claims protocol 0")
 	}
 }
@@ -511,7 +513,7 @@ func TestPrincipalAPI_MintAndRevokeWireFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.IssuanceID != "iss-9" || res.Token != leakToken || !res.ExpiresAt.Equal(expires) {
+	if res.IssuanceID != "iss-9" || res.Token != leakToken || res.Lifetime < time.Hour-2*time.Second || res.Lifetime > time.Hour {
 		t.Fatal("wrong issuance, credential or expiry in mint response")
 	}
 	if err := api.revokePrincipalToken(context.Background(), "iss-9"); err != nil {
@@ -552,7 +554,7 @@ func TestPrincipalTokens_TokenNeverInLogsOrErrors(t *testing.T) {
 	api := heartbeatPrincipalAPI{h: principalTestHeartbeat(p.srv.URL)}
 	api.h.setHTTPClient(p.srv.Client())
 	h := newPrincipalHarness(t)
-	future := h.clock.Add(time.Hour).UTC().Format(time.RFC3339)
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	answers := []struct {
 		status int
 		body   string

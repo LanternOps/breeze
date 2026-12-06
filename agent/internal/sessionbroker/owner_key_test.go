@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 )
@@ -334,5 +335,32 @@ func TestPrincipalTokenAdvertisementOnAdmittedSession(t *testing.T) {
 		if shouldForwardUnsolicitedHelperMessage(s, &ipc.Envelope{Type: ipc.TypeHelperPrincipalToken}) {
 			t.Fatal("principal token frame is outbound only")
 		}
+	}
+}
+
+func TestOwnerKeyLinuxBirthTimeContinuity(t *testing.T) {
+	first := time.Unix(123, 0).UTC()
+	later := first.Add(time.Nanosecond)
+	for _, tc := range []struct {
+		name      string
+		old, next *time.Time
+		same      bool
+	}{
+		{"unavailable", nil, nil, true},
+		{"unchanged", &first, &first, true},
+		{"reused inode", &first, &later, false},
+		{"newly available", nil, &first, false},
+		{"newly unavailable", &first, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "assist-accounts.json")
+			key := func(birth *time.Time) string {
+				a := linuxAccountFacts{Username: "alice", HomeInode: 42, HomeBirthTime: birth}
+				return mustLinuxKey(t, linuxBroker(t, path, fakeLinuxAccounts{1000: a}), linuxOwnerSession(1000))
+			}
+			if (key(tc.old) == key(tc.next)) != tc.same {
+				t.Fatal("unexpected continuity for reused inode")
+			}
+		})
 	}
 }

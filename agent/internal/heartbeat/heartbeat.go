@@ -2911,6 +2911,10 @@ func (h *Heartbeat) Stop() {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 
+		if h.principalTokens != nil {
+			h.principalTokens.shutdown(ctx)
+		}
+
 		// Linux desktop helpers (#12117) are stopped first and synchronously
 		// (bounded to 5 s): every unit is collected and every hosted desktop
 		// session reported ended while the broker and the API link are still
@@ -5903,7 +5907,6 @@ func (h *Heartbeat) sendHeartbeat() {
 	payload.setBackupProtocols(h.backupProtocols())
 	payload.setECHStatus(echStatus)
 	payload.SecurityCapabilities.PamLifetimeProtocolVersion = h.pamLifetimeProtocolVersion()
-	payload.SecurityCapabilities.AssistPrincipalProtocolVersion = assistPrincipalProtocolFor(payload.HelperVersion, minPrincipalCapableAssistVersion)
 	pamReconciliation := h.pamReconciliationStatus()
 	payload.SecurityCapabilities.PamReconciliation = &pamReconciliation
 	if componentVersions, complete := h.rollbackComponentVersions(); complete {
@@ -6050,6 +6053,11 @@ func (h *Heartbeat) postHeartbeat(baseURL string, payload *HeartbeatPayload) boo
 // the control plane that actually issued them.
 func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (*HeartbeatResponse, bool) {
 	payload.ServerURL = baseURL
+	// A backup probe may reuse a payload. Recheck the installed build on every POST.
+	payload.SecurityCapabilities.AssistPrincipalProtocolVersion = 0
+	if h.principalTokens != nil && h.principalTokens.capable() {
+		payload.SecurityCapabilities.AssistPrincipalProtocolVersion = assistPrincipalProtocolCurrent
+	}
 	// Fresh per POST: the backup probe reuses the primary's payload and must
 	// carry the episode the primary's failure just started (#8868).
 	sentBlock := h.blocks.Report()

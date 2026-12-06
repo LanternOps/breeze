@@ -2,23 +2,8 @@ package heartbeat
 
 // Per-person Assist credentials (#13240 W04, Task 18).
 //
-// The agent asks the API for a short-lived credential bound to the account
-// signed in to an Assist session, and hands it to that session only. It does
-// so when every one of these holds:
-//
-//   - the session has the assist scope and advertised
-//     principalTokenProtocolVersion >= 1 at auth;
-//   - the broker can attest the session's account (OwnerKeyForSession);
-//   - the last heartbeat answered assistIdentity.mint, and this agent itself
-//     claimed assistPrincipalProtocolVersion 1 (an installed Assist build at
-//     or above minPrincipalCapableAssistVersion).
-//
-// It refreshes at 80 % of the credential's lifetime, revokes the exact
-// issuance when the session closes, and tells Assist "no credential now" (an
-// empty token) once a credential expires without a successful refresh.
-//
-// The credential value is never logged, never put in an error and never
-// stored: it passes from the mint response straight into the IPC frame.
+// HTTPS mint/revoke and heartbeat capability negotiation. Owner-scoped
+// in-memory issuance and connection lifecycle live in principal_manager.go.
 
 import (
 	"bytes"
@@ -31,7 +16,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/mod/semver"
@@ -92,8 +76,12 @@ func assistPrincipalProtocolFor(installed, minCapable string) int {
 }
 
 func (h *Heartbeat) hasPrincipalCapableAssist() bool {
-	return minPrincipalCapableAssistVersion != "" && h.helperMgr != nil &&
-		assistPrincipalProtocolFor(h.helperMgr.InstalledVersion(), minPrincipalCapableAssistVersion) == assistPrincipalProtocolCurrent
+	return h.hasPrincipalCapableAssistAt(minPrincipalCapableAssistVersion)
+}
+
+func (h *Heartbeat) hasPrincipalCapableAssistAt(minimum string) bool {
+	return minimum != "" && h.helperMgr != nil &&
+		assistPrincipalProtocolFor(h.helperMgr.TrustedInstalledVersion(), minimum) == assistPrincipalProtocolCurrent
 }
 
 // AssistIdentityDirective is HeartbeatResponse.assistIdentity: whether this
@@ -159,272 +147,13 @@ type principalMintRequest struct {
 type principalMintResult struct {
 	IssuanceID string
 	Token      string
-	ExpiresAt  time.Time
+	Lifetime   time.Duration
 }
 
 // principalTokenAPI is the API side: mint and revoke.
 type principalTokenAPI interface {
 	mintPrincipalToken(ctx context.Context, req principalMintRequest) (principalMintResult, error)
 	revokePrincipalToken(ctx context.Context, issuanceID string) error
-}
-
-// principalSessionState is one Assist session's credential bookkeeping. It
-// holds the issuance id and timing only, never the credential.
-type principalSessionState struct {
-	ownerKey   string
-	issuanceID string
-	hasToken   bool // Assist holds a credential that has not expired
-	expiresAt  time.Time
-	refreshAt  time.Time
-	failures   int
-	retryAt    time.Time
-	inflight   bool
-	delivery   sync.Mutex // orders expiry and refresh frames on this connection
-}
-
-type principalTokenManager struct {
-	capable  func() bool
-	api      principalTokenAPI
-	sessions func() []*sessionbroker.Session
-	owner    func(*sessionbroker.Session) (principalOwner, bool)
-	now      func() time.Time
-	// Network work runs outside the heartbeat and broker callbacks.
-	async func(func())
-	stop  <-chan struct{}
-	wake  chan struct{}
-
-	startOnce sync.Once
-
-	mu          sync.Mutex
-	mintAllowed bool
-	generation  uint64
-	states      map[*sessionbroker.Session]*principalSessionState
-}
-
-func newPrincipalTokenManager(api principalTokenAPI, sessions func() []*sessionbroker.Session, owner func(*sessionbroker.Session) (principalOwner, bool)) *principalTokenManager {
-	return &principalTokenManager{
-		api:      api,
-		sessions: sessions,
-		owner:    owner,
-		now:      time.Now,
-		async:    func(f func()) { go f() },
-		wake:     make(chan struct{}, 1),
-		states:   map[*sessionbroker.Session]*principalSessionState{},
-	}
-}
-
-// setMintAllowed records the heartbeat's decision. The first time minting is
-// allowed the manager's loop starts; until then no goroutine runs.
-func (m *principalTokenManager) setMintAllowed(allowed bool) {
-	m.mu.Lock()
-	if m.mintAllowed != allowed {
-		m.generation++
-	}
-	m.mintAllowed = allowed
-	m.mu.Unlock()
-	if allowed && m.stop != nil {
-		m.startOnce.Do(func() { go m.run(m.stop) })
-	}
-	m.poke()
-}
-
-func (m *principalTokenManager) poke() {
-	select {
-	case m.wake <- struct{}{}:
-	default:
-	}
-}
-
-// sessionAuthenticated asks for a pass soon, so a new Assist session gets its
-// credential without waiting for the next tick.
-func (m *principalTokenManager) sessionAuthenticated(*sessionbroker.Session) { m.poke() }
-
-// sessionClosed forgets the session and revokes its current issuance.
-func (m *principalTokenManager) sessionClosed(s *sessionbroker.Session) {
-	if s == nil {
-		return
-	}
-	m.mu.Lock()
-	st := m.states[s]
-	delete(m.states, s)
-	issuance := ""
-	if st != nil {
-		issuance = st.issuanceID
-	}
-	m.mu.Unlock()
-	m.revokeAsync(issuance)
-}
-
-func (m *principalTokenManager) revokeAsync(issuanceID string) {
-	if issuanceID == "" {
-		return
-	}
-	m.async(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), principalRequestTimeout)
-		defer cancel()
-		if err := m.api.revokePrincipalToken(ctx, issuanceID); err != nil {
-			log.Warn("assist credential revoke failed; issuance will expire")
-		}
-	})
-}
-
-func (m *principalTokenManager) run(stop <-chan struct{}) {
-	ticker := time.NewTicker(principalTokenTick)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-ticker.C:
-		case <-m.wake:
-		}
-		m.reconcile()
-	}
-}
-
-func eligibleForPrincipalToken(s *sessionbroker.Session) bool {
-	return s != nil && !s.IsClosed() && shouldPushHelperToken(s.AllowedScopes) && s.PrincipalTokenProtocolVersion >= 1
-}
-
-// Each connection has at most one mint in flight. A slow directory or server
-// lookup for one connection must not delay another connection's expiry.
-func (m *principalTokenManager) reconcile() {
-	for _, s := range m.sessions() {
-		if !eligibleForPrincipalToken(s) {
-			continue
-		}
-		m.mu.Lock()
-		st := m.states[s]
-		if st == nil && m.mintAllowed && !s.IsClosed() {
-			st = &principalSessionState{}
-			m.states[s] = st
-		}
-		m.mu.Unlock()
-		if st == nil {
-			continue
-		}
-		st.delivery.Lock()
-		m.mu.Lock()
-		now := m.now()
-		allowed := m.mintAllowed
-		generation := m.generation
-		clear := st.hasToken && (!allowed || !now.Before(st.expiresAt))
-		var revoke string
-		if clear {
-			if !allowed {
-				revoke = st.issuanceID
-			}
-			st.issuanceID, st.hasToken = "", false
-		}
-		due := m.states[s] == st && allowed && !st.inflight && !now.Before(st.retryAt) &&
-			(!st.hasToken || !now.Before(st.refreshAt))
-		if due {
-			st.inflight = true
-		}
-		m.mu.Unlock()
-		if clear {
-			m.push(s, ipc.HelperPrincipalToken{})
-		}
-		st.delivery.Unlock()
-		m.revokeAsync(revoke)
-		if due {
-			m.async(func() { m.mintFor(s, st, generation) })
-		}
-	}
-}
-
-func (m *principalTokenManager) failLocked(st *principalSessionState, now time.Time) {
-	st.inflight = false
-	st.failures++
-	st.retryAt = now.Add(doublingBackoff(st.failures, principalMintRetryMin, principalMintRetryMax))
-}
-
-func (m *principalTokenManager) mintFor(s *sessionbroker.Session, st *principalSessionState, generation uint64) {
-	owner, ok := m.owner(s)
-	m.mu.Lock()
-	current := m.states[s] == st && m.mintAllowed && m.generation == generation
-	m.mu.Unlock()
-	if !current || !ok || !m.capable() || s.IsClosed() {
-		m.invalidate(s, st)
-		return
-	}
-
-	// Bind a connection to its first attested account. A changed account
-	// needs a newly authenticated connection.
-	m.mu.Lock()
-	changed := st.ownerKey != "" && st.ownerKey != owner.key
-	if !changed {
-		st.ownerKey = owner.key
-	}
-	m.mu.Unlock()
-	if changed {
-		m.invalidate(s, st)
-		_ = s.Close()
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), principalRequestTimeout)
-	res, err := m.api.mintPrincipalToken(ctx, principalMintRequest{
-		PrincipalKey: owner.key, PrincipalKind: owner.kind,
-		DisplayUsername: owner.display, WinSessionID: owner.winSessionID,
-	})
-	cancel()
-	if err != nil {
-		m.mu.Lock()
-		m.failLocked(st, m.now())
-		m.mu.Unlock()
-		log.Warn("assist credential mint failed; will retry")
-		return
-	}
-	verified, ok := m.owner(s)
-	capable := m.capable()
-	st.delivery.Lock()
-	m.mu.Lock()
-	now := m.now()
-	if m.states[s] != st || m.generation != generation || !m.mintAllowed || s.IsClosed() ||
-		!ok || verified.key != owner.key || !capable || !res.ExpiresAt.After(now) {
-		m.mu.Unlock()
-		st.delivery.Unlock()
-		m.revokeAsync(res.IssuanceID)
-		m.invalidate(s, st)
-		return
-	}
-	lifetime := min(res.ExpiresAt.Sub(now), principalTokenTTL)
-	st.inflight, st.hasToken = false, true
-	st.failures, st.retryAt = 0, time.Time{}
-	st.issuanceID = res.IssuanceID
-	st.expiresAt = now.Add(lifetime)
-	st.refreshAt = now.Add(lifetime * principalRefreshNumerator / principalRefreshDenominator)
-	expiresAt := st.expiresAt
-	m.mu.Unlock()
-	m.push(s, ipc.HelperPrincipalToken{Token: res.Token, ExpiresAt: expiresAt.UTC().Format(time.RFC3339Nano), DisplayName: verified.display})
-	st.delivery.Unlock()
-}
-
-// invalidate clears an issuance when attestation or authorization changes.
-func (m *principalTokenManager) invalidate(s *sessionbroker.Session, st *principalSessionState) {
-	st.delivery.Lock()
-	defer st.delivery.Unlock()
-	m.mu.Lock()
-	if m.states[s] != st {
-		m.mu.Unlock()
-		return
-	}
-	issuance := st.issuanceID
-	st.issuanceID, st.hasToken = "", false
-	m.failLocked(st, m.now())
-	m.mu.Unlock()
-	if issuance != "" {
-		m.revokeAsync(issuance)
-		m.push(s, ipc.HelperPrincipalToken{})
-	}
-}
-
-func (m *principalTokenManager) push(s *sessionbroker.Session, frame ipc.HelperPrincipalToken) {
-	if err := s.SendNotify("", ipc.TypeHelperPrincipalToken, frame); err != nil {
-		log.Warn("assist credential delivery failed; closing session")
-		_ = s.Close()
-		m.sessionClosed(s)
-	}
 }
 
 // heartbeatPrincipalAPI calls the agent's assist-credentials routes with the
@@ -496,7 +225,11 @@ func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req princ
 	if err != nil {
 		return principalMintResult{}, errors.New("assist credential mint: bad expiry")
 	}
-	return principalMintResult{IssuanceID: out.IssuanceID, Token: out.Token, ExpiresAt: expiresAt}, nil
+	lifetime := principalTokenTTL
+	if serverNow, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		lifetime = min(lifetime, expiresAt.Sub(serverNow))
+	}
+	return principalMintResult{IssuanceID: out.IssuanceID, Token: out.Token, Lifetime: lifetime}, nil
 }
 
 func (a heartbeatPrincipalAPI) revokePrincipalToken(ctx context.Context, issuanceID string) error {
