@@ -1,6 +1,6 @@
 import { ERROR_CODES } from '@breeze/shared';
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 
@@ -173,3 +173,43 @@ export async function findPartnerGroupRefs(filter: unknown): Promise<string[]> {
   }
   return findPartnerOwnedGroupIds(refs);
 }
+
+// ---------------------------------------------------------------------------
+// Time-relative rules (#13184 C5)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fields whose value changes with the clock alone: a device can join or
+ * leave a group with such a rule when nothing about it is written.
+ */
+export const TIME_RELATIVE_FIELDS = ['daysSinceLastSeen', 'daysSinceEnrolled', 'logShippingFailing'] as const;
+const TIME_RELATIVE_OPERATORS = ['withinLast', 'notWithinLast'] as const;
+
+/**
+ * Whether any condition of the rule, at any depth, compares against the
+ * current time: a `withinLast` / `notWithinLast` operator or a field in
+ * `TIME_RELATIVE_FIELDS`. The sweep (jobs/timeRelativeGroupSweep.ts) finds
+ * these groups with `TIME_RELATIVE_GROUP_SQL`, which answers the same.
+ */
+export function filterHasTimeRelativeRule(filter: unknown): boolean {
+  if (!filter || typeof filter !== 'object') return false;
+  const node = filter as FilterNode;
+  if (typeof node.field === 'string' && (TIME_RELATIVE_FIELDS as readonly string[]).includes(node.field)) return true;
+  if (typeof node.field === 'string' && typeof node.operator === 'string'
+    && (TIME_RELATIVE_OPERATORS as readonly string[]).includes(node.operator)) return true;
+  return Array.isArray(node.conditions) && node.conditions.some(filterHasTimeRelativeRule);
+}
+
+/**
+ * `filterHasTimeRelativeRule` as a predicate on `device_groups.filter_conditions`,
+ * for the sweep's discovery query. Parity with the function is proved by
+ * groupFilterRefs.timeRelative.integration.test.ts.
+ */
+export const TIME_RELATIVE_GROUP_SQL: SQL = sql.raw(`jsonb_path_exists(device_groups.filter_conditions, '${[
+  'lax $.** ? (',
+  [
+    ...TIME_RELATIVE_FIELDS.map((field) => `@.field == "${field}"`),
+    ...TIME_RELATIVE_OPERATORS.map((operator) => `(@.operator == "${operator}" && exists(@.field))`),
+  ].join(' || '),
+  ')',
+].join('')}')`);

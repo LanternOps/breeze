@@ -344,6 +344,12 @@ export const JOB_SCHEDULES = {
   // each enqueued group head adds up to 15 min of its own jitter. :24 on
   // hours 5,11,17,23 is unused in this lane and outside the ≡0 (mod 5) ticks.
   'partner-group-evaluation-sweep': '24 5,11,17,23 * * *',
+  // Device groups absorb saved filters W1a (#13184 C5): queues an evaluation
+  // of every dynamic group with a time-relative rule, four times an hour, so
+  // those rules lag the clock by at most 15 minutes. Sub-hourly, so it is not
+  // in the coarse collision check; the ≡ 2 (mod 5) lane minutes with the
+  // fewest coarse neighbours.
+  'device-group-time-relative-sweep': '12,27,42,57 * * * *',
   // Portal registration W5 (#11382) — hourly re-check of verified customer
   // domains; each row is only re-checked once ~23 h old, so the tick bounds how
   // late a daily re-check runs. :39 is free in every hour.

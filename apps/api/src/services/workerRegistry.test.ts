@@ -99,6 +99,7 @@ const EXPECTED_WORKER_NAMES = [
   'partnerGroupEvaluationJobs',
   // Device groups absorb saved filters W1a (#13184): org-group evaluation queue.
   'orgGroupEvaluationJobs',
+  'timeRelativeGroupSweep',
   'browserSecurityWorker', 'c2cBackupWorker', 'backupSlaWorker', 'drExecutionWorker',
   'recoveryMediaWorker', 'warrantyWorker', 'ssoDomainRecheckWorker', 'portalDomainRecheckWorker',
   'incidentCorrelationWorker', 'incidentTimelineEnricher', 'incidentSlaMonitor', 'staleCommandReaper',
