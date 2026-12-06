@@ -298,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Entidades de serviço"
       },
-      "alertTemplates": {
-        "title": "Modelos de alerta"
-      },
       "plan": {
         "title": "Plano e recursos",
         "description": "Seu plano, quais recursos ele inclui e de onde vem cada um."
