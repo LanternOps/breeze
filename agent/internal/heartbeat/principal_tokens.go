@@ -12,11 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/mod/semver"
 
@@ -186,19 +188,69 @@ func (a heartbeatPrincipalAPI) post(ctx context.Context, suffix string, body any
 		return nil, errors.New("assist credential transport failed")
 	}
 	if delay := httputil.ParseRetryAfter(resp.Header, time.Now()); delay > 0 &&
-		(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
+		(resp.StatusCode == http.StatusServiceUnavailable || suffix != "" && resp.StatusCode == http.StatusTooManyRequests) {
 		a.h.noteLoopAnswer(http.MethodPost, target, &httputil.RetryableStatusError{RetryAt: time.Now().Add(delay)})
 	}
 	return resp, nil
 }
 
+var errAssistIdentityOff = errors.New("assist credential mint disabled")
+
+// A negative delay selects the next rolling-window slot. A valid zero delay
+// leaves only the agent's own interval and rolling budgets in force.
+type principalRateLimit struct{ delay time.Duration }
+
+func (*principalRateLimit) Error() string { return "assist credential mint refused: HTTP 429" }
+
+func principalRateLimitFrom(h http.Header) *principalRateLimit {
+	value := strings.TrimSpace(h.Get("Retry-After"))
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+		const maxSeconds = uint64(math.MaxInt64 / int64(time.Second))
+		return &principalRateLimit{delay: time.Duration(min(seconds, maxSeconds)) * time.Second}
+	}
+	retry, err := http.ParseTime(value)
+	if err != nil {
+		return &principalRateLimit{delay: -1}
+	}
+	serverNow, err := http.ParseTime(h.Get("Date"))
+	if err != nil {
+		serverNow = time.Now()
+	}
+	return &principalRateLimit{delay: max(0, retry.Sub(serverNow))}
+}
+
+// The API string validator measures UTF-16 code units. Slice only between
+// complete Unicode characters, including supplementary characters.
+func principalDisplayName(name string) string {
+	units := 0
+	for i, r := range name {
+		units += utf16.RuneLen(r)
+		if units > 256 {
+			return name[:i]
+		}
+	}
+	return name
+}
+
 func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req principalMintRequest) (principalMintResult, error) {
+	req.DisplayUsername = principalDisplayName(req.DisplayUsername)
 	resp, err := a.post(ctx, "", req)
 	if err != nil {
 		return principalMintResult{}, err
 	}
 	defer resp.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, principalResponseMaxBytes+1))
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return principalMintResult{}, principalRateLimitFrom(resp.Header)
+	}
+	if resp.StatusCode == http.StatusForbidden && readErr == nil && len(body) <= principalResponseMaxBytes {
+		var denied struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(body, &denied) == nil && denied.Code == "assist_identity_off" {
+			return principalMintResult{}, errAssistIdentityOff
+		}
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return principalMintResult{}, fmt.Errorf("assist credential mint refused: HTTP %d", resp.StatusCode)
 	}

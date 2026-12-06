@@ -364,3 +364,15 @@ func TestOwnerKeyLinuxBirthTimeContinuity(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnerKeyWindowsSIDSubAuthorityCount(t *testing.T) {
+	b := ownerKeyTestBroker(t, "windows", ownerKeySources{})
+	b.SetConsoleSessionIDFunc(func() string { return "1" })
+	for _, n := range []int{0, 1, 15, 16} {
+		sid := "S-1-5" + strings.Repeat("-42", n)
+		_, _, _, ok := b.OwnerKeyForSession(windowsOwnerSession(sid, "1", true))
+		if ok != (n >= 1 && n <= 15) {
+			t.Errorf("%d sub-authorities: admitted=%v", n, ok)
+		}
+	}
+}

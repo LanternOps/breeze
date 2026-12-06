@@ -327,9 +327,11 @@ func TestPrincipalTokens_PushesEmptyTokenAfterExpiryWhenMintFails(t *testing.T) 
 func TestPrincipalTokens_RetryBackoffDoublesToFiveMinutes(t *testing.T) {
 	h := newPrincipalHarness(t)
 	h.addSession(t, "a", 1, "lin:1000:e1")
-	h.api.failMint = errors.New("status 503")
 	h.m.setMintAllowed(true)
-	h.m.reconcile() // attempt 1 at t0
+	h.m.reconcile()
+	// Exercise the full retry schedule on a held credential.
+	h.api.failMint = errors.New("status 503")
+	h.advance(48 * time.Minute)
 	want := []time.Duration{10 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second, 160 * time.Second, 5 * time.Minute, 5 * time.Minute}
 	for i, gap := range want {
 		before := h.api.mintCount()

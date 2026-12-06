@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -19,13 +20,12 @@ type principalConnection struct {
 }
 
 type principalLease struct {
-	owner                         principalOwner
-	members                       map[*principalConnection]bool
-	issuance                      string
-	token                         *secmem.SecureString
-	expiresAt, refreshAt, retryAt time.Time
-	failures                      int
-	inflight                      bool
+	owner                principalOwner
+	members              map[*principalConnection]bool
+	issuance             string
+	token                *secmem.SecureString
+	expiresAt, refreshAt time.Time
+	inflight             bool
 }
 
 func (l *principalLease) forgetToken() {
@@ -35,17 +35,6 @@ func (l *principalLease) forgetToken() {
 	l.issuance = ""
 	l.token = nil
 }
-
-type mintAttempt struct {
-	key string
-	at  time.Time
-}
-
-const (
-	principalHourlyBudget   = 48
-	principalNewOwnerBudget = 24
-	principalOwnerInterval  = 10 * time.Second
-)
 
 type principalTokenManager struct {
 	capable   func() bool
@@ -66,7 +55,8 @@ type principalTokenManager struct {
 	generation           uint64
 	connections          map[*sessionbroker.Session]*principalConnection
 	leases               map[string]*principalLease
-	attempts             []mintAttempt
+	attempts             []time.Time
+	ownerStates          map[string]*principalOwnerState
 	// Retirements are registered under the same lock that forgets the token.
 	// The value is true once the revoke worker has been dispatched.
 	revokes map[string]bool
@@ -80,6 +70,7 @@ func newPrincipalTokenManager(api principalTokenAPI, sessions func() []*sessionb
 		ctx: ctx, cancel: cancel,
 		connections: make(map[*sessionbroker.Session]*principalConnection),
 		leases:      make(map[string]*principalLease),
+		ownerStates: make(map[string]*principalOwnerState),
 		revokes:     make(map[string]bool),
 	}
 }
@@ -90,23 +81,29 @@ func (m *principalTokenManager) setMintAllowed(allowed bool) {
 		m.mu.Unlock()
 		return
 	}
-	if m.mintAllowed != allowed {
-		m.generation++
-		m.mintAllowed = allowed
-		if !allowed {
-			for _, l := range m.leases {
-				m.retireLocked(l)
-				l.retryAt = time.Time{}
-				l.failures = 0
-			}
-		}
-	}
+	m.setMintAllowedLocked(allowed)
 	m.mu.Unlock()
 	m.flushRevokes()
 	if allowed && m.stop != nil {
 		m.startOnce.Do(func() { go m.run(m.stop) })
 	}
 	m.poke()
+}
+
+func (m *principalTokenManager) setMintAllowedLocked(allowed bool) {
+	if m.mintAllowed == allowed {
+		return
+	}
+	m.generation++
+	m.mintAllowed = allowed
+	if !allowed {
+		for _, l := range m.leases {
+			m.retireLocked(l)
+		}
+		for _, s := range m.ownerStates {
+			s.resetFailures()
+		}
+	}
 }
 
 func (m *principalTokenManager) poke() {
@@ -151,7 +148,7 @@ func (m *principalTokenManager) retireLocked(l *principalLease) {
 	l.forgetToken()
 }
 
-func (m *principalTokenManager) detachLocked(c *principalConnection) {
+func (m *principalTokenManager) detachLocked(c *principalConnection, resetFailures bool) {
 	l := c.lease
 	if l == nil {
 		return
@@ -160,8 +157,9 @@ func (m *principalTokenManager) detachLocked(c *principalConnection) {
 	delete(l.members, c)
 	if len(l.members) == 0 {
 		m.retireLocked(l)
-		l.retryAt = time.Time{}
-		l.failures = 0
+		if s := m.ownerStates[l.owner.key]; resetFailures && s != nil {
+			s.resetFailures()
+		}
 		if !l.inflight {
 			delete(m.leases, l.owner.key)
 		}
@@ -171,7 +169,7 @@ func (m *principalTokenManager) detachLocked(c *principalConnection) {
 func (m *principalTokenManager) sessionClosed(s *sessionbroker.Session) {
 	m.mu.Lock()
 	if c := m.connections[s]; c != nil {
-		m.detachLocked(c)
+		m.detachLocked(c, false)
 		delete(m.connections, s)
 	}
 	m.mu.Unlock()
@@ -202,9 +200,10 @@ func (m *principalTokenManager) reconcile() {
 	var due []*principalLease
 	generation := m.generation
 	now := m.now()
+	m.pruneOwnerStatesLocked(now)
 	if m.mintAllowed {
 		for _, l := range m.leases {
-			if len(l.members) == 0 || l.inflight || now.Before(l.retryAt) || l.token != nil && now.Before(l.refreshAt) {
+			if len(l.members) == 0 || l.inflight || l.token != nil && now.Before(l.refreshAt) {
 				continue
 			}
 			if !m.mintBudgetAvailableLocked(l, now) {
@@ -249,7 +248,7 @@ func (m *principalTokenManager) syncConnection(c *principalConnection) {
 	changed := ok && c.pinnedKey != "" && owner.key != c.pinnedKey
 	valid := ok && !changed && m.generation == generation && m.mintAllowed && !s.IsClosed()
 	if !valid {
-		m.detachLocked(c)
+		m.detachLocked(c, !s.IsClosed())
 	} else if c.lease == nil {
 		c.pinnedKey = owner.key
 		l := m.leases[owner.key]
@@ -289,7 +288,7 @@ func (m *principalTokenManager) syncConnection(c *principalConnection) {
 		remaining := l.expiresAt.Sub(now)
 		changed = attested && receiver.key != c.pinnedKey
 		if !capable || !attested || changed || remaining <= 0 {
-			m.detachLocked(c)
+			m.detachLocked(c, !s.IsClosed())
 			target = ""
 		} else {
 			// Express the monotonic time remaining on the receiver's current wall clock.
@@ -312,29 +311,6 @@ func (m *principalTokenManager) syncConnection(c *principalConnection) {
 	if changed {
 		_ = s.Close()
 	}
-}
-
-// A rolling hour of attempts bounds state even under connection churn.
-// New issuances cannot consume the last half of the device budget.
-func (m *principalTokenManager) mintBudgetAvailableLocked(l *principalLease, now time.Time) bool {
-	first := 0
-	for first < len(m.attempts) && !m.attempts[first].at.After(now.Add(-time.Hour)) {
-		first++
-	}
-	m.attempts = m.attempts[first:]
-	limit := principalHourlyBudget
-	if l.token == nil {
-		limit = principalNewOwnerBudget
-	}
-	if len(m.attempts) >= limit {
-		return false
-	}
-	for _, a := range m.attempts {
-		if a.key == l.owner.key && now.Sub(a.at) < principalOwnerInterval {
-			return false
-		}
-	}
-	return true
 }
 
 func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
@@ -365,8 +341,9 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 	started := m.now()
 	if verified && !capable && m.generation == generation {
 		m.retireLocked(l)
-		l.failures = 0
-		l.retryAt = time.Time{}
+		if s := m.ownerStates[l.owner.key]; s != nil {
+			s.resetFailures()
+		}
 		m.finishMintLocked(l)
 		members = leaseMembers(l)
 		m.mu.Unlock()
@@ -376,12 +353,15 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 		m.flushRevokes()
 		return
 	}
-	if !capable || m.generation != generation || !m.mintAllowed || len(l.members) == 0 || !m.mintBudgetAvailableLocked(l, started) {
+	var state *principalOwnerState
+	if capable && m.generation == generation && m.mintAllowed && len(l.members) > 0 {
+		state = m.reserveAttemptLocked(l, started)
+	}
+	if state == nil {
 		m.finishMintLocked(l)
 		m.mu.Unlock()
 		return
 	}
-	m.attempts = append(m.attempts, mintAttempt{l.owner.key, started})
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, principalRequestTimeout)
 	res, err := m.api.mintPrincipalToken(ctx, principalMintRequest{PrincipalKey: owner.key, PrincipalKind: owner.kind, DisplayUsername: owner.display, WinSessionID: owner.winSessionID})
@@ -389,24 +369,34 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 	m.mu.Lock()
 	now := m.now()
 	expires := started.Add(min(res.Lifetime, principalTokenTTL))
-	current := m.generation == generation && m.mintAllowed && len(l.members) > 0
+	authorized := m.generation == generation && m.mintAllowed
+	state.lastUsed = now
 	if err == nil {
 		// The server rotated any earlier issuance when this request succeeded.
 		l.forgetToken()
-		if current && expires.After(now) {
+		if authorized && len(l.members) > 0 && expires.After(now) {
 			l.token = secmem.NewSecureString(res.Token)
 			l.issuance = res.IssuanceID
 			l.expiresAt = expires
 			l.refreshAt = started.Add(expires.Sub(started) * principalRefreshNumerator / principalRefreshDenominator)
-			l.failures = 0
-			l.retryAt = time.Time{}
+			state.resetFailures()
 		} else {
 			m.queueRevokeLocked(res.IssuanceID)
 		}
 	}
-	if current && (err != nil || !expires.After(now)) {
-		l.failures++
-		l.retryAt = now.Add(doublingBackoff(l.failures, principalMintRetryMin, principalMintRetryMax))
+	if errors.Is(err, ErrDeferred) {
+		m.refundAttemptLocked(state, started)
+	}
+	var limited *principalRateLimit
+	switch {
+	case errors.As(err, &limited):
+		state.rateLimited(now, limited.delay)
+	case authorized && errors.Is(err, errAssistIdentityOff):
+		m.setMintAllowedLocked(false)
+		m.poke()
+	case authorized && (err != nil || !expires.After(now)):
+		state.failures++
+		state.retryAt = now.Add(doublingBackoff(state.failures, principalMintRetryMin, principalMintRetryMax))
 		log.Warn("assist credential mint failed; will retry")
 	}
 	m.finishMintLocked(l)

@@ -107,7 +107,7 @@ func (b *Broker) OwnerKeyForSession(s *Session) (key string, kind string, displa
 }
 
 // sidPattern is a textual SID: S-1-<authority>-<sub>...
-var sidPattern = regexp.MustCompile(`^S-1-[0-9]+(-[0-9]+)+$`)
+var sidPattern = regexp.MustCompile(`^S-1-[0-9]+(-[0-9]+){1,15}$`)
 
 // windowsServiceSIDs are the built-in service accounts. No person signs in
 // as them, so no per-person credential is minted for them.
