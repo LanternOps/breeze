@@ -31,7 +31,8 @@ export interface HpCmslWriteOptions {
   /**
    * The write turns collection ON where the value in force is currently off or absent. Only the
    * feature-link save sites know this (they compare with the stored link); callers that merely
-   * carry an existing value (assign, copy, create a child, revert) never pass it.
+   * carry an existing value (assign, copy, create a child, revert to a parent's link) never pass it:
+   * while the feature is hidden they follow the same permission and MFA rules as when it is previewed.
    */
   newlyEnables?: boolean;
 }
