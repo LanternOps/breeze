@@ -355,6 +355,29 @@ describe('initialize — helper token availability', () => {
     expect(useChatStore.getState().connectionState).toBe('connected');
   });
 
+  it('Assist no longer asks for a name: the username is the OS account and a typed one is deleted', async () => {
+    const getItem = vi.fn(() => 'Typed Name');
+    const removeItem = vi.fn();
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'read_agent_config') return TAURI_CONFIG;
+      if (cmd === 'helper_token_ready') return true;
+      if (cmd === 'restart_ipc_if_stopped') return false;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    vi.stubGlobal('localStorage', { getItem, setItem: vi.fn(), removeItem });
+    vi.mocked(getTauriInvoke).mockResolvedValue(invoke as never);
+    useChatStore.setState({ connectionState: 'disconnected', connectionError: null, username: null });
+    try {
+      await useChatStore.getState().initialize();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(useChatStore.getState().username).toBe('alice');
+    expect(getItem).not.toHaveBeenCalledWith('breeze-helper-username');
+    expect(removeItem).toHaveBeenCalledWith('breeze-helper-username');
+    expect('setUsername' in useChatStore.getState()).toBe(false);
+  });
+
   // Retry re-runs initialize. If the IPC client stopped after a permanent
   // reject (e.g. on Windows, it started outside the console session), Retry
   // must restart it or it could never receive a token.

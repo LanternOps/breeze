@@ -2,6 +2,7 @@ import { useT } from '../i18n/uiContext';
 import { useCapabilities } from '../shell/capabilities';
 import { usePartnerName } from '../shell/identity';
 import { useShellNav } from '../shell/nav';
+import { useWelcome } from '../welcome/Welcome';
 import { ActionTile, TileIcons } from './ActionTile';
 import { ComputerCard } from './ComputerCard';
 
@@ -15,6 +16,7 @@ export function HomeTab() {
   const caps = useCapabilities();
   const { go } = useShellNav();
   const partner = usePartnerName();
+  const welcome = useWelcome();
 
   return (
     <div className="ws-home" data-testid="home-tab">
@@ -45,6 +47,9 @@ export function HomeTab() {
       </div>
       <footer className="ws-home-footer">
         <span>{partner ? t('home.providedBy', { partnerName: partner }) : t('home.providedByGeneric')}</span>
+        <button type="button" className="ws-link" onClick={welcome.show}>
+          {t('home.whatIsThis')}
+        </button>
       </footer>
     </div>
   );

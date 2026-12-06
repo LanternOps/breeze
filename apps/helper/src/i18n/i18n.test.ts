@@ -102,9 +102,9 @@ describe('locale selection and fallback', () => {
     expect(translate('nope.missing' as never, 'pt-BR')).toBe('nope.missing');
   });
 
-  it('substitutes {name} once and leaves unknown placeholders literal', () => {
-    expect(translate('onboarding.welcome', 'en', { name: '{name} {x}' })).toBe('Welcome to {name} {x}');
-    expect(translate('onboarding.welcome', 'en')).toBe('Welcome to {name}');
+  it('substitutes a placeholder once and leaves unknown placeholders literal', () => {
+    expect(translate('home.providedBy', 'en', { partnerName: '{partnerName} {x}' })).toBe('Provided by {partnerName} {x}');
+    expect(translate('home.providedBy', 'en')).toBe('Provided by {partnerName}');
   });
 
   it('negotiation is the shared one (eight locales)', () => {

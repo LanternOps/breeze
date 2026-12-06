@@ -12,6 +12,7 @@ import { ShellIdentityContext } from '../../shell/identity';
 import { ShellNavContext, type ShellView } from '../../shell/nav';
 import { ShellHeader } from '../../shell/ShellHeader';
 import { availableTabs, firstTabFor } from '../../shell/tabs';
+import { useWelcome, Welcome } from '../../welcome/Welcome';
 
 /**
  * The session prompt's locale and the remote session id in
@@ -39,6 +40,7 @@ export default function AppShell() {
   const [view, setView] = useState<ShellView>(() => firstTabFor(caps));
   const go = useCallback((next: ShellView) => setView(next), []);
   const [draft, setDraft] = useState('');
+  const welcome = useWelcome();
 
   // The one notification list (#10190: prompts and, since W04, message
   // cards), kept by Rust; empty outside Tauri.
@@ -110,6 +112,9 @@ export default function AppShell() {
     <ShellIdentityContext.Provider value={identity}>
       <ShellNavContext.Provider value={nav}>
         <ChatDraftContext.Provider value={draftCtx}>
+          {welcome.open ? (
+            <Welcome onDone={welcome.dismiss} />
+          ) : (
           <div className="helper-shell bg-ws-canvas">
             <ShellHeader
               tabs={options}
@@ -131,6 +136,7 @@ export default function AppShell() {
               )}
             </main>
           </div>
+          )}
         </ChatDraftContext.Provider>
       </ShellNavContext.Provider>
     </ShellIdentityContext.Provider>

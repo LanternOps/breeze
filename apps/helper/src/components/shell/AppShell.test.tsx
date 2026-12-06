@@ -77,7 +77,6 @@ function setChatState(overrides: Record<string, unknown> = {}) {
     clearMessages: vi.fn(),
     approveExecution: vi.fn(),
     flagSession: vi.fn(),
-    setUsername: vi.fn(),
     loadSession: vi.fn(),
     loadSessions: vi.fn(),
     ...overrides,
@@ -135,6 +134,8 @@ function setWidth(px: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Welcome has been seen unless a test says otherwise (#13240 W01 Task 5).
+  localStorage.setItem('breeze-assist-welcome-seen', '1');
   setChatState();
   setWorkspaceState();
 });

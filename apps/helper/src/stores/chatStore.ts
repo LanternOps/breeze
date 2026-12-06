@@ -90,7 +90,6 @@ interface ChatState {
   initialize: () => Promise<void>;
   sendMessage: (content: string) => Promise<void>;
   clearMessages: () => Promise<void>;
-  setUsername: (name: string) => void;
   loadSessions: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
   approveExecution: (executionId: string, approved: boolean) => Promise<void>;
@@ -500,7 +499,8 @@ export async function processSSELines(
 // Store
 // ---------------------------------------------------------------------------
 
-const USERNAME_KEY = 'breeze-helper-username';
+/** A name typed into the old name prompt; deleted on start (#13240 W01). */
+const LEGACY_USERNAME_KEY = 'breeze-helper-username';
 
 // Shown when the agent never supplies the helper token. Keep in sync with
 // HELPER_TOKEN_UNAVAILABLE in src-tauri/src/lib.rs (returned by helper_fetch).
@@ -625,9 +625,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
         config = { api_url: apiUrl, token, agent_id: agentId };
       }
 
-      // Restore username from localStorage, fall back to OS username
-      const stored = localStorage.getItem(USERNAME_KEY);
-      const username = stored || config.os_username || null;
+      // The OS account; Assist no longer asks for a name. helperUser keeps
+      // carrying it until the server derives the owner itself (W04 Task 20).
+      try {
+        localStorage.removeItem(LEGACY_USERNAME_KEY);
+      } catch {
+        /* storage unavailable: nothing to delete */
+      }
+      const username = config.os_username || null;
 
       // In Tauri, the helper auth token is delivered over IPC by the agent and
       // may not be present at the instant the window opens. Show a transient
@@ -687,11 +692,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       console.error('[Helper] Initialize failed:', message);
       set({ connectionState: 'error', connectionError: message });
     }
-  },
-
-  setUsername: (name: string) => {
-    localStorage.setItem(USERNAME_KEY, name);
-    set({ username: name });
   },
 
   loadSessions: async () => {
