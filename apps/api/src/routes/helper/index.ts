@@ -6,7 +6,7 @@
  * Sessions are scoped to the device (no user ID required).
  */
 
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { streamSSE } from 'hono/streaming';
@@ -79,6 +79,20 @@ export const helperRoutes = new Hono();
 // Helper auth middleware (helper-scoped token based) — extracted to
 // ../../middleware/helperAuth for reuse; behavior unchanged.
 helperRoutes.use('*', helperAuth);
+
+// #13240: a policy that turns the assistant off is enforced here, not only by
+// the tabs Assist shows. The routes that start or drive an assistant turn
+// refuse; Assist itself, the session list, history, close and flag still work.
+const requireAssistant: MiddlewareHandler = async (c, next) => {
+  if (c.get('helperSettings')?.assistantEnabled === false) {
+    return c.json({ error: 'The assistant is turned off for this device.', code: 'assistant_off' }, 403);
+  }
+  await next();
+};
+helperRoutes.post('/chat/sessions', requireAssistant);
+helperRoutes.post('/chat/sessions/:id/messages', requireAssistant);
+helperRoutes.post('/chat/sessions/:id/tool-results', requireAssistant);
+helperRoutes.post('/screenshots', requireAssistant);
 
 // ============================================
 // Helper Pre-flight Checks

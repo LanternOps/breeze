@@ -1918,3 +1918,39 @@ describe('GET /helper/config capabilities', () => {
     expect((await config()).firstTab).toBe('home');
   });
 });
+
+// #13240: the policy's assistant switch is enforced here, not only by the
+// tabs Assist shows. Assist itself (device-info, config) keeps working.
+describe('assistant turned off by policy', () => {
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(resolveHelperPermissionLevelForDevice).mockResolvedValue('standard');
+    chooseSessionModelMock.mockResolvedValue(helperChoice());
+    checkBudgetDetailedMock.mockResolvedValue(null);
+    app = new Hono();
+    app.route('/helper', helperRoutes);
+  });
+
+  const post = (path: string, body: unknown) =>
+    app.request(path, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer brz_agent_token', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it.each([
+    ['/helper/chat/sessions', {}],
+    ['/helper/chat/sessions/session-1/messages', { content: 'hello' }],
+    ['/helper/chat/sessions/session-1/tool-results', { toolUseId: 'tool-1', output: 'ok' }],
+    ['/helper/screenshots', { imageBase64: 'AAAA', width: 1, height: 1 }],
+  ])('refuses %s with 403 assistant_off', async (path, body) => {
+    mockHelperAuthDevice();
+    vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true, assistantEnabled: false } as never);
+    const res = await post(path, body);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'assistant_off' });
+    expect(chooseSessionModelMock).not.toHaveBeenCalled();
+  });
+});
