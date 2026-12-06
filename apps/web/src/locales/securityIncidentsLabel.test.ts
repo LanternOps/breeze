@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// #9550: the security "Incidents" entry must not read the same as the
+// #9550: the security entry (now "Security Response") must not read the same as the
 // Service Desk "Incidents" entry. Locale keys: nav label, page heading, tab title.
 const LOCALES = ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'] as const;
 const EXPECTED: Record<(typeof LOCALES)[number], string> = {

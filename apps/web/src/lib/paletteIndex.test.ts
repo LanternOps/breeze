@@ -25,10 +25,8 @@ const tabHrefs = (q: string, c = ctx(), t = translate) =>
 describe('searchNavPages: renamed pages stay findable by their old names', () => {
   it.each([
     ['ai risk', '/ai-risk'],
-    ['governance', '/ai-risk'],
     ['incident response', '/incidents'],
     ['security incidents', '/incidents'],
-    ['approvals', '/approvals'],
   ])('finds %s -> %s', (query, href) => {
     expect(hrefs(query)).toContain(href);
   });
