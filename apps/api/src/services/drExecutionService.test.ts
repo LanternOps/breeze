@@ -1,7 +1,7 @@
 import { drExecutions, drPlanGroups } from '../db/schema';
 import { drPlanDefinitionDigest } from './drPlanDefinition';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DR_STEP_TYPES } from '@breeze/shared/constants';
 
 vi.mock('../db', () => ({
@@ -171,6 +171,15 @@ function groupRow() {
     estimatedDurationMinutes: 30,
   };
 }
+
+// Two DR step types belong to hidden features (vm_restore_from_backup → backup_vm_restore_new,
+// vm_instant_boot → backup_instant_boot). Every case previews them unless it says otherwise.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('drExecutionService', () => {
   beforeEach(() => {
@@ -457,6 +466,25 @@ describe('drExecutionService', () => {
       .then(() => null, (e: unknown) => e);
     expect(classifyDrExecutionAuthorizationError(error)).toEqual({ status, code });
     expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['vm_restore_from_backup', 'backup_instant_boot'],
+    ['VM_INSTANT_BOOT', 'backup_vm_restore_new'],
+  ] as const)('refuses to start a plan with a %s group while its feature is hidden, before any group runs', async (stepType, otherPreviewed) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', otherPreviewed);
+    const sqlGroup = { ...groupRow(), id: '88888888-8888-4888-8888-888888888888', restoreConfig: { commandType: 'mssql_restore', payload: {} } };
+    const hiddenGroup = { ...groupRow(), sequence: 2, restoreConfig: { commandType: stepType, payload: { snapshotId: 'snap-1' } } };
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([sqlGroup, hiddenGroup]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+      .mockImplementation(() => snapshotRef() as any);
+    const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any })
+      .then(() => null, (e: unknown) => e);
+    expect(classifyDrExecutionAuthorizationError(error)).toEqual({ status: 400, code: 'step_type_unavailable' });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
   });
 
   it('refuses to start a plan that already has a pending or running execution, under the lock', async () => {
@@ -1369,6 +1397,48 @@ describe('DR command steps and stored credentials', () => {
         initialResults(),
       );
       expect(results.haltReason).not.toMatch(/unsupported command type/);
+      expect(results.haltReason).toMatch(/has no assigned devices/);
+    });
+  });
+
+  describe('step types of hidden features', () => {
+    beforeEach(() => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    });
+
+    it.each([
+      ['vm_instant_boot'],
+      ['VM_INSTANT_BOOT'],
+      ['vm_restore_from_backup'],
+      ['VM_RESTORE_FROM_BACKUP'],
+    ])('refuses %s at dispatch and queues nothing while its feature is hidden', async (stored) => {
+      const { results, pending } = await dispatchGroup(execution(), group(stored, { snapshotId: 'provider-snap-1' }), initialResults());
+      expect(pending).toEqual([]);
+      expect(results.failedDispatches).toEqual([
+        expect.objectContaining({ groupId: GROUP_ID, error: 'Step type not available on this server' }),
+      ]);
+      expect(results.dispatchStatus).toBe('failed');
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('refuses vm_instant_boot when only the other feature is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+      const { results, pending } = await dispatchGroup(execution(), group('vm_instant_boot', {}), initialResults());
+      expect(pending).toEqual([]);
+      expect(results.failedDispatches[0]?.error).toBe('Step type not available on this server');
+    });
+
+    it.each(['hyperv_restore', 'mssql_restore', 'bmr_recover', 'BARE_METAL_REBUILD'])(
+      'leaves %s unchanged (passes to the next check)',
+      async (stored) => {
+        const { results } = await dispatchGroup(execution(), { ...group(stored, {}), devices: [] }, initialResults());
+        expect(results.haltReason).toMatch(/has no assigned devices/);
+      },
+    );
+
+    it('queues vm_restore_from_backup again once backup_vm_restore_new is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+      const { results } = await dispatchGroup(execution(), { ...group('vm_restore_from_backup', {}), devices: [] }, initialResults());
       expect(results.haltReason).toMatch(/has no assigned devices/);
     });
   });

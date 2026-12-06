@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import EncryptionKeyList from './EncryptionKeyList';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -21,6 +22,8 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 describe('EncryptionKeyList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Client-side encryption is a hidden feature in the feature maturity registry; these tests preview it.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [] }));
   });
 
@@ -38,11 +41,21 @@ describe('EncryptionKeyList', () => {
     await screen.findByText('No encryption keys configured.');
   });
 
-  it('renders alpha banner', async () => {
+  it('not previewed: renders nothing and never requests the encryption API', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    const { container } = render(<EncryptionKeyList />);
+
+    expect(container.innerHTML).toBe('');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('renders the Beta banner with the feature disclaimer', async () => {
     render(<EncryptionKeyList />);
 
     await screen.findByText('Encryption Keys');
-    expect(screen.getByText(/Client-side encryption keys are not available yet/i)).toBeTruthy();
+    const banner = screen.getByTestId('maturity-badge-backup_client_encryption');
+    expect(banner.textContent).toMatch(/Client-side encryption keys are not available yet/i);
   });
 
   it('shows the error banner, not the empty state, when the list fails to load', async () => {

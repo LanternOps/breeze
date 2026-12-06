@@ -110,6 +110,7 @@ const EXECUTE_ERROR_KEYS: Record<string, string> = {
   invalid_step_config: 'dRDashboard.executeErrorInvalidStepConfig',
   resource_not_found: 'dRDashboard.executeErrorResourceNotFound',
   backup_write_required: 'dRDashboard.executeErrorBackupWriteRequired',
+  step_type_unavailable: 'dRDashboard.executeErrorStepTypeUnavailable',
 };
 
 function DRDashboardInner() {

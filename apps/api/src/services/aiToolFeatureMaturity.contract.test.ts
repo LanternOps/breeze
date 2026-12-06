@@ -124,6 +124,31 @@ async function surfaces(tools: readonly string[]): Promise<Record<string, Set<st
     const rows = (res.body.result.structuredContent.tools as Array<{ name: string }>).map((t) => t.name);
     if (rows.includes(name)) searched.add(name);
   }
+  // MCP tools/call that reach dispatch. Compared with the unowned baseline rather than required:
+  // an approval-gated tool is refused over MCP before dispatch whether or not a feature owns it.
+  const dispatched = new Set<string>();
+  for (const name of tools) {
+    harnessState.executeTool.mockClear();
+    await mcp.legacy('tools/call', { name, arguments: {} });
+    if (harnessState.executeTool.mock.calls.some(([called]) => called === name)) dispatched.add(name);
+  }
+  harnessState.executeTool.mockClear();
+  // Direct executeTool with an empty input whose handler runs (a tool with required input stops at
+  // validation, owned or not; compared with the unowned baseline like dispatch above).
+  const executed = new Set<string>();
+  for (const name of tools) {
+    const tool = aiTools.get(name);
+    if (!tool) continue;
+    const handler = vi.spyOn(tool, 'handler').mockResolvedValue(JSON.stringify({ ok: true }) as never);
+    harnessState.realExecute = true;
+    try {
+      await executeTool(name, {}, execAuth).catch(() => undefined);
+      if (handler.mock.calls.length > 0) executed.add(name);
+    } finally {
+      harnessState.realExecute = false;
+      handler.mockRestore();
+    }
+  }
   return {
     'chat surface (listChatSurfaceToolNames)': new Set(listChatSurfaceToolNames()),
     'SDK MCP server declarations (createBreezeMcpServer)': new Set(sdkMcpDeclaredNames()),
@@ -133,6 +158,8 @@ async function surfaces(tools: readonly string[]): Promise<Record<string, Set<st
     'buildToolsListEntries, full': new Set(entries.map((e) => e.name)),
     'buildToolsListEntries, progressive': new Set(presentProgressiveList(entries).map((e) => e.name)),
     'MCP search_tools (own name)': searched,
+    'MCP tools/call (reaches executeTool)': dispatched,
+    'executeTool (handler runs)': executed,
   };
 }
 
@@ -169,10 +196,14 @@ async function expectBackEverywhere(tools: readonly string[], baseline: Record<s
     harnessState.executeTool.mockClear();
     const call = await mcp.legacy('tools/call', { name, arguments: {} });
     expect(JSON.stringify(call.body), `MCP tools/call ${name} (previewed)`).not.toContain(`Unknown tool: ${name}`);
-    // Reached dispatch, not refused upstream for some other reason.
-    expect(harnessState.executeTool, `MCP tools/call ${name} (previewed) reached executeTool`).toHaveBeenCalledWith(name, expect.anything());
+    // Reached dispatch exactly when it does with nothing owning it (the surface comparison above
+    // checks the same; repeated here so the failure names the tool).
+    if (baseline['MCP tools/call (reaches executeTool)']!.has(name)) {
+      expect(harnessState.executeTool, `MCP tools/call ${name} (previewed) reached executeTool`).toHaveBeenCalledWith(name, expect.anything());
+    }
     const tool = aiTools.get(name);
-    if (!tool) continue;
+    // Only where an empty input reaches the handler with nothing owning the tool.
+    if (!tool || !baseline['executeTool (handler runs)']!.has(name)) continue;
     const handler = vi.spyOn(tool, 'handler').mockResolvedValue(JSON.stringify({ ok: true }) as never);
     harnessState.realExecute = true;
     try {
@@ -321,6 +352,9 @@ describe(`fixture: ${REAL_TOOL} owned by asset_circuits (keeps the path checks n
       };
     };
     resetAgentToolCatalogMemo();
+    // Baseline with nothing owned: the real manifests own tools too, and the fixture index below
+    // replaces them, so they must not differ between `before` and the previewed read.
+    _setAiToolFeatureIndexForTest(new Map());
     const before = served();
     const UNREACHABLE = [...before.unreachable][0]!;
     expect(UNREACHABLE).toBeDefined();

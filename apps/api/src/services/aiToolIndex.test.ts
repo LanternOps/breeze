@@ -2,7 +2,7 @@ import { AI_SYSTEM_PROMPT_BASE, AI_SYSTEM_PROMPT_TAIL } from './aiAgentSystemPro
 import { AI_SYSTEM_PROMPT_DIAGNOSIS } from './aiAgentDiagnosisPrompt';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { AI_TOOL_DOMAINS, AI_TOOL_DOMAIN_LABELS, AI_RECORD_KINDS, type AiPageContext } from '@breeze/shared';
+import { AI_TOOL_DOMAINS, AI_TOOL_DOMAIN_LABELS, AI_RECORD_KINDS, HIDDEN_FEATURE_KEYS, type AiPageContext } from '@breeze/shared';
 import './aiTools'; // populates the registry
 import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { buildBreezeSdkTools, listChatSurfaceToolNames } from './aiAgentSdkTools';
@@ -38,6 +38,14 @@ const COVERAGE_BURNDOWN_TOOLS = [
   ['AI agents', 'list_ai_agent_runs'],
   ['AI agents', 'get_ai_agent_run'],
 ] as const;
+
+describe('integrations vocabulary', () => {
+  // Cloud Backup is a hidden feature (feature maturity registry, c2c_backup); its tools leave the
+  // chat surface while hidden, so the always-on index does not name it either.
+  it('does not name cloud-to-cloud backup', () => {
+    expect(DOMAIN_VOCABULARY.integrations.toLowerCase()).not.toContain('cloud-to-cloud');
+  });
+});
 
 describe('A-W06 tool discoverability', () => {
   it.each(COVERAGE_BURNDOWN_TOOLS)('renders %s tool %s under its domain', (label, name) => {
@@ -396,7 +404,14 @@ describe('W19 lazy chat tool index (#10065)', () => {
     expect(FIXTURE_W03_W04).toHaveLength(0);
     expect(W03_W04_WIRED).toHaveLength(38);
     expect(W03_W04_WIRED.filter((n) => !registered.has(n)), 'renamed or removed tool').toEqual([]);
-    expect(W03_W04_WIRED.filter((n) => !names.includes(n)), 'not chat-declared').toEqual([]);
+    // Tools owned by a hidden feature (feature maturity registry) are chat-declared once previewed.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+    try {
+      const declared = listChatSurfaceToolNames();
+      expect(W03_W04_WIRED.filter((n) => !declared.includes(n)), 'not chat-declared').toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(listToolIndex(W03_W04_WIRED).map((e) => e.name).sort()).toEqual([...W03_W04_WIRED].sort());
   });
 
@@ -421,14 +436,14 @@ describe('W19 lazy chat tool index (#10065)', () => {
   // always-on index or any domain block. With FLOWS_ENABLED=true the
   // always-on index stays at W04's measured 2,494 B and the scripts block is
   // unchanged by any number of flow tools.
-  it('flow tools never enter the index: always-on 2,551 B with flows on, blocks unchanged', () => {
+  it('flow tools never enter the index: always-on 2,528 B with flows on, blocks unchanged', () => {
     vi.stubEnv('FLOWS_ENABLED', 'true');
     try {
       const flagOnNames = listChatSurfaceToolNames();
       expect(flagOnNames.some((n) => n.startsWith('flow__'))).toBe(false);
       const flowNames = ['flow__disk_cleanup', 'flow__sweep_offline', 'flow__weekly_report'];
       const withFlows = [...flagOnNames, ...flowNames];
-      expect(bytes(renderAlwaysOnIndex(flagOnNames))).toBe(2551);
+      expect(bytes(renderAlwaysOnIndex(flagOnNames))).toBe(2528);
       expect(renderAlwaysOnIndex(withFlows)).toBe(renderAlwaysOnIndex(flagOnNames));
       expect(renderDomainBlock('scripts', withFlows)).toBe(renderDomainBlock('scripts', flagOnNames));
       expect(renderToolIndexByDomain(withFlows)).not.toMatch(/flow__/);

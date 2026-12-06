@@ -246,6 +246,14 @@ describe('DRDashboard execute failure copy (#6382)', () => {
     expect(await screen.findByText(/backup write permission/i)).toBeInTheDocument();
     expect(screen.queryByText('backup_write_required')).toBeNull();
   });
+
+  it('explains a step type that is not available on this server instead of echoing the token', async () => {
+    mockExecuteFailure({ error: 'step_type_unavailable' }, 400);
+    await startExecution();
+
+    expect(await screen.findByText(/step type is not available on this server/i)).toBeInTheDocument();
+    expect(screen.queryByText('step_type_unavailable')).toBeNull();
+  });
 });
 
 describe('DRDashboard header (#7151)', () => {

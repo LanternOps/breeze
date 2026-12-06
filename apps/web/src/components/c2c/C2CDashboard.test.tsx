@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import C2CDashboard from './C2CDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
 vi.mock('@/hooks/useOrgScope', () => ({
@@ -35,6 +36,8 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 describe('C2CDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Cloud Backup is a hidden feature in the feature maturity registry; these tests preview it.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/c2c/connections' || url === '/c2c/configs' || url === '/c2c/jobs' || url === '/c2c/items') {
@@ -44,15 +47,22 @@ describe('C2CDashboard', () => {
     });
   });
 
-  it('renders the alpha banner, Add Connection button, and empty connection table', async () => {
+  it('hidden feature, not previewed: renders the not-found panel and never fetches', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<C2CDashboard />);
+
+    expect(screen.getByTestId('feature-gate-not-found')).toBeTruthy();
+    expect(screen.queryByText('Cloud-to-Cloud Backup')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('renders the Beta banner, Add Connection button, and empty connection table', async () => {
     render(<C2CDashboard />);
 
     await screen.findByText('Cloud-to-Cloud Backup');
-    expect(
-      screen.getByText(
-        /Cloud-to-cloud backup is in early access/i
-      )
-    ).toBeTruthy();
+    const banner = screen.getByTestId('maturity-badge-c2c_backup');
+    expect(banner.textContent).toMatch(/Cloud-to-cloud backup is in early access/i);
     expect(screen.getByRole('button', { name: 'Add Connection' })).toBeTruthy();
     expect(
       await screen.findByText(/No connections configured yet\. Click "Add Connection" to get started\./i)
