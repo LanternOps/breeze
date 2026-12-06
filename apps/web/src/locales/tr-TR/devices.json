@@ -5476,5 +5476,11 @@
       "device_not_found": "Cihaz bulunamadı veya TPM anahtarını inceleyemezsiniz."
     },
     "reviewNeedsAccess": "Cihazları düzenleme ve silme izni olan bir iş ortağı kullanıcısı bunu inceleyebilir."
+  },
+  "deviceGroupForm": {
+    "description": "Açıklama (isteğe bağlı)",
+    "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
+    "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
+    "notSavedTitle": "Grupla birlikte kaydedilmedi"
   }
 }

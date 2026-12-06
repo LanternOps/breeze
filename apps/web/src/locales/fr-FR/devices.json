@@ -5476,5 +5476,11 @@
       "device_not_found": "L’appareil est introuvable, ou vous ne pouvez pas examiner sa clé TPM."
     },
     "reviewNeedsAccess": "Un utilisateur du partenaire autorisé à modifier et supprimer des appareils peut l’examiner."
+  },
+  "deviceGroupForm": {
+    "description": "Description (facultative)",
+    "partnerRefusedReason": "Non disponible : la règle utilise une condition portant sur une organisation ou un groupe d’appareils, ce qui est impossible pour un groupe à l’échelle du partenaire.",
+    "lagHint": "La fenêtre temporelle de cette règle est inférieure à {{minutes}} minutes. Les règles qui dépendent du temps sont réévaluées toutes les {{minutes}} minutes. La mise à jour de l’appartenance au groupe peut donc avoir jusqu’à {{minutes}} minutes de retard.",
+    "notSavedTitle": "Non enregistré avec le groupe"
   }
 }

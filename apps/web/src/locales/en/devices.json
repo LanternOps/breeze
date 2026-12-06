@@ -5476,5 +5476,11 @@
       "device_not_found": "The device was not found, or you cannot review its TPM key."
     },
     "reviewNeedsAccess": "A partner user who can edit and delete devices can review it."
+  },
+  "deviceGroupForm": {
+    "description": "Description (optional)",
+    "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
+    "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
+    "notSavedTitle": "Not saved with the group"
   }
 }

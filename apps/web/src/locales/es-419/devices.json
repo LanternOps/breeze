@@ -5476,5 +5476,11 @@
       "device_not_found": "No se encontró el dispositivo o no puedes revisar su clave del TPM."
     },
     "reviewNeedsAccess": "Un usuario del socio con permiso para editar y eliminar dispositivos puede revisarlo."
+  },
+  "deviceGroupForm": {
+    "description": "Descripción (opcional)",
+    "partnerRefusedReason": "No disponible: la regla usa una condición por organización o grupo de dispositivos, que no se puede usar en un grupo de todo el socio.",
+    "lagHint": "La ventana de tiempo de esta regla es inferior a {{minutes}} minutos. Las reglas que dependen del tiempo se vuelven a evaluar cada {{minutes}} minutos, por lo que la actualización de la membresía puede demorarse hasta {{minutes}} minutos.",
+    "notSavedTitle": "No se guardó con el grupo"
   }
 }
