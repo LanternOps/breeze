@@ -21,6 +21,7 @@ import { runAction, ActionError } from '@/lib/runAction';
 import DRExecutionView from './DRExecutionView';
 import DRPlanEditor from './DRPlanEditor';
 import MaturityBadge from '../shared/MaturityBadge';
+import { MATURITY_BANNER_CLASS, MATURITY_BANNER_TEXT_CLASS } from '../shared/maturityBadgeStyles';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { asList } from '@/lib/asList';
@@ -221,7 +222,10 @@ function DRDashboardInner() {
 
   return (
     <div className="space-y-6">
-      <MaturityBadge feature="dr_plans" variant="banner" disclaimer={"Disaster Recovery orchestration is in early access. DR plans, recovery groups, and rehearsal executions are functional but should be thoroughly tested in a non-production environment before relying on them for actual disaster recovery."} />
+      {/* Text-only notice: the heading badge below is this screen's one Beta marker. */}
+      <div data-testid="dr-early-access-notice" className={MATURITY_BANNER_CLASS}>
+        <p className={MATURITY_BANNER_TEXT_CLASS}>{"Disaster Recovery orchestration is in early access. DR plans, recovery groups, and rehearsal executions are functional but should be thoroughly tested in a non-production environment before relying on them for actual disaster recovery."}</p>
+      </div>
       <PageHeader
         title={t('dRDashboard.disasterRecovery')}
         badge={<MaturityBadge feature="dr_plans" />}
