@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 // Planner tests for #13338. Plans are built the way a Windows host builds
@@ -173,7 +175,7 @@ func TestJunctionInstall_PerJunctionWarningsAreBounded(t *testing.T) {
 // the junction is created; a target kept as recorded is not walked.
 func TestJunctionInstall_RewrittenTargetThroughReparsePointIsSkipped(t *testing.T) {
 	calls := stubJunctionInstall(t, nil)
-	walks := stubReparseWalk(t, errors.New(`path component "Data" is a reparse point`))
+	walks := stubReparseWalk(t, fmt.Errorf(`%w: path component "Data" is a reparse point`, securefs.ErrReparsePointAlong))
 	j := []manifestJunction{{SourcePath: `C:\Data\link`, Target: `C:\Data\real`}}
 	plan := winPlan(t, nil, j, map[string]string{`C:\Data`: `D:\R\Data`})
 
@@ -212,5 +214,41 @@ func TestPlanTargetPaths_RefusalPrintsWindowsPathsAsTyped(t *testing.T) {
 	}
 	if got := quotePath("a\"b\n"); got != `"a\"b\n"` {
 		t.Fatalf("quotePath with a quote and newline = %s, want Go quoting", got)
+	}
+}
+
+// Only a reparse point found on the rewritten target is a skip; any other
+// failure to check it (access denied, a volume that cannot be opened) fails
+// the junction instead of passing as a safe skip.
+func TestJunctionInstall_TargetWalkErrorThatIsNotAReparsePointFails(t *testing.T) {
+	calls := stubJunctionInstall(t, nil)
+	stubReparseWalk(t, errors.New("open path component \"R\": Access is denied."))
+	j := []manifestJunction{{SourcePath: `C:\Data\link`, Target: `C:\Data\real`}}
+	plan := winPlan(t, nil, j, map[string]string{`C:\Data`: `D:\R\Data`})
+
+	out := planJunctions(j, plan, "windows").install(context.Background())
+	if len(*calls) != 0 || out.failed != 1 || out.skipped != 0 || !strings.Contains(strings.Join(out.warnings, "\n"), "could not check") {
+		t.Fatalf("calls=%v outcome=%+v, want the junction failed", *calls, out)
+	}
+}
+
+// Fidelity warnings on recreated junctions never crowd out, or get counted
+// as, junctions that were not recreated.
+func TestJunctionInstall_FidelityWarningsCappedSeparately(t *testing.T) {
+	orig := installJunctionFn
+	installJunctionFn = func(base, relative, target string, attrs uint32) ([]error, error) {
+		return []error{errors.New("could not apply attributes")}, nil
+	}
+	t.Cleanup(func() { installJunctionFn = orig })
+	var j []manifestJunction
+	for i := 0; i < 12; i++ {
+		j = append(j, manifestJunction{SourcePath: fmt.Sprintf(`C:\j\%02d`, i), Target: `C:\t`})
+	}
+	j = append(j, manifestJunction{SourcePath: `C:\j\bad`, Target: `\\srv\share`})
+	out := planJunctions(j, nil, "windows").install(context.Background())
+	all := strings.Join(out.warnings, "\n")
+	if out.restored != 12 || out.failed != 1 || !strings.Contains(all, `C:\j\bad`) || strings.Contains(all, "more junction(s) not recreated") ||
+		!strings.Contains(all, "2 more junction fidelity warning(s)") {
+		t.Fatalf("outcome = %+v", out)
 	}
 }

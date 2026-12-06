@@ -201,6 +201,17 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// goes, what it points at, and which are skipped or refused. They are
 	// created after the files (step 3b).
 	junctions := planJunctions(manifest.Junctions, targetPlan, recoverHostGOOS)
+	// A run that stops before the junction pass (cancellation) still says
+	// how many recorded junctions it never recreated.
+	junctionPassRan := false
+	defer func() {
+		if junctionPassRan || len(manifest.Junctions) == 0 {
+			return
+		}
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"%d junction(s) recorded in the snapshot were not recreated: the recovery stopped before the junction pass", len(manifest.Junctions)))
+		slog.Warn("bmr: junctions not recreated, recovery stopped first", "recorded", len(manifest.Junctions))
+	}()
 
 	// 2. Download and apply system state.
 	if checkCancelled() {
@@ -258,6 +269,7 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// (#13338). A skipped junction is a warning; a failed one makes the run
 	// partial, like a failed file.
 	junctionResult := junctions.install(ctx)
+	junctionPassRan = true
 	result.FilesRestored += junctionResult.restored
 	result.FailedFiles += junctionResult.failed
 	result.Warnings = append(result.Warnings, junctionResult.warnings...)

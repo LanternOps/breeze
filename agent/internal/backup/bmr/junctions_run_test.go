@@ -219,3 +219,37 @@ func stubReparseWalk(t *testing.T, err error) *[]string {
 	t.Cleanup(func() { reparseWalkFn = orig })
 	return &calls
 }
+
+// A recovery that stops before the junction pass still says how many
+// recorded junctions it never recreated.
+func TestRunRecoveryContext_StoppedBeforeJunctionPassReportsThem(t *testing.T) {
+	withRecoverHost(t, "windows")
+	calls := stubJunctionInstall(t, nil)
+	provider := privateTestLocalProvider(t, t.TempDir())
+	buildJunctionManifestFixture(t, provider, "snap-junctions-cancel", profileJunctions())
+	ctx, cancel := context.WithCancel(context.Background())
+	// Cancel as soon as the file phase downloads, so the run stops before 3b.
+	cp := &cancelOnDownload{LocalProvider: provider, cancel: cancel}
+
+	res, _ := RunRecoveryContext(ctx, RecoveryConfig{SnapshotID: "snap-junctions-cancel"}, cp)
+	if len(*calls) != 0 {
+		t.Fatalf("junctions created after cancellation: %v", *calls)
+	}
+	got := strings.Join(junctionWarnings(res.Warnings), "\n")
+	if !strings.Contains(got, "2 junction(s)") || !strings.Contains(got, "not recreated") {
+		t.Fatalf("warnings = %q, want the 2 junctions reported as not recreated", res.Warnings)
+	}
+}
+
+type cancelOnDownload struct {
+	*providers.LocalProvider
+	cancel func()
+}
+
+func (p *cancelOnDownload) Download(remote, local string) error {
+	err := p.LocalProvider.Download(remote, local)
+	if strings.Contains(remote, "/files/") {
+		p.cancel()
+	}
+	return err
+}

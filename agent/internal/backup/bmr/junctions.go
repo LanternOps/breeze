@@ -56,10 +56,14 @@ import (
 //   - recreated: counted in FilesRestored;
 //   - skipped (warning only, status unchanged): a host that has no junctions
 //     (a Windows snapshot recovered on Linux or macOS), a target the mapping
-//     cannot place, a target that resolves through a reparse point;
+//     cannot place, a rewritten target found to resolve through a reparse
+//     point;
 //   - failed (FailedFiles, run is partial with a terminal reason): an
 //     invalid recorded path or target (a corrupt or tampered entry), a
-//     destination that cannot hold a junction, a creation error.
+//     destination that cannot hold a junction, a rewritten target that
+//     could not be checked for reparse points, a creation error;
+//   - not attempted (the recovery stopped before the junction pass): one
+//     warning with the count, from RunRecoveryContext.
 
 // manifestJunction mirrors backup.SnapshotJunction, the same deliberately
 // independent JSON mirror as manifestFile.
@@ -241,6 +245,19 @@ type junctionOutcome struct {
 	skipped  int
 	failed   int
 	warnings []string
+	// fidelity holds reduced-fidelity notes on junctions that WERE
+	// recreated, capped on their own so they never crowd out (or get
+	// counted as) junctions that were not.
+	fidelity        []string
+	fidelityDropped int
+}
+
+func (o *junctionOutcome) addFidelity(line string) {
+	if len(o.fidelity) >= maxJunctionWarnings {
+		o.fidelityDropped++
+		return
+	}
+	o.fidelity = append(o.fidelity, line)
 }
 
 // err is the terminal reason a run with failed junctions carries, or nil.
@@ -259,7 +276,8 @@ func (jp *junctionPlan) install(ctx context.Context) junctionOutcome {
 		return junctionOutcome{}
 	}
 	out := junctionOutcome{skipped: jp.skipped, failed: jp.failed}
-	warnings := jp.warnings
+	// A copy, so install never appends into the plan's own backing array.
+	warnings := junctionWarningList{lines: append([]string(nil), jp.warnings.lines...), dropped: jp.warnings.dropped}
 	for i, a := range jp.actions {
 		if ctx != nil && ctx.Err() != nil {
 			n := len(jp.actions) - i
@@ -268,9 +286,17 @@ func (jp *junctionPlan) install(ctx context.Context) junctionOutcome {
 			break
 		}
 		if a.walkRelative != "" {
-			if err := reparseWalkFn(a.walkBase, a.walkRelative); err != nil {
+			err := reparseWalkFn(a.walkBase, a.walkRelative)
+			switch {
+			case errors.Is(err, securefs.ErrReparsePointAlong):
 				out.skipped++
 				warnings.add("junction %s not recreated: its target %s resolves through a link: %v", a.display, a.target, err)
+				continue
+			case err != nil:
+				// Not a refusal on the merits: the target could not be
+				// checked at all, so it is a failure, never a quiet skip.
+				out.failed++
+				warnings.add("could not recreate junction %s: could not check its target %s for links: %v", a.display, a.target, err)
 				continue
 			}
 		}
@@ -286,11 +312,14 @@ func (jp *junctionPlan) install(ctx context.Context) junctionOutcome {
 			continue
 		}
 		for _, w := range fidelity {
-			warnings.add("recreated junction %s with reduced fidelity: %v", a.display, w)
+			out.addFidelity(fmt.Sprintf("recreated junction %s with reduced fidelity: %v", a.display, w))
 		}
 		out.restored++
 	}
-	out.warnings = warnings.finish()
+	out.warnings = append(warnings.finish(), out.fidelity...)
+	if out.fidelityDropped > 0 {
+		out.warnings = append(out.warnings, fmt.Sprintf("... and %d more junction fidelity warning(s)", out.fidelityDropped))
+	}
 	if out.skipped > 0 || out.failed > 0 {
 		slog.Warn("bmr: junctions not recreated",
 			"recorded", jp.total,
