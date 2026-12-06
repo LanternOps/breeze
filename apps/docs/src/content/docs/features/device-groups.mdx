@@ -443,7 +443,16 @@ Conditions with `isNull`, `isNotNull`, `isEmpty` or `isNotEmpty` take no `value`
 
 ### Rules from the AI assistant
 
-The assistant's approval shows the rule as the filter runs it. The assistant takes only values the filter reads as written, and refuses any other value before an approval is filed, naming the condition and the value it takes. For example: a device state such as **Has Pending Patches** takes `true` or `false`; a list takes at least one item; a date is `2026-01-31` or a UTC date and time such as `2026-01-31T09:30:00Z`; **Device Group**, **Organization** and **Site** take ids; an enum field takes one of its listed values. A text match (`contains`, `startsWith`, `endsWith`) is shown with "(any letter case)", and a software version is compared number by number. A rule the assistant refuses can still be made in the web app or through the API.
+The assistant's approval shows the rule as the filter runs it. The assistant takes only values the filter reads as written, and refuses any other value before an approval is filed, naming the condition and the value it takes. For example: a device state such as **Has Pending Patches** takes `true` or `false`; a list takes at least one item; a date is `2026-01-31` or a UTC date and time such as `2026-01-31T09:30:00Z`; **Device Group**, **Organization** and **Site** take ids; an enum field takes one of its listed values; a whole-number field such as **Uptime (seconds)** or **CPU Cores** takes a whole number; "within the last" takes a whole amount from 1 to 50000.
+
+The words say what runs:
+
+- A text match (`contains`, `startsWith`, `endsWith`) is shown with "(any letter case)", and a software version is compared number by number.
+- **IP Address**, **Public IP** and **MAC Address** are checked interface by interface, so a condition reads "Any network interface's IP Address is ...". The assistant does not take `notEquals`, `notContains`, `notIn` or `isNull` on these fields.
+- **Device Group** reads as membership: "Is a member of the device group ...", "Is not a member of ...".
+- A negative condition (`notEquals`, `notContains`, `notIn`, "not within the last") on a field a device can have no value for says that such a device does not match. A `hardware.*` condition also does not match a device with no hardware report.
+
+A rule the assistant refuses can still be made in the web app or through the API.
 
 ### Partner-wide groups
 

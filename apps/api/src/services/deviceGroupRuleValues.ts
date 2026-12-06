@@ -11,7 +11,11 @@
  *
  * Where the engine reads a value in a way of its own that is kept (yes/no for
  * a device state, a text match in any letter case, a software version compared
- * number by number), the words say what runs.
+ * number by number, a network field checked interface by interface, group
+ * membership, a negative condition that a device with no value does not
+ * match), the words say what runs. A value the database would refuse for the
+ * field's column (a fraction for a whole-number column, a number out of its
+ * range) is not accepted.
  *
  * Nothing here changes how a stored rule is evaluated or what the REST routes
  * accept.
@@ -19,12 +23,17 @@
 import type { FilterFieldDefinition } from '@breeze/shared/types/filters';
 import { getCustomFieldKey, getFieldDefinition } from './filterFieldCatalog';
 
-/** Control (Cc), format (Cf), line (Zl) and paragraph (Zp) separators: invisible, or they break a line. */
-const INVISIBLE_OR_BREAK = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+/**
+ * Control (Cc), format (Cf), line (Zl) and paragraph (Zp) separators, and
+ * spaces (Zs): invisible, they break a line, or they look like another space.
+ * The ordinary space (U+0020) is kept.
+ */
+const INVISIBLE_OR_BREAK = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}]/gu;
 
-/** Shows the characters `INVISIBLE_OR_BREAK` names as `\uXXXX` escapes. */
+/** Shows the characters `INVISIBLE_OR_BREAK` names, other than U+0020, as `\uXXXX` escapes. */
 export function escapeInvisible(text: string): string {
   return text.replace(INVISIBLE_OR_BREAK, (char) => {
+    if (char === ' ') return char;
     const code = char.codePointAt(0)!;
     const hex = code.toString(16).toUpperCase();
     return code > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, '0')}`;
@@ -88,7 +97,7 @@ const UUID_TEXT = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 
 /** How the engine compares a field. */
 export type RuleFieldKind =
-  | 'text' | 'id' | 'groupId' | 'enum' | 'number' | 'dayCount' | 'boolean' | 'polarity' | 'datetime'
+  | 'text' | 'networkText' | 'id' | 'groupId' | 'enum' | 'number' | 'dayCount' | 'boolean' | 'polarity' | 'datetime'
   | 'tags' | 'workloadRuntimes' | 'softwareInstalled' | 'softwareNotInstalled' | 'softwareVendor' | 'softwareVersion';
 
 /**
@@ -128,9 +137,9 @@ const FIELD_KINDS: Readonly<Record<string, RuleFieldKind>> = {
   'hardware.gpuModel': 'text',
   'hardware.health': 'enum',
   'warranty.status': 'enum',
-  'network.ipAddress': 'text',
-  'network.publicIp': 'text',
-  'network.macAddress': 'text',
+  'network.ipAddress': 'networkText',
+  'network.publicIp': 'networkText',
+  'network.macAddress': 'networkText',
   'metrics.cpuPercent': 'number',
   'metrics.ramPercent': 'number',
   'metrics.diskPercent': 'number',
@@ -149,6 +158,46 @@ const FIELD_KINDS: Readonly<Record<string, RuleFieldKind>> = {
   daysSinceLastSeen: 'dayCount',
   daysSinceEnrolled: 'dayCount',
 };
+
+/**
+ * Fields a device can have no value for: the column can be null, or the value
+ * is read from another row that a device may not have (the latest metrics
+ * sample, the health report, a custom field value). A device with no hardware
+ * row matches no `hardware.*` condition at all. A device with no value matches
+ * no condition that compares one, so the words of a negative operator say so.
+ */
+const NO_VALUE: Readonly<Record<string, 'value' | 'hardware'>> = {
+  displayName: 'value',
+  helperVersion: 'value',
+  lastUser: 'value',
+  lastSeenIp: 'value',
+  osBuild: 'value',
+  deviceFunction: 'value',
+  watchdogStatus: 'value',
+  uptimeSeconds: 'value',
+  lastSeenAt: 'value',
+  quarantinedAt: 'value',
+  daysSinceLastSeen: 'value',
+  'hardware.health': 'value',
+  'metrics.cpuPercent': 'value',
+  'metrics.ramPercent': 'value',
+  'metrics.diskPercent': 'value',
+  'hardware.manufacturer': 'hardware',
+  'hardware.model': 'hardware',
+  'hardware.serialNumber': 'hardware',
+  'hardware.cpuModel': 'hardware',
+  'hardware.cpuCores': 'hardware',
+  'hardware.ramTotalMb': 'hardware',
+  'hardware.diskTotalGb': 'hardware',
+  'hardware.gpuModel': 'hardware',
+};
+
+const NEGATIVE_NOTE = ' (a device with no value for this field does not match)';
+const HARDWARE_NEGATIVE_NOTE = ' (a device with no value for this field, or with no hardware report, does not match)';
+const HARDWARE_IS_NULL_NOTE = ' (a device with no hardware report does not match)';
+
+/** Fields whose column holds whole numbers (Postgres `integer`). */
+const INTEGER_FIELDS: ReadonlySet<string> = new Set(['uptimeSeconds', 'hardware.cpuCores', 'hardware.ramTotalMb', 'hardware.diskTotalGb']);
 
 /** The kind of a field, or null when it has no allowlist entry. A custom field is compared as text. */
 export function ruleFieldKind(field: string): RuleFieldKind | null {
@@ -194,9 +243,23 @@ interface ConditionContext {
   definition: FilterFieldDefinition;
   value: unknown;
   hasValue: boolean;
+  /** Said after a negative operator's words when a device can have no value for the field. */
+  negativeNote: string;
+  /** Said after "is not set" when a device can have no row to hold the value. */
+  isNullNote: string;
+  /** The column holds whole numbers. */
+  integer: boolean;
 }
 
 type OperatorRule = (context: ConditionContext) => Reading;
+
+/** A negative operator: its words also say when a device with no value does not match. */
+function negative(rule: OperatorRule): OperatorRule {
+  return (context) => {
+    const reading = rule(context);
+    return 'text' in reading ? { text: `${reading.text}${context.negativeNote}` } : reading;
+  };
+}
 
 function words(text: string | null, expects: string): Reading {
   return text === null ? { expects } : { text };
@@ -217,18 +280,43 @@ function textList(phrase: string, item: (entry: unknown) => boolean = nonEmptyTe
   };
 }
 
+const isNull: OperatorRule = (context) => {
+  const reading = valueless('is not set')(context);
+  return 'text' in reading ? { text: `${reading.text}${context.isNullNote}` } : reading;
+};
+
 const TEXT_RULES: Record<string, OperatorRule> = {
   equals: textScalar('is'),
-  notEquals: textScalar('is not'),
+  notEquals: negative(textScalar('is not')),
   contains: textScalar('contains', ` ${ANY_CASE}`),
-  notContains: textScalar('does not contain', ` ${ANY_CASE}`),
+  notContains: negative(textScalar('does not contain', ` ${ANY_CASE}`)),
   startsWith: textScalar('starts with', ` ${ANY_CASE}`),
   endsWith: textScalar('ends with', ` ${ANY_CASE}`),
   matches: textScalar('matches the regular expression'),
   in: textList('is one of'),
-  notIn: textList('is not one of'),
-  isNull: valueless('is not set'),
+  notIn: negative(textList('is not one of')),
+  isNull,
   isNotNull: valueless('is set'),
+};
+
+/**
+ * A network field is compared over every interface row of the device: the
+ * condition matches when any one interface matches. Only the operators whose
+ * words can say that are listed; "is not", "does not contain", "is not one of"
+ * and "is not set" would match a device through any other interface.
+ */
+function anyInterface(rule: OperatorRule): OperatorRule {
+  return (context) => rule({ ...context, label: `Any network interface's ${context.label}` });
+}
+
+const NETWORK_TEXT_RULES: Record<string, OperatorRule> = {
+  equals: anyInterface(TEXT_RULES.equals!),
+  contains: anyInterface(TEXT_RULES.contains!),
+  startsWith: anyInterface(TEXT_RULES.startsWith!),
+  endsWith: anyInterface(TEXT_RULES.endsWith!),
+  matches: anyInterface(TEXT_RULES.matches!),
+  in: anyInterface(TEXT_RULES.in!),
+  isNotNull: anyInterface(TEXT_RULES.isNotNull!),
 };
 
 const isUuid = (entry: unknown): boolean => typeof entry === 'string' && UUID_TEXT.test(entry);
@@ -242,11 +330,19 @@ const ID_RULES: Record<string, OperatorRule> = {
   in: textList('is one of', isUuid, 'a list of one or more ids'),
 };
 
+/** A device is in any number of groups: membership, and for the negative operators its whole negation. */
+function membership(text: (shown: string) => string, list: boolean): OperatorRule {
+  return ({ value }) => {
+    const shown = list ? listText(value, isUuid) : isUuid(value) ? quoted(value as string) : null;
+    return words(shown === null ? null : text(shown), list ? 'a list of one or more group ids' : 'a group id');
+  };
+}
+
 const GROUP_ID_RULES: Record<string, OperatorRule> = {
-  equals: uuidScalar('is'),
-  notEquals: uuidScalar('is not'),
-  in: textList('is one of', isUuid, 'a list of one or more group ids'),
-  notIn: textList('is not one of', isUuid, 'a list of one or more group ids'),
+  equals: membership((id) => `Is a member of the device group ${id}`, false),
+  notEquals: membership((id) => `Is not a member of the device group ${id}`, false),
+  in: membership((ids) => `Is a member of one of the device groups ${ids}`, true),
+  notIn: membership((ids) => `Is a member of none of the device groups ${ids}`, true),
 };
 
 function enumScalar(phrase: string): OperatorRule {
@@ -265,32 +361,57 @@ function enumList(phrase: string): OperatorRule {
 
 const ENUM_RULES: Record<string, OperatorRule> = {
   equals: enumScalar('is'),
-  notEquals: enumScalar('is not'),
+  notEquals: negative(enumScalar('is not')),
   in: enumList('is one of'),
-  notIn: enumList('is not one of'),
+  notIn: negative(enumList('is not one of')),
 };
 
+/** Postgres `integer` range. */
+const INTEGER_MIN = -2147483648;
+const INTEGER_MAX = 2147483647;
+/**
+ * Bounds on a number compared with a fractional value (a `real` metric, a
+ * `numeric` day count): well inside `real`, which refuses a value larger than
+ * about 3.4e38 or a non-zero value smaller than about 1.4e-45 in size.
+ */
+const FRACTION_LARGEST = 1e15;
+const FRACTION_SMALLEST = 1e-15;
+
+/** A number the database reads as written against the field's column. */
+function numberFits(value: unknown, integer: boolean): value is number {
+  if (!finiteNumber(value)) return false;
+  if (integer) return Number.isSafeInteger(value) && value >= INTEGER_MIN && value <= INTEGER_MAX;
+  const size = Math.abs(value);
+  return size <= FRACTION_LARGEST && (size === 0 || size >= FRACTION_SMALLEST);
+}
+
+function numberExpects(integer: boolean): string {
+  return integer
+    ? `a whole number from ${INTEGER_MIN} to ${INTEGER_MAX}`
+    : `a number no larger than ${FRACTION_LARGEST} and, unless 0, no smaller than ${FRACTION_SMALLEST} in size`;
+}
+
 function numberScalar(phrase: string): OperatorRule {
-  return ({ label, value }) => words(finiteNumber(value) ? `${label} ${phrase} ${String(value)}` : null, 'a number');
+  return ({ label, value, integer }) => words(numberFits(value, integer) ? `${label} ${phrase} ${String(value)}` : null, numberExpects(integer));
 }
 
 /** `BETWEEN` reads both ends inclusively and matches nothing when the first end is the larger. */
-const numberRange: OperatorRule = ({ label, value }) => {
+const numberRange: OperatorRule = ({ label, value, integer }) => {
   const range = exactRecord(value, OPERATOR_OBJECT_VALUE_KEYS.between!);
-  const ok = range && finiteNumber(range.from) && finiteNumber(range.to) && range.from <= range.to;
+  const ok = range && numberFits(range.from, integer) && numberFits(range.to, integer) && range.from <= range.to;
   return words(ok ? `${label} is between ${String(range.from)} and ${String(range.to)} (inclusive)` : null,
-    '{ from, to } with two numbers, from no larger than to');
+    `{ from, to }, from no larger than to; each ${numberExpects(integer)}`);
 };
 
 const NUMBER_RULES: Record<string, OperatorRule> = {
   equals: numberScalar('is'),
-  notEquals: numberScalar('is not'),
+  notEquals: negative(numberScalar('is not')),
   greaterThan: numberScalar('is greater than'),
   greaterThanOrEquals: numberScalar('is at least'),
   lessThan: numberScalar('is less than'),
   lessThanOrEquals: numberScalar('is at most'),
   between: numberRange,
-  isNull: valueless('is not set'),
+  isNull,
   isNotNull: valueless('is set'),
 };
 
@@ -300,7 +421,7 @@ function booleanScalar(phrase: string): OperatorRule {
 
 const BOOLEAN_RULES: Record<string, OperatorRule> = {
   equals: booleanScalar('is'),
-  notEquals: booleanScalar('is not'),
+  notEquals: negative(booleanScalar('is not')),
   isNull: valueless('is not set'),
   isNotNull: valueless('is set'),
 };
@@ -340,13 +461,24 @@ const dateRange: OperatorRule = ({ label, value }) => {
     `{ from, to } with two dates, from no later than to; each ${DATE_EXPECTS}`);
 };
 
+/**
+ * Largest "within the last" amount. The engine subtracts amount x unit from
+ * NOW(), and Postgres timestamps reach back only to 4713 BC: 50000 months
+ * (about 4167 years) before now stays inside that range, and every smaller
+ * unit stays further inside it.
+ */
+export const MAX_RELATIVE_AMOUNT = 50000;
+
 function relative(phrase: string): OperatorRule {
   return ({ label, value }) => {
     const span = exactRecord(value, OPERATOR_OBJECT_VALUE_KEYS.withinLast!);
     const amount = span?.amount;
     const unit = span?.unit;
-    if (!finiteNumber(amount) || amount <= 0 || !RELATIVE_UNITS.includes(unit as never)) {
-      return { expects: `{ amount, unit } with a positive amount and a unit of ${RELATIVE_UNITS.join(', ')}` };
+    if (!Number.isSafeInteger(amount) || (amount as number) < 1 || (amount as number) > MAX_RELATIVE_AMOUNT
+      || !RELATIVE_UNITS.includes(unit as never)) {
+      return {
+        expects: `{ amount, unit } with a whole amount from 1 to ${MAX_RELATIVE_AMOUNT} and a unit of ${RELATIVE_UNITS.join(', ')}`,
+      };
     }
     const unitWord = amount === 1 ? (unit as string).slice(0, -1) : (unit as string);
     return { text: `${label} ${phrase} ${String(amount)} ${unitWord}` };
@@ -355,13 +487,13 @@ function relative(phrase: string): OperatorRule {
 
 const DATETIME_RULES: Record<string, OperatorRule> = {
   equals: dateScalar('is'),
-  notEquals: dateScalar('is not'),
+  notEquals: negative(dateScalar('is not')),
   before: dateScalar('is before'),
   after: dateScalar('is after'),
   between: dateRange,
   withinLast: relative('is within the last'),
-  notWithinLast: relative('is not within the last'),
-  isNull: valueless('is not set'),
+  notWithinLast: negative(relative('is not within the last')),
+  isNull,
   isNotNull: valueless('is set'),
 };
 
@@ -437,6 +569,7 @@ const SOFTWARE_VERSION_RULES: Record<string, OperatorRule> = {
 
 const RULES_BY_KIND: Readonly<Record<RuleFieldKind, Readonly<Record<string, OperatorRule>>>> = {
   text: TEXT_RULES,
+  networkText: NETWORK_TEXT_RULES,
   id: ID_RULES,
   groupId: GROUP_ID_RULES,
   enum: ENUM_RULES,
@@ -470,7 +603,16 @@ export function readCondition(field: string, operator: string, value: unknown, h
   const kind = ruleFieldKind(field);
   const definition = getFieldDefinition(field);
   const rule = kind && definition?.operators.includes(operator as never) ? RULES_BY_KIND[kind][operator] : undefined;
-  if (!rule || !definition) return { ok: false, problem: `${named} takes no value the assistant can send` };
-  const reading = rule({ label: fieldLabel(field, definition, kind), definition, value, hasValue: hasValue && value !== undefined });
+  if (!rule || !definition || !kind) return { ok: false, problem: `${named} takes no value the assistant can send` };
+  const noValue = field.startsWith('custom.') ? 'value' : NO_VALUE[field];
+  const reading = rule({
+    label: fieldLabel(field, definition, kind),
+    definition,
+    value,
+    hasValue: hasValue && value !== undefined,
+    negativeNote: noValue === 'hardware' ? HARDWARE_NEGATIVE_NOTE : noValue === 'value' ? NEGATIVE_NOTE : '',
+    isNullNote: noValue === 'hardware' ? HARDWARE_IS_NULL_NOTE : '',
+    integer: INTEGER_FIELDS.has(field),
+  });
   return 'text' in reading ? { ok: true, text: reading.text } : { ok: false, problem: `${named} takes ${reading.expects}` };
 }
