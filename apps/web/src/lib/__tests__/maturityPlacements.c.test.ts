@@ -68,7 +68,10 @@ describe('Beta placements (integrations, remote access, settings)', () => {
 
   it('badges only the sign-in screen option and login window', () => {
     expectBadge('remote/SessionPickerModal.tsx', 'remote_prelogin');
-    expect(read('remote/SessionPickerModal.tsx').match(/<MaturityBadge/g)).toHaveLength(1);
+    // the fallback row and an agent-listed sign-in row; never a user session row
+    expect(read('remote/SessionPickerModal.tsx').match(/<MaturityBadge/g)).toHaveLength(2);
+    expect(read('remote/SessionPickerModal.tsx')).toMatch(/s\.signInScreen && <MaturityBadge/);
+    expect(read('remote/ConnectDesktopButton.tsx')).toMatch(/status === 'loginWindow' && <MaturityBadge feature="remote_prelogin"/);
     expectBadge('remote/ConnectDesktopButton.tsx', 'remote_prelogin');
   });
 

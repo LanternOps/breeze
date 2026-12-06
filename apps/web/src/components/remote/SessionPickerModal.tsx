@@ -134,6 +134,7 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">
                         {s.signInScreen ? t('sessionPicker.signInScreen') : s.username}
+                        {s.signInScreen && <MaturityBadge feature="remote_prelogin" variant="tag" className="ml-2" />}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {s.signInScreen

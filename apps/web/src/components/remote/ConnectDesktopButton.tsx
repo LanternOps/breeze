@@ -819,7 +819,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             {status === 'loginWindow'
               ? t('connectDesktopButton.loginWindow.title')
               : t('connectDesktopButton.loginWindow.unavailableTitle')}
-            <MaturityBadge feature="remote_prelogin" className="ml-2 align-middle" />
+            {status === 'loginWindow' && <MaturityBadge feature="remote_prelogin" className="ml-2 align-middle" />}
           </p>
           <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
             {status === 'loginWindow'
