@@ -262,3 +262,115 @@ func TestInstallLinuxScriptFindsUserHelpersRunningTheReplacedBinary(t *testing.T
 		t.Fatalf("stale helpers = %v; want %v", got, want)
 	}
 }
+
+const (
+	helperRestartBegin = "# BEGIN BREEZE USER HELPER RESTART\n"
+	helperRestartEnd   = "# END BREEZE USER HELPER RESTART\n"
+)
+
+// helperRestartFixture is a stale `breeze-agent user-helper` (a bash copy
+// whose file has since been replaced) plus stub systemctl/systemd-run on PATH
+// that log their arguments. relaunchUnitLoaded makes the stub report the
+// relaunch unit as already loaded, as when the agent (#13367) relaunched the
+// helper first.
+type helperRestartFixture struct {
+	target, stubDir, callLog string
+	helper                   *exec.Cmd
+}
+
+func newHelperRestartFixture(t *testing.T, relaunchUnitLoaded bool) *helperRestartFixture {
+	t.Helper()
+	f := &helperRestartFixture{stubDir: t.TempDir()}
+	f.target = filepath.Join(t.TempDir(), "breeze-agent")
+	f.callLog = filepath.Join(f.stubDir, "calls")
+	bash := lookPathOrSkip(t, "bash")
+	copyExecutable(t, bash, f.target)
+	f.helper = startRunning(t, f.target, t.TempDir(), "user-helper")
+
+	loadState := "not-found"
+	if relaunchUnitLoaded {
+		loadState = "loaded"
+	}
+	systemctl := "#!/bin/sh\necho \"systemctl $*\" >> " + shellQuote(f.callLog) + "\n" +
+		"case \"$*\" in *' show '*LoadState*) echo " + loadState + " ;; esac\nexit 0\n"
+	systemdRun := "#!/bin/sh\necho \"systemd-run $*\" >> " + shellQuote(f.callLog) + "\nexit 0\n"
+	for name, body := range map[string]string{"systemctl": systemctl, "systemd-run": systemdRun} {
+		if err := os.WriteFile(filepath.Join(f.stubDir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Replace the helper's binary: it now runs the "(deleted)" inode.
+	install := scriptBlock(t, binaryInstallBegin, binaryInstallEnd)
+	replace := "stage_binary " + shellQuote(bash) + " " + shellQuote(f.target) +
+		"\ncommit_staged_binary \"$STAGED_PATH\" " + shellQuote(f.target)
+	if out, err := runScriptBlock(t, install, replace); err != nil {
+		t.Fatalf("replace: %v\n%s", err, out)
+	}
+	return f
+}
+
+// run plans and performs the helper restarts the way the installer does.
+func (f *helperRestartFixture) run(t *testing.T) (output, calls string) {
+	t.Helper()
+	block := scriptBlock(t, helperScanBegin, helperScanEnd) + scriptBlock(t, helperRestartBegin, helperRestartEnd)
+	script := "set -euo pipefail\nexport PATH=" + shellQuote(f.stubDir) + ":\"$PATH\"\nBINARY=" + shellQuote(f.target) + "\n" +
+		block + "\nplan_user_helper_restarts\nrestart_user_helpers\n"
+	out, err := exec.Command("bash", "-c", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("helper restart failed: %v\n%s", err, out)
+	}
+	logged, _ := os.ReadFile(f.callLog)
+	return string(out), string(logged)
+}
+
+func TestInstallLinuxScriptRelaunchNeverLoopsARefusedHelper(t *testing.T) {
+	f := newHelperRestartFixture(t, false)
+	out, calls := f.run(t)
+	unit := "--unit=breeze-agent-user-relaunch-" + strconv.Itoa(f.helper.Process.Pid) + ".service"
+	var relaunch string
+	for _, line := range strings.Split(calls, "\n") {
+		if strings.HasPrefix(line, "systemd-run ") {
+			relaunch = line
+		}
+	}
+	if relaunch == "" {
+		t.Fatalf("the stale helper was not relaunched\noutput: %s\ncalls: %s", out, calls)
+	}
+	// Exit 2 is the helper's permanent-refusal code; without this the
+	// transient unit restarts a refused helper every 10 s forever. Same
+	// properties as the agent's relaunch (#13367).
+	for _, want := range []string{unit, "--service-type=exec", "--property=Restart=on-failure",
+		"--property=RestartSec=10", "--property=RestartPreventExitStatus=2", "-- " + f.target + " user-helper"} {
+		if !strings.Contains(relaunch, want) {
+			t.Errorf("relaunch lacks %q: %s", want, relaunch)
+		}
+	}
+}
+
+func TestInstallLinuxScriptSkipsAHelperTheAgentAlreadyRelaunched(t *testing.T) {
+	f := newHelperRestartFixture(t, true)
+	out, calls := f.run(t)
+	if strings.Contains(calls, "systemd-run ") {
+		t.Errorf("relaunched again over an existing relaunch unit: %s", calls)
+	}
+	if strings.Contains(out, "Warning") {
+		t.Errorf("an already-relaunched helper must not produce a warning: %s", out)
+	}
+	if !strings.Contains(out, "already") {
+		t.Errorf("expected a neutral 'already restarted' line, got: %s", out)
+	}
+}
+
+func TestInstallLinuxScriptSkipsWhenAHelperAlreadyRunsTheNewBinary(t *testing.T) {
+	f := newHelperRestartFixture(t, false)
+	// A helper for the same user on the NEW binary (started by the agent, or
+	// by the user's unit) is already there.
+	startRunning(t, f.target, t.TempDir(), "user-helper")
+	out, calls := f.run(t)
+	if strings.Contains(calls, "systemd-run ") {
+		t.Errorf("started a second helper beside one on the new binary: %s", calls)
+	}
+	if strings.Contains(out, "Warning") || !strings.Contains(out, "already") {
+		t.Errorf("expected a neutral 'already' line and no warning, got: %s", out)
+	}
+}

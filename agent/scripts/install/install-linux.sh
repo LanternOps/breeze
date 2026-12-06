@@ -408,13 +408,27 @@ stale_user_helper_pids() {
 }
 # END BREEZE STALE USER HELPER SCAN
 
+# BEGIN BREEZE USER HELPER RESTART
 # is_stale_helper PID: still the same stale helper (guards against the PID
 # being reused, and treats a zombie, whose exe is unreadable, as gone).
 is_stale_helper() {
     [ "$(readlink "/proc/$1/exe" 2>/dev/null)" = "$BINARY (deleted)" ]
 }
 
+# live_helper_on_new_binary UID: UID already has a `breeze-agent user-helper`
+# running the new binary (the agent relaunched it, or a user unit restarted it).
+live_helper_on_new_binary() {
+    for _proc in /proc/[0-9]*; do
+        [ "$(readlink "$_proc/exe" 2>/dev/null)" = "$BINARY" ] || continue
+        [ "$(stat -c %u "$_proc" 2>/dev/null)" = "$1" ] || continue
+        _arg1="$({ tr '\0' '\n' < "$_proc/cmdline" | sed -n 2p; } 2>/dev/null)" || continue
+        [ "$_arg1" = "user-helper" ] && return 0
+    done
+    return 1
+}
+
 HELPER_PIDS=()
+HELPER_UIDS=()
 HELPER_USERS=()
 HELPER_UNITS=()
 HELPER_ENVS=()
@@ -442,15 +456,26 @@ plan_user_helper_restarts() {
                 esac
                 ;;
         esac
+        # The same variables, and the same filter, as the agent's relaunch
+        # (#13367): first occurrence only; no empty, over-long (>1024) or
+        # control-character values.
         _env=""
+        _seen=" "
         while IFS= read -r _kv; do
-            case "$_kv" in
-                DISPLAY=* | WAYLAND_DISPLAY=* | XAUTHORITY=* | DBUS_SESSION_BUS_ADDRESS=* | XDG_SESSION_TYPE=* | XDG_CURRENT_DESKTOP=* | XDG_SESSION_ID=*)
-                    _env="$_env$_kv"$'\n'
-                    ;;
+            _key="${_kv%%=*}"
+            _val="${_kv#*=}"
+            case "$_key" in
+                DISPLAY | WAYLAND_DISPLAY | XAUTHORITY | DBUS_SESSION_BUS_ADDRESS | XDG_SESSION_TYPE | XDG_CURRENT_DESKTOP | XDG_SESSION_ID) ;;
+                *) continue ;;
             esac
+            [ "$_kv" != "$_key" ] && [ -n "$_val" ] && [ "${#_val}" -le 1024 ] || continue
+            case "$_val" in *[[:cntrl:]]*) continue ;; esac
+            case "$_seen" in *" $_key "*) continue ;; esac
+            _seen="$_seen$_key "
+            _env="$_env$_kv"$'\n'
         done < <({ tr '\0' '\n' < "/proc/$_pid/environ"; } 2>/dev/null)
         HELPER_PIDS+=("$_pid")
+        HELPER_UIDS+=("$_uid")
         HELPER_USERS+=("$_user")
         HELPER_UNITS+=("$_unit")
         HELPER_ENVS+=("$_env")
@@ -469,6 +494,7 @@ plan_user_helper_restarts() {
 RESTARTED_HELPER_UNITS=""
 restart_user_helper() {
     _pid="${HELPER_PIDS[$1]}"
+    _uid="${HELPER_UIDS[$1]}"
     _user="${HELPER_USERS[$1]}"
     _unit="${HELPER_UNITS[$1]}"
     _env="${HELPER_ENVS[$1]}"
@@ -512,17 +538,34 @@ restart_user_helper() {
         fi
     fi
 
+    # The agent (#13367) relaunches stale helpers at its own startup, under
+    # the same unit name, and may have got here first. Do not start a second
+    # helper, and do not report its existing unit as a failure.
+    _relaunch_unit="breeze-agent-user-relaunch-$_pid.service"
+    if live_helper_on_new_binary "$_uid"; then
+        echo "  The user helper for $_user already runs the new version; not starting another."
+        return 0
+    fi
+    if [ "$(systemctl -M "$_user@" --user show -p LoadState --value "$_relaunch_unit" 2>/dev/null)" = loaded ]; then
+        echo "  The user helper for $_user was already restarted on the new version ($_relaunch_unit)."
+        return 0
+    fi
+
     _env_args=()
     while IFS= read -r _kv; do
         [ -n "$_kv" ] && _env_args+=("--setenv=$_kv")
     done <<< "$_env"
-    # --service-type=exec: systemd-run fails if the binary cannot be executed.
+    # Same argv as the agent's relaunch (#13367). --service-type=exec:
+    # systemd-run fails if the binary cannot be executed. Exit 2 is the
+    # helper's permanent-refusal code (policy, platform, identity); never
+    # restart it, or a refused helper loops every 10 s forever.
     if systemd-run -M "$_user@" --user --collect --quiet \
-        --unit="breeze-agent-user-relaunch-$_pid" --service-type=exec \
+        --unit="$_relaunch_unit" --service-type=exec \
         --property=Restart=on-failure --property=RestartSec=10 \
+        --property=RestartPreventExitStatus=2 \
         ${_env_args[@]+"${_env_args[@]}"} \
         -- "$BINARY" user-helper; then
-        echo "  Started the user helper for $_user on the new version (unit breeze-agent-user-relaunch-$_pid)."
+        echo "  Started the user helper for $_user on the new version (unit $_relaunch_unit)."
     else
         echo "Warning: the user helper for $_user was stopped but could not be started again; it returns when" >&2
         echo "         $_user signs out and back in." >&2
@@ -536,6 +579,8 @@ restart_user_helpers() {
         _i=$((_i + 1))
     done
 }
+
+# END BREEZE USER HELPER RESTART
 
 plan_user_helper_restarts || echo "Warning: could not check signed-in users' helpers; they pick up the new version at their next sign-in." >&2
 
