@@ -656,7 +656,7 @@
         "lifecycleModeOnDemand": "Talep üzerine (hedeflendiğinde ortaya çıkar)",
         "lifecycleModeHelp": "İsteğe bağlı, RD Oturumu Ana Bilgisayarlarını sıfır boşta yardımcı durumunda tutar ve bir teknisyen bir oturumu hedeflediğinde bir yardımcı oluşturur. Aracının yerel yapılandırma dosyasındaki açık bir ayar bu politikayı geçersiz kılar.",
         "assistantSwitch": "Asistan",
-        "assistantSwitchHelp": "Assist içindeki yapay zekâ asistanı. Kapatırsanız Assist, Bu bilgisayar sekmesi ve iletişim kartınız kalır.",
+        "assistantSwitchHelp": "Assist'in Asistan sekmesindeki Breeze AI. Kapatırsanız Assist, Bu bilgisayar sekmesi ve iletişim kartınız kalır.",
         "firstTab": "İlk açılan sekme",
         "firstTabHelp": "Bu sekme bir cihazda kullanılamıyorsa Assist Ana sayfa ile açılır.",
         "firstTabHome": "Ana sayfa",

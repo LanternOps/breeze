@@ -656,7 +656,7 @@
         "lifecycleModeOnDemand": "À la demande (démarrer lors du ciblage)",
         "lifecycleModeHelp": "Le mode à la demande garde les hôtes de session RD sans assistant inactif et en démarre un lorsqu'un technicien cible une session. Un réglage explicite dans le fichier de configuration local de l'agent remplace cette politique.",
         "assistantSwitch": "Assistant",
-        "assistantSwitchHelp": "L’assistant IA intégré à Assist. Si vous le désactivez, Assist, l’onglet Cet ordinateur et votre fiche de contact restent disponibles.",
+        "assistantSwitchHelp": "Breeze AI dans l’onglet Assistant d’Assist. Si vous le désactivez, Assist, l’onglet Cet ordinateur et votre fiche de contact restent disponibles.",
         "firstTab": "Onglet qui s’ouvre en premier",
         "firstTabHelp": "Si cet onglet n’est pas disponible sur un appareil, Assist s’ouvre sur Accueil.",
         "firstTabHome": "Accueil",

@@ -656,7 +656,7 @@
         "lifecycleModeOnDemand": "Su richiesta (avvia quando selezionato)",
         "lifecycleModeHelp": "La modalità su richiesta mantiene gli host sessione RD senza helper inattivi e ne avvia uno quando un tecnico seleziona una sessione. Un'impostazione esplicita nel file di configurazione locale dell'agente ha la precedenza su questa policy.",
         "assistantSwitch": "Assistente",
-        "assistantSwitchHelp": "L’assistente IA all’interno di Assist. Se lo disattivi, restano disponibili Assist, la scheda Questo computer e la tua scheda contatti.",
+        "assistantSwitchHelp": "Breeze AI nella scheda Assistente di Assist. Se lo disattivi, restano disponibili Assist, la scheda Questo computer e la tua scheda contatti.",
         "firstTab": "Scheda che si apre per prima",
         "firstTabHelp": "Se la scheda non è disponibile su un dispositivo, Assist si apre su Home.",
         "firstTabHome": "Home",

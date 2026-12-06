@@ -656,7 +656,7 @@
         "lifecycleModeOnDemand": "On demand (spawn when targeted)",
         "lifecycleModeHelp": "On-demand keeps RD Session Hosts at zero idle helpers and spawns one when a technician targets a session. An explicit setting in the agent's local config file overrides this policy.",
         "assistantSwitch": "Assistant",
-        "assistantSwitchHelp": "The AI assistant inside Assist. Turning it off keeps Assist, the This computer tab and your contact card.",
+        "assistantSwitchHelp": "Breeze AI in Assist's Assistant tab. Turning it off keeps Assist, the This computer tab and your contact card.",
         "firstTab": "Tab that opens first",
         "firstTabHelp": "If that tab is not available on a device, Assist opens on Home.",
         "firstTabHome": "Home",

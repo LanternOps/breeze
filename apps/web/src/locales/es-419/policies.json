@@ -656,7 +656,7 @@
         "lifecycleModeOnDemand": "A demanda (iniciar al seleccionar)",
         "lifecycleModeHelp": "El modo a demanda mantiene los hosts de sesión de RD sin asistentes inactivos e inicia uno cuando un técnico selecciona una sesión. Un ajuste explícito en el archivo de configuración local del agente anula esta política.",
         "assistantSwitch": "Asistente",
-        "assistantSwitchHelp": "El asistente de IA dentro de Assist. Si lo desactiva, se conservan Assist, la pestaña Esta computadora y su tarjeta de contacto.",
+        "assistantSwitchHelp": "Breeze AI en la pestaña Asistente de Assist. Si lo desactiva, se conservan Assist, la pestaña Esta computadora y su tarjeta de contacto.",
         "firstTab": "Pestaña que se abre primero",
         "firstTabHelp": "Si esa pestaña no está disponible en un dispositivo, Assist se abre en Inicio.",
         "firstTabHome": "Inicio",

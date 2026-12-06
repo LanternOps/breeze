@@ -656,7 +656,7 @@
         "lifecycleModeOnDemand": "Bei Bedarf (starten, wenn ausgewählt)",
         "lifecycleModeHelp": "Bei Bedarf werden auf RD-Sitzungshosts keine inaktiven Helper vorgehalten; ein Helper wird gestartet, sobald ein Techniker eine Sitzung auswählt. Eine explizite Einstellung in der lokalen Konfigurationsdatei des Agenten überschreibt diese Richtlinie.",
         "assistantSwitch": "Assistent",
-        "assistantSwitchHelp": "Der KI-Assistent in Assist. Wenn Sie ihn ausschalten, bleiben Assist, der Tab „Dieser Computer“ und Ihre Kontaktkarte erhalten.",
+        "assistantSwitchHelp": "Breeze AI im Tab „Assistent“ von Assist. Wenn Sie es ausschalten, bleiben Assist, der Tab „Dieser Computer“ und Ihre Kontaktkarte erhalten.",
         "firstTab": "Tab, der zuerst geöffnet wird",
         "firstTabHelp": "Ist dieser Tab auf einem Gerät nicht verfügbar, öffnet Assist den Tab „Start“.",
         "firstTabHome": "Start",

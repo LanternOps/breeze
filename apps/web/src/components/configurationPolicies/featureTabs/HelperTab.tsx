@@ -35,11 +35,11 @@ type HelperSettings = {
 };
 const ASSIST_FIRST_TABS = ["home", "assistant", "requests", "computer"] as const;
 type AssistFirstTab = (typeof ASSIST_FIRST_TABS)[number];
-const FIRST_TAB_LABEL_KEYS: Record<AssistFirstTab, string> = {
-  home: "firstTabHome",
-  assistant: "firstTabAssistant",
-  requests: "firstTabRequests",
-  computer: "firstTabComputer",
+const FIRST_TAB_LABELS: Record<AssistFirstTab, () => string> = {
+  home: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabHome"),
+  assistant: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabAssistant"),
+  requests: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabRequests"),
+  computer: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabComputer"),
 };
 const defaults: HelperSettings = {
   endpointMessaging: { enabled: false, allowUserReply: true },
@@ -390,9 +390,7 @@ export default function HelperTab({
               >
                 {ASSIST_FIRST_TABS.map((tab) => (
                   <option key={tab} value={tab}>
-                    {i18n.t(
-                      `policies:configurationPolicies.featureTabs.helperTab.${FIRST_TAB_LABEL_KEYS[tab]}`,
-                    )}
+                    {FIRST_TAB_LABELS[tab]()}
                   </option>
                 ))}
               </select>

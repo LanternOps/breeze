@@ -656,7 +656,7 @@
         "lifecycleModeOnDemand": "Sob demanda (iniciar quando selecionado)",
         "lifecycleModeHelp": "O modo sob demanda mantém os hosts de sessão RD sem assistentes ociosos e inicia um quando um técnico seleciona uma sessão. Uma configuração explícita no arquivo de configuração local do agente substitui esta política.",
         "assistantSwitch": "Assistente",
-        "assistantSwitchHelp": "O assistente de IA dentro do Assist. Ao desativá-lo, o Assist, a aba Este computador e seu cartão de contato continuam disponíveis.",
+        "assistantSwitchHelp": "Breeze AI na aba Assistente do Assist. Ao desativá-lo, o Assist, a aba Este computador e seu cartão de contato continuam disponíveis.",
         "firstTab": "Aba que abre primeiro",
         "firstTabHelp": "Se essa aba não estiver disponível em um dispositivo, o Assist abre em Início.",
         "firstTabHome": "Início",
