@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Demora para reiniciar (minutos)",
         "rebootDelayMinutesDescription": "Tiempo durante el cual se advierte al usuario que inició sesión antes del reinicio posterior a la instalación de parches.",
         "rebootAllowDeferral": "Permitir que los usuarios pospongan el reinicio",
-        "rebootAllowDeferralDescription": "Muestra al usuario que inició sesión un aviso con el botón Posponer. Es necesario que Breeze Assist se ejecute en la sesión del usuario; en Linux se muestra una advertencia en la terminal. El reinicio se realiza al llegar la fecha límite cuando se agotan los aplazamientos.",
+        "rebootAllowDeferralDescription": "Muestra al usuario que inició sesión un aviso con el botón Posponer. Es necesario que el asistente de Breeze se ejecute en la sesión del usuario; en Linux se muestra una advertencia en la terminal. El reinicio se realiza al llegar la fecha límite cuando se agotan los aplazamientos.",
         "rebootMaxDeferrals": "Número máximo de aplazamientos",
         "rebootMaxDeferralsDescription": "Cantidad de veces que un usuario puede posponer un mismo reinicio antes de que se ejecute.",
         "rebootDeferralMinutes": "Posponer por (minutos)",

@@ -1626,7 +1626,7 @@
     "reason": "Reason",
     "lastChecked": "Last Checked",
     "reasonLoginWindow": "Login Window (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "Login-window reachability is only advertised for managed installs with Breeze Assist deployed.",
+    "loginWindowReachabilityIsOnlyAdvertised": "Login-window reachability is only advertised for managed installs with the desktop helper deployed.",
     "theNativeLoginWindowDesktopPath": "The native login-window desktop path is gated behind Apple entitlement approval.",
     "theNativeLoginWindowDesktopPath2": "The native login-window desktop path is not ready on this device yet.",
     "tags": "Tags",

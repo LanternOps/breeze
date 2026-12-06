@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Atraso para reinicialização (minutos)",
         "rebootDelayMinutesDescription": "Tempo de aviso ao usuário conectado antes da reinicialização após a aplicação de patches.",
         "rebootAllowDeferral": "Permitir que os usuários adiem a reinicialização",
-        "rebootAllowDeferralDescription": "Exibe ao usuário conectado uma mensagem com o botão Adiar. O Breeze Assist precisa estar em execução na sessão do usuário; em dispositivos Linux, o aviso é exibido no terminal. A reinicialização ocorrerá no prazo definido após o esgotamento dos adiamentos.",
+        "rebootAllowDeferralDescription": "Exibe ao usuário conectado uma mensagem com o botão Adiar. O auxiliar do Breeze precisa estar em execução na sessão do usuário; em dispositivos Linux, o aviso é exibido no terminal. A reinicialização ocorrerá no prazo definido após o esgotamento dos adiamentos.",
         "rebootMaxDeferrals": "Número máximo de adiamentos",
         "rebootMaxDeferralsDescription": "Quantas vezes um usuário pode adiar uma mesma reinicialização antes que ela seja executada.",
         "rebootDeferralMinutes": "Adiar por (minutos)",

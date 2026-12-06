@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Yeniden başlatma gecikmesi (dakika)",
         "rebootDelayMinutesDescription": "Oturum açmış kullanıcının yama sonrası yeniden başlatmadan önce ne kadar süreyle uyarılacağı.",
         "rebootAllowDeferral": "Kullanıcıların yeniden başlatmayı ertelemesine izin ver",
-        "rebootAllowDeferralDescription": "Oturum açmış kullanıcıya Ertele düğmesi bulunan bir istem gösterin. Kullanıcının oturumunda Breeze Assist'in çalışıyor olması gerekir; Linux cihazlar terminal uyarısına geri döner. Erteleme hakkı bittiğinde yeniden başlatma yine de son tarihte gerçekleşir.",
+        "rebootAllowDeferralDescription": "Oturum açmış kullanıcıya Ertele düğmesi bulunan bir istem gösterin. Kullanıcının oturumunda Breeze yardımcısının çalışıyor olması gerekir; Linux cihazlar terminal uyarısına geri döner. Erteleme hakkı bittiğinde yeniden başlatma yine de son tarihte gerçekleşir.",
         "rebootMaxDeferrals": "En fazla erteleme sayısı",
         "rebootMaxDeferralsDescription": "Bir kullanıcının tek bir yeniden başlatmayı, işlem devam etmeden önce kaç kez erteleyebileceği.",
         "rebootDeferralMinutes": "Erteleme süresi (dakika)",

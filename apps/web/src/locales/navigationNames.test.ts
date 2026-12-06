@@ -34,11 +34,9 @@ const NAMES: Array<{ ns: string; path: string; values: Record<Locale, string> }>
 
 // Longer sentences that mention the end-user app: each must now name Breeze Assist.
 const CONTAINS: Array<{ ns: string; path: string; values: Record<Locale, string> }> = [
-  { ns: "policies", path: "configurationPolicies.featureTabs.patchTab.rebootAllowDeferralDescription", values: {"en":"Breeze Assist","de-DE":"Breeze Assist muss","es-419":"Breeze Assist se","fr-CA":"Breeze Assist doit","fr-FR":"Breeze Assist doit","it-IT":"Breeze Assist deve","pt-BR":"O Breeze Assist precisa","tr-TR":"Breeze Assist'in"} },
   { ns: "settings", path: "partnerAiBudgets.offWarning", values: {"en":"Breeze Assist","de-DE":"Breeze Assist","es-419":"Breeze Assist","fr-CA":"Breeze Assist","fr-FR":"Breeze Assist","it-IT":"Breeze Assist","pt-BR":"Breeze Assist","tr-TR":"Breeze Assist"} },
   { ns: "settings", path: "partnerAiBudgets.offConfirmMessage", values: {"en":"Breeze Assist","de-DE":"Breeze Assist","es-419":"Breeze Assist","fr-CA":"Breeze Assist","fr-FR":"Breeze Assist","it-IT":"Breeze Assist","pt-BR":"Breeze Assist","tr-TR":"Breeze Assist"} },
   { ns: "settings", path: "aiModels.offering.tools.profileHint.standard", values: {"en":"Breeze Assist","de-DE":"in Breeze Assist","es-419":"Breeze Assist","fr-CA":"Breeze Assist","fr-FR":"Breeze Assist","it-IT":"in Breeze Assist","pt-BR":"no Breeze Assist","tr-TR":"Breeze Assist’te"} },
-  { ns: "devices", path: "deviceInfoTab.loginWindowReachabilityIsOnlyAdvertised", values: {"en":"Breeze Assist","de-DE":"Breeze Assist","es-419":"Breeze Assist","fr-CA":"Breeze Assist","fr-FR":"Breeze Assist","it-IT":"Breeze Assist","pt-BR":"o Breeze Assist","tr-TR":"Breeze Assist'in"} },
 ];
 
 const read = (locale: string, ns: string) =>

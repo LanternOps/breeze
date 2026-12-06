@@ -1626,7 +1626,7 @@
     "reason": "Sebep",
     "lastChecked": "Son Kontrol Edildi",
     "reasonLoginWindow": "Oturum açma penceresi (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "Oturum açma penceresinin erişilebilirliği yalnızca Breeze Assist'in dağıtıldığı yönetilen yüklemeler için duyurulur.",
+    "loginWindowReachabilityIsOnlyAdvertised": "Oturum açma penceresinin erişilebilirliği yalnızca masaüstü yardımcısının dağıtıldığı yönetilen yüklemeler için duyurulur.",
     "theNativeLoginWindowDesktopPath": "Yerel oturum açma penceresi masaüstü yolu, Apple yetkilendirme onayının arkasında geçişlidir.",
     "theNativeLoginWindowDesktopPath2": "Yerel oturum açma penceresi masaüstü yolu bu cihazda henüz hazır değil.",
     "tags": "Etiketler",

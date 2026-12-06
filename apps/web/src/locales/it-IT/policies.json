@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Ritardo del riavvio (minuti)",
         "rebootDelayMinutesDescription": "Tempo di preavviso per l’utente connesso prima di un riavvio successivo all’installazione delle patch.",
         "rebootAllowDeferral": "Consenti agli utenti di posticipare il riavvio",
-        "rebootAllowDeferralDescription": "Mostra all’utente connesso un messaggio con il pulsante Posticipa. Breeze Assist deve essere in esecuzione nella sessione dell’utente; su Linux viene mostrato un avviso nel terminale. Esauriti i rinvii, il riavvio avviene alla scadenza prevista.",
+        "rebootAllowDeferralDescription": "Mostra all’utente connesso un messaggio con il pulsante Posticipa. L’helper Breeze deve essere in esecuzione nella sessione dell’utente; su Linux viene mostrato un avviso nel terminale. Esauriti i rinvii, il riavvio avviene alla scadenza prevista.",
         "rebootMaxDeferrals": "Numero massimo di rinvii",
         "rebootMaxDeferralsDescription": "Numero di volte in cui un utente può posticipare lo stesso riavvio prima che venga eseguito.",
         "rebootDeferralMinutes": "Posticipa di (minuti)",

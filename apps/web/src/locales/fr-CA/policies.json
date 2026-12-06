@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Délai avant le redémarrage (minutes)",
         "rebootDelayMinutesDescription": "Temps pendant lequel la personne connectée reçoit un avertissement avant un redémarrage suivant l’installation des correctifs.",
         "rebootAllowDeferral": "Permettre aux utilisateurs de reporter le redémarrage",
-        "rebootAllowDeferralDescription": "Affiche à la personne connectée une demande avec un bouton Reporter. Breeze Assist doit être actif dans sa session ; sous Linux, un avertissement s’affiche dans le terminal. Le redémarrage a lieu à l’échéance lorsque tous les reports ont été utilisés.",
+        "rebootAllowDeferralDescription": "Affiche à la personne connectée une demande avec un bouton Reporter. L’assistant Breeze doit être actif dans sa session ; sous Linux, un avertissement s’affiche dans le terminal. Le redémarrage a lieu à l’échéance lorsque tous les reports ont été utilisés.",
         "rebootMaxDeferrals": "Nombre maximal de reports",
         "rebootMaxDeferralsDescription": "Nombre de fois qu’une personne peut reporter un même redémarrage avant qu’il ait lieu.",
         "rebootDeferralMinutes": "Reporter de (minutes)",

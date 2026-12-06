@@ -826,7 +826,7 @@
         "rebootDelayMinutes": "Neustartverzögerung (Minuten)",
         "rebootDelayMinutesDescription": "Dauer der Vorwarnung für angemeldete Benutzer vor einem Neustart nach der Patchinstallation.",
         "rebootAllowDeferral": "Benutzern erlauben, den Neustart zu verschieben",
-        "rebootAllowDeferralDescription": "Zeigt angemeldeten Benutzern eine Aufforderung mit der Schaltfläche Verschieben. Breeze Assist muss in der Benutzersitzung ausgeführt werden; auf Linux-Geräten erscheint stattdessen eine Terminalwarnung. Nach Ausschöpfen der Verschiebungen erfolgt der Neustart zum festgelegten Zeitpunkt.",
+        "rebootAllowDeferralDescription": "Zeigt angemeldeten Benutzern eine Aufforderung mit der Schaltfläche Verschieben. Der Breeze-Helper muss in der Benutzersitzung ausgeführt werden; auf Linux-Geräten erscheint stattdessen eine Terminalwarnung. Nach Ausschöpfen der Verschiebungen erfolgt der Neustart zum festgelegten Zeitpunkt.",
         "rebootMaxDeferrals": "Maximale Anzahl von Verschiebungen",
         "rebootMaxDeferralsDescription": "Wie oft ein Benutzer denselben Neustart verschieben darf, bevor er ausgeführt wird.",
         "rebootDeferralMinutes": "Verschieben um (Minuten)",

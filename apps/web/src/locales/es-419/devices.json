@@ -1626,7 +1626,7 @@
     "reason": "Razón",
     "lastChecked": "Última comprobación",
     "reasonLoginWindow": "Ventana de inicio de sesión (macOS)",
-    "loginWindowReachabilityIsOnlyAdvertised": "La accesibilidad de la ventana de inicio de sesión solo se anuncia para instalaciones administradas con Breeze Assist implementado.",
+    "loginWindowReachabilityIsOnlyAdvertised": "La accesibilidad de la ventana de inicio de sesión solo se anuncia para instalaciones administradas con el asistente de escritorio implementado.",
     "theNativeLoginWindowDesktopPath": "La ruta de escritorio de la ventana de inicio de sesión nativa está cerrada tras la aprobación de derechos de Apple.",
     "theNativeLoginWindowDesktopPath2": "La ruta del escritorio de la ventana de inicio de sesión nativa aún no está lista en este dispositivo.",
     "tags": "Etiquetas",
