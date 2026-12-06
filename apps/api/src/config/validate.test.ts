@@ -188,6 +188,34 @@ describe('validateConfig', () => {
     });
   });
 
+  describe('Assist rollout stages (#13240 W04)', () => {
+    it('boots with the stages unset or blank', () => {
+      withEnv({ ...validEnv, ASSIST_IDENTITY_ROLLOUT: '', ASSIST_REQUESTS_ROLLOUT: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('accepts canary with a partner list', () => {
+      withEnv({
+        ...validEnv,
+        ASSIST_IDENTITY_ROLLOUT: 'canary',
+        ASSIST_IDENTITY_PARTNER_IDS: '11111111-1111-4111-8111-111111111111',
+        ASSIST_REQUESTS_ROLLOUT: 'off',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it.each(['ASSIST_IDENTITY_ROLLOUT', 'ASSIST_REQUESTS_ROLLOUT'])('validate rejects %s=maybe at boot', (key) => {
+      withEnv({ ...validEnv, [key]: 'maybe' }, () => {
+        expect(() => validateConfig()).toThrow(new RegExp(key));
+      });
+    });
+    it.each(['ASSIST_IDENTITY_PARTNER_IDS', 'ASSIST_REQUESTS_PARTNER_IDS'])('rejects a non-UUID entry in %s', (key) => {
+      withEnv({ ...validEnv, [key]: 'not-a-uuid' }, () => {
+        expect(() => validateConfig()).toThrow(new RegExp(key));
+      });
+    });
+  });
+
   describe('BREEZE_AI_ARTIFACT_CAPTURE_ENABLED (#6732)', () => {
     const blob = { ARTIFACT_S3_ACCESS_KEY: 'k', ARTIFACT_S3_SECRET_KEY: 's', S3_BUCKET: 'b' };
     it('is off/valid when unset', () => {

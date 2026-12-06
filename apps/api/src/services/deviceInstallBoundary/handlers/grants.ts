@@ -18,11 +18,15 @@
  * - `provision_credential_handles`: an unfetched one-time handle carries the
  *   plaintext agent, watchdog and helper tokens (and mTLS key) minted for an
  *   install that is gone. Deleted, as a fetch would.
+ * - `helper_principal_tokens` (#13240 W04): per-person Assist credentials
+ *   minted for the old install are revoked. They are already dead (bound to
+ *   the old agent id), so this is the record, not the refusal.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { approvalRequests } from '../../../db/schema';
 import { revokeWorkstationGrantsForMove } from '../../callerVerification/deviceMove';
+import { revokePrincipalTokens } from '../../helperPrincipalTokens';
 import { INSTALL_BOUNDARY_REASON, rowCount, type BoundaryHandler } from '../types';
 
 export const grantsHandler: BoundaryHandler = {
@@ -34,6 +38,7 @@ export const grantsHandler: BoundaryHandler = {
     'software_remediation_requests',
     'agent_rollback_directives',
     'provision_credential_handles',
+    'helper_principal_tokens',
   ],
   async run(ctx) {
     const d = ctx.deviceId;
@@ -80,6 +85,8 @@ export const grantsHandler: BoundaryHandler = {
     const handles = rowCount(await db.execute(sql`
       DELETE FROM provision_credential_handles WHERE device_id = ${d}::uuid RETURNING id`));
 
+    const principalTokens = await revokePrincipalTokens(d, { reason: 'reenrolled' });
+
     return {
       'diagnostic_access_grants.expired': expiredGrants.length,
       'diagnostic_access_grants.revoked': revokedGrants.length,
@@ -88,6 +95,7 @@ export const grantsHandler: BoundaryHandler = {
       'software_remediation_requests.expired': remediation,
       'agent_rollback_directives.expired': directives,
       'provision_credential_handles.deleted': handles,
+      'helper_principal_tokens.revoked': principalTokens,
     };
   },
 };

@@ -271,6 +271,10 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // org_id trigger breeze_learned_networks_device_moved deletes the device's rows on a cross-org move, and it is in
   // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, which the restamp loop skips.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04): listed for the coverage contract, but never restamped. It is in
+  // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, and the BEFORE UPDATE OF org_id trigger
+  // breeze_helper_principal_tokens_device_moved deletes the rows on a cross-org move.
+  'helper_principal_tokens',
   'agent_health_observations', 'agent_logs', 'ai_screenshots', 'ai_sessions', 'alerts', 'asset_checkouts', 'asset_physical_placements',
   'audit_baseline_results', 'audit_policy_states',
   'automation_action_results', 'automation_run_device_results',
@@ -445,6 +449,11 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // the next attachment report rebuilds the memberships in the target org. The BEFORE UPDATE OF org_id trigger
   // breeze_learned_networks_device_moved deletes them first; this loop is the fallback.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04): a restamp is representable but wrong. A credential is minted for one
+  // org and must not follow the device into another (spec §4: revoked on a device move). The BEFORE UPDATE OF
+  // org_id trigger breeze_helper_principal_tokens_device_moved deletes them first; this loop is the fallback.
+  // Reviewed exception in moveOrg.coverage.test.ts (MOVE_DELETE_WITHOUT_SOURCE_ORG_FK).
+  'helper_principal_tokens',
   // #11736: (config_id, org_id) names a SOURCE-org backup config, so a restamp would 23503; the device's moved
   // snapshots re-hydrate and build a new checkpoint in the target org. The header is excluded from
   // breeze_device_child_orgid_tables(), so the database never restamps it. The AFTER UPDATE OF org_id trigger

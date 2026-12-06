@@ -1165,6 +1165,9 @@ const REPOINT_TABLES: readonly string[] = [
   "flow_versions",
   "group_membership_log",
   "hardware_alert_retirement_outbox",
+  // Breeze Assist credentials (#13240 W04): token_hash is globally unique, so a repoint cannot collide. The merge
+  // advances the device ownership epoch, so a repointed credential is no longer live.
+  "helper_principal_tokens",
   "huntress_agents",
   "huntress_incidents",
   "huntress_integrations",

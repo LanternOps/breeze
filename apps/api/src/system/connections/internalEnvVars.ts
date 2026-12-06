@@ -85,6 +85,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   APP_VERSION: 'shown as report.version',
   // APPROVER_*
   APPROVER_ASSURANCE_DEFAULT_ENFORCE_FROM: 'approval security rollout date',
+  // ASSIST_*
+  ASSIST_IDENTITY_PARTNER_IDS: 'comma-separated partner UUIDs for ASSIST_IDENTITY_ROLLOUT=canary',
+  ASSIST_IDENTITY_ROLLOUT: 'Breeze Assist per-person credential rollout switch: off (default) | canary | on',
+  ASSIST_REQUESTS_PARTNER_IDS: 'comma-separated partner UUIDs for ASSIST_REQUESTS_ROLLOUT=canary',
+  ASSIST_REQUESTS_ROLLOUT: 'Breeze Assist requests rollout switch: off (default) | canary | on',
   // AUDIT_*
   AUDIT_CHAIN_ANCHOR_ENABLED: 'audit job kill switch',
   AUDIT_CHAIN_VERIFY_ENABLED: 'audit job toggle',
