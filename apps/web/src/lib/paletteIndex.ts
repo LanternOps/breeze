@@ -3,6 +3,7 @@ import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { SETTINGS_CATALOG } from './settingsCatalog';
 import { isNavGateVisible, navItemHref, type NavGateContext } from './navGates';
 import type { SettingsTranslate } from './settingsSearch';
+import { isFeatureHiddenForViewer } from './featureMaturity';
 
 /**
  * Cmd+K "Pages" and Partner Settings section results (#12210, #12216). Derived
@@ -28,8 +29,8 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/organizations': ['customers', 'clients', 'tenants', 'companies'],
   '/devices': ['computers', 'endpoints', 'machines', 'servers', 'assets', 'inventory', 'agents'],
   '/alerts': ['notifications', 'warnings', 'incidents', 'alarms'],
-  '/approvals': ['pending', 'authorize', 'elevation'],
-  '/incidents': ['threats', 'breach', 'security events'],
+  '/approvals': ['pending', 'authorize', 'elevation', 'approvals'],
+  '/incidents': ['threats', 'breach', 'security events', 'incident response', 'security incidents'],
   '/remote': ['rdp', 'remote desktop', 'terminal', 'ssh', 'screen sharing', 'connect'],
   '/scripts': ['powershell', 'bash', 'commands', 'run script'],
   '/jobs': ['automation', 'automations', 'job', 'jobs', 'scheduled tasks', 'schedule', 'cron', 'tasks'],
@@ -60,7 +61,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/security/user-risk': ['risky users', 'identity'],
   '/sensitive-data': ['pii', 'dlp', 'data loss', 'credit card'],
   '/peripherals': ['usb', 'removable', 'devices control', 'external drives'],
-  '/ai-risk': ['shadow ai', 'chatgpt', 'llm usage'],
+  '/ai-risk': ['shadow ai', 'chatgpt', 'llm usage', 'ai risk', 'governance'],
   '/cis-hardening': ['benchmark', 'hardening', 'cis'],
   '/audit-baselines': ['compliance', 'baseline', 'drift'],
   '/backup': ['restore', 'recovery', 'snapshots', 'backups'],
@@ -88,7 +89,7 @@ export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
   modules: ['features', 'enable', 'service desk', 'products'],
   defaults: ['default settings', 'agent defaults'],
   'event-logs': ['retention', 'logs'],
-  'remote-access': ['rdp', 'remote desktop', 'consent', 'session recording'],
+  'remote-access': ['rdp', 'remote desktop', 'consent'],
   'known-guests': ['wifi', 'guest network'],
   security: ['mfa', '2fa', 'password policy', 'session timeout', 'ip allowlist'],
   'caller-verification': ['phone', 'callers', 'voice'],
@@ -186,6 +187,7 @@ export function searchPartnerSettingsTabs(
   const hits: PaletteIndexHit[] = [];
   for (const tab of ALL_TABS) {
     if (CAPABILITY_GATED.has(tab.key)) continue;
+    if (tab.feature && isFeatureHiddenForViewer(tab.feature, ctx.previewFeatures)) continue;
     const title = translate(`settings:${tab.label}`, tab.key);
     const description = translate(`settings:${tab.description}`, '');
     const href = tab.kind === 'link' && tab.href ? tab.href : `/settings/partner#${tab.hash}`;

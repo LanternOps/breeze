@@ -2,11 +2,17 @@
 title: Hyper-V VM Backup
 description: Discover, back up, and restore Hyper-V virtual machines with application-consistent or crash-consistent snapshots.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 7
   label: "Hyper-V"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_hyperv" />
 
 Breeze can discover, back up, and restore Hyper-V virtual machines directly from the Backup dashboard. Every backup is a full `Export-VM` of the VM, in either application-consistent or crash-consistent mode — there is no incremental backup and no use of Resilient Change Tracking (RCT).
 
@@ -219,22 +225,6 @@ The restore runs in the background. Starting it queues the import on the host an
 The restore does an `Import-VM -Copy` into the target host's **default** virtual machine and virtual hard disk paths — there's no option to import somewhere else today. The snapshot is first downloaded into a staging folder on the host, then copied into place. Before the download starts, Breeze checks both volumes with the same rules as a backup: the staging volume needs the snapshot's size plus headroom, and the volume holding the host's default virtual hard disk path needs the snapshot's size again. When both are the system drive, budget roughly **twice** the VM's size plus the larger of 20 GiB and 15% of the drive. With no `backup_staging_dir`, the staging folder is chosen as for a backup (without a VM disk volume to prefer), and a volume that also holds the default virtual hard disk path must have room for both copies. The download is watched and can be stopped like a backup's export, and fails with **Staging drive low on space** if the staging volume runs low. Once the import has started it is not interrupted. The imported VM comes back in whatever state its backup captured — **Saved** for an application-consistent backup, **Off** for a crash-consistent one — start it manually when you're ready.
 
 From v0.118.0 (with the 0.118 agent), the restore refuses a VM name that already exists on the target host. Rename the VM in the restore dialog, or remove the existing VM first.
-
-### Restore as New VM
-
-You can also restore a backup snapshot as a new VM from the Restore Wizard. This lets you adjust hardware specs (CPU count, memory, disk size) and select a virtual switch before creating the VM.
-
-From v0.118.0 (with the 0.118 agent), a restore as new VM that cannot place every file fails before any VM is created. Earlier releases could report it as completed.
-
-A restore as new VM copies the snapshot's files onto the new disk and leaves the restored Windows installation as it was: no drivers are added to it on the Hyper-V host. The VM is Generation 2, which needs a Windows 8 / Windows Server 2012 or later guest, and those already include the Hyper-V storage and network drivers. Install any other drivers from inside the running VM.
-
-### Instant Boot
-
-For fast recovery validation, use **Instant Boot** to boot a VM directly from a snapshot without fully restoring it. This lets you verify that the backup is usable without waiting for a full import. Instant boot status is tracked on the Hyper-V tab.
-
-From v0.118.0 (with the 0.118 agent), the background sync runs inside the instant-boot command and must finish within the command's run time. If it does not finish in time, the VM keeps running, is reported as **degraded**, and the partial staging data is removed.
-
-Instant boot writes the VM's boot files with the host's own `bcdboot.exe`. If `bcdboot` fails, the instant boot fails before any VM is created, and the job's error shows `bcdboot`'s exit code and output. Earlier agents logged the failure and reported the VM as booted.
 
 ---
 

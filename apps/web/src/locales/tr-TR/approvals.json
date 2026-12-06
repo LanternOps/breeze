@@ -1,6 +1,6 @@
 {
-  "title": "Onaylar",
-  "description": "Kararınızı bekleyen yüksek etkili işlemleri inceleyin.",
+  "title": "Eylem Onayları",
+  "description": "Kararınızı bekleyen yapay zeka işlemlerini ve diğer yüksek etkili talepleri inceleyin.",
   "loading": "Onaylar yükleniyor…",
   "loadError": "Onaylar yüklenemedi. Yeniden deneyin.",
   "retry": "Yeniden dene",
@@ -221,5 +221,6 @@
       "expired": "Süresi doldu",
       "cancelled": "İptal edildi"
     }
-  }
+  },
+  "ticketLink": "Talep {{number}}"
 }

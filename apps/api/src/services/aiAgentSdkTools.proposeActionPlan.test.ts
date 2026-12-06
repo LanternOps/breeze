@@ -389,6 +389,28 @@ describe('propose_action_plan — records its own tool result (#12938)', () => {
     }));
   });
 
+  // Feature maturity registry: a step naming a hidden feature's tool is refused exactly like an
+  // unknown name (no existence oracle). Fixture index: no hidden feature owns a tool yet.
+  it('a step naming a hidden feature\'s tool is refused like an unknown tool', async () => {
+    const { _setAiToolFeatureIndexForTest } = await import('./aiToolEnvGates');
+    _setAiToolFeatureIndexForTest(new Map([['list_organizations', 'asset_circuits']]));
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    try {
+      const { handler, session } = getRegisteredHandler('propose_action_plan');
+      noteStreamedToolUse(session, TOOL_USE_ID, 'propose_action_plan');
+      const result = await handler(
+        { title: 'Hidden', steps: [{ toolName: 'list_organizations', input: {}, reasoning: 'r' }] },
+        extra,
+      ) as { isError?: boolean; content: Array<{ text: string }> };
+      expect(result.isError).toBe(true);
+      expect(JSON.parse(result.content[0]!.text)).toEqual({ error: 'Unknown tool in plan: list_organizations' });
+      expect(openPlanApprovalMock).not.toHaveBeenCalled();
+    } finally {
+      _setAiToolFeatureIndexForTest(null);
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('a transcript write that fails still leaves the call recorded and returns the result', async () => {
     const { handler, session } = getRegisteredHandler('propose_action_plan');
     noteStreamedToolUse(session, TOOL_USE_ID, 'propose_action_plan');

@@ -167,6 +167,11 @@ const WRITERS: Record<string, Entry> = {
     c1: 'row 13 (cancelOpenFlowRunIntents)', from: ['pending_approval', 'approved'], sites: 1,
     writes: ['status'],
   },
+  // W07 (#4176): an AI reply card whose draft no longer stands is withdrawn.
+  'apps/api/src/services/ticketReply/cancelOfferedReply.ts::cancelOfferedReplyIntent': {
+    c1: 'row 13 (a withdrawal of a stale offer, cancelOpenFlowRunIntents shape)', from: ['pending_approval'], sites: 1,
+    writes: ['status'],
+  },
   'apps/api/src/jobs/intentExpiryReaper.ts::reapExpiredIntents': {
     c1: 'row 14 (expiry reaper)', from: ['pending_approval', 'approved'], sites: 1, writes: ['status'],
   },
@@ -229,6 +234,13 @@ const WRITERS: Record<string, Entry> = {
   },
   'apps/api/src/services/callerVerification/dispatch.ts::markDispatch': {
     c1: 'non-status writer: dispatch_started_at', from: 'any', sites: 1, writes: ['dispatchStartedAt'],
+  },
+  // #12388 (#4176 W05): a resolved ticket or a superseded run pulls its pending
+  // cards' approval deadline to now(); the predicate is `a.status =
+  // 'pending_approval'`, so a decided or terminal card is never touched. The
+  // status change stays the expiry reaper's (row 16, closeOutUndecidedIntent).
+  'apps/api/src/services/aiAgents/ticketWorkCards.ts::expireTicketWorkCards': {
+    c1: 'non-status writer: approval_expires_at', from: 'any', sites: 1, writes: ['approval_expires_at'],
   },
 };
 

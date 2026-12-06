@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
   db: {
@@ -30,6 +30,7 @@ vi.mock('./recoveryAuthorizationSubject', () => ({
 
 import { db } from '../db';
 import { createC2cSyncJobIfIdle } from './c2cJobCreation';
+import { FeatureHiddenError } from './featureMaturity';
 
 function buildTx(options?: {
   existingRows?: Array<{ id: string; orgId: string; configId: string; status: string }>;
@@ -79,6 +80,24 @@ describe('c2c job creation', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     captureSubjectMock.mockResolvedValue(capturedSubject);
+    // Cloud Backup is a hidden feature; these cases run with it previewed.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('refuses to create a sync job while c2c_backup is hidden, before opening a transaction', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+
+    await expect(createC2cSyncJobIfIdle({
+      orgId: 'org-1',
+      configId: 'config-1',
+      auth: { scope: 'system' } as never,
+    })).rejects.toBeInstanceOf(FeatureHiddenError);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(captureSubjectMock).not.toHaveBeenCalled();
   });
 
   it('creates a sync job when no active job exists for the config', async () => {

@@ -139,6 +139,7 @@ describe('decideHelperToolAction', () => {
     expect(elevation.executionId).toBe('exec-1');
     expect(elevation.toolName).toBe('manage_services');
     expect(elevation.riskTier).toBe(2);
+    expect(elevation.reason).toBe("Breeze Assist requested AI tool 'manage_services' (tier 2)");
     expect(elevation.status).toBe('auto_approved');
     expect(elevation.approvedAt).toBeInstanceOf(Date);
     expect(elevation.expiresAt).toBeInstanceOf(Date);

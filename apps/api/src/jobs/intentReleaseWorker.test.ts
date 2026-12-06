@@ -1778,6 +1778,33 @@ describe('releaseApprovedIntent', () => {
       expect(metricsMock.recordActionIntentMetric).toHaveBeenCalledWith(intent.source, intent.actionName, 'executed');
     });
 
+    // Feature maturity registry: an approved intent for a hidden feature's tool (the feature was
+    // hidden after approval) fails terminally before any dispatch, and the server log says why.
+    // Fixture index: no hidden feature owns a tool yet.
+    it('tool_unavailable: a hidden feature\'s tool is refused terminally, never executed', async () => {
+      const { _setAiToolFeatureIndexForTest } = await import('../services/aiToolEnvGates');
+      const intent = baseIntent();
+      _setAiToolFeatureIndexForTest(new Map([[intent.actionName, 'asset_circuits']]));
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        primeThroughRevalidation(intent);
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true); // executing -> failed
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
+        expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+          intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_unavailable' }),
+        );
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`[featureMaturity] refused released intent ${intent.id}`));
+      } finally {
+        _setAiToolFeatureIndexForTest(null);
+        vi.unstubAllEnvs();
+        warn.mockRestore();
+      }
+    });
+
     // Topology M4-D3 (#6000): a tool whose pin is MANDATORY never inherits the
     // "NULL digest means nothing to check" fallback.
     it('digest_required: diagnose_connectivity with no pinned digest fails before any recompute or execution', async () => {
@@ -4607,6 +4634,38 @@ describe('releaseApprovedIntent', () => {
         expect(operatorLedgerMock.beginOperatorReleaseLedger).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+// AI-run helpdesk loop W07 (#4176, W00 C9): a held AI reply records its hold
+// code as the intent's error_code; any other tool keeps tool_returned_error.
+describe('ticket_ai_reply hold codes (W07 #4176)', () => {
+  it('a ticket_ai_reply hold prefix becomes error_code', async () => {
+    const intent = baseIntent({ actionName: 'ticket_ai_reply' });
+    primeThroughRevalidation(intent);
+    aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error: 'reply_daily_cap: org cap 200' }));
+    intentServiceMock.transitionIntent.mockResolvedValue(true);
+
+    await releaseApprovedIntent(intent.id);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+      intent.id, 'executing', 'failed',
+      expect.objectContaining({ errorCode: 'reply_daily_cap', result: { error: 'reply_daily_cap: org cap 200' } }),
+    );
+  });
+
+  it('a non-hold error from ticket_ai_reply, and the same prefix from another tool, stay tool_returned_error', async () => {
+    for (const [actionName, error] of [['ticket_ai_reply', 'boom: nope'], ['manage_tickets', 'reply_daily_cap: x']] as const) {
+      vi.clearAllMocks();
+      const intent = baseIntent({ actionName });
+      primeThroughRevalidation(intent);
+      aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error }));
+      intentServiceMock.transitionIntent.mockResolvedValue(true);
+      await releaseApprovedIntent(intent.id);
+      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+        intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_returned_error' }),
+      );
+    }
   });
 });
 

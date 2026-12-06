@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import type { z } from 'zod';
 import { toolInputSchemas } from '../aiToolSchemas';
 import { aiTools } from '../aiTools';
@@ -66,6 +67,16 @@ function unclassifiedIdFields(): string[] {
   }
   return out.sort();
 }
+
+// This classification covers every registered tool. Tools owned by a hidden feature (feature
+// maturity registry) leave the catalog until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+beforeAll(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('flow-eligible core tools: id-typed inputs are classified', () => {
   it('the introspection sees the known classified fields (guards against a vacuous scan)', () => {

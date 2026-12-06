@@ -17,12 +17,12 @@
     "dashboard": "Dashboard",
     "devices": "Devices & Assets",
     "alerts": "Alerts",
-    "approvals": "Approvals",
+    "approvals": "Action approvals",
     "pendingApprovals": "{{count}} pending approvals",
     "pendingApprovals_one": "{{count}} pending approval",
     "pendingApprovals_other": "{{count}} pending approvals",
     "tickets": "Tickets",
-    "incidents": "Security Incidents",
+    "incidents": "Security Response",
     "remoteAccess": "Remote Access",
     "scripts": "Scripts",
     "patches": "Patches",
@@ -100,7 +100,7 @@
     "softwareInventory": "Software Inventory",
     "softwarePolicies": "Software Policies",
     "securityOverview": "Overview",
-    "aiRisk": "AI Risk",
+    "aiRisk": "AI governance",
     "deviceBackup": "Device Backup",
     "sectionServiceDesk": "Service Desk",
     "serviceManagement": "Service Management",
@@ -116,7 +116,7 @@
     "ticketsIncidents": "Incidents",
     "ticketsServiceRequests": "Service Requests",
     "ticketsProblems": "Problems",
-    "ticketsChanges": "Changes",
+    "ticketsChanges": "Change Requests",
     "endpointMessages": "Messages",
     "securityDetectionRules": "Detection Rules",
     "planAndFeatures": "Plan & features",
@@ -241,10 +241,6 @@
     },
     "help": "Help",
     "more": "More",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "This feature is in early access. Functionality may change, and some operations may not work as expected. Not recommended for production use without testing."
-    },
     "mcp": {
       "connecting": "Connecting an AI agent?",
       "title": "Direct your AI agent here",
@@ -1260,11 +1256,7 @@
         "sections": {
           "basicInformation": "Basic Information",
           "connectionDetails": "Connection Details",
-          "credentials": "Credentials",
-          "syncSettings": "Ticket Sync"
-        },
-        "sync": {
-          "unavailable": "Ticket sync is not available yet. Connections can be tested and used to import companies as organizations; no ticket data moves between Breeze and your PSA."
+          "credentials": "Credentials"
         },
         "testDirtyHint": "Save first — Test checks the stored credentials, not your unsaved edits.",
         "validation": {
@@ -2397,7 +2389,7 @@
         },
         "loading": "Loading incidents...",
         "tryAgain": "Try again",
-        "title": "Security Incidents",
+        "title": "Security Response",
         "description": "Tracked incidents and EDR findings across your organizations.",
         "filters": {
           "tracked": "Tracked",

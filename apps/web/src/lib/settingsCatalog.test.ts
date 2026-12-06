@@ -162,4 +162,12 @@ describe('settings catalogue (#6220)', () => {
     expect(isNavGateVisible(entry!, { ...ctx, loadedExtensions: ['other-ext'] })).toBe(false);
     expect(isNavGateVisible(entry!, { ...ctx, loadedExtensions: ['other-ext', 'workspace'] })).toBe(true);
   });
+
+  it('tags the four beta catalogue cards with their feature keys', () => {
+    const byId = Object.fromEntries(SETTINGS_CATALOG.map((e) => [e.id, e.feature]));
+    expect(byId['ai-script-authoring']).toBe('script_ai');
+    expect(byId['wisp-memory']).toBe('wisp');
+    expect(byId['knowledge-sources']).toBe('knowledge_sources');
+    expect(byId['connected-apps']).toBe('mcp_oauth');
+  });
 });

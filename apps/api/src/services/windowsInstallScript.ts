@@ -94,7 +94,10 @@ export function generateWindowsInstallScript(serverUrl: string): string {
     # own request time, so a release promotion landing between the two calls could
     # hand back bytes for a different release than the checksum was fetched for. Pin
     # the download to the exact version the metadata call returned (?version=, #5159),
-    # so the checksum and the bytes always come from one release.
+    # so the checksum and the bytes always come from one release. In local binary
+    # mode the promoted release can be older than the build on the server's volume
+    # (between a deploy and the promote); the server then serves its kept copy of
+    # that release from object storage (#12843).
     $downloadUrl = "$serverUrl/api/v1/agents/download/windows/amd64?version=$([uri]::EscapeDataString($version))"
     try {
         Invoke-WebRequest -Uri $downloadUrl -OutFile $exe -UseBasicParsing -UserAgent 'BreezeInstaller/1.0'

@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Cargando...",
     "loadingBackupOverview": "Cargando descripción general de la copia de seguridad...",
-    "alpha": "Alfa",
     "tryAgain": "Intentar otra vez",
     "activeInstantBoots": "Botas instantáneas activas",
     "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución."
@@ -389,7 +388,7 @@
     "selective": "Selectivo",
     "expiresInHours": "Caduca en horas",
     "optionalTargetConfigJson": "Configuración de destino opcional JSON",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notas\":\"opcional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"opcional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Almacenado en el token para el agente de recuperación. Déjelo en blanco si no necesita anulaciones.",
     "createToken": "Crear token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "El token de texto plano solo se devuelve una vez, así que copie el comando inmediatamente después de su creación.",
@@ -772,7 +771,8 @@
     "rebuildErrorSnapshotNotFound": "Esta instantánea ya no existe. Actualice la página y elija otra instantánea.",
     "rebuildErrorHostNotFound": "El host de reconstrucción seleccionado ya no existe. Elija otro host.",
     "enterAVmNameToContinue": "Ingrese un nombre de VM para continuar.",
-    "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración."
+    "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración.",
+    "noRestoreModeAvailable": "Esta instantánea no se puede restaurar como VM. Solo está disponible el motor de reconstrucción, que necesita una instantánea de equipo completo marcada como restaurable en bare metal. Elija una de esas instantáneas."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -848,7 +848,8 @@
     "executeErrorInvalidSourceReference": "No se puede iniciar: un grupo de recuperación hace referencia a una fuente de recuperación cuyo identificador no es válido. Edite el grupo y vuelva a seleccionar la fuente.",
     "executeErrorInvalidStepConfig": "No se puede iniciar: un grupo de recuperación tiene una configuración de paso no válida. Edite el grupo y corrija sus ajustes.",
     "executeErrorResourceNotFound": "No se puede iniciar: una instantánea a la que hace referencia este plan ya no existe. Edite el grupo afectado y elija una instantánea actual.",
-    "executeErrorBackupWriteRequired": "No se puede iniciar: este plan contiene un grupo de reconstrucción bare-metal, que requiere el permiso de escritura de respaldos."
+    "executeErrorBackupWriteRequired": "No se puede iniciar: este plan contiene un grupo de reconstrucción bare-metal, que requiere el permiso de escritura de respaldos.",
+    "executeErrorStepTypeUnavailable": "No se puede iniciar: este plan tiene un grupo cuyo tipo de paso no está disponible en este servidor. Cambia el tipo de paso de ese grupo y vuelve a iniciar el plan."
   },
   "dRExecutionView": {
     "executionDetails": "Detalles de ejecución",

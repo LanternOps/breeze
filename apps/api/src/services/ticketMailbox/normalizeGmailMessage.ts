@@ -1,7 +1,7 @@
 import type { gmail_v1 } from '@googleapis/gmail';
 import type { InboundEmailAttachment, NormalizedInboundEmail } from '../inboundEmail/types';
 import { htmlToText } from '../inboundEmail/htmlToText';
-import { buildSenderAuth, leadingAuthservId, stampsUnreadableReason } from '../inboundEmail/authenticationResults';
+import { buildSenderAuth, leadingAuthservId, stampsUnreadableReason, withVerdictSource } from '../inboundEmail/authenticationResults';
 import { parseMailboxes } from '../inboundEmail/addressParse';
 import { BREEZE_OUTBOUND_HEADER } from '../emailDomains/outboundMarker';
 
@@ -303,8 +303,12 @@ export function normalizeGmailMessage(
     outboundMarker: header(headers, BREEZE_OUTBOUND_HEADER),
     // Bound to the single From mailbox of a single From header. No stamp is read
     // when the Return-Path holds characters that change how an echo of it reads.
+    // A pass is Google's own receipt stamp (SenderAuth.source 'provider-stamp').
     senderAuth: unreadable === null
-      ? buildSenderAuth(trustedAuthResults(headers), from.single && fromHeaders.length === 1 ? from.address : null, fromHeaders)
+      ? withVerdictSource(
+        buildSenderAuth(trustedAuthResults(headers), from.single && fromHeaders.length === 1 ? from.address : null, fromHeaders),
+        'provider-stamp',
+      )
       : buildSenderAuth(undefined),
     ...(unreadable === null ? {} : { senderAuthConsulted: unreadable }),
     attachments: acc.attachments,

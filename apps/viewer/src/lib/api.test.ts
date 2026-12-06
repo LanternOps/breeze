@@ -36,10 +36,28 @@ describe('api', () => {
 
     const resp = await exchangeDesktopConnectCode('https://example.com/base/', 's', 'c');
 
-    expect(resp).toEqual({ accessToken: 't', expiresInSeconds: 60 });
+    expect(resp).toEqual({ accessToken: 't', expiresInSeconds: 60, previewFeatures: [] });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://example.com/base/api/v1/desktop-ws/connect/exchange');
+  });
+
+  it('exchangeDesktopConnectCode returns the previewed features the server lists', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ accessToken: 't', expiresInSeconds: 60, previewFeatures: ['remote_multi_monitor'] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )));
+    const resp = await exchangeDesktopConnectCode('https://example.com', 's', 'c');
+    expect(resp?.previewFeatures).toEqual(['remote_multi_monitor']);
+  });
+
+  it('exchangeDesktopConnectCode treats a malformed previewFeatures as none', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ accessToken: 't', expiresInSeconds: 60, previewFeatures: 'remote_multi_monitor' }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )));
+    const resp = await exchangeDesktopConnectCode('https://example.com', 's', 'c');
+    expect(resp?.previewFeatures).toEqual([]);
   });
 });
 

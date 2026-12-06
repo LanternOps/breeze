@@ -1833,6 +1833,15 @@ describe('listActiveTicketDrafts (P2-4, #4191, Task A10)', () => {
     expect(result).toEqual(rows);
     expect(orderByMock).toHaveBeenCalled();
   });
+
+  it('projects the saved edit beside the original, so a card can show the text an offer pins (W07 #4176)', async () => {
+    dbMocks.selectResult.mockResolvedValueOnce([]);
+    const { db } = await import('../db');
+    await listActiveTicketDrafts('t-1');
+    // The schema is mocked; the projection's keys are what this pins.
+    const projection = vi.mocked(db.select).mock.lastCall?.[0] as Record<string, unknown>;
+    expect(Object.keys(projection)).toEqual(expect.arrayContaining(['content', 'editedBody']));
+  });
 });
 
 describe('assignTicket', () => {
@@ -6556,6 +6565,37 @@ describe('W06: AI reply authorisation in the comment writers', () => {
     expect(valuesMock.mock.calls[0]![0]).toMatchObject({
       replyIntentId: INTENT, agentRunId: 'run-1', isPublic: true, originPrincipalKind: 'ai_agent', originPrincipalId: 'agent-1', userId: null,
     });
+  });
+
+  // W07 (#4176, W00 C7/C8): the AI reply carries its source draft and the
+  // `reply` note purpose, and its event names the intent so the notify worker
+  // recognises it without reading ticket_comments.
+  it('W07: sourceDraftId and aiNotePurpose ride with the intent; the event carries aiReplyIntentId', async () => {
+    dbMocks.selectResult.mockResolvedValue([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'new', firstResponseAt: null }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic: true, originPrincipalKind: 'ai_agent', originPrincipalId: 'agent-1' }]);
+    const DRAFT = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    await addTicketComment('t-1', { content: 'Hi\n\nAI', isPublic: true, replyIntentId: INTENT, sourceDraftId: DRAFT, aiNotePurpose: 'reply' }, aiActor);
+    expect(valuesMock.mock.calls[0]![0]).toMatchObject({ replyIntentId: INTENT, sourceDraftId: DRAFT, aiNotePurpose: 'reply' });
+    expect(emitMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'ticket.commented',
+      payload: { commentId: 'c-1', isPublic: true, aiReplyIntentId: INTENT },
+    }));
+  });
+
+  it.each([
+    ['sourceDraftId', { sourceDraftId: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' }],
+    ['aiNotePurpose', { aiNotePurpose: 'reply' as const }],
+  ])('W07: %s without replyIntentId is 400 REPLY_INTENT_NOT_ALLOWED before any write', async (_n, extra) => {
+    const err = await addTicketComment('t-1', { content: 'On it', isPublic: true, ...extra }, userActor).catch((e) => e);
+    expect(err).toMatchObject({ status: 400, code: 'REPLY_INTENT_NOT_ALLOWED' });
+    expect(valuesMock).not.toHaveBeenCalled();
+  });
+
+  it('W07: a technician comment event carries no aiReplyIntentId', async () => {
+    dbMocks.selectResult.mockResolvedValue([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'new', firstResponseAt: null }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic: true, originPrincipalKind: 'user', originPrincipalId: null }]);
+    await addTicketComment('t-1', { content: 'On it', isPublic: true }, userActor);
+    expect(emitMock).toHaveBeenCalledWith(expect.objectContaining({ payload: { commentId: 'c-1', isPublic: true } }));
   });
 
   it('a technician comment carries no reply reference and still stamps first response', async () => {

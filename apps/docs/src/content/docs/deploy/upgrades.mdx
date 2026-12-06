@@ -377,6 +377,8 @@ This only reads. It does not run migrations or record a version. It exits 0. Add
 
 The report never blocks the API from starting. If the deployment has no recorded version history (the first upgrade to a version with this check, or a database the check could not read), the report lists every retirement in effect for the new image and marks it as possibly crossed. It does not report "no issues" in that case.
 
+An endpoint that is announced for removal but still served answers authenticated requests with a `Deprecation` header (the deprecation date as `@<unix-seconds>`, RFC 9745), a `Sunset` header carrying the earliest removal date, and a `Link` to this section.
+
 ### In the web UI
 
 Platform administrators can see the same information at **Administration → System** (`/admin/system`, v0.117.0+). The **Deprecations** tab lists every retirement the running image knows about with its status for this deployment (crossed, possibly crossed, in effect, or upcoming), along with the running version, the last version recorded, the applied and pending migration counts, and the deployment's version history. The **Connections** tab shows each integration the API container is configured for, grouped by area, as enabled, disabled, misconfigured, or required but missing. It reads the API container's environment only, never shows secret values, and does not contact the services themselves, so "enabled" means configured, not reachable. The **Health** tab shows the connection-health reconciler and digest, each per-kind heartbeat, and the queue counts for connection health, alerts and event dispatch. It reads Redis only, so it works without the monitoring overlay. Queue counts are not a health verdict. All three tabs are read-only.
@@ -679,6 +681,21 @@ Changing an existing network's IPAM/subnet requires recreating that network duri
 Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify that `TRUSTED_PROXY_CIDRS` matches the proxy that directly connects to the API. That release's TRANSPORT-001 enforcement only honors forwarded HTTPS headers from trusted peers; a stale address can cause repeated `308` redirects for the UI and agents while `/health` still returns `200`. After restarting, check public sign-in and agent check-ins as well as API logs for `[proxy-trust]` or `[force-https]` warnings (available from v0.104.0).
 
 ## Version-specific notes
+
+### Unreleased — four retention jobs delete by default
+
+**This release deletes data on upgrade, and deletion cannot be undone.** Four operational-telemetry retention jobs that shipped report-only now delete by default. Their `_ENFORCE` variables are already mapped in the Compose files since v0.130.0; unset or empty now means **enforce**.
+
+| Job (variable) | Runs | Deletes | Always kept |
+|---|---|---|---|
+| Agent health observations (`AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Heartbeat self-health rows received more than 30 days ago | The row each device's health view currently shows |
+| Software inventory observations (`SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Software inventory reports received more than 90 days ago | Any report the device's current inventory, its software list or a resolved vulnerability still points at |
+| Filesystem snapshots (`FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE`) | Nightly at 11:18 UTC | Disk-usage scans older than 7 days that have a newer scan of the same device and path | The newest scan of each device and path, whatever its age |
+| Read notifications (`USER_NOTIFICATION_READ_RETENTION_ENFORCE`) | Nightly at 16:08 UTC | In-app notifications read more than 90 days ago | Every unread notification |
+
+- **To keep a job's data, set its variable to `false` (or `0`) in `.env` before you upgrade.** The two observation jobs first run within an hour of the new API starting, so setting the flag after the upgrade is too late for them. With `false`, the job only counts what it would delete, logs a `REPORT-ONLY` line and deletes nothing.
+- Any value other than `true`/`1`/`false`/`0` logs a warning and runs report-only. While a variable is unset, the API logs a `RETENTION_ENFORCE_DEFAULTS` warning at boot naming it.
+- Each run deletes in capped batches, so a large backlog drains over several runs. The windows are unchanged and still set by each job's `_DAYS` variable. Every other retention job stays report-only. See [Environment Variables](/deploy/environment/#report-only-retention-jobs).
 
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 

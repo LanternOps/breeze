@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import WarrantyTab from './WarrantyTab';
 import { HP_CMSL_EULA_ID } from '@breeze/shared';
+import { useFeaturesStore } from '../../../stores/featuresStore';
 
 // useFeatureLink wraps the save/remove API calls; stub it so we can assert the
 // payload the tab submits without hitting the network.
@@ -53,6 +54,8 @@ describe('WarrantyTab', () => {
   beforeEach(() => {
     saveMock.mockClear();
     removeMock.mockClear();
+    // The device-side collection switch is a hidden feature; these cases cover it once previewed.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['hp_warranty_collection'] });
   });
 
   // #5080: `featurePolicyId` means a standalone entity id (update ring, backup
@@ -197,6 +200,82 @@ describe('WarrantyTab', () => {
       />,
     );
 
+    expect(screen.queryByTestId('warranty-tab-inheritance-warning')).toBeNull();
+  });
+});
+
+describe('WarrantyTab while hp_warranty_collection is hidden', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+  });
+
+  it('shows neither the switch nor the consent text when collection is stored off', () => {
+    render(<WarrantyTab {...baseProps} existingLink={link('l1', { enabled: true, hpCmsl: { enabled: false } })} />);
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-toggle')).toBeNull();
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-consent')).toBeNull();
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-no-acceptance')).toBeNull();
+  });
+
+  it('shows neither for a policy with no warranty link yet', () => {
+    render(<WarrantyTab {...baseProps} />);
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-toggle')).toBeNull();
+    clickSave();
+    expect(savedSettings().hpCmsl).toEqual({ enabled: false });
+  });
+
+  it('keeps the switch and consent text when collection is stored on, so it can be turned off', () => {
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('l1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    const toggle = screen.getByTestId('warranty-tab-hp-cmsl-toggle');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('warranty-tab-hp-cmsl-consent')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    clickSave();
+    expect(savedSettings().hpCmsl).toEqual({ enabled: false });
+  });
+
+  it('keeps the switch visible after it is turned off but not yet saved', () => {
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('l1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('warranty-tab-hp-cmsl-toggle'));
+    expect(screen.getByTestId('warranty-tab-hp-cmsl-toggle')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('still warns that overriding a collecting parent drops collection', () => {
+    render(
+      <WarrantyTab
+        {...baseProps}
+        parentLink={link('p1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('warranty-tab-hp-cmsl-toggle'));
+    expect(screen.getByTestId('warranty-tab-inheritance-warning')).toBeInTheDocument();
+  });
+
+  it('does not keep sending collection on after the collecting link is removed', async () => {
+    const { rerender } = render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('l1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    rerender(<WarrantyTab {...baseProps} existingLink={undefined} />);
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-toggle')).toBeNull();
+    clickSave();
+    expect(savedSettings().hpCmsl).toEqual({ enabled: false });
+  });
+
+  it('does not show a warning about a parent that does not collect', () => {
+    render(<WarrantyTab {...baseProps} parentLink={link('p1', { enabled: true, hpCmsl: { enabled: false } })} />);
     expect(screen.queryByTestId('warranty-tab-inheritance-warning')).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts } from '../../db/schema';
+import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
@@ -608,8 +608,28 @@ ticketsRoutes.get(
       else attachmentsByComment.set(row.commentId, [row as unknown as TicketAttachmentMeta]);
     }
 
+    // W07: who approved a reviewed AI reply. A second small query (not a join
+    // on the comment select) keyed by the page's reply_intent_ids and pinned to
+    // the ticket's org, returning only the decider's name, so the staff read
+    // never depends on the viewer being able to see the whole intent row.
+    const replyIntentIds = [...new Set(commentRows
+      .filter((row) => row.originPrincipalKind === 'ai_agent' && row.replyIntentId)
+      .map((row) => row.replyIntentId as string))];
+    const approverByIntent = new Map<string, string | null>();
+    if (replyIntentIds.length > 0) {
+      const approverRows = await db
+        .select({ id: actionIntents.id, name: users.name })
+        .from(actionIntents)
+        .leftJoin(users, eq(users.id, actionIntents.decidedByUserId))
+        .where(and(inArray(actionIntents.id, replyIntentIds), eq(actionIntents.orgId, ticket.orgId)));
+      for (const r of approverRows) approverByIntent.set(r.id, r.name ?? null);
+    }
+
     const comments = commentRows.map((row) => ({
       ...row,
+      replyApprovedByName: row.originPrincipalKind === 'ai_agent' && row.replyIntentId
+        ? (approverByIntent.get(row.replyIntentId) ?? null)
+        : null,
       // #8313: who wrote an imported comment in its source (display only).
       originalAuthor: row.originalAuthorKind
         ? { name: row.authorName ?? null, email: row.originalAuthorEmail ?? null, kind: row.originalAuthorKind }

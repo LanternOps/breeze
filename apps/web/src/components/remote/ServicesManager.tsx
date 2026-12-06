@@ -6,7 +6,6 @@ import {
   Square,
   ChevronDown,
   ChevronRight,
-  AlertTriangle,
   AlertCircle,
   Loader2,
   Monitor,
@@ -97,6 +96,10 @@ export default function ServicesManager({
   onChangeStartupType
 }: ServicesManagerProps) {
   const { t } = useTranslation('remote');
+  // On systemd, "Disabled" only means "not started at boot", so a manual start
+  // still works; Windows refuses to start a disabled service.
+  const startBlocked = (service: WindowsService) =>
+    deviceOs === 'windows' && service.startupType === 'Disabled';
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Running' | 'Stopped'>('all');
   const [sortField, setSortField] = useState<SortField>('displayName');
@@ -220,23 +223,6 @@ export default function ServicesManager({
       </div>
     </th>
   );
-
-  // Show Windows-only alert for non-Windows devices
-  if (deviceOs !== 'windows') {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-center gap-3 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-4">
-          <AlertTriangle className="h-5 w-5 text-yellow-600" />
-          <div>
-            <h3 className="font-medium text-yellow-700">{t('servicesManager.windowsOnlyTitle')}</h3>
-            <p className="text-sm text-yellow-600">
-              {t('servicesManager.windowsOnlyDescription', { device: deviceName, os: deviceOs === 'macos' ? 'macOS' : 'Linux' })}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -506,7 +492,7 @@ export default function ServicesManager({
                                   serviceDisplayName: service.displayName
                                 })
                               }
-                              disabled={service.status === 'Running' || service.startupType === 'Disabled'}
+                              disabled={service.status === 'Running' || startBlocked(service)}
                               title={t('servicesManager.startService')}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
                             >
@@ -540,7 +526,7 @@ export default function ServicesManager({
                                   serviceDisplayName: service.displayName
                                 })
                               }
-                              disabled={service.status === 'Stopped' || service.startupType === 'Disabled'}
+                              disabled={service.status === 'Stopped' || startBlocked(service)}
                               title={t('servicesManager.restartService')}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
                             >
@@ -623,29 +609,40 @@ export default function ServicesManager({
                             </div>
                           </div>
 
-                          {/* Change Startup Type */}
-                          <div className="sm:col-span-2">
-                            <h4 className="text-xs font-semibold uppercase text-muted-foreground">
-                              {t('servicesManager.changeStartupType')}
-                            </h4>
-                            <div className="mt-2 flex items-center gap-2">
-                              <select
-                                value={service.startupType}
-                                onChange={e => handleStartupTypeChange(service.name, e.target.value)}
-                                disabled={actionLoading === service.name}
-                                className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {startupTypeOptions.map(option => (
-                                  <option key={option} value={option}>
-                                    {option}
-                                  </option>
-                                ))}
-                              </select>
-                              {actionLoading === service.name && (
-                                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                              )}
+                          {/* Change Startup Type: a select only when a handler is wired */}
+                          {onChangeStartupType ? (
+                            <div className="sm:col-span-2">
+                              <h4 className="text-xs font-semibold uppercase text-muted-foreground">
+                                {t('servicesManager.changeStartupType')}
+                              </h4>
+                              <div className="mt-2 flex items-center gap-2">
+                                <select
+                                  value={service.startupType}
+                                  onChange={e => handleStartupTypeChange(service.name, e.target.value)}
+                                  disabled={actionLoading === service.name}
+                                  className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {startupTypeOptions.map(option => (
+                                    <option key={option} value={option}>
+                                      {option}
+                                    </option>
+                                  ))}
+                                </select>
+                                {actionLoading === service.name && (
+                                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                )}
+                              </div>
                             </div>
-                          </div>
+                          ) : (
+                            <div className="sm:col-span-2">
+                              <h4 className="text-xs font-semibold uppercase text-muted-foreground">
+                                {t('servicesManager.startup')}
+                              </h4>
+                              <p className="mt-2 text-sm" data-testid="service-startup-type">
+                                {service.startupType}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>

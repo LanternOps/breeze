@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,6 +50,21 @@ describe('FeatureTabShell footer controls', () => {
       </FeatureTabShell>
     );
   }
+
+  it('labels the heading Beta for pam, peripheral_control and wake_on_lan only', () => {
+    for (const [featureType, key] of [
+      ['pam', 'pam'],
+      ['peripheral_control', 'peripheral_control'],
+      ['wake_on_lan', 'wol_policy'],
+    ] as const) {
+      const { unmount } = render(<FeatureTabShell {...baseProps} featureType={featureType} saving={false} onSave={vi.fn()} />);
+      const heading = screen.getByRole('heading', { level: 2 });
+      expect(within(heading).getByTestId(`maturity-badge-${key}`)).toBeTruthy();
+      unmount();
+    }
+    render(<FeatureTabShell {...baseProps} featureType="patch" saving={false} onSave={vi.fn()} />);
+    expect(screen.getByRole('heading', { level: 2 }).querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+  });
 
   it('Change for this policy unlocks without writing', () => {
     const onSave = vi.fn();

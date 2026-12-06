@@ -3,6 +3,7 @@ import { AlertCircle, Loader2, Monitor, RefreshCw, Zap } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import FeatureGate from '../shared/FeatureGate';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -24,7 +25,17 @@ const statusConfig: Record<InstantBootStatusRow['status'], { label: string; clas
   failed: { label: 'Failed', className: 'text-destructive bg-destructive/10', icon: AlertCircle },
 };
 
+// Instant boot is a hidden feature in the feature maturity registry: the status
+// list (and its polling) mounts only while the server previews it.
 export default function InstantBootStatus() {
+  return (
+    <FeatureGate feature="backup_instant_boot">
+      <InstantBootStatusBody />
+    </FeatureGate>
+  );
+}
+
+function InstantBootStatusBody() {
   const { t } = useTranslation('backup');
   const [boots, setBoots] = useState<InstantBootStatusRow[]>([]);
   const [loading, setLoading] = useState(true);

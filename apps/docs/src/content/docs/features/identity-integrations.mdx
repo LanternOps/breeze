@@ -4,6 +4,11 @@ description: Connect Google Workspace and Microsoft 365 (Entra) tenants on the I
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="m365" detail="This applies to the Microsoft 365 connection." />
+
+<BetaNote feature="google_workspace" detail="This applies to the Google Workspace connection." />
 
 The **Cloud tenants** tab of the Breeze Integrations page (formerly **Identity**) is where you connect a customer's Google Workspace or Microsoft 365 tenant to Breeze. It has two sub-tabs — **Google Workspace** and **Microsoft 365**. Microsoft 365 offers two connection methods: **consent-based** (Read access, plus optional Admin actions) uses customer-administrator consent without asking you for a reusable secret, while **Legacy direct** accepts a tenant-specific app client secret for existing read and action workflows.
 

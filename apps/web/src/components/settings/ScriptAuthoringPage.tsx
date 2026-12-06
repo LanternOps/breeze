@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Save, ShieldAlert } from 'lucide-react';
 import type {
@@ -518,7 +519,12 @@ export default function ScriptAuthoringPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('scriptAuthoringPage.title')}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          {t('scriptAuthoringPage.title')}{' '}
+          <span className="ml-2 align-middle">
+            <MaturityBadge feature="script_ai" />
+          </span>
+        </h1>
         <p className="text-muted-foreground">{t('scriptAuthoringPage.subtitle')}</p>
       </div>
 

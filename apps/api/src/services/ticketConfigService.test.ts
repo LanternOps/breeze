@@ -263,6 +263,15 @@ describe('getTicketConfig', () => {
   });
 });
 
+describe('getTicketConfig aiReplies block (W07 #4176)', () => {
+  it('returns the stored disclosure line, or null for the default', async () => {
+    dbMocks.selectResults.push([], [], [{ slug: 'acme', settings: { ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 4 } } } }]);
+    expect((await getTicketConfig('p-1')).aiReplies).toEqual({ line: 'Thanks for writing in to the team!' });
+    dbMocks.selectResults.push([], [], [{ slug: 'acme', settings: {} }]);
+    expect((await getTicketConfig('p-1')).aiReplies).toEqual({ line: null });
+  });
+});
+
 describe('getTicketConfig inbound block', () => {
   beforeEach(() => { configRef.current.TICKETS_INBOUND_DOMAIN = 'tickets.example.com'; });
 
