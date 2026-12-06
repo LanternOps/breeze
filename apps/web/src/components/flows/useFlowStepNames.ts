@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { fetchAllScripts } from '../../lib/scriptsFetch';
 
 export interface FlowStepNames {
   scripts: ReadonlyMap<string, string>;
@@ -31,6 +32,16 @@ async function readNames(path: string, keys: string[]): Promise<Map<string, stri
   return out;
 }
 
+/** Includes built-in (system) scripts, so a flow step that runs one shows its name. */
+async function readScriptNames(): Promise<Map<string, string>> {
+  try {
+    const { data } = await fetchAllScripts<{ id?: unknown; name?: unknown }>({ includeSystem: true });
+    return new Map(data.flatMap((r) => (typeof r.id === 'string' && typeof r.name === 'string' ? [[r.id, r.name] as const] : [])));
+  } catch (err) {
+    throw typeof (err as Response)?.status === 'number' ? new FlowNameListError('/scripts', (err as Response).status) : err;
+  }
+}
+
 class FlowNameListError extends Error {
   constructor(path: string, readonly status: number) {
     super(`${path} answered ${status}`);
@@ -51,7 +62,7 @@ export function useFlowStepNames(steps: ReadonlyArray<{ tool: string }>): FlowSt
     if (!needScripts && !needChannels) return;
     let cancelled = false;
     void Promise.allSettled([
-      needScripts ? readNames('/scripts', ['data', 'scripts']) : Promise.resolve(new Map<string, string>()),
+      needScripts ? readScriptNames() : Promise.resolve(new Map<string, string>()),
       needChannels ? readNames('/alerts/channels', ['data', 'channels']) : Promise.resolve(new Map<string, string>()),
     ]).then(([s, c]) => {
       if (cancelled) return;
