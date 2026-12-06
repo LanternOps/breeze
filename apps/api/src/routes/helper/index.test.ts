@@ -309,7 +309,8 @@ describe('helper routes permission derivation', () => {
       previousTokenExpiresAt: null,
     }));
     expect(resolveHelperPermissionLevelForDevice).toHaveBeenCalledWith('device-1', 'basic');
-    expect((insertedValues?.contextSnapshot as Record<string, unknown>).permissionLevel).toBe('standard');
+    expect(insertedValues?.contextSnapshot).toMatchObject({ permissionLevel: 'standard', helperUser: 'alice' });
+    expect(await res.json()).toEqual({ id: 'session-1', orgId: 'org-1' });
     // W03 Task 9: the session is created on the registry's helper offering.
     expect(insertedValues).toMatchObject({
       offeringId: 'off-1', offeringPartnerId: 'partner-1', options: null,

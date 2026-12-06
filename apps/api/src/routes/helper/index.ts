@@ -345,8 +345,9 @@ helperRoutes.post(
           hostname: device.hostname,
           osType: device.osType,
           source: 'helper',
-          ...(principal ? { principalKey: principal.principalKey } : {}),
-          ...(body.helperUser ? { helperUser: body.helperUser } : {}),
+          ...(principal
+            ? { principalKey: principal.principalKey, helperUser: principal.displayUsername }
+            : body.helperUser ? { helperUser: body.helperUser } : {}),
           ...(hasClientTools ? { clientTools } : {}),
         },
       })
@@ -356,7 +357,10 @@ helperRoutes.post(
       return c.json({ error: 'Failed to create session' }, 500);
     }
 
-    return c.json({ id: session.id, orgId: device.orgId }, 201);
+    return c.json({
+      id: session.id, orgId: device.orgId,
+      ...(principal ? { helperUser: principal.displayUsername } : {}),
+    }, 201);
   },
 );
 
@@ -840,11 +844,12 @@ helperRoutes.post(
 
 helperRoutes.get('/chat/sessions', async (c) => {
   const device = c.get('helperDevice');
+  const principal = c.get('helperPrincipal');
   const helperUser = c.req.query('helperUser');
 
-  const conditions = [eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)];
+  const conditions = [eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(principal?.principalKey)];
 
-  if (helperUser && !c.get('helperPrincipal')) {
+  if (helperUser && !principal) {
     conditions.push(
       sql`${aiSessions.contextSnapshot}->>'helperUser' = ${helperUser}`,
     );
@@ -870,7 +875,7 @@ helperRoutes.get('/chat/sessions', async (c) => {
       id: s.id,
       title: s.title,
       status: s.status,
-      helperUser: (s.contextSnapshot as Record<string, unknown> | null)?.helperUser ?? null,
+      helperUser: principal ? principal.displayUsername : (s.contextSnapshot as Record<string, unknown> | null)?.helperUser ?? null,
       turnCount: s.turnCount,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,

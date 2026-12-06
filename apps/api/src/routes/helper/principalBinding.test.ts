@@ -1,4 +1,4 @@
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono, type ContextVariableMap, type MiddlewareHandler } from 'hono';
 import { expect, it, vi } from 'vitest';
 import { helperRoutes } from './index';
 
@@ -31,7 +31,7 @@ const app = new Hono().route('/helper', helperRoutes);
 const device = { id: 'device', orgId: 'org', hostname: 'workstation', assistIdentityEnforcedAt: new Date() };
 const principal = { id: 'issue', principalKey: 'win:S-1-5-1001', principalKind: 'windows_sid' as const, displayUsername: 'Alice' };
 
-function authenticate(owner: typeof principal | null) {
+function authenticate(owner: ContextVariableMap['helperPrincipal']) {
   auth.mockImplementation(async (c, next) => {
     c.set('helperDevice', device as never);
     c.set('auth', { helperDevicePartnerId: 'partner' } as never);
@@ -40,18 +40,19 @@ function authenticate(owner: typeof principal | null) {
   });
 }
 
-it('binds the newly created session to the attested principal independent of typed helperUser', async () => {
-  authenticate(principal);
+it.each(['Alice', null])('stores and returns the attested session owner name (%s)', async displayUsername => {
+  authenticate({ ...principal, displayUsername });
   const values = vi.fn(() => ({ returning: async () => [{ id: 'session' }] }));
   insert.mockReturnValue({ values });
   const response = await app.request('/helper/chat/sessions', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ principalKey: 'win:S-1-5-2002', helperUser: 'Bob' }),
+    body: JSON.stringify({ principalKey: 'win:S-1-5-2002', helperUser: 'someone-else' }),
   });
   expect(response.status).toBe(201);
   expect(values).toHaveBeenCalledWith(expect.objectContaining({
-    contextSnapshot: expect.objectContaining({ principalKey: principal.principalKey, helperUser: 'Bob' }),
+    contextSnapshot: expect.objectContaining({ principalKey: principal.principalKey, helperUser: displayUsername }),
   }));
+  expect(await response.json()).toMatchObject({ helperUser: displayUsername });
 });
 
 it('requires a principal on every personal route of an enforced device before any credential has been minted', async () => {

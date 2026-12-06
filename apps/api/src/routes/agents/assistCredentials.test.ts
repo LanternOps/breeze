@@ -106,6 +106,28 @@ it('limits the seventh mint for one owner before charging the device and admits 
   expect((await post({ ...owner, principalKey: 'win:S-1-5-21-1002' })).status).toBe(201);
 });
 
+it.each([
+  { scope: 'owner', untilResetMs: 1250, entries: undefined, expectedSeconds: '2' },
+  { scope: 'device', untilResetMs: 90750, entries: undefined, expectedSeconds: '91' },
+  { scope: 'owner', untilResetMs: null, entries: undefined, expectedSeconds: '3600' },
+  { scope: 'device', untilResetMs: 1000, entries: ['retained-attempt'], expectedSeconds: '3600' },
+])('returns the limiting $scope bucket and a Retry-After of $expectedSeconds seconds', async ({ scope, untilResetMs, expectedSeconds, entries }) => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    if (scope === 'device') mocks.limit.mockResolvedValueOnce({ allowed: true, resetAt: new Date(now + 8000) });
+    mocks.limit.mockResolvedValueOnce({ allowed: false, entries, resetAt: untilResetMs === null ? undefined : new Date(now + untilResetMs) });
+    const response = await post();
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({ code: 'rate_limited', scope });
+    expect(response.headers.get('Retry-After')).toBe(expectedSeconds);
+    expect(mocks.limit.mock.lastCall?.[5]).toEqual({ refundOnReject: true });
+    expect(mocks.lock).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it('fails closed before the device bucket when the owner limiter denies the request', async () => {
   mocks.limit.mockResolvedValueOnce({ allowed: false });
   expect((await post()).status).toBe(429);

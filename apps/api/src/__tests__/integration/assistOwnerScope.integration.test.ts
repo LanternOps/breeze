@@ -46,7 +46,9 @@ it("owner B sees none of owner A's assistant data; a typed helperUser never chan
   for (const query of ['', '?helperUser=Alice', '?helperUser=unknown']) {
     const list = await request(token, '/chat/sessions' + query);
     expect(list.status).toBe(200);
-    const ids = (await list.json() as { id: string }[]).map(s => s.id);
+    const sessions = await list.json() as { id: string; helperUser: string | null }[];
+    expect(sessions.map(s => s.helperUser)).toEqual(['Same display name']);
+    const ids = sessions.map(s => s.id);
     expect(ids).toEqual([own]);
     expect(ids).not.toContain(legacy);
   }
@@ -67,7 +69,7 @@ it('an enforced device refuses the device credential before minting; an unenforc
   await session(keyA);
   const list = await request(device.helperToken);
   expect(list.status).toBe(200);
-  expect(await list.json()).toEqual([expect.objectContaining({ id: old })]);
+  expect(await list.json()).toEqual([expect.objectContaining({ id: old, helperUser: 'Alice' })]);
   await getTestDb().update(devices).set({ assistIdentityEnforcedAt: new Date() }).where(eq(devices.id, device.id));
   const response = await request(device.helperToken);
   expect(response.status).toBe(401);

@@ -10,10 +10,20 @@ import {
   mintPrincipalToken, PRINCIPAL_KEY_MAX_LENGTH, PRINCIPAL_KINDS, principalKeyMatchesKind, principalRateLimitSuffix, revokePrincipalTokens,
 } from '../../services/helperPrincipalTokens';
 import { buildHelperConfigUpdate } from '../../services/helperSettings';
-import { rateLimiter } from '../../services/rate-limit';
+import { rateLimiter, type RateLimitResult } from '../../services/rate-limit';
 import { getRedis } from '../../services/redis';
 
 export const assistCredentialRoutes = new Hono();
+const MINT_WINDOW_SECONDS = 3600;
+
+function mintRateLimited(c: Context, scope: 'owner' | 'device', limit: RateLimitResult) {
+  const waitMs = (limit.resetAt?.getTime() ?? NaN) - Date.now();
+  // If the refund failed, expiry of the oldest entry may still leave the bucket full.
+  const seconds = Number.isFinite(waitMs) && !limit.entries?.length
+    ? Math.max(1, Math.ceil(waitMs / 1000))
+    : MINT_WINDOW_SECONDS;
+  return c.json({ code: 'rate_limited', scope }, 429, { 'Retry-After': String(seconds) });
+}
 
 const mintBody = z.object({
   principalKey: z.string().max(PRINCIPAL_KEY_MAX_LENGTH),
@@ -62,10 +72,11 @@ assistCredentialRoutes.post('/:id/assist-credentials', authorizeAgent, zValidato
   const redis = getRedis();
   const deviceKey = `assist_mint:${agent.deviceId}`;
   const ownerKey = `${deviceKey}:${principalRateLimitSuffix(body.principalKey)}`;
-  const ownerLimit = await rateLimiter(redis, ownerKey, 6, 3600);
-  if (!ownerLimit.allowed) return c.json({ error: 'Assist credential rate limit reached' }, 429);
-  const deviceLimit = await rateLimiter(redis, deviceKey, 60, 3600);
-  if (!deviceLimit.allowed) return c.json({ error: 'Assist credential rate limit reached' }, 429);
+  // A refused attempt must not extend the wait advertised by its bucket.
+  const ownerLimit = await rateLimiter(redis, ownerKey, 6, MINT_WINDOW_SECONDS, 1, { refundOnReject: true });
+  if (!ownerLimit.allowed) return mintRateLimited(c, 'owner', ownerLimit);
+  const deviceLimit = await rateLimiter(redis, deviceKey, 60, MINT_WINDOW_SECONDS, 1, { refundOnReject: true });
+  if (!deviceLimit.allowed) return mintRateLimited(c, 'device', deviceLimit);
 
   return withCurrentAgentDevice(c, async device => {
     if (!deviceMayMint(device, agent.partnerId)
