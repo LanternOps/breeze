@@ -1471,7 +1471,9 @@ describe('processInboundEmail', () => {
       // Spoofable display name in the header — must NOT win over the stored name.
       fromName: 'Spoofed Name',
       inReplyTo: '<msg-1@tickets.example.com>',
-      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com' }
+      // The receiving provider's own stamp: a verdict that names the sender
+      // (senderAuthNamesSender), which the portal-login attribution needs.
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source: 'provider-stamp' }
     }));
 
     const comments = state.inserts.filter((i) => i.table === 'ticket_comments').map((i) => i.values);
@@ -3002,6 +3004,59 @@ describe('reply sender contact stamp (#4176 W05)', () => {
       }));
 
       expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: C1 })]);
+    },
+  );
+
+  // The From address is the ticket's submitting portal login, linked to the
+  // requester contact C1, with a stored name that differs from the header's.
+  function loginFixture() {
+    state.selectRows['tickets'] = [{ ...state.selectRows['tickets']![0]!, submittedBy: 'pu-1', requesterContactId: C1 }];
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1', name: 'Stored Login Name', contactId: C1 }];
+  }
+
+  // #12388 round 3: the portal-login attribution of a reply (the comment's
+  // portal_user_id and the login's stored name) rests on the SAME predicate as
+  // the contact stamp, so the two cannot drift. A verdict that passes the R4
+  // gate but does not name the sender attributes the reply to no login: the
+  // comment shows the header's display name, like any unknown sender's.
+  it.each([
+    ['exchange-internal', { spf: 'none', dkim: 'none', dmarc: 'none', source: 'exchange-internal' as const }],
+    ['mailbox-domain-stamp', { spf: 'pass', dkim: 'pass', dmarc: 'pass', source: 'mailbox-domain-stamp' as const }],
+    ['no provenance', { spf: 'pass', dkim: 'pass', dmarc: 'pass' }],
+  ] as const)('a verified %s reply from a portal login\'s address is not attributed to that login', async (_label, verdict) => {
+    replyFixture();
+    loginFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { ...verdict, verified: true, authenticatedDomain: 'customer.com' },
+    }));
+
+    expect(commentRows()).toEqual([expect.objectContaining({
+      portalUserId: null,
+      senderContactId: null,
+      authorName: 'Jane Doe',
+    })]);
+  });
+
+  it.each(['provider-stamp', 'exchange-online', 'trusted-arc-sealer'] as const)(
+    'a verified %s reply from a portal login\'s address is still attributed to that login',
+    async (source) => {
+      replyFixture();
+      loginFixture();
+      matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+      await processInboundEmail(email({
+        inReplyTo: '<msg-1@tickets.example.com>',
+        senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source },
+      }));
+
+      expect(commentRows()).toEqual([expect.objectContaining({
+        portalUserId: 'pu-1',
+        senderContactId: C1,
+        authorName: 'Stored Login Name',
+      })]);
     },
   );
 
