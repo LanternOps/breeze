@@ -54,6 +54,12 @@ vi.mock('../../db/schema', () => ({
     updatedAt: 'aiSessions.updatedAt',
   },
   aiToolExecutions: {},
+  deviceHardware: {
+    deviceId: 'deviceHardware.deviceId',
+    serialNumber: 'deviceHardware.serialNumber',
+    model: 'deviceHardware.model',
+    manufacturer: 'deviceHardware.manufacturer',
+  },
   devices: {
     id: 'devices.id',
     agentId: 'devices.agentId',
@@ -507,9 +513,14 @@ describe('helper routes permission derivation', () => {
         expect(res.status).toBe(200);
         expect((await res.json()).branding.logo).toEqual(LOGO);
         expect(depths).toEqual({ permission: 1, branding: 1, logo: 0 });
-        // The one context is the device's own org-scoped helper context.
-        expect(contexts).toHaveLength(1);
-        expect(contexts[0]).toMatchObject({ scope: 'organization', orgId: 'org-1', accessibleOrgIds: ['org-1'] });
+        // The config reads share one short context; the assistant's model
+        // choice (#13240 W02) opens a second one after it. Both are the
+        // device's own org-scoped helper context, and neither is held across
+        // the logo lookup or the budget check.
+        expect(contexts).toHaveLength(2);
+        for (const ctx of contexts) {
+          expect(ctx).toMatchObject({ scope: 'organization', orgId: 'org-1', accessibleOrgIds: ['org-1'] });
+        }
         expect(depth).toBe(0);
       });
     });
@@ -1735,5 +1746,175 @@ describe('POST /helper/screenshots', () => {
     const res = await postScreenshot();
 
     expect(res.status).toBe(429);
+  });
+});
+
+// #13240 W02 (Task 11): the serial, model and manufacturer the device page
+// reads, so This computer can fill what the OS does not let a normal account
+// read (Windows and Linux serials). Always the helper's own device.
+describe('GET /helper/device-info', () => {
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    app = new Hono();
+    app.route('/helper', helperRoutes);
+  });
+
+  it('device-info returns serialNumber, model and manufacturer for the helper\'s own device only', async () => {
+    mockHelperAuthDevice();
+    const where = vi.fn().mockReturnValue({
+      limit: vi.fn().mockResolvedValue([{
+        hostname: 'host-1',
+        displayName: null,
+        osType: 'windows',
+        osVersion: '11 23H2',
+        status: 'online',
+        lastSeenAt: '2026-12-01T08:14:00.000Z',
+        agentVersion: '0.130.0',
+        serialNumber: '5CG1234XYZ',
+        model: 'HP EliteBook 840 G9',
+        manufacturer: 'HP',
+      }]),
+    });
+    const leftJoin = vi.fn().mockReturnValue({ where });
+    vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ leftJoin }) } as never);
+
+    const res = await app.request('/helper/device-info?deviceId=device-2', {
+      headers: { Authorization: 'Bearer brz_agent_token', 'X-Device-Id': 'device-2' },
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ serialNumber: '5CG1234XYZ', model: 'HP EliteBook 840 G9', manufacturer: 'HP', hostname: 'host-1' });
+    // Joined on the device row, and scoped to the authenticated device only.
+    expect(leftJoin).toHaveBeenCalledWith(expect.anything(), { eq: ['deviceHardware.deviceId', 'devices.id'] });
+    expect(where).toHaveBeenCalledWith({ eq: ['devices.id', 'device-1'] });
+  });
+
+  it('device-info reports null hardware fields when no inventory has arrived', async () => {
+    mockHelperAuthDevice();
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              hostname: 'host-1', displayName: null, osType: 'linux', osVersion: '6.8', status: 'online',
+              lastSeenAt: null, agentVersion: '1.0.0', serialNumber: null, model: null, manufacturer: null,
+            }]),
+          }),
+        }),
+      }),
+    } as never);
+
+    const res = await app.request('/helper/device-info', { headers: { Authorization: 'Bearer brz_agent_token' } });
+    const body = await res.json();
+    expect(body.serialNumber).toBeNull();
+    expect(body.model).toBeNull();
+    expect(body.manufacturer).toBeNull();
+  });
+});
+
+// #13240 W02 (Task 12): what Assist may offer, so the shell shows only what works.
+describe('GET /helper/config capabilities', () => {
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(resolveHelperPermissionLevelForDevice).mockResolvedValue('standard');
+    chooseSessionModelMock.mockResolvedValue(helperChoice());
+    checkBudgetDetailedMock.mockResolvedValue(null);
+    app = new Hono();
+    app.route('/helper', helperRoutes);
+  });
+
+  const config = async () => {
+    const res = await app.request('/helper/config', { headers: { Authorization: 'Bearer brz_agent_token' } });
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+
+  it('config reports assistant on, requests off and the first tab by default', async () => {
+    mockHelperAuthDevice();
+    vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true } as never);
+    const body = await config();
+    expect(body.assistant).toEqual({ state: 'on' });
+    expect(body.requests).toEqual({ state: 'off' });
+    expect(body.firstTab).toBe('home');
+    expect(chooseSessionModelMock).toHaveBeenCalledWith({ partnerId: 'partner-1', orgId: 'org-1', userId: null, surface: 'helper' });
+    expect(checkBudgetDetailedMock).toHaveBeenCalledWith('org-1', 'partner_key');
+  });
+
+  it('config reports assistant off when assistantEnabled is false', async () => {
+    mockHelperAuthDevice();
+    vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true, assistantEnabled: false, firstTab: 'computer' } as never);
+    const body = await config();
+    expect(body.assistant).toEqual({ state: 'off' });
+    expect(body.firstTab).toBe('computer');
+    expect(chooseSessionModelMock).not.toHaveBeenCalled();
+    expect(checkBudgetDetailedMock).not.toHaveBeenCalled();
+  });
+
+  it('config reports paused when the org budget is exhausted', async () => {
+    mockHelperAuthDevice();
+    vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true, assistantEnabled: true } as never);
+    checkBudgetDetailedMock.mockResolvedValueOnce({ reason: 'monthly_budget', permanent: false, message: 'Monthly AI budget exceeded ($5.00)' });
+    const body = await config();
+    expect(body.assistant).toEqual({ state: 'paused' });
+    // The reason text never reaches the device.
+    expect(JSON.stringify(body)).not.toContain('budget exceeded');
+  });
+
+  it('config reports off when AI is not set up or switched off for the org', async () => {
+    const { LlmNotConfiguredError } = await import('../../services/llm/llmAvailability');
+    mockHelperAuthDevice();
+    chooseSessionModelMock.mockRejectedValueOnce(new LlmNotConfiguredError());
+    expect((await config()).assistant).toEqual({ state: 'off' });
+
+    mockHelperAuthDevice();
+    checkBudgetDetailedMock.mockResolvedValueOnce({ reason: 'ai_disabled', permanent: true, message: 'off' });
+    expect((await config()).assistant).toEqual({ state: 'off' });
+  });
+
+  it('config keeps the assistant on when the check itself fails, and reports it', async () => {
+    mockHelperAuthDevice();
+    const err = new Error('registry down');
+    chooseSessionModelMock.mockRejectedValueOnce(err);
+    expect((await config()).assistant).toEqual({ state: 'on' });
+    expect(captureExceptionMock).toHaveBeenCalledWith(err, expect.anything(), { service: 'helperRoutes', orgId: 'org-1' });
+  });
+
+  it('chooses the model in the device context and checks the budget with none held', async () => {
+    let depth = 0;
+    vi.mocked(withDbAccessContext).mockImplementation(async (_ctx: unknown, fn: () => Promise<unknown>) => {
+      depth += 1;
+      try {
+        return await fn();
+      } finally {
+        depth -= 1;
+      }
+    });
+    const seen: Record<string, number> = {};
+    chooseSessionModelMock.mockImplementationOnce(async () => {
+      seen.model = depth;
+      return helperChoice();
+    });
+    checkBudgetDetailedMock.mockImplementationOnce(async () => {
+      seen.budget = depth;
+      return null;
+    });
+    mockHelperAuthDevice();
+    // The real mount: /api/v1/helper/config holds no request transaction.
+    const apiApp = new Hono();
+    apiApp.route('/api/v1/helper', helperRoutes);
+    const res = await apiApp.request('/api/v1/helper/config', { headers: { Authorization: 'Bearer brz_agent_token' } });
+    expect((await res.json()).assistant).toEqual({ state: 'on' });
+    expect(seen).toEqual({ model: 1, budget: 0 });
+  });
+
+  it('a firstTab the server does not know reads as home', async () => {
+    mockHelperAuthDevice();
+    vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true, firstTab: 'files' } as never);
+    expect((await config()).firstTab).toBe('home');
   });
 });

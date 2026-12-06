@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { streamSSE } from 'hono/streaming';
 import { eq, and, desc, sql, asc, isNull } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
-import { aiSessions, aiMessages, devices } from '../../db/schema';
+import { aiSessions, aiMessages, deviceHardware, devices } from '../../db/schema';
 import { streamingSessionManager } from '../../services/streamingSessionManager';
 import { buildHelperSystemPrompt } from '../../services/helperAiAgent';
 import {
@@ -49,6 +49,7 @@ import { turnBindingFrom } from '../../services/aiModels/turnBinding';
 import { captureException } from '../../services/sentry';
 import { persistAutoSessionTitle } from '../../services/aiSessionTitle';
 import { callerVerificationEnabled } from '../../config/env';
+import { assistFirstTab, resolveAssistantState, type AssistCapabilitiesWire } from './assistCapabilities';
 import {
   callerHelperBranding,
   callerHelperLogo,
@@ -657,8 +658,14 @@ helperRoutes.get('/device-info', async (c) => {
       status: devices.status,
       lastSeenAt: devices.lastSeenAt,
       agentVersion: devices.agentVersion,
+      // #13240 W02: what the device page shows, for values the OS does not
+      // let a normal account read (This computer keeps the local ones).
+      serialNumber: deviceHardware.serialNumber,
+      model: deviceHardware.model,
+      manufacturer: deviceHardware.manufacturer,
     })
     .from(devices)
+    .leftJoin(deviceHardware, eq(deviceHardware.deviceId, devices.id))
     .where(eq(devices.id, device.id))
     .limit(1);
 
@@ -674,6 +681,9 @@ helperRoutes.get('/device-info', async (c) => {
     status: row.status,
     lastSeenAt: row.lastSeenAt,
     agentVersion: row.agentVersion,
+    serialNumber: row.serialNumber ?? null,
+    model: row.model ?? null,
+    manufacturer: row.manufacturer ?? null,
   });
 });
 
@@ -740,7 +750,35 @@ helperRoutes.get('/config', async (c) => {
     branding = { ...baseBranding, logo };
   }
 
+  // #13240 W02: what Assist may offer. Its own short reads, after the
+  // transaction above; a failed check keeps the assistant on (never hides
+  // the tab on a blip) and is reported.
+  const settings = c.get('helperSettings');
+  let assistantState: AssistCapabilitiesWire['assistant']['state'] = 'on';
+  try {
+    assistantState = await resolveAssistantState({
+      settings,
+      partnerId,
+      orgId: device.orgId,
+      inDeviceContext: (fn) =>
+        runOutsideDbContext(() => withDbAccessContext(helperDbAccessContext({ orgId: device.orgId, partnerId }), fn)),
+    });
+  } catch (err) {
+    console.warn('[helper] assistant availability unknown', {
+      deviceId: device.id,
+      orgId: device.orgId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err, c, { service: 'helperRoutes', orgId: device.orgId });
+  }
+  const capabilities: AssistCapabilitiesWire = {
+    assistant: { state: assistantState },
+    requests: { state: 'off' },
+    firstTab: assistFirstTab(settings),
+  };
+
   return c.json({
+    ...capabilities,
     // Resolved by helperAuth (services/helperSettings — same resolver as the
     // agent heartbeat); helperAuth refuses a disabled device before this runs.
     enabled: c.get('helperEnabled') === true,

@@ -17,7 +17,7 @@ import { matchAgentTokenHash } from './agentAuth';
 import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
 import { PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
-import { buildHelperConfigUpdate } from '../services/helperSettings';
+import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 
 export interface HelperDevice {
@@ -36,6 +36,8 @@ declare module 'hono' {
     helperDevice: HelperDevice;
     /** Effective Helper enabled setting for the device, resolved by helperAuth. */
     helperEnabled: boolean;
+    /** The device's effective Helper settings (#13240: the Assist fields for /helper/config). */
+    helperSettings: HelperSettings;
   }
 }
 
@@ -156,8 +158,9 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   // Resolved under a system context anchored to the authenticated device's own
   // org, exactly as the heartbeat does.
   let helperEnabled: boolean;
+  let settings: HelperSettings;
   try {
-    const settings = await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId));
+    settings = await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId));
     helperEnabled = settings.enabled === true;
   } catch (err) {
     console.error('[helperAuth] failed to resolve effective helper settings:', err instanceof Error ? err.message : err);
@@ -168,6 +171,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     return c.json(HELPER_DISABLED_REFUSAL, 403);
   }
   c.set('helperEnabled', helperEnabled);
+  c.set('helperSettings', settings);
 
   // #8318 §6.5: the helper credential counts as the install being alive, so
   // the reattach confirm's liveness read sees helper-only activity too.
