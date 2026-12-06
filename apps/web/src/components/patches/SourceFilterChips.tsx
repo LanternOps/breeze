@@ -55,7 +55,7 @@ export default function SourceFilterChips({ counts, value, onChange }: Props) {
             <span data-testid={`patches-count-${source}`} className="ml-1 opacity-80">
               {count}
             </span>
-            {feature && <MaturityBadge feature={feature} className="ml-1.5" />}
+            {feature && <MaturityBadge feature={feature} className="ml-1.5 border-amber-300 bg-amber-100 text-amber-900" />}
           </button>
         );
       })}
