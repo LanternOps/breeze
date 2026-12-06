@@ -9,8 +9,8 @@ import (
 	"github.com/breeze-rmm/agent/internal/ipc"
 )
 
-func showPamDialog(context.Context, ipc.PamRequestDialog) ipc.PamDialogResult {
-	return ipc.PamDialogResult{Approved: false, DismissedByUser: true}
+func showPamDialog(context.Context, ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
+	return ipc.PamDialogResult{Approved: false, DismissedByUser: true}, nil
 }
 
 // showSystemPromptOS: the SYSTEM helper renders prompts only on Windows (it
