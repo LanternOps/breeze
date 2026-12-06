@@ -45,6 +45,8 @@ import {
   type ResilienceResourceRef,
 } from './resilienceSiteAuthorization';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared/constants';
+import type { HiddenFeatureKey } from '@breeze/shared';
+import { isFeatureVisible } from './featureMaturity';
 import {
   DR_BARE_METAL_REBUILD_DEFAULT_OUTPUT_DIR,
   DR_STEP_BARE_METAL_REBUILD,
@@ -1117,6 +1119,12 @@ async function dispatchBareMetalRebuildGroup(
   return { results: nextResults, pending };
 }
 
+/** DR step types that belong to a hidden feature (canonical spellings, see normalizeDrStepType). */
+const DR_STEP_FEATURE: Partial<Record<string, HiddenFeatureKey>> = {
+  vm_restore_from_backup: 'backup_vm_restore_new',
+  vm_instant_boot: 'backup_instant_boot',
+};
+
 /** @internal Exported for tests; reconcile is the only production caller. */
 export async function dispatchGroup(
   execution: DrExecutionRecord,
@@ -1170,6 +1178,21 @@ export async function dispatchGroup(
     });
     nextResults.dispatchStatus = 'failed';
     nextResults.haltReason = `Group ${group.name} uses an unsupported command type`;
+    return { results: nextResults, pending: [] };
+  }
+
+  // Two step types belong to hidden features (feature maturity registry). A saved group keeps its
+  // step type; dispatch records it as not available instead of queuing a command.
+  const stepFeature = DR_STEP_FEATURE[commandType];
+  if (stepFeature && !isFeatureVisible(stepFeature)) {
+    nextResults.failedDispatches.push({
+      groupId: group.id,
+      groupName: group.name,
+      commandType,
+      error: 'Step type not available on this server',
+    });
+    nextResults.dispatchStatus = 'failed';
+    nextResults.haltReason = `Group ${group.name} uses a step type that is not available on this server`;
     return { results: nextResults, pending: [] };
   }
 
