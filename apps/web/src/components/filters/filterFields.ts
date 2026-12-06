@@ -1,7 +1,7 @@
 // Canonical web mirror of the device filter catalog.
 //
-// THE single web copy of `apps/api/src/services/filterEngine.ts` FILTER_FIELDS
-// (the backend is the source of truth; `validateFilter` there enforces the
+// THE single web copy of `apps/api/src/services/filterFieldCatalog.ts` FILTER_FIELDS
+// (the backend is the source of truth; `validateFilter` enforces the
 // field/operator set, so this must track it). Both the advanced FilterBuilder
 // (`DEFAULT_FILTER_FIELDS`) and the chip bar (`V2_FILTER_FIELDS`) re-export this
 // — do not maintain a second hand-copy.

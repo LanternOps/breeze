@@ -426,6 +426,10 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
 
   const orgId = group.orgId;
   const filter = group.filterConditions;
+  // An org-owned group only (a partner-owned one is refused above): this
+  // evaluation covers every member, so the stored field list may follow the
+  // rule here, in the same transaction. A partner-owned group's list narrows
+  // only at the finalize of a complete evaluation (partnerGroupEvaluationJobs).
   await ensureFilterFieldsUsed(group.id, filter, group.filterFieldsUsed);
 
   const { matched: matchingIds, pinned: pinnedIds } = await resolveEffectiveGroupMembers(group, orgId);
@@ -534,6 +538,37 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
 }
 
 type GroupOwner = Pick<typeof deviceGroups.$inferSelect, 'id' | 'orgId'>;
+
+/**
+ * Removes the memberships a rule added (`added_by = 'dynamic_rule'`, not
+ * pinned) from an org group whose saved definition has no rule in effect: a
+ * dynamic group with no rule, or a group converted to static. Pinned and
+ * hand-added rows stay. Logged as `removed` / `filter_unmatch`, as rule-driven
+ * removals are. Idempotent: a second call finds nothing to remove.
+ */
+export async function removeRuleDerivedMemberships(
+  group: GroupOwner,
+  database: GroupMembershipDatabase = db,
+): Promise<string[]> {
+  const orgId = await requireOrgOwnedGroup(group.id, database, group);
+  const ruleAdded = and(
+    eq(deviceGroupMemberships.groupId, group.id),
+    eq(deviceGroupMemberships.orgId, orgId),
+    eq(deviceGroupMemberships.addedBy, 'dynamic_rule'),
+    eq(deviceGroupMemberships.isPinned, false),
+  );
+  const [any] = await database.select({ deviceId: deviceGroupMemberships.deviceId })
+    .from(deviceGroupMemberships).where(ruleAdded).limit(1);
+  if (!any) return [];
+  // Export admission before the first membership row (see evaluateGroupMembership).
+  await acquireMembershipExportOrgLock(orgId, database);
+  const deleted = await database.delete(deviceGroupMemberships).where(ruleAdded)
+    .returning({ deviceId: deviceGroupMemberships.deviceId });
+  const deviceIds = deleted.map((row) => row.deviceId);
+  await logMembershipChanges(group.id, deviceIds, 'removed', 'filter_unmatch', orgId, database);
+  if (deviceIds.length > 0) await schedulePeripheralMembershipChanges(deviceIds, 'dynamic_membership_changed');
+  return deviceIds;
+}
 
 /** Defense in depth for internal callers; routes reject partner writes earlier. */
 async function requireOrgOwnedGroup(
@@ -756,8 +791,11 @@ export async function pinDeviceToGroup(
     .where(eq(deviceGroups.id, groupId))
     .limit(1);
 
-  if (group?.type === 'dynamic' && isFilterConditionGroup(group.filterConditions)) {
-    const matchesFilter = await deviceMatchesFilter(deviceId, group.filterConditions, GROUP_FILTER_SCOPE);
+  // On a dynamic group a pin is what kept the device: with no rule nothing
+  // else does, and with a rule the device stays only while it matches.
+  if (group?.type === 'dynamic') {
+    const matchesFilter = isFilterConditionGroup(group.filterConditions)
+      && await deviceMatchesFilter(deviceId, group.filterConditions, GROUP_FILTER_SCOPE);
     if (!matchesFilter) {
       await db
         .delete(deviceGroupMemberships)

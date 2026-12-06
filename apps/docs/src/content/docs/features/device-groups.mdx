@@ -393,11 +393,70 @@ curl -X DELETE /api/v1/groups/:id/devices/:deviceId/pin \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-When a device is unpinned, the system immediately re-evaluates the filter. If the device no longer matches, it is removed from the group.
+When a device is unpinned, the system immediately re-evaluates the filter. If the device no longer matches, it is removed from the group. On a dynamic group with no rule, an unpinned device is removed.
 
 <Aside type="note">
 Pinning is only supported on dynamic groups. Attempting to pin a device in a static group returns a `400` error.
 </Aside>
+
+## Saving a group
+
+Unreleased: the web app, the API (`POST` and `PATCH /api/v1/groups`, `PATCH /api/v1/devices/groups/:id`) and the AI assistant's `manage_groups` tool save a group the same way.
+
+### Members after a save
+
+| Save | Members |
+|---|---|
+| Create or change a dynamic group's rule | Evaluated in the same request. The response's `deviceCount` is the saved membership. |
+| Clear a dynamic group's rule | Devices the rule added (`addedBy: 'dynamic_rule'`) leave the group. Pinned and hand-added devices stay. |
+| Change a dynamic group to static | Devices the rule added leave the group. Pinned and hand-added devices stay. |
+| Change a static group to dynamic with a stored rule | The stored rule gets every check a new rule gets (filter validation, partner-wide group references, membership cycles), then it is evaluated. |
+| Change a static group to dynamic with no rule | Pinned and hand-added devices stay. |
+| Any save of a dynamic group with no rule | Devices a former rule added leave the group; pinned and hand-added devices stay. Saving such a group again, even with nothing changed, is how to remove rows a former rule left behind. |
+
+Unpinning a device on a dynamic group with no rule removes it from the group, logged with the reason `unpinned`.
+
+### Groups that reference the saved group
+
+A dynamic group whose rule uses the **Device Group** field (`groupId`) reads the members of the groups it names. When a save can change a group's members (a rule, type or site change), every group whose rule references it, directly or through a chain of such groups, is evaluated again in the same request, each after the groups it references. The save and all of these evaluations are written together, or none of them is.
+
+- **More than 50 referencing groups:** the save is refused with `409` and code `GROUP_REFERENCE_LIMIT`. The body gives the limit (`limit`), not the number of referencing groups. Remove this group from the rules of some of the groups that reference it, then save again.
+- **A referencing group that cannot be evaluated:** the save is refused with `409` and code `GROUP_REFERENCE_EVALUATION_FAILED`, and nothing is written. The message names the group when you can see it. Fix or delete that group, then save again.
+- **A filter that takes too long** anywhere in the save answers `422` with code `filter_query_timeout`, as a filter preview does, and nothing is written. Narrow the filter.
+
+A create whose membership evaluation fails writes no group and answers the error; retry the create.
+
+### Refusals
+
+| Status | Code | When |
+|---|---|---|
+| `400` | | The rule is not a group of conditions, or a field, operator or value is not valid (`details` lists each problem). |
+| `400` | `PARTNER_GROUP_FILTER_UNSUPPORTED` | An organization group's rule references a partner-wide group. |
+| `400` | | The rule references the group itself, or forms a membership cycle with other dynamic groups. |
+| `403` | | A partner-wide group create or update by a user without access to every organization of the partner. |
+| `409` | `GROUP_REFERENCE_LIMIT` | More than 50 groups reference the saved group. |
+| `409` | `GROUP_REFERENCE_EVALUATION_FAILED` | A group that references the saved group cannot be evaluated. |
+| `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time. Nothing was saved; send the same save again. |
+| `422` | `filter_query_timeout` | A filter in the save ran out of time. |
+
+Conditions with `isNull`, `isNotNull`, `isEmpty` or `isNotEmpty` take no `value`.
+
+### Rules from the AI assistant
+
+The assistant's approval shows the rule as the filter runs it. The assistant takes only values the filter reads as written, and refuses any other value before an approval is filed, naming the condition and the value it takes. For example: a device state such as **Has Pending Patches** takes `true` or `false`; a list takes at least one item; a date is `2026-01-31` or a UTC date and time such as `2026-01-31T09:30:00Z`; **Device Group**, **Organization** and **Site** take ids; an enum field takes one of its listed values; a whole-number field such as **Uptime (seconds)** or **CPU Cores** takes a whole number; "within the last" takes a whole amount from 1 to 50000.
+
+The words say what runs:
+
+- A text match (`contains`, `startsWith`, `endsWith`) is shown with "(any letter case)", and a software version is compared number by number.
+- **IP Address**, **Public IP** and **MAC Address** are checked interface by interface, so a condition reads "Any network interface's IP Address is ...". The assistant does not take `notEquals`, `notContains`, `notIn` or `isNull` on these fields.
+- **Device Group** reads as membership: "Is a member of the device group ...", "Is not a member of ...".
+- A negative condition (`notEquals`, `notContains`, `notIn`, "not within the last") on a field a device can have no value for says that such a device does not match. A `hardware.*` condition also does not match a device with no hardware report.
+
+A rule the assistant refuses can still be made in the web app or through the API.
+
+### Partner-wide groups
+
+A partner-wide group's members are evaluated after the save, one organization at a time. Until every organization has been evaluated with the new rule, its stored field list (`filterFieldsUsed`) keeps the fields of the old rule as well as the new one.
 
 ## Group hierarchy
 
@@ -637,7 +696,7 @@ The feature uses three tables:
 
 ### Pinned devices removed unexpectedly
 
-Pinned devices should never be removed by filter re-evaluation. If a pinned device was removed, check the membership log for a `reason` of `unpinned` -- someone may have unpinned the device before the filter re-evaluation ran. When a device is unpinned, the system immediately checks whether it still matches the filter and removes it if it does not.
+Pinned devices should never be removed by filter re-evaluation. If a pinned device was removed, check the membership log for a `reason` of `unpinned` -- someone may have unpinned the device before the filter re-evaluation ran. When a device is unpinned, the system immediately checks whether it still matches the filter and removes it if it does not. On a dynamic group with no rule, an unpinned device is removed.
 
 ### Filter validation errors
 

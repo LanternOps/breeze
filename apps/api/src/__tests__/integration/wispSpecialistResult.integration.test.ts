@@ -412,4 +412,29 @@ describe('run-detail intents for the caller (real Postgres, user RLS)', () => {
       expect(mine).toMatchObject({ approvalRequestId: row.id });
     }
   });
+
+  it('each approver row carries its own impact text; a user with no pending row gets null', async () => {
+    const t = await seedTenant();
+    const { runId, auth } = await admit(t);
+    const intent = await propose(t, auth, 'Profile looks corrupt');
+    const rows = await sys(() => db.select({ id: approvalRequests.id, userId: approvalRequests.userId, status: approvalRequests.status,
+      riskSummary: approvalRequests.riskSummary }).from(approvalRequests).where(eq(approvalRequests.intentId, intent.id)));
+    const pending = rows.filter((r) => r.status === 'pending');
+    expect(pending.length).toBeGreaterThanOrEqual(1);
+    const outsider = await createUser({ partnerId: t.partner.id, email: `wisp-post-out-${randomUUID()}@wisp.test` });
+
+    const readAs = (userId: string) => withDbAccessContext({
+      scope: 'partner', orgId: null, accessibleOrgIds: [t.org.id], accessiblePartnerIds: [t.partner.id], userId,
+    } as DbAccessContext, () => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId, orgCondition: undefined }));
+
+    for (const row of pending) {
+      const [mine] = await readAs(row.userId);
+      expect(row.riskSummary.length).toBeGreaterThan(0);
+      expect(mine).toMatchObject({ id: intent.id, approvalRequestId: row.id, riskSummary: row.riskSummary });
+    }
+    const [theirs] = await readAs(outsider.id);
+    expect(theirs).toMatchObject({ id: intent.id, approvalRequestId: null, riskSummary: null });
+    const [outsiderNoRls] = await sys(() => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId: outsider.id, orgCondition: undefined }));
+    expect(outsiderNoRls).toMatchObject({ approvalRequestId: null, riskSummary: null });
+  });
 });

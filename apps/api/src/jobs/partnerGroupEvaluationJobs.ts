@@ -7,6 +7,8 @@ import { db, hasDbAccessContext, runAfterDbContextCommit, runOutsideDbContext, w
 import { deviceGroups } from '../db/schema';
 import { isReusableState } from '../services/bullmqUtils';
 import { evaluateGroupMembership } from '../services/groupMembership';
+import { extractFieldsFromFilter } from '../services/filterEngine';
+import { parseGroupFilterShape } from '../services/deviceGroupFilterShape';
 import {
   PARTNER_GROUP_ORG_PAGE_SIZE, evaluatePartnerGroupForOrg, listPartnerGroupEvaluationOrgIds,
   type PartnerGroupOrgResult,
@@ -132,7 +134,7 @@ export async function processPartnerGroupEvaluation(
   };
   const [group] = await withSystemDbAccessContext(() => db.select({
     id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId,
-    type: deviceGroups.type, filterRevision: deviceGroups.filterRevision,
+    type: deviceGroups.type, filterRevision: deviceGroups.filterRevision, filterConditions: deviceGroups.filterConditions,
   }).from(deviceGroups).where(eq(deviceGroups.id, data.groupId)).limit(1), 'partnerGroupEvaluation.read');
   if (!group || group.orgId !== null || !group.partnerId || group.type !== 'dynamic') return outcome('gone');
   const revision = data.revision ?? group.filterRevision;
@@ -157,9 +159,16 @@ export async function processPartnerGroupEvaluation(
     await enqueue(next, { jobId: `partner-group-eval-${data.groupId}-r${revision}-after-${afterOrgId}`, delayMs: 0 });
     return { ...outcome('continued'), next };
   }
+  // Every organization's members now come from this revision's rule only
+  // when none failed: then, and only then, the stored field list narrows to
+  // that rule. Otherwise it keeps the union the rule change stored. The
+  // revision predicate below makes this the current rule.
+  const currentRule = failedOrgs === 0 && group.filterConditions ? parseGroupFilterShape(group.filterConditions) : null;
+  const narrowedFields = currentRule?.ok ? [...new Set(extractFieldsFromFilter(currentRule.filter))].filter(Boolean) : null;
   const finalized = await withSystemDbAccessContext(() => db.update(deviceGroups).set({
     evaluatedRevision: sql`greatest(${deviceGroups.evaluatedRevision}, ${revision})`,
     evaluatedAt: now(), evaluationFailedOrgs: failedOrgs,
+    ...(narrowedFields ? { filterFieldsUsed: narrowedFields } : {}),
   }).where(and(eq(deviceGroups.id, data.groupId), eq(deviceGroups.filterRevision, revision)))
     .returning({ id: deviceGroups.id }), 'partnerGroupEvaluation.finalize');
   if (finalized.length === 0) return superseded();

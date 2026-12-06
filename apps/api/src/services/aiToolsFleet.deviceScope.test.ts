@@ -44,6 +44,8 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: deleteSpy, transaction: vi.fn() },
 }));
 const resolverMock = vi.hoisted(() => vi.fn());
@@ -790,7 +792,11 @@ describe('manage_groups update/delete — the device axis covers the membership'
       }
       return { from: () => ({ where: () => Promise.resolve(memberIds.map((deviceId) => ({ deviceId }))) }) };
     });
-    mockDb.update.mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) });
+    // An update goes through the group save path: one row update in a
+    // transaction, returning the saved row.
+    const saved = { id: 'g1', name: 'renamed', orgId: 'org-1', siteId: 'site-1', type: 'static', filterConditions: null };
+    mockDb.update.mockReturnValue({ set: () => ({ where: () => ({ returning: () => Promise.resolve([saved]) }) }) });
+    (mockDb as any).transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockDb));
   }
 
   it('denies delete when the group holds a sibling device at the same site', async () => {
