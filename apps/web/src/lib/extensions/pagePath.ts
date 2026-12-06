@@ -38,7 +38,8 @@ export function resolveExtensionPageRoute(
   if (!valid) return { path: null, redirectTo: null };
 
   if (segments[0] === 'extensions' && segments[1] === extensionName) {
-    const remainder = segments.slice(2);
+    // Params arrive decoded; re-encode so the Location header stays ASCII.
+    const remainder = segments.slice(2).map(encodeURIComponent);
     const canonical = `/extensions/${extensionName}`;
     return {
       path: null,

@@ -132,4 +132,12 @@ describe('Workspace manifest page paths resolve from every entry point (#13372)'
     expect(await resolveUrl('/extensions/workspace/extensions/workspace/sources'))
       .toEqual({ element: 'workspace-sources-page' });
   });
+
+  it('percent-encodes the redirect target so a decoded non-ASCII segment cannot break the Location header', () => {
+    // Astro hands the route decoded params; a raw non-ASCII Location makes
+    // `new Response(...)` throw, turning an old link into a 500.
+    const route = resolveExtensionPageRoute('workspace', 'extensions/workspace/雪 x');
+    expect(route).toEqual({ path: null, redirectTo: '/extensions/workspace/%E9%9B%AA%20x' });
+    expect(() => new Headers({ Location: route.redirectTo! })).not.toThrow();
+  });
 });
