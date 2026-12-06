@@ -5624,6 +5624,16 @@ describe('POST /agents/:id/heartbeat — retainState emission (#8616)', () => {
     }]));
   }
 
+  it('returns the resolved device info switch and portal URL in the heartbeat', async () => {
+    const helpers = await import('./helpers');
+    const settings = {
+      enabled: true, showOpenPortal: true, showDeviceInfo: false, showRequestSupport: true,
+      portalUrl: 'https://portal.example.test',
+    };
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce(settings);
+    expect((await beat(V1)).helperSettings).toMatchObject(settings);
+  });
+
   it('v1 beat + pam resolver throws: retainState has pam, no uacInterceptionEnabled key, Sentry still told', async () => {
     const helpers = await import('./helpers');
     const { captureException } = await import('../../services/sentry');

@@ -2173,8 +2173,8 @@ pub fn run() {
             // Periodic config reload — rebuild tray menu every 60s on config change
             let reload_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                let mut last_config =
-                    serde_norway::to_string(&load_helper_config()).unwrap_or_default();
+                // Start from the snapshot used to build the menu above.
+                let mut last_config = serde_norway::to_string(&config).unwrap_or_default();
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let new_config = load_helper_config();
@@ -2419,6 +2419,23 @@ mod tests {
             .expect("parse helper config written by a pre-#8138 agent");
         assert!(cfg.show_open_portal);
         assert!(cfg.show_request_support);
+    }
+
+    #[test]
+    fn tray_reload_uses_the_config_rendered_at_startup() {
+        // A policy can change after the initial menu is built and before the
+        // polling task starts. A second disk read there loses that update.
+        let setup = include_str!("lib.rs").split("// Periodic config reload").nth(1).unwrap();
+        let baseline = setup.split("loop {").next().unwrap();
+        assert!(!baseline.contains("load_helper_config()"), "reload discarded the rendered config");
+
+        let initial = HelperConfig::default();
+        let next: HelperConfig = serde_norway::from_str(
+            "show_device_info: false\nportal_url: https://portal.example.test\n"
+        ).unwrap();
+        assert_ne!(serde_norway::to_string(&initial).unwrap(), serde_norway::to_string(&next).unwrap());
+        assert!(!tray_menu_item_ids(&next).contains(&"device_info"));
+        assert_eq!(next.portal_url.as_deref(), Some("https://portal.example.test"));
     }
 
     // #8487: the YAML crate was swapped (serde_yaml -> serde_norway). Pin the
