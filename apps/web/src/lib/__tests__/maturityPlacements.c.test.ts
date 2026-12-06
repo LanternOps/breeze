@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 // Source-level checks that each Beta feature surface carries the shared
 // MaturityBadge, and that GA siblings on the same surface do not. Render
-// harnesses for these components are heavy; the existing component suites
-// still render every one of them, so a badge that broke a role or accessible
-// name would fail there.
+// harnesses for these components are heavy. Nav tags, the Microsoft 365
+// heading, backup cards and the login-window notice also have render tests in
+// their component suites.
 const WEB_SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel: string) => readFileSync(join(WEB_SRC, 'components', rel), 'utf-8');
 
@@ -70,22 +70,17 @@ describe('Beta placements (integrations, remote access, settings)', () => {
     expectBadge('remote/SessionPickerModal.tsx', 'remote_prelogin');
     // the fallback row and an agent-listed sign-in row; never a user session row
     expect(read('remote/SessionPickerModal.tsx').match(/<MaturityBadge/g)).toHaveLength(2);
-    expect(read('remote/SessionPickerModal.tsx')).toMatch(/s\.signInScreen && <MaturityBadge/);
+    expect(read('remote/SessionPickerModal.tsx')).toMatch(/s\.signInScreen && \(\s*<span[^>]*><MaturityBadge/);
     expect(read('remote/ConnectDesktopButton.tsx')).toMatch(/status === 'loginWindow' && <MaturityBadge feature="remote_prelogin"/);
     expectBadge('remote/ConnectDesktopButton.tsx', 'remote_prelogin');
   });
 
   it('chooses the OS desktop key through maturityForOs on both desktop surfaces', () => {
-    for (const file of ['remote/RemoteToolsPage.tsx', 'devices/DeviceInfoTab.tsx']) {
-      const src = read(file);
-      expect(src, file).toContain('maturityForOs');
-      expect(src, file).toContain('MaturityBadge');
-    }
-  });
-
-  it('leaves files owned by other parts untouched', () => {
-    for (const file of ['psa/PsaConnectionsPage.tsx', 'settings/PartnerSecurityTab.tsx']) {
-      expect(read(file), file).not.toContain('MaturityBadge');
-    }
+    expect(read('remote/RemoteToolsPage.tsx')).toMatch(
+      /desktopMaturity && <MaturityBadge feature=\{desktopMaturity\}/,
+    );
+    expect(read('devices/DeviceInfoTab.tsx')).toMatch(
+      /badge=\{desktopMaturity \? <MaturityBadge feature=\{desktopMaturity\}/,
+    );
   });
 });

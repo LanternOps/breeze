@@ -63,10 +63,10 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
     <div className="space-y-6">
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="space-y-2">
-          <FieldLabel htmlFor="partner-defaults-update-policy" fieldId="defaults.agentUpdatePolicy">
-            {t('partnerDefaults.updatePolicy')}
-            <MaturityBadge feature="agent_update_policy" className="ml-2 align-middle" />
-          </FieldLabel>
+          <div className="flex items-center gap-2">
+            <FieldLabel htmlFor="partner-defaults-update-policy" fieldId="defaults.agentUpdatePolicy">{t('partnerDefaults.updatePolicy')}</FieldLabel>
+            <MaturityBadge feature="agent_update_policy" />
+          </div>
           <select
             id="partner-defaults-update-policy"
             // Fold the legacy 'staged' value into 'auto' for display — they are
