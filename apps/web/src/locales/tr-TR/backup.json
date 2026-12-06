@@ -772,7 +772,8 @@
     "rebuildErrorSnapshotNotFound": "Bu anlık görüntü artık mevcut değil. Sayfayı yenileyin ve başka bir anlık görüntü seçin.",
     "rebuildErrorHostNotFound": "Seçilen yeniden oluşturma ana bilgisayarı artık mevcut değil. Başka bir ana bilgisayar seçin.",
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
-    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin."
+    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
+    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",

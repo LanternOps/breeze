@@ -772,7 +772,8 @@
     "rebuildErrorSnapshotNotFound": "This snapshot no longer exists. Refresh the page and pick another snapshot.",
     "rebuildErrorHostNotFound": "The selected rebuild host no longer exists. Pick another host.",
     "enterAVmNameToContinue": "Enter a VM name to continue.",
-    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore."
+    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
+    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those."
   },
   "vaultConfigDialog": {
     "device": "Device",

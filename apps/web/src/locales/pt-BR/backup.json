@@ -772,7 +772,8 @@
     "rebuildErrorSnapshotNotFound": "Este snapshot não existe mais. Atualize a página e escolha outro snapshot.",
     "rebuildErrorHostNotFound": "O host de reconstrução selecionado não existe mais. Escolha outro host.",
     "enterAVmNameToContinue": "Insira um nome de VM para continuar.",
-    "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração."
+    "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
+    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",

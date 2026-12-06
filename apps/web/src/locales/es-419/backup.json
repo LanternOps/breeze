@@ -772,7 +772,8 @@
     "rebuildErrorSnapshotNotFound": "Esta instantánea ya no existe. Actualice la página y elija otra instantánea.",
     "rebuildErrorHostNotFound": "El host de reconstrucción seleccionado ya no existe. Elija otro host.",
     "enterAVmNameToContinue": "Ingrese un nombre de VM para continuar.",
-    "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración."
+    "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración.",
+    "noRestoreModeAvailable": "Esta instantánea no se puede restaurar como VM. Solo está disponible el motor de reconstrucción, que necesita una instantánea de equipo completo marcada como restaurable en bare metal. Elija una de esas instantáneas."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
