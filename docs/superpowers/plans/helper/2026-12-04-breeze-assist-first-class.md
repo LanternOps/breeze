@@ -1169,6 +1169,32 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 | W08 | W05; W03 Task 15 for notifications | 33 → 34 → 35; 36 is independent of 34 and 35 |
 | W09 | all | — |
 
+## Execution split and parallelism
+
+Added 2026-12-06, at dispatch. W02 and W04 are split on the API / agent / Assist seam so that the API and agent work runs alongside W01. Every part branches from `main` and targets `main` (never stacked). The Interfaces blocks above are the contract between parts: a part builds against a sibling's interface with fixtures and does not wait for, or copy, the sibling's code.
+
+| Part | Sub-issue | Tasks | Surface | Starts |
+|---|---|---|---|---|
+| W01 | #13241 | 1–7 | `apps/helper` | now |
+| W02a | #13397 | 8, 9, 10: API, shared, agent and the Company-tab contact fields | `apps/api`, `packages/shared`, `agent`, `apps/web` | now |
+| W02b | #13242 | 11, 12; the Assist side of 9 and 10; the console controls for the new Assist policy fields | `apps/helper`, `apps/web` | after W01 and W02a |
+| W04a | #13398 | 16, 17, 20 | `apps/api` | now |
+| W04b | #13399 | 18 | `agent` | now |
+| W04c | #13244 | 19, 21 | `apps/helper` | after W01 |
+
+Rules for the split (advisor quorum: Codex, gpt-6.2-astra, high, read-only, 2026-12-06 — adopt with changes, all adopted):
+
+- **Task 8 still lands first** inside W02a. If its first failing hop is the Assist reload, the fix ships in W02a, confined to that function.
+- **Console controls ship with the Assist build that honours them.** W02a ships validators, resolution, the AI-tool description and the agent's field mapping; the `HelperTab.tsx` controls for the new fields move to W02b.
+- **W02a keeps the existing shared branding fixture byte-identical** and adds new ones. The heartbeat sends the identity block without `support` to a version-1 agent and with it to a version-2 agent. Deploy the API before a version-2 agent.
+- **W04a lands dark.** The rollout stage defaults to `off`; a device that is not enforced behaves as before; a version-0 agent is never enforced and gets no `assistIdentity` block.
+- **The agent's capability claim stays 0 until a capable Assist build is installed** (W04b). The minimum capable Assist version is one named constant that W04c sets. The claim reads the installed version, never a pending upgrade target.
+- **`assistantEnabled` off (W02a) is not "Assist is turned off" (Task 17).** Turning the assistant feature off never revokes a credential.
+- **One review of Tasks 16–20 together before the first W04 merge** (Task 21's security review). Then W04a → W04b → W04c, rollout `off`. Canary only after the mixed-version and two-account lab checks.
+- **Shared files in the first batch**, each a local edit and a mechanical rebase: `apps/api/src/routes/agents/heartbeat.ts` and `apps/api/src/services/helperSettings.ts` (W02a, W04a); `agent/internal/heartbeat/heartbeat.go` (W02a, W04b). One heartbeat response must be able to carry both the identity block and `assistIdentity`.
+- **In-wave fan-out.** W01: Tasks 1 and 2 run together, then 3 → 4 → 5 → 6 → 7. W02a: Task 8, then 9 and 10 together. W04a and W04b run their tasks in order. Sonnet subagents take the locale fan-out only; everything else stays on Opus.
+- **Migration slot.** W04a: `2027-02-11-100900-helper-principal-tokens.sql`, re-checked against `origin/main` before every push.
+
 ## Plan calls (differences from the spec, for review)
 
 1. **Support contact lives on the Company tab**, beside the partner contact that already exists, not under Branding (Task 10).
