@@ -33,6 +33,8 @@ import { showToast } from '@/components/shared/Toast';
 import { getInitialFilePath } from './filePathUtils';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import MaturityBadge from '../shared/MaturityBadge';
+import { maturityForOs } from '@/lib/maturityForOs';
 
 type RemoteToolsPageProps = {
   deviceId: string;
@@ -458,6 +460,7 @@ export default function RemoteToolsPage({
   const [taskError, setTaskError] = useState<string | null>(null);
 
   const isWindows = resolvedDeviceOs === 'windows';
+  const desktopMaturity = maturityForOs(resolvedDeviceOs);
   const availableTabs = tabs.filter(tab => !tab.windowsOnly || isWindows);
   const shouldShowClose = showClose || Boolean(onClose);
   const deviceOsLabel = formatDeviceOs(resolvedDeviceOs);
@@ -1035,6 +1038,7 @@ export default function RemoteToolsPage({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {desktopMaturity && <MaturityBadge feature={desktopMaturity} />}
           <ConnectDesktopButton
             deviceId={deviceId}
             isHeadless={isHeadless}
