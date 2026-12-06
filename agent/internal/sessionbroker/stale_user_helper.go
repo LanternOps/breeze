@@ -43,6 +43,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -134,9 +135,10 @@ type staleUserHelperRelauncher struct {
 // newStaleUserHelperRelauncher builds a relauncher for agentExe (this
 // process's executable). exes also holds its symlink-resolved form.
 func newStaleUserHelperRelauncher(procs staleHelperProcs, systemd staleHelperSystemd, agentExe string) *staleUserHelperRelauncher {
-	exes := []string{filepath.Clean(agentExe)}
-	if resolved, err := filepath.EvalSymlinks(agentExe); err == nil && filepath.Clean(resolved) != exes[0] {
-		exes = append(exes, filepath.Clean(resolved))
+	// Linux paths: path, not filepath, so the logic tests the same on every host.
+	exes := []string{path.Clean(agentExe)}
+	if resolved, err := filepath.EvalSymlinks(agentExe); err == nil && path.Clean(resolved) != exes[0] {
+		exes = append(exes, path.Clean(resolved))
 	}
 	return &staleUserHelperRelauncher{
 		procs:    procs,
@@ -309,16 +311,11 @@ func (r *staleUserHelperRelauncher) waitExit(ctx context.Context, pid int) bool 
 // staleExeTarget reports whether link (a /proc/<pid>/exe target) names a
 // replaced copy of one of exes.
 func staleExeTarget(link string, exes []string) bool {
-	path, ok := strings.CutSuffix(link, " (deleted)")
+	target, ok := strings.CutSuffix(link, " (deleted)")
 	if !ok {
 		return false
 	}
-	for _, exe := range exes {
-		if path == exe {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(exes, target)
 }
 
 // cmdlineIsUserHelper reports whether a /proc/<pid>/cmdline runs the
@@ -353,22 +350,21 @@ func parseStatusRealUID(status []byte) (uint32, bool) {
 // to run the helper count — never a session or compositor service that
 // happens to hold it. Same patterns as install-linux.sh.
 func staleHelperUnitFromCgroup(cgroup []byte, uid uint32) string {
-	var path string
+	var cgPath string
 	for line := range strings.SplitSeq(string(cgroup), "\n") {
 		if rest, ok := strings.CutPrefix(line, "0::"); ok {
-			path = rest
+			cgPath = rest
 			break
 		}
-		if _, rest, ok := strings.Cut(line, ":name=systemd:"); ok && path == "" {
-			path = rest
+		if _, rest, ok := strings.Cut(line, ":name=systemd:"); ok && cgPath == "" {
+			cgPath = rest
 		}
 	}
 	managerSeg := "/user@" + strconv.FormatUint(uint64(uid), 10) + ".service/"
-	i := strings.Index(path, managerSeg)
-	if i < 0 {
+	if !strings.Contains(cgPath, managerSeg) {
 		return ""
 	}
-	unit := path[strings.LastIndex(path, "/")+1:]
+	unit := cgPath[strings.LastIndex(cgPath, "/")+1:]
 	if !strings.HasSuffix(unit, ".service") {
 		return ""
 	}
@@ -440,12 +436,7 @@ func filterStaleHelperEnv(environ []byte) []string {
 }
 
 func staleHelperEnvKey(k string) bool {
-	for _, want := range staleUserHelperEnvKeys {
-		if k == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(staleUserHelperEnvKeys, k)
 }
 
 // buildStaleHelperRelaunchArgv is the systemd-run argv for a relaunch. Restart

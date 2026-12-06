@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -506,6 +507,7 @@ func writeFakeProc(t *testing.T, root string, pid int, exeTarget, cmdline string
 }
 
 func TestProcScannerFindsOnlyStaleUserHelpers(t *testing.T) {
+	skipProcScannerOnWindows(t)
 	root := t.TempDir()
 	helperCmd := testAgentExe + "\x00user-helper\x00"
 	scope := "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-breeze\\x2dagent\\x2duser-99.scope\n"
@@ -574,6 +576,7 @@ func TestStaleUserHelperUnitRestartUnreachableLogsOncePerUser(t *testing.T) {
 }
 
 func TestProcScannerLogsHelpersItCannotAttribute(t *testing.T) {
+	skipProcScannerOnWindows(t)
 	logs := captureSessionbrokerLog(t)
 	root := t.TempDir()
 	helperCmd := testAgentExe + "\x00user-helper\x00"
@@ -585,5 +588,14 @@ func TestProcScannerLogsHelpersItCannotAttribute(t *testing.T) {
 	}
 	if !strings.Contains(logs(), "could not resolve the user") {
 		t.Fatalf("unattributable stale helper not logged:\n%s", logs())
+	}
+}
+
+// The fake /proc tree needs symlinks, which Windows runners cannot create
+// unprivileged; the scanner only runs on Linux.
+func skipProcScannerOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake /proc tree needs symlinks")
 	}
 }
