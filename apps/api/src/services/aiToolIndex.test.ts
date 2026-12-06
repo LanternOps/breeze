@@ -2,7 +2,7 @@ import { AI_SYSTEM_PROMPT_BASE, AI_SYSTEM_PROMPT_TAIL } from './aiAgentSystemPro
 import { AI_SYSTEM_PROMPT_DIAGNOSIS } from './aiAgentDiagnosisPrompt';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { AI_TOOL_DOMAINS, AI_TOOL_DOMAIN_LABELS, AI_RECORD_KINDS, type AiPageContext } from '@breeze/shared';
+import { AI_TOOL_DOMAINS, AI_TOOL_DOMAIN_LABELS, AI_RECORD_KINDS, HIDDEN_FEATURE_KEYS, type AiPageContext } from '@breeze/shared';
 import './aiTools'; // populates the registry
 import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { buildBreezeSdkTools, listChatSurfaceToolNames } from './aiAgentSdkTools';
@@ -396,7 +396,14 @@ describe('W19 lazy chat tool index (#10065)', () => {
     expect(FIXTURE_W03_W04).toHaveLength(0);
     expect(W03_W04_WIRED).toHaveLength(38);
     expect(W03_W04_WIRED.filter((n) => !registered.has(n)), 'renamed or removed tool').toEqual([]);
-    expect(W03_W04_WIRED.filter((n) => !names.includes(n)), 'not chat-declared').toEqual([]);
+    // Tools owned by a hidden feature (feature maturity registry) are chat-declared once previewed.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+    try {
+      const declared = listChatSurfaceToolNames();
+      expect(W03_W04_WIRED.filter((n) => !declared.includes(n)), 'not chat-declared').toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(listToolIndex(W03_W04_WIRED).map((e) => e.name).sort()).toEqual([...W03_W04_WIRED].sort());
   });
 
