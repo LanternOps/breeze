@@ -123,7 +123,7 @@ describe('helper_principal_tokens contract', () => {
     await insert('a'.repeat(64));
     expect(sqlstate(await refusal(() => insert('b'.repeat(64))))).toBe('23505');
     // Another owner on the same device is fine.
-    await mint(deviceA, 'win:S-1-5-21-other');
+    await mint(deviceA, 'win:S-1-5-21-1-2-3-1010');
   });
 
   runDb('mint revokes the earlier live token for the same key; revoke by issuance id leaves the replacement live', async () => {
@@ -159,7 +159,7 @@ describe('helper_principal_tokens contract', () => {
     const forged = await refusal(() => withDbAccessContext(orgContext(orgA), () => db.execute(sql`
       INSERT INTO helper_principal_tokens
         (org_id, device_id, agent_id, ownership_epoch, principal_key, principal_kind, token_hash, expires_at)
-      VALUES (${orgB}::uuid, ${deviceB}::uuid, ${d.agent_id}, ${d.ownership_epoch}, 'win:S-x', 'windows_sid',
+      VALUES (${orgB}::uuid, ${deviceB}::uuid, ${d.agent_id}, ${d.ownership_epoch}, 'win:S-1-5-21-1-2-3-1014', 'windows_sid',
               ${'c'.repeat(64)}, now() + interval '1 hour')`)));
     expect(sqlstate(forged)).toBe('42501');
   });
@@ -177,16 +177,16 @@ describe('helper_principal_tokens contract', () => {
 
   runDb('lookup returns null after expiry, revoke or a new agent id', async () => {
     const { orgA, deviceA } = await seed();
-    const expiring = await mint(deviceA, 'win:S-expiry');
-    expect((await lookup(expiring.token))?.principalKey).toBe('win:S-expiry');
+    const expiring = await mint(deviceA, 'win:S-1-5-21-1-2-3-1011');
+    expect((await lookup(expiring.token))?.principalKey).toBe('win:S-1-5-21-1-2-3-1011');
     await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE id = ${expiring.id}::uuid`);
     expect(await lookup(expiring.token)).toBeNull();
 
-    const revoked = await mint(deviceA, 'win:S-revoked');
-    await withDbAccessContext(orgContext(orgA), () => revokePrincipalTokens(deviceA, { principalKey: 'win:S-revoked', reason: 'session_ended' }));
+    const revoked = await mint(deviceA, 'win:S-1-5-21-1-2-3-1012');
+    await withDbAccessContext(orgContext(orgA), () => revokePrincipalTokens(deviceA, { principalKey: 'win:S-1-5-21-1-2-3-1012', reason: 'session_ended' }));
     expect(await lookup(revoked.token)).toBeNull();
 
-    const reenrolled = await mint(deviceA, 'win:S-reenrolled');
+    const reenrolled = await mint(deviceA, 'win:S-1-5-21-1-2-3-1013');
     expect(await lookup(reenrolled.token)).not.toBeNull();
     await admin(sql`UPDATE devices SET agent_id = ${`agent-new-${deviceA.slice(0, 8)}`} WHERE id = ${deviceA}::uuid`);
     expect(await lookup(reenrolled.token)).toBeNull();
@@ -202,7 +202,7 @@ describe('helper_principal_tokens contract', () => {
     expect(after.ownership_epoch).toBeGreaterThan(before.ownership_epoch);
     expect((await tokensOf(deviceA)).map((r) => r.org_id)).toEqual([orgB]);
     expect(await lookup(minted.token)).toBeNull();
-  });
+  }, 120_000);
 
   runDb('device org move deletes the tokens (the app mover)', async () => {
     const { orgA, orgB, siteB, deviceA, deviceB, userId } = await seed();

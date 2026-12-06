@@ -25,21 +25,17 @@ export type PrincipalKind = (typeof PRINCIPAL_KINDS)[number];
 export const PRINCIPAL_REVOKE_REASONS = ['session_ended', 'device_moved', 'reenrolled', 'assist_disabled', 'rotated'] as const;
 export type PrincipalRevokeReason = (typeof PRINCIPAL_REVOKE_REASONS)[number];
 
-/** The owner key's prefix for each kind. The database CHECK enforces the same pairing. */
-const KEY_PREFIX: Record<PrincipalKind, string> = {
-  windows_sid: 'win:',
-  macos_guid: 'mac:',
-  linux_uid: 'lin:',
+const GUID = '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}';
+const OWNER_KEY_PATTERNS: Record<PrincipalKind, RegExp> = {
+  windows_sid: /^win:S-1-[0-9]+(?:-[0-9]+){0,15}$/,
+  macos_guid: new RegExp(`^mac:${GUID}$`),
+  linux_uid: new RegExp(`^lin:(?:0|[1-9][0-9]*):${GUID}$`),
 };
 
 export const PRINCIPAL_KEY_MAX_LENGTH = 200;
 
 export function principalKeyMatchesKind(key: string, kind: PrincipalKind): boolean {
-  const prefix = KEY_PREFIX[kind];
-  return typeof prefix === 'string'
-    && key.startsWith(prefix)
-    && key.length > prefix.length
-    && key.length <= PRINCIPAL_KEY_MAX_LENGTH;
+  return key.length <= PRINCIPAL_KEY_MAX_LENGTH && OWNER_KEY_PATTERNS[kind].test(key);
 }
 
 export function isPrincipalToken(token: string): boolean {

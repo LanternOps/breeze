@@ -172,8 +172,12 @@ describe('helperPrincipalTokens', () => {
 
   it('matches owner keys to their kinds', () => {
     expect(principalKeyMatchesKind('win:S-1-5', 'windows_sid')).toBe(true);
-    expect(principalKeyMatchesKind('mac:ABCD-EF', 'macos_guid')).toBe(true);
-    expect(principalKeyMatchesKind('lin:1000:0b8e', 'linux_uid')).toBe(true);
+    expect(principalKeyMatchesKind('mac:259082AA-88A4-436B-A54C-FAB0CF575424', 'macos_guid')).toBe(true);
+    expect(principalKeyMatchesKind('lin:1000:259082aa-88a4-436b-a54c-fab0cf575424', 'linux_uid')).toBe(true);
+    expect(principalKeyMatchesKind('lin:1000', 'linux_uid')).toBe(false);
+    expect(principalKeyMatchesKind('lin:1000:', 'linux_uid')).toBe(false);
+    expect(principalKeyMatchesKind('mac:alice', 'macos_guid')).toBe(false);
+    expect(principalKeyMatchesKind('win:alice', 'windows_sid')).toBe(false);
     expect(principalKeyMatchesKind('win:', 'windows_sid')).toBe(false);
     expect(principalKeyMatchesKind('lin:1000', 'windows_sid')).toBe(false);
     expect(principalKeyMatchesKind('WIN:S-1', 'windows_sid')).toBe(false);
