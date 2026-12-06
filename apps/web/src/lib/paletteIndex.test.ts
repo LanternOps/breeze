@@ -126,6 +126,10 @@ describe('searchPartnerSettingsTabs (#12216)', () => {
     }
   });
 
+  it("searching 'session recording' finds no partner settings tab", () => {
+    expect(tabHrefs('session recording')).toEqual([]);
+  });
+
   it('is hidden for org-scoped users (partner settings are partner-only)', () => {
     expect(tabHrefs('branding', ctx({ getScope: () => 'organization' }))).toEqual([]);
   });

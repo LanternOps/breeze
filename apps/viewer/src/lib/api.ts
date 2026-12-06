@@ -58,7 +58,14 @@ export async function exchangeDesktopConnectCode(
   apiUrl: string,
   sessionId: string,
   code: string
-): Promise<{ accessToken: string; expiresInSeconds: number; hostname?: string | null; osType?: string | null } | null> {
+): Promise<{
+  accessToken: string;
+  expiresInSeconds: number;
+  hostname?: string | null;
+  osType?: string | null;
+  /** Hidden features the server previews. Absent on an older API, which the viewer treats as none. */
+  previewFeatures?: string[];
+} | null> {
   const resp = await fetch(buildApiUrl(apiUrl, '/api/v1/desktop-ws/connect/exchange'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -66,7 +73,12 @@ export async function exchangeDesktopConnectCode(
   });
 
   if (!resp.ok) return null;
-  return resp.json();
+  const body = await resp.json();
+  // Normalise: an older API omits the field and a malformed one must not leak a non-array to callers.
+  const previewFeatures: string[] = Array.isArray(body?.previewFeatures)
+    ? body.previewFeatures.filter((k: unknown): k is string => typeof k === 'string')
+    : [];
+  return { ...body, previewFeatures };
 }
 
 export async function exchangeVncConnectCode(

@@ -11,7 +11,7 @@ Remote desktop sessions use WebRTC as the primary transport. The Breeze server a
 
 The Breeze stack includes a **coturn TURN server** that relays WebRTC traffic when a direct peer-to-peer connection is not possible (symmetric NAT, restrictive firewalls). The API generates short-lived TURN credentials via a shared secret and distributes them to both the viewer and agent during ICE negotiation. See [Environment Variables](/deploy/environment/#webrtc--turn) for configuration.
 
-If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, no multi-monitor switching, and no low-latency cursor streaming.
+If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, and no low-latency cursor streaming.
 
 <Aside>
   Multi-factor authentication (MFA) is required for all remote access sessions. Your role must also include the `remote:access` permission — see **Settings → Roles** if session creation returns "Access denied."
@@ -131,13 +131,9 @@ In headless mode, all desktop and screenshot commands are routed through IPC to 
   If no Helper process is connected when a remote desktop session is requested in headless mode, the agent returns an error immediately rather than streaming zero frames.
 </Aside>
 
-### Multi-Display Support
+### Displays
 
-Breeze supports multi-monitor remote desktop. The viewer can switch between displays on the target device. Each display is captured independently using DXGI Desktop Duplication.
-
-<Aside type="caution">
-  DXGI Desktop Duplication is delta-based — a static display with no visual changes produces zero frames. Breeze forces a desktop repaint using `InvalidateRect` and `RedrawWindow` after a monitor switch to ensure the first frame is captured immediately.
-</Aside>
+The viewer shows one display of the target device per session.
 
 ### Adaptive Bitrate
 
@@ -598,22 +594,6 @@ Sessions that ended before this was recorded show no reason. Some stops the devi
 
 ---
 
-## Session Recording
-
-Breeze does not record sessions itself. What it provides is a place to attach a link to a recording produced elsewhere — for example, a screen-recording pipeline your organization runs alongside remote sessions — and a way for technicians to open that link later from the session's history entry.
-
-If the caller ending a session (`POST /remote/sessions/:id/end`) includes a `recordingUrl` in the request body, it is stored on the session. Only an absolute `http(s)` URL on an allow-listed origin (`RECORDING_URL_ALLOWED_ORIGINS`), or a same-origin path starting with `/`, is accepted — anything else is rejected.
-
-<Steps>
-
-1. Go to **Remote Access → Session History**.
-2. Click a row to open its details panel.
-3. If a recording link was attached when the session ended, a **Recording** section appears with a **View Recording** button that opens the link in a new tab. Sessions ended without a `recordingUrl` show no such section.
-
-</Steps>
-
----
-
 ## Rate Limits
 
 Breeze enforces per-organisation and per-user limits on concurrent remote access resources. When a limit is reached, the creation request returns `429 Too Many Requests`.
@@ -674,7 +654,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/remote/sessions/:id/offer` | Send SDP offer from browser to device |
 | POST | `/remote/sessions/:id/ice` | Exchange ICE candidates between browser and device |
 | POST | `/remote/sessions/:id/ws-ticket` | Mint a one-time WebSocket ticket (required for terminal and desktop) |
-| POST | `/remote/sessions/:id/end` | End a session (optional body: `bytesTransferred`, `recordingUrl` — see [Session Recording](#session-recording)) |
+| POST | `/remote/sessions/:id/end` | End a session (optional body: `bytesTransferred`) |
 
 ### Network Proxy Tunnels
 
@@ -790,9 +770,8 @@ The viewer handles both. The first is detected before connecting, so WebRTC is s
 |---|---|
 | Screen view, keyboard, mouse | Remote audio |
 | Paste as keystrokes | Clipboard sync |
-| Quality, scale and FPS limit | Multi-monitor switching |
-| Reconnect, session end | Bitrate control |
-| | Secure attention sequence (Ctrl+Alt+Del) |
+| Quality, scale and FPS limit | Bitrate control |
+| Reconnect, session end | Secure attention sequence (Ctrl+Alt+Del) |
 | | Switching between user sessions |
 | | Low-latency cursor streaming |
 

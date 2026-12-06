@@ -384,8 +384,22 @@ describe('feature maturity route behaviour', () => {
     expect(indexSource).toMatch(/\bapp\.notFound\(notFoundResponse\);/);
   });
 
-  it('has a probe for every enforced feature', () => {
-    expect(ENFORCED.map((manifest) => manifest.key).filter((key) => !PROBES[key])).toEqual([]);
+  // A feature that owns no API route has nothing to probe; every enforced feature that owns one needs a probe.
+  const keysMissingProbe = (
+    manifests: readonly { key: HiddenFeatureKey; apiRoutes: readonly string[] }[],
+    probes: Partial<Record<HiddenFeatureKey, unknown>>,
+  ) => manifests.filter((manifest) => manifest.apiRoutes.length > 0).map((manifest) => manifest.key).filter((key) => !probes[key]);
+
+  it('has a probe for every enforced feature that owns an API route', () => {
+    expect(keysMissingProbe(ENFORCED, PROBES)).toEqual([]);
+  });
+
+  it('still fails an enforced manifest that owns a route and has no probe', () => {
+    const synthetic = [
+      { key: 'device_compare' as const, apiRoutes: ['/api/v1/devices/compare'] },
+      { key: 'session_recording' as const, apiRoutes: [] },
+    ];
+    expect(keysMissingProbe(synthetic, {})).toEqual(['device_compare']);
   });
 
   const cases = ENFORCED.flatMap((manifest) => {

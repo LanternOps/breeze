@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import DeviceList, { type Device } from './DeviceList';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { COLUMN_IDS } from './columnVisibility';
 import {
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -43,6 +44,12 @@ const baseDevice: Device = {
   agentVersion: '0.67.0',
   tags: [],
 };
+
+// Compare is a hidden feature: every case below covers the list once it is previewed, except the
+// gate case in the Compare describe.
+beforeEach(() => {
+  useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['device_compare'] });
+});
 
 describe('DeviceList — OS version display', () => {
   beforeEach(() => {
@@ -1820,6 +1827,13 @@ describe('DeviceList — Compare bulk action gating', () => {
 
     expect(onBulkAction.mock.calls[0]![0]).toBe('compare');
     expect((onBulkAction.mock.calls[0]![1] as Device[])).toHaveLength(4);
+  });
+
+  it('hides Compare for a 2-device selection while device_compare is hidden', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+    selectAllAndOpenMenu();
+    expect(screen.queryByTestId('bulk-compare')).toBeNull();
   });
 
   it('hides Compare for a single-device selection', () => {
