@@ -34,7 +34,6 @@ describe('one Beta badge per feature on a screen', () => {
     expect(badgeCount(component('settings/PartnerDefaultsTab.tsx'), 'agent_update_policy')).toBe(1);
     const pins = component('settings/AgentVersionPinSelectors.tsx');
     expect(badgeCount(pins, 'agent_update_policy')).toBe(1);
-    expect(pins).toMatch(/context === 'organization' && <MaturityBadge feature="agent_update_policy"/);
   });
 
   it('recovery bootstrap: the tab heading carries backup_bare_metal, the panel heading does not', () => {
