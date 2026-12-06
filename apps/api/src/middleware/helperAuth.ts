@@ -8,8 +8,8 @@
 
 import type { MiddlewareHandler } from 'hono';
 import { createHash } from 'crypto';
-import { eq, or } from 'drizzle-orm';
-import { db, withSystemDbAccessContext, withDbAccessContext, type DbAccessContext } from '../db';
+import { and, eq, or } from 'drizzle-orm';
+import { db, withSystemDbAccessContext, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { devices, organizations } from '../db/schema';
 import type { AuthContext } from './auth';
@@ -18,6 +18,7 @@ import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
 import { PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { buildHelperConfigUpdate } from '../services/helperSettings';
+import { isPrincipalToken, lookupLivePrincipalToken } from '../services/helperPrincipalTokens';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 
 export interface HelperDevice {
@@ -29,6 +30,7 @@ export interface HelperDevice {
   osType: string;
   osVersion: string;
   agentVersion: string;
+  assistIdentityEnforcedAt: Date | null;
 }
 
 declare module 'hono' {
@@ -69,7 +71,13 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
 
   const tokenHash = createHash('sha256').update(token).digest('hex');
 
-  const device = await withSystemDbAccessContext(async () => {
+  const personal = isPrincipalToken(token);
+  if (personal && !c.get('allowAssistPrincipal')) return c.json({ error: 'Invalid agent credentials' }, 401);
+
+  const binding = await withSystemDbAccessContext(async () => {
+    const principal = personal ? await lookupLivePrincipalToken(tokenHash) : null;
+    if (personal && !principal) return null;
+
     const [row] = await db
       .select({
         id: devices.id,
@@ -80,6 +88,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
         osType: devices.osType,
         osVersion: devices.osVersion,
         agentVersion: devices.agentVersion,
+        assistIdentityEnforcedAt: devices.assistIdentityEnforcedAt,
         helperTokenHash: devices.helperTokenHash,
         previousHelperTokenHash: devices.previousHelperTokenHash,
         previousHelperTokenExpiresAt: devices.previousHelperTokenExpiresAt,
@@ -96,28 +105,31 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
       // Issue #2621 — the staged helper credential must be findable here too,
       // otherwise a helper holding the persisted-but-unconfirmed token 401s.
       .where(
-        or(
+        principal ? and(
+          eq(devices.id, principal.deviceId),
+          eq(devices.orgId, principal.orgId),
+          eq(devices.agentId, principal.agentId),
+          eq(devices.ownershipEpoch, principal.ownershipEpoch),
+        ) : or(
           eq(devices.helperTokenHash, tokenHash),
           eq(devices.previousHelperTokenHash, tokenHash),
           eq(devices.pendingHelperTokenHash, tokenHash)
         )
       )
       .limit(1);
-    return row ?? null;
+    return row ? { device: row, principal } : null;
   });
 
-  const match = device
-    ? matchAgentTokenHash({
-        agentTokenHash: device.helperTokenHash,
-        previousTokenHash: device.previousHelperTokenHash,
-        previousTokenExpiresAt: device.previousHelperTokenExpiresAt,
-        pendingTokenHash: device.pendingHelperTokenHash,
-        pendingTokenExpiresAt: device.pendingTokenExpiresAt,
-        tokenHash,
-      })
-    : null;
-
-  if (!device || !match) {
+  if (!binding) return c.json({ error: 'Invalid agent credentials' }, 401);
+  const { device, principal } = binding;
+  if (!principal && !matchAgentTokenHash({
+    agentTokenHash: device.helperTokenHash,
+    previousTokenHash: device.previousHelperTokenHash,
+    previousTokenExpiresAt: device.previousHelperTokenExpiresAt,
+    pendingTokenHash: device.pendingHelperTokenHash,
+    pendingTokenExpiresAt: device.pendingTokenExpiresAt,
+    tokenHash,
+  })) {
     return c.json({ error: 'Invalid agent credentials' }, 401);
   }
 
@@ -151,13 +163,15 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     return c.json(PARKED_DEVICE_REFUSAL, 403);
   }
 
-  // Effective Helper enabled setting — the same resolver (and 120s cache) the
-  // agent heartbeat uses to install/uninstall the Helper, so the two agree.
-  // Resolved under a system context anchored to the authenticated device's own
-  // org, exactly as the heartbeat does.
+  // Principal requests resolve the authenticated device's effective policy
+  // afresh so a cached enable cannot extend access after Assist is disabled.
   let helperEnabled: boolean;
   try {
-    const settings = await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId));
+    const settings = principal
+      ? await withDbAccessContext(helperDbAccessContext(device), () => withDbTransaction(
+        () => buildHelperConfigUpdate(device.id, device.orgId, { skipCacheRead: true, skipCacheWrite: true, revokeOnDisable: true }),
+      ))
+      : await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId));
     helperEnabled = settings.enabled === true;
   } catch (err) {
     console.error('[helperAuth] failed to resolve effective helper settings:', err instanceof Error ? err.message : err);
@@ -168,6 +182,10 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     return c.json(HELPER_DISABLED_REFUSAL, 403);
   }
   c.set('helperEnabled', helperEnabled);
+  c.set('helperPrincipal', principal && {
+    id: principal.id, principalKey: principal.principalKey,
+    principalKind: principal.principalKind, displayUsername: principal.displayUsername,
+  });
 
   // #8318 §6.5: the helper credential counts as the install being alive, so
   // the reattach confirm's liveness read sees helper-only activity too.
@@ -178,6 +196,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     agentId: device.agentId,
     orgId: device.orgId,
     siteId: device.siteId,
+    assistIdentityEnforcedAt: device.assistIdentityEnforcedAt,
     hostname: device.hostname,
     osType: device.osType,
     osVersion: device.osVersion,

@@ -37,6 +37,7 @@ import { aiDenialClientCode, type AiDenialClientCode } from '../../services/aiDe
 import { getEffectiveAiBudget } from '../../services/effectiveSettings';
 import { getRedis, rateLimiter } from '../../services';
 import { createSessionPreToolUse, createSessionPostToolUse, settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
+import { allowAssistPrincipal, requireAssistPrincipal } from '../../middleware/helperPrincipalAuth';
 import { helperAuth, helperDbAccessContext, type HelperDevice } from '../../middleware/helperAuth';
 import { toolExposureRefusal } from '../../services/aiModels/sessionToolExposure';
 import type { ActiveSession } from '../../services/streamingSessionManager';
@@ -75,9 +76,10 @@ const HELPER_SCREENSHOT_RATE_WINDOW_SECONDS = envInt('HELPER_SCREENSHOT_RATE_WIN
 
 export const helperRoutes = new Hono();
 
-// Helper auth middleware (helper-scoped token based) — extracted to
-// ../../middleware/helperAuth for reuse; behavior unchanged.
+const personalPaths = ['/chat/*', '/screenshots'];
+for (const path of personalPaths) helperRoutes.use(path, allowAssistPrincipal);
 helperRoutes.use('*', helperAuth);
+for (const path of personalPaths) helperRoutes.use(path, requireAssistPrincipal);
 
 // ============================================
 // Helper Pre-flight Checks
@@ -102,12 +104,15 @@ function clientToolsFromSession(session: typeof aiSessions.$inferSelect): Client
  * and AI-agent sessions keep `userId` null (single-principal check), so their
  * principal columns are excluded explicitly rather than trusting the stamp.
  */
-function helperOwnedSessionConditions() {
+function helperOwnedSessionConditions(principalKey?: string) {
   return [
     isNull(aiSessions.userId),
     isNull(aiSessions.clientUserId),
     isNull(aiSessions.agentId),
     sql`${aiSessions.contextSnapshot}->>'source' = 'helper'`,
+    principalKey === undefined
+      ? sql`${aiSessions.contextSnapshot}->>'principalKey' IS NULL`
+      : sql`${aiSessions.contextSnapshot}->>'principalKey' = ${principalKey}`,
   ];
 }
 
@@ -137,6 +142,7 @@ async function runHelperPreFlight(
   sessionId: string,
   content: string,
   device: HelperDevice,
+  principalKey?: string,
 ): Promise<
   | { ok: true; session: typeof aiSessions.$inferSelect; sanitizedContent: string; systemPrompt: string; maxBudgetUsd: number | undefined; allowedTools: string[]; permissionLevel: HelperPermissionLevel; clientTools: ClientToolDeclaration[]; model: ResolvedModel }
   | { ok: false; error: string; status: number; code?: ResolveFailureReason; billingCode?: AiDenialClientCode }
@@ -145,7 +151,7 @@ async function runHelperPreFlight(
   const [session] = await db
     .select()
     .from(aiSessions)
-    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(principalKey)))
     .limit(1);
 
   if (!session) {
@@ -279,6 +285,7 @@ helperRoutes.post(
     const device = c.get('helperDevice');
     const auth = c.get('auth');
     const body = c.req.valid('json') ?? {};
+    const principal = c.get('helperPrincipal');
     // W03 (#7601): the session is created on the registry's `helper`
     // offering for the DEVICE's partner (never a body field). No user: the
     // helper is device-initiated, so no permission gate applies.
@@ -340,6 +347,7 @@ helperRoutes.post(
           hostname: device.hostname,
           osType: device.osType,
           source: 'helper',
+          ...(principal ? { principalKey: principal.principalKey } : {}),
           ...(body.helperUser ? { helperUser: body.helperUser } : {}),
           ...(hasClientTools ? { clientTools } : {}),
         },
@@ -382,7 +390,7 @@ helperRoutes.post(
       runOutsideDbContext(() => withDbAccessContext(helperDbContext, fn));
 
     // Pre-flight checks
-    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, device));
+    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, device, c.get('helperPrincipal')?.principalKey));
     if (!preflight.ok) {
       if (preflight.code) {
         return c.json({ error: preflight.error, code: preflight.code, recoverable: true }, preflight.status as 409);
@@ -599,7 +607,7 @@ helperRoutes.post(
     const [session] = await db
       .select({ id: aiSessions.id })
       .from(aiSessions)
-      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
       .limit(1);
 
     if (!session) {
@@ -788,7 +796,7 @@ helperRoutes.post(
       const [session] = await db
         .select({ id: aiSessions.id })
         .from(aiSessions)
-        .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+        .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
         .limit(1);
       if (!session) {
         return c.json({ error: 'Session not found' }, 404);
@@ -834,9 +842,9 @@ helperRoutes.get('/chat/sessions', async (c) => {
   const device = c.get('helperDevice');
   const helperUser = c.req.query('helperUser');
 
-  const conditions = [eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()];
+  const conditions = [eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)];
 
-  if (helperUser) {
+  if (helperUser && !c.get('helperPrincipal')) {
     conditions.push(
       sql`${aiSessions.contextSnapshot}->>'helperUser' = ${helperUser}`,
     );
@@ -882,7 +890,7 @@ helperRoutes.get('/chat/sessions/:id/messages', async (c) => {
   const [session] = await db
     .select({ id: aiSessions.id })
     .from(aiSessions)
-    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
     .limit(1);
 
   if (!session) {
@@ -916,7 +924,7 @@ helperRoutes.delete('/chat/sessions/:id', async (c) => {
   const [session] = await db
     .select()
     .from(aiSessions)
-    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
     .limit(1);
 
   if (!session) {
@@ -950,7 +958,7 @@ helperRoutes.post(
     const [session] = await db
       .select({ id: aiSessions.id })
       .from(aiSessions)
-      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
       .limit(1);
 
     if (!session) {
