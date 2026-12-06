@@ -49,6 +49,14 @@ function load(): Promise<OsAccount> {
   return pending;
 }
 
+/**
+ * The one name a person is greeted by (Home, Welcome, the assistant): the
+ * first name from the real name, else the username, else null.
+ */
+export function greetingName(account: OsAccount): string | null {
+  return account.firstName ?? (account.username.trim() || null);
+}
+
 /** Test seam: forget the cached account. */
 export function resetOsAccountForTests(): void {
   cached = null;

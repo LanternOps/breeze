@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({})) }));
 
+import { invoke } from '@tauri-apps/api/core';
+
+import { resetOsAccountForTests } from '../home/osAccount';
 import { setUiContext } from '../i18n/uiContext';
 import { CapabilitiesContext } from '../shell/capabilities';
 import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
@@ -84,6 +87,32 @@ describe('Welcome', () => {
     expect(screen.getByText('Ask the assistant')).toBeInTheDocument();
     expect(screen.getByText('Reach a person')).toBeInTheDocument();
     expect(screen.getByText('Messages from Northwind IT')).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ username: 'dlopez', realName: 'Dana Lopez' }, 'Welcome, Dana.'],
+    [{ username: 'dlopez', realName: null }, 'Welcome, dlopez.'],
+  ])('greets %o the same way Home does', async (account, title) => {
+    resetOsAccountForTests();
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'get_os_account' ? account : {}));
+    try {
+      render(wrap(<Welcome onDone={() => {}} />));
+      expect(await screen.findByText(title)).toBeInTheDocument();
+    } finally {
+      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+      vi.mocked(invoke).mockImplementation(async () => ({}));
+      resetOsAccountForTests();
+    }
+  });
+
+  it('uses the generic wording only when there is no partner name', () => {
+    render(
+      wrap(<Welcome onDone={() => {}} />, { ...CAPS, requests: 'on' }, { identity: null, logoUrl: null, locale: null }),
+    );
+    expect(screen.getByText('Your IT team looks after this computer. This app is how you reach them.')).toBeInTheDocument();
+    expect(screen.getByText('Messages from your IT team')).toBeInTheDocument();
+    expect(screen.queryByText(/Northwind IT/)).toBeNull();
   });
 
   it('the Reach a person row is hidden while requests are off', () => {

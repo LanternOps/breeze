@@ -13,7 +13,11 @@ vi.mock('../../lib/helperFetch', () => ({
   requireDevBearerToken: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }));
+
+import { invoke as coreInvoke } from '@tauri-apps/api/core';
 import ChatView from './ChatView';
+import { resetOsAccountForTests } from '../../home/osAccount';
 import { ShellIdentityContext } from '../../shell/identity';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
@@ -437,5 +441,33 @@ describe('empty chat', () => {
     useChatStore.setState(baseChatState({ messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: new Date() }] }));
     renderChatView();
     expect(screen.queryByRole('button', { name: 'My computer is slow' })).toBeNull();
+  });
+});
+
+// The empty chat greets the person the same way Home and Welcome do: the
+// first name from the OS account's real name, the username only as the last
+// fallback.
+describe('greeting', () => {
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    resetOsAccountForTests();
+    vi.mocked(coreInvoke).mockReset();
+  });
+
+  it('greets by the first name of the OS account, not the username', async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    vi.mocked(coreInvoke).mockImplementation(async (cmd: string) =>
+      cmd === 'get_os_account' ? { username: 'dlopez', realName: 'Dana Lopez' } : undefined,
+    );
+    useChatStore.setState(baseChatState({ username: 'dlopez' }));
+    renderChatView();
+    expect(await screen.findByText("Hi, Dana! I'm Breeze Assist.")).toBeInTheDocument();
+    expect(screen.queryByText(/dlopez/)).toBeNull();
+  });
+
+  it('falls back to the username when the account has no real name', () => {
+    useChatStore.setState(baseChatState({ username: 'dlopez' }));
+    renderChatView();
+    expect(screen.getByText("Hi, dlopez! I'm Breeze Assist.")).toBeInTheDocument();
   });
 });

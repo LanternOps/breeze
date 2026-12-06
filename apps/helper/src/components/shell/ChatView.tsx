@@ -10,6 +10,7 @@ import { productName, useT, useUiContext } from '../../i18n/uiContext';
 import { SafeMarkdownImage, SafeMarkdownLink } from '../../lib/safeMarkdown';
 import { SuggestedPrompts } from '../../assistant/SuggestedPrompts';
 import { usePartnerName } from '../../shell/identity';
+import { greetingName, useOsAccount } from '../../home/osAccount';
 
 // Extracted from App.tsx's default return (messages map, composer,
 // ThinkingIndicator). Reads the chat store directly, as App did. The composer
@@ -221,6 +222,9 @@ export default function ChatView({
   setDraft: (value: string) => void;
 }) {
   const { messages, isStreaming, username, sendMessage, approvalNeeded } = useChatStore();
+  // The same name Home and Welcome greet by; the chat's own username (the OS
+  // username) is the last fallback, while the account is still loading.
+  const greetName = greetingName(useOsAccount()) ?? username;
   const partner = usePartnerName();
   const t = useT();
   const uiContext = useUiContext();
@@ -256,8 +260,8 @@ export default function ChatView({
         {messages.length === 0 && (
           <div className="helper-empty text-ws-secondary">
             <p>
-              {username
-                ? t('chat.greetingNamed', { user: username, name: productName(uiContext) })
+              {greetName
+                ? t('chat.greetingNamed', { user: greetName, name: productName(uiContext) })
                 : t('chat.greeting', { name: productName(uiContext) })}
             </p>
             <p>{t('chat.greetingHint')}</p>

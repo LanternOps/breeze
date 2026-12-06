@@ -77,8 +77,14 @@ describe('Home', () => {
     ).toBeInTheDocument();
   });
 
-  it('greets without a name when the account has no real name', async () => {
+  it('greets by the username when the account has no real name', async () => {
     mockTauri({ username: 'dlopez', realName: null });
+    render(wrap(<HomeBand />));
+    expect(await screen.findByText('Hi dlopez. How can we help?')).toBeInTheDocument();
+  });
+
+  it('greets without a name when the account is unknown', async () => {
+    mockTauri({ username: '', realName: null });
     render(wrap(<HomeBand />));
     expect(await screen.findByText('How can we help?')).toBeInTheDocument();
   });

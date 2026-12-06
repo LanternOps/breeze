@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 
 import { useBandStyle } from '../home/BrandBand';
-import { useOsAccount } from '../home/osAccount';
+import { greetingName, useOsAccount } from '../home/osAccount';
 import { TileIcons } from '../home/ActionTile';
 import { useT, useUiContext } from '../i18n/uiContext';
 import { useCapabilities } from '../shell/capabilities';
@@ -82,7 +82,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   const { branding } = useUiContext();
   const caps = useCapabilities();
   const partner = usePartnerName();
-  const { firstName } = useOsAccount();
+  const firstName = greetingName(useOsAccount());
   const bandStyle = useBandStyle();
 
   const title = branding.welcomeTitle ?? (firstName ? t('welcome.title', { firstName }) : t('welcome.titleNoName'));

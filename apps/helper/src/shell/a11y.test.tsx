@@ -136,6 +136,23 @@ describe('stylesheet', () => {
     expect(shellCss).toMatch(/\.ws-tile:focus-visible[^{]*\{[^}]*outline:/);
   });
 
+  // The logo, the band text, the tabs and each tab's content start on one left
+  // edge at every window width (the mockups), so they share one gutter.
+  it.each([
+    '.ws-shell-titlebar',
+    '.ws-shell-tabs',
+    '.ws-band-body',
+    '.ws-files-bar',
+    '.ws-computer',
+    '.ws-home-grid',
+    '.ws-welcome-body',
+  ])('%s uses the shell gutter', (selector) => {
+    const esc = selector.replace(/[.-]/g, (c) => `\\${c}`);
+    const rule = new RegExp(`(^|\\n)${esc}\\s*\\{([^}]*)\\}`).exec(shellCss);
+    expect(rule, selector).not.toBeNull();
+    expect(rule![2]).toMatch(/padding:[^;]*var\(--ws-shell-gutter\)/);
+  });
+
   it('nothing in the shell stylesheet reorders content visually', () => {
     expect(shellCss).not.toMatch(/(^|[\s;{])order\s*:/);
     expect(shellCss).not.toMatch(/(row|column)-reverse/);

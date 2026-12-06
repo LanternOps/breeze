@@ -1,5 +1,9 @@
 /* Workspace design tokens. Light is default; dark is the rollback theme.  */
 :root {
+  /* layout: the one left/right edge the main window's header, band, tabs and
+     tab content share */
+  --ws-shell-gutter: 16px;
+
   /* color: canvas/surfaces */
   --ws-canvas: hsl(40 20% 98%);
   --ws-surface: hsl(0 0% 100%);

@@ -4,7 +4,7 @@ import { useT, useUiContext } from '../i18n/uiContext';
 import { bandColors } from '../lib/brandBand';
 import { useCardTheme } from '../prompt/theme';
 import { usePartnerName, useShellIdentity } from '../shell/identity';
-import { useOsAccount } from './osAccount';
+import { greetingName, useOsAccount } from './osAccount';
 
 /**
  * The band's colours as CSS custom properties. The colour is the policy's if
@@ -26,7 +26,7 @@ export function useBandStyle(): CSSProperties | undefined {
 /** The greeting and the "who looks after this computer" line under Home's title row. */
 export function HomeBand() {
   const t = useT();
-  const { firstName } = useOsAccount();
+  const firstName = greetingName(useOsAccount());
   const partner = usePartnerName();
   return (
     <div className="ws-band-body" data-testid="home-band">
