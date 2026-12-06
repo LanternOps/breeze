@@ -71,6 +71,28 @@ export async function findPartnerOwnedGroupIds(ids: readonly string[]): Promise<
   return [...new Set(rows.map((row) => row.id))];
 }
 
+/**
+ * Which of `ids` name a partner-owned group of `partnerId`, ignoring unknown
+ * ids, repeats and every other partner's groups.
+ *
+ * For readers that act for one organization with no caller to pin the lookup
+ * to: the saved-filter conversion job (system scope, where the unpinned
+ * lookup above would see every partner) and its classification read. The
+ * caller passes the organization's own partner, read from that organization's
+ * row. A request-scoped caller reads in system scope pinned to that partner,
+ * as the lookup above does.
+ */
+export async function findPartnerOwnedGroupIdsOfPartner(ids: readonly string[], partnerId: string): Promise<string[]> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return [];
+  const ctx = getCurrentDbAccessContext();
+  if (!ctx) throw new Error('Group filter reference validation requires a database access context');
+  const read = () => db.select({ id: deviceGroups.id }).from(deviceGroups)
+    .where(and(inArray(deviceGroups.id, uniqueIds), isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, partnerId)));
+  const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
+  return [...new Set(rows.map((row) => row.id))];
+}
+
 export function partnerGroupTargetRefusal(ids: string[]): {
   error: string; code: 'PARTNER_GROUP_TARGET_UNSUPPORTED'; groupIds: string[];
 } {

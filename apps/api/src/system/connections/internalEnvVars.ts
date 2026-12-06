@@ -605,6 +605,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   S1_SYNC_MAX_PAGES: 'sync paging limit',
   // S3_*
   S3_PRESIGN_TTL: 'timing knob',
+  // SAVED_FILTER_*
+  SAVED_FILTER_CONVERSION_MODE: 'saved filter conversion job mode (off | report | enforce)',
   // SCREENSHOT_*
   SCREENSHOT_MAX_BYTES: 'screenshot size cap',
   SCREENSHOT_MAX_BYTES_PER_DEVICE: 'screenshot storage quota knob',

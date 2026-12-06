@@ -1437,6 +1437,16 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // global: hourly, converts saved filters into dynamic org groups (#13184 C7).
+    // SAVED_FILTER_CONVERSION_MODE: off | report (default, writes nothing) | enforce.
+    name: 'savedFilterConversion',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/savedFilterConversion');
+      return { init: m.initializeSavedFilterConversion, shutdown: m.shutdownSavedFilterConversion };
+    },
+  },
+  {
     name: 'browserSecurityWorker',
     placement: 'global',
     load: async () => {

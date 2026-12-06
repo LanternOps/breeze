@@ -28,6 +28,7 @@
     "m365-sync:benchmark": "tsx scripts/m365-sync-benchmark.ts",
     "partner-group-eval:benchmark": "tsx scripts/partner-group-eval-benchmark.ts",
     "partner-trust:backfill-cards": "tsx scripts/partner-trust-backfill-cards.ts",
+    "saved-filter-conversion:report": "tsx scripts/saved-filter-conversion-report.ts",
     "trust:signing-key": "tsx scripts/trust-signing-key.ts",
     "reports:reprovision-portal-definitions": "tsx scripts/reprovision-portal-report-definitions.ts",
     "deliverables:backfill-first-customer": "tsx scripts/backfill-first-customer-deliverables.ts",

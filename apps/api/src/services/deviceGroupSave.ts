@@ -48,7 +48,7 @@
  */
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
-import { db, withDbTransactionIfHeld } from '../db';
+import { db, getCurrentDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { deviceGroupMemberships, deviceGroups, sites } from '../db/schema';
 import { extractFieldsFromFilter, FilterQueryTimeoutError, validateFilter, type FilterConditionGroup } from './filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from './filterPreviewTimeout';
@@ -74,6 +74,7 @@ import { parseGroupFilterShape } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
+import { findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
 import { pgErrorCode } from '../utils/pgErrors';
 import { lockGroupRows } from './deviceGroupRowLocks';
 import type { AuthContext } from '../middleware/auth';
@@ -477,17 +478,7 @@ export async function applyOrgGroupUpdate(
   // undoes the write too (an update is idempotent, so it is retryable).
   const saved = await answerSaveFailure(group.orgId, () => withDbTransactionIfHeld(async () => {
     // With no referencing group, the saved row's own UPDATE is the first lock.
-    const locked = plan.referencing.length > 0 ? await lockGroupRows([group.id, ...plan.referencing.map((row) => row.id)]) : [];
-    // Referencing groups' field lists, brought up to date under their row
-    // locks and before any membership write, in the transaction that
-    // re-evaluates them.
-    for (const row of locked) {
-      if (row.id === group.id || !row.filterConditions) continue;
-      const fields = [...new Set(extractFieldsFromFilter(row.filterConditions as FilterConditionGroup))];
-      if (fields.length > 0 && !sameFields(fields, row.filterFieldsUsed ?? [])) {
-        await db.update(deviceGroups).set({ filterFieldsUsed: fields }).where(eq(deviceGroups.id, row.id));
-      }
-    }
+    if (plan.referencing.length > 0) await lockSavedAndReferencingGroups(group.id, plan.referencing);
 
     let prunedDeviceIds: string[] = [];
     const updated = await db.transaction(async (tx) => {
@@ -536,16 +527,38 @@ async function reconcileOrgGroupMembership(updated: OrgDeviceGroupRow, plan: Org
 
   const changed = plan.filterChanged || plan.siteChanged || plan.typeBecameDynamic || plan.typeBecameStatic || removedRuleRows > 0;
   if (!changed) return evaluated;
-  if (plan.referencing.length > MAX_DEPENDENT_GROUP_WALK) throw new ReferenceLimitError(plan.referencing.length);
-  for (const referencing of plan.referencing) {
-    try {
-      await evaluateGroupMembership(referencing.id);
-    } catch (error) {
-      if (error instanceof FilterQueryTimeoutError) throw error;
-      throw new ReferencingGroupEvaluationError(referencing, error);
+  await reevaluateReferencingGroups(plan.referencing);
+  return evaluated;
+}
+
+/**
+ * Locks the saved group's row and its referencing groups' rows in id order,
+ * then brings the referencing groups' field lists up to date under those
+ * locks, before any membership write, in the transaction that re-evaluates
+ * them. The saved group's row may not exist yet (a conversion's fixed id).
+ */
+async function lockSavedAndReferencingGroups(savedId: string, referencing: readonly ReferencingGroup[]): Promise<void> {
+  const locked = await lockGroupRows([savedId, ...referencing.map((row) => row.id)]);
+  for (const row of locked) {
+    if (row.id === savedId || !row.filterConditions) continue;
+    const fields = [...new Set(extractFieldsFromFilter(row.filterConditions as FilterConditionGroup))];
+    if (fields.length > 0 && !sameFields(fields, row.filterFieldsUsed ?? [])) {
+      await db.update(deviceGroups).set({ filterFieldsUsed: fields }).where(eq(deviceGroups.id, row.id));
     }
   }
-  return evaluated;
+}
+
+/** Re-evaluates the groups whose rules reference a saved group, in evaluation order. */
+async function reevaluateReferencingGroups(referencing: readonly ReferencingGroup[]): Promise<void> {
+  if (referencing.length > MAX_DEPENDENT_GROUP_WALK) throw new ReferenceLimitError(referencing.length);
+  for (const group of referencing) {
+    try {
+      await evaluateGroupMembership(group.id);
+    } catch (error) {
+      if (error instanceof FilterQueryTimeoutError) throw error;
+      throw new ReferencingGroupEvaluationError(group, error);
+    }
+  }
 }
 
 export interface OrgGroupUpdateChecks {
@@ -572,6 +585,137 @@ export async function updateOrgDeviceGroup(
   const applied = await applyOrgGroupUpdate(group, planned.plan, { groupVisible: checks.groupVisible });
   if (!applied.ok) return applied;
   return { ok: true, group: applied.group, deviceCount: await countMembers(group.id), addedDeviceIds: [] };
+}
+
+// ---------------------------------------------------------------------------
+// A saved filter converted into an org-owned dynamic group (#13184 C7)
+// ---------------------------------------------------------------------------
+
+/** Why a saved filter cannot become a group as it stands. */
+export type ConvertedGroupRefusalReason = 'invalid_filter' | 'partner_group_reference' | 'cycle' | 'id_conflict' | 'reference_limit';
+
+export interface ConvertedOrgGroupInput {
+  /** The saved filter's id, kept as the group's id. */
+  id: string;
+  orgId: string;
+  /** The organization's own partner: the only partner whose groups the rule's references are checked against. */
+  partnerId: string | null;
+  name: string;
+  description: string | null;
+  /** The saved filter's creator, copied as data. */
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  filterConditions: unknown;
+}
+
+export interface ConvertedOrgGroupPlan {
+  filter: FilterConditionGroup;
+  filterFieldsUsed: string[];
+  /** Groups whose rules reference the id, in evaluation order. */
+  referencing: ReferencingGroup[];
+}
+
+export type ConvertedOrgGroupCheck =
+  | { ok: true; plan: ConvertedOrgGroupPlan }
+  | { ok: false; reason: ConvertedGroupRefusalReason; details: string[] };
+
+const refusedConversion = (reason: ConvertedGroupRefusalReason, details: string[]): ConvertedOrgGroupCheck => ({ ok: false, reason, details });
+
+/**
+ * The checks a save of a dynamic org group with this id and rule runs, with
+ * no write: the rule's shape and `validateFilter`, the partner-wide group
+ * reference refusal, the self-reference and cycle checks over the org's rules,
+ * and the referencing-group limit. Also refuses an id an org group already
+ * holds. Every read is filtered by the organization (and partner references by
+ * its partner) in the query itself, so it answers the same in system scope as
+ * in a request scope that can see the organization.
+ */
+export async function checkConvertedOrgGroup(
+  input: Pick<ConvertedOrgGroupInput, 'id' | 'orgId' | 'partnerId' | 'filterConditions'>,
+): Promise<ConvertedOrgGroupCheck> {
+  const [existing] = await db.select({ id: deviceGroups.id }).from(deviceGroups)
+    .where(and(eq(deviceGroups.id, input.id), eq(deviceGroups.orgId, input.orgId))).limit(1);
+  if (existing) return refusedConversion('id_conflict', ['A device group with this id already exists']);
+
+  const shape = parseGroupFilterShape(input.filterConditions);
+  if (!shape.ok) return refusedConversion('invalid_filter', MALFORMED_RULE);
+  const filter = shape.filter;
+  const validation = validateFilter(filter);
+  if (!validation.valid) return refusedConversion('invalid_filter', validation.errors);
+
+  const refs = collectGroupRefs(filter);
+  if (refs.size > 0 && input.partnerId) {
+    const partnerRefs = await findPartnerOwnedGroupIdsOfPartner([...refs], input.partnerId);
+    if (partnerRefs.length > 0) {
+      return refusedConversion('partner_group_reference', ['Organization group filters cannot reference partner-wide groups']);
+    }
+  }
+  if (refs.has(input.id)) return refusedConversion('cycle', ['A dynamic group cannot reference itself in its own filter']);
+
+  // A group whose rule already names this id references the new group: the
+  // same cycle check and referencing walk a save of this group id runs.
+  const orgRules = await readOrgRuleGroups(input.orgId);
+  const graph = groupReferenceGraph(orgRules);
+  const cycle = findCycleInGraph(input.id, filter, graph);
+  if (cycle) return refusedConversion('cycle', ['Filter creates a membership cycle between dynamic groups']);
+  const byId = new Map(orgRules.map((row) => [row.id, row]));
+  const referencing = orderDependentGroups(input.id, graph).map((id) => {
+    const row = byId.get(id)!;
+    return { id: row.id, name: row.name, siteId: row.siteId };
+  });
+  if (referencing.length > MAX_DEPENDENT_GROUP_WALK) {
+    return refusedConversion('reference_limit', [REFERENCE_LIMIT_REFUSAL.error]);
+  }
+  return { ok: true, plan: { filter, filterFieldsUsed: extractFieldsFromFilter(filter), referencing } };
+}
+
+export type ConvertedOrgGroupResult =
+  | { ok: true; group: DeviceGroupRow; deviceCount: number }
+  | { ok: false; reason: ConvertedGroupRefusalReason; details: string[] }
+  | { ok: false; refusal: GroupSaveRefusal };
+
+/**
+ * Creates the dynamic org group a saved filter converts into, with the saved
+ * filter's id, creator, description and timestamps. For the conversion job
+ * only (`jobs/savedFilterConversion.ts`): no route reaches it, and it runs only
+ * in system scope. It takes no caller checks, because there is no caller.
+ *
+ * Otherwise it is a create of a dynamic org group: `checkConvertedOrgGroup`,
+ * then, in one savepoint of the caller's transaction, the save path's sorted
+ * row locks on the id and every referencing group, the insert, the evaluation
+ * (which stamps the evaluated revision) and the re-evaluation of the
+ * referencing groups. A refusal or a failed evaluation undoes all of it and
+ * answers a refusal; nothing is written.
+ */
+export async function createConvertedOrgDeviceGroup(input: ConvertedOrgGroupInput): Promise<ConvertedOrgGroupResult> {
+  if (getCurrentDbAccessContext()?.scope !== 'system') {
+    throw new Error('createConvertedOrgDeviceGroup runs only in the saved filter conversion job (system scope)');
+  }
+  const checked = await checkConvertedOrgGroup(input);
+  if (!checked.ok) return checked;
+  const { filter, filterFieldsUsed, referencing } = checked.plan;
+
+  return answerSaveFailure(input.orgId, () => withDbTransactionIfHeld(async (): Promise<ConvertedOrgGroupResult> => {
+    await lockSavedAndReferencingGroups(input.id, referencing);
+    const [group] = await db.insert(deviceGroups).values({
+      id: input.id,
+      orgId: input.orgId,
+      siteId: null,
+      name: input.name,
+      description: input.description,
+      type: 'dynamic',
+      filterConditions: filter,
+      filterFieldsUsed,
+      createdBy: input.createdBy,
+      createdAt: input.createdAt,
+      updatedAt: input.updatedAt,
+    }).returning();
+    if (!group) return refused(500, { error: 'Failed to create group' });
+    await evaluateGroupMembership(group.id);
+    await reevaluateReferencingGroups(referencing);
+    return { ok: true, group: await readSavedGroup(group), deviceCount: await countMembers(group.id) };
+  }));
 }
 
 // ---------------------------------------------------------------------------
