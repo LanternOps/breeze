@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import VMRestoreWizard from './VMRestoreWizard';
@@ -869,6 +869,31 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
     expect(screen.getByTestId('maturity-badge-backup_vm_restore_new')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
     expect(screen.getByRole('button', { name: /Start Full Restore/i })).toBeTruthy();
+  });
+
+  it('keeps the mode in effect when the step leaves Mode, even if /config answers later', async () => {
+    // /config still pending: only the rebuild engine is available, so it is the default.
+    const realLoad = useFeaturesStore.getState().load;
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [], load: async () => {} });
+    try {
+      mockWithSnapshots([wholeMachine]);
+      render(<VMRestoreWizard />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /Linux Server Snapshot/i }));
+      fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+      expect(screen.getByTestId('vm-restore-engine-rebuild').className).toContain('border-primary');
+      fireEvent.click(screen.getByRole('button', { name: /4\. Review/i }));
+      expect(screen.getByRole('button', { name: /Start Rebuild/i })).toBeTruthy();
+
+      // /config answers and previews Full Restore: the Review step must not switch engines.
+      act(() => {
+        useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_vm_restore_new'] as never });
+      });
+      expect(screen.getByRole('button', { name: /Start Rebuild/i })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Start Full Restore/i })).toBeNull();
+    } finally {
+      useFeaturesStore.setState({ load: realLoad });
+    }
   });
 
   it('only instant boot previewed: Instant Boot is offered and the default, Full Restore is not', async () => {

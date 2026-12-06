@@ -393,6 +393,12 @@ export default function VMRestoreWizard() {
     if (chosenMode !== null && !chosenModeAvailable) setMode(null);
   }, [chosenMode, chosenModeAvailable]);
 
+  // Once the operator moves past the Mode step, the mode in effect is pinned, so a
+  // later /config answer that adds a mode cannot switch engines under the later steps.
+  useEffect(() => {
+    if (chosenMode === null && mode !== null && step !== 'snapshot' && step !== 'mode') setMode(mode);
+  }, [chosenMode, mode, step]);
+
   const canSubmit =
     mode === 'rebuild'
       ? Boolean(snapshotId && rebuildHostDeviceId && outputPathValid && rebuildHostOptions.canSubmit)
