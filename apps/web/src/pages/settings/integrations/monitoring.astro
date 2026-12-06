@@ -1,6 +1,5 @@
 ---
-// Integration config consolidated into the /integrations hub (tab-based UI).
-// Keep this route as a permanent alias so existing bookmarks / in-app links land
-// on the right tab instead of an orphaned standalone page.
-return Astro.redirect('/integrations#monitoring', 301);
+// The Monitoring tab was retired. Keep this route as a permanent alias for
+// existing bookmarks; it lands on the Integrations overview.
+return Astro.redirect('/integrations', 301);
 ---
