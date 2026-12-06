@@ -440,6 +440,9 @@ suite ticket sources apps/api/src/services/aiAgents/ticketReplyMode.ts
 suite ticket sources apps/api/src/services/aiAgents/ticketWorkAdmission.ts
 suite ticket sources apps/api/src/services/aiAgents/ticketWorkLauncher.ts
 suite ticket sources apps/api/src/services/aiAgents/ticketWorkNotes.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketWorkCards.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketHelpdeskSubscriber.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketWorkReads.ts
 suite ticket sources apps/api/src/services/aiTools.ts
 suite ticket sources apps/api/src/services/aiToolsTicketing.ts
 suite ticket sources apps/api/src/services/contractHourBlockClose.ts

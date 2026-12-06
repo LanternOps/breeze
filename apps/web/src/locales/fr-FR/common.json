@@ -17,12 +17,12 @@
     "dashboard": "Tableau de bord",
     "devices": "Dispositifs et actifs",
     "alerts": "Alertes",
-    "approvals": "Approbations",
+    "approvals": "Approbations d'actions",
     "pendingApprovals": "{{count}} approbations en attente",
     "pendingApprovals_one": "{{count}} approbation en attente",
     "pendingApprovals_other": "{{count}} approbations en attente",
     "tickets": "Tickets",
-    "incidents": "Incidents de sécurité",
+    "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
     "scripts": "Scénarios",
     "patches": "Correctifs",
@@ -100,7 +100,7 @@
     "softwareInventory": "Inventaire logiciel",
     "softwarePolicies": "Politiques logicielles",
     "securityOverview": "Vue d’ensemble",
-    "aiRisk": "Risque IA",
+    "aiRisk": "Gouvernance de l'IA",
     "deviceBackup": "Sauvegarde des appareils",
     "sectionServiceDesk": "Centre de services",
     "serviceManagement": "Gestion des services",
@@ -116,7 +116,7 @@
     "ticketsIncidents": "Incidents",
     "ticketsServiceRequests": "Demandes de service",
     "ticketsProblems": "Problèmes",
-    "ticketsChanges": "Changements",
+    "ticketsChanges": "Demandes de changement",
     "endpointMessages": "Messagerie",
     "securityDetectionRules": "Règles de détection",
     "planAndFeatures": "Offre et fonctionnalités",
@@ -1256,11 +1256,7 @@
         "sections": {
           "basicInformation": "Informations de base",
           "connectionDetails": "Détails de la connexion",
-          "credentials": "Diplômes",
-          "syncSettings": "Synchronisation des tickets"
-        },
-        "sync": {
-          "unavailable": "La synchronisation des tickets n'est pas encore disponible. Les connexions peuvent être testées et servir à importer des entreprises comme organisations ; aucune donnée de ticket n'est échangée entre Breeze et votre PSA."
+          "credentials": "Diplômes"
         },
         "testDirtyHint": "Enregistrez d’abord — le test vérifie les identifiants stockés, et non vos modifications non enregistrées.",
         "validation": {
@@ -2393,7 +2389,7 @@
         },
         "loading": "Incidents de chargement...",
         "tryAgain": "Réessayer",
-        "title": "Incidents de sécurité",
+        "title": "Réponse de sécurité",
         "description": "Incidents suivis et constats EDR dans vos organisations.",
         "filters": {
           "tracked": "Suivis",

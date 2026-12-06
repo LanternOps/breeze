@@ -860,7 +860,7 @@
     "incident": "Incidente",
     "service_request": "Richiesta di servizio",
     "problem": "Problema",
-    "change": "Modifica"
+    "change": "Richiesta di modifica"
   },
   "ticketLinks": {
     "title": "Ticket correlati",
@@ -993,6 +993,24 @@
       "linkCount_one": "{{count}} collegato",
       "linkCount_other": "{{count}} collegati",
       "approvals": "Approvazioni"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnosi con IA",
+    "diagnose": "Diagnostica",
+    "tryAgain": "Riprova",
+    "limitReached": "Questo ticket ha usato le sue 3 esecuzioni di diagnosi.",
+    "refused": {
+      "device_link_untrusted": "Conferma prima il dispositivo di questo ticket.",
+      "no_device": "Collega prima un dispositivo a questo ticket.",
+      "stage_disabled": "La diagnosi con IA non è attiva per questa organizzazione.",
+      "agent_off": "L'agente helpdesk è disattivato per questa organizzazione.",
+      "run_active": "Una diagnosi è già in corso.",
+      "ticket_run_ceiling": "Questo ticket ha usato le sue 3 esecuzioni di diagnosi.",
+      "ticket_closed": "Questo ticket è risolto o chiuso.",
+      "ticket_work_run_active": "Una diagnosi è già in corso.",
+      "ticket_work_ceiling": "Questo ticket ha usato le sue 3 esecuzioni di diagnosi.",
+      "other": "Impossibile avviare la diagnosi con IA."
     }
   }
 }

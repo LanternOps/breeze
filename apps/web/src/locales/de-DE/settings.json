@@ -295,9 +295,9 @@
       "off": "Für jede Organisation aus"
     },
     "aiAccessHelp": "Dies ist der KI-Ein/Aus-Schalter für Ihre Kunden, keine Budgeteinstellung. Wenn er festgelegt ist, ersetzt er den eigenen KI-Schalter jeder Organisation. Die Budgetfelder unten gelten in jedem Fall.",
-    "offWarning": "KI ist für jede Organisation dieses Partners ausgeschaltet. Chat, Helper, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, bis Sie dies ändern.",
+    "offWarning": "KI ist für jede Organisation dieses Partners ausgeschaltet. Chat, Breeze Assist, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, bis Sie dies ändern.",
     "offConfirmTitle": "KI für jede Organisation ausschalten?",
-    "offConfirmMessage": "Jede Organisation dieses Partners verliert die KI: Chat, Helper, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, und Organisationen können sie nicht selbst wieder einschalten. Erst beim Speichern ändert sich etwas.",
+    "offConfirmMessage": "Jede Organisation dieses Partners verliert die KI: Chat, Breeze Assist, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, und Organisationen können sie nicht selbst wieder einschalten. Erst beim Speichern ändert sich etwas.",
     "offConfirmAction": "KI ausschalten",
     "monthlyBudget": "Monatsbudget ($)",
     "dailyBudget": "Tagesbudget ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Skript-Generator",
       "script_reviewer": "Skript-Prüfer",
       "office_chat": "Office-Add-in-Chat",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze wählt das größte Profil, das in das bekannte Kontextfenster des Modells passt. Solange das Fenster unbekannt ist, bleiben alle Tools verfügbar.",
           "full": "Alle Tools, die jede Funktion heute anbietet.",
-          "standard": "Alltägliche Helpdesk-Tools und ein kürzerer Prompt (etwa 40 Tools im Chat, weniger im Helper, im Skript-Generator und in Office).",
+          "standard": "Alltägliche Helpdesk-Tools und ein kürzerer Prompt (etwa 40 Tools im Chat, weniger in Breeze Assist, im Skript-Generator und in Office).",
           "minimal": "Etwa ein Dutzend Nur-Lese-Tools und ein kurzer Prompt, für kleine lokale Modelle.",
           "custom": "Nur die Tool-Bereiche und Tools, die Sie angeben, für jede Funktion, die dieses Modell verwendet."
         },
@@ -3083,7 +3083,7 @@
       "ticketAutonomousWrites": "Autonome Ticket-Schreibvorgänge",
       "ticketAutonomousWritesHint": "Nur Organisationsüberschreibung — autonome Ticket-Schreibvorgänge erfordern den Aktionsmodus und diese Opt-in-Einstellung auf Organisationsebene",
       "ticketWorkRuns": "Ticket-Geräte diagnostizieren",
-      "ticketWorkRunsHint": "Nur Organisationsüberschreibung. Sobald das Gerät eines Tickets bestätigt ist, liest der Helpdesk-Agent dieses Gerät und fügt eine private Notiz mit seinen Erkenntnissen hinzu. Ohne Genehmigung ändert er nichts.",
+      "ticketWorkRunsHint": "Nur Organisationsüberschreibung. Sobald das Gerät eines Tickets bestätigt ist, liest der Helpdesk-Agent dieses Gerät und fügt eine private Notiz mit seinen Erkenntnissen hinzu. Ohne Genehmigung ändert er nichts. Ihre Notizen sind für alle sichtbar, die die privaten Notizen des Tickets lesen können.",
       "ticketReplyMode": "Kundenantworten",
       "ticketReplyModeDraft": "Entwurf, den ein Techniker sendet",
       "ticketReplyModeReview": "Als KI-Assistent senden, nachdem ein Techniker zugestimmt hat",

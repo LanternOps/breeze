@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ALERT_SEVERITIES, type AgentCeilingDto, type AgentToolCatalogDto } from '@breeze/shared';
 import CapabilityPicker from '../CapabilityPicker';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { listField } from '../agentFields';
 import { ALERT_SEVERITY_KINDS, commaSeparated, lines, toggle, type Draft } from '../agentDraft';
 
@@ -94,6 +95,9 @@ export default function WhatItDoesStep({
             set here. */}
         {draft.kind === 'helpdesk' && (
           <>
+          <div>
+            <MaturityBadge feature="ai_helpdesk" />
+          </div>
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-sm">
               <input

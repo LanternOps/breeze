@@ -19,6 +19,7 @@ import TicketFocusHeader from './TicketFocusHeader';
 import TicketConversation from './TicketConversation';
 import TicketComposerZone from './TicketComposerZone';
 import TicketSituationColumn from './TicketSituationColumn';
+import TicketWorkPanel from './TicketWorkPanel';
 import TicketMoveOrgDialog from './TicketMoveOrgDialog';
 import TicketEndpointLine from './TicketEndpointLine';
 import { useTicketEndpoint } from './useTicketEndpoint';
@@ -872,6 +873,7 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
             onConfirmDevice={onConfirmDevice}
             onContactConfirmed={() => void load({ background: true })}
           />
+          <TicketWorkPanel ticketId={ticket.id} canEdit={canEdit} canDiagnose={canEdit && canReadDevice} />
         </aside>
       </div>
 

@@ -606,7 +606,7 @@ func initVaultState(cfg *config.Config, mgr *backup.BackupManager) *vaultManager
 func detectCapabilities() backupipc.BackupCapabilities {
 	caps := backupipc.BackupCapabilities{
 		SupportsSystemState: true,
-		Providers:           []string{"local", "s3", "azure", "gcs", "b2"},
+		Providers:           []string{"local", "s3"},
 	}
 	if runtime.GOOS == "windows" {
 		caps.SupportsVSS = true

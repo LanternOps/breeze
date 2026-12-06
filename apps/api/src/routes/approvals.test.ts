@@ -17,6 +17,13 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: (fn: any) => fn(),
 }));
 
+// #4176 W05: the inbox's diagnosis-card ticket link. Its query and pinning are
+// ticketWorkApprovalRefs.test.ts; here it answers per test (default: no link).
+const ticketRefsMock = vi.hoisted(() => ({
+  lookupTicketWorkRefs: vi.fn(async (..._a: unknown[]) => new Map<string, { id: string; number: string | null }>()),
+}));
+vi.mock('../services/aiAgents/ticketWorkApprovalRefs', () => ({ lookupTicketWorkRefs: ticketRefsMock.lookupTicketWorkRefs }));
+
 vi.mock('../services/expoPush', () => ({
   dispatchApprovalPush: vi.fn(async () => ({ tokensFound: 1, dispatched: 1, errors: 0 })),
   sendExpoPush: vi.fn(async () => [{ status: 'ok', id: 'tk' }]),
@@ -696,6 +703,27 @@ describe('GET /approvals/pending', () => {
     // lookup select at all (see the batched-lookup tests below).
     expect(body.approvals[0].orgName).toBeNull();
     expect(body.nextCursor).toBeNull();
+  });
+
+  it('a ticket_work card carries its ticket link; other cards carry null (one batched lookup per page)', async () => {
+    const tw = buildPendingApproval({ id: 'a-tw', intentId: 'intent-tw' });
+    const other = buildPendingApproval({ id: 'a-other', intentId: null });
+    const intent = {
+      id: 'intent-tw', orgId: 'org-9', status: 'pending_approval', approvalScope: 'four_eyes',
+      requestedByUserId: 'requester-9', requestingAgentRunId: 'run-tw',
+    };
+    mockPendingJoinResolves([{ approval: tw, intent }, { approval: other, intent: null }]);
+    ticketRefsMock.lookupTicketWorkRefs.mockResolvedValueOnce(new Map([['a-tw', { id: 't-1', number: 'T-2026-0004' }]]));
+
+    const res = await buildApp().request('/approvals/pending');
+    const body = await res.json();
+    const byId = new Map(body.approvals.map((a: { id: string }) => [a.id, a]));
+    expect(ticketRefsMock.lookupTicketWorkRefs).toHaveBeenCalledTimes(1);
+    expect(ticketRefsMock.lookupTicketWorkRefs.mock.calls[0]![0]).toEqual(expect.arrayContaining([
+      { key: 'a-tw', runId: 'run-tw', orgId: 'org-9' },
+    ]));
+    expect((byId.get('a-tw') as { ticket: unknown }).ticket).toEqual({ id: 't-1', number: 'T-2026-0004' });
+    expect((byId.get('a-other') as { ticket: unknown }).ticket).toBeNull();
   });
 
   it("projects orgName from the linked intent's org (single batched lookup)", async () => {

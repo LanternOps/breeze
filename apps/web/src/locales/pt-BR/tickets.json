@@ -860,7 +860,7 @@
     "incident": "Incidente",
     "service_request": "Solicitação de serviço",
     "problem": "Problema",
-    "change": "Mudança"
+    "change": "Solicitação de mudança"
   },
   "ticketLinks": {
     "title": "Chamados relacionados",
@@ -993,6 +993,24 @@
       "linkCount_one": "{{count}} vinculado",
       "linkCount_other": "{{count}} vinculados",
       "approvals": "Aprovações"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnóstico com IA",
+    "diagnose": "Diagnosticar",
+    "tryAgain": "Tentar novamente",
+    "limitReached": "Este chamado já usou suas 3 execuções de diagnóstico.",
+    "refused": {
+      "device_link_untrusted": "Confirme primeiro o dispositivo deste chamado.",
+      "no_device": "Vincule primeiro um dispositivo a este chamado.",
+      "stage_disabled": "O diagnóstico com IA não está ativado para esta organização.",
+      "agent_off": "O agente de helpdesk está desativado para esta organização.",
+      "run_active": "Já há um diagnóstico em andamento.",
+      "ticket_run_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "ticket_closed": "Este chamado está resolvido ou fechado.",
+      "ticket_work_run_active": "Já há um diagnóstico em andamento.",
+      "ticket_work_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "other": "Não foi possível iniciar o diagnóstico com IA."
     }
   }
 }

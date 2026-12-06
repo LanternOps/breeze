@@ -288,7 +288,7 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
   defineEntry({
     id: 'workspace-extension',
     group: 'ai',
-    label: 'Wisp knowledge connector (pgvector)',
+    label: 'Knowledge connector (pgvector)',
     vars: [
       { name: 'BREEZE_WORKSPACE_ENABLED', secret: false },
       // Wisp W08 alias; either one enables the connector (builtinRegistry.ts enableEnvAliases).
