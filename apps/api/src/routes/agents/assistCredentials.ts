@@ -7,7 +7,7 @@ import { checkDeviceStatus, checkDeviceTokenSuspension } from '../../middleware/
 import { selectOwnDeviceRowForUpdate } from '../../services/agentOwnDeviceRow';
 import { deviceMayMint } from '../../services/assistRollout';
 import {
-  mintPrincipalToken, PRINCIPAL_KEY_MAX_LENGTH, PRINCIPAL_KINDS, principalKeyMatchesKind, revokePrincipalTokens,
+  mintPrincipalToken, PRINCIPAL_KEY_MAX_LENGTH, PRINCIPAL_KINDS, principalKeyMatchesKind, principalRateLimitSuffix, revokePrincipalTokens,
 } from '../../services/helperPrincipalTokens';
 import { buildHelperConfigUpdate } from '../../services/helperSettings';
 import { rateLimiter } from '../../services/rate-limit';
@@ -59,8 +59,13 @@ function withCurrentAgentDevice(c: Context, work: (device: typeof devices.$infer
 assistCredentialRoutes.post('/:id/assist-credentials', authorizeAgent, zValidator('json', mintBody), async c => {
   const agent = c.get('agent');
   const body = c.req.valid('json');
-  const limit = await rateLimiter(getRedis(), `assist_mint:${agent.deviceId}`, 60, 3600);
-  if (!limit.allowed) return c.json({ error: 'Assist credential rate limit reached' }, 429);
+  const redis = getRedis();
+  const deviceKey = `assist_mint:${agent.deviceId}`;
+  const ownerKey = `${deviceKey}:${principalRateLimitSuffix(body.principalKey)}`;
+  const ownerLimit = await rateLimiter(redis, ownerKey, 6, 3600);
+  if (!ownerLimit.allowed) return c.json({ error: 'Assist credential rate limit reached' }, 429);
+  const deviceLimit = await rateLimiter(redis, deviceKey, 60, 3600);
+  if (!deviceLimit.allowed) return c.json({ error: 'Assist credential rate limit reached' }, 429);
 
   return withCurrentAgentDevice(c, async device => {
     if (!deviceMayMint(device, agent.partnerId)

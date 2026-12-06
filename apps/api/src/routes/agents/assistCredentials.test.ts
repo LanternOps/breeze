@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentRoutes } from './index';
@@ -84,14 +84,42 @@ it('refuses with assist_identity_off outside the rollout or with Assist disabled
 it('refuses a principalKey that does not match its kind', async () => {
   expect((await post({ ...owner, principalKind: 'linux_uid' })).status).toBe(400);
 });
-it('the 61st mint in an hour is rate limited', async () => {
-  let count = 0;
-  mocks.limit.mockImplementation(async (_redis, key, limit, seconds) => {
-    expect([key, seconds]).toEqual(['assist_mint:' + agent.deviceId, 3600]);
-    return { allowed: ++count <= limit };
+function countRequestsByBucket() {
+  const counts = new Map<string, number>();
+  mocks.limit.mockImplementation(async (_redis, key: string, limit: number, seconds: number) => {
+    expect(seconds).toBe(3600);
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return { allowed: count <= limit };
   });
-  for (let i = 0; i < 60; i++) expect((await post()).status).toBe(201);
+  return counts;
+}
+
+it('limits the seventh mint for one owner before charging the device and admits a second owner', async () => {
+  const counts = countRequestsByBucket();
+  const deviceKey = 'assist_mint:' + agent.deviceId;
+  const ownerHash = createHash('sha256').update(owner.principalKey).digest('hex').slice(0, 32);
+  for (let i = 0; i < 6; i++) expect((await post()).status).toBe(201);
   expect((await post()).status).toBe(429);
+  expect(counts.get(deviceKey)).toBe(6);
+  expect(counts.get(deviceKey + ':' + ownerHash)).toBe(7);
+  expect((await post({ ...owner, principalKey: 'win:S-1-5-21-1002' })).status).toBe(201);
+});
+
+it('fails closed before the device bucket when the owner limiter denies the request', async () => {
+  mocks.limit.mockResolvedValueOnce({ allowed: false });
+  expect((await post()).status).toBe(429);
+  expect(mocks.limit.mock.calls.map(([, key]) => key)).toEqual([expect.stringMatching(/^assist_mint:[^:]+:[0-9a-f]{32}$/)]);
+  expect(mocks.lock).not.toHaveBeenCalled();
+});
+
+it('limits the 61st mint across different owners on one device', async () => {
+  const counts = countRequestsByBucket();
+  for (let i = 0; i < 61; i++) {
+    const response = await post({ ...owner, principalKey: 'win:S-1-5-21-' + i });
+    expect(response.status).toBe(i === 60 ? 429 : 201);
+  }
+  expect(counts.get('assist_mint:' + agent.deviceId)).toBe(61);
   expect(mocks.mint).toHaveBeenCalledTimes(60);
 });
 it('revoke by issuance id leaves a newer credential for the same owner live', async () => {

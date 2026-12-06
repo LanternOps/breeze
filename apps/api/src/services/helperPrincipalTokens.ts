@@ -38,6 +38,10 @@ export function principalKeyMatchesKind(key: string, kind: PrincipalKind): boole
   return key.length <= PRINCIPAL_KEY_MAX_LENGTH && OWNER_KEY_PATTERNS[kind].test(key);
 }
 
+export function principalRateLimitSuffix(principalKey: string): string {
+  return createHash('sha256').update(principalKey).digest('hex').slice(0, 32);
+}
+
 export function isPrincipalToken(token: string): boolean {
   return token.startsWith(PRINCIPAL_TOKEN_PREFIX);
 }

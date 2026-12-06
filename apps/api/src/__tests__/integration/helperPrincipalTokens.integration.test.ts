@@ -97,6 +97,22 @@ describe('helper_principal_tokens contract', () => {
     expect(role).toMatchObject({ who: 'breeze_app', rolsuper: false, rolbypassrls: false });
   });
 
+  runDb('prunes old revoked and expired issuances while retaining live and recently revoked rows', async () => {
+    const { deviceA, deviceB } = await seed();
+    const oldRevoked = await mint(deviceA);
+    const live = await mint(deviceA);
+    const recent = await mint(deviceB);
+    const expired = await mint(deviceB);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '8 days',
+      revoked_at = now() - interval '7 days 1 second' WHERE id = ${oldRevoked.id}::uuid`);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '8 days',
+      expires_at = now() - interval '7 days 1 second' WHERE id IN (${expired.id}::uuid, ${recent.id}::uuid)`);
+    const { runHelperPrincipalTokenRetention } = await import('../../jobs/helperPrincipalTokenRetention');
+    await runHelperPrincipalTokenRetention();
+    expect((await tokensOf(deviceA)).map(row => row.id)).toEqual([live.id]);
+    expect((await tokensOf(deviceB)).map(row => row.id)).toEqual([recent.id]);
+  });
+
   runDb('RLS is enabled and forced', async () => {
     const [row] = await admin<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(sql`
       SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'helper_principal_tokens'

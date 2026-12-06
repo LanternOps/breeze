@@ -1,12 +1,12 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import { withDbAccessContext } from '../../db';
-import { aiSessions, devices } from '../../db/schema';
+import { aiSessions, devices, helperPrincipalTokens } from '../../db/schema';
 import { helperRoutes } from '../../routes/helper';
-import { mintPrincipalToken, revokePrincipalTokens } from '../../services/helperPrincipalTokens';
+import { hashPrincipalToken, lookupLivePrincipalToken, mintPrincipalToken, revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { seedAgentDevice } from './deviceReattachFixtures';
 import { getTestDb } from './setup';
@@ -64,6 +64,7 @@ it("owner B sees none of owner A's assistant data; a typed helperUser never chan
 it('an enforced device refuses the device credential before minting; an unenforced device keeps its sessions', async () => {
   const { device, session } = await fixture();
   const old = await session();
+  await session(keyA);
   const list = await request(device.helperToken);
   expect(list.status).toBe(200);
   expect(await list.json()).toEqual([expect.objectContaining({ id: old })]);
@@ -86,4 +87,20 @@ it.each(['re-enrolment', 'reattachment', 'ownership change', 'revoke'])('refuses
   else await getTestDb().update(devices).set({ agentId: randomUUID(),
     ...(change === 'reattachment' ? { lastReattachedAt: new Date() } : {}) }).where(eq(devices.id, device.id));
   expect((await request(token, '/chat/sessions/' + randomUUID() + '/tool-results', 'POST', {toolUseId: 'x'})).status).toBe(401);
+});
+
+it('refuses a retained issuance after only the same-org ownership epoch advances', async () => {
+  const { device, ctx, mint } = await fixture();
+  const issued = await mint(keyA);
+  expect((await request(issued.token)).status).toBe(200);
+  // Normal ownership moves also change org and clear issuances. Isolate the epoch
+  // comparison in this fixture using the test admin's transaction-local setting.
+  await getTestDb().transaction(async tx => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.update(devices).set({ ownershipEpoch: sql`${devices.ownershipEpoch} + 1` }).where(eq(devices.id, device.id));
+  });
+  expect(await getTestDb().select({ id: helperPrincipalTokens.id }).from(helperPrincipalTokens)
+    .where(eq(helperPrincipalTokens.id, issued.id))).toEqual([{ id: issued.id }]);
+  expect((await request(issued.token)).status).toBe(401);
+  expect(await withDbAccessContext(ctx, () => lookupLivePrincipalToken(hashPrincipalToken(issued.token)))).toBeNull();
 });

@@ -578,7 +578,7 @@ describe('helper routes permission derivation', () => {
 
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('helper_disabled');
-    expect(buildHelperConfigUpdate).toHaveBeenCalledWith('device-1', 'org-1');
+    expect(buildHelperConfigUpdate).toHaveBeenCalledWith('device-1', 'org-1', { revokeOnDisable: false });
   });
 
   it('reports enabled:true when the effective setting is enabled', async () => {

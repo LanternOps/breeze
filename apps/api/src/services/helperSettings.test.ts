@@ -79,6 +79,18 @@ describe('buildHelperConfigUpdate', () => {
     else expect(revoke).toHaveBeenCalledWith('dev-1', { reason: 'assist_disabled' });
   });
 
+  it('resolves a disabled cache miss without a device row lock or credential write when revocation is disabled', async () => {
+    queueNoPolicyMatch();
+    const lockRow = { rows: [{ id: 'dev-1' }] };
+    queue.push(lockRow);
+    const settings = await buildHelperConfigUpdate('dev-1', 'org-1', {
+      revokeOnDisable: false, loadOrgHelperSettings: async () => ({ enabled: false }),
+    });
+    expect(settings.enabled).toBe(false);
+    expect(queue).toEqual([lockRow]);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
   it('read-only settings probes leave credential writes to heartbeat and credential checks', async () => {
     queueNoPolicyMatch();
     const settings = await buildHelperConfigUpdate('dev-1', 'org-1', {

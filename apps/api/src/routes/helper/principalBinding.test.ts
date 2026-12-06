@@ -20,6 +20,13 @@ vi.mock('../../services/effectiveSettings', async original => ({
   ...await original<typeof import('../../services/effectiveSettings')>(), getEffectiveAiBudget: async () => ({ maxTurnsPerSession: 10 }),
 }));
 
+vi.mock('../../services', async original => ({
+  ...await original<typeof import('../../services')>(), getRedis: () => ({}), rateLimiter: vi.fn(),
+}));
+vi.mock('../../services/screenshotStorage', async original => ({
+  ...await original<typeof import('../../services/screenshotStorage')>(), storeScreenshot: async () => ({ id: 'shot' }),
+}));
+
 const app = new Hono().route('/helper', helperRoutes);
 const device = { id: 'device', orgId: 'org', hostname: 'workstation', assistIdentityEnforcedAt: new Date() };
 const principal = { id: 'issue', principalKey: 'win:S-1-5-1001', principalKind: 'windows_sid' as const, displayUsername: 'Alice' };
@@ -58,4 +65,24 @@ it('requires a principal on every personal route of an enforced device before an
       route.path, 401, expect.stringContaining('principal_required'),
     ]);
   }
+});
+
+it('isolates screenshot upload budgets by owner and preserves the budget across token rotation', async () => {
+  const { rateLimiter } = await import('../../services');
+  const seen = new Set<string>();
+  vi.mocked(rateLimiter).mockImplementation(async (_redis, key) => {
+    const allowed = !seen.has(key);
+    seen.add(key);
+    return { allowed, remaining: 0, resetAt: new Date() };
+  });
+  const upload = () => app.request('/helper/screenshots', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ imageBase64: 'eA==', width: 1, height: 1 }),
+  });
+  authenticate(principal);
+  expect((await upload()).status).toBe(200);
+  authenticate({ ...principal, id: 'replacement' });
+  expect((await upload()).status).toBe(429);
+  authenticate({ ...principal, id: 'other', principalKey: 'win:S-1-5-2002' });
+  expect((await upload()).status).toBe(200);
 });

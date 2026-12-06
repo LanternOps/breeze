@@ -37,6 +37,7 @@ import { aiDenialClientCode, type AiDenialClientCode } from '../../services/aiDe
 import { getEffectiveAiBudget } from '../../services/effectiveSettings';
 import { getRedis, rateLimiter } from '../../services';
 import { createSessionPreToolUse, createSessionPostToolUse, settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
+import { principalRateLimitSuffix } from '../../services/helperPrincipalTokens';
 import { allowAssistPrincipal, requireAssistPrincipal } from '../../middleware/helperPrincipalAuth';
 import { helperAuth, helperDbAccessContext, type HelperDevice } from '../../middleware/helperAuth';
 import { toolExposureRefusal } from '../../services/aiModels/sessionToolExposure';
@@ -66,11 +67,8 @@ const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const HELPER_RATE_LIMIT = 30;
 const HELPER_RATE_WINDOW_SECONDS = 60;
 const DEFAULT_PERMISSION_LEVEL: HelperPermissionLevel = 'basic';
-// `/api/v1/helper/` is skipped by the global rate limiter (helper tokens have
-// their own auth path), so screenshot upload needs its own per-device budget:
-// without one, one device can post requests fast enough to exhaust the shared
-// screenshot storage before the per-device byte/count quota below ever gets a
-// chance to reject it.
+// Upload rate is per authenticated owner on a device. Device credentials
+// retain the device bucket. Storage enforces its own per-device quota.
 const HELPER_SCREENSHOT_RATE_LIMIT = envInt('HELPER_SCREENSHOT_RATE_LIMIT', 12);
 const HELPER_SCREENSHOT_RATE_WINDOW_SECONDS = envInt('HELPER_SCREENSHOT_RATE_WINDOW_SECONDS', 60);
 
@@ -778,7 +776,9 @@ helperRoutes.post(
 
     const redis = getRedis();
     if (redis) {
-      const rateKey = `helper_screenshot_rate:${device.id}`;
+      const principal = c.get('helperPrincipal');
+      const deviceKey = `helper_screenshot_rate:${device.id}`;
+      const rateKey = principal ? `${deviceKey}:${principalRateLimitSuffix(principal.principalKey)}` : deviceKey;
       const rateCheck = await rateLimiter(
         redis,
         rateKey,

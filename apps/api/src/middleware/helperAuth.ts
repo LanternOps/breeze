@@ -171,7 +171,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
       ? await withDbAccessContext(helperDbAccessContext(device), () => withDbTransaction(
         () => buildHelperConfigUpdate(device.id, device.orgId, { skipCacheRead: true, skipCacheWrite: true, revokeOnDisable: true }),
       ))
-      : await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId));
+      : await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId, { revokeOnDisable: false }));
     helperEnabled = settings.enabled === true;
   } catch (err) {
     console.error('[helperAuth] failed to resolve effective helper settings:', err instanceof Error ? err.message : err);

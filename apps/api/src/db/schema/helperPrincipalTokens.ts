@@ -43,6 +43,7 @@ export const helperPrincipalTokens = pgTable('helper_principal_tokens', {
   uniqueIndex('helper_principal_tokens_live_owner_uq').on(table.deviceId, table.principalKey).where(sql`revoked_at IS NULL`),
   index('helper_principal_tokens_device_idx').on(table.deviceId),
   index('helper_principal_tokens_org_idx').on(table.orgId),
+  index('helper_principal_tokens_retention_idx').on(sql`coalesce(${table.revokedAt}, ${table.expiresAt})`),
   check('helper_principal_tokens_kind_chk', sql`principal_kind IN ('windows_sid', 'macos_guid', 'linux_uid')`),
 ]);
 
