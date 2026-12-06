@@ -21,6 +21,8 @@ describe('unifi_device_telemetry Wi-Fi columns', () => {
     wifiClientsObservedAt: 'wifi_clients_observed_at',
     statisticsLastHeartbeatAt: 'statistics_last_heartbeat_at',
     statisticsNextHeartbeatAt: 'statistics_next_heartbeat_at',
+    // Not Wi-Fi: when the per-port PoE in poe_ports was last read (#7271).
+    poeObservedAt: 'poe_observed_at',
   } as const;
   const EXCLUDED_OPEN = { wifiRadioOverview: 'wifi_radio_overview', wifiRadioStatistics: 'wifi_radio_statistics' } as const;
   const drizzle = getTableColumns(unifiDeviceTelemetry) as Record<string, { name: string }>;

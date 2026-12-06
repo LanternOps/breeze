@@ -1,5 +1,5 @@
 // Sourced from the shared Zod enums so the UI can't drift from the validators.
-import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType } from '@breeze/shared';
+import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType, DeviceLinkSource, RequesterVerification, ContactCreatedVia } from '@breeze/shared';
 export type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType };
 
 export interface TicketSummary {
@@ -64,6 +64,8 @@ export interface TicketComment {
   /** Who wrote the row: 'user', 'ai_agent', 'service_principal', 'system', …
    *  'system' marks a note Breeze posted itself (#9960). Absent on older payloads. */
   originPrincipalKind?: string | null;
+  /** W07: name of the technician who approved a reviewed AI reply; null for every other comment. */
+  replyApprovedByName?: string | null;
   commentType: 'comment' | 'internal' | 'status_change' | 'assignment' | 'time_entry' | 'system';
   content: string;
   isPublic: boolean;
@@ -90,6 +92,14 @@ export interface TicketDetail extends TicketSummary {
   requesterContactId?: string | null;
   submitterName: string | null;
   submitterEmail: string | null;
+  // How the device and requester were chosen (absent on older APIs).
+  deviceLinkSource?: DeviceLinkSource | null;
+  deviceLinkConfirmedBy?: string | null;
+  deviceLinkConfirmedAt?: string | null;
+  deviceLinkConfirmedByName?: string | null;
+  requesterVerification?: RequesterVerification | null;
+  // null when the ticket has no requester contact.
+  requesterContactTrust?: { createdVia: ContactCreatedVia; confirmed: boolean } | null;
   pendingReason: string | null;
   resolutionNote: string | null;
   // Stamped by the API on resolve/close, cleared on reopen. The detail endpoint

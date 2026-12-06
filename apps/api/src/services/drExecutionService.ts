@@ -45,6 +45,8 @@ import {
   type ResilienceResourceRef,
 } from './resilienceSiteAuthorization';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared/constants';
+import type { HiddenFeatureKey } from '@breeze/shared';
+import { isFeatureVisible } from './featureMaturity';
 import {
   DR_BARE_METAL_REBUILD_DEFAULT_OUTPUT_DIR,
   DR_STEP_BARE_METAL_REBUILD,
@@ -510,7 +512,8 @@ export type DrPlanDefinitionErrorCode =
   | 'plan_archived'
   | 'dr_plan_changed'
   | 'dr_plan_execution_in_progress'
-  | 'backup_write_required';
+  | 'backup_write_required'
+  | 'step_type_unavailable';
 
 const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 403 | 404 | 409> = {
   plan_not_found: 404,
@@ -518,6 +521,7 @@ const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 4
   dr_plan_changed: 409,
   dr_plan_execution_in_progress: 409,
   backup_write_required: 403,
+  step_type_unavailable: 400,
 };
 
 export class DrPlanDefinitionError extends Error {
@@ -842,6 +846,10 @@ export async function createDrExecutionAndEnqueue(input: {
   const execution = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const tx = db;
     const groups = await captureExecutionDefinition(input.planId, input.orgId, input.verifiedDefinition, tx);
+    // A plan with a step type of a hidden feature is refused before any group runs, so a failover
+    // never completes its earlier groups and then halts on that one. Dispatch checks again for
+    // executions already running when the feature is hidden.
+    if (groups.some((group) => drStepFeatureHidden(group))) throw new DrPlanDefinitionError('step_type_unavailable');
     await input.validateDefinition?.(groups);
     const refs = await resolveAllExecutionRefs(groups, input.orgId, tx);
     await authorizeQueuedRecoveryWork(subject, input.orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
@@ -1117,6 +1125,20 @@ async function dispatchBareMetalRebuildGroup(
   return { results: nextResults, pending };
 }
 
+/** DR step types that belong to a hidden feature (canonical spellings, see normalizeDrStepType). */
+const DR_STEP_FEATURE: Partial<Record<string, HiddenFeatureKey>> = {
+  vm_restore_from_backup: 'backup_vm_restore_new',
+  vm_instant_boot: 'backup_instant_boot',
+};
+
+/** True when the group's step type belongs to a hidden feature this server does not preview. */
+function drStepFeatureHidden(group: DrPlanGroupRecord): boolean {
+  const raw = asRecord(group.restoreConfig).commandType;
+  const stepType = normalizeDrStepType(raw);
+  const feature = stepType ? DR_STEP_FEATURE[stepType] : undefined;
+  return feature !== undefined && !isFeatureVisible(feature);
+}
+
 /** @internal Exported for tests; reconcile is the only production caller. */
 export async function dispatchGroup(
   execution: DrExecutionRecord,
@@ -1170,6 +1192,21 @@ export async function dispatchGroup(
     });
     nextResults.dispatchStatus = 'failed';
     nextResults.haltReason = `Group ${group.name} uses an unsupported command type`;
+    return { results: nextResults, pending: [] };
+  }
+
+  // Two step types belong to hidden features (feature maturity registry). A saved group keeps its
+  // step type; dispatch records it as not available instead of queuing a command.
+  const stepFeature = DR_STEP_FEATURE[commandType];
+  if (stepFeature && !isFeatureVisible(stepFeature)) {
+    nextResults.failedDispatches.push({
+      groupId: group.id,
+      groupName: group.name,
+      commandType,
+      error: 'Step type not available on this server',
+    });
+    nextResults.dispatchStatus = 'failed';
+    nextResults.haltReason = `Group ${group.name} uses a step type that is not available on this server`;
     return { results: nextResults, pending: [] };
   }
 

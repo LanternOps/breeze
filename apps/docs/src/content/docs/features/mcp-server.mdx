@@ -4,6 +4,7 @@ description: Connect Claude Desktop, Cursor, and other MCP-compatible AI clients
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze exposes a built-in **Model Context Protocol (MCP)** server that lets external AI clients -- Claude Desktop, Cursor, and any other MCP-compatible application -- interact directly with your fleet. Instead of copying data between dashboards and chat windows, you can ask an AI assistant to query devices, triage alerts, run scripts, and manage patches, all within the client you already use.
 
@@ -154,6 +155,8 @@ All MCP endpoints require an API key with `ai:*` scopes. Authentication is perfo
 API keys follow the format `brz_<random>`. The server stores only a SHA-256 hash of the key; the plaintext is never persisted.
 
 ### OAuth 2.1
+
+<BetaNote feature="mcp_oauth" />
 
 For AI clients that implement OAuth 2.1 with Dynamic Client Registration (DCR) or Client ID Metadata Documents (CIMD) and PKCE — including **Claude.ai** and **ChatGPT** — Breeze can authorize MCP connections through a real OAuth handshake instead of pasted API keys. The user pastes the tenant's `/mcp/sse` URL into the client, signs in to Breeze, grants the AI client a scoped session, and the assistant receives a refreshable access token bound to that user and organization. No API key is created or copied.
 
@@ -371,7 +374,7 @@ By default `tools/list` returns every tool the connection can call. A client wit
 | Tool | Tier | Description |
 |---|---|---|
 | `query_devices` | 1 | Search and filter devices by status, OS, site, tags, or hostname. Returns summary list with totals. |
-| `get_device_details` | 1 | Comprehensive device detail including hardware specs, network interfaces, disks, and recent metrics. |
+| `get_device_details` | 1 | Comprehensive device detail including hardware specs, network interfaces, disks, each disk's growth forecast, and recent metrics. |
 | `analyze_metrics` | 1 | Query CPU, RAM, disk, and network time-series data with aggregation (raw, hourly, daily). Up to 168 hours back. |
 | `get_active_users` | 1 | Active user sessions per device or fleet-wide, with reboot safety signals based on idle thresholds. |
 | `get_user_experience_metrics` | 1 | Login performance and session behavior trends per device or user over time. |

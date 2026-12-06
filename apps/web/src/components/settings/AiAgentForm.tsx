@@ -26,7 +26,7 @@ import ModeChoice from './aiAgents/ModeChoice';
 import ResearchAgentFields from './aiAgents/ResearchAgentFields';
 import AgentModelSelect from './aiAgents/AgentModelSelect';
 import { useAgentFormLists } from './aiAgents/useAgentFormLists';
-import { AGENT_ERROR_COPY, agentSaveIssuesFromError } from './aiAgents/agentErrors';
+import { AGENT_ERROR_COPY, agentFriendlyError, agentSaveIssuesFromError } from './aiAgents/agentErrors';
 import WhatItDoesStep from './aiAgents/steps/WhatItDoesStep';
 import SafetyStep from './aiAgents/steps/SafetyStep';
 import { ALERT_SEVERITY_KINDS, authorizedScriptCountFor, buildAgentSaveBody, type Draft, draftFrom } from './aiAgents/agentDraft';
@@ -214,6 +214,9 @@ export default function AiAgentForm({
     // (see the module doc) — the guided create flow is the only caller that
     // ever passes `true`.
     const body = buildAgentSaveBody(draft, { isCreate: false, orgId: orgScope.orgId });
+    // #13113: how many allowlist entries this save sends, so a cap refusal
+    // reads back as a sentence that quotes it instead of zod's text.
+    const toolAllowlistCount = Array.isArray(body.toolAllowlist) ? body.toolAllowlist.length : undefined;
 
     let saved = false;
     try {
@@ -224,8 +227,9 @@ export default function AiAgentForm({
         successMessage: t('aiAgentsPage.toasts.saved'),
         errorFallback: t('aiAgentsPage.toasts.saveFailed'),
         // Without this the operator sees the raw machine token the API puts in
-        // `error` — literally "agent_kind_exists: triage".
-        friendly: (code) => AGENT_ERROR_COPY[code]?.(t),
+        // `error` — literally "agent_kind_exists: triage" — or zod's own text
+        // for a toolAllowlist over the cap (#13113).
+        friendly: agentFriendlyError(t, { toolAllowlistCount }),
         onUnauthorized: UNAUTHORIZED
       });
       saved = true;
@@ -244,6 +248,7 @@ export default function AiAgentForm({
       // a stale user recipient must read as unreachable, not as absent.
       const fieldIssues = agentSaveIssuesFromError(err, t, {
         recipientsSelected: draft.roleIds.length > 0 || (agent.recipients?.userIds?.length ?? 0) > 0,
+        toolAllowlistCount,
       });
       if (fieldIssues) setIssues(fieldIssues);
     } finally {

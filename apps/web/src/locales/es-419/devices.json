@@ -497,6 +497,8 @@
       "confirm": "Quitar"
     },
     "runScript": "Ejecutar secuencia de comandos",
+    "runScriptQueuedLabel": "Ejecutar script cuando esté en línea",
+    "runScriptQueuedHint": "{{reason}}. El script queda en cola y se ejecuta la próxima vez que el dispositivo se conecte.",
     "remoteTools": "Herramientas remotas",
     "reRunAgentInventoryCollectorsSo": "Recopilar inventario ahora",
     "refresh": "Actualizar",
@@ -1275,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidatos · {{size}} recuperables",
     "historyReclaimable": "{{size}} recuperables",
-    "filesystemScanFinished": "Análisis del sistema de archivos finalizado"
+    "filesystemScanFinished": "Análisis del sistema de archivos finalizado",
+    "storageHistoryLink": "Historial de almacenamiento"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Buscar dispositivos",
@@ -1437,7 +1440,8 @@
     "partNumber": "Número de pieza",
     "serialNumber": "N.º de serie",
     "emptySlot": "Vacía",
-    "ratedSpeed": "nominal {{speed}}"
+    "ratedSpeed": "nominal {{speed}}",
+    "storageHistoryLink": "Historial de almacenamiento"
   },
   "deviceInfoTab": {
     "updateStuck": "La actualización del agente a {{target}} parece atascada: {{attempts}} intentos desde {{since}} y el dispositivo sigue en su versión anterior. El actualizador reintenta en cada heartbeat; revise los registros del agente, o el propio dispositivo si no envía ninguno.",
@@ -1599,11 +1603,12 @@
     "vpnState": "Estado",
     "vpnConnected": "Conectado",
     "vpnDisconnected": "Desconectado",
+    "vpnClientRunning": "Cliente en ejecución",
     "detectionSource": "Fuente de detección",
     "agent": "Agente",
     "agentVersion": "Versión del agente",
     "watchdogVersion": "Versión de vigilancia",
-    "helperVersion": "Versión del asistente",
+    "helperVersion": "Versión de Assist",
     "status": "Estado",
     "lastSeen": "Visto por última vez",
     "enrolled": "Inscrito",
@@ -1828,6 +1833,7 @@
     "allVpn": "Todo VPN",
     "anyActiveVpn": "Cualquier VPN activo",
     "vpnDisconnected": "desconectado",
+    "vpnClientRunning": "cliente en ejecución",
     "off": "apagado",
     "on": "en",
     "multiBootMachinesTuckExpectedOffline": "Máquinas de arranque múltiple: coloque los perfiles de arranque fuera de línea esperados debajo de su hermano en línea como tiras delgadas. Desactivado = lista plana.",
@@ -2256,6 +2262,38 @@
     "noSamples": "Sin muestras en las últimas {{range}}",
     "offlineSince": "Dispositivo sin conexión · visto por última vez {{ago}}"
   },
+  "deviceStorageCard": {
+    "title": "Almacenamiento",
+    "rangeAll": "Todo",
+    "rangeAria": "Rango del historial de almacenamiento",
+    "usedFree": "{{used}} usados · {{free}} libres",
+    "usedFreeAsOf": "{{used}} usados · {{free}} libres · al {{date}}",
+    "growing": "Se llena a {{pace}} por mes · lleno alrededor de {{date}}",
+    "growingRange": "Se llena a {{pace}} por mes · lleno alrededor de {{date}} ({{earliest}} a {{latest}})",
+    "growingEarliest": "Se llena a {{pace}} por mes · lleno alrededor de {{date}} (como muy pronto, {{earliest}})",
+    "fullNow": "Lleno ahora · se llena a {{pace}} por mes",
+    "variable": "Sin tendencia estable",
+    "variableEarliest": "Sin tendencia estable · podría llenarse como muy pronto en {{earliest}}",
+    "stable": "Estable · {{pace}} por mes",
+    "stableNoChange": "Estable · sin cambios medibles",
+    "stale": "Sin datos de uso desde {{date}}",
+    "insufficientDays_one": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} día",
+    "insufficientDays_other": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} días",
+    "insufficientWeeks_one": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} semana",
+    "insufficientWeeks_other": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} semanas",
+    "sharesCapacity": "Comparte espacio con {{mountPoint}}; su pronóstico abarca ambos",
+    "sharesCapacityUnknown": "Comparte espacio con otro volumen de este disco",
+    "estimatedForecast": "Estimación: usa métricas de la unidad del sistema anteriores al inicio del registro",
+    "need": "A este ritmo: se necesitan {{need1y}} en 1 año y {{need3y}} en 3 años",
+    "estimatedNote": "Estimado a partir de métricas de la unidad del sistema anteriores al {{date}}",
+    "legendUsed": "Usado",
+    "legendCapacity": "Capacidad",
+    "legendEstimated": "Estimado",
+    "legendProjection": "Proyección",
+    "empty": "Aún no hay historial de volúmenes. Comenzará con el próximo informe de disco del dispositivo.",
+    "noDataInRange": "No hay historial en este rango.",
+    "loadError": "No se pudo cargar el historial de almacenamiento."
+  },
   "devicePeripheralsTab": {
     "actions": {
       "alert": "Alerta",
@@ -2567,14 +2605,29 @@
     "toasts": {
       "actionQueued": "{{action}} en cola para \"{{name}}\"",
       "couldNotQueue": "{{action}} no se pudo poner en cola",
-      "updateVersionQueued": "Actualización de {{version}} en cola para \"{{name}}\""
+      "updateVersionQueued": "Actualización de {{version}} en cola para \"{{name}}\"",
+      "uninstallFailed": "Falló la desinstalación de \"{{name}}\"",
+      "uninstallSucceeded": "Se desinstaló \"{{name}}\""
     },
     "uninstallTitle": "Desinstalar este paquete",
     "unknownSoftware": "Software desconocido",
     "updateTitle": "Poner en cola una actualización para este paquete",
     "updatesAvailable": "{{count}} actualizaciones disponibles",
     "updatesAvailable_one": "Actualización {{count}} disponible",
-    "updatesAvailable_other": "{{count}} actualizaciones disponibles"
+    "updatesAvailable_other": "{{count}} actualizaciones disponibles",
+    "failureHints": {
+      "anotherInstall": "Ya hay otra instalación en curso en el dispositivo. Espere a que termine e inténtelo de nuevo.",
+      "cancelledOrInUse": "Se canceló el instalador o la aplicación estaba en uso. Ciérrela e inténtelo de nuevo.",
+      "noSilentMode": "Este desinstalador no tiene modo silencioso, por lo que no se ejecutó.",
+      "perUser": "No se encontró una entrada de desinstalación para todo el equipo. Es posible que la aplicación esté instalada solo para un usuario.",
+      "timeout": "La desinstalación superó el tiempo de espera antes de terminar."
+    },
+    "uninstallState": {
+      "failed": "Falló la desinstalación",
+      "noReason": "El dispositivo no informó un motivo.",
+      "running": "Desinstalando…",
+      "succeeded": "Desinstalado"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Activo",
@@ -2990,7 +3043,7 @@
       "networkIsolation": {
         "active": "Aislado"
       },
-      "helperVersion": "Versión del asistente",
+      "helperVersion": "Versión de Assist",
       "deviceFunction": "Función del dispositivo",
       "hostsWorkloads": "Aloja cargas de trabajo",
       "workloadRuntimes": "Entornos de ejecución de cargas de trabajo",
@@ -3700,6 +3753,7 @@
     },
     "printer": {
       "low": "Bajo",
+      "someRemaining": "Queda algo",
       "supplyFallback": "Consumible {{instance}}",
       "pageCount": "Páginas totales",
       "sinceYesterday": "{{count}} desde ayer",
@@ -3857,14 +3911,9 @@
     "generalCategory": "General",
     "paramCount": "parámetros {{count}}",
     "boundParamCount": "{{count}} automáticos",
-    "runAs": {
-      "system": "Ejecutar como: Sistema",
-      "user": "Ejecutar como: usuario registrado"
-    },
     "runOnDevice": "Ejecutar script en {{hostname}}",
     "runScript": "Ejecutar secuencia de comandos",
     "searchPlaceholder": "Buscar scripts...",
-    "sessionAny": "Cualquier sesión (consola)",
     "title": "Seleccionar script",
     "unnamedScript": "Script sin nombre"
   },
@@ -3874,6 +3923,8 @@
     "loading": "Cargando sesiones…",
     "fetchFailed": "No se pudieron cargar las sesiones",
     "noSessions": "No se encontraron sesiones interactivas",
+    "signInScreen": "Pantalla de inicio de sesión (consola)",
+    "signInScreenHint": "Conectarse a la sesión de consola, aunque nadie haya iniciado sesión",
     "sessionLabel": "sesión {{id}}",
     "idleMinutes": "{{count}} min inactiva",
     "disconnectedNotShadowable": "Las sesiones desconectadas no se pueden ver: no hay escritorio activo para capturar",
@@ -4257,7 +4308,11 @@
   },
   "unassignedDevices": {
     "title": "Dispositivos sin asignar",
-    "description": "Los dispositivos inscritos con una clave de implementación del partner esperan aquí hasta que usted los asigne a una organización cliente.",
+    "description": "Esta es su área de espera. Los dispositivos inscritos con una clave de implementación del partner esperan aquí hasta que usted los asigne a una organización cliente.",
+    "tabs": {
+      "devices": "Dispositivos en espera",
+      "deployKeys": "Claves de implementación"
+    },
     "refresh": "Actualizar",
     "bulkAssign": "Asignar seleccionados ({{count}})",
     "reportedCaption": "El nombre de host, el sistema operativo, el número de serie, la dirección MAC y el modelo los informa cada dispositivo y no están verificados.",
@@ -4278,6 +4333,119 @@
       "lastSeen": "Visto por última vez"
     },
     "selectionCap": "Se pueden asignar como máximo {{max}} dispositivos por lote."
+  },
+  "deployKeys": {
+    "title": "Claves de implementación",
+    "description": "Esta es la configuración de claves de imagen del área de espera. Una clave de implementación va dentro de una imagen de equipo. Un equipo creado con ella se inscribe con <cmd>{{command}}</cmd> y espera aquí hasta que lo asignes. Trata toda clave como pública: quien tiene la imagen tiene la clave.",
+    "usage": "{{active}} de {{maxActive}} claves activas · {{parked}} de {{cap}} dispositivos en espera",
+    "loading": "Cargando claves de implementación…",
+    "loadFailed": "No se pudieron cargar las claves de implementación.",
+    "rotatedSuccessor": "Sucesora de rotación",
+    "neverUsed": "Nunca usada",
+    "anySource": "Cualquier red",
+    "state": {
+      "active": "Activa",
+      "expired": "Vencida",
+      "revoked": "Revocada"
+    },
+    "columns": {
+      "name": "Nombre",
+      "imageLabel": "Etiqueta de imagen",
+      "status": "Estado",
+      "expires": "Vence",
+      "uses": "Inscripciones",
+      "parked": "En espera",
+      "lastUsed": "Último uso",
+      "sources": "Redes de origen",
+      "actions": "Acciones"
+    },
+    "actions": {
+      "mint": "Nueva clave de implementación",
+      "rotate": "Rotar",
+      "rotateDescription": "Emite una sucesora para una imagen reconstruida; esta clave sigue funcionando hasta que la revoques.",
+      "revoke": "Revocar",
+      "expireRemaining": "Vencer los dispositivos restantes",
+      "menu": "Acciones de {{name}}"
+    },
+    "empty": {
+      "title": "Todavía no hay claves de implementación",
+      "description": "Crea una clave de implementación, ponla en la imagen del equipo y los equipos nuevos esperarán aquí su asignación."
+    },
+    "switch": {
+      "title": "Inscripción con clave de implementación",
+      "description": "Mientras esté apagada, ninguna clave de implementación inscribe equipos y no se pueden crear claves nuevas. Encenderla requiere un segundo factor; apagarla surte efecto de inmediato.",
+      "on": "Encendida",
+      "off": "Apagada",
+      "turnOn": "Encender",
+      "turnOff": "Apagar",
+      "turnedOn": "La inscripción con clave de implementación está encendida.",
+      "turnedOff": "La inscripción con clave de implementación está apagada. Ninguna clave de implementación inscribe equipos.",
+      "failed": "No se pudo cambiar la inscripción con clave de implementación."
+    },
+    "revoke": {
+      "title": "¿Revocar {{name}}?",
+      "retryTitle": "¿Vencer los dispositivos que {{name}} aún retiene?",
+      "messageNone": "La clave deja de funcionar de inmediato. Ningún dispositivo que estacionó está en espera ahora. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
+      "message_one": "La clave deja de funcionar de inmediato, y el dispositivo que estacionó y sigue en espera se vence y recibe la orden de desinstalar el agente. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
+      "message_other": "La clave deja de funcionar de inmediato, y los {{count}} dispositivos que estacionó y siguen en espera se vencen y reciben la orden de desinstalar el agente. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
+      "done_one": "{{name}} revocada; {{count}} dispositivo en espera vencido.",
+      "done_other": "{{name}} revocada; {{count}} dispositivos en espera vencidos.",
+      "partial_one": "{{count}} dispositivo no se pudo vencer. Revoca la clave otra vez para reintentar.",
+      "partial_other": "{{count}} dispositivos no se pudieron vencer. Revoca la clave otra vez para reintentar.",
+      "failed": "No se pudo revocar la clave de implementación. Inténtalo de nuevo para terminar de vencer sus dispositivos."
+    },
+    "issue": {
+      "mintTitle": "Nueva clave de implementación",
+      "rotateTitle": "Rotar {{name}}",
+      "mintDescription": "Elige los límites con los que esta clave inscribe equipos. Crearla requiere un segundo factor.",
+      "rotateDescription": "La sucesora conserva la etiqueta de imagen. Ponla en la imagen reconstruida; la clave anterior sigue funcionando hasta que la revoques.",
+      "revealTitle": "Copia la clave de implementación ahora",
+      "revealWarning": "Esta es la única vez que se muestra la clave. Guárdala en la imagen ahora; no se podrá mostrar de nuevo. Si la pierdes, rota la clave.",
+      "copied": "Copiada",
+      "copyFailed": "No se pudo copiar automáticamente. Selecciona la clave y cópiala a mano.",
+      "revealUsage": "La imagen se inscribe con:",
+      "imageLabelHelp": "La imagen en la que va esta clave. Una imagen tiene como máximo {{max}} claves activas: la actual y su sucesora de rotación.",
+      "lifetime": "Vigencia (días)",
+      "maxUsage": "Inscripciones permitidas",
+      "maxParked": "Dispositivos en espera a la vez",
+      "atMost": "Como máximo {{max}}",
+      "sourceCidrs": "Redes de origen (opcional)",
+      "sourceCidrsHelp": "Direcciones o rangos CIDR, uno por línea. Si se completan, solo se aceptan equipos que se inscriban desde ellos. Déjalo vacío para cualquier red.",
+      "rotateNote": "La vigencia vuelve a empezar hoy. Los demás límites parten de los de la clave actual.",
+      "mintSubmit": "Crear clave",
+      "rotateSubmit": "Rotar clave",
+      "mintFailed": "No se pudo crear la clave de implementación.",
+      "rotateFailed": "No se pudo rotar la clave de implementación.",
+      "minted": "Clave de implementación {{name}} creada.",
+      "rotated": "Sucesora de {{name}} creada."
+    },
+    "ineligible": {
+      "platformDisabled": "La inscripción con clave de implementación no está habilitada en esta instancia de Breeze.",
+      "partnerNotTrusted": "Las claves de implementación requieren una cuenta de partner en regla.",
+      "enrollmentSwitchOff": "Enciende la inscripción con clave de implementación para crear o rotar claves.",
+      "paymentMethodMissing": "Las claves de implementación requieren un método de pago registrado.",
+      "billingStatus": "Las claves de implementación no están disponibles mientras la suscripción no esté en regla.",
+      "unknown": "Las claves de implementación no están disponibles para este partner por ahora."
+    },
+    "errors": {
+      "activeKeyLimit": "Esta imagen ya tiene sus dos claves activas: la actual y su sucesora de rotación. Revoca una antes de crear o rotar otra.",
+      "partnerActiveKeyLimit": "Tu partner alcanzó su límite de claves de implementación activas. Revoca las claves que ninguna imagen usa antes de crear otra.",
+      "keyRevoked": "Una clave revocada no se puede rotar. Crea una nueva.",
+      "keyNotFound": "Esta clave de implementación ya no existe. Actualiza la lista.",
+      "platformDisabled": "La inscripción con clave de implementación no está habilitada en esta instancia de Breeze, así que no se puede encender."
+    },
+    "stepUp": {
+      "heading": "Confirma que eres tú",
+      "intro": "Esto abre una vía para que los equipos se inscriban, así que requiere tu segundo factor.",
+      "code": "Código del autenticador",
+      "passkey": "Usa tu llave de acceso para continuar.",
+      "noFactor": "Configura una llave de acceso o una app autenticadora para hacer esto.",
+      "confirm": "Verificar y continuar",
+      "failed": "La verificación falló.",
+      "retry": "La verificación venció. Verifica de nuevo.",
+      "unavailable": "No se pudo iniciar la verificación. Inténtalo de nuevo.",
+      "twoFactorUnavailable": "La autenticación de dos factores está apagada en este servidor, así que esta acción no se puede verificar."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "Asignar {{hostname}}",

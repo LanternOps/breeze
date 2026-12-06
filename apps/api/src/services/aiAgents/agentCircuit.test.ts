@@ -292,7 +292,7 @@ describe('classifyTerminal with run profile (P2-1)', () => {
 // inheriting `full`'s reset behaviour.
 describe('classifyTerminal per profile (AI patch agent W01)', () => {
   // Profiles deliberately NOT streak-neutral: their clean finish resets the streak.
-  const RESETS_STREAK: ReadonlySet<string> = new Set(['full', 'device_troubleshooting']);
+  const RESETS_STREAK: ReadonlySet<string> = new Set(['full', 'device_troubleshooting', 'ticket_work']);
   it.each(AI_AGENT_RUN_PROFILES)('%s completion is streak-neutral unless it resets by decision', (profile) => {
     const expected = RESETS_STREAK.has(profile) ? 'reset' : 'neutral';
     expect(classifyTerminal('completed', null, 'no_action', profile)).toBe(expected);

@@ -617,6 +617,27 @@ describe('device commands routes', () => {
       expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(1);
     });
 
+    it('#12321: reports a suspendBitLocker refusal per device as BITLOCKER_SUSPEND_NOT_ALLOWED', async () => {
+      const deviceId = '33333333-3333-3333-3333-333333333333';
+      vi.mocked(getDeviceWithOrgCheck)
+        .mockResolvedValueOnce({ id: deviceId, orgId: 'org-123', hostname: 'pc', status: 'online' } as never);
+      dispatchDeviceCommandMock.mockResolvedValueOnce({
+        ok: false, code: 'bitlocker_suspend_not_allowed', error: 'refused by the fence',
+      } as never);
+
+      const res = await app.request('/devices/bulk/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceIds: [deviceId], type: 'reboot', payload: { suspendBitLocker: true } }),
+      });
+
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({
+        commands: [],
+        failed: [{ deviceId, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED', message: 'refused by the fence' }],
+      });
+    });
+
     it('bulk refresh_inventory dedups already-pending devices, skips silently (caught by @xxiaoxiong on #831)', async () => {
       // Two devices: A has a pending refresh_inventory already, B does not.
       // Expected: A is silently skipped (not added to `failed`), B gets a
@@ -1308,6 +1329,24 @@ describe('device commands routes', () => {
         reviewRequested: false,
       });
       expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('#12321: answers a suspendBitLocker refusal with 400 BITLOCKER_SUSPEND_NOT_ALLOWED', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+        id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      dispatchDeviceCommandMock.mockResolvedValueOnce({
+        ok: false, code: 'bitlocker_suspend_not_allowed', error: 'refused by the fence',
+      } as never);
+
+      const res = await app.request('/devices/device-a/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ type: 'reboot', payload: { suspendBitLocker: true } }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'refused by the fence', code: 'BITLOCKER_SUSPEND_NOT_ALLOWED' });
     });
 
     it('writes sanitized command payload details to audit logs', async () => {

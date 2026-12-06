@@ -92,7 +92,8 @@
 # else, so the merge queue (the real gate) and every other event run the full
 # suite for any code change. Without the flag it is simply `code`. With the flag
 # it fails OPEN: it is false only for the paths the suite provably cannot read —
-# agent/**, the web/portal/viewer/helper/mobile apps, the four Office add-ins,
+# agent/**, the web/portal/viewer/helper/mobile apps (less the web fixtures the
+# suite reads, named before the exclusion), the four Office add-ins,
 # the three M365 executors, and the root Cargo.* / rust-toolchain* manifests —
 # and true for everything else (apps/api/** incl. migrations and scripts,
 # packages/**, ee/**, root manifests/lockfile/patches/tsconfig, docker*,
@@ -340,6 +341,10 @@ while IFS= read -r path; do
   else
     case "${path}" in
       apps/*/package.json|packages/*/package.json|ee/*/package.json|package.json|pnpm-workspace.yaml|pnpm-lock.yaml|.npmrc|*/.npmrc|.nvmrc|*/.nvmrc|.node-version|*/.node-version|patches/*) integration=true ;;
+      # #12956 W02: the Wisp trust integration tests compare live route bodies with these committed web fixtures.
+      apps/web/src/lib/__fixtures__/wispTrust/*) integration=true ;;
+      # #13096 W06: storageRunway.integration.test.ts compares a real storage runway read with this committed web fixture.
+      apps/web/src/components/analytics/__fixtures__/storageRunwayResponse.json) integration=true ;;
       agent/*|\
       apps/web/*|apps/portal/*|apps/viewer/*|apps/helper/*|apps/mobile/*|\
       apps/excel-addin/*|apps/word-addin/*|apps/powerpoint-addin/*|apps/outlook-addin/*|\

@@ -34,6 +34,7 @@
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Partnerweite Gerätegruppen können nur als Ziele von Konfigurationsrichtlinien des Partners verwendet werden",
   "PARTNER_GROUP_READ_ONLY": "Diese partnerweite Gerätegruppe kann hier nicht geändert werden",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Partnerweite Gerätegruppen können nicht in Gruppenfiltern verwendet werden; ihre Filter dürfen keine Gruppen oder Organisationen referenzieren",
+  "FOREIGN_TARGET_DEVICE_IDS": "Einige der ausgewählten Geräte gehören nicht zu dieser Organisation",
   "SCAN_ALREADY_QUEUED": "Für dieses Gerät ist bereits ein Scan in der Warteschlange.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Dieser Kontakt existiert nicht mehr oder steht Ihnen nicht zur Verfügung.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Dieser Kontakt hat keine E-Mail-Adresse. Fügen Sie zuerst eine hinzu.",

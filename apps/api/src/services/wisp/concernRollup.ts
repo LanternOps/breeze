@@ -42,6 +42,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import {
+  CONCERN_ROLLUP_KIND,
   CONCERN_SEVERITIES,
   normalizeConcernPattern,
   type ConcernSeverity,
@@ -55,8 +56,10 @@ import { jsonRecord, stringArray } from './pollers';
 
 export const ROLLUP_MIN_CHILDREN = 3;
 export const ROLLUP_CHILD_CAP = 100;
-/** `evidence.rollup` of a parent this pass made. */
-export const CONCERN_ROLLUP_KIND = 'device_pattern';
+// `evidence.rollup` of a parent this pass made, and the test for one: shared
+// with the brief, the rail and the needs-you count (#12946), so one rule folds
+// children everywhere.
+export { CONCERN_ROLLUP_KIND, isConcernRollup } from '@breeze/shared';
 /** The outcome a parent resolves with when its last child closed. */
 export const CONCERN_ROLLUP_OUTCOME = 'children_resolved';
 
@@ -94,11 +97,6 @@ function inSystemRead<T>(fn: () => Promise<T>, label: string): Promise<T> {
 
 export function rollupSignature(orgId: string, pattern: string): string {
   return `${orgId}:${pattern}`;
-}
-
-/** A parent this pass made (the brief folds its children under it). */
-export function isConcernRollup(c: { orgId: string | null; subject: ConcernSubject; evidence: Record<string, unknown> | null | undefined }): boolean {
-  return c.orgId !== null && c.subject.kind === 'incident' && c.evidence?.rollup === CONCERN_ROLLUP_KIND;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

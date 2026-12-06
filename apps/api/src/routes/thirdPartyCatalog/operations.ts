@@ -1,15 +1,16 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../../db';
-import { thirdPartyPackageCatalog, thirdPartyReleaseTests } from '../../db/schema';
+import { db, runAfterDbContextCommit } from '../../db';
+import { thirdPartyPackageCatalog } from '../../db/schema';
 import { upsertCatalogSchema } from './schemas';
 import { platformAdminMiddleware } from '../../middleware/platformAdmin';
 import { requireMfa } from '../../middleware/auth';
 import {
-  enqueueWingetReleaseTest,
+  claimReleaseTest,
   executeWingetReleaseTest,
+  settleStrandedReleaseTests,
 } from '../../jobs/wingetReleaseTestWorker';
 import { invalidateCatalogCache } from '../../services/thirdPartyEnrichment';
 
@@ -77,44 +78,32 @@ operationsRoutes.post('/:id/test', zValidator('json', triggerTestSchema), async 
   const id = c.req.param('id');
   const { version } = c.req.valid('json');
 
-  // Concurrency guard: if a test for this catalog entry is already queued
-  // or running, return 409 with the in-flight test id rather than starting
-  // a parallel SSH session. Platform admins could otherwise spam this
-  // endpoint and spawn N concurrent runners.
-  const inflight = await db
-    .select({ id: thirdPartyReleaseTests.id })
-    .from(thirdPartyReleaseTests)
-    .where(
-      and(
-        eq(thirdPartyReleaseTests.catalogId, id),
-        inArray(thirdPartyReleaseTests.status, ['queued', 'running'])
-      )
-    )
-    .limit(1);
-  if (inflight.length > 0 && inflight[0]) {
-    return c.json(
-      { error: 'test already in progress', testId: inflight[0].id },
-      409
-    );
+  // Tests nothing is executing — a `queued` row (nothing runs those) or a
+  // `running` row older than the longest a test can take — must not block
+  // this entry forever (#12962). Settle them without a verdict first.
+  const settled = await settleStrandedReleaseTests(id);
+  if (settled.length > 0) {
+    console.warn('[release-test] settled stranded tests without a verdict', { catalogId: id, testIds: settled });
   }
 
-  const enqueued = await enqueueWingetReleaseTest({ catalogId: id, version });
-  if (!enqueued.testId) {
+  // Concurrency guard: one running test per catalog entry. A platform admin
+  // could otherwise start N concurrent SSH sessions on the test VM.
+  const claim = await claimReleaseTest({ catalogId: id, version });
+  if (claim.kind === 'in_progress') {
+    return c.json({ error: 'test already in progress', testId: claim.testId }, 409);
+  }
+  if (claim.kind === 'not_testable') {
     return c.json(
       { error: 'cannot enqueue test', reason: 'catalog entry not found or not breeze-tested' },
       400
     );
   }
-  // Kick the worker without awaiting; failures are logged inside.
-  const testId = enqueued.testId;
-  executeWingetReleaseTest({ testId }).catch((err) => {
-    console.error('[release-test] execute failed', {
-      testId,
-      err: err instanceof Error ? err.message : String(err),
-    });
-  });
-  return c.json(
-    { testId, alreadyExisted: enqueued.alreadyExisted },
-    202
-  );
+
+  // Start the run once this request's transaction has committed, outside it:
+  // the claimed row must be visible to the executor, and the run outlives the
+  // request. A failure is logged with the label.
+  const testId = claim.testId;
+  const { claimedAt } = claim;
+  runAfterDbContextCommit('release-test execute', () => executeWingetReleaseTest({ testId, claimedAt }));
+  return c.json({ testId, alreadyExisted: claim.alreadyExisted }, 202);
 });

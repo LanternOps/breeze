@@ -421,6 +421,69 @@ export const AI_AGENT_LIMIT_DEFAULTS: Readonly<AiAgentLimits> = Object.freeze({
   researchDeepBudgetCentsPerRun: 25,
 });
 
+/**
+ * #12950 — the share of an agent's effective `maxBudgetCentsPerDay` that ONE
+ * high-volume run shape may spend in a UTC day (per agent, per org).
+ *
+ * Every profile already has its own concurrency and rate caps, but the daily
+ * spend cap is one pot. At the shipped defaults a single burst of alert
+ * verdicts, of alert-started full triage or of Wisp assessments could fill it
+ * alone, and every other run of the agent in that org was refused
+ * `agent_daily_budget_exceeded` until UTC midnight. Capping each of the three
+ * at 40% means two of them at their limit still leave 20% of the day for
+ * everything else (the third capped type included). The shares reserve
+ * nothing: the three together can still reach the total, which is unchanged
+ * and still refuses every run at 100%. Admission checks the share before a
+ * run, and a run's cost lands when it settles, so runs already in flight can
+ * carry a type a little past its share (the total behaves the same way).
+ *
+ * A constant, deliberately NOT an `AiAgentLimits` field: no policy snapshot
+ * version, validator, merge rule or settings control. It follows the
+ * EFFECTIVE daily cap, so raising that cap raises every share with it.
+ */
+export const AI_AGENT_DAILY_BUDGET_SHARE_PERCENT = 40;
+
+export const AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS = ['verdict', 'alert_triage', 'assessment'] as const;
+export type AiAgentDailyBudgetShareBucket = (typeof AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS)[number];
+
+/**
+ * Which runs each share counts. `triggerKind: null` means every trigger kind.
+ * `alert_triage` is the default `full` profile started by an alert: the
+ * `ai_triage` automation action and AI Operator task runs whose task came
+ * from an alert. Manual and anomaly runs also use `full` and are NOT capped.
+ * Admission builds its SQL from this table and `dailyBudgetShareBucket`
+ * reads it, so the two cannot disagree.
+ */
+export const AI_AGENT_DAILY_BUDGET_SHARE_SCOPES: Readonly<Record<
+  AiAgentDailyBudgetShareBucket,
+  { profile: AiAgentRunProfile; triggerKind: AiAgentTriggerKind | null }
+>> = Object.freeze({
+  verdict: { profile: 'verdict', triggerKind: null },
+  alert_triage: { profile: 'full', triggerKind: 'alert' },
+  assessment: { profile: 'assessment', triggerKind: null },
+});
+
+/** The share a run counts against, or null when only the total cap applies. */
+export function dailyBudgetShareBucket(
+  profile: AiAgentRunProfile,
+  triggerKind: AiAgentTriggerKind,
+): AiAgentDailyBudgetShareBucket | null {
+  for (const bucket of AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS) {
+    const scope = AI_AGENT_DAILY_BUDGET_SHARE_SCOPES[bucket];
+    if (scope.profile === profile && (scope.triggerKind === null || scope.triggerKind === triggerKind)) return bucket;
+  }
+  return null;
+}
+
+/**
+ * True when a share has spent at or above its percentage of the daily cap.
+ * Compared in integers (`spent * 100 >= cap * percent`), so a small cap is
+ * never rounded down to a share of zero.
+ */
+export function isAtDailyBudgetShare(spentCents: number, maxBudgetCentsPerDay: number): boolean {
+  return spentCents * 100 >= maxBudgetCentsPerDay * AI_AGENT_DAILY_BUDGET_SHARE_PERCENT;
+}
+
 export interface AiAgentTriggers {
   alertSeverities: Array<'critical' | 'high' | 'medium' | 'low' | 'info'>;
   alertRuleIds?: string[];
@@ -579,6 +642,31 @@ export interface AiAgentTriggers {
    * already treats a missing trigger-filter key as its default (here, off).
    */
   ticketAutonomousWrites?: boolean;
+  /**
+   * AI-run helpdesk loop W03/W04 (#4176, W00 C7): the stage gate for ticket
+   * work runs (device diagnosis launched from a ticket). A binary safety gate
+   * with the same rule as `ticketAutonomousWrites`: default false, and read
+   * from the org row only, never from the partner baseline, so a partner-wide
+   * row can never turn the stage on for every org under it. Admission
+   * (`resolveTicketWorkAdmission`) refuses with `stage_disabled` while it is
+   * not `true`. The policy snapshot version is not bumped, for the reason
+   * given on `ticketAutonomousWrites`.
+   */
+  ticketWorkRuns?: boolean;
+  /**
+   * AI-run helpdesk loop W07 (#4176, W00 C7): how the helpdesk agent's
+   * customer replies go out. `'draft'` (the default, and what an absent value
+   * means) keeps today's behaviour: a technician sends the reply as
+   * themselves. `'review'` offers a "Send as AI assistant" card: a technician
+   * approves, and the reply is published as the AI assistant with a
+   * disclosure. Read from the org row only, never from the partner baseline,
+   * in either direction, with the same rule as `ticketAutonomousWrites`. The
+   * effective mode still falls back to `'draft'` when the agent is off, its
+   * circuit is open or the AI kill switch is on (`resolveTicketReplyMode`).
+   * `'auto'` is not a value. The policy snapshot version is not bumped, for
+   * the reason given on `ticketAutonomousWrites`.
+   */
+  ticketReplyMode?: 'draft' | 'review';
 }
 
 export interface AiAgentRecipients {
@@ -633,6 +721,18 @@ export interface AiAgentActAssets {
    * "authorizes nothing" (`?? []`), never throw on its absence.
    */
   supervisedActionKeys?: string[];
+  /**
+   * W03b (C6): whether Wisp may restart services unattended for orgs under
+   * this policy. Effective value = partner AND org; absent = off. Separate
+   * from `mode` and `supervisedActionKeys`: it never widens either.
+   */
+  wispActAllowed?: boolean;
+  /**
+   * W03b (C6): the literal service names Wisp may restart unattended.
+   * Effective value = the intersection of the partner and org lists; absent =
+   * empty (nothing). Separate from `mode` and `supervisedActionKeys`.
+   */
+  wispRestartServiceNames?: string[];
 }
 
 /** The policy fields that the resolver merges (everything on ai_agents that governs a run). */
@@ -905,6 +1005,20 @@ export interface AiAgentOpenCircuitDto {
 }
 
 /**
+ * #12950 — what one agent has spent in one org since UTC midnight, as the
+ * agents LIST route reports it: the total its `maxBudgetCentsPerDay` is
+ * checked against, split into the three capped shares
+ * (`AI_AGENT_DAILY_BUDGET_SHARE_SCOPES`) and `other` (every run only the
+ * total holds). Whole cents; the four parts sum to `totalCents`.
+ */
+export interface AiAgentSpendTodayDto {
+  orgId: string;
+  orgName: string;
+  totalCents: number;
+  byShare: Record<AiAgentDailyBudgetShareBucket | 'other', number>;
+}
+
+/**
  * The wire shape of one agent as returned by /api/v1/ai/agents.
  *
  * Declared here, and named as the API handler's return type, so the endpoint
@@ -1001,6 +1115,16 @@ export interface AiAgentDto {
    * reported" (another route, an older server), never "all closed".
    */
   openCircuits?: AiAgentOpenCircuitDto[];
+  /**
+   * #12950 — this agent's spend today (UTC) in each org this caller can see
+   * where it has spent anything, split by daily-budget share, so a refused
+   * run can be traced to the run shape that used the day's budget. Read-only;
+   * no setting. Optional because only the list route computes it, and it is
+   * not reported to a site-restricted caller (the org-wide sum includes runs
+   * they may not see): absent means "not reported", empty means "nothing
+   * spent today".
+   */
+  spendToday?: AiAgentSpendTodayDto[];
   /**
    * Whether `resolveEffectiveAgentInner` would treat this row as effective
    * (#4170) — always `true` for a partner-wide row (`allOrgs`), since it IS
@@ -1150,6 +1274,8 @@ export interface AgentPreviewDto {
     alertSeverities: AiAgentTriggers['alertSeverities'];
     respectMaintenanceWindows: boolean;
     ticketAutonomousWrites: boolean;
+    /** W07 (#4176): `'draft'` unless this row sets `'review'`. */
+    ticketReplyMode: 'draft' | 'review';
   };
   protectedResources: AiAgentProtectedResources;
   limits: AiAgentLimits;
@@ -1242,10 +1368,18 @@ export type AgentRunVerdict = 'remediated' | 'needs_attention' | 'partial' | 'no
  * executes nothing (`maxActionsPerRun` pinned to 0). Admission requires a
  * grant and is counted against the constants in
  * `apps/api/src/services/aiAgents/assessmentProfile.ts`, not policy limits.
+ *
+ * AI-run helpdesk loop W04 (#4176) added `ticket_work`: a device-and-ticket-
+ * bound run of the org's `helpdesk`-kind agent that reads the one device a
+ * ticket is linked to and reports through `submit_ticket_findings`. It is
+ * always started in shadow (no `ticketAutonomousWrites` lift), any change it
+ * wants becomes an approval card, and it is admitted only through
+ * `apps/api/src/services/aiAgents/ticketWorkLauncher.ts`. Caps are the
+ * constants in `ticketWorkProfile.ts`, not policy limits.
  */
 export const AI_AGENT_RUN_PROFILES = [
   'full', 'verdict', 'sweep', 'narrative', 'triage', 'design', 'patch', 'analysis', 'remediation_research',
-  'assessment', 'device_troubleshooting',
+  'assessment', 'device_troubleshooting', 'ticket_work',
 ] as const;
 export type AiAgentRunProfile = (typeof AI_AGENT_RUN_PROFILES)[number];
 

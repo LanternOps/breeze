@@ -643,6 +643,27 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    name: 'deviceVolumeUsageRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/deviceVolumeUsageRetention');
+      return { init: m.initializeDeviceVolumeUsageRetention, shutdown: m.shutdownDeviceVolumeUsageRetention };
+    },
+  },
+  // Disk space over time W03a: nightly per-volume forecasts. The disk_runway
+  // alert pass (#13090) is enqueued from the forecast hook, so the hook is
+  // registered in the process that runs the forecast job.
+  {
+    name: 'volumeForecast',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/volumeForecast');
+      const hook = await import('./monitors/diskRunway/forecastHook');
+      hook.registerDiskRunwayForecastHook();
+      return { init: m.initializeVolumeForecastWorker, shutdown: m.shutdownVolumeForecastWorker };
+    },
+  },
+  {
     name: 'reliabilityRetention',
     placement: 'global',
     load: async () => {
@@ -997,6 +1018,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/parkedDevicePurge');
       return { init: m.initializeParkedDevicePurge, shutdown: m.shutdownParkedDevicePurge };
+    },
+  },
+  {
+    // #8318 wave D-2: daily in-app warning to full partner admins 30 days
+    // before a holding-area deploy key expires. `global`: its closure is db,
+    // Redis and the notification service, never routes/agentWs.ts.
+    name: 'deployKeyExpiryWarning',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/deployKeyExpiryWarning');
+      return { init: m.initializeDeployKeyExpiryWarning, shutdown: m.shutdownDeployKeyExpiryWarning };
     },
   },
   {
@@ -2210,6 +2242,19 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/observationRetention');
       return { init: m.initializeObservationRetention, shutdown: m.shutdownObservationRetention };
+    },
+  },
+  // #13018 W01b — daily report-first retention for the two network printer
+  // daily-readings tables. `global`: its closure is db + the retention runner.
+  {
+    name: 'networkPrinterReadingsRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/networkPrinterReadingsRetention');
+      return {
+        init: m.initializeNetworkPrinterReadingsRetention,
+        shutdown: m.shutdownNetworkPrinterReadingsRetention,
+      };
     },
   },
   {

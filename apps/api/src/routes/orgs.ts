@@ -85,7 +85,7 @@ import { syncBillingContactRow, syncSiteContactRow } from '../services/contacts/
 import { escapeLike } from '../utils/sql';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { isPgUniqueViolation } from '../utils/pgErrors';
-import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema } from '@breeze/shared';
+import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, aiReplyDisclosureSettingsSchema, readAiReplyDisclosureSettings, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema } from '@breeze/shared';
 import type { IpAllowlistStatus, ResolvedEnrollmentDefaults, SupportedLocale } from '@breeze/shared';
 import { ERROR_CODES, siteLocationFieldsShape, siteLocationPairIsConsistent, SITE_LOCATION_PAIR_MESSAGE, DEFAULT_SIGNUP_INTENT } from '@breeze/shared';
 import { siteLocationRoutes } from './siteLocation';
@@ -1046,6 +1046,10 @@ const partnerSettingsSchema = z.object({
     // Schema promoted to @breeze/shared (W02-API / M14) so the three read
     // sites validate against the same contract this write boundary enforces.
     inbound: ticketingInboundSettingsSchema.optional(),
+    // W07 (#4176): the partner's AI reply disclosure wording. The client sends
+    // only `line`; the handler below stores `{ line, revision }` and bumps
+    // `revision` whenever the line changes (it versions offered reply intents).
+    aiReplies: aiReplyDisclosureSettingsSchema.optional(),
   }).optional(),
   // #6475 — partner DEFAULT for the interactive AI approval timeout (5-60 min).
   // Replaced wholesale (one field); `{}` clears it back to the product default.
@@ -1250,6 +1254,17 @@ orgRoutes.patch(
       ...((currentSettings.ticketing as Record<string, unknown> | undefined) ?? {}),
       ...body.settings.ticketing,
     };
+  }
+
+  // W07 (#4176): `ticketing.aiReplies` is stored as `{ line, revision }`. The
+  // revision is server-owned: it bumps whenever the stored line changes, so a
+  // reply offered under the old wording carries a version the release can no
+  // longer rebuild, and it holds instead of sending the old text.
+  if (body.settings?.ticketing?.aiReplies) {
+    const previous = readAiReplyDisclosureSettings(currentSettings);
+    const nextLine = body.settings.ticketing.aiReplies.line ?? null;
+    const revision = nextLine === previous.line ? previous.revision : previous.revision + 1;
+    (newSettings.ticketing as Record<string, unknown>).aiReplies = { line: nextLine, revision };
   }
 
   // Deep-merge `timeTracking` one level for the same reason (W06 #3900): the
@@ -2296,7 +2311,7 @@ orgRoutes.post('/organizations', requireScope('partner', 'system'), requireOrgWr
       // org's billing contact and re-projects the column from that contact,
       // and the response carries what was actually stored.
       if (created[0] && data.billingContact) {
-        created[0].billingContact = await syncBillingContactRow(db, created[0].id, data.billingContact, auth.user?.id ?? null);
+        created[0].billingContact = await syncBillingContactRow(db, created[0].id, data.billingContact, 'staff', auth.user?.id ?? null);
       }
       // Race-free quota enforcement, same trick `POST /partner-api/organizations`
       // uses: the insert's own AFTER trigger takes the partner discovery lock
@@ -2935,7 +2950,7 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     // breeze_has_org_access(org_id), so it could not see the row either.
     if (rows[0] && data.billingContact !== undefined) {
       // Answer with the re-projected column, not the pre-sync RETURNING row.
-      rows[0].billingContact = await syncBillingContactRow(db, rows[0].id, data.billingContact, auth.user?.id ?? null);
+      rows[0].billingContact = await syncBillingContactRow(db, rows[0].id, data.billingContact, 'staff', auth.user?.id ?? null);
     }
     return rows;
   };
@@ -3405,7 +3420,7 @@ orgRoutes.post('/sites', requireScope('organization', 'partner', 'system'), requ
   // `contacts`. Same request transaction, so the two representations commit
   // together or not at all.
   if (site && data.contact) {
-    await syncSiteContactRow(db, site.orgId, site.id, data.contact, auth.user?.id ?? null);
+    await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
   }
 
   writeRouteAudit(c, {
@@ -3423,6 +3438,15 @@ orgRoutes.get('/sites/:id', requireScope('organization', 'partner', 'system'), r
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)
@@ -3459,6 +3483,15 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
   const id = c.req.param('id')!;
   const data = c.req.valid('json');
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   if (Object.keys(data).length === 0) {
     return c.json({ error: 'No updates provided', code: ERROR_CODES.NO_UPDATES_PROVIDED }, 400);
   }
@@ -3526,7 +3559,7 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
   // has to be wired deliberately rather than found by grep. Runs only after
   // the 0-row RLS check, so a rejected write never mirrors.
   if (data.contact !== undefined) {
-    await syncSiteContactRow(db, site.orgId, site.id, data.contact, auth.user?.id ?? null);
+    await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
   }
 
   writeRouteAudit(c, {
@@ -3545,6 +3578,15 @@ orgRoutes.delete('/sites/:id', requireScope('organization', 'partner', 'system')
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)

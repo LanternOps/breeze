@@ -107,7 +107,9 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
     case 'trust_denied':
       return 'trust_denied';
     case 'backup_helper_update_required':
-      // A backup-only refusal; this type cannot reach it. Refuse rather than assume.
+    // #12321: vendor-update payloads never carry the BitLocker-suspend key.
+    case 'bitlocker_suspend_not_allowed':
+      // Refusals this type cannot reach. Refuse rather than assume.
       return 'not_applicable';
   }
 }

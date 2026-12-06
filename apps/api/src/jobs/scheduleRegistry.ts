@@ -84,14 +84,22 @@ export const JOB_SCHEDULES = {
   'device-metrics-retention': '3 0 * * *',
   'process-sample-retention': '23 0 * * *',
   'service-process-check-retention': '43 0 * * *',
+  // Disk space over time (#13090, spec 9, C4): nightly stored per-volume
+  // forecasts, once the UTC day has turned. Scan, then one job per org.
+  'volume-forecast': '33 0 * * *',
   'vulnerability-accept-expiry': '3 1 * * *',
+  // Disk space over time (#13090): per-volume daily history past
+  // DEVICE_VOLUME_USAGE_RETENTION_DAYS. Always enforces.
+  'device-volume-usage-retention': '53 1 * * *',
   'reliability-scoring': '8 2 * * *',
   'backup-readiness-score': '18 2 * * *',
   'oauth-cleanup': '8 3 * * *',
   'metric-rollup-maintenance': '13 3 * * *',
   'audit-policy-collection': '18 3 * * *',
   'audit-retention': '28 3 * * *',
-  'backup-weekly-test-restore': '38 3 * * 0',
+  // #13262: daily per-organization test restore pass (was weekly, one
+  // platform-wide sample). Plans only; dispatches are spread over ~20h.
+  'backup-test-restore-sampler': '38 3 * * *',
   'stripe-account-cache-refresh': '48 3 * * *',
   'enrollment-key-cleanup': '8 4 * * *',
   // Partner API ticket-write idempotency claims (design doc §4.4). Daily
@@ -195,6 +203,10 @@ export const JOB_SCHEDULES = {
   // expired more than 30 days ago (the general purge above skips orgs without
   // a lifecycle policy). Hour 9 in the daily (≡3 mod 5) lane: :23 was free.
   'parked-device-purge': '23 9 * * *',
+  // #8318 wave D-2 — daily warning before a holding-area deploy key expires
+  // (spec 2026-10-12 §10.5). A cheap indexed read of active keys; hour 9 in
+  // the daily (≡3 mod 5) lane beside the parked purge: :43 was free.
+  'deploy-key-expiry-warning': '43 9 * * *',
   // #5329 (M365 tenant sync, spec §3.7) — daily prune of stale M365 snapshot
   // rows (30 days past stale_since) and of Secure Score control_scores past
   // 90 days, both via partial indexes so the sweep never rescans pruned
@@ -356,6 +368,10 @@ export const JOB_SCHEDULES = {
   'filesystem-snapshot-retention': '18 11 * * *',
   'network-monitor-result-retention': '33 11 * * *',
   'device-session-retention': '48 11 * * *',
+  // #13018 W01b — network printer daily readings retention (800-day window),
+  // report-only until PRINTER_READINGS_RETENTION_ENFORCE=true. Daily tier lane
+  // (≡ 3 mod 5); :53 in hour 11 is free.
+  'network-printer-readings-retention': '53 11 * * *',
 } as const;
 
 export type JobScheduleKey = keyof typeof JOB_SCHEDULES;

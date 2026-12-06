@@ -30,8 +30,19 @@ export interface SenderAuth {
   dmarc: SenderAuthVerdict;
   verified: boolean;
   /**
-   * Set only when `verified` came from something other than the provider's
-   * Authentication-Results verdicts. 'exchange-internal': a Microsoft 365 mailbox
+   * Where the verdict behind `verified` came from. Every normalizer sets it
+   * whenever `verified` is true; a verified verdict without it (a job queued by
+   * an earlier release, or a normalizer that forgot) has unknown provenance and
+   * never identifies the sender (`senderAuthNamesSender`, #12388).
+   * 'provider-stamp': the receiving provider's own Authentication-Results
+   * stamp, picked by an authserv-id only that provider writes (Mailgun's MX,
+   * Google's `mx.google.com`), and its DMARC pass is for the From domain.
+   * 'mailbox-domain-stamp': on a Microsoft 365 mailbox, an Authentication-Results
+   * line whose authserv-id is the mailbox's own domain, read on mail Exchange
+   * did not mark external (normalizeGraphMessage `trustedAuthResults`).
+   * Exchange does not write that form, so the line may be one the sender put
+   * in their own message: it passes the R4 gate as before but names no sender.
+   * 'exchange-internal': a Microsoft 365 mailbox
    * received mail that the tenant's own Exchange stamped as sent from inside the
    * tenant (normalizeGraphMessage, #8299). That proves the message originated
    * inside the tenant, not that the From address is the real sender: a tenant user
@@ -41,9 +52,9 @@ export interface SenderAuth {
    * 'trusted-arc-sealer': the sender-auth verdict (a DMARC pass, or an aligned DKIM or
    * SPF pass) came from a gateway the connection lists as a trusted ARC sealer, whose
    * seal verified and whose verdict is for the From domain (#10862).
-   * Absent: `verified` is the DMARC result of a provider stamp.
+   * Absent: not verified, or (verified) unknown provenance.
    */
-  source?: 'exchange-internal' | 'exchange-online' | 'trusted-arc-sealer';
+  source?: 'provider-stamp' | 'mailbox-domain-stamp' | 'exchange-internal' | 'exchange-online' | 'trusted-arc-sealer';
   /**
    * The RFC 5322 From domain (lower-case) that the verdict behind `verified` is
    * for, set by the normalizer that read the verdict. The pipeline accepts

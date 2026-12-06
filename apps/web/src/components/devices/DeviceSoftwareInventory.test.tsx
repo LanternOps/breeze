@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceSoftwareInventory from './DeviceSoftwareInventory';
 import { fetchWithAuth } from '../../stores/auth';
@@ -25,6 +25,19 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+// Route by URL so the mount-time lookup of running commands never consumes a
+// response queued for the POST under test.
+const mockApi = (post?: { ok: boolean; body: unknown; status?: number }) => {
+  fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const u = String(url);
+    if (init?.method === 'POST') return makeJsonResponse(post?.body, post?.ok ?? true, post?.status);
+    if (u.includes('/commands?status=')) return makeJsonResponse({ data: [] });
+    return makeJsonResponse(SOFTWARE_FIXTURE);
+  });
+};
+
+const postCalls = () => fetchWithAuthMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
 
 const deviceId = '11111111-1111-1111-1111-111111111111';
 
@@ -63,6 +76,10 @@ const SOFTWARE_FIXTURE = {
 describe('DeviceSoftwareInventory action buttons', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Reload lookups for in-flight commands: default to "nothing running".
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      String(url).includes('/commands?status=') ? makeJsonResponse({ data: [] }) : (undefined as unknown as Response)
+    );
   });
 
   it('renders Update and Uninstall buttons enabled on Windows', async () => {
@@ -89,9 +106,7 @@ describe('DeviceSoftwareInventory action buttons', () => {
   });
 
   it('queues an update via POST /devices/:id/software/update and shows success toast', async () => {
-    fetchWithAuthMock
-      .mockResolvedValueOnce(makeJsonResponse(SOFTWARE_FIXTURE))
-      .mockResolvedValueOnce(makeJsonResponse({ success: true, commandId: 'cmd-1', action: 'update' }));
+    mockApi({ ok: true, body: { success: true, commandId: 'cmd-1', action: 'update' } });
 
     render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
 
@@ -185,9 +200,7 @@ describe('DeviceSoftwareInventory action buttons', () => {
   });
 
   it('shows confirmation dialog for Uninstall and only POSTs after confirm', async () => {
-    fetchWithAuthMock
-      .mockResolvedValueOnce(makeJsonResponse(SOFTWARE_FIXTURE))
-      .mockResolvedValueOnce(makeJsonResponse({ success: true, commandId: 'cmd-2', action: 'uninstall' }));
+    mockApi({ ok: true, body: { success: true, commandId: 'cmd-2', action: 'uninstall' } });
 
     render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
 
@@ -196,8 +209,8 @@ describe('DeviceSoftwareInventory action buttons', () => {
 
     // Dialog appears
     expect(await screen.findByText('Uninstall Google Chrome?')).toBeTruthy();
-    // Still no second fetch yet
-    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    // Still no POST yet
+    expect(postCalls()).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId('confirm-uninstall'));
 
@@ -219,9 +232,7 @@ describe('DeviceSoftwareInventory action buttons', () => {
   });
 
   it('shows an error toast when the API returns a failure for update', async () => {
-    fetchWithAuthMock
-      .mockResolvedValueOnce(makeJsonResponse(SOFTWARE_FIXTURE))
-      .mockResolvedValueOnce(makeJsonResponse({ error: 'Device offline' }, false, 503));
+    mockApi({ ok: false, status: 503, body: { error: 'Device offline' } });
 
     render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
 
@@ -250,7 +261,111 @@ describe('DeviceSoftwareInventory action buttons', () => {
     await waitFor(() => {
       expect(screen.queryByText('Uninstall Google Chrome?')).toBeNull();
     });
-    // No second fetch
-    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    // Nothing was POSTed
+    expect(postCalls()).toHaveLength(0);
+  });
+});
+
+
+describe('DeviceSoftwareInventory uninstall outcome', () => {
+  const route = (opts: {
+    commandPolls: Array<Record<string, unknown>>;
+    running?: Array<Record<string, unknown>>;
+  }) => {
+    let poll = 0;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === 'POST') {
+        return makeJsonResponse({ success: true, commandId: 'cmd-9', action: 'uninstall' });
+      }
+      if (u.includes('/commands?status=pending')) return makeJsonResponse({ data: opts.running ?? [] });
+      if (u.includes('/commands?status=sent')) return makeJsonResponse({ data: [] });
+      if (u.includes('/commands/cmd-9')) {
+        const next = opts.commandPolls[Math.min(poll++, opts.commandPolls.length - 1)];
+        return makeJsonResponse({ data: { id: 'cmd-9', type: 'software_uninstall', ...next } });
+      }
+      return makeJsonResponse(SOFTWARE_FIXTURE);
+    });
+  };
+
+  const startUninstall = async () => {
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByTestId('software-uninstall-sw-chrome'));
+    fireEvent.click(await screen.findByTestId('confirm-uninstall'));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows Uninstalling… while the command is pending, then succeeded and refreshes the list', async () => {
+    route({ commandPolls: [{ status: 'sent' }, { status: 'completed', result: { status: 'completed' } }] });
+    await startUninstall();
+
+    expect(await screen.findByTestId('software-uninstall-status-sw-chrome')).toHaveTextContent('Uninstalling');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('software-uninstall-status-sw-chrome')).toHaveTextContent('Uninstalled')
+    );
+    expect(showToastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success', message: expect.stringContaining('Google Chrome') })
+    );
+    // inventory was re-fetched after completion
+    const inventoryFetches = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).includes('/software?limit='));
+    expect(inventoryFetches.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('shows the stored failure reason as text, never HTML', async () => {
+    const reason = 'msiexec exited with code 1603 <img src=x onerror=alert(1)>';
+    route({ commandPolls: [{ status: 'failed', result: { status: 'failed', error: reason } }] });
+    await startUninstall();
+    await screen.findByTestId('software-uninstall-status-sw-chrome');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+
+    const status = await screen.findByTestId('software-uninstall-status-sw-chrome');
+    await waitFor(() => expect(status).toHaveTextContent('Uninstall failed'));
+    const detail = await screen.findByTestId('software-uninstall-error-sw-chrome');
+    expect(detail.textContent).toContain(reason);
+    expect(detail.querySelector('img')).toBeNull();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('restores the pending state after a reload from the device queue', async () => {
+    route({
+      commandPolls: [{ status: 'sent' }],
+      running: [{ id: 'cmd-9', type: 'software_uninstall', status: 'pending', payload: { name: 'Google Chrome', version: '125.0.6422.142' } }],
+    });
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+
+    expect(await screen.findByTestId('software-uninstall-status-sw-chrome')).toHaveTextContent('Uninstalling');
+    expect(screen.getByTestId('software-uninstall-sw-chrome')).toBeDisabled();
+  });
+
+  it('stops showing Uninstalling when the stored command can no longer be read (404)', async () => {
+    let n = 0;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === 'POST') return makeJsonResponse({ success: true, commandId: 'cmd-9', action: 'uninstall' });
+      if (u.includes('/commands?status=')) return makeJsonResponse({ data: [] });
+      if (u.includes('/commands/cmd-9')) { n++; return makeJsonResponse({ error: 'Command not found' }, false, 404); }
+      return makeJsonResponse(SOFTWARE_FIXTURE);
+    });
+    await startUninstall();
+    await screen.findByTestId('software-uninstall-status-sw-chrome');
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await waitFor(() =>
+      expect(screen.getByTestId('software-uninstall-status-sw-chrome')).toHaveTextContent('Uninstall failed')
+    );
+    // polling stopped once the state became terminal
+    const seen = n;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(n).toBe(seen);
   });
 });

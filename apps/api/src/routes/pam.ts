@@ -69,6 +69,7 @@ import {
   validateRuleShape,
 } from '../services/pamPolicySchemas';
 import { assertApprovalAssurance, StepUpRequiredError, ReauthRequiredError } from '../services/authenticatorAssurance';
+import { stepUpRequiredBody } from '../services/stepUpRequiredBody';
 import { generateApprovalAssertionOptions } from '../services/approverWebAuthn';
 import { requireCurrentPasswordStepUp, requireFreshMfaStepUp } from './auth/helpers';
 import {
@@ -781,7 +782,7 @@ pamRoutes.post(
       if (err instanceof StepUpRequiredError) {
         // Phase 4: an enforcing policy requires a higher assurance than this
         // approve achieved. Only ever thrown for an approve — a deny is exempt.
-        return c.json({ success: false, error: 'step_up_required', requiredLevel: err.requiredLevel }, 403);
+        return c.json({ success: false, ...stepUpRequiredBody(err) }, 403);
       }
       if (err instanceof ReauthRequiredError) {
         // Critical (L4) approve with a valid signature but no fresh re-auth —

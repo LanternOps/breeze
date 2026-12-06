@@ -161,6 +161,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "Assistente IA",
+    "aiReplyApprovedBy": "approvato da {{name}}",
     "empty": "Ancora nessuna attività.",
     "commentDeleted": "{{author}} — eliminato",
     "commentFallback": "Un commento",
@@ -633,7 +635,38 @@
       "sendFailed": "Impossibile inviare la bozza dell’IA.",
       "sent": "Bozza inviata",
       "discardFailed": "Impossibile scartare la bozza dell’IA.",
-      "discarded": "Bozza scartata"
+      "discarded": "Bozza scartata",
+      "sendAsAi": "Invia come assistente IA",
+      "sendingAsAi": "Invio in corso…",
+      "reviewHint": "Inviata come assistente IA, approvata da te",
+      "recipient": "A: {{recipient}}",
+      "notApprover": "Non puoi approvare questa risposta. Usa Invia come me.",
+      "heldTitle": "Non inviata come assistente IA",
+      "stepUpHint": "Conferma sul tuo dispositivo di approvazione per inviare.",
+      "stepUpNeedsDevice": "Configura un dispositivo di approvazione per inviare come assistente IA, oppure usa Invia come me.",
+      "pendingSent": "Approvata. La risposta apparirà tra un attimo.",
+      "hold": {
+        "reply_requester_unverified": "L'identità del richiedente non è verificata, quindi deve rispondere un tecnico.",
+        "reply_sensitive_topic": "Il ticket menziona un argomento sensibile, quindi deve rispondere un tecnico.",
+        "reply_class_not_allowed": "L'assistente IA non può inviare questo tipo di risposta.",
+        "reply_recipient_mismatch": "La risposta non andrebbe al richiedente del ticket, quindi non è stata inviata.",
+        "reply_consecutive_limit": "L'assistente IA ha già inviato diverse risposte di fila su questo ticket.",
+        "reply_daily_cap": "Il limite giornaliero di risposte dell'assistente IA è stato raggiunto.",
+        "reply_loop_suspected": "La conversazione sembra un ciclo automatico, quindi deve rispondere un tecnico.",
+        "reply_multi_requester_ticket": "Questo ticket ha più di un richiedente, quindi deve rispondere un tecnico.",
+        "reply_claim_unsupported": "La bozza afferma qualcosa che il ticket non supporta.",
+        "reply_intent_invalid": "L'approvazione non corrisponde più a questa risposta. Rivedila e riprova.",
+        "reply_mode_inactive": "Le risposte dell'assistente IA non sono più in modalità revisione per questa organizzazione.",
+        "reply_channel_unpinned": "Il canale e-mail di questo ticket non è configurato per le risposte dell'assistente IA.",
+        "reply_content_disallowed": "La risposta contiene un link o un contenuto non consentito."
+      },
+      "replyClass": {
+        "info_request": "Richiede informazioni",
+        "status_update": "Aggiornamento di stato",
+        "fix_confirmation": "Chiede se la correzione ha funzionato",
+        "resolution_summary": "Riepilogo della risoluzione",
+        "other": "Altro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Pubblica come nota privata",
@@ -827,7 +860,7 @@
     "incident": "Incidente",
     "service_request": "Richiesta di servizio",
     "problem": "Problema",
-    "change": "Modifica"
+    "change": "Richiesta di modifica"
   },
   "ticketLinks": {
     "title": "Ticket correlati",
@@ -907,7 +940,14 @@
       "noSla": "Nessun SLA"
     },
     "requester": {
-      "noEmail": "Nessuna email registrata"
+      "noEmail": "Nessuna email registrata",
+      "contactConfirm": {
+        "badge": "Contatto non confermato",
+        "confirm": "Conferma contatto",
+        "hint": "Si applica ai nuovi ticket di questo contatto.",
+        "confirmed": "Contatto confermato",
+        "failed": "Impossibile confermare il contatto."
+      }
     },
     "endpoint": {
       "noDevice": "Nessun dispositivo collegato",
@@ -926,7 +966,19 @@
       "alertCount": "{{count}} avvisi",
       "alertCount_one": "{{count}} avviso",
       "alertCount_other": "{{count}} avvisi",
-      "openDetails": "{{device}}: apri i dettagli del dispositivo"
+      "openDetails": "{{device}}: apri i dettagli del dispositivo",
+      "link": {
+        "confirmedBy": "Confermato da {{name}} {{ago}}",
+        "confirmedBySomeone": "Confermato {{ago}}",
+        "fromAlert": "Dall’avviso",
+        "unconfirmedAi": "Scelto dall’IA. Non confermato.",
+        "unconfirmedApi": "Impostato da un’integrazione. Non confermato.",
+        "unconfirmedOther": "Non confermato.",
+        "confirm": "Conferma dispositivo",
+        "confirmedToast": "Dispositivo confermato",
+        "confirmFailed": "Impossibile confermare il dispositivo.",
+        "changed": "Il dispositivo è cambiato. Ricontrollalo prima di confermare."
+      }
     },
     "details": {
       "properties": "Proprietà",
@@ -941,6 +993,24 @@
       "linkCount_one": "{{count}} collegato",
       "linkCount_other": "{{count}} collegati",
       "approvals": "Approvazioni"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnosi con IA",
+    "diagnose": "Diagnostica",
+    "tryAgain": "Riprova",
+    "limitReached": "Questo ticket ha usato le sue 3 esecuzioni di diagnosi.",
+    "refused": {
+      "device_link_untrusted": "Conferma prima il dispositivo di questo ticket.",
+      "no_device": "Collega prima un dispositivo a questo ticket.",
+      "stage_disabled": "La diagnosi con IA non è attiva per questa organizzazione.",
+      "agent_off": "L'agente helpdesk è disattivato per questa organizzazione.",
+      "run_active": "Una diagnosi è già in corso.",
+      "ticket_run_ceiling": "Questo ticket ha usato le sue 3 esecuzioni di diagnosi.",
+      "ticket_closed": "Questo ticket è risolto o chiuso.",
+      "ticket_work_run_active": "Una diagnosi è già in corso.",
+      "ticket_work_ceiling": "Questo ticket ha usato le sue 3 esecuzioni di diagnosi.",
+      "other": "Impossibile avviare la diagnosi con IA."
     }
   }
 }

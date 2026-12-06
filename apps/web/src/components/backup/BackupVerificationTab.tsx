@@ -15,6 +15,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { friendlyFetchError } from '../../lib/utils';
 import { formatBytes } from './backupDashboardHelpers';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import '../../lib/i18n';
 
 type VerificationType = 'integrity' | 'test_restore';
@@ -280,7 +281,9 @@ export default function BackupVerificationTab({
               ) : (
                 <Play className="h-4 w-4" />
               )}
-              {t('backupVerificationTab.testRestore')} </button>
+              {t('backupVerificationTab.testRestore')}
+              <MaturityBadge feature="backup_test_restore" />
+            </button>
             <button
               type="button"
               onClick={fetchData}

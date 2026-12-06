@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Tabs, TabItem, Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 The Breeze agent is a single Go binary (~8 MB) with no runtime dependencies. It runs as a system service and communicates with your Breeze server over HTTPS/WSS. Deploying to a whole fleet with GPO, Intune, or JAMF? See the [Mass Deployment guide](/migration/mass-deployment/).
 
@@ -61,6 +62,8 @@ clear message instead of installing a binary that can't run.
 </Aside>
 
 ### Supported Linux Distributions
+
+<BetaNote feature="linux_agent" detail="The Linux agent runs as a systemd service on amd64 and arm64. The table below lists what works on each distribution, and remote desktop needs an X11 session." />
 
 The Linux agent is a statically linked binary, so it runs on any amd64 or
 arm64 distribution, and it is installed as a **systemd** service. What works

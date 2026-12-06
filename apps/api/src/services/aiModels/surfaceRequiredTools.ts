@@ -18,6 +18,10 @@ export interface RunFloorRef { profile: AiAgentRunProfile; taskId?: string | nul
 const REQUIRED_BY_RUN_PROFILE: Readonly<Partial<Record<AiAgentRunProfile, readonly string[]>>> = {
   // troubleshootProfile.ts: the run proposes commands and scripts (forced shadow).
   device_troubleshooting: ['execute_command', 'run_script'],
+  // ticketWorkProfile.ts: the reads are the point of a ticket diagnosis; its
+  // proposable tools depend on the helpdesk agent's allowlist, so they cannot
+  // be a floor (#4176 W04).
+  ticket_work: ['get_device_details', 'get_device_health', 'get_device_events'],
 };
 
 /** Static floors. `ai_agents` is per run: see `requiredToolsFor`. */

@@ -13,7 +13,20 @@ import { gateRestoreCommand, restoreIntegrityResponse } from './restoreIntegrity
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
 
 import { resolveScopedOrgId } from './helpers';
-import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice, effectiveBackupModes } from '../../services/featureConfigResolver';
+import { hypervCheckpointEnabledForOrg } from '../../services/backupHypervCheckpointFlag';
+import {
+  hypervMethodFromResolvedConfig,
+  hypervMethodPayload,
+  type HypervMethodFields,
+  type HypervMethodPayload,
+} from '../../services/hypervBackupMethod';
+import { hypervRestoreRouting } from '../../services/hypervRestoreRouting';
+import {
+  resolveAllBackupAssignedDevices,
+  resolveBackupConfigForDevice,
+  effectiveBackupModes,
+  hypervStagingDirFromSettings,
+} from '../../services/featureConfigResolver';
 import { backupCommandResultSchema } from './resultSchemas';
 import { describeZodIssues } from '../../lib/zodIssues';
 import {
@@ -44,7 +57,14 @@ import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
-import { isBackupWriteHelperUpdateRequiredError } from '../../services/backupWriteHelperGate';
+import {
+  isBackupWriteHelperUpdateRequiredError,
+  isHypervCheckpointHelperUpdateRequiredError,
+  isHypervStagingHelperUpdateRequiredError,
+} from '../../services/backupWriteHelperGate';
+
+/** An on-demand request for the checkpoint method the rollout flag does not allow for the org (#13125 W07a). */
+export const HYPERV_CHECKPOINT_DISABLED_ERROR = 'The checkpoint backup method is not enabled for this organization.';
 
 const deviceIdParamSchema = z.object({
   deviceId: z.string().guid(),
@@ -126,6 +146,39 @@ hypervRoutes.get(
       );
 
     return c.json({ vms, total: vms.length });
+  }
+);
+
+// ── GET /hyperv/checkpoint-availability — checkpoint method rollout ────────
+// Answers whether the checkpoint backup method may be chosen for one
+// organization the caller can access (#13125 W07a). Never part of the public
+// /config route: during a canary the answer differs per organization. With no
+// orgId an organization-scoped caller is answered for its own organization; a
+// partner or system caller (a partner-level policy) gets true only when the
+// flag is `on`.
+
+const checkpointAvailabilityQuerySchema = z.object({
+  orgId: z.string().guid().optional(),
+});
+
+hypervRoutes.get(
+  '/checkpoint-availability',
+  requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action),
+  zValidator('query', checkpointAvailabilityQuerySchema),
+  (c) => {
+    const auth = c.get('auth');
+    if (!auth) {
+      return c.json({ error: 'Not authenticated' }, 401);
+    }
+    const { orgId } = c.req.valid('query');
+    if (orgId === undefined) {
+      const ownOrgId = auth.scope === 'organization' ? resolveScopedOrgId(auth) : null;
+      return c.json({ data: { available: hypervCheckpointEnabledForOrg(ownOrgId ?? null) } });
+    }
+    if (resolveScopedOrgId(auth, orgId) !== orgId) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+    return c.json({ data: { available: hypervCheckpointEnabledForOrg(orgId) } });
   }
 );
 
@@ -320,7 +373,13 @@ hypervRoutes.post(
     // context commits when it returns, before anything is dispatched.
     const phase1 = await withAuthDbAccessContext(auth, async (): Promise<
       | { response: Response }
-      | { backupJob: { id: string }; configId: string; destination: BackupWriteCommandDestination }
+      | {
+        backupJob: { id: string };
+        configId: string;
+        destination: BackupWriteCommandDestination;
+        stagingDir: string | undefined;
+        methodPayload: HypervMethodPayload | Record<string, never>;
+      }
     > => {
       const authorization = await authorizeRouteResilienceResources(c, orgId, [
         { kind: 'device', id: payload.deviceId, role: 'source' },
@@ -330,6 +389,22 @@ hypervRoutes.post(
       const resolvedConfig = await resolveBackupConfigForDevice(payload.deviceId);
       if (!resolvedConfig?.configId) {
         return { response: c.json({ error: 'A provider-backed backup configuration is required on this device' }, 400) };
+      }
+
+      // Backup method (#13125 W07a): the request's, else the device policy's.
+      // The crash-consistent permission only ever comes from a policy that
+      // itself chose the checkpoint method.
+      const policyMethod = hypervMethodFromResolvedConfig(resolvedConfig);
+      const methodFields: HypervMethodFields = payload.method
+        ? {
+          method: payload.method,
+          crashConsistentFallback: policyMethod.method === 'checkpoint' && policyMethod.crashConsistentFallback,
+        }
+        : policyMethod;
+      if (payload.method === 'checkpoint' && !hypervCheckpointEnabledForOrg(orgId)) {
+        return {
+          response: c.json({ error: HYPERV_CHECKPOINT_DISABLED_ERROR, code: 'hyperv_checkpoint_disabled' }, 409),
+        };
       }
 
       // D20b item A: the helper only builds a manager from the command payload
@@ -372,10 +447,18 @@ hypervRoutes.post(
       if (!backupJob) {
         return { response: c.json({ error: 'Failed to create backup job' }, 500) };
       }
-      return { backupJob, configId: resolvedConfig.configId, destination };
+      return {
+        backupJob,
+        configId: resolvedConfig.configId,
+        destination,
+        // The device policy's Hyper-V staging location (#13125 W03). The
+        // request cannot override it.
+        stagingDir: hypervStagingDirFromSettings(resolvedConfig.settings),
+        methodPayload: hypervMethodPayload(methodFields, orgId),
+      };
     });
     if ('response' in phase1) return phase1.response;
-    const { backupJob, configId, destination } = phase1;
+    const { backupJob, configId, destination, stagingDir, methodPayload } = phase1;
 
     // Phase 2 — dispatch the now-committed job, holding no context. The
     // precheck opens its own short one, so it is told which organization this
@@ -395,14 +478,26 @@ hypervRoutes.post(
         ...backupWriteCredentialPayload(configId, orgId, destination),
         vmName: payload.vmName,
         consistencyType: payload.consistencyType,
+        ...(stagingDir ? { stagingDir } : {}),
+        // Empty unless the checkpoint method applies and the flag allows the org.
+        ...methodPayload,
       },
       { userId: auth?.user?.id, timeoutMs: 600000, expectedOrgId: orgId } // 10 min for large VMs
     );
 
     // Refused before a command row existed: the device's backup helper cannot
-    // write through a storage session. The job fails with the same message the
-    // operator sees, and the answer is a conflict the operator can act on.
-    if (result.status === 'failed' && isBackupWriteHelperUpdateRequiredError(result.error)) {
+    // write through a storage session, cannot honour the policy's Hyper-V
+    // staging location, or cannot run the checkpoint method. The job fails
+    // with the same message the operator sees, and the answer is a conflict
+    // the operator can act on.
+    if (
+      result.status === 'failed'
+      && (
+        isBackupWriteHelperUpdateRequiredError(result.error)
+        || isHypervStagingHelperUpdateRequiredError(result.error)
+        || isHypervCheckpointHelperUpdateRequiredError(result.error)
+      )
+    ) {
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return c.json({ error: result.error, reason: 'helper_update_required' }, 409);
     }
@@ -480,6 +575,7 @@ hypervRoutes.post(
       details: {
         vmName: payload.vmName,
         consistencyType: payload.consistencyType,
+        ...('backupMethod' in methodPayload ? { backupMethod: methodPayload.backupMethod } : {}),
       },
     });
 
@@ -501,7 +597,11 @@ hypervRoutes.post(
 function mapDispatchErrorStatus(error: string): number {
   // Both are states of the target device the operator can act on, not
   // dispatch failures.
-  return error.startsWith('Device is ') || isBackupHelperUpdateRequiredError(error) || isRestoreHelperUpdateRequiredError(error)
+  return error.startsWith('Device is ')
+    || isBackupHelperUpdateRequiredError(error)
+    || isRestoreHelperUpdateRequiredError(error)
+    || isHypervStagingHelperUpdateRequiredError(error)
+    || isHypervCheckpointHelperUpdateRequiredError(error)
     ? 409
     : 502;
 }
@@ -533,6 +633,7 @@ hypervRoutes.post(
       .select({
         id: backupSnapshots.id,
         providerSnapshotId: backupSnapshots.snapshotId,
+        deviceId: backupSnapshots.deviceId,
         metadata: backupSnapshots.metadata,
         configId: backupSnapshots.configId,
       })
@@ -549,12 +650,11 @@ hypervRoutes.post(
       return c.json({ error: 'Snapshot not found' }, 404);
     }
 
-    const metadata =
-      snapshot.metadata && typeof snapshot.metadata === 'object' && !Array.isArray(snapshot.metadata)
-        ? snapshot.metadata as Record<string, unknown>
-        : {};
-    if (metadata.backupKind !== 'hyperv_export') {
-      return c.json({ error: 'Snapshot is not a Hyper-V export artifact' }, 400);
+    // Either Hyper-V kind restores, whatever the checkpoint rollout flag says
+    // (#13125 W07a); a checkpoint restore carries its kind for the helper gate.
+    const routing = hypervRestoreRouting(snapshot, payload.deviceId);
+    if (!routing.ok) {
+      return c.json({ error: routing.error }, 400);
     }
 
     // D20b item D: the helper builds its read provider from the RESTORE
@@ -598,6 +698,10 @@ hypervRoutes.post(
     });
     if (!integrity.ok) return restoreIntegrityResponse(c, integrity);
 
+    // The restore stages on the TARGET host, so its policy's Hyper-V staging
+    // location applies (#13125 W03); none when no backup policy governs it.
+    const stagingDir = hypervStagingDirFromSettings((await resolveBackupConfigForDevice(payload.deviceId))?.settings);
+
     const queued = await dispatchTrackedDbRestore({
       ...(integrity.commandId ? { commandId: integrity.commandId } : {}),
       orgId,
@@ -613,6 +717,8 @@ hypervRoutes.post(
         vmName: payload.vmName,
         generateNewId: payload.generateNewId,
         ...backupReadCredentialPayload(snapshot.configId!, orgId, backupProviderConfig.provider),
+        ...(stagingDir ? { stagingDir } : {}),
+        ...routing.kindPayload,
       }),
     });
 
@@ -630,6 +736,8 @@ hypervRoutes.post(
         vmName: payload.vmName,
         commandId: queued.command.id,
         restoreJobId: queued.restoreJobId,
+        ...(routing.kindPayload.backupKind ? { backupKind: routing.backupKind } : {}),
+        ...(routing.warnings.length > 0 ? { warnings: routing.warnings } : {}),
       },
     });
 
@@ -641,6 +749,7 @@ hypervRoutes.post(
         deviceId: payload.deviceId,
         snapshotId: snapshot.id,
         vmName: payload.vmName,
+        ...(routing.warnings.length > 0 ? { warnings: routing.warnings } : {}),
       },
     }, 202);
   }

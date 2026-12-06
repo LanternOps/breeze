@@ -219,7 +219,14 @@ func (h *Heartbeat) startTimeSync() {
 			r.running = false
 			h.mu.Unlock()
 			if err != nil && r.ctx.Err() == nil {
-				log.Warn("time sync cycle failed", "error", err)
+				// The first-run timer is not tied to the tick, so one cycle
+				// can run while parked (#8318 D-1a); that is expected, not a
+				// failure worth a shipped warning.
+				logAt := log.Warn
+				if errors.Is(err, errParkedDeferral) {
+					logAt = log.Debug
+				}
+				logAt("time sync cycle failed", "error", err)
 			}
 		}
 	}()

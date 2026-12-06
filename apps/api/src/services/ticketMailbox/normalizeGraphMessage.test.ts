@@ -3,6 +3,7 @@ import { normalizeGraphMessage } from './normalizeGraphMessage';
 import { MAX_BODY_BYTES } from './normalizeGmailMessage';
 import type { GraphMessage } from './graphMailClient';
 import type { ArcEvaluation } from './arcSeal';
+import { senderAuthNamesSender } from '../inboundEmail/requesterVerification';
 
 const msg: GraphMessage = {
   id: 'AAA-graph-id',
@@ -98,7 +99,18 @@ describe('normalizeGraphMessage', () => {
 
   it('extracts a full sender-auth verdict (dmarc=pass -> verified)', () => {
     const n = normalizeGraphMessage(msg, 'partner-9', 'support@a.com');
-    expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'x.com' });
+    expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'mailbox-domain-stamp', authenticatedDomain: 'x.com' });
+    expect(n.raw).toMatchObject({ senderAuthSource: 'mailbox-domain-stamp' });
+  });
+
+  // #12388: Exchange does not write a mailbox-domain Authentication-Results
+  // line, so on mail Exchange did not mark external that line can be the
+  // sender's own. It still passes the R4 gate (unchanged), but it names no
+  // sender: never a contact stamp or a matched requester.
+  it('lane: a mailbox-domain line is tagged mailbox-domain-stamp and does not name the sender', () => {
+    const n = normalizeGraphMessage(msg, 'partner-9', 'support@a.com');
+    expect(n.senderAuth?.source).toBe('mailbox-domain-stamp');
+    expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(false);
   });
 
   it.each([
@@ -206,8 +218,8 @@ describe('normalizeGraphMessage', () => {
       expect(n.senderAuth?.authenticatedDomain).toBeNull();
     });
 
-    it('does not mark DMARC-verified or unverified mail with an audit source', () => {
-      expect(normalizeGraphMessage(msg, 'partner-9', 'support@a.com').raw).not.toHaveProperty('senderAuthSource');
+    it('records a mailbox-domain pass as such, and unverified mail with no audit source', () => {
+      expect(normalizeGraphMessage(msg, 'partner-9', 'support@a.com').raw).toMatchObject({ senderAuthSource: 'mailbox-domain-stamp' });
       expect(normalizeGraphMessage(internal([]), 'partner-9', 'support@a.com').raw).not.toHaveProperty('senderAuthSource');
     });
 
@@ -315,7 +327,12 @@ describe('normalizeGraphMessage', () => {
         { name: 'X-MS-Exchange-Organization-AuthAs', value: 'Internal' },
         { name: 'X-MS-Exchange-Organization-MessageDirectionality', value: 'Originating' },
       ]), 'partner-9', 'support@a.com');
-      expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'a.com' });
+      expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'mailbox-domain-stamp', authenticatedDomain: 'a.com' });
+    });
+
+    it('lane: exchange-internal does not name the sender', () => {
+      const n = normalizeGraphMessage(internal(INTERNAL_HEADERS), 'partner-9', 'support@a.com');
+      expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(false);
     });
   });
 
@@ -349,6 +366,8 @@ describe('normalizeGraphMessage', () => {
         const n = run([...external, eopPass]);
         expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'exchange-online', authenticatedDomain: 'x.com' });
         expect(n.raw).toMatchObject({ senderAuthSource: 'exchange-online' });
+        // lane: Exchange's own DMARC verdict for the From domain names the sender.
+        expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(true);
         expect(n.senderAuthConsulted).toBeUndefined();
       });
 
@@ -514,6 +533,8 @@ describe('normalizeGraphMessage', () => {
         const n = run([...external, eopFail, originalResults], verifiedArc());
         expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'unknown', verified: true, source: 'trusted-arc-sealer', authenticatedDomain: 'x.com' });
         expect(n.raw).toMatchObject({ senderAuthSource: 'trusted-arc-sealer' });
+        // lane: a verified seal's verdict for the From domain names the sender.
+        expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(true);
       });
 
       it('does not align a sealed DKIM pass on the signature\'s header.i', () => {

@@ -132,6 +132,7 @@ import type { Context } from 'hono';
 import { createHash } from 'crypto';
 
 import { db, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { getRedis, rateLimiter } from '../services';
 import { createAuditLogAsync } from '../services/auditService';
 import { getTrustedClientIp, trustsForwardedHeadersFrom } from '../services/clientIp';
@@ -422,6 +423,29 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(getAgentTenantState).toHaveBeenCalledWith('org-1');
+  });
+
+  it.each([
+    ['the request-long org wrap', undefined],
+    ['a self-managed route (no wrap)', '/api/v1/agents/agent-1/reliability'],
+  ])('never enters the request statement budget (device client): %s', async (_label, path) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      buildSelectMock([makeDevice()]);
+      vi.mocked(getAgentTenantState).mockResolvedValue('active');
+      const c = createContext({ token: VALID_TOKEN, ...(path ? { path } : {}) });
+      let seen: number | undefined = -1;
+      const next = vi.fn(async () => { seen = getRequestStatementBudgetMs(); });
+
+      await agentAuthMiddleware(c, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(seen).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 
   // #1105 — the reliability ingest route self-manages a short org-scoped

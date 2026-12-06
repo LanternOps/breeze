@@ -85,6 +85,10 @@ vi.mock('../db/schema/mobile', () => ({
 }));
 vi.mock('../services/ticketMailbox/resolveOutboundMailbox', () => ({ resolveOutboundMailbox: resolveMailboxMock }));
 vi.mock('../services/ticketMailbox/graphReplySender', () => ({ sendThreadedReply: sendThreadedMock, sendNewMail: sendNewMock }));
+// W07 (#4176): the AI reply collector, so a test can hand the send loop an AI
+// payload on a Graph lane (which the real collector withholds first).
+const collectAiReplyEmailMock = vi.hoisted(() => vi.fn());
+vi.mock('./ticketAiReplyMail', () => ({ collectAiReplyEmail: collectAiReplyEmailMock }));
 vi.mock('../services/inboundEmail/commentNotificationPortalHref', () => ({
   resolveCommentNotificationPortalHref: resolvePortalHrefMock,
 }));
@@ -117,6 +121,23 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(sendThreadedMock).toHaveBeenCalledWith(MAILBOX, 'orig-1', expect.stringContaining('<!doctype html>'));
     expect(sendNewMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  // W07 (#4176): the send loop's last line of defence. The collector withholds
+  // an AI reply on an unpinned Graph lane; if one ever reached the loop, the
+  // Graph lane must refuse it rather than let createReply pick its recipients.
+  it('graph lane refused for an AI reply while recipients are not pinned', async () => {
+    collectAiReplyEmailMock.mockResolvedValueOnce([{
+      to: 'cust@x.com', subject: 'Re: Printer', html: '<p>x</p>', purpose: 'ticket.customer_notification', trigger: 'internal',
+      partnerId: 'p-1', partnerName: 'Acme', aiReply: true, graphMailbox: { ...MAILBOX, originalMessageId: 'orig-1' },
+    }]);
+    await handleTicketEvent({
+      type: 'ticket.commented', ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: null, eventId: 'evt-ai', payload: { commentId: 'c-1', isPublic: true, aiReplyIntentId: 'intent-1' },
+    } as never).catch(() => undefined);
+    expect(collectAiReplyEmailMock).toHaveBeenCalled();
+    expect(sendThreadedMock).not.toHaveBeenCalled();
+    expect(sendNewMock).not.toHaveBeenCalled();
   });
 
   it('does NOT append the comment body on the Graph path even when fullMessageReply is on', async () => {

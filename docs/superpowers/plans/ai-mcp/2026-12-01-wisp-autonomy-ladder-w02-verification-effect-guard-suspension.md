@@ -321,7 +321,7 @@ W02b: W-A 16a; W-B 15 ∥ 16b ∥ 17; W-C 18.
   - Acknowledgement: first write only outside system scope, on an adverse row, `NEW.wisp_ack_by_user_id = public.breeze_current_user_id()` (non-null); sets `wisp_ack_at := clock_timestamp()`.
   - On a Wisp row whose `OLD.status` is terminal: `executed_at` and `execution_started_at` cannot change.
   - Any other change to the six write-once columns raises `action_intents: wisp lifecycle is write-once`.
-- **`action_intents_wisp_attempt_no_delete()`, BEFORE DELETE:** a Wisp row with `execution_started_at IS NOT NULL` (possibly dispatched) or an unacknowledged adverse row is deletable only in system scope (tenant erasure).
+- **`action_intents_wisp_attempt_no_delete()`, BEFORE DELETE:** a Wisp row with `execution_started_at IS NOT NULL` or `wisp_dispatch` `dispatched` or `indeterminate` (possibly dispatched, acknowledged or not) or an unacknowledged adverse row is deletable only in system scope (tenant erasure).
 - The trigger governs these columns; W01 already freezes status, error code and content, and a blanket terminal-row whitelist would break result retention, secret sealing and FK nulling.
 - Indexes as C10.
 

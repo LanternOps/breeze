@@ -409,8 +409,21 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
   {
     name: 'the socket send primitive refuses non-removal commands for a parked connection',
     file: 'routes/agentWs.ts',
-    anchor: 'export function sendCommandToAgent(',
+    anchor: 'function commandSendRefusal(',
     markers: ['conn.parked', 'isParkedDeliverableCommandType('],
+  },
+  {
+    name: 'the ordinary socket send consults the shared send refusal',
+    file: 'routes/agentWs.ts',
+    anchor: 'export function sendCommandToAgent(',
+    markers: ['commandSendRefusal(conn, command)'],
+  },
+  {
+    // W03b (#12956): the one-shot send of an unattended Wisp attempt.
+    name: 'the one-shot socket send consults the shared send refusal',
+    file: 'routes/agentWs.ts',
+    anchor: 'export function sendCommandToAgentOnce(',
+    markers: ['commandSendRefusal(conn, command)'],
   },
   {
     name: 'the single-row push claim hands the device org type to the shared claim-time eligibility (which cancels non-removal rows for a parked device)',

@@ -953,7 +953,15 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           configUpdate: { type: 'object', nullable: true },
-          upgradeTo: { type: 'string', nullable: true }
+          upgradeTo: { type: 'string', nullable: true },
+          parked: {
+            type: 'boolean',
+            enum: [true],
+            description:
+              'Present (true) only on the minimal beat of a device parked in its partner\'s holding area awaiting assignment; '
+              + 'every agent route outside the parked allow-list answers 403 device_pending_assignment meanwhile. '
+              + 'The full heartbeat never carries it, so a successful beat without it means the device is assigned.'
+          }
         }
       },
 
@@ -3210,10 +3218,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'listDeployKeys',
         tags: ['Devices'],
         summary: 'List the partner\'s holding-area deploy keys',
-        description: 'Every deploy key of the partner, active and unexpired keys first, then the rest, each group newest first (at most 500 rows; every working key is always included), with its limits, use count, last use and optional source CIDRs. Never returns the key or its hash. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Every deploy key of the partner, active and unexpired keys first, then the rest, each group newest first (at most 500 rows; every working key is always included), with its limits, use count, last use, optional source CIDRs and `parkedCount` (live devices whose latest enrollment used it). The response also carries the resolved `partnerId`, `holdingArea` (`parkedCount`, `parkedCap`), `enrollment` (`switchEnabled`, `eligible`, and the `reason` mint and rotate would be refused with, as on `DEPLOY_KEY_NOT_ELIGIBLE`) and the platform `limits` (`maxTtlDays`, `maxUsage`, `maxParked`, `maxActivePerImage`, `maxActivePerPartner`). Never returns the key or its hash. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         responses: {
-          '200': { description: '{ deployKeys: [...] }' },
+          '200': { description: '{ partnerId, deployKeys: [...], holdingArea, enrollment, limits }' },
           '403': { description: 'Gate refusal' },
         },
       },

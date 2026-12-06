@@ -53,7 +53,11 @@ function SupplyMeter({ supply, timezone }: { supply: SupplyReading; timezone: st
         <span className="min-w-0 truncate">{label}</span>
         <span className="shrink-0 tabular-nums">
           {stale ? <StaleReading reading={supply} timezone={timezone} /> : supply.percent === null ? (
-            <span aria-label={t('common:states.unknown')}>{t('common:states.unknown')}</span>
+            supply.levelState === 'ok' ? (
+              <span>{t('networkDeviceDetailPage.printer.someRemaining')}</span>
+            ) : (
+              <span aria-label={t('common:states.unknown')}>{t('common:states.unknown')}</span>
+            )
           ) : (
             <>
               {formatPercent(supply.percent / 100, { maximumFractionDigits: 0 })}

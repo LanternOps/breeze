@@ -77,7 +77,9 @@ export type WispCeilingSnapshot = {
    * #12956: the highest assessment autonomy level the grantor authorized on
    * this revision. On UPDATE, `wisp_grants.assessment_autonomy` may rise above
    * `'ask'` only as far as the current revision pins it
-   * (wisp_grants_update_guard). Absent = `'ask'`. W01 has no writer for it.
+   * (wisp_grants_update_guard). Absent = `'ask'`. Written by the step-up
+   * refresh (`refreshGrant`, W03b): a raise above Ask pins it on the new
+   * revision, an unrelated refresh copies the current pin.
    */
   assessmentAutonomy?: AssessmentAutonomyLevel;
 };

@@ -192,6 +192,27 @@ describe('ApprovalsInbox', () => {
     expect(screen.queryByTestId('approver-assurance-default-notice')).toBeNull();
   });
 
+  it('links a ticket-originated row to its ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: { id: 'ticket-9', number: 'T-0042' } }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    const link = await screen.findByTestId('approval-ticket-link');
+    expect(link).toHaveAttribute('href', '/tickets/ticket-9');
+    expect(link).toHaveTextContent('T-0042');
+  });
+
+  it('renders no ticket link when the row has no ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: null }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    expect(screen.queryByTestId('approval-ticket-link')).toBeNull();
+  });
+
   it('renders pending approval details', async () => {
     render(<ApprovalsInbox />);
 
@@ -335,7 +356,7 @@ describe('ApprovalsInbox', () => {
         'four_eyes',
         // The inbox shows its own "Approved {action} for {org}" toast, so the
         // helper's generic one must be suppressed (#9658: two toasts per click).
-        { silentSuccess: true, mfaRequiredMessage: expect.any(String) },
+        { silentSuccess: true, mfaRequiredMessage: expect.any(String), reauthRequiredMessage: expect.any(String) },
       ),
     );
   });
@@ -448,7 +469,9 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
-  it('surfaces a reauth_required 401 inline as a verification failure too', async () => {
+  // #13133: reauth_required is not a failed scan — retrying the scan can never
+  // clear it. It asks for the critical re-auth (ApprovalsInbox.reauth.test.tsx).
+  it('surfaces a reauth_required 401 inline as a request for the critical re-auth, not a scan failure', async () => {
     intentApprovalsMock.decide.mockRejectedValue(
       new ActionError('Verification failed', 401, undefined, { error: 'reauth_required' }),
     );
@@ -458,7 +481,8 @@ describe('ApprovalsInbox', () => {
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
 
     const error = await screen.findByTestId('approval-error-approval-1');
-    expect(error).toHaveTextContent(/verification/i);
+    expect(error).toHaveTextContent(/critical request/i);
+    expect(error).not.toHaveTextContent(/canceled or failed/i);
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
@@ -606,7 +630,7 @@ describe('ApprovalsInbox', () => {
     // The approver-device notice reads /authenticator/policy once on mount;
     // it is not part of the approvals poll, so count approvals calls only.
     const approvalsCalls = () =>
-      fetchMock.mock.calls.filter(([url]) => !String(url).includes('/authenticator/policy')).length;
+      fetchMock.mock.calls.filter(([url]) => !/\/authenticator\/policy|\/me\/approver-devices/.test(String(url))).length;
     await act(async () => {});
     expect(approvalsCalls()).toBe(2);
 
@@ -1315,7 +1339,9 @@ describe('ApprovalsInbox — "Approve and always allow"', () => {
     await waitFor(() => expect(promoteCalls()).toHaveLength(1));
     // The row's scope rides along: a supervised card must not be pushed onto
     // the four-eyes passkey path by the always-allow flow.
-    expect(intentApprovalsMock.decide).toHaveBeenCalledWith('ap-a', 'approve', undefined, 'supervised');
+    expect(intentApprovalsMock.decide).toHaveBeenCalledWith('ap-a', 'approve', undefined, 'supervised', {
+      reauthRequiredMessage: expect.any(String),
+    });
 
     const decideOrder = intentApprovalsMock.decide.mock.invocationCallOrder[0];
     const promoteCallIndex = fetchMock.mock.calls.findIndex(([url]) =>

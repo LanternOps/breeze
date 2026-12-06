@@ -442,6 +442,7 @@ The tag built images and registered binaries; it does **not** deploy prod or upd
 ### New env vars since the previous release — carry into the droplet compose before deploy
 
 - `AGENT_ECH_ENABLED` (api service; default `true`; added in the release after v0.122.1). `false` makes every agent dial plain on its next connection. It is the kill switch for the ECH rollout (#8869) and never tears down live sockets. Leave unset to ship ECH on. Warning: turning it off strands every device that currently depends on ECH (it dials plain on its next reconnect, goes offline, and turning the switch back on cannot reach it until it is on an unfiltered network).
+- `BREEZE_PREVIEW_FEATURES` (api and worker services, through the `x-api-env` anchor; default empty; added in the release after v0.131.0, #13350). Comma-separated keys of hidden features in the feature maturity registry (`packages/shared/src/featureMaturity.ts`) to make available on that server; unsupported, for testing. With it empty, Cloud Backup, the backup encryption-key list, Hyper-V restore as a new VM, instant boot, device compare, HP warranty collection, the viewer's display picker, session recording links and circuits are unavailable after the deploy, and saved Cloud Backup schedules start no syncs; set a key only if a region must keep that feature. It never stops boot: unknown keys are ignored with a `[config] WARNING` line. Recreate api and worker after changing it (`restart` keeps the old environment).
 
 ### Prerequisite — get SSH access to the droplets
 

@@ -560,6 +560,39 @@ describe('filesystem analysis for a device parked in a holding org', () => {
   });
 });
 
+// #12321 — the continuation copies the earlier command's payload, which a
+// caller supplied. When the queue refuses it, the raw fallback insert must not
+// write a row that carries the server-only BitLocker-suspend key.
+describe('filesystem analysis continuation and the suspendBitLocker fence (#12321)', () => {
+  it('never falls back to a raw insert of a copied payload carrying the key', async () => {
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'refused' } as never);
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\media', depth: 1 }]);
+    selectQueue.push([{ osType: 'windows' }]);
+    selectQueue.push([{ mountPoint: 'D:\\', usedPercent: 5 }]);
+    selectQueue.push([]);
+
+    await handleFilesystemAnalysisCommandResult(
+      {
+        id: '00000000-0000-4000-8000-0000000000cd',
+        deviceId: DEVICE_ID,
+        payload: {
+          scanMode: 'baseline', trigger: 'on_demand', autoContinue: true, resumeAttempt: 0, path: 'D:\\',
+          SuspendBitLocker: true,
+        },
+        createdBy: null,
+      } as never,
+      result(),
+      ORG_ID,
+    );
+
+    const commandInserts = insertValuesMock.mock.calls.filter(
+      ([vals]) => (vals as { type?: string }).type === 'filesystem_analysis',
+    );
+    expect(commandInserts).toEqual([]);
+  });
+});
+
 describe('automatic filesystem_analysis triggers honour the remote-tools policy (#8509)', () => {
   const DENIED = { allowed: false, reason: 'Remote tools are disabled by configuration policy' } as const;
   // The refusal memo is module-level state: give every test its own device.

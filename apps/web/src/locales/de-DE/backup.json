@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Laden...",
     "loadingBackupOverview": "Backup-Übersicht wird geladen...",
-    "alpha": "Alpha",
     "tryAgain": "Versuchen Sie es erneut",
     "activeInstantBoots": "Aktive Sofortstiefel",
     "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden."
@@ -389,7 +388,7 @@
     "selective": "Selektiv",
     "expiresInHours": "Läuft in Stunden ab",
     "optionalTargetConfigJson": "Optionale Zielkonfiguration JSON",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\": \"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"optional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Wird auf dem Token für den Wiederherstellungsagenten gespeichert. Lassen Sie das Feld leer, wenn Sie keine Überschreibungen benötigen.",
     "createToken": "Token erstellen",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Das Klartext-Token wird nur einmal zurückgegeben. Kopieren Sie den Befehl daher sofort nach der Erstellung.",
@@ -772,7 +771,8 @@
     "rebuildErrorSnapshotNotFound": "Dieser Snapshot existiert nicht mehr. Laden Sie die Seite neu und wählen Sie einen anderen Snapshot.",
     "rebuildErrorHostNotFound": "Der ausgewählte Rebuild-Host existiert nicht mehr. Wählen Sie einen anderen Host.",
     "enterAVmNameToContinue": "Geben Sie einen VM-Namen ein, um fortzufahren.",
-    "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten."
+    "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
+    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot."
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -848,7 +848,8 @@
     "executeErrorInvalidSourceReference": "Start nicht möglich: Eine Wiederherstellungsgruppe verweist auf eine Wiederherstellungsquelle, die keine gültige Kennung ist. Bearbeiten Sie die Gruppe und wählen Sie die Quelle erneut aus.",
     "executeErrorInvalidStepConfig": "Start nicht möglich: Eine Wiederherstellungsgruppe hat eine ungültige Schrittkonfiguration. Bearbeiten Sie die Gruppe und korrigieren Sie ihre Einstellungen.",
     "executeErrorResourceNotFound": "Start nicht möglich: Ein von diesem Plan referenzierter Snapshot existiert nicht mehr. Bearbeiten Sie die betroffene Gruppe und wählen Sie einen aktuellen Snapshot.",
-    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert."
+    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert.",
+    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",
@@ -1034,6 +1035,13 @@
     "hypervConsistencyLabel": "Konsistenz",
     "hypervConsistencyApp": "Anwendungskonsistent (VSS)",
     "hypervConsistencyCrash": "Absturzkonsistent",
+    "hypervMethodLabel": "Sicherungsmethode",
+    "hypervMethodExport": "Export (kopiert die VM zuerst lokal)",
+    "hypervMethodCheckpoint": "Checkpoint (keine lokale Kopie)",
+    "hypervMethodHelp": "Checkpoint erstellt einen Produktionscheckpoint und lädt die Datenträger der VM von ihrem aktuellen Speicherort hoch. Einige VMs können ihn nicht verwenden (Pass-through- oder freigegebene Datenträger, Hyper-V Replica); diese Sicherungen schlagen mit Angabe des Grundes fehl.",
+    "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
+    "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
+    "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
     "hypervExcludeVmsLabel": "VMs ausschließen",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Keine VMs ausgeschlossen.",
@@ -1136,6 +1144,7 @@
       "history": "Letzte 28 Tage",
       "errors": "Fehler",
       "verifiedBootable": "Startfähigkeit geprüft",
+      "lastTestRestore": "Letzte Testwiederherstellung",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1143,6 +1152,14 @@
       "failed": "Fehlgeschlagen",
       "never_run": "Nie ausgeführt",
       "not_applicable": "k. A."
+    },
+    "testRestore": {
+      "passed": "Bestanden",
+      "failed": "Fehlgeschlagen",
+      "partial": "Teilweise",
+      "pending": "Ausstehend",
+      "running": "Läuft",
+      "never": "Nie"
     },
     "dataSource": {
       "files": "Dateien & Ordner",
@@ -1241,6 +1258,10 @@
     "storage": {
       "label": "Speicherproblem",
       "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Testen Sie die Speicherkonfiguration und prüfen Sie deren Anmeldedaten und freien Speicherplatz."
+    },
+    "staging_volume_low": {
+      "label": "Staging-Laufwerk fast voll",
+      "hint": "Auf dem Hyper-V-Host war nicht genug Platz für die temporäre Kopie, die er vor dem Hochladen von jeder VM anlegt. Geben Sie auf dem in der Meldung genannten Volume Speicherplatz frei, oder verlegen Sie das Staging auf ein Volume mit mehr Platz (siehe die Dokumentation zur Hyper-V-Sicherung)."
     },
     "agent": {
       "label": "Agent-Problem",

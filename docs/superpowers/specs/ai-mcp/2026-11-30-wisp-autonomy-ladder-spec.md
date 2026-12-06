@@ -15,6 +15,8 @@ related: "#12958, #12951, #12952, #12950, #12955, #12945, #12942, #11990 (PR #11
 
 # Wisp autonomy ladder
 
+> **2026-12-02, wave 3 split** (`docs/superpowers/plans/ai-mcp/2026-12-02-wisp-autonomy-ladder-w03a-evidence-and-promotion.md`, `docs/superpowers/plans/ai-mcp/2026-12-02-wisp-autonomy-ladder-w03b-acting.md`): wave 3 is two waves. **W3a** builds the evidence and the promotion and acts on nothing: a fix earns credit only when wave 2's verdict is `held` and a single-service read sent after the restart proves it running; a Wisp promotion is a two-person record in its own table, valid only while no Wisp failure follows it. **W3b** acts: assessments stay forced shadow and a Wisp-specific allowance decides; the last check runs at the delivery claim, and its commit is the cutoff after which a withdrawal cannot stop the send.
+>
 > **2026-12-01, wave 2 plan:** the effect guard (§4.6) now promises one live proposal per effect, not one per outage, and suspension (§4.5) lasts until a person acknowledges the failures. Identifying an outage meant rebuilding it from monitoring samples that expire; the simpler rule fails closed (`docs/superpowers/plans/ai-mcp/2026-12-01-wisp-autonomy-ladder-w02-verification-effect-guard-suspension.md`, D3).
 
 Wisp proposes a fix. The level decides who may accept it: nobody, a person, or Breeze's policy on the person's behalf. There are four levels, and the top one, Full auto, is for customers who choose to give Wisp complete control.
@@ -128,7 +130,7 @@ Each of these is correct for a system in which a person approves every card. Ful
 - **The automatic drop to asking only covers operations that earned trust.** The demoter removes a key from the org's supervised list and returns without writing when the key is not there (`supervisedKeyDemote.ts:222-226`). Full auto skips that list, so it needs its own suspension (§4.5).
 - **Target checks and caps count one device.** The scope check knows the argument names `deviceId` and `deviceIds`, and says so (`intentTargetScope.ts:179-196`). A policy decision reserves exposure for one device per intent (`policyDecide.ts:358-366`). Full auto is therefore limited to one device per action until both can count every target (§4.3).
 - **A standing-instruction warning is ignored at release**, "because a human has already decided the card" (`apps/api/src/services/wisp/standingInstructionRelease.ts:12-13`). At a level where no person decides, a warning must send the proposal to a person.
-- **Release re-checks the triage agent's mode and supervised keys**, from both the snapshot and the current policy (`apps/api/src/services/actionIntents/agentReleaseAuthority.ts:373-376`, `:425-429`). A Wisp-specific opt-in and Full auto must be re-checked there too, through the Wisp resolver (§4.2). Also, the existing org-only switches never consult the partner (`effectivePolicy.ts:274-286`), so the new fields must not copy that rule.
+- **Release re-checks the triage agent's mode and supervised keys**, from both the snapshot and the current policy (`apps/api/src/services/actionIntents/agentReleaseAuthority.ts:373-376`, `:425-429`). A Wisp-specific opt-in and Full auto must be re-checked too, through the Wisp resolver (§4.2): from W3b at the delivery claim, the last point before a command can be sent (wave map C11). Also, the existing org-only switches never consult the partner (`effectivePolicy.ts:274-286`), so the new fields must not copy that rule.
 
 ## 4. Proposed design
 
@@ -159,7 +161,7 @@ One resolver (proposed `resolveAssessmentAutonomy` in `services/wisp/`) returns 
 2. **The grant revision's authorized maximum**, `ceiling_snapshot.assessmentAutonomy` (proposed key).
 3. **The grant's live limit**, `wisp_grants.assessment_autonomy` (proposed column).
 4. **The operation.**
-   - Level 3 needs graduation state `promoted` for `(org, agent, op_key)`. Graduation is per key, so a level-3 grant still asks for every other operation.
+   - Level 3 needs a valid Wisp promotion of the operation in this org: a row of `wisp_operation_promotions` (W3a), earned on Wisp's own proven fixes and approved by two different people, valid only while no Wisp failure for that org and operation is newer than it. It is not the triage agent's supervised keys. Promotion is per operation, so a level-3 grant still asks for every other operation.
    - Level 4 needs the operation on the qualified list at a version the grant consented to (§4.4), and not suspended for this org (§4.5).
 5. **The rollout flags** (proposed `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` and `BREEZE_WISP_FULL_AUTO_ENABLED`, both default off).
 
@@ -187,11 +189,11 @@ This keeps "never acts outside the authority of the human it works for". The del
 - A ticket proposal stays unsupported until it carries a ticket scope. Today it is refused, and the refusal is now visible.
 
 **Level 3, Act within policy.**
-- The assessment's forced-shadow arm at `runService.ts:1561-1565` is lifted only when the resolver's admission terms (1, 2, 3 and 5) allow acting. The ticket, anomaly and troubleshooting guards are untouched.
+- The assessment's forced-shadow arm stays (`runService.ts:1567-1584`). A Wisp-specific allowance decides instead, and it never reads the run's mode, the triage agent's mode or its supervised keys (W3b; wave map C11). The ticket, anomaly and troubleshooting guards are untouched.
 - Each scoped gate (`intentService.ts:1264`, `:3531`) gains a second allowance keyed on `trigger_kind = 'wisp_assessment'`, never on "has a scope". The allowance needs:
   - the operation at level 3 or 4 for this org;
   - a trusted subject: an observation assembled by the finalizer from system state, not from the model. Its arguments must match the subject (`subjectMatchesArguments`).
-- Freshness and a live re-probe run at decide time and again at release. Anything unresolved goes to a person.
+- A fresh, database-timed observation of the service is read at decision and again in the last check before delivery (W3b). Anything unresolved goes to a person.
 - An agent-originated Tier-2 intent stays human-required (`intentService.ts:1238`).
 
 **Level 4, Full auto.**
@@ -232,8 +234,8 @@ Unattended reads and specialist launch policy stay separate controls.
 
 - A Wisp-origin intent gets an `ai_agent_fix_watches` row (`apps/api/src/db/schema/aiAgentFixWatches.ts:61`) bound to the subject. The watch needs positive recovery after dispatch and a recurrence check. `unknown` earns nothing.
 - `watchReleasedIntent` gains a Wisp arm between the sweep arm and the fallback. If no watch can be created, it credits nothing, as the sweep arm does (`intentReleaseWorker.ts:675-679`). The fallback closes for `wisp_assessment` intents only in this feature. Closing it for every origin is a separate change (§8, decision 7).
-- Graduation for level 3 counts only **assessment-origin** verified rows, at least `max(promoteThreshold, sweepPromoteThreshold)` of them (`packages/shared/src/types/aiAgents.ts:163`, `:281`). Wisp shares the org's triage agent (`wisp/assessment.ts:294`), so triage evidence for the same key must not arm Wisp (§8, decision 6).
-- Promotion to level 3 stays a human four-eyes action, and #4175 stays a suggestion. Demotion stays automatic: an attempted failure or a `recurred` verdict removes the org key (`supervisedKeyDemote.ts`).
+- Graduation for level 3 counts only **assessment-origin** verified rows that are **credited** (wave 2's `held` plus a proof read after the restart, re-checked when counted; W3a), at least `max(promoteThreshold, sweepPromoteThreshold)` of them (`packages/shared/src/types/aiAgents.ts:163`, `:281`). Wisp shares the org's triage agent (`wisp/assessment.ts:294`), so triage evidence for the same key must not arm Wisp (§8, decision 6).
+- Promotion to level 3 is a two-person action with no self-approval exception, and #4175 stays a suggestion. Losing it is automatic and needs no write: a Wisp promotion stops counting as soon as a Wisp failure or `did_not_hold` for that org and operation is newer than it, acknowledged or not, and that failure is the cutoff for earning it again (W3a).
 - **Suspension (new, levels 3 and 4).** A Wisp attempt that failed after its command was sent, or a fix that did not hold, suspends that operation for the org, across every Wisp grant and for policy decisions still waiting, until a person acknowledges that failure. Suspension is derived from the attempts themselves: each adverse attempt stays unacknowledged until a person who has just proved a second factor acknowledges it, among the failures they were shown, and a failure that arrives after the acknowledgement suspends again. An unknown outcome does not suspend; it sends the next decision for that effect to a person until a later attempt is seen to hold. Suspension does not depend on the operation having been promoted (§3.8).
 
 ### 4.6 Caps, stop and duplicates
@@ -263,7 +265,7 @@ The audit never presents a policy decision as a human approval.
 - **Digest.** "Open" lands on a review of the proposals behind that digest. Until then it lands on the concern list (PR #12957).
 - **Thread and morning brief.** An after-action report for every action Wisp took.
 - **Trust report.** One view over the proposal history for an org: how many proposals, how many a person accepted or declined, how many policy accepted, and how many held. This is what a partner reads before moving up a level.
-- **Grant settings.** One control in the grant settings panel (`apps/web/src/components/ai/WispGrantSettingsPanel.tsx`), next to unattended reads. It shows the effective level per operation and which term (§4.2) limits it. A level that is not built or not allowed is shown and cannot be chosen. Choosing Full auto needs re-authentication and shows what it covers and what it never covers. The "include new operations" switch sits under it.
+- **Grant settings.** One control in the grant settings panel (`apps/web/src/components/ai/WispGrantSettingsPanel.tsx`), next to unattended reads. The effective level per operation and the term (§4.2) that limits it depend on the org, so the trust report shows them per org; the grant panel shows the selected grant's own limiting term and links there (W3b). A level that is not built or not allowed is shown and cannot be chosen. Choosing Full auto needs re-authentication and shows what it covers and what it never covers. The "include new operations" switch sits under it.
 - **AI-agent policy.** The two new fields (§4.2) sit with the existing agent policy.
 
 ## 5. Tenancy and data model impact
@@ -277,7 +279,8 @@ The audit never presents a policy decision as a human approval.
   - They must be folded into `ceilingSnapshotHash` the way `unattendedReads` is (`grantAuthority.ts:383`).
 - **`action_intents.trigger_kind`**: add `wisp_assessment` to `REMEDIATION_TRIGGER_KINDS` (`packages/shared/src/types/remediationTrigger.ts:6`) and to the DB CHECKs in the same migration.
 - **Proposal history: no new table and no new status.** A proposal stored closed uses an existing terminal status and `error_code`. The whole design rests on a closed proposal being inert, so the wave map (contract C1) lists every path that changes an intent's status. **Verified there:** no path can approve, release or execute a closed proposal. One path, the deferred hand-over to human approvers, selects by decision state and not by status, so it can still write to a finished proposal that was waiting for a policy decision. Wave 1 therefore stores a closed proposal in a decision state that path never selects, adds the status condition to that path, makes a finished status final in the database, and tests every listed path against a closed proposal.
-- **AI-agent policy fields** (proposed): the two "partner allows and org opts in" fields of §4.2, and the pilot's service-name list. They live in the existing policy on `ai_agents`, so no new table. They must not be resolved org-only (§3.8).
+- **AI-agent policy fields** (proposed, W3b): the two "partner allows and org opts in" fields of §4.2, and the pilot's service-name list. They live in the existing policy on `ai_agents`, so no new table. They must not be resolved org-only (§3.8).
+- **Wisp promotion (W3a):** a new org-scoped table `wisp_operation_promotions`, `org_id NOT NULL` (an earned, per-org record, not configuration), with RLS in its creating migration and registered in the cascade order, the org-merge registry (a merge revokes the survivor's promotions in its transaction) and the export policy. Three nullable proof columns on `ai_agent_fix_watches` (export `included`). Wave map C12.
 - **Suspension and the effect guard.** Wave 2 chooses for each between existing columns and a new org-scoped table.
   - If either is a new table: RLS in the same migration, `CORE_ORG_CASCADE_DELETE_ORDER`, `orgMergeRegistry.ts` and the export policy, per `docs/agents/tenancy-rls.md:49-57`.
   - Neither is config, so "partner-wide first" does not apply.
@@ -297,7 +300,8 @@ Each wave ships on its own and leaves the product consistent.
 |---|---|---|
 | **W1: One proposal history, Record only and a working Ask (#12958)** | A Wisp-origin fix earns no evidence until W2's watch exists. The resolver. The grant field (revision key and live column) with `record_only` and `ask` selectable and the other two rejected. Device scope and the `wisp_assessment` trigger kind. Proposals stored closed at level 1 and when refused. The contract test that a closed proposal is inert. Concern card states. Digest Open lands on the proposal review. An integration test that turns a real assessment proposal into a card against Postgres. | PR #12957. This wave also fixes #12945. #12942 is separate and does not block it. |
 | **W2: Honest verification, one proposal per effect, suspension** | Wisp arm in `watchReleasedIntent` and the fix-watch for the pilot key. Assessment-origin evidence filter in graduation. Durable effect guard. Suspension per org and operation. Concern card "did / did not hold" for human-approved fixes. The trust report. | #12955 |
-| **W3: Act within policy, pilot** | The two policy fields. Admission lift, the `wisp_assessment` allowance in both scoped gates, the resolver re-checked at decision and immediately before dispatch with the kill epoch, the durable stop and the remaining exposure. After-action post and brief section. Behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED`, first on our own tenant. | #12951, #12950, #12952; W2's evidence |
+| **W3a: Evidence and promotion** | The proof read after a `held` restart; credit; the Wisp promotion record, two people, revoke, merge; the trust report's progress and "promoted; unattended action is off". Nothing acts. Behind `BREEZE_WISP_EVIDENCE_ENABLED`. | W2 |
+| **W3b: Act within policy, pilot** | The two policy fields. No admission lift: a Wisp-specific allowance in both scoped gates; the last check and delivery in one claim; the durable stop; exposure. After-action report, brief section, audit. Behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED`, first on our own tenant. | W3a on with credited evidence and a promotion; #12951, #12950, #12952 |
 | **W4: The public promise** | Replace `wisp.mdx:16,153` and the orchestrator §3 sentence with the restated rule before any customer tenant is armed. | W3 canary results |
 | **W5: Full auto** | The versioned qualified list and the consent to a version. "Include new operations". The Full auto selection with re-authentication. One device per action. A standing-instruction warning sends the proposal to a person. Behind `BREEZE_WISP_FULL_AUTO_ENABLED`, first on our own tenant. Each further operation is qualified as its own change. | W3 and W4; suspension proven on an operation that was never promoted |
 
@@ -340,9 +344,9 @@ The owner answered these on 2026-11-30. Decisions 10 to 13 were added after the 
 
 ## 9. Test and rollout notes
 
-- **Flags.** W1 and W2 ship without a flag: level 1 is opt-in, and level 2 is a repair. W3 runs behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` and the existing `BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED`. W5 runs behind `BREEZE_WISP_FULL_AUTO_ENABLED`. All default off.
+- **Flags.** W1 and W2 ship without a flag: level 1 is opt-in, and level 2 is a repair. W3a runs behind `BREEZE_WISP_EVIDENCE_ENABLED`. W3b runs behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` and the existing `BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED`; neither can take effect before every API, release, delivery, fix-watch and web instance runs the code that reads it. Wisp is hosted-only, so a stock self-hosted install sees none of this. W5 runs behind `BREEZE_WISP_FULL_AUTO_ENABLED`. All default off.
 - **Canary.** Arm on our own tenant first, one org, one operation.
-  - Level 3: W2 has produced the decision-6 count of verified Wisp-origin fixes, and a person has approved the promotion with four-eyes.
+  - Level 3: W3a has produced the decision-6 count of **credited** Wisp-origin fixes (W2 verdicts without a proof do not count), and two different people have promoted the operation.
   - Level 4: level 3 has run on our tenant, and a suspension has been observed to work for an operation that was never promoted.
   - Watch the exposure ledger, demotions, suspensions and after-action posts for at least 14 days before any customer tenant.
 - **A closed proposal is inert.** Tests prove that at level 1 the finalizer creates no approval request, no push and no exposure row, and that every decide and release path refuses a closed proposal. A mutation control (switch the branch to level 2) must turn the first test red.

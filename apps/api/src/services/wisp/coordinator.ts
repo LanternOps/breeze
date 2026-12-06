@@ -38,7 +38,8 @@
  * bypasses BREEZE_AI_AGENTS_ENABLED (inside wispEnabled), readAiKillState, or
  * aiWorkspaceEnabled — admission re-checks its own gates after it.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { uuidV5 } from '../../utils/uuid';
 import { eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
@@ -101,13 +102,7 @@ export const WISP_REQUEST_NS = '6f1c2a3e-7b4d-5c8e-9a0f-1d2e3f4a5b6c';
 
 /** uuid v5 over `${runId}:${ordinal}` — the same request id on every retry of one finalizer. */
 export function deriveRequestId(runId: string, ordinal: number): string {
-  const ns = Buffer.from(WISP_REQUEST_NS.replace(/-/g, ''), 'hex');
-  const hash = createHash('sha1').update(ns).update(`${runId}:${ordinal}`, 'utf8').digest();
-  const b = Buffer.from(hash.subarray(0, 16));
-  b[6] = (b[6]! & 0x0f) | 0x50;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const hex = b.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return uuidV5(WISP_REQUEST_NS, `${runId}:${ordinal}`);
 }
 
 const systemRead = <T>(fn: () => Promise<T>): Promise<T> =>

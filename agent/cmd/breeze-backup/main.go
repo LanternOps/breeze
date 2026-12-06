@@ -294,10 +294,18 @@ func runBackupHelper() {
 	}
 	helperStagingDir = resolveBackupStagingDir(cfg.BackupStagingDir)
 	// #5460: a helper killed mid-export never ran its deferred cleanup; reclaim
-	// those VM-sized dirs from both places they could have been staged.
-	if n := sweepOrphanedHypervStaging([]string{helperStagingDir, os.TempDir()}, hypervOrphanMinAge, hypervOrphanLegacyMinAge); n > 0 {
+	// those VM-sized dirs from every place they could have been staged.
+	if n := sweepOrphanedHypervStagingAtStartup(helperStagingDir); n > 0 {
 		log.Info("removed orphaned Hyper-V staging dirs", "count", n)
 	}
+	// #13227: a helper killed mid checkpoint backup left its checkpoint (and
+	// perhaps the VM's checkpoint type) behind; the journal proves which.
+	// Windows only, in the background (it can wait out a merge).
+	startHypervCheckpointRecoveryAtStartup(log)
+	// #13228: a helper killed mid checkpoint restore left a pinned VM folder
+	// and staging folder; the restore journal says which, and whether the
+	// imported VM verifies.
+	startHypervRestoreRecoveryAtStartup(log)
 	log.Info("breeze-backup starting",
 		"version", version,
 		"pid", os.Getpid(),
@@ -598,7 +606,7 @@ func initVaultState(cfg *config.Config, mgr *backup.BackupManager) *vaultManager
 func detectCapabilities() backupipc.BackupCapabilities {
 	caps := backupipc.BackupCapabilities{
 		SupportsSystemState: true,
-		Providers:           []string{"local", "s3", "azure", "gcs", "b2"},
+		Providers:           []string{"local", "s3"},
 	}
 	if runtime.GOOS == "windows" {
 		caps.SupportsVSS = true
@@ -652,7 +660,7 @@ func commandLoop(ctx context.Context, conn *ipc.Conn, mgr *backup.BackupManager,
 			// bounded round trip; parking those behind another workload would
 			// time out the caller and then run the command anyway, orphaned.
 			if json.Unmarshal(env.Payload, &req) == nil && req.QueueAsync && isBackupWorkload(req.CommandType) {
-				ticket = queue.enqueue(req.CommandID, commandCanceller)
+				ticket = admitBackupWorkload(queue, commandCanceller, req)
 				if ticket == nil {
 					// A retried envelope acknowledges the existing admission; it
 					// must not execute or settle that command a second time.
@@ -708,6 +716,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 					sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 				}
 			}); err != nil {
+				if r, ok := hypervStoppedBeforeStart(req); ok {
+					return r
+				}
 				return fail(err.Error())
 			}
 		}
@@ -716,14 +727,18 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 			// overlap a backup_run that reached RunBackupContext without a
 			// ticket (it acquires the same guard internally). Synchronous
 			// mssql/hyperv from a non-queue-aware server take neither the FIFO
-			// nor the guard and are not cancel-tracked — the pre-queue
-			// behaviour, kept so their bounded round trip never blocks.
+			// nor the guard — the pre-queue behaviour, kept so their bounded
+			// round trip never blocks. mssql is then not cancel-tracked;
+			// hyperv tracks itself (runTrackedHyperv).
 			ctx, cleanup := commandCanceller.track(req.CommandID)
 			defer cleanup()
 			ctx, release, err := backup.AcquireExecutionWithProgress(ctx, func() {
 				sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 			})
 			if err != nil {
+				if r, ok := hypervStoppedBeforeStart(req); ok && ctx.Err() != nil {
+					return r
+				}
 				return fail(err.Error())
 			}
 			defer release()
@@ -833,9 +848,10 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 		if payload.JobID != "" {
 			// Join the run like the untargeted path's mgr.Stop() does, so the
 			// server does not mark the row terminal while VSS teardown or an
-			// in-flight upload is still writing. Native SQL/Hyper-V exports
-			// cannot be interrupted, so the join is bounded; "drained":false
-			// tells the caller the slot is still held.
+			// in-flight upload is still writing. Native SQL exports cannot be
+			// interrupted, and a stopped Hyper-V export can take minutes to
+			// stop its VMMS job and restart a crash-mode VM, so the join is
+			// bounded; "drained":false tells the caller the slot is still held.
 			stopped := commandCanceller.cancel(payload.JobID)
 			drained := true
 			if stopped {
@@ -945,7 +961,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			if payloadMgr == nil {
 				return fail("Hyper-V backup requires a provider-backed backup destination, but the command payload carried no provider/providerConfig")
 			}
-			return execHypervBackup(req.Payload, payloadMgr)
+			return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+				return execHypervBackup(ctx, req.Payload, payloadMgr)
+			})
 		case "mssql_restore":
 			// execMSSQLRestore already tolerates a nil manager (mgr == nil
 			// means no provider/staging base) and fails with the specific
@@ -964,7 +982,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			if payloadMgr == nil {
 				return fail("Hyper-V restore requires a provider-backed backup destination, but the command payload carried no provider/providerConfig")
 			}
-			return execHypervRestore(req.Payload, payloadMgr)
+			return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+				return execHypervRestore(ctx, req.Payload, payloadMgr)
+			})
 		case "mssql_verify":
 			// Same nil-tolerant handling as mssql_restore above.
 			payloadMgr, err := managerFromProviderPayload(req.Payload)
@@ -1072,9 +1092,13 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 	case "hyperv_discover":
 		return execHypervDiscover()
 	case "hyperv_backup":
-		return execHypervBackup(req.Payload, mgr)
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervBackup(ctx, req.Payload, mgr)
+		})
 	case "hyperv_restore":
-		return execHypervRestore(req.Payload, mgr)
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervRestore(ctx, req.Payload, mgr)
+		})
 	case "hyperv_checkpoint":
 		return execHypervCheckpoint(req.Payload)
 	case "hyperv_vm_state":

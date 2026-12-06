@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import { aiTools } from '../aiToolNames';
 import '../aiTools'; // populates the registry
 import { TOOL_TIERS } from '../aiAgentSdkTools';
@@ -13,6 +14,16 @@ import {
 } from './agentToolCatalog';
 
 const capabilityIds = new Set(AGENT_CAPABILITIES.map((c) => c.id));
+
+// The classification pinned here covers every registered tool. Tools owned by a hidden feature
+// (feature maturity registry) leave these lists until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+beforeAll(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('agentToolCatalog contract', () => {
   it('maps EVERY registered headless tool to a capability, and nothing else', () => {

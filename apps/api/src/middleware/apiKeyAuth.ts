@@ -3,7 +3,9 @@ import { HTTPException } from 'hono/http-exception';
 import { createHash } from 'crypto';
 import { eq } from 'drizzle-orm';
 import type { McpToolListMode } from '@breeze/shared';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { apiKeys, users } from '../db/schema';
 import { getRedis, rateLimiter } from '../services';
 import { getActiveOrgTenant } from '../services/tenantStatus';
@@ -361,34 +363,39 @@ export async function apiKeyAuthMiddleware(c: Context, next: Next) {
   // target a tenant (BYO MCP) tool or a self-managed core action. Every DB read/write on that path manages
   // its own short context, so the ambient wrap below is skipped rather than
   // pinning a pooled connection across the tool's outbound call.
-  if (c.get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY) === true) {
-    await next();
-    return;
-  }
-
-  await withDbAccessContext(
-    {
-      scope: 'organization',
-      orgId: apiKey.orgId,
-      accessibleOrgIds: [apiKey.orgId],
-      // The API key is scoped to a single org, but that org belongs to a
-      // partner. We include the owning partner in the allowlist so the key can
-      // read its own partner row (billing gate, MCP provisioning). If the org
-      // somehow has no partner link, fall back to an empty allowlist.
-      accessiblePartnerIds: resolvedPartnerId ? [resolvedPartnerId] : [],
-      // Own partner: read-visibility of partner-wide rows (org_id NULL,
-      // partner_id = own partner) through each table's SELECT-only branch,
-      // exactly what an org-scoped JWT session gets from buildDbAccessContext.
-      // It grants no partner-axis access (accessiblePartnerIds stays empty for
-      // ordinary keys), so partner-wide scripts and config become readable
-      // but never writable. Without it an org key cannot even see the
-      // partner-wide scripts run_script is designed to run.
-      currentPartnerId: ownerTenant.partnerId ?? null
-    },
-    async () => {
+  // The default per-statement limit applies on both branches: the
+  // request-long transaction below, and every context the self-managed tool
+  // call opens for itself (requestStatementBudget.ts).
+  await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), async () => {
+    if (c.get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY) === true) {
       await next();
+      return;
     }
-  );
+
+    await withRequestDbAccessContext(
+      {
+        scope: 'organization',
+        orgId: apiKey.orgId,
+        accessibleOrgIds: [apiKey.orgId],
+        // The API key is scoped to a single org, but that org belongs to a
+        // partner. We include the owning partner in the allowlist so the key can
+        // read its own partner row (billing gate, MCP provisioning). If the org
+        // somehow has no partner link, fall back to an empty allowlist.
+        accessiblePartnerIds: resolvedPartnerId ? [resolvedPartnerId] : [],
+        // Own partner: read-visibility of partner-wide rows (org_id NULL,
+        // partner_id = own partner) through each table's SELECT-only branch,
+        // exactly what an org-scoped JWT session gets from buildDbAccessContext.
+        // It grants no partner-axis access (accessiblePartnerIds stays empty for
+        // ordinary keys), so partner-wide scripts and config become readable
+        // but never writable. Without it an org key cannot even see the
+        // partner-wide scripts run_script is designed to run.
+        currentPartnerId: ownerTenant.partnerId ?? null
+      },
+      async () => {
+        await next();
+      }
+    );
+  });
 }
 
 /**

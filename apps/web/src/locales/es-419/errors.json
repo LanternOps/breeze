@@ -34,6 +34,7 @@
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Los grupos de dispositivos de todo el socio solo pueden ser destinatarios de políticas de configuración del socio",
   "PARTNER_GROUP_READ_ONLY": "Este grupo de dispositivos de todo el socio no se puede modificar aquí",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Los grupos de dispositivos de todo el socio no se pueden usar en filtros de grupos, y sus filtros no pueden hacer referencia a grupos u organizaciones",
+  "FOREIGN_TARGET_DEVICE_IDS": "Algunos de los dispositivos seleccionados están fuera de esta organización",
   "SCAN_ALREADY_QUEUED": "Ya hay un análisis en cola para este dispositivo.",
   "PORTAL_INVITE_CONTACT_NOT_FOUND": "Ese contacto ya no existe o no está disponible para ti.",
   "PORTAL_INVITE_CONTACT_NO_EMAIL": "Este contacto no tiene correo electrónico. Agrégalo primero.",
