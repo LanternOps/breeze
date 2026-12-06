@@ -420,7 +420,7 @@ Unpinning a device on a dynamic group with no rule removes it from the group, lo
 
 A dynamic group whose rule uses the **Device Group** field (`groupId`) reads the members of the groups it names. When a save can change a group's members (a rule, type or site change), every group whose rule references it, directly or through a chain of such groups, is evaluated again in the same request, each after the groups it references. The save and all of these evaluations are written together, or none of them is.
 
-- **More than 50 referencing groups:** the save is refused with `409` and code `GROUP_REFERENCE_LIMIT`. The message gives how many groups reference this group and the limit. Remove the reference from some of those groups, then save again.
+- **More than 50 referencing groups:** the save is refused with `409` and code `GROUP_REFERENCE_LIMIT`. The body gives the limit (`limit`), not the number of referencing groups. Remove this group from the rules of some of the groups that reference it, then save again.
 - **A referencing group that cannot be evaluated:** the save is refused with `409` and code `GROUP_REFERENCE_EVALUATION_FAILED`, and nothing is written. The message names the group when you can see it. Fix or delete that group, then save again.
 - **A filter that takes too long** anywhere in the save answers `422` with code `filter_query_timeout`, as a filter preview does, and nothing is written. Narrow the filter.
 

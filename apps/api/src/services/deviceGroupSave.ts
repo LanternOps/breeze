@@ -259,13 +259,15 @@ export interface OrgGroupPlanOptions {
 /** Whether a referencing group may be named to the caller. */
 export type GroupVisible = (group: { siteId: string | null }) => boolean;
 
-const referenceLimitRefusal = (count: number) => refused(409, {
-  error: `${count} groups reference this group in their rules, and a save re-evaluates at most ${MAX_DEPENDENT_GROUP_WALK}. `
-    + 'Remove the reference from some of those groups, then save again.',
+/** The refusal gives the limit, not the number of referencing groups. */
+const REFERENCE_LIMIT_REFUSAL = {
+  error: `More groups reference this group in their rules than one save re-evaluates (limit ${MAX_DEPENDENT_GROUP_WALK}). `
+    + 'Remove this group from the rules of some of those groups, then save again.',
   code: ERROR_CODES.GROUP_REFERENCE_LIMIT,
-  referencingGroups: count,
   limit: MAX_DEPENDENT_GROUP_WALK,
-});
+} as const;
+
+const referenceLimitRefusal = () => refused(409, { ...REFERENCE_LIMIT_REFUSAL });
 
 /**
  * Checks a patch against the group's definition and builds the row update.
@@ -344,7 +346,7 @@ export async function planOrgGroupUpdate(
     // A save that is certain to change membership is refused up front; a
     // rule-less save that finds no rows to remove re-evaluates nothing.
     const certain = filterChanged || siteChanged || typeBecameDynamic || typeBecameStatic;
-    if (certain && referencing.length > MAX_DEPENDENT_GROUP_WALK) return referenceLimitRefusal(referencing.length);
+    if (certain && referencing.length > MAX_DEPENDENT_GROUP_WALK) return referenceLimitRefusal();
   }
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -401,7 +403,7 @@ async function answerSaveFailure<T>(
       reportFilterPreviewTimeout(orgId);
       return refused(FILTER_PREVIEW_TIMEOUT_STATUS, { ...FILTER_PREVIEW_TIMEOUT_BODY });
     }
-    if (error instanceof ReferenceLimitError) return referenceLimitRefusal(error.count);
+    if (error instanceof ReferenceLimitError) return referenceLimitRefusal();
     if (error instanceof ReferencingGroupEvaluationError) {
       console.error('[groups] a referencing group could not be evaluated; the save was refused', {
         groupId: error.group.id, error: error.cause,

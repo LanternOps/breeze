@@ -126,21 +126,28 @@ describe('device group save: the referencing-group limit', () => {
     expect(new Set(rows.map((row) => row.deviceId))).toEqual(new Set([f.web1, f.web2]));
   }, 120_000);
 
-  runDb('51 referencing groups refuse the save with a 409 that gives the count and the limit', async () => {
+  runDb('51 referencing groups refuse the save with a 409 that gives the limit and not the count', async () => {
     const f = await setup();
     const child = await dynamicGroup(f, WINDOWS_RULE);
     await insertReferencingGroups(f, child, 51);
 
     const res = await call(f, 'PATCH', `/groups/${child}`, { filterConditions: WEB_RULE });
     expect(res.status).toBe(409);
-    expect(res.body.code).toBe(ERROR_CODES.GROUP_REFERENCE_LIMIT);
-    expect(res.body.error).toContain('51');
-    expect(res.body.error).toContain('50');
+    expect(res.body).toEqual({
+      error: 'More groups reference this group in their rules than one save re-evaluates (limit 50). '
+        + 'Remove this group from the rules of some of those groups, then save again.',
+      code: ERROR_CODES.GROUP_REFERENCE_LIMIT,
+      limit: 50,
+    });
+    expect(res.body.error).not.toContain('51');
     expect((await groupRow(child))!.filterConditions).toEqual(WINDOWS_RULE);
     expect(await members(child)).toEqual(sorted([f.web1, f.web2, f.db1]));
 
     const viaTool = await runTool(f.auth, { action: 'update', groupId: child, filterConditions: WEB_RULE });
     expect(viaTool.code).toBe(ERROR_CODES.GROUP_REFERENCE_LIMIT);
+    expect(viaTool.limit).toBe(50);
+    expect(viaTool).not.toHaveProperty('referencingGroups');
+    expect(String(viaTool.error)).not.toContain('51');
   }, 120_000);
 });
 
