@@ -1507,8 +1507,14 @@ async function handleJsonRpc(
         const params = unwrapped.params ?? {};
         if (unwrapped.wrapped) {
           const canonical = resolveDeprecatedToolAlias(unwrapped.params.name);
-          ctx.auditExtras.toolName = boundDeniedName(canonical);
-          if (canonical !== unwrapped.params.name) ctx.auditExtras.requestedToolName = boundDeniedName(unwrapped.params.name);
+          if (isToolEnvGatedOff(canonical)) {
+            // A switched-off or hidden tool is recorded exactly as an unknown name: the submitted
+            // name only, never its canonical name (feature maturity registry, no existence oracle).
+            ctx.auditExtras.toolName = boundDeniedName(unwrapped.params.name);
+          } else {
+            ctx.auditExtras.toolName = boundDeniedName(canonical);
+            if (canonical !== unwrapped.params.name) ctx.auditExtras.requestedToolName = boundDeniedName(unwrapped.params.name);
+          }
         }
         noteMcpAppToolCall(params, ctx.auditExtras);
         // B-W06 (#6160, D-B47): Tasks are modern-only and declared per request.
@@ -2454,9 +2460,11 @@ async function handleToolsCall(
     );
   }
 
-  // Deployment kill switch (e.g. FLOWS_ENABLED): answered exactly like an
-  // unknown tool, before the domain gate, so it is not an existence oracle.
-  if (isToolEnvGatedOff(toolName)) return jsonRpcError(id, -32602, `Unknown tool: ${toolName}`);
+  // Deployment kill switch (e.g. FLOWS_ENABLED) or a hidden feature's tool (feature maturity
+  // registry): answered exactly like an unknown tool, before the domain gate, so it is not an
+  // existence oracle. Echo the submitted name: naming the canonical tool of an alias would
+  // confirm that the gated tool exists.
+  if (isToolEnvGatedOff(toolName)) return jsonRpcError(id, -32602, `Unknown tool: ${requestedToolName}`);
 
   // B-W02 (#6156, #2550): `whoami` is core (always domain-granted) and tier 1
   // (any principal that got past the ai:read preflight may call it). Pure:

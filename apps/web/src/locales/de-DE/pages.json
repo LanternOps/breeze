@@ -375,5 +375,9 @@
   "authPage": {
     "description": "Breeze RMM - Anmelden oder Konto erstellen",
     "tagline": "Melden Sie sich an oder erstellen Sie Ihr Konto, um loszulegen."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "Diese Funktion befindet sich in der Beta-Phase. Sie funktioniert, kann sich aber noch ändern und wurde nicht in jeder Konfiguration getestet."
   }
 }

@@ -15,6 +15,7 @@ import { approvalRequests } from '../db/schema/approvals';
 import { devices } from '../db/schema/devices';
 import { organizationUsers } from '../db/schema/users';
 import { getBullMQConnection } from '../services/redis';
+import { isToolMaturityHidden, toolMaturityFeature } from '../services/aiToolEnvGates';
 import { captureException } from '../services/sentry';
 import {
   claimTaskLinkedIntentForDispatch,
@@ -1584,6 +1585,17 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     return;
   }
   let { auth } = revalidation;
+
+  // Feature maturity registry: the tool's feature was hidden after the approval (or the
+  // preview list changed). Refuse terminally before any dispatch path (executeTool, the
+  // headless providers, a tenant executor), never retry, and log why server-side.
+  if (isToolMaturityHidden(intent.actionName)) {
+    console.warn(
+      `[featureMaturity] refused released intent ${intent.id} (${intent.actionName}): ${toolMaturityFeature(intent.actionName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`,
+    );
+    await failIntent(intent, 'tool_unavailable', { details: { actionName: intent.actionName } });
+    return;
+  }
 
   // W5 PR C (#5220, Decision 8): an INVOKED-FLOW intent (a chat Tier-3
   // `flow__<slug>` call) starts a flow run with the APPROVER as its

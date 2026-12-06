@@ -241,10 +241,6 @@
     },
     "help": "Hilfe",
     "more": "Mehr",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "Diese Funktion befindet sich im Early Access. Der Funktionsumfang kann sich ändern und einige Vorgänge funktionieren möglicherweise nicht wie erwartet. Ohne vorherige Tests wird der Einsatz in Produktionsumgebungen nicht empfohlen."
-    },
     "mcp": {
       "connecting": "Möchten Sie einen KI-Agenten verbinden?",
       "title": "KI-Agenten hierher weiterleiten",
