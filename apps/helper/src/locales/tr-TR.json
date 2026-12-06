@@ -52,13 +52,6 @@
   "native.notification.title": "BT hizmet sağlayıcınızdan bildirim",
   "native.message.title": "BT hizmet sağlayıcınızdan mesaj",
   "native.chat.title": "BT hizmet sağlayıcınızla sohbet",
-  "approval.title": "Onay gerekiyor",
-  "approval.showParameters": "Parametreleri göster",
-  "approval.showScript": "Betiği göster",
-  "approval.autoDeny": "Otomatik red {countdown}",
-  "approval.deny": "Reddet",
-  "approval.allow": "İzin ver",
-  "approval.strictNote": "Tehlikeli kalıplar Breeze web veya mobil onayından onaylanmalıdır; bu pencere onları onaylayamaz.",
   "tray.openAssist": "Breeze Assist'i aç",
   "tray.openAssistNamed": "{name} uygulamasını aç",
   "tray.requestSupport": "Destek iste",
@@ -117,5 +110,12 @@
   "welcome.trayHint.windows": "Bu uygulamayı istediğiniz zaman bulabilirsiniz: simgesi saatin yanındaki sistem tepsisindedir.",
   "welcome.trayHint.macos": "Bu uygulamayı istediğiniz zaman bulabilirsiniz: simgesi ekranın sağ üstündeki menü çubuğundadır.",
   "welcome.trayHint.linux": "Bu uygulamayı istediğiniz zaman bulabilirsiniz: simgesi masaüstü panelinizin sistem tepsisindedir.",
-  "welcome.getStarted": "Başlayın"
+  "welcome.getStarted": "Başlayın",
+  "chat.suggest.label": "Bunlardan birini deneyin",
+  "chat.suggest.slow": "Bilgisayarım yavaş",
+  "chat.suggest.printer": "Yazdıramıyorum",
+  "chat.suggest.password": "Bir parolayı sıfırlamam gerekiyor",
+  "chat.suggest.wifi": "Wi-Fi sürekli kopuyor",
+  "chat.approvalNeeded": "Bu adım için onay gerekiyor. Onaylayan: {partnerName}.",
+  "chat.approvalNeededGeneric": "Bu adım için BT ekibinizin onayı gerekiyor."
 }

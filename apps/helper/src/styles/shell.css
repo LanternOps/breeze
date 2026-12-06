@@ -405,3 +405,36 @@
   border-radius: var(--ws-radius-control);
   cursor: pointer;
 }
+
+/* ---- Assistant: suggested prompts, approval line ---- */
+.ws-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ws-suggest-chip {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: var(--ws-text-13);
+  color: var(--ws-ink);
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border-subtle);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ws-suggest-chip:hover {
+  border-color: var(--ws-accent);
+}
+
+.ws-approval-line {
+  margin: 8px 0;
+  padding: 8px 12px;
+  font-size: var(--ws-text-13);
+  color: var(--ws-text-secondary);
+  background: var(--ws-accent-soft);
+  border-radius: var(--ws-radius-control);
+}

@@ -52,13 +52,6 @@
   "native.notification.title": "Benachrichtigung von Ihrem IT-Dienstleister",
   "native.message.title": "Nachricht von Ihrem IT-Dienstleister",
   "native.chat.title": "Chat mit Ihrem IT-Dienstleister",
-  "approval.title": "Genehmigung erforderlich",
-  "approval.showParameters": "Parameter anzeigen",
-  "approval.showScript": "Skript anzeigen",
-  "approval.autoDeny": "Automatische Ablehnung {countdown}",
-  "approval.deny": "Ablehnen",
-  "approval.allow": "Zulassen",
-  "approval.strictNote": "Gefährliche Muster müssen in der Breeze-Web- oder Mobil-Genehmigung bestätigt werden – dieses Fenster kann sie nicht bestätigen.",
   "tray.openAssist": "Breeze Assist öffnen",
   "tray.openAssistNamed": "{name} öffnen",
   "tray.requestSupport": "Support anfordern",
@@ -117,5 +110,12 @@
   "welcome.trayHint.windows": "So finden Sie diese App jederzeit: Ihr Symbol befindet sich im Infobereich neben der Uhr.",
   "welcome.trayHint.macos": "So finden Sie diese App jederzeit: Ihr Symbol befindet sich in der Menüleiste oben rechts auf dem Bildschirm.",
   "welcome.trayHint.linux": "So finden Sie diese App jederzeit: Ihr Symbol befindet sich im Infobereich Ihrer Desktop-Leiste.",
-  "welcome.getStarted": "Los geht’s"
+  "welcome.getStarted": "Los geht’s",
+  "chat.suggest.label": "Probieren Sie eines davon",
+  "chat.suggest.slow": "Mein Computer ist langsam",
+  "chat.suggest.printer": "Ich kann nicht drucken",
+  "chat.suggest.password": "Ich muss ein Passwort zurücksetzen",
+  "chat.suggest.wifi": "Das WLAN bricht ständig ab",
+  "chat.approvalNeeded": "Dieser Schritt muss von {partnerName} genehmigt werden.",
+  "chat.approvalNeededGeneric": "Dieser Schritt muss von Ihrem IT-Team genehmigt werden."
 }

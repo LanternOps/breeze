@@ -52,13 +52,6 @@
   "native.notification.title": "Notificação do seu provedor de TI",
   "native.message.title": "Mensagem do seu provedor de TI",
   "native.chat.title": "Chat com o seu provedor de TI",
-  "approval.title": "Aprovação necessária",
-  "approval.showParameters": "Mostrar parâmetros",
-  "approval.showScript": "Mostrar script",
-  "approval.autoDeny": "Recusa automática {countdown}",
-  "approval.deny": "Recusar",
-  "approval.allow": "Permitir",
-  "approval.strictNote": "Padrões perigosos precisam ser confirmados pela aprovação web ou mobile do Breeze — esta janela não pode confirmá-los.",
   "tray.openAssist": "Abrir o Breeze Assist",
   "tray.openAssistNamed": "Abrir {name}",
   "tray.requestSupport": "Solicitar suporte",
@@ -117,5 +110,12 @@
   "welcome.trayHint.windows": "Encontre este app quando quiser: o ícone dele fica na bandeja do sistema, perto do relógio.",
   "welcome.trayHint.macos": "Encontre este app quando quiser: o ícone dele fica na barra de menus, no canto superior direito da tela.",
   "welcome.trayHint.linux": "Encontre este app quando quiser: o ícone dele fica na bandeja do sistema do painel da sua área de trabalho.",
-  "welcome.getStarted": "Começar"
+  "welcome.getStarted": "Começar",
+  "chat.suggest.label": "Experimente uma destas",
+  "chat.suggest.slow": "Meu computador está lento",
+  "chat.suggest.printer": "Não consigo imprimir",
+  "chat.suggest.password": "Preciso redefinir uma senha",
+  "chat.suggest.wifi": "O Wi-Fi fica caindo",
+  "chat.approvalNeeded": "Esta etapa precisa da aprovação de {partnerName}.",
+  "chat.approvalNeededGeneric": "Esta etapa precisa da aprovação da sua equipe de TI."
 }

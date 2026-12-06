@@ -43,36 +43,6 @@ type ConnectionState =
   | 'connected'
   | 'error';
 
-export interface DeviceContext {
-  hostname: string;
-  displayName?: string;
-  status: string;
-  lastSeenAt?: string;
-  activeSessions?: Array<{ username: string; activityState?: string; idleMinutes?: number; sessionType: string }>;
-}
-
-/** W03 (#5612): the trimmed AI script proposal block that rides the
- *  `approval_required` event (server: services/scriptProposals/approvalSummary.ts). */
-export interface PendingApprovalScriptProposal {
-  proposalId: string;
-  goal: string;
-  summary: string;
-  riskTier: string;
-  findings: string[];
-  content: string;
-  strictHits: string[];
-}
-
-export interface PendingApproval {
-  executionId: string;
-  toolName: string;
-  input: Record<string, unknown>;
-  description: string;
-  deviceContext?: DeviceContext;
-  /** Present only when the approval is for an AI-authored script proposal. */
-  scriptProposal?: PendingApprovalScriptProposal;
-}
-
 interface ChatState {
   connectionState: ConnectionState;
   connectionError: string | null;
@@ -84,7 +54,10 @@ interface ChatState {
   username: string | null;
   sessions: SessionSummary[];
   sessionsLoading: boolean;
-  pendingApproval: PendingApproval | null;
+  /** A step in this turn waits for approval from the IT team (the
+   *  `approval_required` stream event). Assist only says so; approving
+   *  happens in Breeze, not here. */
+  approvalNeeded: boolean;
   isFlagged: boolean;
 
   initialize: () => Promise<void>;
@@ -92,7 +65,6 @@ interface ChatState {
   clearMessages: () => Promise<void>;
   loadSessions: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
-  approveExecution: (executionId: string, approved: boolean) => Promise<void>;
   flagSession: (reason?: string) => Promise<void>;
 }
 
@@ -442,16 +414,7 @@ export async function processSSELines(
         }
 
         case 'approval_required': {
-          setDirect({
-            pendingApproval: {
-              executionId: event.executionId,
-              toolName: event.toolName,
-              input: event.input,
-              description: event.description,
-              deviceContext: event.deviceContext,
-              scriptProposal: event.scriptProposal,
-            },
-          });
+          setDirect({ approvalNeeded: true });
           break;
         }
 
@@ -594,7 +557,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   username: null,
   sessions: [],
   sessionsLoading: false,
-  pendingApproval: null,
+  approvalNeeded: false,
   isFlagged: false,
 
   initialize: async () => {
@@ -760,7 +723,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         createdAt: new Date(m.createdAt),
       }));
 
-      set({ sessionId: id, messages, error: null });
+      set({ sessionId: id, messages, error: null, approvalNeeded: false });
     } catch (err) {
       set({ error: err instanceof Error ? err.message : 'Failed to load session' });
     }
@@ -789,6 +752,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messages: [...s.messages, userMsg],
       isStreaming: true,
       error: null,
+      approvalNeeded: false,
     }));
 
     try {
@@ -931,37 +895,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messages: [],
       isStreaming: false,
       error: null,
-      pendingApproval: null,
+      approvalNeeded: false,
       isFlagged: false,
     });
-  },
-
-  approveExecution: async (executionId: string, approved: boolean) => {
-    const { agentConfig, sessionId } = get();
-    if (!agentConfig || !sessionId) return;
-
-    try {
-      const res = await helperRequest(
-        agentConfig,
-        `${agentConfig.api_url}/api/v1/helper/chat/sessions/${sessionId}/approve/${executionId}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ approved }),
-        },
-      );
-
-      if (!res.ok) {
-        const data = (() => {
-          try { return JSON.parse(res.body); } catch { console.error('[Helper] Failed to parse approval response:', res.body.slice(0, 200)); return { error: 'Failed to process approval' }; }
-        })();
-        set({ error: data.error || 'Failed to process approval' });
-      }
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to process approval' });
-    } finally {
-      set({ pendingApproval: null });
-    }
   },
 
   flagSession: async (reason?: string) => {

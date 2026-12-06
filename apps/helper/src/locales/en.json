@@ -52,13 +52,6 @@
   "native.notification.title": "Notification from your IT provider",
   "native.message.title": "Message from your IT provider",
   "native.chat.title": "Chat with your IT provider",
-  "approval.title": "Approval Required",
-  "approval.showParameters": "Show parameters",
-  "approval.showScript": "Show script",
-  "approval.autoDeny": "Auto-deny {countdown}",
-  "approval.deny": "Deny",
-  "approval.allow": "Allow",
-  "approval.strictNote": "Dangerous patterns must be acknowledged from the Breeze web or mobile approval — this window cannot acknowledge them.",
   "tray.openAssist": "Open Breeze Assist",
   "tray.openAssistNamed": "Open {name}",
   "tray.requestSupport": "Request Support",
@@ -117,5 +110,12 @@
   "welcome.trayHint.windows": "Find this app any time: its icon is in the system tray, near the clock.",
   "welcome.trayHint.macos": "Find this app any time: its icon is in the menu bar, at the top right of the screen.",
   "welcome.trayHint.linux": "Find this app any time: its icon is in the system tray of your desktop panel.",
-  "welcome.getStarted": "Get started"
+  "welcome.getStarted": "Get started",
+  "chat.suggest.label": "Try one of these",
+  "chat.suggest.slow": "My computer is slow",
+  "chat.suggest.printer": "I can't print",
+  "chat.suggest.password": "I need to reset a password",
+  "chat.suggest.wifi": "The Wi-Fi keeps dropping",
+  "chat.approvalNeeded": "This step needs approval from {partnerName}.",
+  "chat.approvalNeededGeneric": "This step needs approval from your IT team."
 }

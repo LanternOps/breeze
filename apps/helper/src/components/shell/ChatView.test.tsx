@@ -14,6 +14,7 @@ vi.mock('../../lib/helperFetch', () => ({
 }));
 
 import ChatView from './ChatView';
+import { ShellIdentityContext } from '../../shell/identity';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 
@@ -29,7 +30,7 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
     username: 'todd',
     sessions: [],
     sessionsLoading: false,
-    pendingApproval: null,
+    approvalNeeded: false,
     isFlagged: false,
     sendMessage: vi.fn(),
     ...overrides,
@@ -397,5 +398,44 @@ describe('tool-call indicator status (#11727)', () => {
     const { container } = renderChatView();
     expect(indicators()[0]).toHaveAttribute('data-state', 'done');
     expect(spinners(container)).toHaveLength(0);
+  });
+});
+
+// #13240 W01 Task 6: the approve route is gone, so the popup is too.
+describe('approval_required', () => {
+  it('approval_required shows the approval line and no Allow or Deny button', () => {
+    useChatStore.setState(baseChatState({ approvalNeeded: true, messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: new Date() }] }));
+    renderChatView();
+    expect(screen.getByText('This step needs approval from your IT team.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /allow|deny/i })).toBeNull();
+  });
+
+  it('names the partner when there is one', () => {
+    useChatStore.setState(baseChatState({ approvalNeeded: true }));
+    render(
+      <ShellIdentityContext.Provider value={{ identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null }, logoUrl: null, locale: 'en' }}>
+        <ChatView draft="" setDraft={() => {}} />
+      </ShellIdentityContext.Provider>,
+    );
+    expect(screen.getByText('This step needs approval from Northwind IT.')).toBeInTheDocument();
+  });
+});
+
+describe('empty chat', () => {
+  it('the empty chat shows four suggested prompts and sends the one pressed', () => {
+    const sendMessage = vi.fn();
+    useChatStore.setState(baseChatState({ sendMessage }));
+    renderChatView();
+    for (const text of ['My computer is slow', "I can't print", 'I need to reset a password', 'The Wi-Fi keeps dropping']) {
+      expect(screen.getByRole('button', { name: text })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: "I can't print" }));
+    expect(sendMessage).toHaveBeenCalledWith("I can't print");
+  });
+
+  it('suggested prompts are gone once the chat has a message', () => {
+    useChatStore.setState(baseChatState({ messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: new Date() }] }));
+    renderChatView();
+    expect(screen.queryByRole('button', { name: 'My computer is slow' })).toBeNull();
   });
 });

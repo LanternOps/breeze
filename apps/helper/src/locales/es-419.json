@@ -52,13 +52,6 @@
   "native.notification.title": "Notificación de tu proveedor de TI",
   "native.message.title": "Mensaje de tu proveedor de TI",
   "native.chat.title": "Chat con tu proveedor de TI",
-  "approval.title": "Se requiere aprobación",
-  "approval.showParameters": "Mostrar parámetros",
-  "approval.showScript": "Mostrar script",
-  "approval.autoDeny": "Rechazo automático {countdown}",
-  "approval.deny": "Rechazar",
-  "approval.allow": "Permitir",
-  "approval.strictNote": "Los patrones peligrosos deben confirmarse desde la aprobación web o móvil de Breeze; esta ventana no puede confirmarlos.",
   "tray.openAssist": "Abrir Breeze Assist",
   "tray.openAssistNamed": "Abrir {name}",
   "tray.requestSupport": "Solicitar soporte",
@@ -117,5 +110,12 @@
   "welcome.trayHint.windows": "Encuentra esta app cuando quieras: su ícono está en la bandeja del sistema, cerca del reloj.",
   "welcome.trayHint.macos": "Encuentra esta app cuando quieras: su ícono está en la barra de menús, en la parte superior derecha de la pantalla.",
   "welcome.trayHint.linux": "Encuentra esta app cuando quieras: su ícono está en la bandeja del sistema del panel de tu escritorio.",
-  "welcome.getStarted": "Comenzar"
+  "welcome.getStarted": "Comenzar",
+  "chat.suggest.label": "Prueba una de estas",
+  "chat.suggest.slow": "Mi computadora está lenta",
+  "chat.suggest.printer": "No puedo imprimir",
+  "chat.suggest.password": "Necesito restablecer una contraseña",
+  "chat.suggest.wifi": "El Wi-Fi se sigue cortando",
+  "chat.approvalNeeded": "Este paso necesita la aprobación de {partnerName}.",
+  "chat.approvalNeededGeneric": "Este paso necesita la aprobación de tu equipo de TI."
 }

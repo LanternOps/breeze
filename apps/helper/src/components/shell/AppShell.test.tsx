@@ -68,14 +68,13 @@ function setChatState(overrides: Record<string, unknown> = {}) {
     isStreaming: false,
     error: null,
     username: 'todd',
-    pendingApproval: null,
+    approvalNeeded: false,
     isFlagged: false,
     sessions: [],
     sessionsLoading: false,
     initialize: vi.fn(),
     sendMessage: vi.fn(),
     clearMessages: vi.fn(),
-    approveExecution: vi.fn(),
     flagSession: vi.fn(),
     loadSession: vi.fn(),
     loadSessions: vi.fn(),
@@ -323,13 +322,14 @@ describe('files and the chat side panel', () => {
     expect(screen.getByPlaceholderText('Ask me anything...')).toHaveValue('draft in flight');
   });
 
-  it('shows the tool-approval popup when a chat panel is open on Files', () => {
+  it('shows the approval line when a chat panel is open on Files', () => {
     setWidth(1000);
-    setChatState({ pendingApproval: { executionId: 'e1', description: 'Run diagnostics on this device', input: {} } });
+    setChatState({ approvalNeeded: true });
     setWorkspaceState({ available: true });
     openFiles();
     fireEvent.click(screen.getByTestId('chat-toggle'));
-    expect(screen.getByText('Approval Required')).toBeInTheDocument();
+    expect(screen.getByText('This step needs approval from your IT team.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(allow|deny)$/i })).toBeNull();
   });
 });
 

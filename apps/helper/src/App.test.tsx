@@ -57,12 +57,11 @@ function setChatState(overrides: Record<string, unknown> = {}) {
     isStreaming: false,
     error: null,
     username: 'todd',
-    pendingApproval: null,
+    approvalNeeded: false,
     isFlagged: false,
     initialize: vi.fn(),
     sendMessage: vi.fn(),
     clearMessages: vi.fn(),
-    approveExecution: vi.fn(),
     flagSession: vi.fn(),
     ...overrides,
   };

@@ -52,13 +52,6 @@
   "native.notification.title": "Notification de votre fournisseur de services informatiques",
   "native.message.title": "Message de votre fournisseur de services informatiques",
   "native.chat.title": "Clavardage avec votre fournisseur de services informatiques",
-  "approval.title": "Approbation requise",
-  "approval.showParameters": "Afficher les paramètres",
-  "approval.showScript": "Afficher le script",
-  "approval.autoDeny": "Refus automatique {countdown}",
-  "approval.deny": "Refuser",
-  "approval.allow": "Autoriser",
-  "approval.strictNote": "Les actions dangereuses doivent être confirmées depuis l’approbation web ou mobile de Breeze; cette fenêtre ne peut pas les confirmer.",
   "tray.openAssist": "Ouvrir Breeze Assist",
   "tray.openAssistNamed": "Ouvrir {name}",
   "tray.requestSupport": "Demander de l’aide",
@@ -117,5 +110,12 @@
   "welcome.trayHint.windows": "Retrouvez cette application en tout temps : son icône se trouve dans la zone de notification, près de l’horloge.",
   "welcome.trayHint.macos": "Retrouvez cette application en tout temps : son icône se trouve dans la barre des menus, en haut à droite de l’écran.",
   "welcome.trayHint.linux": "Retrouvez cette application en tout temps : son icône se trouve dans la zone de notification du panneau de votre bureau.",
-  "welcome.getStarted": "Commencer"
+  "welcome.getStarted": "Commencer",
+  "chat.suggest.label": "Essayez l’une de ces questions",
+  "chat.suggest.slow": "Mon ordinateur est lent",
+  "chat.suggest.printer": "Je n’arrive pas à imprimer",
+  "chat.suggest.password": "Je dois réinitialiser un mot de passe",
+  "chat.suggest.wifi": "Le Wi-Fi se coupe sans arrêt",
+  "chat.approvalNeeded": "Cette étape doit être approuvée par {partnerName}.",
+  "chat.approvalNeededGeneric": "Cette étape doit être approuvée par votre équipe informatique."
 }

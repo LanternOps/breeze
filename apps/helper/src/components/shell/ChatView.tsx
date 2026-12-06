@@ -8,6 +8,8 @@ import ChatFileCard, {
 } from '../workspace/ChatFileCard';
 import { productName, useT, useUiContext } from '../../i18n/uiContext';
 import { SafeMarkdownImage, SafeMarkdownLink } from '../../lib/safeMarkdown';
+import { SuggestedPrompts } from '../../assistant/SuggestedPrompts';
+import { usePartnerName } from '../../shell/identity';
 
 // Extracted from App.tsx's default return (messages map, composer,
 // ThinkingIndicator). Reads the chat store directly, as App did. The composer
@@ -218,7 +220,8 @@ export default function ChatView({
   draft: string;
   setDraft: (value: string) => void;
 }) {
-  const { messages, isStreaming, username, sendMessage } = useChatStore();
+  const { messages, isStreaming, username, sendMessage, approvalNeeded } = useChatStore();
+  const partner = usePartnerName();
   const t = useT();
   const uiContext = useUiContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -258,6 +261,7 @@ export default function ChatView({
                 : t('chat.greeting', { name: productName(uiContext) })}
             </p>
             <p>{t('chat.greetingHint')}</p>
+            <SuggestedPrompts onPick={(text) => void sendMessage(text)} />
           </div>
         )}
 
@@ -313,6 +317,12 @@ export default function ChatView({
             </div>
           );
         })}
+
+        {approvalNeeded && (
+          <p className="ws-approval-line" role="status">
+            {partner ? t('chat.approvalNeeded', { partnerName: partner }) : t('chat.approvalNeededGeneric')}
+          </p>
+        )}
 
         {isStreaming && messages[messages.length - 1]?.role !== 'assistant' && (
           <ThinkingIndicator />

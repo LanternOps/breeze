@@ -1,7 +1,6 @@
 import { useState } from 'react';
 
 import ChatView from '../components/shell/ChatView';
-import { ToolApprovalPopup } from '../components/shell/ToolApprovalPopup';
 import { useT } from '../i18n/uiContext';
 import { useChatStore } from '../stores/chatStore';
 import { useChatDraft } from './draft';
@@ -15,8 +14,7 @@ import { SessionHistory } from './SessionHistory';
 export function AssistantTab() {
   const t = useT();
   const { draft, setDraft } = useChatDraft();
-  const { sessionId, error, pendingApproval, isFlagged, clearMessages, approveExecution, flagSession } =
-    useChatStore();
+  const { sessionId, error, isFlagged, clearMessages, flagSession } = useChatStore();
   const [showHistory, setShowHistory] = useState(false);
 
   if (showHistory) {
@@ -57,14 +55,6 @@ export function AssistantTab() {
             ×
           </button>
         </div>
-      )}
-
-      {pendingApproval && (
-        <ToolApprovalPopup
-          approval={pendingApproval}
-          onApprove={() => approveExecution(pendingApproval.executionId, true)}
-          onDeny={() => approveExecution(pendingApproval.executionId, false)}
-        />
       )}
 
       <ChatView draft={draft} setDraft={setDraft} />

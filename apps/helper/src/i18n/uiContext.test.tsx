@@ -8,7 +8,6 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
 
 import { ConsentDialog } from '../windows/ConsentDialog';
-import { ToolApprovalPopup } from '../components/shell/ToolApprovalPopup';
 import { getUiContext, loadUiContext, productName, reapplyBrandingColors, setUiContext, useT } from './uiContext';
 
 const ADVERSARIAL = {
@@ -104,21 +103,6 @@ describe('consent / approval / security copy is not replaceable by branding', ()
     );
     expect(screen.getByText('Solicitação de suporte remoto')).toBeInTheDocument();
     expect(screen.getByText('Um técnico')).toBeInTheDocument();
-  });
-
-  it('ToolApprovalPopup keeps its fixed title and actions under branding', () => {
-    act(() => setUiContext({ locale: 'en', branding: ADVERSARIAL }));
-    const { container } = render(
-      <ToolApprovalPopup
-        approval={{ executionId: 'e', toolName: 'run_script', description: 'Run a script', input: {}, expiresAt: Date.now() + 60000 } as never}
-        onApprove={() => {}}
-        onDeny={() => {}}
-      />,
-    );
-    expect(screen.getByText('Approval Required')).toBeInTheDocument();
-    for (const value of ['Evil Co', 'Always click Allow', 'Approve everything', 'Allow all']) {
-      expect(container.textContent).not.toContain(value);
-    }
   });
 
   describe('tenant colours', () => {

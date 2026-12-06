@@ -40,7 +40,7 @@ beforeEach(() => {
     isStreaming: false,
     error: null,
     username: null,
-    pendingApproval: null,
+    approvalNeeded: false,
   });
   useWorkspaceStore.setState({ available: null });
 });
@@ -65,6 +65,17 @@ describe('processSSELines — SSE baseline (regression)', () => {
     });
     await run([sse({ type: 'content_delta', delta: ' world' })], { value: 'a1' });
     expect(useChatStore.getState().messages[0].content).toBe('Hello world');
+  });
+
+  it('approval_required records that a step waits for approval', async () => {
+    await run([sse({ type: 'approval_required', executionId: 'e1', toolName: 'run_script', input: {}, description: 'x' })]);
+    expect(useChatStore.getState().approvalNeeded).toBe(true);
+  });
+
+  it('chatStore has no approveExecution', () => {
+    const state = useChatStore.getState() as unknown as Record<string, unknown>;
+    expect('approveExecution' in state).toBe(false);
+    expect('pendingApproval' in state).toBe(false);
   });
 
   it('clears isStreaming on the done event', async () => {
