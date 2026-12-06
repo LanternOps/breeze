@@ -2916,6 +2916,8 @@
       "label": "Pasif",
       "hint": "Bu tür için henüz iş ortağı genelinde bir temel çizgi yok. Yalnızca kuruluşa özgü bir aracı yalnızca bir temel çizgiyi geçersiz kılar, bu nedenle biri oluşturulana kadar hiçbir etkisi olmaz."
     },
+    "ungrantedOperationsBadge_one": "İncelenecek {{count}} verilmemiş işlem",
+    "ungrantedOperationsBadge_other": "İncelenecek {{count}} verilmemiş işlem",
     "lastRun": {
       "never": "Hiç çalıştırılmadı",
       "at": "Son çalıştırma {{at}}"
@@ -5176,6 +5178,12 @@
       "capabilityCount_other": "{{count}} yetenek",
       "allowlistCapRefused_one": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "allowlistCapRefused_other": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
+      "ungrantedOperations_one": "İncelenecek {{count}} verilmemiş işlem",
+      "ungrantedOperations_other": "İncelenecek {{count}} verilmemiş işlem",
+      "ungrantedOperationsReview": "İncele",
+      "ungrantedOperationsHint": "Bu yetenek tamamıyla seçildi, ancak bu aracı bu işlemlere sahip değil. Sahip olması gerekenleri işaretleyin, ardından kaydedin. “İzlemeyi bırak” bu notu kaldırır ve hiçbir izin vermez.",
+      "ungrantedOperationTag": "Verilmedi",
+      "ungrantedOperationsStopTracking": "İzlemeyi bırak",
       "highImpactConfirm": {
         "title": "“{{capability}}” yeteneğindeki işlemlere izin verilsin mi?",
         "message_one": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",

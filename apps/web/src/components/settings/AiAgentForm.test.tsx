@@ -95,6 +95,7 @@ function makeAgent(overrides: Partial<AiAgentDto> = {}): AiAgentDto {
     allOrgs: false,
     supportedModes: ['off', 'shadow', 'act'],
     toolAllowlist: [],
+    toolCapabilitiesChosen: [],
     protectedResources: {},
     limits: {},
     triggers: { alertSeverities: ['critical'], respectMaintenanceWindows: true },
@@ -869,5 +870,85 @@ describe('AiAgentForm — tool permission cap (#13113)', () => {
     expect(screen.queryByText(/Too big/)).toBeNull();
     expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: sentence }));
     expect(JSON.stringify(vi.mocked(showToast).mock.calls)).not.toContain('Too big');
+  });
+});
+
+// #13236 W2 (T2.12, option b) — the drawer sends `toolCapabilitiesChosen` only
+// when the picker could judge it: the catalog is loaded and the ceiling
+// question is settled. Then it sends the live set, which an unrelated edit
+// does not change. Fixture: `services_startup` is chosen and its `stop`
+// operation is not granted.
+describe('AiAgentForm — toolCapabilitiesChosen in the save body (#13236 W2)', () => {
+  type CeilingReply = 'pending' | 'fail' | null | { toolAllowlist: string[]; supervisedActionKeys: string[]; scriptIds: string[] };
+  const holdsAll = { toolAllowlist: ['manage_services', 'run_script'], supervisedActionKeys: [], scriptIds: [] };
+  const chosenAgent = (overrides: Partial<AiAgentDto> = {}) =>
+    makeAgent({ toolAllowlist: ['manage_services:restart'], toolCapabilitiesChosen: ['services_startup'], ...overrides });
+
+  function mockPicker(opts: { ceiling: CeilingReply; catalog?: 'ok' | 'fail' }): void {
+    mockEndpoints(REGISTRY);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/ai/agents/tool-catalog' && opts.catalog === 'fail') return Promise.resolve(json({}, false, 500));
+      if (url.startsWith('/ai/agents/ceiling')) {
+        if (opts.ceiling === 'pending') return new Promise(() => {});
+        if (opts.ceiling === 'fail') return Promise.resolve(json({}, false, 500));
+        return Promise.resolve(json({ data: opts.ceiling }));
+      }
+      return base(url, init);
+    });
+  }
+
+  async function editInstructionsAndSave(): Promise<Record<string, unknown>> {
+    fireEvent.change(screen.getByTestId('ai-agent-instructions'), { target: { value: 'Prefer restarts.' } });
+    fireEvent.click(screen.getByTestId('ai-agent-save'));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
+    const body = writeBody();
+    expect(body.instructions).toBe('Prefer restarts.');
+    return body;
+  }
+
+  it('catalog not loaded: the PATCH body has no toolCapabilitiesChosen key', async () => {
+    mockPicker({ ceiling: holdsAll, catalog: 'fail' });
+    renderForm({ agent: chosenAgent() });
+    await screen.findByTestId('ai-agent-catalog-unavailable');
+    expect(await editInstructionsAndSave()).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+
+  it.each([
+    ['loading', 'pending' as const],
+    ['failed', 'fail' as const],
+    ['resolved with no baseline', null],
+  ])('organization row, ceiling %s: the PATCH body has no toolCapabilitiesChosen key', async (_label, ceiling) => {
+    mockPicker({ ceiling });
+    renderForm({ agent: chosenAgent() });
+    await screen.findByTestId('capability-picker');
+    expect(await editInstructionsAndSave()).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+
+  it('organization row, ceiling resolved: an instructions-only save sends the stored list unchanged, with the review row still standing', async () => {
+    mockPicker({ ceiling: holdsAll });
+    renderForm({ agent: chosenAgent() });
+    expect((await screen.findByTestId('capability-ungranted-ops-services_startup')).textContent).toBe('1 ungranted operation to review');
+    const body = await editInstructionsAndSave();
+    expect(body.toolCapabilitiesChosen).toEqual(['services_startup']);
+    expect(body.toolAllowlist).toEqual(['manage_services:restart']);
+  });
+
+  it('partner row: an instructions-only save sends the stored list unchanged', async () => {
+    mockPicker({ ceiling: null });
+    renderForm({ agent: chosenAgent({ ownerScope: 'partner', orgId: null, partnerId: 'p-1', allOrgs: true }) });
+    await screen.findByTestId('capability-ungranted-ops-services_startup');
+    expect((await editInstructionsAndSave()).toolCapabilitiesChosen).toEqual(['services_startup']);
+  });
+
+  it('Stop tracking then save sends the list without the id, and the same grant', async () => {
+    mockPicker({ ceiling: holdsAll });
+    renderForm({ agent: chosenAgent() });
+    fireEvent.click(await screen.findByTestId('capability-ungranted-ops-stop-services_startup'));
+    expect(screen.queryByTestId('capability-ungranted-ops-services_startup')).toBeNull();
+    const body = await editInstructionsAndSave();
+    expect(body.toolCapabilitiesChosen).toEqual([]);
+    expect(body.toolAllowlist).toEqual(['manage_services:restart']);
   });
 });

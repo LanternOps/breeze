@@ -2916,6 +2916,8 @@
       "label": "Inactive",
       "hint": "No partner-wide baseline exists yet for this kind. An organization-only agent only overrides a baseline, so it has no effect until one is created."
     },
+    "ungrantedOperationsBadge_one": "{{count}} ungranted operation to review",
+    "ungrantedOperationsBadge_other": "{{count}} ungranted operations to review",
     "lastRun": {
       "never": "Never run",
       "at": "Last run {{at}}"
@@ -5176,6 +5178,12 @@
       "capabilityCount_other": "{{count}} capabilities",
       "allowlistCapRefused_one": "That would add {{count}} tool permission, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
       "allowlistCapRefused_other": "That would add {{count}} tool permissions, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "ungrantedOperations_one": "{{count}} ungranted operation to review",
+      "ungrantedOperations_other": "{{count}} ungranted operations to review",
+      "ungrantedOperationsReview": "Review",
+      "ungrantedOperationsHint": "This capability was chosen in full, but this agent does not have these operations. Tick the ones it should have, then save. Stop tracking removes this note and grants nothing.",
+      "ungrantedOperationTag": "Not granted",
+      "ungrantedOperationsStopTracking": "Stop tracking",
       "highImpactConfirm": {
         "title": "Grant {{capability}} operations?",
         "message_one": "{{capability}} is a high-impact capability. This adds {{count}} operation this agent can use.",
