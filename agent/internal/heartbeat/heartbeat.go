@@ -2531,6 +2531,12 @@ func (h *Heartbeat) Start() {
 	// (service_windows.go) for instant notification; the lifecycle manager
 	// also runs a slow reconcile tick as a safety net for helper crashes
 	// and early-boot edge cases.
+	// #13358 — Linux: record signed-in users' helpers still running the
+	// binary a self-update replaced, before the broker listens (they would be
+	// refused and exit), then move them onto the new one. A no-op elsewhere.
+	if h.sessionBroker != nil {
+		sessionbroker.StartStaleUserHelperRelaunch(h.stopChan)
+	}
 	var lifecycle *sessionbroker.HelperLifecycleManager
 	if h.scmSessionCh != nil && h.sessionBroker != nil {
 		ctx, cancel := context.WithCancel(context.Background())
