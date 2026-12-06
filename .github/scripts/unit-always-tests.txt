@@ -383,6 +383,7 @@ apps/api/src/routes/admin/sendingDomains.test.ts
 apps/api/src/routes/agentWs.enqueueContract.test.ts
 apps/api/src/routes/agentWs.rejectionFrame.test.ts
 apps/api/src/routes/agents/agentRoleCoverage.test.ts
+apps/api/src/routes/agents/download.installLinuxReplace.test.ts
 apps/api/src/routes/agents/download.test.ts
 apps/api/src/routes/agents/isolationVerify.test.ts
 apps/api/src/routes/agents/logs.test.ts
