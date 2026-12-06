@@ -168,6 +168,60 @@ describe('resolveExecutionSafeGroupIds (denylist option)', () => {
     expect(params).toEqual([[DEVICE, DEVICE], [DEVICE, DEVICE], []]);
   });
 
+  describe('device scope with a scan: the whole-group read behind an exclusion', () => {
+    const DEVICES = [1, 2, 3, 4, 5].map((n) => `dddddddd-0000-4000-8000-00000000000${n}`);
+    const outer = row(1, { filterConditions: all(cond('groupId', 'notIn', [G(2)])), filterFieldsUsed: ['groupId'] });
+    /** Answers a device read with `outer`, a whole-group read with `excluded`; counts both. */
+    function serveByScope(excluded: ReturnType<typeof row> | null) {
+      const reads = { device: 0, group: 0 };
+      whereMock.mockImplementation(async () => {
+        const fields = selectMock.mock.calls.at(-1)![0] as { hasRuleMembers: SQL };
+        const byDevice = new PgDialect().sqlToQuery(fields.hasRuleMembers).params.length > 0;
+        reads[byDevice ? 'device' : 'group'] += 1;
+        return byDevice ? [outer] : excluded ? [excluded] : [];
+      });
+      return reads;
+    }
+    const judgeEach = (scan?: ReturnType<typeof createExecutionTargetScan>) => Promise.all(DEVICES.map((deviceId) =>
+      resolveWithScope([G(1)], { members: { scope: 'device', deviceId, ...(scan ? { scan } : {}) } })));
+
+    it('reads the excluded group once for N devices with a scan, once per device without', async () => {
+      const without = serveByScope(row(2, { type: 'static' }));
+      await judgeEach();
+      expect(without).toEqual({ device: 5, group: 5 });
+
+      const withScan = serveByScope(row(2, { type: 'static' }));
+      const scan = createExecutionTargetScan();
+      for (const deviceId of DEVICES) await resolveWithScope([G(1)], { members: { scope: 'device', deviceId, scan } });
+      expect(withScan).toEqual({ device: 5, group: 1 });
+    });
+
+    it('never serves a device read from the scan: each device\'s own rows are read every time', async () => {
+      const reads = serveByScope(row(2, { type: 'static' }));
+      const scan = createExecutionTargetScan();
+      await resolveWithScope([G(1)], { members: { scope: 'device', deviceId: DEVICES[0]!, scan } });
+      await resolveWithScope([G(1)], { members: { scope: 'device', deviceId: DEVICES[0]!, scan } });
+      expect(reads.device).toBe(2);
+      expect(scan.rows.has(G(1))).toBe(false);
+      expect(scan.rows.has(G(2))).toBe(true);
+    });
+
+    it.each([
+      ['accepted', row(2, { type: 'static' }), { allowedGroupIds: [G(1)], refusedGroups: [] }],
+      ['refused through the excluded group', row(2, { filterFieldsUsed: ['hostname'] }),
+        { allowedGroupIds: [], refusedGroups: [{ id: G(1), refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G(2) }] }],
+      ['missing excluded group', null,
+        { allowedGroupIds: [], refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(2) }] }],
+    ] as const)('gives the same verdicts with and without a scan: %s', async (_label, excluded, expected) => {
+      serveByScope(excluded);
+      const without = await judgeEach();
+      serveByScope(excluded);
+      const withScan = await judgeEach(createExecutionTargetScan());
+      expect(without).toEqual(DEVICES.map(() => expected));
+      expect(withScan).toEqual(without);
+    });
+  });
+
   it('makes no read for no groups', async () => {
     expect(await resolveExecutionSafeGroupIds([])).toEqual({ allowedGroupIds: [], refusedGroups: [] });
     expect(whereMock).not.toHaveBeenCalled();

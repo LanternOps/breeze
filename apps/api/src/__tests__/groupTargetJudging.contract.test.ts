@@ -40,20 +40,21 @@ function judgeCallScopes(source: string): string[] {
     }
     const args = source.slice(call.lastIndex, end);
     const scope = /scope:\s*'(device|group)'/.exec(args)?.[1] ?? 'unstated';
-    scopes.push(scope === 'group' && /\bscan\b/.test(args) ? 'group+scan' : scope);
+    scopes.push(scope !== 'unstated' && /\bscan\b/.test(args) ? `${scope}+scan` : scope);
   }
   return scopes;
 }
 
 describe('device group target judging', () => {
-  it('each caller states the member scope it judges with: one device, a whole group, or a whole group once per scan', () => {
+  it('each caller states the member scope it judges with: one device, a whole group, or either with a scan', () => {
     const byFile = Object.fromEntries(files
       .map((path) => [rel(path), judgeCallScopes(readFileSync(path, 'utf8'))] as const)
       .filter(([, scopes]) => scopes.length > 0));
     expect(byFile).toEqual({
       // One device: only that device's membership rows are read.
       'apps/api/src/services/helperPermissions.ts': ['device'],
-      'apps/api/src/services/maintenanceService.ts': ['device'],
+      // One device, with the whole-group reads behind an exclusion kept for a caller's scan.
+      'apps/api/src/services/maintenanceService.ts': ['device+scan'],
       'apps/api/src/services/configurationPolicy.ts': ['device'],
       'apps/api/src/services/featureConfigResolver.ts': ['device', 'group+scan', 'device'],
       // Whole groups, read once per scan of many devices or assignments.

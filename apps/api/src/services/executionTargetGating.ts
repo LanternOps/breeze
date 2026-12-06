@@ -61,18 +61,32 @@ export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
  *    device is in the referencing group for having no row there, so the other
  *    rows are what decide. For a caller that decides what applies to that one
  *    device.
+ *    With `scan`, a group read whole because it is reached through an
+ *    exclusion is read once for the whole scan; the device's own rows are
+ *    read every time and never kept in the scan. For a caller that judges
+ *    many devices in one request or pass.
  *  - `group`: every row of each judged group. For a caller that acts on all of
  *    a group's members, which it reads anyway. With `scan`, each group is read
  *    once for the whole scan, however many resolutions ask for it.
  */
 export type ExecutionTargetMembers =
-  | { scope: 'device'; deviceId: string }
+  | { scope: 'device'; deviceId: string; scan?: ExecutionTargetScan }
   | { scope: 'group'; scan?: ExecutionTargetScan };
 
 /**
- * The group rows read during one scan of many devices or assignments, so each
- * group is read once. Create one per scan, inside one DB access context, and
- * let it go when the scan ends; it is never shared between scans or contexts.
+ * The whole-group rows read during one scan of many devices or assignments, so
+ * each group is read once. It holds only rows read with the `group` member
+ * check, which do not depend on any one device.
+ *
+ * Scope: create one per request, job pass or scan, and let it go when that
+ * ends. Never module-level, never shared between scans. Every read it serves
+ * must have been made under the same access as the judgement it serves: one DB
+ * access context, or system scope throughout (a request that opens a short
+ * system context per device counts as one). A pass whose judgements run under
+ * different organizations' contexts creates one scan per organization.
+ *
+ * Freshness: a group's rows are read once per scan, so a change to a group
+ * during the scan is seen by the next scan, as members are.
  */
 export interface ExecutionTargetScan {
   readonly rows: Map<string, GatedGroup>;
@@ -174,7 +188,8 @@ export async function resolveExecutionSafeGroupIds(
 
   const { verdicts } = await judgeGroupGraph(requested.keys(), {
     load: groupReader(options.members),
-    loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group' }) : undefined,
+    // Behind an exclusion the whole group is read, the same for every device: the scan keeps it.
+    loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group', scan: options.members.scan }) : undefined,
     rootOrgId: options.orgId,
   });
   const allowedGroupIds: string[] = [];

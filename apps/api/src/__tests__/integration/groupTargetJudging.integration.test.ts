@@ -19,7 +19,7 @@ import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } 
 import { resolveScriptRunTargets } from '../../services/scriptRunTargets';
 import { resolveAssignmentDevices } from '../../services/configPolicyAssignmentDevices';
 import { resolveDeploymentTargetsWithWarnings } from '../../services/deploymentTargetResolver';
-import { resolveExecutionSafeGroupIds } from '../../services/executionTargetGating';
+import { createExecutionTargetScan, resolveExecutionSafeGroupIds } from '../../services/executionTargetGating';
 import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -363,6 +363,40 @@ describe('the member check for one device reads the whole group behind an exclus
       expect.objectContaining({ id: overLeftover, reason: 'unexplained_members', causeGroupId: leftover }),
     ]);
     expect(await judgeForDevice([overByHand], d1)).toEqual({ allowedGroupIds: [overByHand], refusedGroups: [] });
+  });
+
+  it('with one scan for many devices, the excluded group is read once and every verdict is the one judged without it', async () => {
+    const leftover = await seedGroup({ type: 'static', members: [...manualMembers(d3), ...ruleMembers(d2)] });
+    const byHand = await seedGroup({ type: 'static', members: manualMembers(d2, d3) });
+    const overLeftover = await referencing('notIn', [leftover], ruleMembers(d1));
+    const overByHand = await referencing('notEquals', byHand, ruleMembers(d1));
+    const gone = await seedGroup({ type: 'static' });
+    const overGone = await referencing('notEquals', gone, ruleMembers(d1));
+    await getTestDb().execute(sql`DELETE FROM device_groups WHERE id = ${gone}`);
+    const groups = [overLeftover, overByHand, overGone];
+
+    const without = [];
+    for (const deviceId of [d1, d2, d3]) without.push(await judgeForDevice(groups, deviceId));
+    const scan = createExecutionTargetScan();
+    const withScan = await withDbAccessContext(orgContext(orgId), async () => {
+      const verdicts = [];
+      for (const deviceId of [d1, d2, d3]) {
+        verdicts.push(await resolveExecutionSafeGroupIds(groups, { members: { scope: 'device', deviceId, scan } }));
+      }
+      return verdicts;
+    });
+
+    expect(withScan).toEqual(without);
+    expect(without[0]).toEqual({
+      allowedGroupIds: [overByHand],
+      refusedGroups: [
+        expect.objectContaining({ id: overLeftover, reason: 'unexplained_members', causeGroupId: leftover }),
+        expect.objectContaining({ id: overGone, reason: 'unavailable', causeGroupId: gone }),
+      ],
+    });
+    // Only the whole-group reads behind the exclusions are kept; the device-scoped rows are not.
+    expect(new Set(scan.rows.keys())).toEqual(new Set([leftover, byHand]));
+    expect([...scan.notFound]).toEqual([gone]);
   });
 
   it('an exclusion anywhere on the path counts: `equals` then `notEquals`', async () => {
