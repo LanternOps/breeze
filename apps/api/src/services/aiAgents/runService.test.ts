@@ -1996,6 +1996,36 @@ describe('transitionRunStatus — compute reservation release (execution plane W
     expect(settleComputeCents).toHaveBeenCalledWith(ORG_ID, RUN_ID, 0, 'platform');
   });
 
+  describe('#13285: a run that did not finish its review never persists "no_action"', () => {
+    const row = {
+      id: RUN_ID, orgId: ORG_ID, agentId: AGENT_ID, errorCode: 'sdk_error', outcome: {},
+      profile: 'full', computeReservedCents: 0, startedAt: STARTED,
+    };
+
+    it('drops runVerdict:no_action when the run ends failed', async () => {
+      dbMockState.updateRows = [row];
+      await transitionRunStatus(RUN_ID, 'running', 'failed', {
+        errorCode: 'sdk_error', outcome: { runVerdict: 'no_action', toolExecutionCount: 0 },
+      });
+      const written = dbMockState.updateSets.at(-1)?.outcome as Record<string, unknown>;
+      expect(written).toEqual({ toolExecutionCount: 0 });
+    });
+
+    it('drops it for a cancelled run too', async () => {
+      dbMockState.updateRows = [row];
+      await transitionRunStatus(RUN_ID, 'running', 'cancelled', { outcome: { runVerdict: 'no_action' } });
+      expect(dbMockState.updateSets.at(-1)?.outcome).toEqual({});
+    });
+
+    it('keeps no_action on a completed run and needs_attention on a failed one', async () => {
+      dbMockState.updateRows = [row];
+      await transitionRunStatus(RUN_ID, 'running', 'completed', { outcome: { runVerdict: 'no_action' } });
+      expect(dbMockState.updateSets.at(-1)?.outcome).toEqual({ runVerdict: 'no_action' });
+      await transitionRunStatus(RUN_ID, 'running', 'failed', { outcome: { runVerdict: 'needs_attention' } });
+      expect(dbMockState.updateSets.at(-1)?.outcome).toEqual({ runVerdict: 'needs_attention' });
+    });
+  });
+
   it('does NOT settle on a non-terminal transition', async () => {
     dbMockState.updateRows = [{
       id: RUN_ID, orgId: ORG_ID, agentId: AGENT_ID, errorCode: null, outcome: {},

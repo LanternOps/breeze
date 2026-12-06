@@ -3159,6 +3159,7 @@
         "needs_attention": "Erfordert Aufmerksamkeit",
         "partial": "Teilweise",
         "no_action": "Keine Maßnahme nötig",
+        "none": "Kein Urteil",
         "pending": "Ausstehend"
       },
       "triggers": {
