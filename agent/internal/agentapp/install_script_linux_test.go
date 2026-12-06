@@ -328,7 +328,7 @@ func TestInstallLinuxScriptRelaunchNeverLoopsARefusedHelper(t *testing.T) {
 	out, calls := f.run(t)
 	unit := "--unit=breeze-agent-user-relaunch-" + strconv.Itoa(f.helper.Process.Pid) + ".service"
 	var relaunch string
-	for _, line := range strings.Split(calls, "\n") {
+	for line := range strings.SplitSeq(calls, "\n") {
 		if strings.HasPrefix(line, "systemd-run ") {
 			relaunch = line
 		}
