@@ -23,6 +23,10 @@ vi.mock('./AssignParkedDeviceDialog', () => ({
   ),
 }));
 
+vi.mock('./deployKeys/DeployKeysPanel', () => ({
+  default: () => <div data-testid="deploy-keys-panel-stub" />,
+}));
+
 import UnassignedDevicesPage from './UnassignedDevicesPage';
 
 const row = (id: string, hostname: string) => ({
@@ -166,5 +170,36 @@ describe('UnassignedDevicesPage', () => {
     expect(screen.queryByTestId('unassigned-devices-page')).toBeNull();
     expect(screen.queryByTestId('parked-devices-error')).toBeNull();
     expect(screen.queryByText('Permission denied')).toBeNull();
+  });
+});
+
+describe('UnassignedDevicesPage — tabs (#8318 wave D-2)', () => {
+  it('opens on the waiting devices; the deploy-key tab puts #deploy-keys in the URL and back clears it', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')]));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy());
+    expect(screen.queryByTestId('deploy-keys-panel-stub')).toBeNull();
+
+    // jsdom reports 0 for offsetWidth, so OverflowTabs collapses every tab but
+    // the first into "More" (as in AuditBaselinesPage.test.tsx).
+    await user.click(await screen.findByTestId('unassigned-tab-more'));
+    await user.click(await screen.findByTestId('unassigned-tab-deploy-keys'));
+    expect(window.location.hash).toBe('#deploy-keys');
+    expect(screen.getByTestId('deploy-keys-panel-stub')).toBeTruthy();
+    expect(screen.queryByTestId('parked-device-row-d1')).toBeNull();
+    expect(screen.queryByTestId('dialog-stub')).toBeNull();
+
+    await user.click(await screen.findByTestId('unassigned-tab-devices'));
+    expect(window.location.hash).toBe('');
+    expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy();
+  });
+
+  it('a #deploy-keys link (the alert notifications) lands on the key tab and opens no device', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')]));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('deploy-keys-panel-stub')).toBeTruthy());
+    expect(screen.queryByTestId('dialog-stub')).toBeNull();
   });
 });

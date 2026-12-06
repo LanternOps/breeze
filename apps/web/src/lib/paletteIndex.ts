@@ -42,7 +42,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/settings/ai-agents': ['workers', 'ai workers'],
   '/devices/groups': ['group', 'collections', 'tags'],
   '/settings/sites': ['locations', 'offices', 'branches'],
-  '/devices/unassigned': ['pre-assignment', 'unclaimed'],
+  '/devices/unassigned': ['pre-assignment', 'unclaimed', 'deploy keys', 'deploy key', 'image key', 'image-key settings', 'holding area'],
   '/configuration-policies': ['policy', 'policies', 'baseline', 'gpo', 'profiles'],
   '/software': ['apps', 'applications', 'deploy', 'install', 'packages'],
   '/software-inventory': ['installed software', 'applications', 'apps'],
