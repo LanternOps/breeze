@@ -74,6 +74,7 @@ const TARGET_GLOBS = [
   'src/components/filters/SavedFilterList.tsx',
   // #13184 W3b: the Devices toolbar Groups menu (Make partner-wide, Update group) goes through runAction.
   'src/components/devices/DeviceGroupMenu.tsx',
+  'src/components/devices/DeviceGroupMenuConfirm.tsx',
   // Endpoint messaging W1 (#8741): the send POST goes through runAction from birth.
   'src/lib/endpointMessages.ts',
   'src/components/endpointMessages/SendMessageDialog.tsx',

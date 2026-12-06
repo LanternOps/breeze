@@ -17,14 +17,16 @@
 // - "Saved filters" lists the saved filters the conversion left unconverted,
 //   and applies their conditions. Nothing here creates or changes them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, FolderTree, Loader2, Pencil, Plus, Star } from 'lucide-react';
+import { Check, ExternalLink, FolderTree, Globe, Loader2, Pencil, Plus, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FilterConditionGroup } from '@breeze/shared';
 import '../../lib/i18n';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { AllOrgsBadge } from './PartnerGroupDetails';
 import { GroupEvaluationStatus, useGroupRefresh } from './GroupEvaluationStatus';
-import { usePartnerGroupCapabilities } from './partnerGroups';
+import { partnerGroupFilterHasRefusedField, usePartnerGroupCapabilities } from './partnerGroups';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { DeviceGroupMenuConfirm, type GroupMenuConfirmation } from './DeviceGroupMenuConfirm';
 import { groupReference, referencedGroupId, sameFilter, type MenuGroup } from './deviceGroupMenuData';
 import { useMenuGroups } from './useMenuGroups';
 
@@ -67,7 +69,9 @@ function hasEditableRule(group: MenuGroup): boolean {
 
 export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }: DeviceGroupMenuProps) {
   const { t } = useTranslation('devices');
-  const { canWritePartnerGroups } = usePartnerGroupCapabilities();
+  const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
+  const orgScope = useOrgScope();
+  const [confirmation, setConfirmation] = useState<GroupMenuConfirmation | null>(null);
   const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey);
   const { refresh, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reload(true));
   const [open, setOpen] = useState(false);
@@ -123,6 +127,21 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
 
   const canRefresh = (group: MenuGroup) =>
     hasEditableRule(group) && (group.ownerScope !== 'partner' || canWritePartnerGroups);
+
+  // Spec decision 11: only in the all-organizations view, only for a caller who
+  // may create partner groups, and only for an organization group whose rule a
+  // partner group can take (no orgId or groupId condition at any depth).
+  const canMakePartnerWide = (group: MenuGroup) =>
+    orgScope.scope === 'all' &&
+    canCreatePartnerGroup &&
+    group.ownerScope === 'organization' &&
+    hasEditableRule(group) &&
+    !partnerGroupFilterHasRefusedField(group.filterConditions);
+
+  const confirm = (next: GroupMenuConfirmation) => {
+    close();
+    setConfirmation(next);
+  };
 
   const applyGroup = (group: MenuGroup) => {
     onApply(groupReference(group.id));
@@ -242,6 +261,18 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                   retryAfterSeconds={retryAfterSeconds[activeGroup.id]}
                 />
               )}
+              {canMakePartnerWide(activeGroup) && (
+                <button
+                  type="button"
+                  data-testid="device-group-menu-make-partner-wide"
+                  onClick={() => confirm({ kind: 'partnerWide', group: activeGroup })}
+                  title={t('deviceGroupMenu.makePartnerWideTitle')}
+                  className="mt-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition hover:bg-muted"
+                >
+                  <Globe className="h-3 w-3" aria-hidden="true" />
+                  {t('deviceGroupMenu.makePartnerWide')}
+                </button>
+              )}
             </div>
           )}
 
@@ -351,6 +382,15 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
           </a>
         </div>
       )}
+
+      <DeviceGroupMenuConfirm
+        confirmation={confirmation}
+        onClose={() => setConfirmation(null)}
+        onDone={() => {
+          setConfirmation(null);
+          void reload(true);
+        }}
+      />
     </div>
   );
 }
