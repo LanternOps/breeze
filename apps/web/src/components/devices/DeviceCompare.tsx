@@ -30,6 +30,7 @@ import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
+import FeatureGate from '../shared/FeatureGate';
 
 type SoftwareItem = {
   name: string;
@@ -659,7 +660,16 @@ function buildPdfHtml(
 </html>`;
 }
 
-export default function DeviceCompare({ timezone }: DeviceCompareProps = {}) {
+/** Hidden feature (device_compare): the page mounts, and so fetches, only while the server previews it. */
+export default function DeviceCompare(props: DeviceCompareProps = {}) {
+  return (
+    <FeatureGate feature="device_compare" mode="page">
+      <DeviceCompareContent {...props} />
+    </FeatureGate>
+  );
+}
+
+function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const { t } = useTranslation("devices");
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const unknownLabel = t("deviceCompare.values.unknown");

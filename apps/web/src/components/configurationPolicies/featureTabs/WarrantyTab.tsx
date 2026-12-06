@@ -7,6 +7,7 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
+import { useFeatureAvailable } from "@/lib/featureMaturity";
 import { i18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import {
@@ -121,7 +122,15 @@ export default function WarrantyTab({
   // A child policy that does not collect REPLACES a collecting parent and
   // revokes collection on every device it reaches. Say so before Save.
   const parentCollects = warrantyHpCmslCollectionEffective(parentLink?.inlineSettings);
-  const showsInheritanceWarning = parentCollects && !settings.hpCmslEnabled;
+  // Device-side collection is a hidden feature (hp_warranty_collection). While the server does not
+  // preview it the switch is not offered, except where the link in force already collects: an operator
+  // must still be able to turn it off. Keyed on the stored value, not the edited one, so the switch
+  // does not vanish the moment it is flipped and the inheritance warning below still appears.
+  const { available: hpCollectionAvailable } = useFeatureAvailable("hp_warranty_collection");
+  const storedCollects = !!readSettings(effectiveLink?.inlineSettings).hpCmslEnabled;
+  const showsHpSwitch = hpCollectionAvailable || storedCollects;
+  const showsInheritanceWarning =
+    showsHpSwitch && parentCollects && !settings.hpCmslEnabled;
 
   const meta = FEATURE_META.warranty;
   return (
@@ -225,6 +234,7 @@ export default function WarrantyTab({
         )}
 
         {/* HP CMSL device-side collection (#5511 W02) */}
+        {showsHpSwitch && (
         <div className="space-y-3 rounded-md border bg-background px-4 py-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-medium">
@@ -290,6 +300,7 @@ export default function WarrantyTab({
             </p>
           )}
         </div>
+        )}
 
         {showsInheritanceWarning && (
           <p
