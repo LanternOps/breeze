@@ -298,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Dienstprinzipale"
       },
-      "alertTemplates": {
-        "title": "Alarmvorlagen"
-      },
       "plan": {
         "title": "Tarif & Funktionen",
         "description": "Ihr Tarif, welche Funktionen er umfasst und woher jede einzelne stammt."
