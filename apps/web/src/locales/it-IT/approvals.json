@@ -1,6 +1,6 @@
 {
-  "title": "Approvazioni",
-  "description": "Esamina le azioni ad alto impatto in attesa della tua decisione.",
+  "title": "Approvazioni di azioni",
+  "description": "Esamina le azioni dell'IA e le altre richieste ad alto impatto in attesa della tua decisione.",
   "loading": "Caricamento delle approvazioni…",
   "loadError": "Impossibile caricare le approvazioni. Riprova.",
   "retry": "Riprova",

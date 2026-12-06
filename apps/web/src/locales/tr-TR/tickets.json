@@ -834,7 +834,7 @@
     "incident": "Olay",
     "service_request": "Hizmet talebi",
     "problem": "Sorun",
-    "change": "Değişiklik"
+    "change": "Değişiklik Talebi"
   },
   "ticketLinks": {
     "title": "İlişkili biletler",
