@@ -46,6 +46,14 @@ afterEach(() => {
 });
 
 describe('BareMetalRecoveryPanel', () => {
+  it('labels the panel title Beta', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse({ data: [] }));
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+
+    expect(screen.getByTestId('maturity-badge-backup_bare_metal')).toBeTruthy();
+  });
+
   it('creates a recovery and shows the formatted code', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);

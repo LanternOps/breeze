@@ -54,6 +54,8 @@ describe('DRDashboard', () => {
 
     await screen.findByText('Disaster Recovery');
     expect(screen.getByText(/Disaster Recovery orchestration is in early access/i)).toBeTruthy();
+    // Banner plus the inline badge beside the title.
+    expect(screen.getAllByTestId('maturity-badge-dr_plans').map((el) => el.dataset.variant).sort()).toEqual(['badge', 'banner']);
     expect(screen.getByRole('button', { name: 'Create Plan' })).toBeTruthy();
     expect(
       await screen.findByText(

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -34,6 +34,13 @@ describe('IncidentDetailPage actor labels (#9663)', () => {
     expect(screen.getByText('Technician')).toBeInTheDocument();
     expect(screen.getByText('System')).toBeInTheDocument();
     expect(screen.queryByText('brain')).toBeNull();
+  });
+
+  it('labels the incident title with the security_incidents Beta badge', async () => {
+    mockDetail([]);
+    render(<IncidentDetailPage incidentId="inc-1" />);
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(within(heading).getByTestId('maturity-badge-security_incidents')).toBeInTheDocument();
   });
 
   it('shows human labels for action executors', async () => {

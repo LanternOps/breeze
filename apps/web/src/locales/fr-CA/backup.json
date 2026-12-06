@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Chargement...",
     "loadingBackupOverview": "Chargement de la sauvegarde générale...",
-    "alpha": "Alpha",
     "tryAgain": "Réessayer",
     "activeInstantBoots": "Démarrages instantanés actifs",
     "monitorInstantBootSessionsThatAreStillPending": "Surveillez les sessions de démarrage instantané qui sont encore en attente ou en cours."
