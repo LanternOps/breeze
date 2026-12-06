@@ -12,6 +12,7 @@ const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
 
 import { FlowFormView } from './FlowFormView';
+import { resetFlowLookups } from '../flowLookups';
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -42,6 +43,7 @@ const base: FlowFormValues = {
 };
 
 beforeEach(() => {
+  resetFlowLookups();
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation(async (url: string) =>
     url.startsWith('/scripts')
