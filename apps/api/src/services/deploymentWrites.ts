@@ -22,6 +22,20 @@ import {
 
 export type DraftDeploymentValues = Omit<typeof deployments.$inferInsert, 'id' | 'status'>;
 
+/**
+ * Upper bound for `targetConfig.deviceIds`, shared with the route schema
+ * (apps/api/src/routes/deployments.ts) so the AI tool, which bypasses zod,
+ * cannot push an unbounded `inArray` device list either.
+ */
+export const MAX_TARGET_DEVICE_IDS = 1000;
+
+/**
+ * Shape of a `devices.id` value (a uuid column). Ids that are not
+ * uuid-shaped cannot belong to any organization, so the ownership check
+ * treats them as foreign without querying the database for them.
+ */
+const DEVICE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Target device ids the organization does not own (foreign or non-existent). */
 export class ForeignTargetDeviceIdsError extends Error {
   readonly deviceIds: string[];
@@ -50,6 +64,33 @@ export function foreignTargetDeviceRefusal(ids: string[]): {
   };
 }
 
+/** Target device id list longer than `MAX_TARGET_DEVICE_IDS`. */
+export class TooManyTargetDeviceIdsError extends Error {
+  readonly limit: number;
+
+  constructor(limit: number) {
+    super(`Deployment targets more than ${limit} devices`);
+    this.name = 'TooManyTargetDeviceIdsError';
+    this.limit = limit;
+  }
+}
+
+/**
+ * API refusal body for `TooManyTargetDeviceIdsError`, mirroring the shape
+ * the route's zod bound produces for the same input.
+ */
+export function tooManyTargetDeviceIdsRefusal(limit: number): {
+  error: string;
+  code: 'VALIDATION_FAILED';
+  limit: number;
+} {
+  return {
+    error: `Deployment target device ids exceed the maximum (${limit})`,
+    code: ERROR_CODES.VALIDATION_FAILED,
+    limit,
+  };
+}
+
 /**
  * Own the target before the draft is persisted. `targetConfig.deviceIds` is
  * stored verbatim and the orgId filter only runs later, when the deployment is
@@ -63,7 +104,10 @@ export function foreignTargetDeviceRefusal(ids: string[]): {
  * resolve server-side and ignore `deviceIds`, so there is nothing to check
  * for them. Throws `ForeignTargetDeviceIdsError` BEFORE any write; every
  * write path maps it to its own error channel (HTTP 400 for the routes, tool
- * error JSON for the AI tool via its safe handler).
+ * error JSON for the AI tool via its safe handler). Ids that are not
+ * uuid-shaped are foreign without a query (a device id is a uuid), and a
+ * list longer than `MAX_TARGET_DEVICE_IDS` throws
+ * `TooManyTargetDeviceIdsError` before the query runs.
  */
 export async function assertOwnTargetDevices(orgId: string, targetConfig: unknown): Promise<void> {
   if (!targetConfig || typeof targetConfig !== 'object') return;
@@ -73,11 +117,19 @@ export async function assertOwnTargetDevices(orgId: string, targetConfig: unknow
     ? config.deviceIds.filter((id): id is string => typeof id === 'string')
     : [];
   if (requestedDeviceIds.length === 0) return;
-
-  const ownDevices = await db
+  // The AI tool reaches this check without the route's zod bound, so the cap
+  // lives here too: an unbounded list would build an unbounded `inArray`.
+  if (requestedDeviceIds.length > MAX_TARGET_DEVICE_IDS) {
+    throw new TooManyTargetDeviceIdsError(MAX_TARGET_DEVICE_IDS);
+  }
+  // Ids that are not uuid-shaped cannot be any organization's device id
+  // (the column is a uuid), so they are foreign without a query; only the
+  // uuid-shaped remainder reaches the database.
+  const uuidDeviceIds = requestedDeviceIds.filter((id) => DEVICE_ID_PATTERN.test(id));
+  const ownDevices = uuidDeviceIds.length === 0 ? [] : await db
     .select({ id: devices.id })
     .from(devices)
-    .where(and(eq(devices.orgId, orgId), inArray(devices.id, requestedDeviceIds)));
+    .where(and(eq(devices.orgId, orgId), inArray(devices.id, uuidDeviceIds)));
   const ownIds = new Set(ownDevices.map((row) => row.id));
   const foreignDeviceIds = requestedDeviceIds.filter((id) => !ownIds.has(id));
   if (foreignDeviceIds.length > 0) {
@@ -89,7 +141,8 @@ export async function assertOwnTargetDevices(orgId: string, targetConfig: unknow
  * Insert a deployment in `draft` status. Throws `SiteCeilingWriteDeniedError`
  * before any database access when the caller may not change deployments, and
  * `ForeignTargetDeviceIdsError` when a listed target device is not the
- * organization's.
+ * organization's, and `TooManyTargetDeviceIdsError` when the id list is
+ * longer than `MAX_TARGET_DEVICE_IDS`.
  */
 export async function createDraftDeployment(
   auth: SiteCeilingAuth,
