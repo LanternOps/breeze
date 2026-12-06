@@ -1144,7 +1144,11 @@ export default function DeviceGroupsPage() {
           preselectedGroupId={selectedGroup.id}
           open
           onClose={handleCloseModal}
-          onDeployed={handleCloseModal}
+          onDeployed={() => {
+            handleCloseModal();
+            // The new policy's assignment shows on the row.
+            void reloadGroupsQuietly();
+          }}
         />
       )}
 

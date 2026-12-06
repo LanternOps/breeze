@@ -4,7 +4,7 @@
  * lists fields explicitly drops new ones without a sound.
  */
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceGroupsPage from './DeviceGroupsPage';
@@ -104,5 +104,27 @@ describe('DeviceGroupsPage keeps the new group fields from the list response', (
     expect(screen.getByTestId('deploy-monitor-monitor-select')).toBeInTheDocument();
     expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('device_group');
     expect(await screen.findByTestId('deploy-monitor-target-select')).toHaveValue('org-group');
+  });
+
+  it('re-reads the group list after a monitor is deployed to the group', async () => {
+    mockFetch.mockImplementation(async (url, init) => {
+      const path = String(url).split('?')[0];
+      if (init?.method === 'POST' && path.endsWith('/attachments')) return response({ data: {} }, 201);
+      if (path === '/device-groups') return response({ data: [wireGroup] });
+      if (path === '/groups') return response({ data: [{ id: 'org-group', name: 'Web servers', ownerScope: 'organization' }] });
+      if (path === '/monitor-definitions') return response({ data: [{ id: 'm-1', name: 'Disk space', orgId: 'org-1' }] });
+      return response({ data: [], total: 0 });
+    });
+    const listReads = () => mockFetch.mock.calls.filter(([url, init]) => String(url).startsWith('/device-groups?') && (init?.method ?? 'GET') === 'GET').length;
+    render(<DeviceGroupsPage />);
+    await userEvent.click(await screen.findByTestId('group-actions-org-group'));
+    await userEvent.click(screen.getByTestId('group-monitor-org-group'));
+    const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+    await waitFor(() => expect(picker.querySelectorAll('option')).toHaveLength(2));
+    await userEvent.selectOptions(picker, 'm-1');
+    const before = listReads();
+    await userEvent.click(screen.getByTestId('deploy-monitor-submit'));
+    await waitFor(() => expect(screen.queryByTestId('deploy-monitor-dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(listReads()).toBe(before + 1));
   });
 });

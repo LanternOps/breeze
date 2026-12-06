@@ -64,6 +64,7 @@ describe('GroupEvaluationStatus', () => {
   it('shows the retry time after a rate-limited Refresh', () => {
     render(<GroupEvaluationStatus groupId="g" ownerScope="organization" evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0 }} onRefresh={vi.fn()} retryAfterSeconds={42} />);
     expect(screen.getByTestId('group-refresh-retry-g')).toHaveTextContent(i18n.t('devices:groupEvaluation.retryAfter', { count: 42 }));
+    expect(screen.getByRole('status')).toContainElement(screen.getByTestId('group-refresh-retry-g'));
   });
 });
 

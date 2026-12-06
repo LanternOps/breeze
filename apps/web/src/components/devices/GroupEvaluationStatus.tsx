@@ -85,7 +85,7 @@ export function GroupEvaluationStatus({
         : "mt-2 text-xs text-muted-foreground"}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <p role={refreshing ? "status" : undefined}>{text}</p>
+        <p>{text}</p>
         {onRefresh && (
           <button
             type="button"
@@ -102,11 +102,15 @@ export function GroupEvaluationStatus({
       {ownerScope === "partner" && evaluation.state === "partial" && !refreshing && (
         <p className="mt-1">{t("partnerGroups.retryHint")}</p>
       )}
-      {retryAfterSeconds != null && retryAfterSeconds > 0 && (
-        <p data-testid={`group-refresh-retry-${groupId}`} className="mt-1">
-          {t("groupEvaluation.retryAfter", { count: retryAfterSeconds })}
-        </p>
-      )}
+      {/* Always rendered so screen readers announce what appears in it. */}
+      <div role="status" aria-live="polite">
+        {refreshing && <span className="sr-only">{t("groupEvaluation.evaluating")}</span>}
+        {retryAfterSeconds != null && retryAfterSeconds > 0 && (
+          <p data-testid={`group-refresh-retry-${groupId}`} className="mt-1">
+            {t("groupEvaluation.retryAfter", { count: retryAfterSeconds })}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
