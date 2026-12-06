@@ -165,8 +165,9 @@ export async function evaluateAiReplyContentChecks(tx: Tx, input: ContentCheckIn
 
   // 5. The newest inbound mail must come from the requester: a Cc'd
   // participant's message may have triggered the run. Its From address (and
-  // the loop facts check 9 reads) are evidence only when its sender
-  // authenticated at intake; a row with no verdict, or a failed one, holds
+  // the loop facts check 9 reads) are evidence only when intake's verdict
+  // named its sender (`sender_verified`: verified AND a provenance that
+  // authenticated the From domain); a row with no verdict, or a false one, holds
   // (fail closed: never skipped in favour of an older row).
   const requester = ticket.submitterEmail?.trim().toLowerCase() ?? '';
   if (latest.inbound && latest.inbound.senderVerified !== true) {

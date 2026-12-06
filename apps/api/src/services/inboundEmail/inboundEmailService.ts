@@ -85,11 +85,12 @@ async function logInbound(
     error: error ?? null,
     raw: n.raw,
     loopHeaders: loopFactsOf(n),
-    // The sender gate's own verdict, recorded on EVERY row (including the
-    // Message-ID fast path, which runs before the gate), so a row is never
-    // mistaken for authenticated evidence: the AI reply release gate trusts the
-    // newest inbound row only when this is true.
-    senderVerified: senderVerdictFor(n) === 'verified'
+    // Whether the sender gate's verdict NAMES the sender (`verdictNamesSender`:
+    // verified AND a provenance that authenticated the From domain), recorded on
+    // EVERY row (including the Message-ID fast path, which runs before the gate),
+    // so a row is never mistaken for evidence of who sent it: the AI reply release
+    // gate trusts the newest inbound row as the requester's only when this is true.
+    senderVerified: verdictNamesSender(n)
   });
 }
 
@@ -136,7 +137,7 @@ async function logInboundFailedDurable(
           error: message,
           raw: n.raw,
           loopHeaders: loopFactsOf(n),
-          senderVerified: senderVerdictFor(n) === 'verified'
+          senderVerified: verdictNamesSender(n)
         })
       )
     );
@@ -1123,7 +1124,8 @@ function warnLostClaim(
  * attribution rests on (the contact stamp and the portal-login attribution), so
  * the two cannot drift. Needs a `verified` verdict (the caller is already past
  * the R4 gate; this re-checks it so attribution never rides on an
- * unauthenticated From) whose provenance shows the receiving system
+ * unauthenticated From; intake also records it as `sender_verified` on every
+ * row, the AI reply release gate's requester evidence) whose provenance shows the receiving system
  * authenticated the From domain (`senderAuthNamesSender`, the same rule the
  * ticket's requester verification applies). An `exchange-internal` or
  * `mailbox-domain-stamp` verdict passes the R4 gate (it proves where the mail
