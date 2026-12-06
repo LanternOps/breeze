@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
@@ -661,7 +662,14 @@ export default function AiAgentsPage() {
                   wherever their own term happened to end. */}
               {AI_AGENT_KINDS.map((kind) => (
                 <Fragment key={kind}>
-                  <dt className="font-medium text-foreground">{KIND_LABEL[kind]}</dt>
+                  <dt className="font-medium text-foreground">
+                    {KIND_LABEL[kind]}
+                    {kind === 'helpdesk' && (
+                      <span className="ml-2 align-middle">
+                        <MaturityBadge feature="ai_helpdesk" />
+                      </span>
+                    )}
+                  </dt>
                   <dd className="text-muted-foreground">
                     {KIND_HINT[kind]}
                     {kindReportLink(kind) && <> {kindReportLink(kind)}</>}
