@@ -19,6 +19,16 @@ describe('feature maturity placements (backup, security and device features)', (
     expect(h2).toContain('<MaturityBadge feature="playbooks"');
   });
 
+  it.each([
+    ['PamTab', 'pam'],
+    ['PeripheralControlTab', 'peripheral_control'],
+    ['WakeOnLanTab', 'wake_on_lan'],
+  ])('%s passes its featureType to FeatureTabShell so the heading badge renders', (file, featureType) => {
+    const src = read(`configurationPolicies/featureTabs/${file}.tsx`);
+    const shell = src.match(/<FeatureTabShell[\s\S]*?>/)?.[0] ?? '';
+    expect(shell).toContain(`featureType="${featureType}"`);
+  });
+
   it('DeviceDetails gives the playbooks tab the playbooks feature', () => {
     const src = read('devices/DeviceDetails.tsx');
     const tab = src.match(/\{\s*id: "playbooks",[\s\S]*?\n\s*\},/)?.[0] ?? '';
