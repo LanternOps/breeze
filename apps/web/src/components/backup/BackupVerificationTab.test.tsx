@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationTab from './BackupVerificationTab';
@@ -76,6 +76,16 @@ describe('BackupVerificationTab', () => {
     await screen.findByText('88');
     await screen.findByText('Passed');
     await screen.findByText('42');
+  });
+
+  it('labels the Test restore action Beta and leaves the Integrity check unlabeled', async () => {
+    render(<BackupVerificationTab deviceId={deviceId} />);
+
+    await screen.findByText('88');
+    const testRestore = screen.getByRole('button', { name: /Test restore/i });
+    expect(within(testRestore).getByTestId('maturity-badge-backup_test_restore')).toBeTruthy();
+    const integrity = screen.getByRole('button', { name: /Integrity check/i });
+    expect(within(integrity).queryByTestId('maturity-badge-backup_test_restore')).toBeNull();
   });
 
   it('shows the API risk sentence, not the humanized risk code', async () => {

@@ -801,6 +801,7 @@ apps/web/src/lib/__tests__/featureMaturity.contract.test.ts
 apps/web/src/lib/__tests__/legacyPoliciesRedirect.test.ts
 apps/web/src/lib/__tests__/maturityBadgeAstro.test.ts
 apps/web/src/lib/__tests__/maturityDocs.test.ts
+apps/web/src/lib/__tests__/maturityPlacements.a.test.ts
 apps/web/src/lib/__tests__/maturityPlacements.b.test.ts
 apps/web/src/lib/__tests__/maturityPlacements.c.test.ts
 apps/web/src/lib/__tests__/network-asset-single-writer.test.ts

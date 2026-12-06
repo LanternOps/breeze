@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Cargando...",
     "loadingBackupOverview": "Cargando descripción general de la copia de seguridad...",
-    "alpha": "Alfa",
     "tryAgain": "Intentar otra vez",
     "activeInstantBoots": "Botas instantáneas activas",
     "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución."
