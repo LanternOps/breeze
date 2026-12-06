@@ -203,5 +203,9 @@ func helperSettingsFromResponse(s *HelperSettings) *helper.Settings {
 		ShowRequestSupport: s.ShowRequestSupport,
 		PortalUrl:          s.PortalUrl,
 		Branding:           s.Branding,
+		AssistantEnabled:   s.AssistantEnabled,
+		FirstTab:           s.FirstTab,
+		FirstRunNotice:     s.FirstRunNotice,
+		CustomLinks:        s.CustomLinks,
 	}
 }

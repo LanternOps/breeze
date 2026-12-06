@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/logging"
@@ -39,6 +41,54 @@ type Settings struct {
 	// Branding is the heartbeat branding decision; nil = not sent, keep the
 	// last-known branding (never cleared by absence).
 	Branding *BrandingDecision `json:"branding,omitempty" yaml:"-"`
+	// Breeze Assist fields (#13240). Absent from an older server: nil / zero,
+	// and helper_config.yaml then omits them so Assist applies its defaults
+	// (assistant on, Home first, no notice, no links). AssistantEnabled turns
+	// off the assistant inside Assist only, never Assist itself.
+	AssistantEnabled *bool        `json:"assistantEnabled,omitempty" yaml:"-"`
+	FirstTab         string       `json:"firstTab,omitempty" yaml:"-"`
+	FirstRunNotice   bool         `json:"firstRunNotice,omitempty" yaml:"-"`
+	CustomLinks      []CustomLink `json:"customLinks,omitempty" yaml:"-"`
+}
+
+// CustomLink is one extra tray link (https only).
+type CustomLink struct {
+	Label string `json:"label" yaml:"label"`
+	URL   string `json:"url" yaml:"url"`
+}
+
+// Limits mirror packages/shared/src/validators/helperPolicySettings.ts.
+const (
+	MaxCustomLinks     = 8
+	maxCustomLinkLabel = 40
+	maxCustomLinkURL   = 500
+)
+
+// assistFirstTabs are the tabs Assist may open on.
+var assistFirstTabs = map[string]bool{"home": true, "assistant": true, "requests": true, "computer": true}
+
+// validCustomLinks keeps the well-formed https links, at most MaxCustomLinks.
+// The server validates the same rules; this keeps a bad value off the device.
+func validCustomLinks(in []CustomLink) []CustomLink {
+	var out []CustomLink
+	for _, l := range in {
+		label := strings.TrimSpace(l.Label)
+		if label == "" || utf8.RuneCountInString(label) > maxCustomLinkLabel {
+			continue
+		}
+		if len(l.URL) > maxCustomLinkURL || !strings.HasPrefix(l.URL, "https://") {
+			continue
+		}
+		u, err := url.Parse(l.URL)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		out = append(out, CustomLink{Label: label, URL: l.URL})
+		if len(out) == MaxCustomLinks {
+			break
+		}
+	}
+	return out
 }
 
 const watcherStopTimeout = 2 * time.Second
@@ -55,6 +105,12 @@ type Config struct {
 	// Branding is the persisted runtime branding (OD3); omitted when unset so
 	// an unbranded config is byte-identical to before.
 	Branding *Branding `yaml:"branding,omitempty"`
+	// Breeze Assist fields (#13240); each omitted when the server did not
+	// send it, so a config from an older server is byte-identical to before.
+	AssistantEnabled *bool        `yaml:"assistant_enabled,omitempty"`
+	FirstTab         string       `yaml:"first_tab,omitempty"`
+	FirstRunNotice   bool         `yaml:"first_run_notice,omitempty"`
+	CustomLinks      []CustomLink `yaml:"custom_links,omitempty"`
 }
 
 // SpawnFunc launches a helper in the given session with extra CLI args.
@@ -703,12 +759,24 @@ func (m *Manager) hasResidualState() bool {
 }
 
 func settingsToConfig(s *Settings) *Config {
-	return &Config{
+	cfg := &Config{
 		ShowOpenPortal:     s.ShowOpenPortal,
 		ShowDeviceInfo:     s.ShowDeviceInfo,
 		ShowRequestSupport: s.ShowRequestSupport,
 		PortalUrl:          s.PortalUrl,
 	}
+	if s.AssistantEnabled != nil {
+		v := *s.AssistantEnabled
+		cfg.AssistantEnabled = &v
+	}
+	if assistFirstTabs[s.FirstTab] {
+		cfg.FirstTab = s.FirstTab
+	}
+	cfg.FirstRunNotice = s.FirstRunNotice
+	if links := validCustomLinks(s.CustomLinks); len(links) > 0 {
+		cfg.CustomLinks = links
+	}
+	return cfg
 }
 
 // sessionConfig returns the config to write for one session: the shared

@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   loadLogo: vi.fn(),
   readCachedLogo: vi.fn(),
   peekLogo: vi.fn(),
+  hours: null as unknown,
+  hoursPartnerIds: [] as string[],
 }));
 
 vi.mock('../db', async () => {
@@ -55,6 +57,13 @@ vi.mock('./devicePolicyCache', () => ({
     if (orgId) h.cache.set(`${feature}:${deviceId}`, { orgId, settings });
   },
 }));
+vi.mock('./businessCalendars/resolve', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./businessCalendars/resolve')>()),
+  resolvePartnerSupportHours: async (_db: unknown, partnerId: string) => {
+    h.hoursPartnerIds.push(partnerId);
+    return h.hours;
+  },
+}));
 vi.mock('./promptIdentityLogo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./promptIdentityLogo')>()),
   loadPromptIdentityLogo: (...args: unknown[]) => h.loadLogo(...args),
@@ -68,6 +77,7 @@ import {
   loadDevicePromptLogo,
   promptIdentityScopeId,
   resolveDevicePromptIdentity,
+  resolvePartnerSupportContact,
   resolvePromptIdentity,
   toPromptIdentityBlock,
 } from './promptIdentity';
@@ -105,6 +115,8 @@ beforeEach(() => {
   h.outsideContexts = 0;
   h.cache.clear();
   h.cacheWrites = [];
+  h.hours = null;
+  h.hoursPartnerIds = [];
   h.loadLogo.mockReset();
   h.loadLogo.mockResolvedValue(LOGO);
   h.readCachedLogo.mockReset();
@@ -298,6 +310,52 @@ describe('the heartbeat block', () => {
   it('a block that would not parse is omitted, never sent', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(toPromptIdentityBlock({ state: 'set', partnerId: PARTNER, scopeId: 'not-hex' })).toBeNull();
+  });
+});
+
+describe('the support contact', () => {
+  const args = { deviceId: DEVICE, orgId: ORG, partnerId: PARTNER };
+  const HOURS = { timezone: 'America/Chicago', days: [{ day: 1, open: '08:00', close: '17:00' }] };
+
+  it('support contact falls back to the company phone and email', () => {
+    expect(resolvePartnerSupportContact({ contact: { phone: ' 555-0100 ', email: 'office@example.test' } }))
+      .toEqual({ phone: '555-0100', email: 'office@example.test' });
+    expect(resolvePartnerSupportContact({ contact: { phone: '555-0100', email: 'office@example.test', supportPhone: ' 555-0199 ', supportEmail: 'help@example.test' } }))
+      .toEqual({ phone: '555-0199', email: 'help@example.test' });
+    expect(resolvePartnerSupportContact({ contact: { phone: '555-0100', supportPhone: '   ', supportEmail: '' } }))
+      .toEqual({ phone: '555-0100', email: null });
+    expect(resolvePartnerSupportContact(null)).toEqual({ phone: null, email: null });
+    expect(resolvePartnerSupportContact({ contact: 'x' })).toEqual({ phone: null, email: null });
+  });
+
+  it('over-long values are dropped, never truncated', () => {
+    expect(resolvePartnerSupportContact({ contact: { supportPhone: '1'.repeat(51), supportEmail: `${'a'.repeat(250)}@example.test` } }))
+      .toEqual({ phone: null, email: null });
+    expect(resolvePartnerSupportContact({ contact: { supportPhone: '1'.repeat(50) } }).phone).toBe('1'.repeat(50));
+  });
+
+  it('the identity block carries the partner contact even when the org has its own portal contact', async () => {
+    setRows({
+      partner: [{ name: 'Example IT Services', settings: { contact: { supportPhone: '555-0199', supportEmail: 'help@example.test' } } }],
+      portal: [{ logoUrl: null, primaryColor: null, supportPhone: '555-ORG', supportEmail: 'org@example.test' }],
+    });
+    h.hours = HOURS;
+    const block = await buildHeartbeatPromptIdentity(args);
+    expect(block).toMatchObject({ state: 'set', support: { phone: '555-0199', email: 'help@example.test', hours: HOURS } });
+    expect(promptIdentityBlockSchema.safeParse(block).success).toBe(true);
+    expect(h.hoursPartnerIds).toEqual([PARTNER]);
+  });
+
+  it('omits support when phone, email and hours are all absent', async () => {
+    const block = await buildHeartbeatPromptIdentity(args);
+    expect(block).not.toHaveProperty('support');
+  });
+
+  it('carries hours alone when the partner has no phone or email', async () => {
+    h.hours = HOURS;
+    const block = await buildHeartbeatPromptIdentity(args);
+    expect(block).toMatchObject({ support: { hours: HOURS } });
+    expect((block as { support: object }).support).not.toHaveProperty('phone');
   });
 });
 

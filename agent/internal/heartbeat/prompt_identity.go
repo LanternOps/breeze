@@ -26,8 +26,9 @@ import (
 // authenticated API channel, in the background; the last-known logo stays
 // in force until the new one verifies.
 //
-// Request: securityCapabilities.promptIdentityProtocolVersion = 1 asks the
-// server to send the block at all.
+// Request: securityCapabilities.promptIdentityProtocolVersion = 2 asks the
+// server to send the block, including its optional support contact (an
+// agent reporting 1 still gets the block without it).
 
 const (
 	promptLogoFetchTimeout = 30 * time.Second

@@ -8,6 +8,7 @@ import { applyPortalCacheHeaders, buildWeakEtag, isEtagFresh } from './helpers';
 import { resolvePortalCapabilities } from './featureFlags';
 import { combinePortalCustomCss, loadPartnerPortalDefaults, type PartnerPortalDefaults } from './portalCustomCss';
 import { resolveDocumentBrand } from '../../services/partnerDocumentBrand';
+import { resolvePartnerSupportContact } from '../../services/promptIdentity';
 import { ERROR_CODES } from '@breeze/shared';
 
 export const brandingRoutes = new Hono();
@@ -16,17 +17,24 @@ export const brandingRoutes = new Hono();
  * Layer the partner's defaults over an org's portal_branding row. #9674: the
  * partner's Custom CSS applies ahead of the org's own. #9673: the logo and
  * colours resolve through resolveDocumentBrand, so the portal shows what the
- * org's quotes and invoices show (partner default, org override).
+ * org's quotes and invoices show (partner default, org override). The support
+ * email and phone fall back to the partner's support contact, the same one
+ * devices show.
  */
 function withPartnerDefaults<T extends {
   logoUrl: string | null;
   primaryColor: string | null;
   secondaryColor: string | null;
   customCss: string | null;
+  supportEmail?: string | null;
+  supportPhone?: string | null;
 }>(branding: T, partner: PartnerPortalDefaults) {
+  const support = resolvePartnerSupportContact(partner.settings);
   return {
     ...branding,
     ...resolveDocumentBrand(branding, partner.settings),
+    ...('supportEmail' in branding ? { supportEmail: branding.supportEmail?.trim() ? branding.supportEmail : support.email ?? branding.supportEmail ?? null } : {}),
+    ...('supportPhone' in branding ? { supportPhone: branding.supportPhone?.trim() ? branding.supportPhone : support.phone ?? branding.supportPhone ?? null } : {}),
     customCss: combinePortalCustomCss(partner.customCss, branding.customCss),
   };
 }

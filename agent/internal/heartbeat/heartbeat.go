@@ -453,6 +453,11 @@ type HelperSettings struct {
 	// Branding is the partner/organization runtime branding decision (OD3);
 	// nil = not sent (older server), the Agent keeps its last-known branding.
 	Branding *helper.BrandingDecision `json:"branding,omitempty"`
+	// Breeze Assist fields (#13240); absent from an older server.
+	AssistantEnabled *bool               `json:"assistantEnabled,omitempty"`
+	FirstTab         string              `json:"firstTab,omitempty"`
+	FirstRunNotice   bool                `json:"firstRunNotice,omitempty"`
+	CustomLinks      []helper.CustomLink `json:"customLinks,omitempty"`
 }
 
 type Command struct {

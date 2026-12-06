@@ -498,12 +498,20 @@ export function normalizeRetainStateProtocolVersion(value: unknown): 0 | 1 {
 
 /**
  * Normalize the prompt identity protocol (#10190 W03): whether THIS beat's
- * agent caches the response's `promptIdentity` block. Exactly 1 only
- * (PROMPT_IDENTITY_PROTOCOL_VERSION); absent, malformed or a future version is
- * 0 and gets no block. Parse-only, never persisted.
+ * agent caches the response's `promptIdentity` block. Exactly 1
+ * (PROMPT_IDENTITY_PROTOCOL_VERSION) or exactly 2
+ * (PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION); absent, malformed or a future
+ * version is 0 and gets no block. Parse-only, never persisted.
  */
-export function normalizePromptIdentityProtocolVersion(value: unknown): 0 | 1 {
-  return value === 1 ? 1 : 0;
+export function normalizePromptIdentityProtocolVersion(value: unknown): 0 | 1 | 2 {
+  return value === 1 ? 1 : value === 2 ? 2 : 0;
+}
+
+/** The block as the agent's protocol version may receive it: `support` only from version 2. */
+export function promptIdentityForProtocol<T extends { state: string }>(block: T, version: 0 | 1 | 2): T {
+  if (version >= 2 || !('support' in block)) return block;
+  const { support: _support, ...rest } = block as T & { support?: unknown };
+  return rest as unknown as T;
 }
 
 /**
@@ -3327,16 +3335,15 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // (#1105). A sibling of helperSettings, not inside it: native prompts need
   // the identity on a device with no helper policy.
   let promptIdentity: Awaited<ReturnType<typeof buildHeartbeatPromptIdentity>>;
-  if (
-    normalizePromptIdentityProtocolVersion(data.securityCapabilities?.promptIdentityProtocolVersion) === 1
-    && hierarchyOutcome === 'loaded'
-  ) {
+  const promptIdentityProtocol = normalizePromptIdentityProtocolVersion(data.securityCapabilities?.promptIdentityProtocolVersion);
+  if (promptIdentityProtocol >= 1 && hierarchyOutcome === 'loaded') {
     try {
       promptIdentity = await buildHeartbeatPromptIdentity({
         deviceId: scoped.deviceId,
         orgId: scoped.deviceOrgId,
         partnerId: agent.partnerId,
       });
+      if (promptIdentity) promptIdentity = promptIdentityForProtocol(promptIdentity, promptIdentityProtocol);
     } catch (err) {
       console.error(`[agents] failed to resolve the prompt identity for ${agentId}; block omitted:`, err);
       captureException(err);

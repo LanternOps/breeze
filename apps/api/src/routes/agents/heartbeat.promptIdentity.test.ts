@@ -587,7 +587,7 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
   });
 
   it.each([
-    ['version 2 (a future protocol)', 2],
+    ['version 3 (a future protocol)', 3],
     ['version 0', 0],
     ['a string', '1'],
     ['an object', { v: 1 }],
@@ -595,6 +595,25 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     const body = await beat({ securityCapabilities: { promptIdentityProtocolVersion: value } });
     expect(body).not.toHaveProperty('promptIdentity');
     expect(buildHeartbeatPromptIdentityMock).not.toHaveBeenCalled();
+  });
+
+  const WITH_SUPPORT = {
+    ...SET_BLOCK,
+    support: { phone: '555-0100', email: 'help@example.test', hours: { timezone: 'UTC', days: [{ day: 1, open: '08:00', close: '17:00' }] } },
+  };
+
+  it('no support block for an agent at protocol version 1', async () => {
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat(CAPABLE);
+    expect(body.promptIdentity).toEqual(SET_BLOCK);
+    expect(body.promptIdentity).not.toHaveProperty('support');
+  });
+
+  it('a protocol version 2 agent receives the support block', async () => {
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat({ securityCapabilities: { promptIdentityProtocolVersion: 2 } });
+    expect(body.promptIdentity).toEqual(WITH_SUPPORT);
+    expect(promptIdentityBlockSchema.safeParse(body.promptIdentity).success).toBe(true);
   });
 
   it('capability 1: carries the resolved block, which parses with the shared contract', async () => {

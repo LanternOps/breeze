@@ -238,6 +238,11 @@ const ENTRIES: CatalogEntry[] = [
   unclassified('regional', 'regional.language', ['language']),
   { id: 'regional.businessHours', tab: 'regional', paths: ['businessHours.preset', 'businessHours.custom'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
 
+  // Support contact: what a device shows a person to call or write. Partner-wide;
+  // no org value reaches the device (an org's portal contact is a separate field).
+  { id: 'contact.supportPhone', tab: 'regional', paths: ['contact.supportPhone'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+  { id: 'contact.supportEmail', tab: 'regional', paths: ['contact.supportEmail'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+
   // Security
   unclassified('security', 'security.minLength', ['security.minLength']),
   unclassified('security', 'security.complexity', ['security.complexity']),

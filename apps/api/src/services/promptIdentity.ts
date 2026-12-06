@@ -9,6 +9,11 @@
  *   NEVER taken from the org or portal_branding: an org-level writer must not
  *   choose who a prompt appears to come from (#9396). A name that sanitizes to
  *   nothing is omitted (the renderer shows its localized generic name).
+ * - `support` (phone, email, hours) is the PARTNER's alone: Settings → Partner →
+ *   Company (`contact.supportPhone` / `supportEmail`, falling back to the
+ *   company phone and email) and the partner's default business calendar. It is
+ *   never taken from the org or portal_branding, for the same reason as the
+ *   name: an org-level editor must not change who a person is told to call.
  * - Logo and colour come from `partners.settings.branding` (Settings → Partner
  *   → Branding), overridden field by field by the org's portal_branding row
  *   through resolveDocumentBrand. An override that is not usable (a colour that
@@ -27,11 +32,19 @@
  * authenticated agent's.
  */
 import { createHash } from 'node:crypto';
+import type { PartnerSettings } from '@breeze/shared';
 import { eq } from 'drizzle-orm';
-import { promptIdentityBlockSchema, sanitizePromptPartnerName, type PromptIdentityBlock } from '@breeze/shared/promptCatalog';
+import { z } from 'zod';
+import {
+  promptIdentityBlockSchema,
+  sanitizePromptPartnerName,
+  type PromptIdentityBlock,
+  type PromptIdentitySupport,
+} from '@breeze/shared/promptCatalog';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { organizations, partners, portalBranding } from '../db/schema';
+import { resolvePartnerSupportHours } from './businessCalendars/resolve';
 import { readDevicePolicyCache, writeDevicePolicyCache } from './devicePolicyCache';
 import { partnerDocumentBrand, resolveDocumentBrand } from './partnerDocumentBrand';
 import {
@@ -53,6 +66,36 @@ interface PromptIdentityBase {
   primaryColor?: string;
   /** A `data:` or `https://` URL; validated only when loaded (promptIdentityLogo.ts). */
   logoSource?: string;
+  /** Present only when asked for (`includeSupport`). */
+  support?: PromptIdentitySupport;
+}
+
+const PHONE_MAX = 50;
+const EMAIL_MAX = 255;
+const emailSchema = z.string().email();
+
+function firstNonBlank(...values: unknown[]): string | null {
+  for (const v of values) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+/**
+ * The partner's support contact for a device: `contact.supportPhone` else
+ * `contact.phone`, `contact.supportEmail` else `contact.email`, trimmed. A
+ * blank value is null. A value over its limit (50 / 255) or an email that is
+ * not an email is null too: it is never truncated or repaired.
+ */
+export function resolvePartnerSupportContact(settings: PartnerSettings | unknown): { phone: string | null; email: string | null } {
+  const contact = (settings && typeof settings === 'object' ? (settings as { contact?: unknown }).contact : null);
+  const c = (contact && typeof contact === 'object' ? contact : {}) as Record<string, unknown>;
+  const phone = firstNonBlank(c.supportPhone, c.phone);
+  const email = firstNonBlank(c.supportEmail, c.email);
+  return {
+    phone: phone && phone.length <= PHONE_MAX ? phone : null,
+    email: email && email.length <= EMAIL_MAX && emailSchema.safeParse(email).success ? email : null,
+  };
 }
 
 /**
@@ -94,7 +137,10 @@ function usableLogo(value: string | null | undefined): string | null {
  * NOT null: it resolves with `partnerNameStatus: 'sanitized_empty'`.
  * Uncached; runs in the caller's DB context.
  */
-export async function resolvePromptIdentity(orgId: string): Promise<PromptIdentity | null> {
+export async function resolvePromptIdentity(
+  orgId: string,
+  options: { includeSupport?: boolean } = {},
+): Promise<PromptIdentity | null> {
   const [org] = await db
     .select({ partnerId: organizations.partnerId })
     .from(organizations)
@@ -124,6 +170,15 @@ export async function resolvePromptIdentity(orgId: string): Promise<PromptIdenti
   const logoSource = usableLogo(resolved.logoUrl) ?? usableLogo(fallback.logoUrl);
   const partnerName = sanitizePromptPartnerName(partner.name ?? '');
 
+  let support: PromptIdentitySupport | undefined;
+  if (options.includeSupport) {
+    const { phone, email } = resolvePartnerSupportContact(partner.settings);
+    const hours = await resolvePartnerSupportHours(db, partnerId);
+    if (phone || email || hours) {
+      support = { ...(phone ? { phone } : {}), ...(email ? { email } : {}), ...(hours ? { hours } : {}) };
+    }
+  }
+
   return {
     partnerId,
     orgId,
@@ -133,6 +188,7 @@ export async function resolvePromptIdentity(orgId: string): Promise<PromptIdenti
       : { partnerNameStatus: 'sanitized_empty' as const }),
     ...(primaryColor ? { primaryColor } : {}),
     ...(logoSource ? { logoSource } : {}),
+    ...(support ? { support } : {}),
   };
 }
 
@@ -148,6 +204,7 @@ export type DevicePromptIdentity =
     logo?: { sha256: string; mime: 'image/png' | 'image/jpeg' | 'image/webp'; bytes: number };
     /** sha256 of the logo source: the logo cache key (promptIdentityLogo.ts). */
     logoSourceKey?: string;
+    support?: PromptIdentitySupport;
   };
 
 export class PromptIdentityPartnerMismatchError extends Error {
@@ -200,7 +257,7 @@ async function resolveDeviceIdentity(args: DevicePromptIdentityArgs, mode: LogoM
     }
   }
 
-  const identity = await runOutsideDbContext(() => withSystemDbAccessContext(() => resolvePromptIdentity(orgId)));
+  const identity = await runOutsideDbContext(() => withSystemDbAccessContext(() => resolvePromptIdentity(orgId, { includeSupport: true })));
   let result: DevicePromptIdentity;
   if (!identity) {
     result = { state: 'cleared' };
@@ -222,6 +279,7 @@ async function resolveDeviceIdentity(args: DevicePromptIdentityArgs, mode: LogoM
       scopeId: identity.scopeId,
       ...(identity.partnerName ? { partnerName: identity.partnerName } : {}),
       ...(identity.primaryColor ? { primaryColor: identity.primaryColor } : {}),
+      ...(identity.support ? { support: identity.support } : {}),
       ...(logo && identity.logoSource
         ? {
           // Metadata only: never the bytes or the source URL (a data: URL can
@@ -262,6 +320,7 @@ export function toPromptIdentityBlock(identity: DevicePromptIdentity): PromptIde
       ...(identity.partnerName ? { partnerName: identity.partnerName } : {}),
       ...(identity.primaryColor ? { primaryColor: identity.primaryColor } : {}),
       ...(identity.logo ? { logo: { sha256: identity.logo.sha256, mime: identity.logo.mime, bytes: identity.logo.bytes } } : {}),
+      ...(identity.support ? { support: identity.support } : {}),
     };
   const parsed = promptIdentityBlockSchema.safeParse(candidate);
   if (!parsed.success) {

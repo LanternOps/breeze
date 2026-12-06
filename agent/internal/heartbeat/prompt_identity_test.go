@@ -33,11 +33,11 @@ const (
 
 func TestCapabilityAdvertised(t *testing.T) {
 	caps := compiledSecurityCapabilities()
-	if caps.PromptIdentityProtocolVersion != 1 {
-		t.Fatalf("PromptIdentityProtocolVersion = %d, want 1", caps.PromptIdentityProtocolVersion)
+	if caps.PromptIdentityProtocolVersion != 2 {
+		t.Fatalf("PromptIdentityProtocolVersion = %d, want 2", caps.PromptIdentityProtocolVersion)
 	}
 	raw, _ := json.Marshal(caps)
-	if !bytes.Contains(raw, []byte(`"promptIdentityProtocolVersion":1`)) {
+	if !bytes.Contains(raw, []byte(`"promptIdentityProtocolVersion":2`)) {
 		t.Fatalf("capability not on the wire: %s", raw)
 	}
 }

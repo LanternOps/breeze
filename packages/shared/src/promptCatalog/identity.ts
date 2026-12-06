@@ -27,6 +27,12 @@ import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from '
  */
 export const PROMPT_IDENTITY_PROTOCOL_VERSION = 1 as const;
 
+/**
+ * The first protocol version whose `set` block may carry `support`. An agent
+ * that advertises only PROMPT_IDENTITY_PROTOCOL_VERSION never receives it.
+ */
+export const PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION = 2 as const;
+
 /** Agent-authenticated; answers only for the current sha256, else 404. */
 export const PROMPT_IDENTITY_LOGO_ROUTE = '/api/v1/agents/:id/prompt-identity/logo?sha256=<hex>' as const;
 
@@ -36,6 +42,29 @@ export const promptIdentityLogoMetaSchema = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   mime: z.enum(PROMPT_LOGO_MIMES),
   bytes: z.number().int().min(1).max(PROMPT_LOGO_MAX_BYTES),
+});
+
+const SUPPORT_HOURS_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const promptIdentitySupportHoursSchema = z.strictObject({
+  timezone: z.string().min(1).max(64),
+  days: z
+    .array(
+      z.strictObject({
+        /** ISO weekday: Monday = 1 .. Sunday = 7. */
+        day: z.number().int().min(1).max(7),
+        open: z.string().regex(SUPPORT_HOURS_TIME),
+        close: z.string().regex(SUPPORT_HOURS_TIME),
+      }),
+    )
+    .max(14),
+});
+
+/** The partner's support contact; present only for agents at PROMPT_IDENTITY_SUPPORT_PROTOCOL_VERSION or later. */
+export const promptIdentitySupportSchema = z.strictObject({
+  phone: z.string().min(1).max(50).optional(),
+  email: z.string().email().min(1).max(255).optional(),
+  hours: promptIdentitySupportHoursSchema.optional(),
 });
 
 export const promptIdentityBlockSchema = z.discriminatedUnion('state', [
@@ -56,8 +85,10 @@ export const promptIdentityBlockSchema = z.discriminatedUnion('state', [
       .regex(/^#[0-9A-Fa-f]{6}$/)
       .optional(),
     logo: promptIdentityLogoMetaSchema.optional(),
+    support: promptIdentitySupportSchema.optional(),
   }),
 ]);
 
 export type PromptIdentityBlock = z.infer<typeof promptIdentityBlockSchema>;
+export type PromptIdentitySupport = z.infer<typeof promptIdentitySupportSchema>;
 export type PromptIdentityLogoMeta = z.infer<typeof promptIdentityLogoMetaSchema>;

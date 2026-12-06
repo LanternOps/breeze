@@ -118,6 +118,12 @@ const LEAVES = {
   networkProxy: {
     dedicatedTunnelOrigin: true,
   } satisfies LeafMap<PartnerNetworkProxySettings>,
+  // Only the contact fields a device shows are catalogued (the company's own
+  // name, phone, email and website are not settings that resolve anywhere).
+  contact: {
+    supportPhone: true,
+    supportEmail: true,
+  } satisfies LeafMap<Pick<NonNullable<PartnerSettings['contact']>, 'supportPhone' | 'supportEmail'>>,
   // Regional fields sit on PartnerSettings itself, so their paths have no prefix.
   regional: {
     timezone: true,
@@ -159,6 +165,8 @@ describe('partner settings catalog', () => {
         "regional.timeFormat",
         "regional.language",
         "regional.businessHours",
+        "contact.supportPhone",
+        "contact.supportEmail",
         "security.minLength",
         "security.complexity",
         "security.expirationDays",

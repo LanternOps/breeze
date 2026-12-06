@@ -818,6 +818,8 @@ const partnerSettingsSchema = z.object({
     // unvalidated scheme here is stored XSS against the partner's own
     // customers.
     website: httpUrlField('Website'),
+    supportPhone: z.string().max(50).optional(),
+    supportEmail: z.string().email().max(255).optional().or(z.literal('')),
   }).optional(),
   address: z.object({
     street1: z.string().max(255).optional(),
