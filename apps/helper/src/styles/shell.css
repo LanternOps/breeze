@@ -1,0 +1,495 @@
+/* Main window shell (#13240 W01): header, tabs and the tabs' own frames.
+   Only --ws-* tokens; no colour literals. */
+
+/* ---- Header: slim (neutral) or band (MSP colour, Home and Welcome) ---- */
+.ws-shell-header {
+  display: flex;
+  flex-direction: column;
+  background: var(--ws-surface);
+  border-bottom: 1px solid var(--ws-border-subtle);
+  user-select: none;
+  min-width: 0;
+}
+
+.ws-shell-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px var(--ws-shell-gutter) 8px;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.ws-shell-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ws-text-15);
+  font-weight: 600;
+  color: var(--ws-ink);
+  pointer-events: none;
+}
+
+.ws-logo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: var(--ws-radius-control);
+  background: var(--ws-band-bg);
+  color: var(--ws-band-fg);
+  font-size: var(--ws-text-13);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ws-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ws-shell-tabs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0 var(--ws-shell-gutter) 8px;
+  background: var(--ws-surface);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.ws-band .ws-shell-titlebar,
+.ws-band .ws-band-body {
+  background: var(--ws-band-bg);
+  color: var(--ws-band-fg);
+}
+
+.ws-band .ws-shell-name {
+  color: var(--ws-band-fg);
+}
+
+.ws-band .ws-logo {
+  background: var(--ws-band-fg);
+  color: var(--ws-band-bg);
+}
+
+.ws-band .ws-shell-tabs {
+  padding-top: 8px;
+}
+
+.ws-band .helper-btn-window {
+  color: var(--ws-band-fg);
+}
+
+/* ---- Tab frames ---- */
+.ws-assistant,
+.ws-files,
+.ws-computer,
+.ws-home {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.ws-assistant-bar,
+.ws-files-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px var(--ws-shell-gutter);
+  border-bottom: 1px solid var(--ws-border-subtle);
+}
+
+.ws-assistant-bar-spacer {
+  flex: 1;
+}
+
+.ws-files-bar {
+  justify-content: flex-end;
+}
+
+.ws-files-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ws-computer {
+  overflow-y: auto;
+  padding: var(--ws-shell-gutter);
+}
+
+.ws-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-field {
+  padding: 12px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-surface);
+  background: var(--ws-surface);
+}
+
+.ws-field-label {
+  font-size: var(--ws-text-13);
+  color: var(--ws-text-secondary);
+}
+
+.ws-field-value {
+  font-size: var(--ws-text-15);
+  font-weight: 600;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+
+.ws-field-value-ok {
+  color: var(--ws-success);
+}
+
+.ws-field-value-bad {
+  color: var(--ws-danger);
+}
+
+/* ---- Home (band body, tiles, computer card, footer) ---- */
+.ws-band-body {
+  padding: 4px var(--ws-shell-gutter) 16px;
+}
+
+.ws-band-greeting {
+  margin: 8px 0 2px;
+  font-size: var(--ws-text-20);
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.ws-band-sub {
+  margin: 0;
+  font-size: var(--ws-text-13);
+  overflow-wrap: anywhere;
+}
+
+.ws-home {
+  overflow-y: auto;
+}
+
+.ws-home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: var(--ws-shell-gutter);
+}
+
+@media (min-width: 640px) {
+  .ws-home-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+}
+
+.ws-home-tiles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--ws-ink);
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border-subtle);
+  border-radius: var(--ws-radius-surface);
+  cursor: pointer;
+  transition: border-color var(--ws-dur-fast) var(--ws-ease);
+}
+
+.ws-tile:hover,
+.ws-tile-primary {
+  border-color: var(--ws-accent);
+}
+
+.ws-tile-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--ws-radius-control);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent);
+}
+
+.ws-tile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ws-tile-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ws-tile-hint {
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+}
+
+.ws-card {
+  min-width: 0;
+  padding: 13px 15px;
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border-subtle);
+  border-radius: var(--ws-radius-surface);
+}
+
+.ws-card-title {
+  margin: 0 0 6px;
+  font-size: var(--ws-text-11);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ws-text-tertiary);
+}
+
+.ws-computer-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-computer-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--ws-text-15);
+  font-weight: 650;
+  color: var(--ws-ink);
+}
+
+.ws-kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 9px 0 0;
+  font-size: var(--ws-text-12);
+}
+
+.ws-kv dt {
+  color: var(--ws-text-tertiary);
+}
+
+.ws-kv dd {
+  margin: 0;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+
+.ws-home-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding: 8px 16px;
+  border-top: 1px solid var(--ws-border-subtle);
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-tertiary);
+}
+
+.ws-link {
+  padding: 0;
+  font: inherit;
+  color: var(--ws-accent);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---- Welcome ---- */
+.ws-welcome {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  background: var(--ws-canvas);
+}
+
+.ws-welcome-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px var(--ws-shell-gutter);
+}
+
+.ws-welcome-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-welcome-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ws-tray-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+}
+
+.ws-tray-hint p {
+  margin: 0;
+}
+
+.ws-tray-bar {
+  fill: var(--ws-border-subtle);
+}
+
+.ws-tray-other {
+  fill: var(--ws-text-tertiary);
+  opacity: 0.5;
+}
+
+.ws-tray-me {
+  fill: var(--ws-accent);
+}
+
+.ws-welcome-actions {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ws-button-primary {
+  padding: 8px 18px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ws-accent-contrast);
+  background: var(--ws-accent);
+  border: 0;
+  border-radius: var(--ws-radius-control);
+  cursor: pointer;
+}
+
+/* ---- Assistant: suggested prompts, approval line ---- */
+.ws-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ws-suggest-chip {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: var(--ws-text-13);
+  color: var(--ws-ink);
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border-subtle);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ws-suggest-chip:hover {
+  border-color: var(--ws-accent);
+}
+
+.ws-approval-line {
+  margin: 8px 0;
+  padding: 8px 12px;
+  font-size: var(--ws-text-13);
+  color: var(--ws-text-secondary);
+  background: var(--ws-accent-soft);
+  border-radius: var(--ws-radius-control);
+}
+
+/* ---- Focus and forced colours (#13240 W01 Task 7) ---- */
+.ws-tile:focus-visible,
+.ws-suggest-chip:focus-visible,
+.ws-link:focus-visible,
+.ws-button-primary:focus-visible,
+.ws-shell-tabs .ws-segmented-item:focus-visible {
+  outline: 2px solid var(--ws-accent);
+  outline-offset: 2px;
+}
+
+/* On the band the ring takes the band's ink, so it shows on any MSP colour. */
+.ws-band :focus-visible {
+  outline-color: var(--ws-band-fg);
+}
+
+@media (forced-colors: active) {
+  /* High contrast wins: system colours, never the band or brand colour. */
+  .ws-band,
+  .ws-band .ws-shell-titlebar,
+  .ws-band .ws-band-body,
+  .ws-band .ws-shell-name {
+    background: Canvas;
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+  .ws-band .ws-logo {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .ws-tile,
+  .ws-card,
+  .ws-suggest-chip {
+    border: 1px solid ButtonText;
+  }
+  .ws-tile-icon {
+    background: Canvas;
+    color: ButtonText;
+  }
+  .ws-tile:focus-visible,
+  .ws-suggest-chip:focus-visible,
+  .ws-link:focus-visible,
+  .ws-button-primary:focus-visible,
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.ws-card-note {
+  margin: 0;
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+}

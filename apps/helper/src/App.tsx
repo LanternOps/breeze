@@ -1,59 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useChatStore } from './stores/chatStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
 import AppShell from './components/shell/AppShell';
-import { productName, useT, useUiContext } from './i18n/uiContext';
-
-function UsernamePrompt({ osUsername }: { osUsername?: string }) {
-  const setUsername = useChatStore((s) => s.setUsername);
-  const t = useT();
-  const ctx = useUiContext();
-  const { welcomeTitle, welcomeMessage, companyName } = ctx.branding;
-  const [name, setName] = useState(osUsername ?? '');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed) setUsername(trimmed);
-  };
-
-  return (
-    <div className="helper-container helper-center">
-      <div className="helper-username-prompt">
-        <p className="helper-username-title">
-          {welcomeTitle ?? t('onboarding.welcome', { name: productName(ctx) })}
-        </p>
-        {welcomeMessage && <p className="helper-username-subtitle">{welcomeMessage}</p>}
-        {companyName && <p className="helper-username-subtitle">{t('onboarding.providedBy', { company: companyName })}</p>}
-        <p className="helper-username-subtitle">{t('onboarding.namePrompt')}</p>
-        <form onSubmit={handleSubmit} className="helper-username-form">
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t('onboarding.namePlaceholder')}
-            className="helper-username-input"
-            autoFocus
-          />
-          <button
-            type="submit"
-            disabled={!name.trim()}
-            className="helper-btn helper-btn-send"
-          >
-            {t('onboarding.continue')}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
+import { useT } from './i18n/uiContext';
 
 export default function App() {
   const {
     connectionState,
     connectionError,
-    agentConfig,
-    username,
     initialize,
   } = useChatStore();
 
@@ -116,12 +70,7 @@ export default function App() {
     );
   }
 
-  // Username prompt (shown once before first use) — full-screen gate.
-  if (!username) {
-    return <UsernamePrompt osUsername={agentConfig?.os_username} />;
-  }
-
-  // Post-auth: the persistent files-first shell owns the header and all
-  // navigation (Files / Chat / History / Device Info).
+  // Connected: the shell owns the header, the tabs and Welcome. There is no
+  // name prompt; the assistant knows the OS account (#13240 W01).
   return <AppShell />;
 }
