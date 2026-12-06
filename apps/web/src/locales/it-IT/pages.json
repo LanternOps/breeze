@@ -298,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Entità servizio"
       },
-      "alertTemplates": {
-        "title": "Modelli di avviso"
-      },
       "plan": {
         "title": "Piano e funzionalità",
         "description": "Il tuo piano, quali funzionalità include e da dove proviene ciascuna."
