@@ -2,11 +2,17 @@
 title: Network Proxy Dedicated Origin
 description: Serve Network Proxy device UIs from their own origin per tunnel (host mode) - second domain, wildcard DNS and certificate, Caddy and API settings, boot-time validation, Cloudflare rules, and the Public Suffix List caveat.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 11
   label: Network Proxy Dedicated Origin
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="proxy_dedicated_origin" />
 
 [Network Proxy](/features/remote-access/#network-proxy) can serve a device's web UI in two ways. **Path mode** is the default and needs no setup. **Host mode** (the dedicated tunnel origin) gives every tunnel its own browser origin. This page covers what host mode needs, how to configure it, and what to do if you can't meet its requirements.
 

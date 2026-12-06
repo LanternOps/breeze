@@ -2,11 +2,17 @@
 title: Hyper-V VM Backup
 description: Discover, back up, and restore Hyper-V virtual machines with application-consistent or crash-consistent snapshots.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 7
   label: "Hyper-V"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_hyperv" />
 
 Breeze can discover, back up, and restore Hyper-V virtual machines directly from the Backup dashboard. Every backup is a full `Export-VM` of the VM, in either application-consistent or crash-consistent mode — there is no incremental backup and no use of Resilient Change Tracking (RCT).
 

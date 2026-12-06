@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze includes a built-in ticketing system designed for MSP technician workflows. Tickets arrive from the customer portal, from alerts, from technicians creating them by hand, and through the API -- and they all land in one queue. Open **Tickets** from the left sidebar to start working.
 
@@ -267,6 +268,8 @@ Use **Test a ticket** on the Routing tab to see which rule a ticket would match,
 Partner-wide rules can be created and changed only by staff with access to all of your organizations. Staff with access to some organizations manage those organizations' own rules. Organization users can see the rules that apply to them but can't change them.
 
 ## Email-to-Ticket
+
+<BetaNote feature="email_to_ticket" />
 
 Breeze can turn customer emails into tickets automatically, so your help desk works entirely over email like a full PSA. Configure it under **Settings → Ticketing → Inbound email**.
 

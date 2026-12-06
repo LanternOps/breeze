@@ -4,6 +4,9 @@ description: A continuous triage companion that watches what you may see, nudges
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="wisp" />
 
 <Aside type="caution" title="Hosted Breeze only">
   Wisp is available on hosted Breeze. On a self-hosted deployment Wisp is **off and cannot be turned on**: `/wisp` and the Wisp sidebar entry show a lock ("Wisp runs on Breeze Cloud. It is not available on this server."), no Wisp route, job or setting is active, there is no upgrade link, and there is nothing to enable. This page describes the hosted behavior.

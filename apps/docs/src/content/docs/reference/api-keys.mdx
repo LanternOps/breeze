@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze RMM provides two distinct key types for different purposes:
 
@@ -224,9 +225,11 @@ A key minted by a person is checked against that person's account on every reque
 
 ## Service Principals
 
+<BetaNote feature="org_service_principals" />
+
 A **service principal** is an API key that outlives the person who created it. Ordinary API keys are tied to the human who minted them: when that employee is off-boarded and loses their organization membership, keys they created stop working. That is the right default for interactive access, but it is wrong for a nightly backup script, a monitoring integration, or a CI pipeline that has to keep running after staff turnover. A service principal is the deliberate, audited home for that automation -- a first-class, organization-owned non-human identity that owns its own key, so the automation no longer depends on any one person's account staying alive.
 
-Service principals are managed from the same **API Keys** area of the dashboard. Every operation is gated the same way as human key management: it requires a signed-in user session (a service-principal key can never reach its own management surface), the `organizations:write` permission, and a completed MFA challenge.
+Service principals are managed through the API. Every operation is gated the same way as human key management: it requires a signed-in user session (a service-principal key can never reach its own management surface), the `organizations:write` permission, and a completed MFA challenge.
 
 ### What a Service Principal Can Do
 
