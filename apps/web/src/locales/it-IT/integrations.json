@@ -1396,6 +1396,7 @@
     "cadence": "ogni {{minutes}} min",
     "lastSync": "Ultima sincronizzazione {{relative}}",
     "neverSynced": "Mai sincronizzato",
+    "neverSyncedFailed": "Mai sincronizzato — fallita",
     "never": "Mai",
     "tenants": "Tenant",
     "unmappedTenants": "Tenant non associati",
