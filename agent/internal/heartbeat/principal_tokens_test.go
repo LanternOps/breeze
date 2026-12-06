@@ -1,7 +1,6 @@
 package heartbeat
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,15 +22,19 @@ import (
 
 // fakePrincipalAPI records mint and revoke calls and answers them.
 type fakePrincipalAPI struct {
-	mu       sync.Mutex
-	mints    []principalMintRequest
-	revokes  []string
-	failMint error
-	n        int
-	now      func() time.Time
+	mu        sync.Mutex
+	mints     []principalMintRequest
+	revokes   []string
+	afterMint func()
+	failMint  error
+	n         int
+	now       func() time.Time
 }
 
 func (f *fakePrincipalAPI) mintPrincipalToken(_ context.Context, req principalMintRequest) (principalMintResult, error) {
+	if f.afterMint != nil {
+		defer f.afterMint()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.mints = append(f.mints, req)
@@ -64,6 +68,12 @@ func (f *fakePrincipalAPI) revoked() []string {
 	return append([]string(nil), f.revokes...)
 }
 
+func (m *principalTokenManager) mintAllowedNow() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.mintAllowed
+}
+
 type principalHarness struct {
 	m        *principalTokenManager
 	api      *fakePrincipalAPI
@@ -85,6 +95,7 @@ func newPrincipalHarness(t *testing.T) *principalHarness {
 			o, ok := h.owners[s]
 			return o, ok
 		})
+	h.m.capable = func() bool { return true }
 	h.m.now = func() time.Time { return h.clock }
 	h.m.async = func(f func()) { f() }
 	return h
@@ -95,7 +106,8 @@ func newPrincipalHarness(t *testing.T) *principalHarness {
 func (h *principalHarness) addSession(t *testing.T, id string, protocol int, key string) helperTokenSession {
 	t.Helper()
 	s := newHelperTokenSession(t, id, []string{ipc.ScopeAssist})
-	s.session.ApplyPrincipalTokenAuthForTest(ipc.HelperRoleAssist, ipc.AuthRequest{PrincipalTokenProtocolVersion: protocol})
+	s.session.PrincipalTokenProtocolVersion = protocol
+	t.Cleanup(func() { s.client.Close(); s.session.Close() })
 	h.sessions = append(h.sessions, s.session)
 	if key != "" {
 		h.owners[s.session] = principalOwner{key: key, kind: "linux_uid", display: "person-" + id}
@@ -147,7 +159,7 @@ func TestPrincipalTokens_MintsOnlyWhenHeartbeatAllows(t *testing.T) {
 	}
 	tok, got := awaitPrincipalFrame(t, a.client)
 	if !got || tok.Token != "brz_p_secret-1" || tok.DisplayName != "person-a" || tok.ExpiresAt == "" {
-		t.Fatalf("frame = %+v (got %v)", tok, got)
+		t.Fatal("missing or incorrect initial credential frame")
 	}
 	if req := h.api.mints[0]; req.PrincipalKey != "lin:1000:e1" || req.PrincipalKind != "linux_uid" {
 		t.Fatalf("mint request = %+v", req)
@@ -164,9 +176,16 @@ func TestPrincipalTokens_NeverMintsForASessionThatDidNotAdvertise(t *testing.T) 
 	old := h.addSession(t, "old", 0, "lin:1000:e1")
 	// A non-assist session that somehow carries the flag is not eligible either.
 	user := newHelperTokenSession(t, "user", []string{"notify", "run_as_user"})
-	user.session.ApplyPrincipalTokenAuthForTest(ipc.HelperRoleAssist, ipc.AuthRequest{PrincipalTokenProtocolVersion: 1})
+	user.session.PrincipalTokenProtocolVersion = 1
+	t.Cleanup(func() { user.client.Close(); user.session.Close() })
 	h.sessions = append(h.sessions, user.session)
 	h.owners[user.session] = principalOwner{key: "lin:1001:e2", kind: "linux_uid"}
+	// A wildcard is not the Assist-specific grant.
+	wild := newHelperTokenSession(t, "wild", []string{"*"})
+	t.Cleanup(func() { wild.client.Close(); wild.session.Close() })
+	wild.session.PrincipalTokenProtocolVersion = 1
+	h.sessions = append(h.sessions, wild.session)
+	h.owners[wild.session] = principalOwner{key: "lin:1002:e3", kind: "linux_uid"}
 	// And an advertising session without an attestable owner.
 	anon := h.addSession(t, "anon", 1, "")
 
@@ -175,7 +194,7 @@ func TestPrincipalTokens_NeverMintsForASessionThatDidNotAdvertise(t *testing.T) 
 	if n := h.api.mintCount(); n != 0 {
 		t.Fatalf("minted %d for ineligible sessions", n)
 	}
-	for _, c := range []*ipc.Conn{old.client, user.client, anon.client} {
+	for _, c := range []*ipc.Conn{old.client, user.client, wild.client, anon.client} {
 		if _, got := awaitPrincipalFrame(t, c); got {
 			t.Fatal("an ineligible session received a frame")
 		}
@@ -199,7 +218,7 @@ func TestPrincipalTokens_RefreshAt80PercentTTL(t *testing.T) {
 	}
 	tok, got := awaitPrincipalFrame(t, a.client)
 	if !got || tok.Token != "brz_p_secret-2" {
-		t.Fatalf("refreshed frame = %+v", tok)
+		t.Fatal("missing or incorrect refreshed credential")
 	}
 	// Same owner: the server replaces the earlier credential itself, so the
 	// agent revokes nothing.
@@ -262,7 +281,7 @@ func TestPrincipalTokens_PushedOnlyToOwningSession(t *testing.T) {
 		t.Fatal("each session should get exactly its own frame")
 	}
 	if at.Token != tokenFor["lin:1000:e1"] || bt.Token != tokenFor["lin:1001:e2"] || at.Token == bt.Token {
-		t.Fatalf("alice got %q, bob got %q, minted %v", at.Token, bt.Token, tokenFor)
+		t.Fatal("each connection must receive only its own credential")
 	}
 	if _, extra := awaitPrincipalFrame(t, alice.client); extra {
 		t.Fatal("alice received a second frame (another person's credential?)")
@@ -291,7 +310,7 @@ func TestPrincipalTokens_PushesEmptyTokenAfterExpiryWhenMintFails(t *testing.T) 
 	h.advance(time.Second) // 60:00, expired
 	tok, got := awaitPrincipalFrame(t, a.client)
 	if !got || tok.Token != "" {
-		t.Fatalf("want one empty-token frame at expiry, got %+v (%v)", tok, got)
+		t.Fatal("missing empty credential frame at expiry")
 	}
 	h.advance(10 * time.Minute)
 	if _, got := awaitPrincipalFrame(t, a.client); got {
@@ -301,7 +320,7 @@ func TestPrincipalTokens_PushesEmptyTokenAfterExpiryWhenMintFails(t *testing.T) 
 	h.api.failMint = nil
 	h.advance(5 * time.Minute)
 	if tok, got := awaitPrincipalFrame(t, a.client); !got || tok.Token == "" {
-		t.Fatalf("after recovery got %+v (%v)", tok, got)
+		t.Fatal("missing credential after recovery")
 	}
 }
 
@@ -338,7 +357,7 @@ func TestPrincipalTokens_StopsWhenOwnerNoLongerAttested(t *testing.T) {
 		t.Fatalf("revokes = %v, want [iss-1]", r)
 	}
 	if tok, got := awaitPrincipalFrame(t, a.client); !got || tok.Token != "" {
-		t.Fatalf("want an empty-token frame, got %+v (%v)", tok, got)
+		t.Fatal("missing empty credential frame")
 	}
 	h.advance(time.Hour)
 	if n := h.api.mintCount(); n != 1 {
@@ -351,7 +370,7 @@ func TestPrincipalTokens_MintFinishingAfterCloseIsRevoked(t *testing.T) {
 	a := h.addSession(t, "a", 1, "lin:1000:e1")
 	h.m.setMintAllowed(true)
 	// The session closes while its mint is in flight.
-	h.m.beforeApplyMintForTest = func() { h.m.sessionClosed(a.session) }
+	h.api.afterMint = func() { h.m.sessionClosed(a.session) }
 	h.m.reconcile()
 	if r := h.api.revoked(); len(r) != 1 || r[0] != "iss-1" {
 		t.Fatalf("revokes = %v, want the orphaned [iss-1]", r)
@@ -363,7 +382,8 @@ func TestPrincipalTokens_MintFinishingAfterCloseIsRevoked(t *testing.T) {
 
 func TestPrincipalTokens_NeverMintsWhileAssistClaimIsZero(t *testing.T) {
 	h := newPrincipalHarness(t)
-	hb := &Heartbeat{principalTokens: h.m} // no helper manager: claim 0
+	hb := &Heartbeat{principalTokens: h.m}
+	h.m.capable = hb.hasPrincipalCapableAssist
 	hb.applyAssistIdentity(&HeartbeatResponse{AssistIdentity: &AssistIdentityDirective{Mint: true}})
 	if h.m.mintAllowedNow() {
 		t.Fatal("a server mint directive must not enable minting while this agent claims protocol 0")
@@ -373,8 +393,7 @@ func TestPrincipalTokens_NeverMintsWhileAssistClaimIsZero(t *testing.T) {
 func TestPrincipalTokens_HeartbeatDirectiveTogglesMinting(t *testing.T) {
 	h := newPrincipalHarness(t)
 	hb := &Heartbeat{principalTokens: h.m}
-	assistPrincipalClaimOverride = func(*Heartbeat) int { return 1 }
-	t.Cleanup(func() { assistPrincipalClaimOverride = nil })
+	h.m.capable = func() bool { return true }
 	hb.applyAssistIdentity(&HeartbeatResponse{AssistIdentity: &AssistIdentityDirective{Mint: true}})
 	if !h.m.mintAllowedNow() {
 		t.Fatal("mint directive with a claim of 1 should allow minting")
@@ -409,20 +428,20 @@ func TestCapabilities_ClaimsAssistPrincipalOnlyWithACapableAssistBuild(t *testin
 			t.Errorf("assistPrincipalProtocolFor(%q, %q) = %d, want %d", tc.installed, tc.min, got, tc.want)
 		}
 	}
-	// Today no Assist build can hold the credential: the claim is 0 whatever
-	// is installed, and the compiled set never carries it.
-	if minPrincipalCapableAssistVersion != "" {
-		t.Fatalf("minPrincipalCapableAssistVersion = %q; set it only with the Assist build that holds the credential", minPrincipalCapableAssistVersion)
+	// The Assist 0.1.4 build predates this exchange and stays ineligible
+	// even after the first capable version is named.
+	if assistPrincipalProtocolFor("0.1.4", minPrincipalCapableAssistVersion) != 0 {
+		t.Fatal("claimed support for a build that cannot hold the credential")
 	}
-	if v := (&Heartbeat{}).assistPrincipalProtocolVersion(); v != 0 {
-		t.Fatalf("claim without a helper manager = %d", v)
+	if v := (&Heartbeat{}).hasPrincipalCapableAssist(); v {
+		t.Fatalf("claim without a helper manager = %t", v)
 	}
 	if v := compiledSecurityCapabilities().AssistPrincipalProtocolVersion; v != 0 {
 		t.Fatalf("compiled capabilities claim %d; the claim depends on the installed Assist build", v)
 	}
 	raw, _ := json.Marshal(SecurityCapabilities{})
-	if strings.Contains(string(raw), "assistPrincipalProtocolVersion") {
-		t.Fatalf("a 0 claim must be omitted: %s", raw)
+	if !strings.Contains(string(raw), `"assistPrincipalProtocolVersion":0`) {
+		t.Fatalf("a 0 claim must be sent: %s", raw)
 	}
 	raw, _ = json.Marshal(SecurityCapabilities{AssistPrincipalProtocolVersion: 1})
 	if !strings.Contains(string(raw), `"assistPrincipalProtocolVersion":1`) {
@@ -453,7 +472,7 @@ type principalTestServer struct {
 
 func newPrincipalTestServer(t *testing.T) *principalTestServer {
 	p := &principalTestServer{mintStatus: http.StatusCreated}
-	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		p.mu.Lock()
 		p.paths = append(p.paths, r.Method+" "+r.URL.Path)
@@ -483,6 +502,7 @@ func TestPrincipalAPI_MintAndRevokeWireFormat(t *testing.T) {
 	expires := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	p.mintBody = fmt.Sprintf(`{"issuanceId":"iss-9","token":%q,"expiresAt":%q}`, leakToken, expires.Format(time.RFC3339))
 	api := heartbeatPrincipalAPI{h: principalTestHeartbeat(p.srv.URL)}
+	api.h.setHTTPClient(p.srv.Client())
 
 	win := 2
 	res, err := api.mintPrincipalToken(context.Background(), principalMintRequest{
@@ -492,17 +512,19 @@ func TestPrincipalAPI_MintAndRevokeWireFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.IssuanceID != "iss-9" || res.Token != leakToken || !res.ExpiresAt.Equal(expires) {
-		t.Fatalf("result = %+v", res)
+		t.Fatal("wrong issuance, credential or expiry in mint response")
 	}
 	if err := api.revokePrincipalToken(context.Background(), "iss-9"); err != nil {
 		t.Fatal(err)
 	}
-	if p.paths[0] != "POST /api/v1/agents/agent-1/assist-credentials" || p.paths[1] != "POST /api/v1/agents/agent-1/assist-credentials/revoke" {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.paths) != 2 || p.paths[0] != "POST /api/v1/agents/agent-1/assist-credentials" || p.paths[1] != "POST /api/v1/agents/agent-1/assist-credentials/revoke" {
 		t.Fatalf("paths = %v", p.paths)
 	}
 	for _, a := range p.auths {
 		if a != "Bearer brz_agent_current" {
-			t.Fatalf("authorization = %q, want the agent's current credential", a)
+			t.Fatal("expected authorization with the current agent credential")
 		}
 	}
 	var mintBody map[string]any
@@ -522,13 +544,15 @@ func TestPrincipalAPI_MintAndRevokeWireFormat(t *testing.T) {
 // path has, with the credential in the server's answer, and greps the
 // formatted errors and the log output for it.
 func TestPrincipalTokens_TokenNeverInLogsOrErrors(t *testing.T) {
-	var logs bytes.Buffer
+	var logs syncBuf
 	logging.Init("text", "debug", &logs)
 	t.Cleanup(func() { logging.Init("text", "info", nil) })
 
 	p := newPrincipalTestServer(t)
 	api := heartbeatPrincipalAPI{h: principalTestHeartbeat(p.srv.URL)}
-	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	api.h.setHTTPClient(p.srv.Client())
+	h := newPrincipalHarness(t)
+	future := h.clock.Add(time.Hour).UTC().Format(time.RFC3339)
 	answers := []struct {
 		status int
 		body   string
@@ -548,13 +572,12 @@ func TestPrincipalTokens_TokenNeverInLogsOrErrors(t *testing.T) {
 		p.mu.Unlock()
 		_, err := api.mintPrincipalToken(context.Background(), principalMintRequest{PrincipalKey: "lin:1000:e", PrincipalKind: "linux_uid"})
 		if err == nil {
-			t.Fatalf("answer %d %q: want an error", a.status, a.body)
+			t.Fatalf("expected refusal for HTTP %d", a.status)
 		}
 		errs = append(errs, err.Error(), fmt.Sprintf("%+v", err), fmt.Sprintf("%#v", err))
 	}
 
 	// And the manager path, success then failures, with errors logged.
-	h := newPrincipalHarness(t)
 	h.m.api = api
 	sess := h.addSession(t, "a", 1, "lin:1000:e1")
 	p.mu.Lock()
@@ -563,7 +586,7 @@ func TestPrincipalTokens_TokenNeverInLogsOrErrors(t *testing.T) {
 	h.m.setMintAllowed(true)
 	h.m.reconcile()
 	if tok, got := awaitPrincipalFrame(t, sess.client); !got || tok.Token != leakToken {
-		t.Fatalf("the credential should reach Assist over IPC, got %+v", tok)
+		t.Fatal("the credential should reach Assist over IPC")
 	}
 	p.mu.Lock()
 	p.mintStatus, p.mintBody = http.StatusInternalServerError, leakToken
@@ -573,13 +596,78 @@ func TestPrincipalTokens_TokenNeverInLogsOrErrors(t *testing.T) {
 
 	for _, e := range errs {
 		if strings.Contains(e, "SUPERSECRETVALUE") {
-			t.Fatalf("an error carries the credential: %s", e)
+			t.Fatal("an error carries the credential")
 		}
 	}
 	if strings.Contains(logs.String(), "SUPERSECRETVALUE") {
-		t.Fatalf("the log carries the credential:\n%s", logs.String())
+		t.Fatal("the log carries the credential")
 	}
 	if !strings.Contains(logs.String(), "assist credential") {
 		t.Fatalf("expected the failures to be logged at all; log:\n%s", logs.String())
+	}
+}
+
+func TestPrincipalTokens_RecheckBeforeDelivery(t *testing.T) {
+	for _, change := range []string{"heartbeat denies", "owner changes", "already expired"} {
+		t.Run(change, func(t *testing.T) {
+			h := newPrincipalHarness(t)
+			s := h.addSession(t, "s", 1, "lin:1000:e")
+			h.m.setMintAllowed(true)
+			h.api.afterMint = func() {
+				switch change {
+				case "heartbeat denies":
+					h.m.setMintAllowed(false)
+				case "owner changes":
+					h.owners[s.session] = principalOwner{key: "lin:1000:new", kind: "linux_uid"}
+				case "already expired":
+					h.clock = h.clock.Add(principalTokenTTL)
+				}
+			}
+			h.m.reconcile()
+			if r := h.api.revoked(); len(r) != 1 || r[0] != "iss-1" {
+				t.Fatal("expected the undeliverable issuance to be revoked")
+			}
+			if frame, ok := awaitPrincipalFrame(t, s.client); ok && frame.Token != "" {
+				t.Fatal("delivered an ineligible credential")
+			}
+		})
+	}
+}
+
+func TestPrincipalTokens_RequireHTTPS(t *testing.T) {
+	var calls atomic.Int32
+	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls.Add(1) }))
+	t.Cleanup(p.Close)
+	api := heartbeatPrincipalAPI{h: principalTestHeartbeat(p.URL)}
+	_, err := api.mintPrincipalToken(context.Background(), principalMintRequest{})
+	revokeErr := api.revokePrincipalToken(context.Background(), "iss-1")
+	if err == nil || revokeErr == nil || calls.Load() != 0 {
+		t.Fatal("credential routes must refuse plaintext before sending either request")
+	}
+}
+
+func TestPrincipalTokens_RefuseRedirectAndRedactTransportErrors(t *testing.T) {
+	var calls atomic.Int32
+	dst := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls.Add(1) }))
+	t.Cleanup(dst.Close)
+	src := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, dst.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(src.Close)
+	h := principalTestHeartbeat(src.URL)
+	h.setHTTPClient(src.Client())
+	api := heartbeatPrincipalAPI{h: h}
+	if err := api.revokePrincipalToken(context.Background(), "iss-1"); err == nil || calls.Load() != 0 {
+		t.Fatal("revoke followed a redirect")
+	}
+	var logs syncBuf
+	logging.Init("text", "debug", &logs)
+	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	h.setHTTPClient(&http.Client{Transport: failoverRoundTripper(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New(leakToken)
+	})})
+	_, err := api.mintPrincipalToken(context.Background(), principalMintRequest{})
+	if err == nil || strings.Contains(fmt.Sprintf("%+v %#v", err, err)+logs.String(), leakToken) {
+		t.Fatal("transport error or log contains the credential")
 	}
 }

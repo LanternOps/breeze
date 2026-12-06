@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,7 +57,6 @@ type ownerKeySources struct {
 type ownerKeyState struct {
 	mu              sync.Mutex
 	accountsPath    string
-	epochs          *linuxAccountEpochs
 	sourcesOverride *ownerKeySources
 }
 
@@ -66,10 +66,7 @@ type ownerKeyState struct {
 func (b *Broker) SetAssistAccountsPath(path string) {
 	b.ownerKeys.mu.Lock()
 	defer b.ownerKeys.mu.Unlock()
-	if path != b.ownerKeys.accountsPath {
-		b.ownerKeys.accountsPath = path
-		b.ownerKeys.epochs = nil
-	}
+	b.ownerKeys.accountsPath = path
 }
 
 func (b *Broker) ownerKeySources() ownerKeySources {
@@ -79,18 +76,6 @@ func (b *Broker) ownerKeySources() ownerKeySources {
 		return *b.ownerKeys.sourcesOverride
 	}
 	return platformOwnerKeySources()
-}
-
-func (b *Broker) linuxEpochStore() *linuxAccountEpochs {
-	b.ownerKeys.mu.Lock()
-	defer b.ownerKeys.mu.Unlock()
-	if b.ownerKeys.accountsPath == "" {
-		return nil
-	}
-	if b.ownerKeys.epochs == nil {
-		b.ownerKeys.epochs = &linuxAccountEpochs{path: b.ownerKeys.accountsPath}
-	}
-	return b.ownerKeys.epochs
 }
 
 // OwnerKeyForSession returns the durable account key the API binds a
@@ -131,10 +116,10 @@ var windowsServiceSIDs = map[string]bool{
 }
 
 func (b *Broker) windowsOwnerKey(s *Session) (string, string, string, bool) {
-	if !s.WinSessionVerified || !b.SessionInConsoleSession(s) {
+	if !s.WinSessionVerified || s.WinSessionID == "" || !b.SessionInConsoleSession(s) {
 		return "", "", "", false
 	}
-	sid := s.accountIdentity
+	sid := s.IdentityKey
 	if !sidPattern.MatchString(sid) || windowsServiceSIDs[sid] {
 		return "", "", "", false
 	}
@@ -147,7 +132,7 @@ func (b *Broker) windowsOwnerKey(s *Session) (string, string, string, bool) {
 
 func (b *Broker) darwinOwnerKey(s *Session) (string, string, string, bool) {
 	// s.Username was resolved by the broker from the kernel-reported uid.
-	if s.UID == 0 || s.Username == "" || !validAccountName(s.Username) || s.Username == "root" {
+	if s.UID == 0 || s.Username == "" || !validAccountName(s.Username) || strings.ContainsAny(s.Username, `/\`) || s.Username == "root" {
 		return "", "", "", false
 	}
 	read := b.ownerKeySources().dsclReadGeneratedUID
@@ -160,7 +145,7 @@ func (b *Broker) darwinOwnerKey(s *Session) (string, string, string, bool) {
 			"sessionId", s.SessionID, "error", err.Error())
 		return "", "", "", false
 	}
-	guid, err := parseDsclGeneratedUID(out)
+	guid, err := parseDsclGeneratedUID(out, s.UID)
 	if err != nil {
 		log.Warn("unexpected GeneratedUID record; no per-person credential",
 			"sessionId", s.SessionID, "error", err.Error())
@@ -169,17 +154,31 @@ func (b *Broker) darwinOwnerKey(s *Session) (string, string, string, bool) {
 	return "mac:" + guid, OwnerKindMacOSGUID, s.Username, true
 }
 
-// parseDsclGeneratedUID reads the single GeneratedUID value from dscl's
-// "GeneratedUID: <uuid>" output and returns it upper-case.
-func parseDsclGeneratedUID(out string) (string, error) {
-	value, found := strings.CutPrefix(strings.TrimSpace(out), "GeneratedUID:")
-	if !found {
-		return "", errors.New("no GeneratedUID attribute")
+// Check both attributes from one directory record. Its short name may have
+// been reassigned since the broker resolved the peer's username at admission.
+func parseDsclGeneratedUID(out string, uid uint32) (string, error) {
+	var guid, recordUID string
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+		attr, value, ok := strings.Cut(line, ":")
+		if !ok {
+			return "", errors.New("invalid directory record")
+		}
+		switch attr {
+		case "GeneratedUID":
+			if guid != "" {
+				return "", errors.New("duplicate GeneratedUID")
+			}
+			guid = strings.TrimSpace(value)
+		case "UniqueID":
+			if recordUID != "" {
+				return "", errors.New("duplicate UniqueID")
+			}
+			recordUID = strings.TrimSpace(value)
+		}
 	}
-	value = strings.TrimSpace(value)
-	parsed, err := uuid.Parse(value)
-	if err != nil || len(value) != 36 {
-		return "", errors.New("GeneratedUID is not a single UUID")
+	parsed, err := uuid.Parse(guid)
+	if err != nil || parsed == uuid.Nil || len(guid) != 36 || recordUID != strconv.FormatUint(uint64(uid), 10) {
+		return "", errors.New("directory record does not identify the peer account")
 	}
 	return strings.ToUpper(parsed.String()), nil
 }
@@ -189,8 +188,7 @@ func (b *Broker) linuxOwnerKey(s *Session) (string, string, string, bool) {
 		return "", "", "", false
 	}
 	lookup := b.ownerKeySources().linuxAccount
-	store := b.linuxEpochStore()
-	if lookup == nil || store == nil {
+	if lookup == nil {
 		return "", "", "", false
 	}
 	facts, err := lookup(s.UID)
@@ -202,7 +200,7 @@ func (b *Broker) linuxOwnerKey(s *Session) (string, string, string, bool) {
 	if facts.Username == "" || facts.Username == "root" || !validAccountName(facts.Username) {
 		return "", "", "", false
 	}
-	epoch, err := store.epochFor(s.UID, facts)
+	epoch, err := b.ownerKeys.epochFor(s.UID, facts)
 	if err != nil {
 		log.Warn("could not keep the account epoch; no per-person credential",
 			"sessionId", s.SessionID, "error", err.Error())
@@ -213,28 +211,17 @@ func (b *Broker) linuxOwnerKey(s *Session) (string, string, string, bool) {
 
 // parsePasswdHome reads the name and home directory from the first line of
 // passwd output.
-func parsePasswdHome(out string) (name, home string, err error) {
+func parsePasswdHome(out, expectedUID string) (name, home string, err error) {
 	line, _, _ := strings.Cut(out, "\n")
 	fields := strings.Split(strings.TrimSpace(line), ":")
-	if len(fields) < 7 || fields[0] == "" {
+	if len(fields) < 7 || fields[0] == "" || fields[2] != expectedUID {
 		return "", "", errors.New("malformed passwd entry")
 	}
 	home = fields[5]
-	if !filepath.IsAbs(home) {
+	if !strings.HasPrefix(home, "/") {
 		return "", "", errors.New("passwd entry has no absolute home directory")
 	}
 	return fields[0], home, nil
-}
-
-// linuxAccountEpochs is the agent-kept Linux account epoch store. A uid keeps
-// its epoch while its name and home inode stay the same; any change, or a
-// lost or unreadable file, gives a new random epoch. A new epoch only ever
-// hides earlier history from the account; it never exposes another's.
-type linuxAccountEpochs struct {
-	mu     sync.Mutex
-	path   string
-	loaded bool
-	data   linuxEpochFile
 }
 
 type linuxEpochFile struct {
@@ -248,61 +235,67 @@ type linuxEpochAccount struct {
 	Epoch     string `json:"epoch"`
 }
 
-func (e *linuxAccountEpochs) load() {
-	if e.loaded {
-		return
+// Read under the broker's lock on every lookup. A missing file starts
+// every account afresh immediately, including during this agent run.
+func readLinuxEpochs(path string) (linuxEpochFile, error) {
+	empty := linuxEpochFile{Version: 1, Accounts: make(map[string]linuxEpochAccount)}
+	fi, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return empty, nil
 	}
-	e.loaded = true
-	e.data = linuxEpochFile{Version: 1, Accounts: map[string]linuxEpochAccount{}}
-	raw, err := os.ReadFile(e.path)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			log.Warn("assist account epochs unreadable; every account starts a new epoch", "error", err.Error())
-		}
-		return
+		return empty, err
 	}
-	var parsed linuxEpochFile
-	if err := json.Unmarshal(raw, &parsed); err != nil || parsed.Version != 1 || parsed.Accounts == nil {
-		log.Warn("assist account epochs malformed; every account starts a new epoch")
-		return
+	if !fi.Mode().IsRegular() || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		return empty, nil
 	}
-	for uid, acct := range parsed.Accounts {
-		if _, err := uuid.Parse(acct.Epoch); err != nil {
-			continue
-		}
-		e.data.Accounts[uid] = acct
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return empty, err
 	}
+	var data linuxEpochFile
+	if json.Unmarshal(raw, &data) != nil || data.Version != 1 || data.Accounts == nil {
+		return empty, nil
+	}
+	return data, nil
 }
 
-func (e *linuxAccountEpochs) epochFor(uid uint32, facts linuxAccountFacts) (string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.load()
-	id := strconv.FormatUint(uint64(uid), 10)
-	if acct, ok := e.data.Accounts[id]; ok && acct.Username == facts.Username && acct.HomeInode == facts.HomeInode {
-		return acct.Epoch, nil
+func (k *ownerKeyState) epochFor(uid uint32, facts linuxAccountFacts) (string, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.accountsPath == "" {
+		return "", errors.New("account epoch store is unavailable")
 	}
-	next := linuxEpochAccount{Username: facts.Username, HomeInode: facts.HomeInode, Epoch: uuid.NewString()}
-	prev, had := e.data.Accounts[id]
-	e.data.Accounts[id] = next
-	if err := e.persist(); err != nil {
-		if had {
-			e.data.Accounts[id] = prev
-		} else {
-			delete(e.data.Accounts, id)
+	data, err := readLinuxEpochs(k.accountsPath)
+	if err != nil {
+		return "", err
+	}
+	id := strconv.FormatUint(uint64(uid), 10)
+	acct := data.Accounts[id]
+	if acct.Username == facts.Username && acct.HomeInode == facts.HomeInode {
+		if epoch, err := uuid.Parse(acct.Epoch); err == nil && epoch.Version() == 4 && epoch.String() == acct.Epoch {
+			return acct.Epoch, nil
 		}
+	}
+	epoch, err := uuid.NewRandom()
+	if err != nil {
+		return "", err
+	}
+	next := linuxEpochAccount{Username: facts.Username, HomeInode: facts.HomeInode, Epoch: epoch.String()}
+	data.Accounts[id] = next
+	if err := persistLinuxEpochs(k.accountsPath, data); err != nil {
 		return "", err
 	}
 	return next.Epoch, nil
 }
 
-// persist writes the store atomically with mode 0600.
-func (e *linuxAccountEpochs) persist() error {
-	raw, err := json.Marshal(e.data)
+// persistLinuxEpochs writes the store atomically with mode 0600.
+func persistLinuxEpochs(path string, data linuxEpochFile) error {
+	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(e.path), ".assist-accounts-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".assist-accounts-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -323,7 +316,7 @@ func (e *linuxAccountEpochs) persist() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, e.path)
+	return os.Rename(tmpName, path)
 }
 
 // principalTokenProtocolFromAuth is the per-person credential protocol an
@@ -334,15 +327,4 @@ func principalTokenProtocolFromAuth(role ipc.HelperRole, authReq ipc.AuthRequest
 		return 0
 	}
 	return principalTokenProtocolCurrent
-}
-
-// PrincipalTokenProtocolVersion is the per-person credential protocol this
-// session advertised at auth (0 = none). Set once at auth.
-func (s *Session) PrincipalTokenProtocolVersion() int { return s.principalTokenProtocol }
-
-// ApplyPrincipalTokenAuthForTest records a principal-token advertisement on a
-// session built outside the auth path, exactly as the auth path would (tests
-// in other packages).
-func (s *Session) ApplyPrincipalTokenAuthForTest(role ipc.HelperRole, authReq ipc.AuthRequest) {
-	s.principalTokenProtocol = principalTokenProtocolFromAuth(role, authReq)
 }

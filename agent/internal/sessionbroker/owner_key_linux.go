@@ -3,14 +3,11 @@
 package sessionbroker
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"syscall"
-
-	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 func platformOwnerKeySources() ownerKeySources {
@@ -22,23 +19,12 @@ func platformOwnerKeySources() ownerKeySources {
 // inode. A home directory that does not exist yields an error, so no owner key
 // is formed for it.
 func linuxAccountForUID(uid uint32) (linuxAccountFacts, error) {
-	getent := ""
-	for _, p := range getentPaths {
-		if fi, statErr := os.Stat(p); statErr == nil && fi.Mode().IsRegular() {
-			getent = p
-			break
-		}
-	}
-	if getent == "" {
-		return linuxAccountFacts{}, fmt.Errorf("%w: getent not available", errAccountDirectoryUnavailable)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), accountLookupTimeout)
-	defer cancel()
-	out, err := procspawn.CommandContext(ctx, getent, "passwd", strconv.FormatUint(uint64(uid), 10)).Output()
+	id := strconv.FormatUint(uint64(uid), 10)
+	out, err := lookupPasswdRecord(id)
 	if err != nil {
-		return linuxAccountFacts{}, classifyGetentError(ctx, err)
+		return linuxAccountFacts{}, err
 	}
-	name, home, err := parsePasswdHome(string(out))
+	name, home, err := parsePasswdHome(out, id)
 	if err != nil {
 		return linuxAccountFacts{}, err
 	}

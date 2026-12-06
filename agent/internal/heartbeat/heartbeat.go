@@ -377,7 +377,7 @@ type SecurityCapabilities struct {
 	// mints per-person Assist credentials and that the INSTALLED Assist build
 	// can hold one (principal_tokens.go). Runtime, not compiled: it is 1 only
 	// with an Assist build at or above minPrincipalCapableAssistVersion.
-	AssistPrincipalProtocolVersion int `json:"assistPrincipalProtocolVersion,omitempty"`
+	AssistPrincipalProtocolVersion int `json:"assistPrincipalProtocolVersion"`
 }
 
 type PamReconciliationStatus struct {
@@ -5903,7 +5903,7 @@ func (h *Heartbeat) sendHeartbeat() {
 	payload.setBackupProtocols(h.backupProtocols())
 	payload.setECHStatus(echStatus)
 	payload.SecurityCapabilities.PamLifetimeProtocolVersion = h.pamLifetimeProtocolVersion()
-	payload.SecurityCapabilities.AssistPrincipalProtocolVersion = h.assistPrincipalProtocolVersion()
+	payload.SecurityCapabilities.AssistPrincipalProtocolVersion = assistPrincipalProtocolFor(payload.HelperVersion, minPrincipalCapableAssistVersion)
 	pamReconciliation := h.pamReconciliationStatus()
 	payload.SecurityCapabilities.PamReconciliation = &pamReconciliation
 	if componentVersions, complete := h.rollbackComponentVersions(); complete {

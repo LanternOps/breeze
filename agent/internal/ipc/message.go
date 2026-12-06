@@ -827,8 +827,8 @@ const TypeHelperPrincipalToken = "helper_principal_token"
 // account name.
 type HelperPrincipalToken struct {
 	Token       string `json:"token"`
-	ExpiresAt   string `json:"expiresAt,omitempty"`
-	DisplayName string `json:"displayName,omitempty"`
+	ExpiresAt   string `json:"expiresAt"`
+	DisplayName string `json:"displayName"`
 }
 
 // WatchdogCommand is a command forwarded from the watchdog to the agent.

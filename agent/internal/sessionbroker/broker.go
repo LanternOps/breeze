@@ -3288,7 +3288,7 @@ func applyAuthAdvertisements(session *Session, role ipc.HelperRole, authReq ipc.
 	session.SupportsPamDialogClose = pamDialogCloseFromAuth(role, authReq)
 	applyPromptGrant(session, promptGrantFromAuth(role, authReq))
 	session.uiLocale = uiLocaleFromAuth(authReq)
-	session.principalTokenProtocol = principalTokenProtocolFromAuth(role, authReq)
+	session.PrincipalTokenProtocolVersion = principalTokenProtocolFromAuth(role, authReq)
 }
 
 // targetedPamDismissFromAuth reports whether the agent may send this helper a

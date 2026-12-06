@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -90,19 +91,9 @@ func assistPrincipalProtocolFor(installed, minCapable string) int {
 	return assistPrincipalProtocolCurrent
 }
 
-// assistPrincipalClaimOverride replaces the installed-build claim in tests.
-var assistPrincipalClaimOverride func(*Heartbeat) int
-
-// assistPrincipalProtocolVersion is this beat's assistPrincipalProtocolVersion
-// claim, read from the INSTALLED Assist build (never a pending upgrade target).
-func (h *Heartbeat) assistPrincipalProtocolVersion() int {
-	if assistPrincipalClaimOverride != nil {
-		return assistPrincipalClaimOverride(h)
-	}
-	if h == nil || h.helperMgr == nil {
-		return 0
-	}
-	return assistPrincipalProtocolFor(h.helperMgr.InstalledVersion(), minPrincipalCapableAssistVersion)
+func (h *Heartbeat) hasPrincipalCapableAssist() bool {
+	return minPrincipalCapableAssistVersion != "" && h.helperMgr != nil &&
+		assistPrincipalProtocolFor(h.helperMgr.InstalledVersion(), minPrincipalCapableAssistVersion) == assistPrincipalProtocolCurrent
 }
 
 // AssistIdentityDirective is HeartbeatResponse.assistIdentity: whether this
@@ -120,7 +111,7 @@ func (h *Heartbeat) applyAssistIdentity(response *HeartbeatResponse) {
 		return
 	}
 	allowed := response.AssistIdentity != nil && response.AssistIdentity.Mint &&
-		h.assistPrincipalProtocolVersion() >= assistPrincipalProtocolCurrent
+		h.principalTokens.capable()
 	h.principalTokens.setMintAllowed(allowed)
 }
 
@@ -137,12 +128,15 @@ func (h *Heartbeat) newHeartbeatPrincipalTokens() *principalTokenManager {
 			}
 			owner := principalOwner{key: key, kind: kind, display: display}
 			if kind == sessionbroker.OwnerKindWindowsSID && s.WinSessionVerified {
-				if id, err := strconv.Atoi(s.WinSessionID); err == nil && id >= 0 {
-					owner.winSessionID = &id
+				id, err := strconv.Atoi(s.WinSessionID)
+				if err != nil || id <= 0 {
+					return principalOwner{}, false
 				}
+				owner.winSessionID = &id
 			}
 			return owner, true
 		})
+	m.capable = h.hasPrincipalCapableAssist
 	m.stop = h.stopChan
 	return m
 }
@@ -185,15 +179,16 @@ type principalSessionState struct {
 	failures   int
 	retryAt    time.Time
 	inflight   bool
-	closed     bool
+	delivery   sync.Mutex // orders expiry and refresh frames on this connection
 }
 
 type principalTokenManager struct {
+	capable  func() bool
 	api      principalTokenAPI
 	sessions func() []*sessionbroker.Session
 	owner    func(*sessionbroker.Session) (principalOwner, bool)
 	now      func() time.Time
-	// async runs revokes off the caller's goroutine; tests run them inline.
+	// Network work runs outside the heartbeat and broker callbacks.
 	async func(func())
 	stop  <-chan struct{}
 	wake  chan struct{}
@@ -202,10 +197,8 @@ type principalTokenManager struct {
 
 	mu          sync.Mutex
 	mintAllowed bool
+	generation  uint64
 	states      map[*sessionbroker.Session]*principalSessionState
-
-	// beforeApplyMintForTest runs between a mint's answer and its use.
-	beforeApplyMintForTest func()
 }
 
 func newPrincipalTokenManager(api principalTokenAPI, sessions func() []*sessionbroker.Session, owner func(*sessionbroker.Session) (principalOwner, bool)) *principalTokenManager {
@@ -224,18 +217,15 @@ func newPrincipalTokenManager(api principalTokenAPI, sessions func() []*sessionb
 // allowed the manager's loop starts; until then no goroutine runs.
 func (m *principalTokenManager) setMintAllowed(allowed bool) {
 	m.mu.Lock()
+	if m.mintAllowed != allowed {
+		m.generation++
+	}
 	m.mintAllowed = allowed
 	m.mu.Unlock()
 	if allowed && m.stop != nil {
 		m.startOnce.Do(func() { go m.run(m.stop) })
 	}
 	m.poke()
-}
-
-func (m *principalTokenManager) mintAllowedNow() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.mintAllowed
 }
 
 func (m *principalTokenManager) poke() {
@@ -259,22 +249,21 @@ func (m *principalTokenManager) sessionClosed(s *sessionbroker.Session) {
 	delete(m.states, s)
 	issuance := ""
 	if st != nil {
-		st.closed = true
 		issuance = st.issuanceID
 	}
 	m.mu.Unlock()
-	if issuance != "" {
-		m.revokeAsync(issuance, s.SessionID)
-	}
+	m.revokeAsync(issuance)
 }
 
-func (m *principalTokenManager) revokeAsync(issuanceID, sessionID string) {
+func (m *principalTokenManager) revokeAsync(issuanceID string) {
+	if issuanceID == "" {
+		return
+	}
 	m.async(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), principalRequestTimeout)
 		defer cancel()
 		if err := m.api.revokePrincipalToken(ctx, issuanceID); err != nil {
-			log.Warn("assist credential revoke failed; it lapses at its expiry",
-				"sessionId", sessionID, "issuanceId", issuanceID, "error", err.Error())
+			log.Warn("assist credential revoke failed; issuance will expire")
 		}
 	})
 }
@@ -294,232 +283,197 @@ func (m *principalTokenManager) run(stop <-chan struct{}) {
 }
 
 func eligibleForPrincipalToken(s *sessionbroker.Session) bool {
-	return s != nil && shouldPushHelperToken(s.AllowedScopes) && s.PrincipalTokenProtocolVersion() >= 1
+	return s != nil && !s.IsClosed() && shouldPushHelperToken(s.AllowedScopes) && s.PrincipalTokenProtocolVersion >= 1
 }
 
-// reconcile runs one pass: expire, refresh, retry. Mints run one at a time
-// on the caller's goroutine with the lock released.
+// Each connection has at most one mint in flight. A slow directory or server
+// lookup for one connection must not delay another connection's expiry.
 func (m *principalTokenManager) reconcile() {
-	now := m.now()
-	current := map[*sessionbroker.Session]bool{}
-	var due []*sessionbroker.Session
-	var expired []*sessionbroker.Session
-	var orphaned []string
-
-	sessions := m.sessions()
-	m.mu.Lock()
-	for _, s := range sessions {
+	for _, s := range m.sessions() {
 		if !eligibleForPrincipalToken(s) {
 			continue
 		}
-		current[s] = true
+		m.mu.Lock()
 		st := m.states[s]
-		if st == nil {
+		if st == nil && m.mintAllowed && !s.IsClosed() {
 			st = &principalSessionState{}
 			m.states[s] = st
 		}
-		if st.hasToken && !now.Before(st.expiresAt) {
-			st.hasToken = false
-			st.issuanceID = ""
-			expired = append(expired, s)
-		}
-		if !m.mintAllowed || st.inflight {
+		m.mu.Unlock()
+		if st == nil {
 			continue
 		}
-		next := st.retryAt
-		if st.hasToken && st.refreshAt.After(next) {
-			next = st.refreshAt
-		}
-		if !now.Before(next) {
-			st.inflight = true
-			due = append(due, s)
-		}
-	}
-	// A session the broker no longer lists is gone even if its close was
-	// missed: revoke what it held.
-	for s, st := range m.states {
-		if !current[s] && !st.inflight {
-			delete(m.states, s)
-			st.closed = true
-			if st.issuanceID != "" {
-				orphaned = append(orphaned, st.issuanceID)
+		st.delivery.Lock()
+		m.mu.Lock()
+		now := m.now()
+		allowed := m.mintAllowed
+		generation := m.generation
+		clear := st.hasToken && (!allowed || !now.Before(st.expiresAt))
+		var revoke string
+		if clear {
+			if !allowed {
+				revoke = st.issuanceID
 			}
+			st.issuanceID, st.hasToken = "", false
 		}
-	}
-	m.mu.Unlock()
-
-	for _, iss := range orphaned {
-		m.revokeAsync(iss, "")
-	}
-	for _, s := range expired {
-		m.push(s, ipc.HelperPrincipalToken{})
-	}
-	for _, s := range due {
-		m.mintFor(s)
+		due := m.states[s] == st && allowed && !st.inflight && !now.Before(st.retryAt) &&
+			(!st.hasToken || !now.Before(st.refreshAt))
+		if due {
+			st.inflight = true
+		}
+		m.mu.Unlock()
+		if clear {
+			m.push(s, ipc.HelperPrincipalToken{})
+		}
+		st.delivery.Unlock()
+		m.revokeAsync(revoke)
+		if due {
+			m.async(func() { m.mintFor(s, st, generation) })
+		}
 	}
 }
 
-// fail records a failed attempt and schedules the next one.
 func (m *principalTokenManager) failLocked(st *principalSessionState, now time.Time) {
 	st.inflight = false
 	st.failures++
 	st.retryAt = now.Add(doublingBackoff(st.failures, principalMintRetryMin, principalMintRetryMax))
 }
 
-func (m *principalTokenManager) mintFor(s *sessionbroker.Session) {
+func (m *principalTokenManager) mintFor(s *sessionbroker.Session, st *principalSessionState, generation uint64) {
 	owner, ok := m.owner(s)
-	if !ok {
-		m.mu.Lock()
-		st := m.states[s]
-		if st == nil {
-			m.mu.Unlock()
-			return
-		}
-		revoke, hadToken := st.issuanceID, st.hasToken
-		st.issuanceID, st.ownerKey, st.hasToken = "", "", false
-		m.failLocked(st, m.now())
-		m.mu.Unlock()
-		if revoke != "" {
-			m.revokeAsync(revoke, s.SessionID)
-		}
-		if hadToken {
-			m.push(s, ipc.HelperPrincipalToken{})
-		}
+	m.mu.Lock()
+	current := m.states[s] == st && m.mintAllowed && m.generation == generation
+	m.mu.Unlock()
+	if !current || !ok || !m.capable() || s.IsClosed() {
+		m.invalidate(s, st)
 		return
 	}
 
+	// Bind a connection to its first attested account. A changed account
+	// needs a newly authenticated connection.
+	m.mu.Lock()
+	changed := st.ownerKey != "" && st.ownerKey != owner.key
+	if !changed {
+		st.ownerKey = owner.key
+	}
+	m.mu.Unlock()
+	if changed {
+		m.invalidate(s, st)
+		_ = s.Close()
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), principalRequestTimeout)
 	res, err := m.api.mintPrincipalToken(ctx, principalMintRequest{
-		PrincipalKey:    owner.key,
-		PrincipalKind:   owner.kind,
-		DisplayUsername: owner.display,
-		WinSessionID:    owner.winSessionID,
+		PrincipalKey: owner.key, PrincipalKind: owner.kind,
+		DisplayUsername: owner.display, WinSessionID: owner.winSessionID,
 	})
 	cancel()
-	if hook := m.beforeApplyMintForTest; hook != nil {
-		hook()
-	}
-	now := m.now()
-
-	m.mu.Lock()
-	st := m.states[s]
-	if st == nil || st.closed {
-		m.mu.Unlock()
-		if err == nil {
-			m.revokeAsync(res.IssuanceID, s.SessionID)
-		}
-		return
-	}
 	if err != nil {
-		m.failLocked(st, now)
-		failures := st.failures
+		m.mu.Lock()
+		m.failLocked(st, m.now())
 		m.mu.Unlock()
-		log.Warn("assist credential mint failed; will retry",
-			"sessionId", s.SessionID, "failures", failures, "error", err.Error())
+		log.Warn("assist credential mint failed; will retry")
 		return
 	}
-	lifetime := res.ExpiresAt.Sub(now)
-	if lifetime <= 0 || lifetime > principalTokenTTL {
-		lifetime = principalTokenTTL
+	verified, ok := m.owner(s)
+	capable := m.capable()
+	st.delivery.Lock()
+	m.mu.Lock()
+	now := m.now()
+	if m.states[s] != st || m.generation != generation || !m.mintAllowed || s.IsClosed() ||
+		!ok || verified.key != owner.key || !capable || !res.ExpiresAt.After(now) {
+		m.mu.Unlock()
+		st.delivery.Unlock()
+		m.revokeAsync(res.IssuanceID)
+		m.invalidate(s, st)
+		return
 	}
-	replaced, replacedKey := st.issuanceID, st.ownerKey
-	st.inflight = false
-	st.failures = 0
-	st.retryAt = time.Time{}
-	st.ownerKey = owner.key
+	lifetime := min(res.ExpiresAt.Sub(now), principalTokenTTL)
+	st.inflight, st.hasToken = false, true
+	st.failures, st.retryAt = 0, time.Time{}
 	st.issuanceID = res.IssuanceID
-	st.hasToken = true
 	st.expiresAt = now.Add(lifetime)
 	st.refreshAt = now.Add(lifetime * principalRefreshNumerator / principalRefreshDenominator)
 	expiresAt := st.expiresAt
 	m.mu.Unlock()
+	m.push(s, ipc.HelperPrincipalToken{Token: res.Token, ExpiresAt: expiresAt.UTC().Format(time.RFC3339Nano), DisplayName: verified.display})
+	st.delivery.Unlock()
+}
 
-	// The API replaces an owner's earlier credential itself; one for a
-	// different owner (the account changed under the session) is revoked here.
-	if replaced != "" && replacedKey != owner.key {
-		m.revokeAsync(replaced, s.SessionID)
-	}
-	if !m.push(s, ipc.HelperPrincipalToken{
-		Token:       res.Token,
-		ExpiresAt:   expiresAt.UTC().Format(time.RFC3339),
-		DisplayName: owner.display,
-	}) {
-		m.mu.Lock()
-		if cur := m.states[s]; cur == st {
-			st.hasToken, st.issuanceID = false, ""
-			m.failLocked(st, now)
-		}
+// invalidate clears an issuance when attestation or authorization changes.
+func (m *principalTokenManager) invalidate(s *sessionbroker.Session, st *principalSessionState) {
+	st.delivery.Lock()
+	defer st.delivery.Unlock()
+	m.mu.Lock()
+	if m.states[s] != st {
 		m.mu.Unlock()
-		m.revokeAsync(res.IssuanceID, s.SessionID)
+		return
+	}
+	issuance := st.issuanceID
+	st.issuanceID, st.hasToken = "", false
+	m.failLocked(st, m.now())
+	m.mu.Unlock()
+	if issuance != "" {
+		m.revokeAsync(issuance)
+		m.push(s, ipc.HelperPrincipalToken{})
 	}
 }
 
-// push sends a credential frame to the one session it belongs to. On a send
-// failure the session is closed so Assist reconnects, as pushHelperToken does.
-func (m *principalTokenManager) push(s *sessionbroker.Session, frame ipc.HelperPrincipalToken) bool {
+func (m *principalTokenManager) push(s *sessionbroker.Session, frame ipc.HelperPrincipalToken) {
 	if err := s.SendNotify("", ipc.TypeHelperPrincipalToken, frame); err != nil {
-		log.Warn("failed to push assist credential; closing assist session for reconnect",
-			"sessionId", s.SessionID, "error", err.Error())
-		if closeErr := s.Close(); closeErr != nil {
-			log.Warn("failed to close assist session after credential push failure",
-				"sessionId", s.SessionID, "error", closeErr.Error())
-		}
-		return false
+		log.Warn("assist credential delivery failed; closing session")
+		_ = s.Close()
+		m.sessionClosed(s)
 	}
-	return true
 }
 
 // heartbeatPrincipalAPI calls the agent's assist-credentials routes with the
 // agent's current credential.
 type heartbeatPrincipalAPI struct{ h *Heartbeat }
 
-var errPrincipalRouteDeferred = errors.New("assist credential route deferred by the server")
-
-func (a heartbeatPrincipalAPI) post(ctx context.Context, url string, body any) (*http.Response, error) {
-	if !a.h.loopReady(http.MethodPost, url) {
-		return nil, errPrincipalRouteDeferred
+func (a heartbeatPrincipalAPI) post(ctx context.Context, suffix string, body any) (*http.Response, error) {
+	target := a.h.agentRouteURL("assist-credentials" + suffix)
+	u, err := url.Parse(target)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("assist credential route requires HTTPS")
+	}
+	if !a.h.loopReady(http.MethodPost, target) {
+		return nil, a.h.deferredErr()
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("invalid assist credential request")
 	}
-	headers := http.Header{
-		"Content-Type":  {"application/json"},
-		"Authorization": {a.h.authHeader()},
-	}
-	// No transport retry: the manager's own backoff paces the next attempt.
-	resp, err := httputil.Do(ctx, a.h.httpClient(), http.MethodPost, url, raw, headers, httputil.RetryConfig{})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(raw))
 	if err != nil {
-		a.h.noteLoopAnswer(http.MethodPost, url, err)
-		return nil, err
+		return nil, errors.New("invalid assist credential route")
+	}
+	req.Header.Set("Authorization", a.h.authHeader())
+	req.Header.Set("Content-Type", "application/json")
+	client := *a.h.httpClient()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New("assist credential transport failed")
+	}
+	if delay := httputil.ParseRetryAfter(resp.Header, time.Now()); delay > 0 &&
+		(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
+		a.h.noteLoopAnswer(http.MethodPost, target, &httputil.RetryableStatusError{RetryAt: time.Now().Add(delay)})
 	}
 	return resp, nil
 }
 
-func (a heartbeatPrincipalAPI) routeURL(suffix string) string {
-	return fmt.Sprintf("%s/api/v1/agents/%s/assist-credentials%s", a.h.serverURL(), a.h.config.AgentID, suffix)
-}
-
-// mintRefusalCodes are the API refusal codes worth naming in a log line.
-var mintRefusalCodes = map[string]bool{"assist_identity_off": true}
-
 func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req principalMintRequest) (principalMintResult, error) {
-	resp, err := a.post(ctx, a.routeURL(""), req)
+	resp, err := a.post(ctx, "", req)
 	if err != nil {
 		return principalMintResult{}, err
 	}
 	defer resp.Body.Close()
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, principalResponseMaxBytes))
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, principalResponseMaxBytes+1))
 	if resp.StatusCode != http.StatusCreated {
-		var refusal struct {
-			Code string `json:"code"`
-		}
-		if json.Unmarshal(body, &refusal) == nil && mintRefusalCodes[refusal.Code] {
-			return principalMintResult{}, fmt.Errorf("assist credential mint refused: HTTP %d %s", resp.StatusCode, refusal.Code)
-		}
 		return principalMintResult{}, fmt.Errorf("assist credential mint refused: HTTP %d", resp.StatusCode)
 	}
-	if readErr != nil {
+	if readErr != nil || len(body) > principalResponseMaxBytes {
 		return principalMintResult{}, errors.New("assist credential mint: response unreadable")
 	}
 	// Decode errors are not wrapped: their text can quote the response.
@@ -528,8 +482,7 @@ func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req princ
 		Token      string `json:"token"`
 		ExpiresAt  string `json:"expiresAt"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	if dec.Decode(&out) != nil {
+	if json.Unmarshal(body, &out) != nil {
 		return principalMintResult{}, errors.New("assist credential mint: malformed response")
 	}
 	if out.IssuanceID == "" || len(out.IssuanceID) > principalIssuanceIDMaxLen || !printableASCII(out.IssuanceID) {
@@ -547,7 +500,7 @@ func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req princ
 }
 
 func (a heartbeatPrincipalAPI) revokePrincipalToken(ctx context.Context, issuanceID string) error {
-	resp, err := a.post(ctx, a.routeURL("/revoke"), struct {
+	resp, err := a.post(ctx, "/revoke", struct {
 		IssuanceID string `json:"issuanceId"`
 		Reason     string `json:"reason"`
 	}{IssuanceID: issuanceID, Reason: "session_ended"})
@@ -556,7 +509,7 @@ func (a heartbeatPrincipalAPI) revokePrincipalToken(ctx context.Context, issuanc
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, principalResponseMaxBytes))
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+	if resp.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("assist credential revoke refused: HTTP %d", resp.StatusCode)
 	}
 	return nil

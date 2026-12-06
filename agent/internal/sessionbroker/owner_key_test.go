@@ -1,10 +1,12 @@
 package sessionbroker
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,9 +53,6 @@ func TestOwnerKey_Windows_UsesSIDNotClientUsername(t *testing.T) {
 	b := ownerKeyTestBroker(t, "windows", ownerKeySources{})
 	b.SetConsoleSessionIDFunc(func() string { return "1" })
 	s := windowsOwnerSession(testSID, "1", true)
-	// IdentityKey may carry the per-session admission suffix; the key must be
-	// the bare account SID either way.
-	s.IdentityKey = "windows:" + testSID + ":session:1"
 	key, kind, display, ok := b.OwnerKeyForSession(s)
 	if !ok {
 		t.Fatal("verified console session should get an owner key")
@@ -76,7 +75,7 @@ func TestOwnerKey_Windows_RejectsServiceAccountsAndMalformedSIDs(t *testing.T) {
 	}
 }
 
-const dsclFixture = "GeneratedUID: 5D0F7A62-3C1E-4C0B-9A6E-2B1F4E7D8C90\n"
+const dsclFixture = "GeneratedUID: 5D0F7A62-3C1E-4C0B-9A6E-2B1F4E7D8C90\nUniqueID: 501\n"
 
 func TestOwnerKey_Darwin_UsesGeneratedUID(t *testing.T) {
 	var asked string
@@ -105,6 +104,7 @@ func TestOwnerKey_Darwin_RefusesRootUnresolvedOrMalformed(t *testing.T) {
 		dscl    string
 		dsclErr error
 	}{
+		{"directory record changed uid", 502, "alice", dsclFixture, nil},
 		{"root", 0, "root", dsclFixture, nil},
 		{"unresolved account", 501, "", dsclFixture, nil},
 		{"dscl failed", 501, "alice", "", errors.New("eDSRecordNotFound")},
@@ -137,8 +137,9 @@ func (f fakeLinuxAccounts) lookup(uid uint32) (linuxAccountFacts, error) {
 }
 
 func linuxOwnerSession(uid uint32) *Session {
-	s := NewSession(nil, uid, "1000", "alice", "", "assist-1", []string{ipc.ScopeAssist})
-	s.accountIdentity = "1000"
+	id := strconv.FormatUint(uint64(uid), 10)
+	s := NewSession(nil, uid, id, "alice", "", "assist-1", []string{ipc.ScopeAssist})
+	s.accountIdentity = id
 	return s
 }
 
@@ -253,14 +254,20 @@ func TestOwnerKey_UnknownOSAndNilSession(t *testing.T) {
 }
 
 func TestParsePasswdHome(t *testing.T) {
-	name, home, err := parsePasswdHome("alice:x:1000:1000:Alice,,,:/home/alice:/bin/bash\n")
+	name, home, err := parsePasswdHome("alice:x:1000:1000:Alice,,,:/home/alice:/bin/bash\n", "1000")
 	if err != nil || name != "alice" || home != "/home/alice" {
 		t.Fatalf("got %q %q %v", name, home, err)
 	}
-	if _, _, err := parsePasswdHome("alice:x:1000"); err == nil {
+	if _, _, err := parsePasswdHome("alice:x::1000::/home/alice:/bin/sh", "1000"); err == nil {
+		t.Fatal("refuse a directory record without the kernel uid")
+	}
+	if _, _, err := parsePasswdHome("alice:x:1001:1000::/home/alice:/bin/sh", "1000"); err == nil {
+		t.Fatal("refuse a directory record for another uid")
+	}
+	if _, _, err := parsePasswdHome("alice:x:1000", "1000"); err == nil {
 		t.Fatal("malformed entry must fail")
 	}
-	if _, _, err := parsePasswdHome("alice:x:1000:1000::relative:/bin/sh"); err == nil {
+	if _, _, err := parsePasswdHome("alice:x:1000:1000::relative:/bin/sh", "1000"); err == nil {
 		t.Fatal("a relative home directory must fail")
 	}
 }
@@ -277,5 +284,55 @@ func TestPrincipalTokenProtocolFromAuth_AssistOnly(t *testing.T) {
 	}
 	if v := principalTokenProtocolFromAuth(ipc.HelperRoleUser, ipc.AuthRequest{PrincipalTokenProtocolVersion: 1}); v != 0 {
 		t.Fatalf("a non-assist helper must never claim it, got %d", v)
+	}
+}
+
+func TestOwnerKey_Linux_ForgetLostFileWithoutRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "assist-accounts.json")
+	b := linuxBroker(t, path, fakeLinuxAccounts{1000: {Username: "alice", HomeInode: 42}})
+	s := linuxOwnerSession(1000)
+	before := mustLinuxKey(t, b, s)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if mustLinuxKey(t, b, s) == before {
+		t.Fatal("lost epoch file must give a new epoch immediately")
+	}
+}
+
+func TestOwnerKey_Linux_OnlyReuseAPrivateEpochFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix file modes")
+	}
+	path := filepath.Join(t.TempDir(), "assist-accounts.json")
+	b := linuxBroker(t, path, fakeLinuxAccounts{1000: {Username: "alice", HomeInode: 42}})
+	s := linuxOwnerSession(1000)
+	before := mustLinuxKey(t, b, s)
+	if err := os.Chmod(path, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if after := mustLinuxKey(t, b, s); after == before {
+		t.Fatal("reused writable account history")
+	}
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatal("epoch file must be private")
+	}
+}
+
+func TestPrincipalTokenAdvertisementOnAdmittedSession(t *testing.T) {
+	for _, role := range []ipc.HelperRole{ipc.HelperRoleAssist, ipc.HelperRoleUser} {
+		s := NewSession(nil, 501, "501", "alice", "", "s", nil)
+		var auth ipc.AuthRequest
+		if err := json.Unmarshal([]byte(`{"principalTokenProtocolVersion":2,"username":"reported"}`), &auth); err != nil {
+			t.Fatal(err)
+		}
+		applyAuthAdvertisements(s, role, auth)
+		if (s.PrincipalTokenProtocolVersion == 1) != (role == ipc.HelperRoleAssist) {
+			t.Fatal("unexpected protocol on admitted session")
+		}
+		if shouldForwardUnsolicitedHelperMessage(s, &ipc.Envelope{Type: ipc.TypeHelperPrincipalToken}) {
+			t.Fatal("principal token frame is outbound only")
+		}
 	}
 }
