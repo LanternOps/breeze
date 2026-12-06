@@ -324,9 +324,11 @@ describe('a condition array that names a device group', () => {
   });
 
   it('conditions that name no group resolve as before', async () => {
-    const { result } = await resolveConditions([{ type: 'os', operator: 'is', value: 'nothing-matches-this' }]);
+    const { result } = await resolveConditions([{ type: 'os', operator: 'is_not', value: 'nothing-matches-this' }]);
 
-    expect(result).toEqual({ deviceIds: [], warnings: [], problems: [] });
+    expect([...result.deviceIds].sort()).toEqual([f.a1, f.a2].sort());
+    expect(result.warnings).toEqual([]);
+    expect(result.problems).toEqual([]);
   });
 
   it('a stored automation whose conditions name a refused group fails its run visibly and dispatches nothing', async () => {
