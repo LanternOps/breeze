@@ -90,6 +90,7 @@ import {
   getVpnProviderLabel,
   getVpnBadgeClass,
   formatVpnTooltip,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import {
   PAGE_SIZE_OPTIONS,
@@ -2971,7 +2972,11 @@ export default function DeviceList({
         const shown = active.slice(0, VPN_CHIP_CAP);
         const overflow = active.length - shown.length;
         const stateLabel = (vpn: (typeof active)[number]) =>
-          vpn.active ? undefined : t("deviceList.vpnDisconnected");
+          vpn.active
+            ? undefined
+            : isVpnTunnelStateUnknown(vpn)
+              ? t("deviceList.vpnClientRunning")
+              : t("deviceList.vpnDisconnected");
         // Full list on the cell title so hover reveals every provider/IP/DNS.
         const fullTitle = active
           .map((vpn) => formatVpnTooltip(vpn, stateLabel(vpn)))
