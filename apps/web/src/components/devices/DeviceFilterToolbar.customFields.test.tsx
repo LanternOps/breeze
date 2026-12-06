@@ -47,7 +47,7 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('./SavedViewsMenu', () => ({ SavedViewsMenu: () => null }));
+vi.mock('./DeviceGroupMenu', () => ({ DeviceGroupMenu: () => null }));
 
 beforeEach(() => {
   vi.clearAllMocks();

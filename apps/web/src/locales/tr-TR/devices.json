@@ -3878,27 +3878,6 @@
     },
     "label": "Hızlı filtreler"
   },
-  "savedViewsMenu": {
-    "applyTitle": "\"{{name}}\" uygulayın",
-    "buildFilterFirst": "Önce bir filtre oluşturun",
-    "defaultAppliedTitle": "Varsayılan görünüm — yüklendiğinde uygulanır",
-    "deleteTitle": "Sil \"{{name}}\"",
-    "empty": "Henüz kayıtlı görünüm yok. Bir filtre oluşturun ve ardından bunu görünüm olarak kaydedin.",
-    "manageAll": "Tüm görünümleri yönet",
-    "ownerOrgHint": "Görünümler tek bir kuruluşa aittir. Bu görünümün hangi kuruluşa ait olacağını seçin.",
-    "saveCurrent": "Geçerli olanı görünüm olarak kaydet…",
-    "saveCurrentTitle": "Geçerli filtreyi görünüm olarak kaydet",
-    "setDefaultTitle": "Varsayılan görünüm olarak ayarla",
-    "title": "Kaydedilen görüntülemeler",
-    "toasts": {
-      "deleteFailed": "Görünüm silinemedi",
-      "deleted": "\"{{name}}\" görünümü silindi",
-      "saveFailed": "Görünüm kaydedilemedi",
-      "saved": "Kaydedilen görünüm \"{{name}}\""
-    },
-    "viewNamePlaceholder": "Adı görüntüle…",
-    "views": "Görüntülemeler"
-  },
   "scriptPickerModal": {
     "allCategories": "Tüm Kategoriler",
     "availableCount": "{{count}} komut dosyaları mevcut",
@@ -5526,5 +5505,51 @@
       "classification_failed": "Bu kayıtlı filtre kontrol edilemedi. Düzenleyicide açıp yeniden kaydedin; hâlâ burada görünüyorsa destek ile iletişime geçin.",
       "unknown": "Filtre dönüştürülemedi."
     }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Gruplar",
+    "title": "Cihaz grupları",
+    "showing": "Gösteriliyor",
+    "searchPlaceholder": "Grup ara",
+    "createdByMe": "Oluşturduğum gruplar",
+    "all": "Tümü",
+    "savedFilters": "Kayıtlı filtreler",
+    "empty": "Henüz cihaz grubu yok. Bir filtre oluşturup grup olarak kaydedin.",
+    "noMatches": "Aramanızla eşleşen grup yok.",
+    "loadFailed": "Cihaz grupları yüklenemedi.",
+    "retry": "Yeniden dene",
+    "applyTitle": "“{{name}}” grubundaki cihazları göster",
+    "applySavedFilterTitle": "“{{name}}” adlı kayıtlı filtreyi uygula",
+    "editRuleTitle": "“{{name}}” grubunun kuralını filtre olarak düzenle",
+    "setDefaultTitle": "Cihaz listesi açıldığında bu grubu göster",
+    "defaultSetTitle": "Cihaz listesi açıldığında gösterilir. Bu ayarı kapatmak için seçin.",
+    "manage": "Cihaz gruplarını yönet",
+    "saveAsGroup": "Grup olarak kaydet…",
+    "saveAsGroupTitle": "Geçerli filtreyi cihaz grubu olarak kaydet",
+    "buildFilterFirst": "Önce bir filtre oluşturun",
+    "notSaved": {
+      "search": "Arama metni",
+      "vpn": "VPN filtresi",
+      "deviceClass": "Cihaz sınıfı",
+      "sort": "Sıralama düzeni",
+      "columns": "Sütun seçimi",
+      "pageSize": "Sayfa boyutu"
+    },
+    "makePartnerWide": "İş ortağı genelinde grup oluştur…",
+    "makePartnerWideTitle": "Aynı kuralla tüm kuruluşlar için bir grup oluştur",
+    "makePartnerWideConfirmTitle": "“{{name}}” grubundan iş ortağı genelinde bir grup oluşturulsun mu?",
+    "makePartnerWideMessage": "Bu işlem, aynı kuralla tüm kuruluşlar için yeni bir grup oluşturur. “{{name}}” adlı kuruluş grubu olduğu gibi kalır ve bu grubu kullanan her şey onu kullanmaya devam eder.",
+    "makePartnerWideConfirm": "İş ortağı genelinde grup oluştur",
+    "partnerWideCreated": "İş ortağı genelindeki “{{name}}” grubu oluşturuldu",
+    "partnerWideFailed": "İş ortağı genelindeki grup oluşturulamadı",
+    "editingRule": "“{{name}}” grubunun kuralı düzenleniyor",
+    "ruleChanged": "Filtre artık grubun kuralıyla eşleşmiyor.",
+    "saveAsNewGroup": "Yeni grup olarak kaydet…",
+    "updateGroup": "Grubu güncelle…",
+    "updateConfirmTitle": "“{{name}}” grubunun kuralı güncellensin mi?",
+    "updateConfirmMessage": "Yeni kural, bu grubun kullanıldığı her yerde geçerli olur. Gruba başvuran tüm ilkeler, otomasyonlar ve hedefler, yeni kuralla eşleşen cihazlar üzerinde işlem yapar.",
+    "updateConfirm": "Grubu güncelle",
+    "updated": "“{{name}}” grubunun kuralı güncellendi",
+    "updateFailed": "Grup güncellenemedi"
   }
 }

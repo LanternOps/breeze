@@ -24,7 +24,7 @@ import { FilterAddDropdown } from "./FilterAddDropdown";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { QUICK_ADD_CHIPS } from "./QuickAddChips";
-import { SavedViewsMenu } from "./SavedViewsMenu";
+import { DeviceGroupMenu } from "./DeviceGroupMenu";
 import type { ListFilters } from "./deviceListFilters";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
@@ -460,9 +460,10 @@ export function DeviceFilterToolbar({
             )}
           />
 
-          {/* Views — save/recall named filter templates (its own ghost menu so
-              recall stays separate from building chips). */}
-          <SavedViewsMenu value={value} onApply={onChange} />
+          {/* Groups — choose a device group (by reference) or edit its rule
+              (#13184 W3b). Its own ghost menu so recall stays separate from
+              building chips. */}
+          <DeviceGroupMenu value={value} onApply={onChange} />
 
           {/* Advanced — de-emphasized ghost toggle; opens the boolean sentence
               builder for power users. */}

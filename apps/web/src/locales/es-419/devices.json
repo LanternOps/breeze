@@ -3878,27 +3878,6 @@
     },
     "label": "Filtros rápidos"
   },
-  "savedViewsMenu": {
-    "applyTitle": "Aplicar \"{{name}}\"",
-    "buildFilterFirst": "Construya un filtro primero",
-    "defaultAppliedTitle": "Vista predeterminada: aplicada al cargar",
-    "deleteTitle": "Eliminar \"{{name}}\"",
-    "empty": "Aún no hay vistas guardadas. Cree un filtro y luego guárdelo como una vista.",
-    "manageAll": "Administrar todas las vistas",
-    "ownerOrgHint": "Las vistas pertenecen a una sola organización. Elige cuál será la propietaria de esta vista.",
-    "saveCurrent": "Guardar actual como vista…",
-    "saveCurrentTitle": "Guardar el filtro actual como una vista",
-    "setDefaultTitle": "Establecer como vista predeterminada",
-    "title": "Vistas guardadas",
-    "toasts": {
-      "deleteFailed": "No se pudo eliminar la vista",
-      "deleted": "Vista eliminada \"{{name}}\"",
-      "saveFailed": "No se pudo guardar la vista",
-      "saved": "Vista guardada \"{{name}}\""
-    },
-    "viewNamePlaceholder": "Ver nombre…",
-    "views": "Vistas"
-  },
   "scriptPickerModal": {
     "allCategories": "Todas las categorías",
     "availableCount": "Scripts {{count}} disponibles",
@@ -5526,5 +5505,51 @@
       "classification_failed": "No se pudo comprobar este filtro guardado. Ábrelo en el editor y guárdalo de nuevo; si sigue apareciendo aquí, comunícate con soporte.",
       "unknown": "No se pudo convertir el filtro."
     }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Grupos",
+    "title": "Grupos de dispositivos",
+    "showing": "Mostrando",
+    "searchPlaceholder": "Buscar grupos",
+    "createdByMe": "Creados por mí",
+    "all": "Todos",
+    "savedFilters": "Filtros guardados",
+    "empty": "Aún no hay grupos de dispositivos. Crea un filtro y guárdalo como grupo.",
+    "noMatches": "Ningún grupo coincide con tu búsqueda.",
+    "loadFailed": "No se pudieron cargar los grupos de dispositivos.",
+    "retry": "Reintentar",
+    "applyTitle": "Mostrar los dispositivos de «{{name}}»",
+    "applySavedFilterTitle": "Aplicar el filtro guardado «{{name}}»",
+    "editRuleTitle": "Editar la regla de «{{name}}» como filtro",
+    "setDefaultTitle": "Mostrar este grupo al abrir la lista de dispositivos",
+    "defaultSetTitle": "Se muestra al abrir la lista de dispositivos. Selecciona para desactivar esta opción.",
+    "manage": "Administrar grupos de dispositivos",
+    "saveAsGroup": "Guardar como grupo…",
+    "saveAsGroupTitle": "Guardar el filtro actual como grupo de dispositivos",
+    "buildFilterFirst": "Primero crea un filtro",
+    "notSaved": {
+      "search": "Texto de búsqueda",
+      "vpn": "Filtro de VPN",
+      "deviceClass": "Clase de dispositivo",
+      "sort": "Orden de clasificación",
+      "columns": "Selección de columnas",
+      "pageSize": "Tamaño de página"
+    },
+    "makePartnerWide": "Crear grupo de todo el socio…",
+    "makePartnerWideTitle": "Crear un grupo para todas las organizaciones con la misma regla",
+    "makePartnerWideConfirmTitle": "¿Crear un grupo de todo el socio a partir de «{{name}}»?",
+    "makePartnerWideMessage": "Esto crea un nuevo grupo para todas las organizaciones con la misma regla. El grupo de la organización «{{name}}» se mantiene tal como está y todo lo que lo usa seguirá usándolo.",
+    "makePartnerWideConfirm": "Crear grupo de todo el socio",
+    "partnerWideCreated": "Se creó el grupo de todo el socio «{{name}}»",
+    "partnerWideFailed": "No se pudo crear el grupo de todo el socio",
+    "editingRule": "Editando la regla de «{{name}}»",
+    "ruleChanged": "El filtro ya no coincide con la regla del grupo.",
+    "saveAsNewGroup": "Guardar como grupo nuevo…",
+    "updateGroup": "Actualizar grupo…",
+    "updateConfirmTitle": "¿Actualizar la regla de «{{name}}»?",
+    "updateConfirmMessage": "La nueva regla se aplica en todos los lugares donde se usa este grupo. Todas las políticas, automatizaciones y destinos que hacen referencia al grupo actuarán sobre los dispositivos que coincidan con la nueva regla.",
+    "updateConfirm": "Actualizar grupo",
+    "updated": "Se actualizó la regla de «{{name}}»",
+    "updateFailed": "No se pudo actualizar el grupo"
   }
 }

@@ -3898,27 +3898,6 @@
       "markFailedFailed": "Failed to mark the command failed"
     }
   },
-  "savedViewsMenu": {
-    "applyTitle": "Apply \"{{name}}\"",
-    "buildFilterFirst": "Build a filter first",
-    "defaultAppliedTitle": "Default view — applied on load",
-    "deleteTitle": "Delete \"{{name}}\"",
-    "empty": "No saved views yet. Build a filter, then save it as a view.",
-    "manageAll": "Manage all views",
-    "ownerOrgHint": "Views belong to one organization. Choose which one owns this view.",
-    "saveCurrent": "Save current as view…",
-    "saveCurrentTitle": "Save the current filter as a view",
-    "setDefaultTitle": "Set as default view",
-    "title": "Saved views",
-    "toasts": {
-      "deleteFailed": "Could not delete view",
-      "deleted": "Deleted view \"{{name}}\"",
-      "saveFailed": "Could not save view",
-      "saved": "Saved view \"{{name}}\""
-    },
-    "viewNamePlaceholder": "View name…",
-    "views": "Views"
-  },
   "scriptPickerModal": {
     "allCategories": "All Categories",
     "availableCount": "{{count}} script(s) available",
@@ -5526,5 +5505,51 @@
       "classification_failed": "This saved filter could not be checked. Open it in the editor and save it again; if it still appears here, contact support.",
       "unknown": "It could not be converted."
     }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Groups",
+    "title": "Device groups",
+    "showing": "Showing",
+    "searchPlaceholder": "Search groups",
+    "createdByMe": "Created by me",
+    "all": "All",
+    "savedFilters": "Saved filters",
+    "empty": "No device groups yet. Build a filter, then save it as a group.",
+    "noMatches": "No groups match your search.",
+    "loadFailed": "Could not load device groups.",
+    "retry": "Retry",
+    "applyTitle": "Show the devices in \"{{name}}\"",
+    "applySavedFilterTitle": "Apply the saved filter \"{{name}}\"",
+    "editRuleTitle": "Edit the rule of \"{{name}}\" as a filter",
+    "setDefaultTitle": "Show this group when the Devices list opens",
+    "defaultSetTitle": "Shown when the Devices list opens. Select to stop.",
+    "manage": "Manage device groups",
+    "saveAsGroup": "Save as group…",
+    "saveAsGroupTitle": "Save the current filter as a device group",
+    "buildFilterFirst": "Build a filter first",
+    "notSaved": {
+      "search": "Search text",
+      "vpn": "VPN filter",
+      "deviceClass": "Device class",
+      "sort": "Sort order",
+      "columns": "Column choice",
+      "pageSize": "Page size"
+    },
+    "makePartnerWide": "Make partner-wide…",
+    "makePartnerWideTitle": "Create a group for all organizations with the same rule",
+    "makePartnerWideConfirmTitle": "Make \"{{name}}\" partner-wide?",
+    "makePartnerWideMessage": "This creates a new group for all organizations with the same rule. The organization group \"{{name}}\" stays as it is, and everything that uses it keeps using it.",
+    "makePartnerWideConfirm": "Create partner-wide group",
+    "partnerWideCreated": "Created the partner-wide group \"{{name}}\"",
+    "partnerWideFailed": "Could not create the partner-wide group",
+    "editingRule": "Editing the rule of \"{{name}}\"",
+    "ruleChanged": "The filter no longer matches the group's rule.",
+    "saveAsNewGroup": "Save as new group…",
+    "updateGroup": "Update group…",
+    "updateConfirmTitle": "Update the rule of \"{{name}}\"?",
+    "updateConfirmMessage": "The new rule applies everywhere this group is used. Every policy, automation and target that names the group will act on the devices the new rule matches.",
+    "updateConfirm": "Update group",
+    "updated": "Updated the rule of \"{{name}}\"",
+    "updateFailed": "Could not update the group"
   }
 }

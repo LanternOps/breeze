@@ -25,8 +25,8 @@ vi.mock('../shared/Toast', () => ({
   showToast: vi.fn(),
 }));
 
-vi.mock('./SavedViewsMenu', () => ({
-  SavedViewsMenu: () => null,
+vi.mock('./DeviceGroupMenu', () => ({
+  DeviceGroupMenu: () => null,
 }));
 
 describe('DeviceFilterToolbar — device search', () => {

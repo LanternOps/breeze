@@ -1,0 +1,337 @@
+// DeviceGroupMenu — the "Groups" control in the Devices filter toolbar
+// (#13184 W3b, contract C11). It replaces the saved-views menu: the device
+// group is the one saved set of devices.
+//
+// - Lists every group the caller may see in "Created by me" and "All" (each
+//   group once), with the All orgs badge on partner groups and a name search.
+// - Choosing a group filters the list BY REFERENCE (`groupId equals <id>`), so
+//   the list shows the group's stored members, the same set every feature that
+//   targets the group sees. The chosen group's evaluated time and Refresh show
+//   at the top of the menu.
+// - "Edit rule" copies a group's rule into the list filter, the explicit way to
+//   change it.
+// - The per-browser default (key `breeze.devices.defaultView`) holds a group
+//   id. It applies once, only while no filter is active. A stored id that is
+//   not a visible group is ignored and left in place: before the conversion
+//   runs it can be a saved filter id that becomes a group with the same id.
+// - "Saved filters" lists the saved filters the conversion left unconverted,
+//   and applies their conditions. Nothing here creates or changes them.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ExternalLink, FolderTree, Loader2, Pencil, Star } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { FilterConditionGroup } from '@breeze/shared';
+import '../../lib/i18n';
+import { useClickOutside } from '../../hooks/useClickOutside';
+import { AllOrgsBadge } from './PartnerGroupDetails';
+import { GroupEvaluationStatus, useGroupRefresh } from './GroupEvaluationStatus';
+import { usePartnerGroupCapabilities } from './partnerGroups';
+import { groupReference, referencedGroupId, sameFilter, type MenuGroup } from './deviceGroupMenuData';
+import { useMenuGroups } from './useMenuGroups';
+
+const DEFAULT_GROUP_KEY = 'breeze.devices.defaultView';
+
+function readDefaultGroupId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(DEFAULT_GROUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeDefaultGroupId(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(DEFAULT_GROUP_KEY, id);
+    else window.localStorage.removeItem(DEFAULT_GROUP_KEY);
+  } catch {
+    // localStorage can throw in private mode or when full; the default group
+    // is a convenience and never blocks the menu.
+  }
+}
+
+export interface DeviceGroupMenuProps {
+  /** The list's current filter. */
+  value: FilterConditionGroup | null;
+  /** Replace the list's filter (a group reference, a rule, or null). */
+  onApply(filter: FilterConditionGroup | null): void;
+  /** Bumped by the toolbar after it saves a group, so the menu re-reads the list. */
+  reloadKey?: number;
+}
+
+/** A group whose rule can be copied into the list filter. */
+function hasEditableRule(group: MenuGroup): boolean {
+  return !group.redacted && group.type === 'dynamic' && group.filterConditions !== null;
+}
+
+export function DeviceGroupMenu({ value, onApply, reloadKey = 0 }: DeviceGroupMenuProps) {
+  const { t } = useTranslation('devices');
+  const { canWritePartnerGroups } = usePartnerGroupCapabilities();
+  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey);
+  const { refresh, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reload(true));
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [defaultId, setDefaultId] = useState<string | null>(() => readDefaultGroupId());
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const autoAppliedRef = useRef(false);
+  const rereadForIdRef = useRef<string | null>(null);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setQuery('');
+  }, []);
+  useClickOutside(open, rootRef, close);
+
+  useEffect(() => {
+    if (open) searchRef.current?.focus();
+  }, [open]);
+
+  const activeId = referencedGroupId(value);
+  const activeGroup = activeId ? groups.find((group) => group.id === activeId) ?? null : null;
+
+  // A group the list refers to but the menu has not read yet (saved in another
+  // tab, or just created): read the list again, once per id.
+  useEffect(() => {
+    if (status !== 'ready' || !activeId || activeGroup || rereadForIdRef.current === activeId) return;
+    rereadForIdRef.current = activeId;
+    void reload(true);
+  }, [status, activeId, activeGroup, reload]);
+
+  // Apply the default group once, and only when no filter is active (a shared
+  // link or the hash may already have set one).
+  useEffect(() => {
+    if (autoAppliedRef.current || status !== 'ready') return;
+    autoAppliedRef.current = true;
+    if (value !== null || !defaultId) return;
+    if (groups.some((group) => group.id === defaultId)) onApply(groupReference(defaultId));
+  }, [status, groups, defaultId, value, onApply]);
+
+  const needle = query.trim().toLocaleLowerCase();
+  const visible = useMemo(
+    () => (needle ? groups.filter((group) => group.name.toLocaleLowerCase().includes(needle)) : groups),
+    [groups, needle],
+  );
+  const mine = visible.filter((group) => group.createdByMe);
+  const others = visible.filter((group) => !group.createdByMe);
+  const legacyVisible = needle
+    ? legacyFilters.filter((filter) => filter.name.toLocaleLowerCase().includes(needle))
+    : legacyFilters;
+
+  const canRefresh = (group: MenuGroup) =>
+    hasEditableRule(group) && (group.ownerScope !== 'partner' || canWritePartnerGroups);
+
+  const applyGroup = (group: MenuGroup) => {
+    onApply(groupReference(group.id));
+    close();
+  };
+
+  const editRule = (group: MenuGroup) => {
+    if (!group.filterConditions) return;
+    onApply(group.filterConditions);
+    close();
+  };
+
+  const toggleDefault = (group: MenuGroup) => {
+    const next = defaultId === group.id ? null : group.id;
+    writeDefaultGroupId(next);
+    setDefaultId(next);
+  };
+
+  const renderGroup = (group: MenuGroup) => {
+    const isActive = group.id === activeId;
+    const isDefault = group.id === defaultId;
+    return (
+      <li
+        key={group.id}
+        data-testid={`device-group-menu-item-${group.id}`}
+        className={`flex items-center gap-1 rounded px-2 py-1.5 text-sm hover:bg-muted ${isActive ? 'bg-muted' : ''}`}
+      >
+        <button
+          type="button"
+          data-testid={`device-group-menu-apply-${group.id}`}
+          onClick={() => applyGroup(group)}
+          title={t('deviceGroupMenu.applyTitle', { name: group.name })}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          {isActive ? <Check className="h-3.5 w-3.5 shrink-0 text-primary" /> : <span className="h-3.5 w-3.5 shrink-0" />}
+          <span className="truncate">{group.name}</span>
+          {group.ownerScope === 'partner' && <AllOrgsBadge groupId={group.id} />}
+        </button>
+        {hasEditableRule(group) && (
+          <button
+            type="button"
+            data-testid={`device-group-menu-edit-rule-${group.id}`}
+            onClick={() => editRule(group)}
+            title={t('deviceGroupMenu.editRuleTitle', { name: group.name })}
+            aria-label={t('deviceGroupMenu.editRuleTitle', { name: group.name })}
+            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid={`device-group-menu-default-${group.id}`}
+          onClick={() => toggleDefault(group)}
+          title={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
+          aria-label={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
+          aria-pressed={isDefault}
+          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+        >
+          <Star className={`h-3.5 w-3.5 ${isDefault ? 'fill-warning text-warning' : ''}`} />
+        </button>
+      </li>
+    );
+  };
+
+  const sectionTitle = 'px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground';
+
+  return (
+    <div ref={rootRef} className="relative shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        data-testid="device-group-menu-button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+        title={t('deviceGroupMenu.title')}
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+          open || activeGroup ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+        }`}
+      >
+        <FolderTree className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="max-w-40 truncate">{activeGroup ? activeGroup.name : t('deviceGroupMenu.trigger')}</span>
+      </button>
+
+      {open && (
+        // A dialog, not a menu: it holds a search box, star toggles and
+        // buttons. Escape closes it and returns focus to the trigger. Below
+        // `sm` it pins to the viewport gutters.
+        <div
+          data-testid="device-group-menu"
+          role="dialog"
+          aria-modal="false"
+          aria-label={t('deviceGroupMenu.title')}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            close();
+            triggerRef.current?.focus();
+          }}
+          className="absolute right-0 top-9 z-50 w-80 rounded-md border bg-popover p-1 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:mt-1 max-sm:w-auto"
+        >
+          {activeGroup && (
+            <div data-testid="device-group-menu-active" className="border-b px-2 pb-2 pt-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('deviceGroupMenu.showing')}</p>
+              <div className="mt-1 flex min-w-0 items-center gap-2 text-sm font-medium">
+                <span className="truncate">{activeGroup.name}</span>
+                {activeGroup.ownerScope === 'partner' && <AllOrgsBadge groupId={activeGroup.id} />}
+              </div>
+              {activeGroup.evaluation && (
+                <GroupEvaluationStatus
+                  groupId={activeGroup.id}
+                  evaluation={activeGroup.evaluation}
+                  ownerScope={activeGroup.ownerScope}
+                  onRefresh={canRefresh(activeGroup) ? () => void refresh(activeGroup) : undefined}
+                  refreshing={refreshingIds.has(activeGroup.id)}
+                  retryAfterSeconds={retryAfterSeconds[activeGroup.id]}
+                />
+              )}
+            </div>
+          )}
+
+          <div className="px-1 pb-1 pt-1.5">
+            <input
+              ref={searchRef}
+              type="search"
+              data-testid="device-group-menu-search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('deviceGroupMenu.searchPlaceholder')}
+              aria-label={t('deviceGroupMenu.searchPlaceholder')}
+              className="h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <div className="max-h-72 overflow-y-auto">
+            {status === 'loading' ? (
+              <div data-testid="device-group-menu-loading" className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> {t('common:states.loading')}
+              </div>
+            ) : status === 'error' ? (
+              <div data-testid="device-group-menu-error" role="alert" className="flex items-center justify-between gap-2 px-2 py-3 text-sm text-muted-foreground">
+                <span>{t('deviceGroupMenu.loadFailed')}</span>
+                <button
+                  type="button"
+                  data-testid="device-group-menu-retry"
+                  onClick={() => void reload()}
+                  className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted"
+                >
+                  {t('deviceGroupMenu.retry')}
+                </button>
+              </div>
+            ) : groups.length === 0 ? (
+              <p data-testid="device-group-menu-empty" className="px-2 py-3 text-sm text-muted-foreground">{t('deviceGroupMenu.empty')}</p>
+            ) : visible.length === 0 && legacyVisible.length === 0 ? (
+              <p data-testid="device-group-menu-no-matches" className="px-2 py-3 text-sm text-muted-foreground">{t('deviceGroupMenu.noMatches')}</p>
+            ) : (
+              <>
+                {mine.length > 0 && (
+                  <section data-testid="device-group-menu-section-mine" aria-label={t('deviceGroupMenu.createdByMe')}>
+                    <p className={sectionTitle}>{t('deviceGroupMenu.createdByMe')}</p>
+                    <ul>{mine.map(renderGroup)}</ul>
+                  </section>
+                )}
+                {others.length > 0 && (
+                  <section data-testid="device-group-menu-section-all" aria-label={t('deviceGroupMenu.all')}>
+                    <p className={sectionTitle}>{t('deviceGroupMenu.all')}</p>
+                    <ul>{others.map(renderGroup)}</ul>
+                  </section>
+                )}
+              </>
+            )}
+            {status !== 'loading' && legacyVisible.length > 0 && (
+              <section data-testid="device-group-menu-section-saved-filters" aria-label={t('deviceGroupMenu.savedFilters')}>
+                <p className={sectionTitle}>{t('deviceGroupMenu.savedFilters')}</p>
+                <ul>
+                  {legacyVisible.map((filter) => {
+                    const isActive = sameFilter(filter.conditions, value);
+                    return (
+                      <li key={filter.id}>
+                        <button
+                          type="button"
+                          data-testid={`device-group-menu-saved-filter-${filter.id}`}
+                          onClick={() => {
+                            onApply(filter.conditions);
+                            close();
+                          }}
+                          title={t('deviceGroupMenu.applySavedFilterTitle', { name: filter.name })}
+                          className={`flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted ${isActive ? 'bg-muted' : ''}`}
+                        >
+                          {isActive ? <Check className="h-3.5 w-3.5 shrink-0 text-primary" /> : <span className="h-3.5 w-3.5 shrink-0" />}
+                          <span className="truncate">{filter.name}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+          </div>
+
+          <hr className="my-1" />
+          <a
+            href="/devices/groups"
+            data-testid="device-group-menu-manage"
+            className="flex items-center gap-2 rounded px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            {t('deviceGroupMenu.manage')}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
