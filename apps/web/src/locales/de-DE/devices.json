@@ -5482,5 +5482,15 @@
     "partnerRefusedReason": "Nicht verfügbar: Die Regel verwendet eine Bedingung für eine Organisation oder Gerätegruppe. Solche Bedingungen sind in partnerweiten Gruppen nicht zulässig.",
     "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
     "notSavedTitle": "Nicht mit der Gruppe gespeichert"
+  },
+  "groupEvaluation": {
+    "evaluated": "Ausgewertet {{time}}",
+    "pending": "Noch nicht ausgewertet · eine Auswertung ist eingeplant",
+    "pendingSince": "Auswertung eingeplant · zuletzt ausgewertet: {{time}}",
+    "evaluating": "Wird ausgewertet…",
+    "refresh": "Aktualisieren",
+    "refreshFailed": "Die Gruppe konnte nicht aktualisiert werden",
+    "retryAfter_one": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunde erneut.",
+    "retryAfter_other": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunden erneut."
   }
 }

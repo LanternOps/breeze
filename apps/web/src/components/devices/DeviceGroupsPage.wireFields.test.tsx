@@ -11,6 +11,8 @@ import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
+import { i18n } from '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({ ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn() }));
 vi.mock('@/hooks/useFilterPreview', () => ({ useFilterPreview: () => ({ preview: null, loading: false, error: null, refresh: vi.fn() }) }));
@@ -31,8 +33,9 @@ const wireGroup = {
 };
 
 function serve(groups: unknown[]) {
-  mockFetch.mockImplementation(async (url) => {
+  mockFetch.mockImplementation(async (url, init) => {
     const path = String(url).split('?')[0];
+    if (init?.method === 'POST' && path.endsWith('/evaluate')) return response({ data: { evaluation: { state: 'pending', evaluatedAt: null, failedOrgs: 0 } } }, 202);
     if (path === '/device-groups') return response({ data: groups });
     return response({ data: [], total: 0 });
   });
@@ -53,5 +56,23 @@ describe('DeviceGroupsPage keeps the new group fields from the list response', (
     await screen.findByText('Web servers');
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByTestId('group-description-input')).toHaveValue('Every web server at the head office');
+  });
+
+  it('shows the evaluated time of an organization group and refreshes it', async () => {
+    serve([wireGroup]);
+    render(<DeviceGroupsPage />);
+    const status = await screen.findByTestId('group-evaluation-org-group');
+    expect(status).toHaveTextContent(i18n.t('devices:groupEvaluation.evaluated', { time: formatDateTime('2026-12-01T10:00:00Z') }));
+    await userEvent.click(screen.getByTestId('group-refresh-org-group'));
+    expect(mockFetch).toHaveBeenCalledWith('/device-groups/org-group/evaluate', expect.objectContaining({ method: 'POST' }));
+    expect(await screen.findByTestId('group-evaluation-org-group')).toHaveTextContent(i18n.t('devices:groupEvaluation.evaluating'));
+  });
+
+  it('offers no evaluated time or Refresh for a static organization group', async () => {
+    serve([{ ...wireGroup, type: 'static', filterConditions: null, evaluation: { state: 'current', evaluatedAt: null, failedOrgs: 0 } }]);
+    render(<DeviceGroupsPage />);
+    await screen.findByText('Web servers');
+    expect(screen.queryByTestId('group-evaluation-org-group')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('group-refresh-org-group')).not.toBeInTheDocument();
   });
 });

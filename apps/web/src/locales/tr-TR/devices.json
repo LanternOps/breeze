@@ -5482,5 +5482,15 @@
     "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
     "notSavedTitle": "Grupla birlikte kaydedilmedi"
+  },
+  "groupEvaluation": {
+    "evaluated": "{{time}} değerlendirildi",
+    "pending": "Henüz değerlendirilmedi · bir değerlendirme sıraya alındı",
+    "pendingSince": "Değerlendirme sıraya alındı · son değerlendirme: {{time}}",
+    "evaluating": "Değerlendiriliyor…",
+    "refresh": "Yenile",
+    "refreshFailed": "Grup yenilenemedi",
+    "retryAfter_one": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin.",
+    "retryAfter_other": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin."
   }
 }

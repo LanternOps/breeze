@@ -5482,5 +5482,15 @@
     "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
     "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
     "notSavedTitle": "Not saved with the group"
+  },
+  "groupEvaluation": {
+    "evaluated": "Evaluated {{time}}",
+    "pending": "Not evaluated yet · an evaluation is queued",
+    "pendingSince": "Evaluation queued · last evaluated {{time}}",
+    "evaluating": "Evaluating…",
+    "refresh": "Refresh",
+    "refreshFailed": "Could not refresh the group",
+    "retryAfter_one": "Refreshed less than a minute ago. Try again in {{count}} second.",
+    "retryAfter_other": "Refreshed less than a minute ago. Try again in {{count}} seconds."
   }
 }

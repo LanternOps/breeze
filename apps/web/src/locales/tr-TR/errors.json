@@ -44,5 +44,6 @@
   "PORTAL_INVITE_ALREADY_ACTIVE": "Bu kişinin zaten etkin bir portal girişi var.",
   "PORTAL_INVITE_USER_DISABLED": "Bu kişinin portal girişi devre dışı. Yeniden davet etmek yerine girişi yeniden etkinleştirin.",
   "PORTAL_INVITE_EXTERNAL_IDENTITY": "Bu e-posta yalnızca bir Microsoft Entra oturumuna ait. Bunun için web portal daveti gönderilemez.",
-  "approval_request_missing": "Bu eylem artık sohbetten onaylanamaz. Breeze AI'ya yeni bir mesajda yeniden sorun."
+  "approval_request_missing": "Bu eylem artık sohbetten onaylanamaz. Breeze AI'ya yeni bir mesajda yeniden sorun.",
+  "GROUP_REFRESH_RATE_LIMITED": "Bu grup bir dakikadan kısa süre önce yenilendi. Biraz sonra yeniden deneyin."
 }

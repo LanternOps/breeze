@@ -8,7 +8,8 @@ import {
 import { Plus, Pencil, Trash2, Shield, Play, ListFilter } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { fetchAllSites } from "@/lib/fetchAllSites";
-import { AllOrgsBadge, PartnerGroupEvaluationStatus, PartnerGroupMembers, type PartnerGroupEvaluation } from "./PartnerGroupDetails";
+import { AllOrgsBadge, PartnerGroupMembers } from "./PartnerGroupDetails";
+import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./GroupEvaluationStatus";
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
@@ -55,7 +56,7 @@ type DeviceGroup = {
   id: string;
   orgId?: string | null;
   ownerScope?: GroupOwnerScope;
-  evaluation?: PartnerGroupEvaluation | null;
+  evaluation?: GroupEvaluation | null;
   name: string;
   description?: string | null;
   type: GroupType;
@@ -285,6 +286,19 @@ export default function DeviceGroupsPage() {
       setLoading(false);
     }
   }, []);
+
+  // A re-read that keeps the list on screen (no loading state): after a
+  // Refresh finishes, or a save that wrote part of its change.
+  const reloadGroupsQuietly = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth("/device-groups?includeMemberships=true&ownerScope=all");
+      if (!response.ok) return;
+      setGroups(asList<DeviceGroup>(await response.json(), "groups").map(normalizeGroup));
+    } catch {
+      // The list on screen stays; the next full load shows any error.
+    }
+  }, []);
+  const { refresh: refreshGroup, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reloadGroupsQuietly());
 
   const fetchDevices = useCallback(async () => {
     try {
@@ -909,6 +923,10 @@ export default function DeviceGroupsPage() {
                 : (group.rules ?? []).map((rule) =>
                     buildRuleLabel(rule, siteNameById),
                   );
+              // Refresh needs a rule to evaluate (the API answers 400 without
+              // one) and, for a partner group, partner-wide write.
+              const canRefresh = group.type === "dynamic" && Boolean(group.filterConditions) &&
+                (!isPartner || canWritePartnerGroups);
               const isSelected = selectedGroupIds.has(group.id);
               const isDragOver = dragOverGroupId === group.id;
 
@@ -952,7 +970,16 @@ export default function DeviceGroupsPage() {
                             Group assignment: {group.policy?.name || "None"}
                           </span>}
                         </div>
-                        {isPartner && group.evaluation && <PartnerGroupEvaluationStatus groupId={group.id} evaluation={group.evaluation} />}
+                        {group.evaluation && (
+                          <GroupEvaluationStatus
+                            groupId={group.id}
+                            evaluation={group.evaluation}
+                            ownerScope={isPartner ? "partner" : "organization"}
+                            onRefresh={canRefresh ? () => void refreshGroup(group) : undefined}
+                            refreshing={refreshingIds.has(group.id)}
+                            retryAfterSeconds={retryAfterSeconds[group.id]}
+                          />
+                        )}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1102,7 +1129,7 @@ export default function DeviceGroupsPage() {
           await fetchGroups();
           handleCloseModal();
         }}
-        onChanged={() => void fetchGroups()}
+        onChanged={() => void reloadGroupsQuietly()}
       />
 
       {modalMode === "delete" && selectedGroup && (

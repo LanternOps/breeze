@@ -5482,5 +5482,15 @@
     "partnerRefusedReason": "Não disponível: a regra usa uma condição por organização ou grupo de dispositivos, que não pode ser usada em um grupo de todo o parceiro.",
     "lagHint": "A janela de tempo desta regra é inferior a {{minutes}} minutos. As regras que dependem do tempo são reavaliadas a cada {{minutes}} minutos, por isso a atualização da associação pode atrasar até {{minutes}} minutos.",
     "notSavedTitle": "Não foi salvo com o grupo"
+  },
+  "groupEvaluation": {
+    "evaluated": "Avaliado {{time}}",
+    "pending": "Ainda não avaliado · avaliação na fila",
+    "pendingSince": "Avaliação na fila · última avaliação: {{time}}",
+    "evaluating": "Avaliando…",
+    "refresh": "Atualizar",
+    "refreshFailed": "Não foi possível atualizar o grupo",
+    "retryAfter_one": "O grupo foi atualizado há menos de um minuto. Tente novamente em {{count}} segundo.",
+    "retryAfter_other": "O grupo foi atualizado há menos de um minuto. Tente novamente em {{count}} segundos."
   }
 }

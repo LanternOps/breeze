@@ -5482,5 +5482,15 @@
     "partnerRefusedReason": "Non disponibile: la regola usa una condizione relativa a un’organizzazione o a un gruppo di dispositivi, che non è consentita nei gruppi a livello di partner.",
     "lagHint": "La finestra temporale di questa regola è inferiore a {{minutes}} minuti. Le regole che dipendono dal tempo vengono rivalutate ogni {{minutes}} minuti, quindi l’aggiornamento dell’appartenenza al gruppo può avere un ritardo massimo di {{minutes}} minuti.",
     "notSavedTitle": "Non salvato con il gruppo"
+  },
+  "groupEvaluation": {
+    "evaluated": "Valutato {{time}}",
+    "pending": "Non ancora valutato · una valutazione è in coda",
+    "pendingSince": "Valutazione in coda · ultima valutazione: {{time}}",
+    "evaluating": "Valutazione in corso…",
+    "refresh": "Aggiorna",
+    "refreshFailed": "Impossibile aggiornare il gruppo",
+    "retryAfter_one": "Il gruppo è stato aggiornato meno di un minuto fa. Riprova tra {{count}} secondo.",
+    "retryAfter_other": "Il gruppo è stato aggiornato meno di un minuto fa. Riprova tra {{count}} secondi."
   }
 }

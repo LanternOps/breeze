@@ -5482,5 +5482,15 @@
     "partnerRefusedReason": "Non disponible : la règle utilise une condition portant sur une organisation ou un groupe d’appareils, ce qui est impossible pour un groupe à l’échelle du partenaire.",
     "lagHint": "La fenêtre temporelle de cette règle est inférieure à {{minutes}} minutes. Les règles qui dépendent du temps sont réévaluées toutes les {{minutes}} minutes. La mise à jour de l’appartenance au groupe peut donc avoir jusqu’à {{minutes}} minutes de retard.",
     "notSavedTitle": "Non enregistré avec le groupe"
+  },
+  "groupEvaluation": {
+    "evaluated": "Évalué {{time}}",
+    "pending": "Pas encore évalué · une évaluation est en file d’attente",
+    "pendingSince": "Évaluation en file d’attente · dernière évaluation : {{time}}",
+    "evaluating": "Évaluation en cours…",
+    "refresh": "Actualiser",
+    "refreshFailed": "Impossible d’actualiser le groupe",
+    "retryAfter_one": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} seconde.",
+    "retryAfter_other": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} secondes."
   }
 }
