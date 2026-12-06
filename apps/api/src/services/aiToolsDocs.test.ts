@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS, isFeatureKey, type FeatureKey } from '@breeze/shared';
 import { DOCS_SEARCH_MAX_CHARS, registerDocsTools, searchDocsIndex, type DocsIndexEntry } from './aiToolsDocs';
 import type { AiTool } from './aiTools';
+import { isFeatureVisible } from './featureMaturity';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -364,5 +366,135 @@ describe('docsIndex.json section contract (#10398)', () => {
   it('turns an imported TabItem label into a bold lead-in', () => {
     const text = index.find((p) => p.path === '/features/maintenance-windows/')!.sections.map((s) => s.text).join('\n');
     expect(text).toContain('**Windows:**');
+  });
+});
+
+// ── Feature maturity registry ────────────────────────────────────────────
+// A page that apps/docs/maturity-map.json lists under `hidden` documents a
+// feature that is hidden by default. Its index entry carries that key, and the
+// search drops the whole page unless the feature is previewed
+// (BREEZE_PREVIEW_FEATURES).
+
+const C2C_URL = 'https://docs.breezermm.com/backup/cloud-to-cloud/';
+const UNKNOWN_KEY = 'not_a_registry_key';
+
+const MATURITY_FIXTURE: DocsIndexEntry[] = [
+  entry({
+    path: '/backup/cloud-to-cloud/',
+    title: 'Cloud-to-Cloud Backup',
+    description: 'Back up Microsoft 365 mailboxes.',
+    section: 'backup',
+    feature: 'c2c_backup',
+    headings: ['Mailbox restore'],
+    sections: [{ heading: 'Mailbox restore', anchor: 'mailbox-restore', text: 'Restore a mailbox from a cloud snapshot.' }],
+  }),
+  entry({
+    path: '/backup/overview/',
+    title: 'Backup Overview',
+    description: 'Device backup basics.',
+    section: 'backup',
+    headings: ['Mailbox notes'],
+    sections: [{ heading: 'Mailbox notes', anchor: 'mailbox-notes', text: 'Device backups do not cover a mailbox.' }],
+  }),
+  entry({
+    path: '/features/renamed/',
+    title: 'Renamed Feature',
+    description: 'A page whose key is no longer in the registry.',
+    feature: UNKNOWN_KEY,
+    headings: ['Mailbox sync'],
+    sections: [{ heading: 'Mailbox sync', anchor: 'mailbox-sync', text: 'Syncs a mailbox.' }],
+  }),
+];
+
+const titlesOf = (out: string) => out.match(/^Title: .+$/gm) ?? [];
+
+describe('searchDocsIndex — feature maturity registry', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('drops a page whose feature is hidden by default and not previewed', () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const out = searchDocsIndex(MATURITY_FIXTURE, 'mailbox restore');
+    expect(titlesOf(out)).not.toContain('Title: Cloud-to-Cloud Backup');
+    expect(out).not.toContain(C2C_URL);
+    expect(titlesOf(out)).toContain('Title: Backup Overview');
+  });
+
+  it('reports no match, not a missing index, when only a not-previewed page matched', () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const out = searchDocsIndex(MATURITY_FIXTURE, 'snapshot');
+    expect(out).toContain('No documentation found');
+  });
+
+  it('returns the page when its feature is previewed', () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+    const out = searchDocsIndex(MATURITY_FIXTURE, 'mailbox restore');
+    expect(titlesOf(out)[0]).toBe('Title: Cloud-to-Cloud Backup');
+    expect(out).toContain(C2C_URL);
+  });
+
+  it('treats a key outside the registry as visible, as isFeatureVisible does', () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    expect(isFeatureKey(UNKNOWN_KEY)).toBe(false);
+    // isFeatureVisible hides only keys the registry marks hidden; any other string is GA.
+    expect(isFeatureVisible(UNKNOWN_KEY as FeatureKey)).toBe(true);
+    expect(titlesOf(searchDocsIndex(MATURITY_FIXTURE, 'mailbox sync'))).toContain('Title: Renamed Feature');
+  });
+
+  it('leaves a page with no feature key unchanged whether or not anything is previewed', () => {
+    for (const previewed of ['', 'c2c_backup']) {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', previewed);
+      expect(titlesOf(searchDocsIndex(MATURITY_FIXTURE, 'device'))).toEqual(['Title: Backup Overview']);
+    }
+  });
+});
+
+describe('search_documentation against the shipped index — feature maturity registry', () => {
+  const handler = getHandler(buildToolMap());
+  const query = 'cloud-to-cloud backup Microsoft 365 mailboxes OneDrive SharePoint';
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('does not return the Cloud Backup page when c2c_backup is not previewed', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const out = await handler({ query }, mockAuth);
+    expect(out).not.toContain(C2C_URL);
+  });
+
+  it('returns the Cloud Backup page when c2c_backup is previewed', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+    const out = await handler({ query }, mockAuth);
+    expect(out).toContain(C2C_URL);
+  });
+});
+
+describe('docsIndex.json feature keys follow apps/docs/maturity-map.json', () => {
+  const index = JSON.parse(
+    readFileSync(new URL('../data/docsIndex.json', import.meta.url), 'utf8'),
+  ) as DocsIndexEntry[];
+  const map = JSON.parse(
+    readFileSync(new URL('../../../docs/maturity-map.json', import.meta.url), 'utf8'),
+  ) as { hidden: Record<string, string[]> };
+
+  it('keys every page of a feature hidden by default, and no other page (regenerate with `npx tsx scripts/build-docs-index.ts`)', () => {
+    const expected = Object.entries(map.hidden)
+      .flatMap(([key, pages]) => pages.map((page) => [`/${page}/`, key] as const))
+      .sort(([a], [b]) => a.localeCompare(b));
+    const actual = index
+      .filter((page) => page.feature !== undefined)
+      .map((page) => [page.path, page.feature] as const)
+      .sort(([a], [b]) => a.localeCompare(b));
+    expect(expected.length).toBeGreaterThan(0);
+    expect(actual).toEqual(expected);
+  });
+
+  it('only carries registry keys that are hidden by default', () => {
+    for (const page of index) {
+      if (page.feature === undefined) continue;
+      expect(HIDDEN_FEATURE_KEYS as readonly string[], page.path).toContain(page.feature);
+    }
   });
 });
