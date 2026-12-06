@@ -121,16 +121,16 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   { id: 'ai-agents', name: 'AI Agents', labelKey: 'nav.aiAgents', href: '/settings/ai-agents', icon: Bot, group: 'ai', requiredPermission: { resource: 'ai_agents', action: 'read' } },
   { id: 'ai-usage', name: 'AI Usage', labelKey: 'nav.aiUsage', href: '/settings/ai-usage', icon: BrainCircuit, group: 'ai', partnerScopeOnly: true },
   { id: 'ai-models', name: 'AI Providers & Models', labelKey: 'nav.aiProvidersModels', href: '/settings/partner#ai-provider', icon: Cpu, group: 'ai', partnerScopeOnly: true, requiredPermission: { resource: 'billing', action: 'manage' } },
-  { id: 'ai-script-authoring', name: 'Script authoring', labelKey: 'nav.scriptAuthoring', href: '/settings/ai-script-authoring', icon: FileCode, group: 'ai', requiredPermission: { resource: 'ai_agents', action: 'read' } },
-  { id: 'wisp-memory', name: 'Wisp memory', labelKey: card('wispMemory', 'title'), descriptionKey: card('wispMemory', 'description'), href: '/settings/wisp-memory', icon: BrainCircuit, group: 'ai', requiresWisp: true, requiredPermission: { resource: 'ai_sessions', action: 'use' } },
+  { id: 'ai-script-authoring', name: 'Script authoring', labelKey: 'nav.scriptAuthoring', href: '/settings/ai-script-authoring', icon: FileCode, group: 'ai', requiredPermission: { resource: 'ai_agents', action: 'read' }, feature: 'script_ai' },
+  { id: 'wisp-memory', name: 'Wisp memory', labelKey: card('wispMemory', 'title'), descriptionKey: card('wispMemory', 'description'), href: '/settings/wisp-memory', icon: BrainCircuit, group: 'ai', requiresWisp: true, requiredPermission: { resource: 'ai_sessions', action: 'use' }, feature: 'wisp' },
   { id: 'tool-sources', name: 'Tool Sources', labelKey: 'nav.toolSources', href: '/settings/tool-sources', icon: Plug, group: 'ai', requiresToolSources: true, requiredPermission: { resource: 'tool_sources', action: 'read' } },
   // The workspace extension's sources page (ee/workspace); listed only when the
   // extension is loaded for this user.
-  { id: 'knowledge-sources', name: 'Knowledge sources', labelKey: 'nav.aiKnowledgeSources', href: '/extensions/workspace/sources', icon: BookOpen, group: 'ai', requiresExtension: 'workspace' },
+  { id: 'knowledge-sources', name: 'Knowledge sources', labelKey: 'nav.aiKnowledgeSources', href: '/extensions/workspace/sources', icon: BookOpen, group: 'ai', requiresExtension: 'workspace', feature: 'knowledge_sources' },
 
   // Integrations
   { id: 'integrations', name: 'Integrations', labelKey: 'nav.integrations', href: '/integrations', icon: Plug, group: 'integrations' },
-  { id: 'connected-apps', name: 'Connected Apps', labelKey: card('connectedApps', 'title'), descriptionKey: card('connectedApps', 'description'), href: '/settings/connected-apps', icon: Puzzle, group: 'integrations' },
+  { id: 'connected-apps', name: 'Connected Apps', labelKey: card('connectedApps', 'title'), descriptionKey: card('connectedApps', 'description'), href: '/settings/connected-apps', icon: Puzzle, group: 'integrations', feature: 'mcp_oauth' },
   { id: 'office-addin-bindings', name: 'Outlook Add-in Bindings', labelKey: card('officeAddinBindings', 'title'), descriptionKey: card('officeAddinBindings', 'description'), href: '/settings/office-addin-bindings', icon: FileSpreadsheet, group: 'integrations' },
 ];
 

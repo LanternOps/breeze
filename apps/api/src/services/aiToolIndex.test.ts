@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { AI_TOOL_DOMAINS, AI_TOOL_DOMAIN_LABELS, AI_RECORD_KINDS, type AiPageContext } from '@breeze/shared';
 import './aiTools'; // populates the registry
-import { getAllRegisteredToolNames } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { buildBreezeSdkTools, listChatSurfaceToolNames } from './aiAgentSdkTools';
 import {
   composeStaticSystemPrompt, DOMAIN_NOTES, DOMAIN_VOCABULARY, listToolIndex, MAX_INLINE_ACTIONS, pageContextToolDomains,
@@ -102,7 +102,7 @@ describe('renderToolIndexByDomain (A-W02)', () => {
     ['get_vulnerability_report', 'get_security_posture'],
   ])('only mentions available tools in restricted indexes: %j', (...subset) => {
     const restricted = renderToolIndexByDomain(subset);
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const mentioned = restricted.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [];
     expect(mentioned.filter((token) => registered.has(token) && !subset.includes(token))).toEqual([]);
     expect(restricted).toContain('no vulnerabilities');
@@ -140,7 +140,7 @@ describe('renderToolIndexByDomain (A-W02)', () => {
   // index ceiling. Renderer only — the names stay in each tool's schema.
   it('inlines up to 7 action names and collapses 8+ to a count', () => {
     expect(MAX_INLINE_ACTIONS).toBe(7);
-    const all = listToolIndex(getAllRegisteredToolNames());
+    const all = listToolIndex(getAllRegisteredToolNamesIncludingHidden());
     // No registered tool has exactly 7 actions today, so pin the largest one
     // that still inlines; the constant assertion above covers the boundary.
     const inline = all.filter((e) => e.actions.length > 0 && e.actions.length <= 7)
@@ -269,7 +269,7 @@ function isActionToken(text: string, token: string): boolean {
  * shows up on the OFF side.
  */
 describe('the generated index tracks env-gated tool declarations (A-W02 review fix)', () => {
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
   const fakeAuth = () => { throw new Error('must not invoke tool handlers'); };
 
   function declaredNames(): Set<string> {
@@ -387,7 +387,7 @@ const DOMAIN_BLOCK_BUDGET_BYTES = 2 * 1024;
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
 
 describe('W19 lazy chat tool index (#10065)', () => {
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
   const names = listChatSurfaceToolNames();
   const simulated = [...names, ...FIXTURE_W03_W04];
   const alwaysOn = renderAlwaysOnIndex(names);
@@ -551,7 +551,7 @@ describe('W19 lazy chat tool index (#10065)', () => {
 // #12427: the external MCP server's progressive-mode index shares the
 // vocabulary and notes but has its own bound (the chat index is pinned above).
 describe('renderMcpDomainIndex (#12427)', () => {
-  const everything = new Set(getAllRegisteredToolNames());
+  const everything = new Set(getAllRegisteredToolNamesIncludingHidden());
   const MCP_INDEX_BUDGET_BYTES = 2560;
 
   it('one label + vocabulary line per requested domain, in domain order, no tool lists and no ToolSearch guidance', () => {
@@ -567,7 +567,7 @@ describe('renderMcpDomainIndex (#12427)', () => {
   it('bound: every domain, every tool listable, every flag on → ≤ 2560 bytes', () => {
     stubAllFlagsOn();
     try {
-      expect(bytes(renderMcpDomainIndex([...AI_TOOL_DOMAINS], new Set(getAllRegisteredToolNames())))).toBeLessThanOrEqual(MCP_INDEX_BUDGET_BYTES);
+      expect(bytes(renderMcpDomainIndex([...AI_TOOL_DOMAINS], new Set(getAllRegisteredToolNamesIncludingHidden())))).toBeLessThanOrEqual(MCP_INDEX_BUDGET_BYTES);
     } finally {
       vi.unstubAllEnvs();
     }

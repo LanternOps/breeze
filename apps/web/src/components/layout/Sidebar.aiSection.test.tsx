@@ -69,11 +69,17 @@ function mockServer({ aiOperatorTasks = false, toolSources = false, aiForOfficeE
   });
 }
 
-/** Headings and links of the AI section, in DOM order, as the user reads them. */
+/** Headings and links of the AI section, in DOM order, as the user reads them.
+ *  Decorative (aria-hidden) text such as the visible Beta tag is left out; its
+ *  screen-reader twin " (Beta)" stays. */
 function aiSectionEntries(container: HTMLElement): string[] {
   const section = container.querySelector('[data-testid="nav-section-ai"]');
   if (!section) return [];
-  return [...section.querySelectorAll('a, [data-testid^="nav-heading-"]')].map((el) => el.textContent?.trim() ?? '');
+  return [...section.querySelectorAll('a, [data-testid^="nav-heading-"]')].map((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
+    return copy.textContent?.trim() ?? '';
+  });
 }
 
 function aiSectionHrefs(container: HTMLElement): string[] {
@@ -115,9 +121,9 @@ describe('Sidebar — the AI section (#10135)', () => {
     state.user.permissions = ALL;
     mockServer({ aiOperatorTasks: true, toolSources: true, aiForOfficeEnabled: true, wispEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office'));
+    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
     expect(aiSectionEntries(container)).toEqual([
-      'Wisp', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'AI Tasks', 'Findings', 'Impact', 'Breeze AI for Office',
+      'Wisp (Beta)', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'AI Tasks', 'Findings', 'Impact', 'Breeze AI for Office (Beta)',
     ]);
     expect(aiSectionHrefs(container)).toEqual([
       '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office',
@@ -129,7 +135,7 @@ describe('Sidebar — the AI section (#10135)', () => {
     mockServer({ aiOperatorTasks: true, wispEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI'));
-    expect(aiSectionEntries(container)).toEqual(['Wisp', 'Breeze AI']);
+    expect(aiSectionEntries(container)).toEqual(['Wisp (Beta)', 'Breeze AI']);
   });
 
   it('shows the Workers heading directly before Agents once a worker item is visible', async () => {
@@ -140,7 +146,7 @@ describe('Sidebar — the AI section (#10135)', () => {
     const entries = aiSectionEntries(container);
     expect(entries.indexOf('Agents')).toBe(entries.indexOf('Workers') + 1);
     // The AI Tasks flag is off: its entry hides, the rest of the group stays.
-    expect(entries).toEqual(['Wisp', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'Findings', 'Impact']);
+    expect(entries).toEqual(['Wisp (Beta)', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'Findings', 'Impact']);
   });
 
   it('keeps Breeze AI for Office outside the Workers group', async () => {
@@ -149,8 +155,8 @@ describe('Sidebar — the AI section (#10135)', () => {
     state.user.permissions = BILLING_ONLY;
     mockServer({ aiForOfficeEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office'));
-    expect(aiSectionEntries(container)).toEqual(['Breeze AI for Office']);
+    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
+    expect(aiSectionEntries(container)).toEqual(['Breeze AI for Office (Beta)']);
   });
 
   it('hides the whole AI section from a user with no AI permission and no Office', async () => {
@@ -169,7 +175,7 @@ describe('Sidebar — the AI section (#10135)', () => {
     state.user.permissions = ALL;
     mockServer({ aiOperatorTasks: true, toolSources: true, aiForOfficeEnabled: true, wispEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office'));
+    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
     for (const href of retired) expect(aiSectionHrefs(container), href).not.toContain(href);
     for (const label of ['AI Usage', 'Script authoring', 'Tool Sources', 'Fix memory', 'Fleet Design', 'Fleet Orchestration', 'AI Agent Runs']) {
       expect(aiSectionEntries(container), label).not.toContain(label);

@@ -1,7 +1,7 @@
 /**
  * Observation retention (#11737): agent health and software inventory
- * observation history. REPORT-ONLY per target until its own
- * `<NAME>_RETENTION_ENFORCE=true` (see `retentionTarget.ts`).
+ * observation history. ENFORCING by default; each target's own
+ * `<NAME>_RETENTION_ENFORCE=false` makes it report-only (see `retentionTarget.ts`).
  *
  * WHAT GROWS
  * ----------
@@ -133,7 +133,7 @@ const ENTRIES: ReadonlyArray<ObservationRetentionEntry> = [
       ),
       batchSize: parsePositiveIntEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_BATCH_SIZE', 5000),
       maxBatches: parsePositiveIntEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_MAX_BATCHES', 200),
-      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', false),
+      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', true),
     },
   },
   {
@@ -146,7 +146,7 @@ const ENTRIES: ReadonlyArray<ObservationRetentionEntry> = [
       ),
       batchSize: parsePositiveIntEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE', 500),
       maxBatches: parsePositiveIntEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES', 100),
-      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', false),
+      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', true),
     },
   },
 ];
