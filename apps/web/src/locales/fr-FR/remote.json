@@ -642,6 +642,7 @@
     "agentRestartConfirm": "Le redémarrage de l’agent Breeze déconnectera brièvement cet appareil de Breeze. Continuer ?",
     "agentStopBlocked": "L’agent Breeze ne peut pas être arrêté d’ici : cela couperait la gestion à distance de cet appareil.",
     "allStatus": "Tous les statuts",
+    "cannotStartMasked": "Les unités masquées ne peuvent pas être démarrées. Démasquez d’abord l’unité sur l’appareil.",
     "cannotStopAgent": "Impossible d’arrêter l’agent",
     "changeStartupType": "Changement de type de démarrage",
     "confirmAction": "Confirmer l’action",

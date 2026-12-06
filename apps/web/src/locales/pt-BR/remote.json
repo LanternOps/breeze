@@ -642,6 +642,7 @@
     "agentRestartConfirm": "Reiniciar o agente do Breeze desconectará brevemente este dispositivo do Breeze. Continuar?",
     "agentStopBlocked": "O agente do Breeze não pode ser parado daqui: isso interromperia o gerenciamento remoto deste dispositivo.",
     "allStatus": "Todos os status",
+    "cannotStartMasked": "Unidades mascaradas não podem ser iniciadas. Remova primeiro o mascaramento da unidade no dispositivo.",
     "cannotStopAgent": "Não é possível parar o agente",
     "changeStartupType": "Alterar tipo de inicialização",
     "confirmAction": "Confirmar ação",

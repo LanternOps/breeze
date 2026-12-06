@@ -642,6 +642,7 @@
     "agentRestartConfirm": "Restarting the Breeze agent will briefly disconnect this device from Breeze. Continue?",
     "agentStopBlocked": "The Breeze agent can't be stopped from here — stopping it would cut off remote management of this device.",
     "allStatus": "All Status",
+    "cannotStartMasked": "Masked units cannot be started. Unmask the unit on the device first.",
     "cannotStopAgent": "Cannot Stop Agent",
     "changeStartupType": "Change Startup Type",
     "confirmAction": "Confirm Action",

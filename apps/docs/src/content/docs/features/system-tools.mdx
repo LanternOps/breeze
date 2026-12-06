@@ -190,8 +190,8 @@ The **Services** tab lists all system services with their current status. Use it
 The Service Manager has platform-specific implementations:
 
 - **Windows**: Uses the Windows Service Control Manager API
-- **Linux**: Uses `systemctl` (systemd)
-- **macOS**: Uses `launchctl` (launchd)
+- **Linux**: Uses `systemctl` (systemd). The list includes installed units that systemd has not loaded (shown as stopped), so a disabled service that was stopped can be started again. A one-shot unit that ran and stays active (`active (exited)`) shows as running. A masked unit shows the startup type **Masked**, and Start and Restart are not offered for it, because systemd refuses to start a masked unit.
+- **macOS**: Uses `launchctl` (launchd). Daemons installed in `/Library/LaunchDaemons` that are not loaded are listed as stopped, and Start loads them. Stop on a job that launchd keeps alive (`KeepAlive`) unloads it, because launchd would restart it after a signal. It stays stopped until Start or the next restart. A kept-alive job loaded from anywhere else (for example Apple's own daemons) cannot be stopped from here, and the error says why.
 
 ### Listing services
 
@@ -213,7 +213,7 @@ The API normalizes service data from each platform into a consistent shape:
 | `name`         | string   | Service identifier (e.g. `WinRM`, `sshd`)        |
 | `displayName`  | string   | Human-readable name                              |
 | `status`       | string   | `running`, `stopped`, `paused`, `starting`, or `stopping` |
-| `startType`    | string   | `auto`, `manual`, `disabled`, or `auto_delayed`  |
+| `startType`    | string   | `auto`, `manual`, `disabled`, `auto_delayed`, or `masked` (systemd) |
 | `account`      | string   | Service account (e.g. `LocalSystem`)             |
 | `description`  | string   | Service description text                         |
 | `path`         | string   | Executable path                                  |

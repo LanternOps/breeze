@@ -167,6 +167,21 @@ describe('RemoteToolsPage tab hash persistence (#4512)', () => {
 
     expect(await screen.findByTitle('Start Service')).toBeEnabled();
   });
+
+  it('does not offer Start for a masked Linux unit (#13357)', async () => {
+    window.location.hash = '#services';
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/system-tools/devices/device-1/services')
+        ? makeResponse({ data: [{ name: 'svc', displayName: 'svc', status: 'stopped', startType: 'masked' }] }, true)
+        : makeResponse(),
+    );
+
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
+
+    const blocked = await screen.findAllByTitle('Masked units cannot be started. Unmask the unit on the device first.');
+    expect(blocked).toHaveLength(2);
+    blocked.forEach((button) => expect(button).toBeDisabled());
+  });
 });
 
 // #4935: on an offline device the API answers 503 for the process list, and

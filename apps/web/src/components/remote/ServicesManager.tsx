@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
 export type ServiceStatus = 'Running' | 'Stopped' | 'Paused' | 'Starting' | 'Stopping';
-export type StartupType = 'Automatic' | 'Manual' | 'Disabled' | 'Automatic (Delayed)';
+export type StartupType = 'Automatic' | 'Manual' | 'Disabled' | 'Automatic (Delayed)' | 'Masked';
 
 export type WindowsService = {
   name: string;
@@ -66,7 +66,8 @@ const startupTypeColors: Record<StartupType, string> = {
   Automatic: 'bg-success/15 text-success border-success/30',
   'Automatic (Delayed)': 'bg-success/15 text-success border-success/30',
   Manual: 'bg-muted text-muted-foreground border-border',
-  Disabled: 'bg-destructive/15 text-destructive border-destructive/30'
+  Disabled: 'bg-destructive/15 text-destructive border-destructive/30',
+  Masked: 'bg-destructive/15 text-destructive border-destructive/30'
 };
 
 const startupTypeOptions: StartupType[] = ['Automatic', 'Automatic (Delayed)', 'Manual', 'Disabled'];
@@ -97,9 +98,14 @@ export default function ServicesManager({
 }: ServicesManagerProps) {
   const { t } = useTranslation('remote');
   // On systemd, "Disabled" only means "not started at boot", so a manual start
-  // still works; Windows refuses to start a disabled service.
+  // still works; Windows refuses to start a disabled service and launchd
+  // refuses to load a disabled daemon. systemd refuses to start or restart a
+  // masked unit at all (#13357).
   const startBlocked = (service: WindowsService) =>
-    deviceOs === 'windows' && service.startupType === 'Disabled';
+    service.startupType === 'Masked' ||
+    (deviceOs !== 'linux' && service.startupType === 'Disabled');
+  const startTitle = (service: WindowsService, label: string) =>
+    service.startupType === 'Masked' ? t('servicesManager.cannotStartMasked') : label;
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Running' | 'Stopped'>('all');
   const [sortField, setSortField] = useState<SortField>('displayName');
@@ -493,7 +499,7 @@ export default function ServicesManager({
                                 })
                               }
                               disabled={service.status === 'Running' || startBlocked(service)}
-                              title={t('servicesManager.startService')}
+                              title={startTitle(service, t('servicesManager.startService'))}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
                             >
                               <Play className="h-4 w-4 text-green-600" />
@@ -527,7 +533,7 @@ export default function ServicesManager({
                                 })
                               }
                               disabled={service.status === 'Stopped' || startBlocked(service)}
-                              title={t('servicesManager.restartService')}
+                              title={startTitle(service, t('servicesManager.restartService'))}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
                             >
                               <RefreshCw className="h-4 w-4 text-blue-600" />
