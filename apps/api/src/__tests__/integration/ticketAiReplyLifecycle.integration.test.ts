@@ -104,10 +104,9 @@ describe('lifecycle: the reply survives every move, merge and erasure (system co
     expect(row.isPublic).toBe(true);
   }, 120_000);
 
-  // SKIPPED until #13217 (pre-existing, unrelated to W06): executeOrgMerge fails with 23503
-  // action_intents_scope_ticket_org_fk for ANY ticket-scoped action_intents row left in
-  // the loser org (reproduced with an intent and no comment at all).
-  it.skip('an org merge then erasure of the loser shell keeps the reply on the survivor org', async () => {
+  // #13217: the merge clears the loser intent's ticket pointer (the intent stays with
+  // the loser, its ticket moves), so it no longer aborts on action_intents_scope_ticket_org_fk.
+  it('an org merge then erasure of the loser shell keeps the reply on the survivor org', async () => {
     const w = await seedReplyWorld();
     const { commentId, intentId } = await publishAndComplete(w);
     const prior = process.env.ORG_MERGE_FENCE_DRAIN_MS;
