@@ -23,6 +23,7 @@ import {
   DrPlanDefinitionError,
 } from '../services/drExecutionService';
 import { isBareMetalRebuildConfig } from '../services/drBareMetalRebuildStep';
+import { DR_STEP_TYPE_UNAVAILABLE } from '../services/drStepFeature';
 import { drExecutionView } from '../services/drExecutionView';
 import {
   addDrPlanGroup,
@@ -225,7 +226,9 @@ function planWriteRefusal(c: Context, result: Exclude<DrPlanWriteResult<unknown>
       return c.json({
         error: GROUP_HAS_DEPENDENTS_MESSAGE,
         code: 'dr_plan_group_has_dependents',
-      }, 409);
+      }, 409);    // Same status and code as execution start refusing the plan.
+    case 'step_type_unavailable':
+      return c.json({ error: DR_STEP_TYPE_UNAVAILABLE, code: DR_STEP_TYPE_UNAVAILABLE }, 400);
   }
 }
 
