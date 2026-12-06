@@ -128,10 +128,10 @@ const ORG_CONTEXT = {
 const TYPED_TIMEOUTS = ['DbPoolAcquireTimeoutError', 'DbAccessContextPrologueTimeoutError'];
 
 /**
- * Production parity for the postgres@3 teardown write race (#1105). When a
- * backend dies mid-transaction (the wedge test terminates one by design; the
- * proxy tears sockets down in afterEach), postgres.js's `begin` issues its
- * ROLLBACK on the dead connection and the orphaned `nextWrite` Immediate throws
+ * Production parity for the postgres@3 teardown write race (#1105). Under
+ * postgres@3, when a backend died mid-transaction (the wedge test terminates one
+ * by design; the proxy tears sockets down in afterEach), `begin` issued its
+ * ROLLBACK on the dead connection and the orphaned `nextWrite` Immediate threw
  * `Cannot read properties of null (reading 'write')` outside every async frame.
  * The API's own `uncaughtException` handler (`index.ts`) suppresses exactly
  * this, via the same predicate; without the same filter here vitest would count

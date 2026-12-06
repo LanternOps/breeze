@@ -17,7 +17,6 @@ import { sql, type SQL } from 'drizzle-orm';
  * ```
  * TypeError [ERR_INVALID_ARG_TYPE]: The "string" argument must be of type string
  * or an instance of Buffer or ArrayBuffer. Received an instance of Date
- *     at Bind (postgres/src/connection.js:954)
  * ```
  *
  * Request handlers run inside `withDbAccessContext`, a postgres.js `begin()`
