@@ -1,4 +1,4 @@
-import { Hono, type ContextVariableMap, type MiddlewareHandler } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { expect, it, vi } from 'vitest';
 import { helperRoutes } from './index';
 
@@ -31,7 +31,9 @@ const app = new Hono().route('/helper', helperRoutes);
 const device = { id: 'device', orgId: 'org', hostname: 'workstation', assistIdentityEnforcedAt: new Date() };
 const principal = { id: 'issue', principalKey: 'win:S-1-5-1001', principalKind: 'windows_sid' as const, displayUsername: 'Alice' };
 
-function authenticate(owner: ContextVariableMap['helperPrincipal']) {
+type Owner = Omit<typeof principal, 'displayUsername'> & { displayUsername: string | null };
+
+function authenticate(owner: Owner | null) {
   auth.mockImplementation(async (c, next) => {
     c.set('helperDevice', device as never);
     c.set('auth', { helperDevicePartnerId: 'partner' } as never);
