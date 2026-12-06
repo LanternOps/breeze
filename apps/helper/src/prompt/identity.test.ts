@@ -2,6 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import supportFixture from '../../../../packages/shared/src/fixtures/prompt-host/v2/branding_sync.support.json';
 import sanitizeFixture from '../../../../packages/shared/src/fixtures/prompt-catalog/identity-name-sanitize.json';
 import {
   identityDisplayName,
@@ -24,6 +25,7 @@ const set = (over: Partial<PromptIdentityWire> = {}): PromptIdentityWire => ({
   partnerName: 'Example IT Services',
   primaryColor: '#1F5FAD',
   logo: { sha256: SHA_A, mime: 'image/png', bytes: 69, data: PNG_B64 },
+  support: null,
   locale: 'de-DE',
   ...over,
 });
@@ -33,6 +35,7 @@ const none = (version = 2): PromptIdentityWire => ({
   partnerName: null,
   primaryColor: null,
   logo: null,
+  support: null,
   locale: 'en',
 });
 
@@ -68,6 +71,34 @@ describe('identityFromWire', () => {
     expect(identityFromWire(set({ primaryColor: '#1F5FAD' }))?.primaryColor).toBe('#1F5FAD');
     const svg = set({ logo: { sha256: SHA_A, mime: 'image/svg+xml', bytes: 69, data: PNG_B64 } });
     expect(identityFromWire(svg)?.logo).toBeNull();
+  });
+
+  // #13240 W02: the partner's support contact (v2 fixture) for the contact card.
+  it('carries the support contact and hours from the identity', () => {
+    const support = supportFixture.support;
+    const identity = identityFromWire(set({ support }));
+    expect(identity?.support).toEqual({
+      phone: '+1 555 0100',
+      email: 'help@example.test',
+      hours: support.hours,
+    });
+    expect(identityFromWire(set())?.support).toBeNull();
+    expect(identityFromWire(set({ support: { phone: '+1 555 0100' } }))?.support).toEqual({
+      phone: '+1 555 0100',
+      email: null,
+      hours: null,
+    });
+  });
+
+  it('drops support fields that fail Assist\'s own checks', () => {
+    expect(identityFromWire(set({ support: { phone: 'x'.repeat(51) } }))?.support).toBeNull();
+    expect(identityFromWire(set({ support: { email: 'not-an-email' } }))?.support).toBeNull();
+    const badHours = { timezone: 'UTC', days: [{ day: 9, open: '08:00', close: '17:00' }] };
+    expect(identityFromWire(set({ support: { phone: '1', hours: badHours } }))?.support).toEqual({
+      phone: '1',
+      email: null,
+      hours: null,
+    });
   });
 });
 

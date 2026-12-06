@@ -16,7 +16,7 @@ import { TrayHint, trayOsFor } from './TrayHint';
 import { resetWelcomeForTests, useWelcome, Welcome, WELCOME_SEEN_KEY } from './Welcome';
 
 const NORTHWIND: ShellIdentity = {
-  identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null },
+  identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null, support: null },
   logoUrl: null,
   locale: 'en',
 };

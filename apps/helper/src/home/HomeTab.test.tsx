@@ -25,7 +25,7 @@ import { HomeBand } from './BrandBand';
 import { HomeTab } from './HomeTab';
 
 const NORTHWIND: ShellIdentity = {
-  identity: { partnerName: 'Northwind IT', primaryColor: '#1D4ED8', logo: null },
+  identity: { partnerName: 'Northwind IT', primaryColor: '#1D4ED8', logo: null, support: null },
   logoUrl: null,
   locale: 'en',
 };

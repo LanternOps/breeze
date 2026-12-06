@@ -138,7 +138,14 @@ struct AuthRequest {
     /// when the probe found nothing.
     #[serde(rename = "uiLocale", skip_serializing_if = "String::is_empty")]
     ui_locale: String,
+    /// The prompt identity this helper renders (#13240 W02): 2 receives the
+    /// partner's support contact in the branding sync. Omitted when 0.
+    #[serde(rename = "promptIdentityProtocolVersion", skip_serializing_if = "is_zero_u32")]
+    prompt_identity_protocol_version: u32,
 }
+
+/// The prompt identity version this build renders: 2 adds the support contact.
+const PROMPT_IDENTITY_PROTOCOL_VERSION: u32 = 2;
 
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
@@ -197,6 +204,7 @@ fn build_auth_request(id: &PeerIdentity) -> AuthRequest {
         prompt_kinds: ADVERTISED_PROMPT_KINDS.iter().map(|k| k.to_string()).collect(),
         renderer_version: env!("CARGO_PKG_VERSION").to_string(),
         ui_locale: crate::chrome::os_ui_locale().to_string(),
+        prompt_identity_protocol_version: PROMPT_IDENTITY_PROTOCOL_VERSION,
     }
 }
 
@@ -2688,6 +2696,7 @@ mod prompt_auth_tests {
             prompt_kinds: kinds,
             renderer_version: renderer_version.into(),
             ui_locale: String::new(),
+            prompt_identity_protocol_version: 0,
         }
     }
 
@@ -2743,6 +2752,17 @@ mod prompt_auth_tests {
         let json = serde_json::to_value(&req).unwrap();
         assert_eq!(json["promptKinds"], serde_json::json!(want));
         assert_eq!(json["promptProtocolVersion"], 1);
+    }
+
+    // #13240 W02: the agent sends the partner's support contact in the
+    // branding sync only to a renderer that advertises identity v2
+    // (agent/internal/sessionbroker/prompt.go).
+    #[test]
+    fn auth_request_advertises_prompt_identity_v2() {
+        let id = PeerIdentity { uid: 501, sid: String::new(), username: "tester".into(), pid: 7 };
+        let v = serde_json::to_value(build_auth_request(&id)).unwrap();
+        assert_eq!(v["promptIdentityProtocolVersion"], serde_json::json!(2));
+        assert_eq!(PROMPT_IDENTITY_PROTOCOL_VERSION, 2);
     }
 
     #[test]

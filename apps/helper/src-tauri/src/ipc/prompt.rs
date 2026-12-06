@@ -378,7 +378,41 @@ pub struct PromptBrandingSync {
     pub primary_color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<PromptLogo>,
+    /// The partner's support contact (#13240 W02): sent only to a renderer
+    /// that advertised identity v2, absent when the partner has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support: Option<PromptSupport>,
     pub locale: String,
+}
+
+/// The partner's support phone, email and hours
+/// (`packages/shared/src/promptCatalog/support.ts`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSupport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hours: Option<PromptSupportHours>,
+}
+
+/// Support hours in an IANA timezone; at most 14 windows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSupportHours {
+    pub timezone: String,
+    pub days: Vec<PromptSupportDay>,
+}
+
+/// One window: ISO weekday (Monday = 1) and `HH:MM` times; a close may be `24:00`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSupportDay {
+    pub day: u8,
+    pub open: String,
+    pub close: String,
 }
 
 /// The three fields every agent -> renderer prompt message carries; decoded on
@@ -660,6 +694,8 @@ pub struct PromptIdentityView {
     pub partner_name: Option<String>,
     pub primary_color: Option<String>,
     pub logo: Option<PromptLogo>,
+    /// The partner's support contact, or null (#13240 W02).
+    pub support: Option<PromptSupport>,
     pub locale: Option<String>,
 }
 
@@ -1243,10 +1279,14 @@ impl PromptTracker {
     /// identity header (W03). `cleared: true` drops the identity (the cards
     /// then show the localized generic name); its locale still applies. A sync
     /// that is neither `cleared` nor a complete identity is ignored.
-    pub fn on_branding_sync(&mut self, b: PromptBrandingSync) -> bool {
+    pub fn on_branding_sync(&mut self, mut b: PromptBrandingSync) -> bool {
         self.version += 1;
         if !valid_branding(&b) {
             return false;
+        }
+        // A malformed support block never costs the person the identity.
+        if b.support.as_ref().is_some_and(|s| !valid_support(s)) {
+            b.support = None;
         }
         self.sync_locale = Some(b.locale.clone());
         self.identity = if b.cleared { None } else { Some(b) };
@@ -1292,6 +1332,7 @@ impl PromptTracker {
             partner_name: id.and_then(|b| b.partner_name.clone()),
             primary_color: id.and_then(|b| b.primary_color.clone()),
             logo: id.and_then(|b| b.logo.clone()),
+            support: id.and_then(|b| b.support.clone()),
             locale: self.sync_locale.clone(),
         }
     }
@@ -1484,6 +1525,44 @@ fn logo_bytes_match(l: &PromptLogo) -> bool {
         Ok(bytes) => bytes.len() as u64 == u64::from(l.bytes) && hex::encode(Sha256::digest(&bytes)) == l.sha256,
         Err(_) => false,
     }
+}
+
+/// Plain single-line text: no control, bidi or zero-width characters.
+fn plain_text(s: &str) -> bool {
+    !s.chars().any(|c| {
+        c.is_control()
+            || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    })
+}
+
+/// `HH:MM` on a 24-hour clock; `24:00` only where `allow_end_of_day`.
+fn valid_hhmm(t: &str, allow_end_of_day: bool) -> bool {
+    if allow_end_of_day && t == "24:00" {
+        return true;
+    }
+    let b = t.as_bytes();
+    b.len() == 5
+        && b[2] == b':'
+        && [b[0], b[1], b[3], b[4]].iter().all(u8::is_ascii_digit)
+        && (b[0] - b'0') * 10 + (b[1] - b'0') < 24
+        && b[3] < b'6'
+}
+
+/// The support block's limits (`support.ts`): phone 1..=50, email 1..=255
+/// with an `@`, at most 14 windows, weekday 1..=7.
+fn valid_support(s: &PromptSupport) -> bool {
+    let phone_ok = s.phone.as_deref().is_none_or(|p| (1..=50).contains(&chars(p)) && plain_text(p));
+    let email_ok = s
+        .email
+        .as_deref()
+        .is_none_or(|e| (3..=255).contains(&chars(e)) && e.contains('@') && plain_text(e) && !e.contains(char::is_whitespace));
+    let hours_ok = s.hours.as_ref().is_none_or(|h| {
+        (1..=64).contains(&chars(&h.timezone))
+            && h.timezone.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'))
+            && h.days.len() <= 14
+            && h.days.iter().all(|d| (1..=7).contains(&d.day) && valid_hhmm(&d.open, false) && valid_hhmm(&d.close, true))
+    });
+    phone_ok && email_ok && hours_ok
 }
 
 fn valid_branding(b: &PromptBrandingSync) -> bool {
@@ -3784,6 +3863,57 @@ mod tests {
             .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim_end_matches('?').to_string()))
             .filter(|k| k.chars().all(|c| c.is_ascii_alphanumeric()))
             .collect()
+    }
+
+    // #13240 W02: the partner's support contact rides the identity sync (the
+    // agent sends it only to a renderer that advertised identity v2) and
+    // reaches the main window's contact card.
+    const BRANDING_SUPPORT: &str =
+        include_str!("../../../../../packages/shared/src/fixtures/prompt-host/v2/branding_sync.support.json");
+
+    #[test]
+    fn branding_sync_keeps_support_contact() {
+        round_trip::<PromptBrandingSync>("v2/branding_sync.support", BRANDING_SUPPORT);
+        let mut t = tracker();
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_SUPPORT).unwrap()));
+        let view = serde_json::to_value(t.identity_view()).unwrap();
+        assert_eq!(view["support"]["phone"], "+1 555 0100");
+        assert_eq!(view["support"]["email"], "help@example.test");
+        assert_eq!(view["support"]["hours"]["timezone"], "America/Chicago");
+        assert_eq!(view["support"]["hours"]["days"].as_array().unwrap().len(), 5);
+        assert_eq!(view["support"]["hours"]["days"][4], serde_json::json!({ "day": 5, "open": "08:00", "close": "16:00" }));
+
+        // A sync without support (an older agent) shows none; the v1 fixture is unchanged.
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_SET).unwrap()));
+        assert!(serde_json::to_value(t.identity_view()).unwrap()["support"].is_null());
+
+        // Hours may be absent while the contact is present; a 24:00 close is valid.
+        let mut b: PromptBrandingSync = serde_json::from_str(BRANDING_SUPPORT).unwrap();
+        b.support.as_mut().unwrap().hours.as_mut().unwrap().days[0].close = "24:00".into();
+        assert!(t.on_branding_sync(b.clone()));
+        assert_eq!(t.identity().unwrap().support.as_ref().unwrap().hours.as_ref().unwrap().days[0].close, "24:00");
+        b.support.as_mut().unwrap().hours = None;
+        assert!(t.on_branding_sync(b.clone()));
+        assert_eq!(t.identity().unwrap().support.as_ref().unwrap().phone.as_deref(), Some("+1 555 0100"));
+
+        // A malformed support block is dropped; the identity itself is kept.
+        for bad in [
+            serde_json::json!({ "phone": "1".repeat(51) }),
+            serde_json::json!({ "email": "e".repeat(256) }),
+            serde_json::json!({ "phone": "1\u{202E}2" }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": [{ "day": 8, "open": "08:00", "close": "17:00" }] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": [{ "day": 1, "open": "8:00", "close": "17:00" }] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": [{ "day": 1, "open": "24:00", "close": "17:00" }] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "", "days": [] } }),
+            serde_json::json!({ "phone": "1", "hours": { "timezone": "UTC", "days": vec![serde_json::json!({ "day": 1, "open": "08:00", "close": "17:00" }); 15] } }),
+        ] {
+            let mut v: serde_json::Value = serde_json::from_str(BRANDING_SUPPORT).unwrap();
+            v["support"] = bad.clone();
+            let b: PromptBrandingSync = serde_json::from_value(v).unwrap();
+            assert!(t.on_branding_sync(b), "the identity is kept: {bad}");
+            assert!(t.identity().unwrap().support.is_none(), "support dropped: {bad}");
+            assert_eq!(t.identity().unwrap().partner_name.as_deref(), Some("Example IT Services"));
+        }
     }
 
     #[test]
