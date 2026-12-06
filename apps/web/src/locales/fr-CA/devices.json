@@ -4315,7 +4315,15 @@
       "parkedAt": "En attente depuis",
       "lastSeen": "Vu pour la dernière fois"
     },
-    "selectionCap": "Au plus {{max}} appareils peuvent être attribués par lot."
+    "selectionCap": "Au plus {{max}} appareils peuvent être attribués par lot.",
+    "partnerRequired": "La zone d'attente appartient à un partenaire. Choisissez une organisation de ce partenaire pour voir ses appareils en attente et ses clés de déploiement.",
+    "mfaRequired": {
+      "title": "Connexion avec authentification multifacteur requise",
+      "setUp": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. <link>Configurez l'AMF dans votre profil</link>, puis reconnectez-vous.",
+      "signInAgain": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. Déconnectez-vous et reconnectez-vous avec votre deuxième facteur.",
+      "sso": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. Votre organisation vous connecte au moyen d'un fournisseur d'identité : demandez à votre administrateur d'activer la confiance AMF pour celui-ci, ou inscrivez un facteur dans les paramètres de votre profil.",
+      "action": "Cette action exige une session ouverte avec l'authentification multifacteur. Reconnectez-vous avec votre deuxième facteur, puis réessayez."
+    }
   },
   "deployKeys": {
     "title": "Clés de déploiement",

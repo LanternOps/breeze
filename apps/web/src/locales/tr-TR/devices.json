@@ -4315,7 +4315,15 @@
       "parkedAt": "Bekleme başlangıcı",
       "lastSeen": "Son görülme"
     },
-    "selectionCap": "Bir toplu işlemde en fazla {{max}} cihaz atanabilir."
+    "selectionCap": "Bir toplu işlemde en fazla {{max}} cihaz atanabilir.",
+    "partnerRequired": "Bekleme alanı tek bir iş ortağına aittir. Bekleyen cihazlarını ve dağıtım anahtarlarını görmek için o iş ortağının bir kuruluşunu seçin.",
+    "mfaRequired": {
+      "title": "Çok faktörlü oturum açma gerekli",
+      "setUp": "Bekleme alanı, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. <link>Profilinizde MFA'yı ayarlayın</link>, ardından yeniden oturum açın.",
+      "signInAgain": "Bekleme alanı, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. Oturumu kapatın ve ikinci faktörünüzle yeniden oturum açın.",
+      "sso": "Bekleme alanı, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. Kuruluşunuz oturumunuzu bir kimlik sağlayıcı üzerinden açıyor — yöneticinizden bu sağlayıcı için MFA güvenini etkinleştirmesini isteyin veya profil ayarlarınızda bir faktör kaydedin.",
+      "action": "Bu işlem, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın, ardından tekrar deneyin."
+    }
   },
   "deployKeys": {
     "title": "Dağıtım anahtarları",

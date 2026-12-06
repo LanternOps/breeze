@@ -4315,7 +4315,15 @@
       "parkedAt": "Aguardando desde",
       "lastSeen": "Visto por último"
     },
-    "selectionCap": "No máximo {{max}} dispositivos podem ser atribuídos em um lote."
+    "selectionCap": "No máximo {{max}} dispositivos podem ser atribuídos em um lote.",
+    "partnerRequired": "A área de espera pertence a um parceiro. Escolha uma organização desse parceiro para ver os dispositivos em espera e as chaves de implantação.",
+    "mfaRequired": {
+      "title": "É preciso entrar com autenticação multifator",
+      "setUp": "A área de espera exige uma sessão iniciada com autenticação multifator. <link>Configure a MFA no seu perfil</link> e entre novamente.",
+      "signInAgain": "A área de espera exige uma sessão iniciada com autenticação multifator. Saia e entre novamente usando o seu segundo fator.",
+      "sso": "A área de espera exige uma sessão iniciada com autenticação multifator. Sua organização faz o seu login por um provedor de identidade — peça ao administrador para ativar a confiança de MFA nele ou cadastre um fator nas configurações do seu perfil.",
+      "action": "Esta ação exige uma sessão iniciada com autenticação multifator. Entre novamente com o seu segundo fator e tente de novo."
+    }
   },
   "deployKeys": {
     "title": "Chaves de implantação",

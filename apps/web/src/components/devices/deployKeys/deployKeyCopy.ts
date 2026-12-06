@@ -41,6 +41,7 @@ export function deployKeyRefusalMessage(t: TFunction, code: string, body?: unkno
     case 'DEPLOY_KEY_NOT_FOUND': return t('devices:deployKeys.errors.keyNotFound');
     case 'PRE_ASSIGNMENT_PLATFORM_DISABLED': return t('devices:deployKeys.errors.platformDisabled');
     case 'STEP_UP_REQUIRED': return t('devices:deployKeys.stepUp.intro');
+    case 'MFA_REQUIRED': return t('devices:unassignedDevices.mfaRequired.action');
     default: return undefined;
   }
 }

@@ -9,7 +9,8 @@ import { showToast } from '../../shared/Toast';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { EmptyState } from '../../shared/EmptyState';
-import AccessDenied from '../../shared/AccessDenied';
+import PreAssignmentDenied, { readPreAssignmentDenial, type PreAssignmentDenial } from '../PreAssignmentDenied';
+import { preAssignmentPath } from '../../../lib/preAssignmentPath';
 import { StatusPill } from '../../billing/shared/StatusPill';
 import {
   deployKeyState,
@@ -36,7 +37,11 @@ interface RevokeResult {
 /**
  * The key tab of the holding area (#8318 wave D-2, spec §10): the partner's
  * deploy-key switch and its deploy keys. Full partner admins only; the API
- * refuses everyone else, and the tab then shows AccessDenied.
+ * refuses everyone else, and the tab then shows AccessDenied, or how to sign
+ * in with MFA when the refusal is the session's (`MFA_REQUIRED`).
+ *
+ * `partnerId` names the partner for a system-scope caller: every route here
+ * needs `?partnerId=` there. Partner scope passes null and the token names it.
  *
  * - The switch: turning it on opens enrollment and needs step-up
  *   (`pre_assignment_enable`); turning it off is the kill switch, instant.
@@ -47,12 +52,12 @@ interface RevokeResult {
  *   so and how many that is now. A key whose expiry did not finish can be
  *   revoked again, which re-runs it.
  */
-export default function DeployKeysPanel() {
+export default function DeployKeysPanel({ partnerId = null }: { partnerId?: string | null }) {
   const { t } = useTranslation('devices');
   const [listing, setListing] = useState<DeployKeyListing | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [accessDenied, setAccessDenied] = useState(false);
+  const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
   const [issue, setIssue] = useState<{ rotateFrom: DeployKeyRow | null } | null>(null);
   const [revoking, setRevoking] = useState<DeployKeyRow | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -63,12 +68,12 @@ export default function DeployKeysPanel() {
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await fetchWithAuth('/pre-assignment/deploy-keys');
+      const response = await fetchWithAuth(preAssignmentPath('/pre-assignment/deploy-keys', partnerId));
       if (response.status === 403) {
-        setAccessDenied(true);
+        setDenial(await readPreAssignmentDenial(response));
         return;
       }
-      setAccessDenied(false);
+      setDenial(null);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.error === 'string' ? body.error : t('deployKeys.loadFailed'));
@@ -79,7 +84,7 @@ export default function DeployKeysPanel() {
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [partnerId, t]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -92,7 +97,7 @@ export default function DeployKeysPanel() {
     setSwitchBusy(true);
     const fallback = t('deployKeys.switch.failed');
     const send = (grant?: string) => runAction({
-      request: () => fetchWithAuth('/pre-assignment/switch', {
+      request: () => fetchWithAuth(preAssignmentPath('/pre-assignment/switch', partnerId), {
         method: 'POST',
         body: JSON.stringify({ enabled, ...(grant ? { stepUpGrant: grant } : {}) }),
       }),
@@ -118,14 +123,14 @@ export default function DeployKeysPanel() {
     } finally {
       setSwitchBusy(false);
     }
-  }, [listing, switchBusy, switchStepUp, load, t]);
+  }, [listing, partnerId, switchBusy, switchStepUp, load, t]);
 
   const confirmRevoke = useCallback(async () => {
     if (!revoking || revokeBusy) return;
     setRevokeBusy(true);
     try {
       const data = await runAction<RevokeResult>({
-        request: () => fetchWithAuth(`/pre-assignment/deploy-keys/${revoking.id}/revoke`, { method: 'POST' }),
+        request: () => fetchWithAuth(preAssignmentPath(`/pre-assignment/deploy-keys/${revoking.id}/revoke`, partnerId), { method: 'POST' }),
         errorFallback: t('deployKeys.revoke.failed'),
         friendly: (code, _message, body) => deployKeyRefusalMessage(t, code, body),
         successMessage: (d) => t('deployKeys.revoke.done', { name: revoking.name, count: d.expiry.expired }),
@@ -141,7 +146,7 @@ export default function DeployKeysPanel() {
     } finally {
       setRevokeBusy(false);
     }
-  }, [revoking, revokeBusy, load, t]);
+  }, [revoking, revokeBusy, partnerId, load, t]);
 
   const rowActions = useCallback((key: DeployKeyRow): ActionMenuItem[] => {
     const state = deployKeyState(key);
@@ -183,7 +188,7 @@ export default function DeployKeysPanel() {
   const keys = listing?.deployKeys ?? [];
   const activeCount = useMemo(() => keys.filter((k) => deployKeyState(k) === 'active').length, [keys]);
 
-  if (accessDenied) return <AccessDenied testId="deploy-keys-denied" />;
+  if (denial) return <PreAssignmentDenied denial={denial} testId="deploy-keys-denied" />;
 
   return (
     <div className="space-y-4" data-testid="deploy-keys-panel">
@@ -359,6 +364,7 @@ export default function DeployKeysPanel() {
             <DeployKeyIssueDialog
               open
               partnerId={listing.partnerId}
+              requestPartnerId={partnerId}
               limits={listing.limits}
               rotateFrom={issue.rotateFrom}
               onClose={() => setIssue(null)}
