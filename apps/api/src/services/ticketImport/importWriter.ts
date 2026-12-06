@@ -255,7 +255,9 @@ type HeaderRow = {
  * The header fields a native merge (#8972) writes on its survivor that a
  * resume would otherwise re-apply. The survivor update in
  * ticketMerge/execute.ts sets `tags` (the union of both tickets'),
- * `deviceId` and `updatedAt`, and stamps no field_provenance; the import
+ * `updatedAt` and, only when the survivor has no device, the source's
+ * `deviceId` with `deviceLinkSource: 'merge'` (W03), and stamps no
+ * field_provenance; the import
  * re-applies only `tags`. On a ticket that has received a merge they are
  * Breeze's, like a field a user set (importWriter.test.ts pins the list
  * against execute.ts).

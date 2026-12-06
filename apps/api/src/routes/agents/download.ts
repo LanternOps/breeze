@@ -4,8 +4,8 @@ import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { VALID_OS, VALID_ARCH } from './schemas';
 import { isS3Configured, getPresignedUrl, getObjectStream, isS3NotFound } from '../../services/s3Storage';
-import { binaryS3Key, binaryStoreDir, type BinaryStore } from '../../services/binaryStores';
-import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl, getGithubRecoveryIsoUrl, HELPER_FILENAMES } from '../../services/binarySource';
+import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, type BinaryStore } from '../../services/binaryStores';
+import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl, getGithubRecoveryIsoUrl, HELPER_FILENAMES, isServableGithubReleaseVersion } from '../../services/binarySource';
 import { getPromotedComponentVersion, getRegisteredComponentVersion, type PromotedComponent } from '../../services/promotedAgentVersion';
 import { fetchVerifiedMacosPkg, fetchVerifiedHelperInstaller } from '../../services/installerBuilder';
 import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
@@ -157,6 +157,156 @@ function perArchFilename(component: string) {
     `breeze-${component}-${os}-${arch}${os === 'windows' ? '.exe' : ''}`;
 }
 
+/**
+ * Serve one object-storage key the way `config` delivers it: a presigned 302
+ * (the default) or streamed from this origin (objectStorageDelivery 'stream').
+ * Returns null when the object does not exist, so the caller decides what a
+ * miss means (disk fallback for the current build, a refusal for a kept
+ * release copy). Any other storage fault is a 500, never a masked miss.
+ */
+async function serveFromObjectStorage(
+  c: Context,
+  config: ComponentDownloadConfig,
+  filename: string,
+  s3Key: string,
+): Promise<Response | null> {
+  if (config.objectStorageDelivery === 'stream') {
+    let object: Awaited<ReturnType<typeof getObjectStream>>;
+    try {
+      object = await getObjectStream(s3Key);
+    } catch (err) {
+      console.error(`[${config.logTag}] S3 fetch failed for ${s3Key}:`, err);
+      return c.json({ error: 'Internal server error', message: 'Failed to retrieve binary file' }, 500);
+    }
+    if (!object.body) {
+      console.warn(`[${config.logTag}] S3 object missing: ${s3Key}`);
+      return null;
+    }
+    const body = object.body;
+    // Headers are already sent by the time this fires, so all that is left
+    // is to log it: the client sees a truncated body, and the agent's
+    // signed-manifest size/SHA-256 check rejects it. A client that hangs
+    // up makes the server cancel the web stream, which destroys this one
+    // with an AbortError — that is not an object-storage fault, so it is
+    // not logged as one.
+    body.once('error', (err) => {
+      if (err?.name === 'AbortError') return;
+      console.error(`[${config.logTag}] S3 stream error while serving ${s3Key}:`, err);
+    });
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-cache',
+    };
+    if (object.contentLength !== null) {
+      headers['Content-Length'] = String(object.contentLength);
+    }
+    return new Response(Readable.toWeb(body) as ReadableStream, { status: 200, headers });
+  }
+
+  try {
+    const url = await getPresignedUrl(s3Key);
+    return c.redirect(url, 302);
+  } catch (err) {
+    if (!isS3NotFound(err)) {
+      // Real S3 transport/auth fault — surface it instead of masking it as a
+      // miss. The binary may well exist in S3; we just couldn't reach it.
+      console.error(`[${config.logTag}] S3 presign failed for ${s3Key}:`, err);
+      return c.json({ error: 'Internal server error', message: 'Failed to retrieve binary file' }, 500);
+    }
+    console.warn(`[${config.logTag}] S3 object missing: ${s3Key}`, err);
+    return null;
+  }
+}
+
+/**
+ * Local mode, `?version=` naming a release other than the staged build
+ * (#12843): serve that release's kept copy from object storage, or refuse.
+ * Never falls back to the disk build — those bytes belong to another release.
+ */
+async function serveKeptReleaseCopy(
+  c: Context,
+  config: ComponentDownloadConfig,
+  filename: string,
+  os: string,
+  arch: string,
+  requestedVersion: string,
+  localVersion: string,
+): Promise<Response> {
+  const notAvailable = () =>
+    c.json(
+      {
+        error: 'Version not available',
+        message: `${config.entityLabel} for the requested version is not available from this server.`,
+      },
+      409,
+    );
+
+  // No object storage: there is nowhere a kept copy could live.
+  if (!isS3Configured()) {
+    console.warn(
+      `[${config.logTag}] refusing to serve ${filename}: local mode has only the ${localVersion} build and no object storage holds other releases`,
+      { requestedVersion, localVersion },
+    );
+    return notAvailable();
+  }
+
+  // A caller's string that is not a release version can never name a kept
+  // copy, so refuse it before the registry lookup: these routes are public,
+  // and a control character (a NUL byte, which Postgres rejects) must not turn
+  // a refusal into a database fault, an error log and a Sentry capture.
+  if (!isRetainableReleaseVersion(requestedVersion)) {
+    console.warn(
+      `[${config.logTag}] refusing to serve ${filename}: requested version is not a release version`,
+      { localVersion, component: config.component, os, arch },
+    );
+    return notAvailable();
+  }
+
+  // The key is built from the agent_versions row, never from the caller's raw
+  // string: these routes are public, and only a release this server registered
+  // may name an object.
+  let registeredVersion: string | null;
+  try {
+    registeredVersion = await getRegisteredComponentVersion(config.component, os, arch, requestedVersion);
+  } catch (err) {
+    console.error(
+      `[${config.logTag}] refusing to serve ${filename}: could not resolve the requested release`,
+      err,
+    );
+    return c.json(
+      {
+        error: 'Service unavailable',
+        message: 'Could not determine the current release. Retry shortly; if this persists, check the API logs.',
+      },
+      503,
+      { 'Retry-After': '30' },
+    );
+  }
+  if (!registeredVersion || !isRetainableReleaseVersion(registeredVersion)) {
+    console.warn(
+      `[${config.logTag}] refusing to serve ${filename}: requested version is not a registered release`,
+      { requestedVersion, localVersion, component: config.component, os, arch },
+    );
+    return notAvailable();
+  }
+
+  const served = await serveFromObjectStorage(
+    c,
+    config,
+    filename,
+    binaryVersionedS3Key(config.store, registeredVersion, filename),
+  );
+  if (served) return served;
+  // Registered, but no copy was kept: the release was synced before #12843,
+  // or its kept-copy upload failed (S3_VERSIONED_COPY_FAILED at that boot).
+  console.warn(
+    `[${config.logTag}] refusing to serve ${filename}: no kept copy of the requested release and local mode has only the ${localVersion} build`,
+    { requestedVersion: registeredVersion, localVersion },
+  );
+  return notAvailable();
+}
+
 function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
   downloadRoutes.get(config.path, async (c) => {
     // config.path is a runtime string (not a literal), so Hono can't narrow
@@ -221,6 +371,25 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
     const requestedVersion = c.req.query('version')?.trim() || undefined;
 
     if (getBinarySource() === 'github') {
+      const versionNotFound = () =>
+        c.json(
+          {
+            error: 'Version not found',
+            message: `${config.entityLabel} for the requested version is not available.`,
+          },
+          404,
+        );
+      // Same answer as an unregistered version, decided before the registry
+      // lookup: a value no release URL can carry is never servable, and a
+      // control character (a NUL byte, which Postgres rejects) must not turn
+      // this refusal into a 503 and a Sentry capture on a public route.
+      if (requestedVersion && !isServableGithubReleaseVersion(requestedVersion)) {
+        console.warn(
+          `[${config.logTag}] refusing to serve ${filename}: requested version is not a release version`,
+          { os, arch, component: config.component },
+        );
+        return versionNotFound();
+      }
       let redirectUrl: string;
       try {
         let resolvedVersion: string | null;
@@ -240,13 +409,7 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
               `[${config.logTag}] refusing to serve ${filename}: no registered agent_versions row for requested version`,
               { requestedVersion, os, arch, component: config.component },
             );
-            return c.json(
-              {
-                error: 'Version not found',
-                message: `${config.entityLabel} for the requested version is not available.`,
-              },
-              404,
-            );
+            return versionNotFound();
           }
         } else {
           resolvedVersion = await getPromotedComponentVersion(
@@ -279,14 +442,21 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
       return c.redirect(redirectUrl, 302);
     }
 
-    // Local mode serves ONE unversioned file per (component, os, arch) — the
+    // Local mode stages ONE unversioned file per (component, os, arch) — the
     // build baked into the binaries volume, whose version is the env-resolved
-    // one. It cannot honour a pin, so refuse rather than stream bytes for a
-    // version the caller did not ask for (the #5159 failure mode again, just
-    // one layer down). Our own callers only append `?version=` in github mode,
-    // so this is a guard against a hand-crafted or future request, not a path
-    // the agent takes. When the env version is unresolvable ('latest') we
-    // genuinely cannot tell, so serve as before and let the agent's checksum
+    // one. A request pinned to a DIFFERENT version must never get those bytes
+    // (the #5159 failure mode again, one layer down), so it is served from the
+    // kept copy of that release in object storage or refused.
+    //
+    // #12843: install.ps1 always pins `?version=` to the promoted release
+    // (#10329). Between a deploy and the promote that follows it
+    // (AGENT_AUTO_PROMOTE=false) the volume holds N+1 while N is promoted, so
+    // every new Windows install used to 409 here for the whole canary soak.
+    // syncBinaries() now keeps `<prefix>/versions/<version>/<file>` for every
+    // release it syncs, and that copy is what serves N.
+    //
+    // When the env version is unresolvable ('latest') we genuinely cannot tell
+    // which build is on disk, so serve as before and let the caller's checksum
     // check be the backstop.
     if (requestedVersion) {
       const localVersion = getGithubReleaseVersion();
@@ -302,73 +472,17 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
         );
       }
       if (localVersion !== 'latest' && localVersion !== requestedVersion) {
-        console.warn(
-          `[${config.logTag}] refusing to serve ${filename}: local mode has only the ${localVersion} build`,
-          { requestedVersion, localVersion },
-        );
-        return c.json(
-          {
-            error: 'Version not available',
-            message: `${config.entityLabel} for the requested version is not available from this server.`,
-          },
-          409,
-        );
+        return serveKeptReleaseCopy(c, config, filename, os, arch, requestedVersion, localVersion);
       }
     }
 
-    // Local mode, objectStorageDelivery 'stream': serve the S3 copy from this
-    // origin. Same key, same NotFound-falls-to-disk / fault-is-500 split as the
-    // presign branch below.
-    if (isS3Configured() && config.objectStorageDelivery === 'stream') {
-      const s3Key = binaryS3Key(config.store, filename);
-      let object: Awaited<ReturnType<typeof getObjectStream>>;
-      try {
-        object = await getObjectStream(s3Key);
-      } catch (err) {
-        console.error(`[${config.logTag}] S3 fetch failed for ${filename}:`, err);
-        return c.json({ error: 'Internal server error', message: 'Failed to retrieve binary file' }, 500);
-      }
-      if (object.body) {
-        const body = object.body;
-        // Headers are already sent by the time this fires, so all that is left
-        // is to log it: the client sees a truncated body, and the agent's
-        // signed-manifest size/SHA-256 check rejects it. A client that hangs
-        // up makes the server cancel the web stream, which destroys this one
-        // with an AbortError — that is not an object-storage fault, so it is
-        // not logged as one.
-        body.once('error', (err) => {
-          if (err?.name === 'AbortError') return;
-          console.error(`[${config.logTag}] S3 stream error while serving ${filename}:`, err);
-        });
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/octet-stream',
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'Cache-Control': 'no-cache',
-        };
-        if (object.contentLength !== null) {
-          headers['Content-Length'] = String(object.contentLength);
-        }
-        return new Response(Readable.toWeb(body) as ReadableStream, { status: 200, headers });
-      }
+    // Local mode, current build: the S3 copy of the staged file (presigned
+    // redirect, or streamed for objectStorageDelivery 'stream'), falling back
+    // to disk when the object is missing.
+    if (isS3Configured()) {
+      const served = await serveFromObjectStorage(c, config, filename, binaryS3Key(config.store, filename));
+      if (served) return served;
       console.warn(`[${config.logTag}] S3 object missing for ${filename}, falling back to disk`);
-    }
-
-    // Local mode: try S3 presigned redirect first (bandwidth offload). The key
-    // comes from the file's store, the same one syncBinaries() uploaded it to.
-    if (isS3Configured() && config.objectStorageDelivery !== 'stream') {
-      try {
-        const s3Key = binaryS3Key(config.store, filename);
-        const url = await getPresignedUrl(s3Key);
-        return c.redirect(url, 302);
-      } catch (err) {
-        if (!isS3NotFound(err)) {
-          // Real S3 transport/auth fault — surface it instead of masking it as a
-          // disk-fallback 404. The binary may well exist in S3; we just couldn't reach it.
-          console.error(`[${config.logTag}] S3 presign failed for ${filename}:`, err);
-          return c.json({ error: 'Internal server error', message: 'Failed to retrieve binary file' }, 500);
-        }
-        console.warn(`[${config.logTag}] S3 object missing for ${filename}, falling back to disk:`, err);
-      }
     }
 
     // Local mode: serve from disk
@@ -1456,26 +1570,61 @@ if [[ -n "\$DOWNLOADED_VERSION" ]]; then
   fi
 fi
 
-# ----- Stop existing service before replacing binary (safe for upgrades) -----
-if command -v systemctl &>/dev/null && systemctl is-active --quiet breeze-agent 2>/dev/null; then
-  info "Stopping existing Breeze Agent service..."
-  if ! systemctl stop breeze-agent 2>&1; then
-    warn "Failed to stop existing service cleanly — continuing anyway"
+# ----- Stage the new binary beside the target (#13359) -----
+# The running agent is deliberately NOT stopped. The download above lives in
+# the system temp dir, often another filesystem, where \`mv\` unlinks the old
+# file and then copies, leaving a window with no binary at all. Instead the
+# verified download is copied to a temporary file in \$INSTALL_DIR itself (same
+# filesystem) and renamed over the target, which is atomic and works while the
+# old agent is executing it (it keeps the old inode). The old agent keeps
+# running until the single \`systemctl restart\` at the very end, so a failure
+# anywhere before the rename exits with nothing changed, and a failure after
+# it still leaves the previous agent running.
+STAGED_AGENT=""
+cleanup_linux_install() {
+  rm -f "\$TMPFILE" "\$METADATA_FILE"
+  if [[ -n "\$STAGED_AGENT" ]]; then
+    rm -f "\$STAGED_AGENT"
   fi
+}
+trap cleanup_linux_install EXIT
+# Make an interrupt run the EXIT trap too, so no staged copy is left behind.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+NOTHING_CHANGED="Nothing was changed; the existing agent (if any) keeps running."
+info "Staging the new agent binary in \$INSTALL_DIR..."
+if ! STAGED_AGENT="\$(mktemp "\$INSTALL_DIR/.\$BINARY_NAME.XXXXXX")"; then
+  STAGED_AGENT=""
+  fatal "Could not create a temporary file in \$INSTALL_DIR. \$NOTHING_CHANGED"
+fi
+if ! cp "\$TMPFILE" "\$STAGED_AGENT" || ! chmod 755 "\$STAGED_AGENT"; then
+  fatal "Could not stage the new agent binary in \$INSTALL_DIR (is the disk full?). \$NOTHING_CHANGED"
+fi
+# Re-verify the copy that will actually be renamed into place.
+if ! STAGED_SHA256="\$(sha256_file "\$STAGED_AGENT")"; then
+  fatal "Could not checksum the staged agent binary in \$INSTALL_DIR. \$NOTHING_CHANGED"
+fi
+if [[ "\$(printf '%s' "\$STAGED_SHA256" | tr 'A-F' 'a-f')" != "\$EXPECTED_SHA256" ]]; then
+  fatal "The staged agent binary in \$INSTALL_DIR does not match the release checksum (is the disk full?). \$NOTHING_CHANGED"
 fi
 
 # ----- Install binary -----
 info "Installing to \$INSTALL_DIR/\$BINARY_NAME..."
-mv "\$TMPFILE" "\$INSTALL_DIR/\$BINARY_NAME"
-chmod 755 "\$INSTALL_DIR/\$BINARY_NAME"
-# On SELinux-enforcing hosts (Fedora family) the binary inherits the mktemp
-# file's user_tmp_t label through the mv, so systemd/init is denied execute
-# (203/EXEC) after a reboot. Restore the default context for the install path.
-# Guarded by command existence so it is a no-op on non-SELinux systems.
+if ! mv -f "\$STAGED_AGENT" "\$INSTALL_DIR/\$BINARY_NAME"; then
+  fatal "Could not move the new agent binary into place at \$INSTALL_DIR/\$BINARY_NAME. \$NOTHING_CHANGED"
+fi
+STAGED_AGENT=""
+# The staged file was created in the target's own directory, so it already
+# carries that directory's default SELinux type; restore the path's context
+# anyway so systemd/init is never denied execute (203/EXEC) on an
+# SELinux-enforcing host (Fedora family, issue #1389). Guarded by command
+# existence so it is a no-op on non-SELinux systems.
 if command -v restorecon &>/dev/null; then
   restorecon -v "\$INSTALL_DIR/\$BINARY_NAME" 2>/dev/null || true
 fi
-trap - EXIT
+cleanup_linux_install
+trap - EXIT INT TERM
 success "Installed \$INSTALL_DIR/\$BINARY_NAME"
 
 # ----- Install breeze-backup (non-fatal) -----
@@ -1500,7 +1649,10 @@ if (
   fi
 
   BACKUP_TMPFILE="$(mktemp)"
-  trap 'rm -f "\$BACKUP_TMPFILE" "\$BACKUP_METADATA_FILE"' EXIT
+  BACKUP_STAGED=""
+  trap 'rm -f "\$BACKUP_TMPFILE" "\$BACKUP_METADATA_FILE"; if [[ -n "\$BACKUP_STAGED" ]]; then rm -f "\$BACKUP_STAGED"; fi' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   BACKUP_HTTP_CODE="$(curl -fsSL -w '%{http_code}' -o "\$BACKUP_TMPFILE" "\$BACKUP_DOWNLOAD_URL" 2>/dev/null)" || true
   if [[ "\$BACKUP_HTTP_CODE" != "200" ]]; then
@@ -1517,15 +1669,32 @@ if (
   # the subshell's exit status. Check each explicitly and route through fatal
   # (an unconditional \`exit\`, unaffected by -e) so a real failure here is
   # reported as "could not be installed", not a false success.
-  if ! mv "\$BACKUP_TMPFILE" "\$INSTALL_DIR/breeze-backup"; then
+  #
+  # Same staging as the agent binary (#13359): copy beside the target, then
+  # rename over it, so a running backup job keeps its inode and a failure
+  # leaves the previous breeze-backup in place.
+  if ! BACKUP_STAGED="\$(mktemp "\$INSTALL_DIR/.breeze-backup.XXXXXX")"; then
+    BACKUP_STAGED=""
+    fatal "Could not create a temporary file in \$INSTALL_DIR for breeze-backup."
+  fi
+  if ! cp "\$BACKUP_TMPFILE" "\$BACKUP_STAGED" || ! chmod 755 "\$BACKUP_STAGED"; then
+    fatal "Failed to stage breeze-backup in \$INSTALL_DIR."
+  fi
+  if ! BACKUP_STAGED_SHA256="\$(sha256_file "\$BACKUP_STAGED")"; then
+    fatal "Could not checksum the staged breeze-backup."
+  fi
+  if [[ "\$(printf '%s' "\$BACKUP_STAGED_SHA256" | tr 'A-F' 'a-f')" != "\$BACKUP_EXPECTED_SHA256" ]]; then
+    fatal "The staged breeze-backup does not match the release checksum."
+  fi
+  if ! mv -f "\$BACKUP_STAGED" "\$INSTALL_DIR/breeze-backup"; then
     fatal "Failed to install breeze-backup binary to \$INSTALL_DIR/breeze-backup."
   fi
-  if ! chmod 755 "\$INSTALL_DIR/breeze-backup"; then
-    fatal "Failed to set permissions on \$INSTALL_DIR/breeze-backup."
-  fi
+  BACKUP_STAGED=""
   if command -v restorecon &>/dev/null; then
     restorecon -v "\$INSTALL_DIR/breeze-backup" 2>/dev/null || true
   fi
+  # The download was copied, not moved, so remove it (and the metadata) here.
+  rm -f "\$BACKUP_TMPFILE" "\$BACKUP_METADATA_FILE"
   trap - EXIT
 ); then
   success "Installed \$INSTALL_DIR/breeze-backup"
@@ -1564,7 +1733,7 @@ fi
 # applies to this one invocation, never exported into this shell.
 if ! BREEZE_AGENT_ENROLLMENT_KEY="\$BREEZE_ENROLL_TOKEN" BREEZE_AGENT_ENROLLMENT_SECRET="\$BREEZE_ENROLLMENT_SECRET" \
     "\$INSTALL_DIR/\$BINARY_NAME" "\${ENROLL_ARGS[@]}"; then
-  fatal "Enrollment failed. Check the server URL and that the enrollment token is valid and not expired (plus the enrollment secret, if your server requires one)."
+  fatal "Enrollment failed. Check the server URL and that the enrollment token is valid and not expired (plus the enrollment secret, if your server requires one). The new agent binary is installed but the agent service was not restarted. Re-run this script with a valid token to finish."
 fi
 success "Agent enrolled successfully"
 
@@ -1597,9 +1766,23 @@ ReadWritePaths=$CONFIG_DIR
 WantedBy=multi-user.target
 SERVICEEOF
 
-  systemctl daemon-reload
-  systemctl enable breeze-agent
-  systemctl start breeze-agent
+  if ! systemctl daemon-reload; then
+    fatal "systemctl daemon-reload failed. The new agent binary is installed but the service was not restarted. Recover with: sudo systemctl daemon-reload && sudo systemctl restart breeze-agent"
+  fi
+  if ! systemctl enable breeze-agent; then
+    warn "Could not enable breeze-agent at boot. Fix with: sudo systemctl enable breeze-agent"
+  fi
+  # The one and only restart (#13359): stops the old agent, which kept running
+  # the previous binary until now, and starts the new one. \`restart\` also
+  # starts a service that was not running (fresh install).
+  info "Restarting the Breeze Agent service on the new binary..."
+  if ! systemctl restart breeze-agent; then
+    error "The Breeze Agent service could NOT be started on the new version."
+    error "This host is not being managed until it starts. Recover with:"
+    error "  sudo systemctl start breeze-agent"
+    error "  sudo journalctl -u breeze-agent -n 100 --no-pager"
+    exit 1
+  fi
   success "systemd service installed and started"
 else
   warn "systemd not found. Please configure the agent to start on boot manually."

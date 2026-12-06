@@ -22,6 +22,12 @@ describe('connection registry shape', () => {
     }
   });
 
+  it('labels the knowledge extension without the Wisp prefix', () => {
+    const entry = CONNECTION_REGISTRY.find((e) => e.id === 'workspace-extension');
+    expect(entry?.label).toBe('Knowledge connector (pgvector)');
+    expect(entry?.vars.map((v) => v.name)).toContain('BREEZE_WISP_CONNECTOR_ENABLED');
+  });
+
   it('lists every env var in at most one entry', () => {
     const names = allVars.map((v) => v.name);
     const dupes = names.filter((name, i) => names.indexOf(name) !== i);
@@ -125,8 +131,10 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'BREEZE_BINARIES_VERSION',
   'BREEZE_SERVER',
   'BREEZE_VERSION',
+  'BREEZE_WISP_ASSESSMENT_ACT_ENABLED',
   'BREEZE_WISP_CONNECTOR_ENABLED',
   'BREEZE_WISP_ENABLED',
+  'BREEZE_WISP_EVIDENCE_ENABLED',
   'BREEZE_WORKSPACE_ENABLED',
   'C2C_M365_CLIENT_ID',
   'CF_ACCESS_TEAM_DOMAIN',

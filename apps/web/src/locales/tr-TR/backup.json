@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Yükleniyor...",
     "loadingBackupOverview": "Yedeklemeye genel bakış yükleniyor...",
-    "alpha": "Alfa",
     "tryAgain": "Tekrar deneyin",
     "activeInstantBoots": "Aktif anlık önyüklemeler",
     "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin."
@@ -389,7 +388,7 @@
     "selective": "Seçici",
     "expiresInHours": "Süresi birkaç saat içinde doluyor",
     "optionalTargetConfigJson": "İsteğe bağlı hedef yapılandırması JSON",
-    "targetpathsNotesOptional": "{\"hedefYollar\":[...],\"notlar\":\"isteğe bağlı\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"isteğe bağlı\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Kurtarma aracısı için belirteçte saklanır. Geçersiz kılmaya ihtiyacınız yoksa boş bırakın.",
     "createToken": "Jeton oluştur",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Düz metin belirteci yalnızca bir kez döndürülür; bu nedenle, oluşturulduktan hemen sonra komutu kopyalayın.",
@@ -772,7 +771,8 @@
     "rebuildErrorSnapshotNotFound": "Bu anlık görüntü artık mevcut değil. Sayfayı yenileyin ve başka bir anlık görüntü seçin.",
     "rebuildErrorHostNotFound": "Seçilen yeniden oluşturma ana bilgisayarı artık mevcut değil. Başka bir ana bilgisayar seçin.",
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
-    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin."
+    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
+    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -848,7 +848,8 @@
     "executeErrorInvalidSourceReference": "Başlatılamıyor: bir kurtarma grubu geçersiz tanımlayıcıya sahip bir kurtarma kaynağına başvuruyor. Grubu düzenleyip kaynağını yeniden seçin.",
     "executeErrorInvalidStepConfig": "Başlatılamıyor: bir kurtarma grubunun adım yapılandırması geçersiz. Grubu düzenleyip ayarlarını düzeltin.",
     "executeErrorResourceNotFound": "Başlatılamıyor: bu planın başvurduğu bir anlık görüntü artık mevcut değil. Etkilenen grubu düzenleyip güncel bir anlık görüntü seçin.",
-    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor."
+    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor.",
+    "executeErrorStepTypeUnavailable": "Başlatılamıyor: bu planda adım türü bu sunucuda kullanılamayan bir grup var. O grubun adım türünü değiştirin ve planı yeniden başlatın."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",
@@ -1034,6 +1035,13 @@
     "hypervConsistencyLabel": "Tutarlılık",
     "hypervConsistencyApp": "Uygulamayla Tutarlı (VSS)",
     "hypervConsistencyCrash": "Kilitlenme Tutarlı",
+    "hypervMethodLabel": "Yedekleme yöntemi",
+    "hypervMethodExport": "Dışa aktarma (VM'yi önce yerel olarak kopyalar)",
+    "hypervMethodCheckpoint": "Denetim noktası (yerel kopya yok)",
+    "hypervMethodHelp": "Denetim noktası, bir üretim denetim noktası oluşturur ve VM'nin disklerini bulundukları yerden yükler. Bazı VM'ler bunu kullanamaz (doğrudan erişimli veya paylaşılan diskler, Hyper-V Replica); bu yedeklemeler nedeniyle birlikte başarısız olur.",
+    "hypervMethodOffNote": "Denetim noktası yöntemi seçili, ancak sunucu bu kuruluş için yöntemi kapatmış. Ayar korunur ve Hyper-V yedeklemeleri yöntem açılana kadar dışa aktarma yöntemini kullanır.",
+    "hypervMethodCheckFailedNote": "Denetim noktası yönteminin kullanılabilir olup olmadığı kontrol edilemedi. Kayıtlı ayar korunur; yeniden denetlemek için bu sayfayı tekrar açın.",
+    "hypervConsistencyCheckpointNote": "Denetim noktası yöntemi her zaman önce uygulama tutarlı bir denetim noktası almayı dener.",
     "hypervExcludeVmsLabel": "VM'leri hariç tut",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Hiçbir VM hariç tutulmadı.",
@@ -1136,6 +1144,7 @@
       "history": "Son 28 gün",
       "errors": "Hatalar",
       "verifiedBootable": "Önyükleme doğrulandı",
+      "lastTestRestore": "Son test geri yükleme",
       "agent": "Aracı"
     },
     "verifiedBootable": {
@@ -1143,6 +1152,14 @@
       "failed": "Başarısız",
       "never_run": "Hiç çalıştırılmadı",
       "not_applicable": "Yok"
+    },
+    "testRestore": {
+      "passed": "Başarılı",
+      "failed": "Başarısız",
+      "partial": "Kısmi",
+      "pending": "Beklemede",
+      "running": "Çalışıyor",
+      "never": "Hiç"
     },
     "dataSource": {
       "files": "Dosyalar ve klasörler",
@@ -1241,6 +1258,10 @@
     "storage": {
       "label": "Depolama sorunu",
       "hint": "Breeze yedekleme hedefine yazamadı veya yükleme yetkisinin süresi doldu. Depolama yapılandırmasını test edin; kimlik bilgilerini ve boş alanı kontrol edin."
+    },
+    "staging_volume_low": {
+      "label": "Hazırlama sürücüsünde yer azaldı",
+      "hint": "Hyper-V ana bilgisayarında, karşıya yüklemeden önce her VM için oluşturduğu geçici kopyaya yer kalmadı. İletide adı geçen birimde yer açın veya hazırlama konumunu daha fazla yeri olan bir birime taşıyın (Hyper-V yedekleme belgelerine bakın)."
     },
     "agent": {
       "label": "Aracı sorunu",

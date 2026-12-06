@@ -12,6 +12,7 @@ vi.mock('../db', () => {
     db: { select: vi.fn(() => chain), update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })) },
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => unknown) => fn()),
+    withRequestDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => unknown) => fn()),
     withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => unknown) => fn()),
   };
 });
@@ -43,7 +44,9 @@ vi.mock('../services/partnerServicePrincipalCredential', () => ({
   })),
 }));
 
-import { withDbAccessContext } from '../db';
+import { withRequestDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
+import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
 import { authenticatePartnerServicePrincipalKey } from '../services/partnerServicePrincipalCredential';
 import { partnerServicePrincipalMcpAuthMiddleware } from './partnerServicePrincipalMcpAuth';
 
@@ -79,7 +82,7 @@ describe('partnerServicePrincipalMcpAuthMiddleware', () => {
     const c = createContext();
     await partnerServicePrincipalMcpAuthMiddleware(c, vi.fn(async () => undefined));
     expect(authenticatePartnerServicePrincipalKey).toHaveBeenCalledWith('hash', undefined, 'mcp');
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'partner', accessibleOrgIds: ['org-1'], accessiblePartnerIds: ['partner-1'], userId: null }),
       expect.any(Function),
     );
@@ -90,5 +93,29 @@ describe('partnerServicePrincipalMcpAuthMiddleware', () => {
     const next = vi.fn(async () => undefined);
     await expect(partnerServicePrincipalMcpAuthMiddleware(createContext(), next)).rejects.toThrow('owner no longer authorized');
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the request-long wrap', false],
+    ['the MCP self-managed tool call (no wrap)', true],
+  ])('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, skip) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      const c = createContext();
+      if (skip) c.set(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY, true);
+      let seen: number | undefined;
+      const next = vi.fn(async () => { seen = getRequestStatementBudgetMs(); });
+
+      await partnerServicePrincipalMcpAuthMiddleware(c, next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(withRequestDbAccessContext).toHaveBeenCalledTimes(skip ? 0 : 1);
+      expect(seen).toBe(4321);
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 });

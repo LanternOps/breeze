@@ -9,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import { CustomerDomainsCard } from './CustomerDomainsCard';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import MaturityBadge from '../shared/MaturityBadge';
 
 // The self-hosted setup section added in #3586.
 const INBOUND_DOCS_URL = 'https://docs.breezermm.com/deploy/environment/#inbound-email-to-ticket-mailgun';
@@ -176,7 +177,10 @@ export default function InboundEmailCard() {
   return (
     <div className="max-w-3xl space-y-6" data-testid="inbound-email-card">
       <section className="rounded-lg border p-4" data-testid="inbound-toggles-section">
-        <h2 className="mb-1 text-sm font-semibold">{t('inboundEmail.title')}</h2>
+        <h2 className="mb-1 text-sm font-semibold">
+          {t('inboundEmail.title')}
+          <MaturityBadge feature="email_to_ticket" className="ml-2 align-middle" />
+        </h2>
         <p className="mb-3 text-xs text-muted-foreground">
           {t('inboundEmail.description')}
         </p>

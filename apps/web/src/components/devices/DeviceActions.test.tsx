@@ -150,16 +150,13 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
     });
 
     // Remote Tools is a live session — disabled-when-offline is CORRECT.
-    // Run Script is a queued command and would be delivered on reconnect, so
-    // disabling it here is stricter than the API requires (#2426). That gate is
-    // deliberately deferred to a maintainer decision (PR #2457), not endorsed;
-    // this test pins the status quo so a change to it is a conscious one.
-    it('keeps Run Script and Remote Tools disabled with the offline tooltip (status quo — Run Script gate is stricter than the API, see #2426)', () => {
+    // Run Script is a queued command delivered on reconnect, so it stays
+    // enabled and says it will wait (#13116; DeviceActions.queuedRunScript.test.tsx).
+    it('keeps Remote Tools disabled with the offline tooltip, while Run Script queues', () => {
       render(<DeviceActions device={offlineDevice} />);
 
-      const runScript = button(/run script/i);
-      expectUnavailable(runScript);
-      expect(runScript).toHaveAttribute('title', 'Device is offline');
+      const runScript = button(/run script when online/i);
+      expect(runScript).not.toHaveAttribute('aria-disabled');
 
       const remoteTools = button(/remote tools/i);
       expectUnavailable(remoteTools);
@@ -186,14 +183,15 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
   // (Connect Desktop, Remote Terminal, Remote Tools) only. QUEUED COMMANDS
   // (Run Script, Reboot, Shutdown, Refresh) are inserted as pending
   // `device_commands` and claimed on the agent's next poll — the API refuses
-  // them only for `decommissioned`. So for the queued commands these gates are
-  // stricter than the API requires; the tests below pin existing behaviour, they
-  // do not certify it as correct. See the category note in DeviceActions.tsx.
+  // them only for `decommissioned`. So for the power/refresh commands these
+  // gates are stricter than the API requires; the tests below pin existing
+  // behaviour, they do not certify it as correct. Run Script now queues for
+  // these statuses (#13116). See the category note in DeviceActions.tsx.
   describe('intermediate (non-online, non-offline) statuses — issue #2078', () => {
-    it('disables session/command buttons for a device in maintenance mode', () => {
+    it('disables session/command buttons for a device in maintenance mode, while Run Script queues', () => {
       render(<DeviceActions device={maintenanceDevice} />);
 
-      expectUnavailable(button(/run script/i));
+      expect(button(/run script when online/i)).not.toHaveAttribute('aria-disabled');
       expectUnavailable(button(/^connect desktop/i));
       expectUnavailable(button(/remote tools/i));
       expectUnavailable(button(/^power$/i));
@@ -210,8 +208,12 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
     it('uses a status-accurate tooltip for an updating device', () => {
       render(<DeviceActions device={updatingDevice} />);
 
-      expectUnavailable(button(/run script/i));
-      expect(button(/run script/i)).toHaveAttribute('title', 'Device is updating');
+      expectUnavailable(button(/^power$/i));
+      expect(button(/^power$/i)).toHaveAttribute('title', 'Device is updating');
+      expect(button(/run script/i)).toHaveAttribute(
+        'title',
+        'Device is updating. The script is queued and runs when the device next checks in.',
+      );
     });
 
     it('does not render the Wake button for a non-offline unavailable status', () => {
@@ -219,8 +221,8 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
 
       // Wake is Wake-on-LAN — only meaningful for a genuinely offline device.
       expect(screen.queryByRole('button', { name: /^wake$/i })).toBeNull();
-      expectUnavailable(button(/run script/i));
-      expect(button(/run script/i)).toHaveAttribute('title', 'Device is quarantined');
+      expectUnavailable(button(/^power$/i));
+      expect(button(/^power$/i)).toHaveAttribute('title', 'Device is quarantined');
     });
   });
 
@@ -284,7 +286,8 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
 
       fireEvent.click(screen.getByRole('button'));
 
-      expectUnavailable(button(/run script/i));
+      expectUnavailable(button(/^reboot$/i));
+      expect(button(/run script when online/i)).not.toHaveAttribute('aria-disabled');
       const connect = button(/^connect desktop/i);
       expectUnavailable(connect);
       expect(connect).toHaveAttribute('title', 'Device is in maintenance mode');
@@ -506,7 +509,7 @@ describe('DeviceActions — one primary, uniform height, reachable reasons (#902
 
   it('keeps a disabled header button focusable with its reason wired through aria-describedby', () => {
     render(<DeviceActions device={offlineDevice} />);
-    for (const name of [/run script/i, /remote tools/i, /^power$/i, /^connect desktop/i]) {
+    for (const name of [/remote tools/i, /^power$/i, /^connect desktop/i]) {
       const el = button(name);
       expect(el).not.toHaveAttribute('disabled');
       expect(el).toHaveAttribute('aria-disabled', 'true');
@@ -523,7 +526,7 @@ describe('DeviceActions — one primary, uniform height, reachable reasons (#902
 
   it('swallows activation of an aria-disabled Run Script', async () => {
     const onAction = vi.fn();
-    render(<DeviceActions device={offlineDevice} onAction={onAction} />);
+    render(<DeviceActions device={{ ...offlineDevice, status: 'decommissioned' }} onAction={onAction} />);
     await userEvent.click(button(/run script/i));
     expect(onAction).not.toHaveBeenCalled();
   });
@@ -614,19 +617,20 @@ describe('DeviceActions — phone width (#9028)', () => {
     expect(headerButtons().map((b) => b.textContent?.trim())).toEqual(['Wake', 'Actions']);
     await userEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
     const sheet = screen.getByTestId('device-actions-sheet');
-    const runScript = screen.getByRole('menuitem', { name: /run script/i });
+    const runScript = screen.getByRole('menuitem', { name: /run script when online/i });
     expect(sheet.contains(runScript)).toBe(true);
-    expect(runScript).toHaveAttribute('aria-disabled', 'true');
-    expect(runScript).toHaveTextContent('Device is offline');
+    expect(runScript).not.toHaveAttribute('aria-disabled');
+    const reboot = screen.getByRole('menuitem', { name: /^reboot\s*device is offline$/i });
+    expect(reboot).toHaveAttribute('aria-disabled', 'true');
     for (const name of [/connect desktop/i, /remote tools/i, /^reboot/i, /shut ?down/i, /edit details/i, /remove/i]) {
       expect(screen.getAllByRole('menuitem', { name }).length).toBeGreaterThan(0);
     }
   });
 
   it('an unavailable primary shows its reason as visible text (no hover on touch)', () => {
-    render(<DeviceActions device={maintenanceDevice} />);
+    render(<DeviceActions device={{ ...baseDevice, status: 'decommissioned' }} />);
     expect(headerButtons().map((b) => b.textContent?.trim())).toEqual(['Run Script', 'Actions']);
-    expect(screen.getByTestId('device-phone-primary-reason')).toHaveTextContent('Device is in maintenance mode');
+    expect(screen.getByTestId('device-phone-primary-reason')).toHaveTextContent('Device is removed');
   });
 
   it('shows no reason line when the primary is available', () => {
@@ -650,7 +654,7 @@ describe('DeviceActions — phone width (#9028)', () => {
     onAction.mockClear();
     render(<DeviceActions device={offlineDevice} onAction={onAction} />);
     await userEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
-    await userEvent.click(screen.getByRole('menuitem', { name: /run script/i }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^refresh\s*device is offline$/i }));
     expect(onAction).not.toHaveBeenCalled();
     expect(screen.getByTestId('device-actions-sheet')).toBeInTheDocument();
   });

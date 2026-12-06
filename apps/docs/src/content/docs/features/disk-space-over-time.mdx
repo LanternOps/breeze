@@ -1,0 +1,266 @@
+---
+title: Disk Space Over Time
+description: Daily history for every fixed drive, how fast each is filling, when it will be full, and how much space it will need.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Breeze keeps a daily record of how much space each fixed drive on a device uses. From that history it works out how fast the drive is filling, when it will be full at that pace, and how much space it will need in one and three years. You see this on the device's **Storage** card, in a fleet-wide list of drives projected to fill, in the Hardware Lifecycle report and in the AI assistant. An opt-in monitor can raise an alert weeks before a drive runs out.
+
+<Aside>
+  Viewing storage history and the fleet list requires the `devices.read` permission. You see only the devices, sites and organizations you already have access to.
+</Aside>
+
+---
+
+## What is recorded
+
+Once a day, for each fixed local drive, Breeze keeps the size, the space used and the free space from the first disk report the server receives that UTC day. Later reports on the same day do not change it. No agent update is needed: the agent already sends this report.
+
+- **History starts when you upgrade.** Recording begins with the first disk report after the server is upgraded to the release that includes this feature. Nothing is backfilled, so drives other than the system drive have no history from before that day.
+- **The system drive gets an estimated start.** For the system drive (`C:` on Windows, the data volume on macOS, `/` on Linux), days before recording began are estimated from the system-drive metrics Breeze already kept. See [What "estimated" means](#what-estimated-means).
+- **Kept three years by default.** Self-hosters can change this; see [For self-hosters](#for-self-hosters).
+- **There is no switch.** Recording is always on. It adds one row per drive per day.
+
+### Which drives are recorded
+
+A drive is recorded when its disk report has a mount point and usable sizes (a size above zero, used and free between zero and the size), and it is not one of these:
+
+- A Windows UNC path (`\\server\share`).
+- A network or container filesystem: `nfs`, `nfs4`, `cifs`, `smbfs`, `9p`, `autofs`, `overlay`, or any `fuse` type.
+- Read-only media: `cdfs`, `udf`, `iso9660`, `squashfs`.
+- A memory or kernel filesystem: `tmpfs`, `devtmpfs`, `proc`, `sysfs`.
+
+A drive whose filesystem type is blank is still recorded, because the agent reported a real mount point. Then:
+
+- Two mount points that name the same drive (`C:\` and `c:/`) count once.
+- Mount points that share one backing device count once. Breeze keeps the system drive if it is one of them, otherwise the shortest mount point. A Linux host with many bind mounts or btrfs subvolumes on one disk therefore records one drive, not hundreds.
+- At most **24** drives are recorded per device and report, system drive first.
+- A device keeps at most **64** drives in its list. When the list is full, a drive not recorded for more than 30 days is dropped, with its history, to make room for a new one. If no drive qualifies, the new drive is not recorded.
+
+---
+
+## Where you see it
+
+- **The device's Storage card.** Open a device, select the **Performance** tab, and scroll below the charts. The link `/devices/<id>#performance/storage` opens the tab and scrolls to the card. The **Storage history** link on the Hardware tab's **Disk Drives** card and the one beside the volume chips on the **Disk Cleanup** tab go to the same place.
+- **Analytics, Capacity Planning.** The **Storage runway** list ranks drives across all the organizations you can see by how soon they fill. See [The Storage runway list](#the-storage-runway-list).
+- **The Hardware Lifecycle report.** See [In the Hardware Lifecycle report](#in-the-hardware-lifecycle-report).
+- **Alerts.** The opt-in **Disk projected to fill** monitor. See [Alerts before a drive fills](#alerts-before-a-drive-fills).
+- **The AI assistant.** It answers disk-capacity questions from the same stored forecasts.
+
+### The Storage card
+
+The card has one block per drive, system drive first. The range buttons (**30d**, **90d**, **1y**, **All**; 90d by default) change the chart, not the forecast. Each block shows:
+
+- The drive, its filesystem and size, a usage bar and "_used_ used · _free_ free". When the device's latest disk report no longer includes the drive, the block shows its last recorded figures with "as of _date_" and a grey bar.
+- The forecast line (see [Reading a forecast](#reading-a-forecast)).
+- "At this pace: _size_ needed in 1 year, _size_ in 3 years" when there is a pace.
+- A chart of space used per day, a capacity line that steps when the drive is resized, a dotted line for estimated days, and a dashed projection for a drive that is filling. The projection stops where it meets the capacity line, or one year out. Ranges up to 120 days have day ticks; longer ones have month ticks with the year ("Sep 2026").
+
+A drive with no history yet reads "No volume history yet. It starts with the device's next disk report."
+
+### The Storage runway list
+
+Open **Analytics** and choose the **Capacity Planning** dashboard. The **Storage runway** list shows drives projected to fill, soonest first. It replaces the fleet-average capacity chart that used to be on this dashboard.
+
+| Column | Shows |
+|---|---|
+| **Device** | Links to the device's Storage card |
+| **Organization** | The organization, with the site below it |
+| **Volume** | The drive, with an **Estimated** badge when the forecast rests partly on estimated history |
+| **Used** | Space in use over the drive's size. "as of _date_" appears below when the forecast was computed more than a day ago |
+| **Pace** | Growth per month, for example "+4.2 GB/mo" |
+| **Projected full** | The date, with "(in N days)" up to 90 days out, "(due now)" when the date has passed, and the month alone beyond 90 days |
+
+**Fills within** chooses the window: **30 days**, **90 days** (the default), **180 days** or **All growing**. The list shows 25 rows per page. It leaves out decommissioned devices, Quick Support devices and devices waiting in an unassigned holding organization.
+
+When nothing qualifies, the list reads "No volumes are projected to fill in this window", with the number of drives still gathering history when there are any.
+
+<Aside type="note">
+  The list is filled by the nightly forecast at 00:33 UTC, and a drive needs 14 recorded days in the last 30 to get a stored forecast. After an upgrade the list stays empty for at least two weeks. A system drive can appear then with an estimated forecast; other drives need about three weeks of history before they show a trend.
+</Aside>
+
+---
+
+## Reading a forecast
+
+**Pace** is the typical week-over-week change in space used over the last 90 days. Breeze compares each day with the same day a week earlier and takes the middle value of those changes. A one-off cleanup or a large copy changes only a few of those comparisons, so it does not swing the pace, and a drive that grows only on backup night still shows its growth.
+
+**Projected full date** is today plus the current free space divided by the pace. The faster and slower weeks (the 75th and 25th percentile of the same changes) give an earliest and a latest date. The card shows that range when it spans 30 days or more.
+
+**Space needed** in one and three years is the space in use now plus the pace times 365 or 1,095 days. It answers "what size drive do I buy".
+
+Dates are shown to the day when they are 90 days out or less, and to the month beyond.
+
+A forecast is in one of five states:
+
+| State | When | The Storage card says |
+|---|---|---|
+| Gathering history | Fewer than 14 week-over-week comparisons, about three weeks of data | "Recording since _date_ · trend available in about N days" (or weeks) |
+| No recent data | Nothing recorded for the drive in more than 7 days | "No usage recorded since _date_" |
+| Filling | A steady positive pace, full within three years | "Filling at _size_ a month · full around _date_", with the range or "(as early as _date_)" when known. "Full now · filling at _size_ a month" when the date has passed |
+| No steady trend | The weekly changes swing both ways around a clear direction, or growth has stopped in the last four weeks | "No steady trend", or "No steady trend · could fill as early as _date_" |
+| Stable | No growth, shrinking, noise around zero, or full more than three years out | "Stable · _size_ a month", or "Stable · no measurable change" |
+
+Only a drive that is **Filling** appears in the Storage runway list and can raise an alert.
+
+On a Mac, the volumes of one APFS container share their free space. One of them carries the forecast and the others read "Shares space with _volume_, whose forecast covers both".
+
+---
+
+## What "estimated" means
+
+For the system drive only, the days before daily recording began are estimated from the system-drive metrics Breeze already kept. Each estimate assumes the drive was its current size. An estimated day that implies more free space than the drive's current size is left out.
+
+- **On the chart**, estimated days are a dotted line, with the note "Estimated from system-drive metrics before _date_".
+- **In a forecast**, estimated days are used only while the recorded days cannot produce a trend on their own, which is about the first three weeks. Such a forecast says "Estimate: uses system-drive metrics from before recording began" on the card and carries the **Estimated** badge in the Storage runway list.
+- **In alerts**, an estimated forecast never fires.
+
+---
+
+## Alerts before a drive fills
+
+The **Disk projected to fill** monitor raises an alert when a drive's forecast says it will fill within a number of days you choose. It is not a built-in monitor: nothing fires until you create one and attach it to a configuration policy. See [Monitors](/features/monitors/) for the general workflow.
+
+<Steps>
+1. Go to **Alerts → Monitors** and select **New monitor**.
+2. Choose the kind **Disk projected to fill**.
+3. Set **Projected to fill within (days)**: 1 to 365, 30 by default. The severity defaults to Medium.
+4. Leave **Auto-resolve** on. The editor turns it on for a new monitor of this kind, because an alert closes on its own only when auto-resolve is on.
+5. Save and attach the monitor to a configuration policy.
+</Steps>
+
+An alert is titled "_drive_ on _device_ is projected to fill within _N_ days", for example "D: on SRV-FILE01 is projected to fill within 30 days". Its message reads "_monitor name_: as of _day_, _drive_ on _device_ is projected to fill around _date_ (alert window _N_ days)". Both dates are UTC days written `YYYY-MM-DD`. The title names the window, not a countdown, so it stays true while the alert is open, and it is written once. While the drive is still projected to fill inside the alert window, the message is updated each night with the latest forecast, so its _day_ and _date_ stay current; see [Known limits](#known-limits).
+
+### When it fires and closes
+
+The monitor is checked once a day per organization, after the nightly forecast, for online and offline devices alike. It is never checked on the device heartbeat. There is one alert per drive.
+
+| The drive's forecast | Result |
+|---|---|
+| Filling, built from recorded days only, full within N days | The alert opens (or stays open) |
+| Filling, full in N + 1 to N + 7 days | No change: an open alert stays open, none opens |
+| Filling, but built on estimated history and full within N + 7 days | No change |
+| Filling, with no projected date | No change |
+| Filling, full more than N + 7 days out | Recovered |
+| Gathering history, no recent data, no steady trend or stable | Recovered |
+| No forecast any more (the drive was removed from the device's list, it stopped qualifying, or its forecast was not recomputed for more than 7 days) | The alert is retired, whatever auto-resolve says |
+
+A recovered alert closes only when the monitor's auto-resolve is on. A forecast that is one to seven days old, because a nightly run failed, is evaluated as it was stored, so a single failed night never closes an alert. During a maintenance window, a recovered or retired alert still closes, but no new alert opens.
+
+<Aside type="caution">
+  A drive that fills in one burst, or faster than a day, gives no warning here. Keep the built-in **Disk almost full** monitor attached as well.
+</Aside>
+
+---
+
+## Known limits
+
+- **No history before the upgrade** for drives other than the system drive. Nothing can recover it.
+- **Estimated history assumes today's size.** Some Linux systems reported their root filesystem as 100% full before a fix in an earlier release, and their estimated days carry that.
+- **A new drive letter or mount point starts a new history.** The old one stays on the card until retention removes it.
+- **Removable drives are kept out by how often they are seen**, not by type: a drive needs 14 recorded days in the last 30 to get a stored forecast, so it can appear in the Storage runway list, the report or an alert. A network drive mapped to a letter in the agent's own session looks like a local drive and cannot be told apart. The agent runs as a service and does not normally see a user's mapped drives.
+- **A device reporting more than 100 drives** has its disk report refused, so it has no disk inventory and no history.
+- **A drive that fills in one burst gives no warning.** Keep the **Disk almost full** monitor.
+- **Mac volumes in one APFS container show one forecast.** ZFS datasets in one pool are not grouped and may each show a forecast.
+- **The daily value is the first report of the UTC day**, so a spike that recovers the same day is not seen.
+- **A stored forecast can be older than last night.** If the nightly computation fails for a drive, that drive keeps its previous forecast and the Storage runway list shows "as of _date_". The device's Storage card always computes its forecast when you open it.
+- **An open alert's message is updated each night.** The title is written once. While the drive is still projected to fill inside the alert window, the message is updated each night with the latest forecast, with no new alert and no notification. An alert left open after its drive recovered (auto-resolve off) keeps its last message. A Partner API client that polls alerts sees each alert that is still updating as changed once a day.
+- **The policy Monitors tab cannot change the number of days.** Its override field does not apply to this monitor. Create a second monitor with a different number of days instead.
+- **Detaching the monitor leaves an open alert open.** Resolve it by hand. It is still retired if the drive's forecast goes away.
+- **The API and the AI assistant do not turn auto-resolve on.** A monitor they create without a value inherits auto-resolve from the organization, partner or built-in default (off).
+
+---
+
+## What filled it
+
+The Storage card shows how a drive filled over time. To find out what is using the space, and to clean it up, use the device's **Disk Cleanup** tab. See [Filesystem Analysis & Disk Cleanup](/features/filesystem-analysis/).
+
+---
+
+## In the Hardware Lifecycle report
+
+The [Hardware Lifecycle report](/features/reports/#hardware-lifecycle-report) has a **Storage** section, after **Other equipment we manage** and before **What we recommend**. It reads the forecasts the nightly job stored; generating the report computes nothing new.
+
+The section opens with "Projections as of _date_", the day the newest forecast in the report was computed. Then up to three tables, each left out when it is empty:
+
+- **Projected to fill within 90 days**
+- **Projected to fill in 91 to 180 days**
+- **Fastest-growing drives**: up to 10 other drives that are filling, fastest first. A drive with a steady trend that would take more than three years to fill reads "beyond 3 years".
+
+Each table lists up to 25 drives and ends with "and N more." when there are more. The columns are **Device** (with its site below), **Drive**, **In use / size**, **Growth** (per month), **Full**, **Needed in 1 year** and **Needed in 3 years**. **Full** reads like "14 Jan 2027 (in 42 days)" up to 90 days out, the month and year beyond, and "now" when the date is the report day or earlier. A forecast built partly on estimated history ends its **Full** cell with `*`, explained in a footnote.
+
+Instead of the tables, or above them:
+
+- "Storage forecasts are not available yet. Each drive needs about three weeks of daily history." when no drive in the report has a stored forecast, for example in the first weeks after an upgrade.
+- "No drives are projected to fill within 180 days." when neither of the first two tables has a drive.
+- "N drives are still gathering history." when some drives do not have enough history yet.
+
+**Which drives.** Drives on the devices of the report's organization, limited to the report's sites, and for a user limited to some sites, to those sites. Virtual machines are included. Decommissioned devices, Quick Support devices and devices waiting in an unassigned holding organization are left out. A drive whose stored forecast is more than 7 days older than the newest one in the report is left out of every table and count.
+
+**Dates count from the day the report was generated**, so a report opened or downloaded again later reads the same.
+
+**Where it appears.** In the report's PDF, downloaded from **Reports → Recent Runs**, in an emailed copy, and in the preview on the report's edit page (**Generate preview**). The preview shows only the sites you can see. The customer portal does not show the section: its Hardware Lifecycle page and its PDF leave it out. A report run before your server was upgraded to this release has no Storage section at all.
+
+---
+
+## For self-hosters
+
+| Item | Value |
+|---|---|
+| Retention | `DEVICE_VOLUME_USAGE_RETENTION_DAYS`, default `1095` (three years). See [Environment variables](/deploy/environment/#background-retention-sweeps) |
+| Nightly forecast | 00:33 UTC. Reads the last 90 days of history for each drive |
+| Nightly retention | 01:53 UTC. Always deletes; there is no report-only mode |
+| Recording switch | None. Recording is always on |
+| New database tables | `device_volumes` (one row per drive) and `device_volume_usage_daily` (one row per drive per day) |
+
+`DEVICE_VOLUME_USAGE_RETENTION_DAYS` accepts 365 to 3650. A value below 365 is raised to 365 and a value above 3650 is lowered to 3650, each with a warning in the API log. A value that is empty, zero, negative or not a number uses the default, 1095.
+
+**Size (estimate, not measured).** About 23 to 31 MB of history per 100 agents per year, assuming three recorded drives per agent. That is 109,500 rows a year at about 210 to 285 bytes each, including the table's indexes.
+
+**The forecast job.** At 00:33 UTC the job lists every organization with recorded drives and computes each one's forecasts, one organization at a time. A drive gets a stored forecast only when it was recorded on at least 14 of the last 30 days. If computing or saving one drive's forecast fails, that drive keeps its previous forecast. If the database is unreachable, or reading an organization's drives fails, that organization's run fails and is retried once; its alerts are checked again after the next successful run. After each organization's forecasts are written, the Disk projected to fill check runs for it.
+
+---
+
+## API reference
+
+### `GET /devices/:id/disks/history`
+
+Every drive in the device's list, with its daily series and a forecast computed on read. Requires `devices.read` and an `organization`, `partner` or `system` scope, plus access to the device's site.
+
+| Parameter | Description |
+|---|---|
+| `range` | `30d`, `90d`, `1y` or `all`. Default `90d`. `all` covers up to 3650 days |
+| `startDate`, `endDate` | A custom window as `YYYY-MM-DD`, given together and not with `range`. At most 3650 days |
+
+The response is `{ data, startDate, endDate }`. Each item in `data` carries `volumeId`, `volumeKey`, `mountPoint`, `fsType`, `isSystemVolume`, `current` (size, used and free in bytes from the latest disk report, or `null`), `firstRecordedOn`, `lastRecordedOn`, `series` (one point per day: `day`, `totalBytes`, `usedBytes`, `freeBytes`, `estimated`; estimated points carry free space only), `forecast` and `sharesCapacityWith`. `forecast` holds `state` (`insufficient_history`, `stale`, `growing`, `variable` or `stable`), `paceBytesPerDay`, `projectedFullOn`, `earliestFullOn`, `latestFullOn`, `basisDays`, `usesEstimatedHistory`, `needBytes1y`, `needBytes3y` and `daysUntilTrend`. It is `null` when another volume of the same APFS container carries the forecast; `sharesCapacityWith` then names that volume.
+
+### `GET /analytics/storage-runway`
+
+Drives whose stored forecast is growing, soonest to fill first, across the organizations, sites and devices you can access. Requires `devices.read` and an `organization`, `partner` or `system` scope.
+
+| Parameter | Description |
+|---|---|
+| `withinDays` | `30`, `90`, `180` or `all`. Default `90` |
+| `orgId` | Limit to one organization |
+| `page` | Page number, default `1` |
+| `limit` | Rows per page, 1 to 100, default `50` |
+
+The response is `{ data, pagination: { page, limit, total }, gatheringCount }`. Each row carries `volumeId`, `deviceId`, `deviceName`, `orgId`, `orgName`, `siteId`, `siteName`, `mountPoint`, `totalBytes`, `freeBytes`, `paceBytesPerDay`, `projectedFullOn`, `earliestFullOn`, `usesEstimatedHistory` and `computedFor` (the UTC day the stored forecast was computed for). `gatheringCount` is the number of drives in scope still gathering history.
+
+`GET /analytics/capacity` still exists and still answers CPU and memory questions for the AI assistant, but the Analytics dashboard no longer calls it.
+
+### AI assistant
+
+- `query_analytics` with `capacity_predictions` answers disk questions (`metricType` `disk` or omitted) from the stored forecasts: every growing drive in scope, soonest first, with the number still gathering history. CPU and memory answers are unchanged.
+- `get_device_details` includes `volumeForecasts`: each drive's stored forecast, soonest to fill first, up to 16, with `volumeForecastCount`.
+- Mount points and device, organization and site names in these answers are passed to the assistant as data, never as instructions.
+
+---
+
+## Related
+
+- [Performance Metrics](/features/performance-metrics/): the Performance tab the Storage card sits on.
+- [Monitors](/features/monitors/): creating and attaching the Disk projected to fill monitor.
+- [Filesystem Analysis & Disk Cleanup](/features/filesystem-analysis/): what is using the space.
+- [AI Insights](/features/ml-insights/#capacity-forecasting): the Capacity Planning dashboard.

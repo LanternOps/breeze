@@ -38,6 +38,9 @@ vi.mock('./TicketPrioritiesTab', () => ({
 vi.mock('./InboundEmailCard', () => ({
   default: () => <div data-testid="stub-inbound-email-card">InboundStub</div>
 }));
+vi.mock('./AiReplyDisclosureCard', () => ({
+  default: () => <div data-testid="stub-ai-reply-disclosure-card">DisclosureStub</div>
+}));
 vi.mock('./M365MailboxCard', () => ({
   default: () => <div data-testid="m365-mailbox-card">MailboxStub</div>
 }));
@@ -147,6 +150,14 @@ describe('TicketingSettingsTabs', () => {
     await userEvent.click(screen.getByTestId('ticketing-tab-timeTracking'));
     expect(screen.getByTestId('ticketing-tab-panel-timeTracking')).toBeInTheDocument();
     expect(screen.getByText('Time capture')).toBeInTheDocument();
+  });
+
+  it('mounts the AI reply disclosure card above the inbound card on the email tab', async () => {
+    renderWithPartnerScope();
+    await userEvent.click(screen.getByTestId('ticketing-tab-email'));
+    const disclosure = screen.getByTestId('stub-ai-reply-disclosure-card');
+    const inbound = screen.getByTestId('stub-inbound-email-card');
+    expect(disclosure.compareDocumentPosition(inbound) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('hides the mailbox settings surface without ticket_mailbox read permission', async () => {

@@ -1,6 +1,6 @@
 {
-  "title": "Aprovações",
-  "description": "Analise as ações de alto impacto que aguardam sua decisão.",
+  "title": "Aprovações de ações",
+  "description": "Analise as ações de IA e outras solicitações de alto impacto que aguardam sua decisão.",
   "loading": "Carregando aprovações…",
   "loadError": "Não foi possível carregar as aprovações. Tente novamente.",
   "retry": "Tentar novamente",
@@ -90,6 +90,11 @@
     "codeThrottled": "Muitos códigos foram tentados. Aguarde alguns minutos e tente novamente.",
     "codeUnavailable": "Não é possível verificar códigos no momento. Tente novamente em instantes.",
     "codeNotPermitted": "Sua organização não permite códigos do app autenticador para isso. Saia, entre novamente com o seu segundo fator e depois aprove.",
+    "reauthRequired": "Esta é uma solicitação crítica. Confirme que é você com a sua senha ou com um código do seu app autenticador e aprove novamente.",
+    "reauthElsewhere": "Esta é uma solicitação crítica. Aprove-a na página Aprovações, onde você pode confirmar a sua senha ou um código do seu app autenticador.",
+    "passwordRejected": "Essa senha não foi aceita. Verifique-a e tente novamente.",
+    "passwordThrottled": "Muitas tentativas de senha. Aguarde alguns minutos e tente novamente.",
+    "passwordUnavailable": "Não é possível verificar a sua senha no momento. Tente novamente em instantes.",
     "batchMfaRequired": "Aprovar estas solicitações em conjunto exige uma sessão iniciada com autenticação multifator. Aprove cada solicitação separadamente com um código do seu app autenticador, ou saia e entre novamente com o seu segundo fator.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
     "verificationFailed": "A verificação foi cancelada ou falhou. Tente novamente.",
@@ -107,6 +112,15 @@
     "label": "Código do seu app autenticador",
     "hint": "Cada código funciona uma única vez e é verificado somente para esta aprovação.",
     "spent": "O código digitado já foi usado. Para aprovar novamente, digite o próximo código do seu app autenticador."
+  },
+  "reauth": {
+    "passwordLabel": "Sua senha, para aprovar uma solicitação crítica",
+    "codeLabel": "Código do seu app autenticador, para aprovar uma solicitação crítica",
+    "usePassword": "Usar sua senha",
+    "useCode": "Usar um código do autenticador",
+    "hint": "Verificado somente para esta aprovação e não salvo.",
+    "unavailable": "Solicitações críticas exigem a sua senha ou um código de um app autenticador, e esta conta não tem nenhum dos dois. Configure um app autenticador no seu perfil e aprove novamente.",
+    "openProfile": "Abrir perfil"
   },
   "registerDevice": "Registrar dispositivo",
   "alwaysAllow": {
@@ -207,5 +221,6 @@
       "expired": "Expirada",
       "cancelled": "Cancelada"
     }
-  }
+  },
+  "ticketLink": "Chamado {{number}}"
 }

@@ -30,6 +30,7 @@ import { METRIC_ANOMALY_V1_SHADOW_VERSION } from '../services/metricAnomalies';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import { resolveAnalyticsDateWindow, resolveAnalyticsOrgScope } from './analyticsQueryScope';
+import { analyticsStorageRunwayRoutes } from './analyticsStorageRunway';
 export const analyticsRoutes = new Hono();
 const requireAnalyticsRead = requirePermission(
   PERMISSIONS.DEVICES_READ.resource,
@@ -457,6 +458,11 @@ const executiveSummarySchema = z.object({
 });
 
 analyticsRoutes.use('*', authMiddleware);
+
+// GET /storage-runway (disk space over time, spec §7.2): mounted after the
+// auth middleware so it inherits authentication; it applies its own scope,
+// permission and site/device restrictions.
+analyticsRoutes.route('/', analyticsStorageRunwayRoutes);
 
 // ============================================
 // ANALYTICS QUERIES

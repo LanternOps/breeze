@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, utf8MaxBytes } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -61,6 +61,7 @@ import {
   SYSTEM_CLEANUP_ACTION_IDS,
 } from '@breeze/shared/validators';
 import { aiRunContextInputShape } from './scriptRunRequest';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
 import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
@@ -555,11 +556,16 @@ export const wispSpecialistRequestSchema = z.strictObject({
   pinnedDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 
+// AI-run helpdesk loop W06 (#4176): the ticket_ai_reply carrier's arguments.
+export { ticketReplyIntentSchema };
+
 // Tool schemas
 export const toolInputSchemas: Record<string, z.ZodType> = {
   // Wisp W07 specialists.
   launch_specialist: launchSpecialistInputSchema,
   wisp_specialist_request: wispSpecialistRequestSchema,
+  // AI-run helpdesk loop W06: the human-only reply approval carrier.
+  ticket_ai_reply: ticketReplyIntentSchema,
   // Wisp W03 memory (services/wisp/memoryTools.ts).
   recall: z.object(recallShape),
   remember: rememberInputSchema,
@@ -884,6 +890,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     ...pageZodShape(18, 100),
     // draft (P2-4): which ticket_drafts kind this proposal is.
     kind: z.enum(['reply', 'resolution_note']).optional(),
+    // draft (W01, #4176): what a reply draft does. The triage finisher passes
+    // the proposal's class through (already coerced to the closed list);
+    // a missing one stores 'other'. Ignored on a resolution note.
+    replyClass: z.enum(TICKET_REPLY_CLASSES).optional(),
     isPublic: z.boolean().optional(),
     pendingReason: z.string().max(500).optional(),
     timeEntryId: uuid.optional(),
@@ -1047,13 +1057,24 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   // Creation sets it from the authenticated org and rejects
   // `args.orgId !== intent.orgId`; the executor re-asserts the same equality
   // under the graduation lock before writing. See aiToolsAiAgentGovernance.ts.
-  // Keys mirror the tool's advertised input_schema exactly; a key Zod does not
-  // know is refused as an unknown argument (#11861; was stripped, #2814).
+  // Keys mirror the tool's advertised input_schema, plus the server-only
+  // `lane` (set by the promote route, re-validated at release, never
+  // advertised; a model that sends it is told where to request a Wisp
+  // promotion, aiSdkToolArgGuard.ts). A key Zod does not know is refused as
+  // an unknown argument (#11861; was stripped, #2814).
   manage_ai_agents: z.object({
     action: z.enum(['authorize_supervised_key']),
     kind: z.enum(AI_AGENT_ACTING_KINDS),
     opKey: z.string().min(3).max(120),
     orgId: uuid,
+    // #12956 W03a (plan D7): the promotion lane, carried in the intent's
+    // arguments. The release re-validates the stored arguments here, so a
+    // Wisp-lane intent (`lane: 'wisp'`) must pass. Absent = the ordinary lane;
+    // the promote route adds it only for the Wisp lane. Validated, never
+    // advertised (aiToolsAiAgentGovernance.ts, aiAgentSdkTools.ts): only the
+    // promote route may file a Wisp lane (createActionIntent refuses it from
+    // any tool call).
+    lane: z.enum(WISP_PROMOTION_LANES).optional(),
   }),
 
   // operator_plan (Recipe Library spec 6.4): never model-callable; the schema

@@ -976,6 +976,48 @@ describe('snapshot routes', () => {
     ]);
   });
 
+  it('GET /snapshots exposes backupKind, vmName, vmId and vtpm from metadata (#13125 W05a)', async () => {
+    selectMock.mockReturnValueOnce(chainMock([
+      makeSnapshot({
+        metadata: {
+          backupKind: 'hyperv_checkpoint',
+          vmName: 'APP01',
+          vmId: '9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59',
+          vtpm: true,
+        },
+      }),
+      makeSnapshot({ id: 'snapshot-2', snapshotId: 'snap-2', metadata: { backupKind: 'hyperv_export', vmName: 'APP02' } }),
+      makeSnapshot({ id: 'snapshot-3', snapshotId: 'snap-3', metadata: {} }),
+      makeSnapshot({
+        id: 'snapshot-4',
+        snapshotId: 'snap-4',
+        metadata: { backupKind: 42, vmName: '', vmId: 'not-a-guid', vtpm: 'yes' },
+      }),
+      makeSnapshot({ id: 'snapshot-5', snapshotId: 'snap-5', metadata: null }),
+    ]));
+
+    const res = await app.request('/backup/snapshots', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const pick = (row: Record<string, unknown>) => ({
+      backupKind: row.backupKind,
+      vmName: row.vmName,
+      vmId: row.vmId,
+      vtpm: row.vtpm,
+    });
+    expect(body.data.map(pick)).toEqual([
+      { backupKind: 'hyperv_checkpoint', vmName: 'APP01', vmId: '9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59', vtpm: true },
+      { backupKind: 'hyperv_export', vmName: 'APP02', vmId: null, vtpm: null },
+      { backupKind: null, vmName: null, vmId: null, vtpm: null },
+      { backupKind: null, vmName: null, vmId: null, vtpm: null },
+      { backupKind: null, vmName: null, vmId: null, vtpm: null },
+    ]);
+  });
+
   it('exposes each snapshot\'s integrity status so restore screens can label it', async () => {
     selectMock.mockReturnValueOnce(chainMock([
       makeSnapshot({ integrityStatus: 'attested' }),

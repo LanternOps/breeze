@@ -13,11 +13,21 @@ import {
   capacityPredictions,
   executiveSummaries,
   metricRollups,
+  deviceVolumes,
+  devices,
 } from '../db/schema';
 import { eq, and, desc, asc, inArray, gte, sql, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
-import { deviceScopeCondition, resolveSiteAllowedDeviceIds, SITE_SCOPE_EMPTY_NOTE } from './aiToolsSiteScope';
+import {
+  deviceScopeCondition,
+  resolveSiteAllowedDeviceIds,
+  SITE_SCOPE_EMPTY_NOTE,
+  siteAllowlistOf,
+  siteScopeCondition,
+} from './aiToolsSiteScope';
+import { utcDay } from './deviceVolumeHistory';
+import { listStorageRunway } from './storageRunway';
 import { slaDefinitionOutOfScope, slaScopeNarrowed } from './slaSiteScope';
 
 type AnalyticsHandler = (input: Record<string, unknown>, auth: AuthContext) => Promise<string>;
@@ -267,6 +277,40 @@ export function registerAnalyticsTools(aiTools: Map<string, AiTool>): void {
 
       if (action === 'capacity_predictions') {
         const metricType = typeof input.metricType === 'string' ? input.metricType.toLowerCase() : undefined;
+
+        // Disk (and an absent metricType, which always meant disk) answers from
+        // the nightly per-volume stored forecasts, the same read as the
+        // Analytics storage runway (#13096, spec §7.3). The caller's org, site
+        // and exact-device axes go in as SQL and apply to the rows and counts.
+        if (metricType === undefined || metricType === 'disk') {
+          const allowedSites = siteAllowlistOf(auth);
+          if (allowedSites?.length === 0) {
+            return JSON.stringify({ capacityPredictions: [], showing: 0, scopeNote: SITE_SCOPE_EMPTY_NOTE });
+          }
+          if (auth.allowedDeviceIds?.length === 0) {
+            return JSON.stringify({ capacityPredictions: [], showing: 0 });
+          }
+          const runway = await listStorageRunway({
+            scope: [
+              orgWhere(auth, deviceVolumes.orgId),
+              siteScopeCondition(auth, devices.siteId),
+              deviceScopeCondition(auth, deviceVolumes.deviceId),
+              typeof input.deviceId === 'string' ? eq(deviceVolumes.deviceId, input.deviceId) : undefined,
+            ],
+            withinDays: 'all',
+            page: 1,
+            limit,
+            today: utcDay(new Date()),
+          });
+          return JSON.stringify({
+            source: 'volume_forecasts',
+            capacityPredictions: runway.data,
+            showing: runway.data.length,
+            total: runway.pagination.total,
+            gatheringCount: runway.gatheringCount,
+          });
+        }
+
         const conditions: SQL[] = [];
         const oc = orgWhere(auth, capacityPredictions.orgId);
         if (oc) conditions.push(oc);

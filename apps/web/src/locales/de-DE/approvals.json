@@ -1,6 +1,6 @@
 {
-  "title": "Genehmigungen",
-  "description": "Prüfen Sie Aktionen mit großer Auswirkung, die auf Ihre Entscheidung warten.",
+  "title": "Aktionsfreigaben",
+  "description": "Prüfen Sie KI-Aktionen und andere folgenreiche Anfragen, die auf Ihre Entscheidung warten.",
   "loading": "Genehmigungen werden geladen…",
   "loadError": "Genehmigungen konnten nicht geladen werden. Versuchen Sie es erneut.",
   "retry": "Erneut versuchen",
@@ -90,6 +90,11 @@
     "codeThrottled": "Es wurden zu viele Codes versucht. Warten Sie einige Minuten und versuchen Sie es erneut.",
     "codeUnavailable": "Codes können derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
     "codeNotPermitted": "Ihre Organisation erlaubt hierfür keine Authenticator-Codes. Melden Sie sich ab, melden Sie sich erneut mit Ihrem zweiten Faktor an und genehmigen Sie dann.",
+    "reauthRequired": "Dies ist eine kritische Anfrage. Bestätigen Sie, dass Sie es sind, mit Ihrem Passwort oder einem Code aus Ihrer Authenticator-App, und genehmigen Sie dann erneut.",
+    "reauthElsewhere": "Dies ist eine kritische Anfrage. Genehmigen Sie sie auf der Seite „Genehmigungen“, wo Sie Ihr Passwort oder einen Code aus Ihrer Authenticator-App bestätigen können.",
+    "passwordRejected": "Dieses Passwort wurde nicht akzeptiert. Prüfen Sie es und versuchen Sie es erneut.",
+    "passwordThrottled": "Zu viele Passwortversuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
+    "passwordUnavailable": "Ihr Passwort kann derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
     "batchMfaRequired": "Für die gemeinsame Genehmigung dieser Anfragen ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Genehmigen Sie jede Anfrage einzeln mit einem Code aus Ihrer Authenticator-App, oder melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "verificationFailed": "Die Überprüfung wurde abgebrochen oder ist fehlgeschlagen. Versuchen Sie es erneut.",
@@ -107,6 +112,15 @@
     "label": "Code aus Ihrer Authenticator-App",
     "hint": "Jeder Code gilt nur einmal und wird nur für diese Genehmigung geprüft.",
     "spent": "Der eingegebene Code wurde bereits verwendet. Geben Sie zum erneuten Genehmigen den nächsten Code aus Ihrer Authenticator-App ein."
+  },
+  "reauth": {
+    "passwordLabel": "Ihr Passwort, um eine kritische Anfrage zu genehmigen",
+    "codeLabel": "Code aus Ihrer Authenticator-App, um eine kritische Anfrage zu genehmigen",
+    "usePassword": "Stattdessen Ihr Passwort verwenden",
+    "useCode": "Stattdessen einen Authenticator-Code verwenden",
+    "hint": "Wird nur für diese Genehmigung geprüft und nicht gespeichert.",
+    "unavailable": "Für kritische Anfragen werden Ihr Passwort oder ein Code aus einer Authenticator-App benötigt, und für dieses Konto ist beides nicht vorhanden. Richten Sie in Ihrem Profil eine Authenticator-App ein und genehmigen Sie dann erneut.",
+    "openProfile": "Profil öffnen"
   },
   "registerDevice": "Gerät registrieren",
   "alwaysAllow": {
@@ -207,5 +221,6 @@
       "expired": "Abgelaufen",
       "cancelled": "Abgebrochen"
     }
-  }
+  },
+  "ticketLink": "Ticket-Nr. {{number}}"
 }

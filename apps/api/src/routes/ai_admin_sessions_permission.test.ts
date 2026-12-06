@@ -130,6 +130,9 @@ describe('GET /ai/admin/sessions permission gate (SR5-09)', () => {
   it.each([
     '/ai/admin/security-events',
     '/ai/admin/tool-executions',
+    // #12421 W04: the tool-discovery report reads the same ledgers plus the
+    // users' search queries, so it carries the same gate.
+    '/ai/admin/tool-discovery',
   ])('denies organizations:read before database access on %s', async (path) => {
     currentAuth = authWith([{ resource: 'organizations', action: 'read' }]);
 

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONCERN_PROPOSAL_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
+import { CONCERN_PROPOSAL_STATES, PROPOSAL_VERIFICATION_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 const api = vi.hoisted(() => ({
@@ -10,7 +10,12 @@ const api = vi.hoisted(() => ({
   resolveWispConcern: vi.fn(),
   feedbackWispConcern: vi.fn(),
 }));
-vi.mock('../../lib/wispConcernsApi', () => api);
+const wire = vi.hoisted(() => ({ needsYouCount: null as unknown }));
+// The panel reads through loadWispConcerns (concerns + the server's count, #12946); these cases drive the list.
+vi.mock('../../lib/wispConcernsApi', () => ({
+  ...api,
+  loadWispConcerns: async (...a: unknown[]) => ({ concerns: await api.listWispConcerns(...a), needsYouCount: wire.needsYouCount }),
+}));
 // The real button is covered by WispTalkButton.test.tsx; here only what the card hands it.
 vi.mock('../wisp/WispTalkButton', () => ({
   default: (props: Record<string, unknown>) => <button type="button" data-testid="wisp-concern-discuss" data-props={JSON.stringify(props)} />,
@@ -41,6 +46,7 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
+  wire.needsYouCount = null;
   chat.wisp = { grantId: 'g1', status: 'active' };
   api.listWispConcerns.mockResolvedValue([]);
   api.snoozeWispConcern.mockResolvedValue(undefined);
@@ -512,6 +518,109 @@ describe('WispConcernsPanel: what became of the proposal (#12956)', () => {
   });
 });
 
+describe('WispConcernsPanel: whether the fix held, and why an approved fix was not run (#12956 W02)', () => {
+  const LABEL = 'Restart service "Spooler" on KIOSK-01';
+  const SIGNATURE = 'manage_services(deviceId=6eae0f70-0000-4000-8000-000000000000, action=restart, serviceName=Spooler)';
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const text = () => screen.getByTestId('wisp-concern-proposal-text-a').textContent ?? '';
+  /** No key, no op key, no uuid, no `snake_case` code: text for a person. */
+  const expectPersonText = (s: string) => {
+    expect(s).not.toMatch(/wispConcerns\./);
+    expect(s).not.toMatch(/manage_services|restart\b:/);
+    expect(s).not.toMatch(UUID);
+    expect(s).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+  };
+
+  it.each(PROPOSAL_VERIFICATION_STATES)('a done card with verification %s says so in words, with the action label', async (verification) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'done', verification, targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    const line = screen.getByTestId('wisp-concern-verification-a');
+    expect(line).toHaveAttribute('data-verification', verification);
+    expect(text()).toContain(LABEL);
+    expect(text()).not.toContain(SIGNATURE);
+    expectPersonText(text());
+  });
+
+  it('every verification state reads differently', async () => {
+    const seen = new Set<string>();
+    for (const verification of PROPOSAL_VERIFICATION_STATES) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', verification, actionLabel: LABEL }) })]);
+      seen.add(text());
+      cleanup();
+    }
+    expect(seen.size).toBe(PROPOSAL_VERIFICATION_STATES.length);
+  });
+
+  it('held, did not hold and could not tell are each stated plainly', async () => {
+    const said = async (verification: string) => {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', verification, actionLabel: LABEL }) })]);
+      const s = text();
+      cleanup();
+      return s;
+    };
+    expect(await said('held')).toMatch(/It held\./);
+    expect(await said('did_not_hold')).toMatch(/did not hold/);
+    expect(await said('unknown')).toMatch(/could not tell/);
+  });
+
+  it('a done card from an older API (no verification) shows no verification line', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', actionLabel: LABEL }) })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).toContain(LABEL);
+  });
+
+  it.each(CONCERN_PROPOSAL_STATES.filter((s) => s !== 'done'))('a %s card never shows a verification line, whatever the wire says', async (state) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state, verification: 'held', refusal: state === 'refused' ? 'create_refused' : null, actionLabel: LABEL }),
+    })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).not.toMatch(/held/i);
+  });
+
+  it('service running: the card says the approved restart was not run because the service was running', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'not_run', notRun: 'service_running', targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-a')).toHaveAttribute('data-not-run', 'service_running');
+    expect(text()).toBe(`Not run: ${LABEL}. The service was running when it was approved.`);
+    expectPersonText(text());
+  });
+
+  it('unconfirmed: the card says monitoring could not confirm the service was down', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'not_run', notRun: 'unconfirmed', targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-a')).toHaveAttribute('data-not-run', 'unconfirmed');
+    expect(text()).toBe(`Not run: ${LABEL}. Monitoring could not confirm the service was down at release.`);
+    expectPersonText(text());
+  });
+
+  it('a not-run card whose reason this build does not know still says it was not run, and nothing was sent', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun: 'cosmic_rays', actionLabel: LABEL }) })]);
+    expect(text()).toMatch(/^Not run: /);
+    expect(text()).toMatch(/nothing was sent/i);
+    expect(text()).not.toContain('cosmic_rays');
+    expectPersonText(text());
+  });
+
+  it('the not-run reasons and the fallback each read differently', async () => {
+    const seen = new Set<string>();
+    for (const notRun of ['service_running', 'unconfirmed', null]) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun, actionLabel: LABEL }) })]);
+      seen.add(text());
+      cleanup();
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('a not-run card never claims the fix ran or held', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun: 'unconfirmed', verification: 'held', actionLabel: LABEL }) })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).not.toMatch(/Wisp did|held/i);
+  });
+});
+
 describe('WispConcernsPanel: a digest review lists the concerns behind it first (#12956)', () => {
   it('lists the reviewed concerns first, in the digest order, under their own heading, each with its proposal state', async () => {
     api.listWispConcerns.mockResolvedValue([
@@ -579,5 +688,39 @@ describe('WispConcernsPanel: a digest review lists the concerns behind it first 
       standIn.uninstall();
       window.history.pushState({}, '', '/');
     }
+  });
+});
+
+describe('WispConcernsPanel: rolled-up concerns and the count (#12946)', () => {
+  const kid = (id: string) => concern(id, 'low', { subject: { kind: 'device', id: 'dev-' + id } });
+  const parent = (extra: Record<string, unknown> = {}) => concern('P', 'low', {
+    subject: { kind: 'incident', id: 'inc-1' }, summary: '3 devices: defender signatures stale',
+    evidence: { rollup: 'device_pattern' }, childConcernIds: ['k1', 'k2', 'k3'], ...extra,
+  });
+  const topLevelIds = (group: HTMLElement) =>
+    [...group.querySelectorAll(':scope > ul > [data-testid="wisp-concern-row"]')].map((r) => r.getAttribute('data-concern-id'));
+
+  it("a rollup parent's children are listed under it, not beside it", async () => {
+    await mountWith([parent(), kid('k1'), kid('k2'), kid('k3'), concern('solo', 'low')]);
+    expect(topLevelIds(screen.getByTestId('wisp-concerns-group-low'))).toEqual(['P', 'solo']);
+    const children = screen.getByTestId('wisp-concern-children-P');
+    expect(within(children).getAllByTestId('wisp-concern-row').map((r) => r.getAttribute('data-concern-id'))).toEqual(['k1', 'k2', 'k3']);
+    // Every row is still on the page, once.
+    expect(screen.getAllByTestId('wisp-concern-row')).toHaveLength(5);
+  });
+
+  it('a snoozed parent folds nothing, as in the brief: its children stand on their own', async () => {
+    await mountWith([parent({ status: 'snoozed' }), kid('k1'), kid('k2'), kid('k3')]);
+    expect(topLevelIds(screen.getByTestId('wisp-concerns-group-low'))).toEqual(['P', 'k1', 'k2', 'k3']);
+    expect(screen.queryByTestId('wisp-concern-children-P')).toBeNull();
+  });
+
+  it("hands the host each load's concerns with the server's count", async () => {
+    const count = { total: 250, bySeverity: { high: 0, medium: 0, low: 250, info: 0 } };
+    wire.needsYouCount = count;
+    api.listWispConcerns.mockResolvedValue([concern('a', 'low')]);
+    const onLoaded = vi.fn();
+    render(<WispConcernsPanel grantId="g1" threadId="t1" onLoaded={onLoaded} />);
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledWith([expect.objectContaining({ id: 'a' })], count));
   });
 });

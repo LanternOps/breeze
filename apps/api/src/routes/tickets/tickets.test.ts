@@ -103,6 +103,7 @@ vi.mock('../../middleware/auth', async () => ({
   },
   requirePermission: () => async (_c: any, next: any) => next(),
   requireMfa: () => async (_c: any, next: any) => next(),
+  requireInteractiveSession: () => async (_c: any, next: any) => next(),
   // Real implementation, not a re-implementation: siteAccessCheck is a pure
   // function and the single source of truth for site-allowlist semantics —
   // re-exporting it keeps these route tests honest if those semantics change.
@@ -183,6 +184,7 @@ vi.mock('../../db', () => ({
   }
 }));
 vi.mock('../../db/schema', () => ({
+  actionIntents: { id: 'action_intents.id', orgId: 'action_intents.org_id', decidedByUserId: 'action_intents.decided_by_user_id' },
   tickets: {
     id: 'id', orgId: 'orgId', partnerId: 'partnerId', status: 'status',
     priority: 'priority', assignedTo: 'assignedTo', categoryId: 'categoryId',
@@ -570,6 +572,25 @@ describe('GET /tickets', () => {
 describe('POST /tickets', () => {
   beforeEach(() => { vi.clearAllMocks(); resetAuth(); });
 
+  it('W03: a create stamps technician for an interactive session and api for an API key', async () => {
+    serviceMocks.createTicket.mockResolvedValue({ id: 't-1', internalNumber: 'T-2026-0001' });
+    const post = () => makeApp().request('/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, subject: 'Printer offline', deviceLinkSource: 'alert', requesterVerification: 'matched_contact' })
+    });
+    authRef.current = { ...authRef.current, principal: { kind: 'user_session' } } as typeof authRef.current;
+    expect((await post()).status).toBe(201);
+    const sessionInput = serviceMocks.createTicket.mock.calls.at(-1)![0];
+    expect(sessionInput.deviceLinkSource).toBe('technician');
+    // The HTTP schema drops a client-sent verification; the service derives it.
+    expect(sessionInput).not.toHaveProperty('requesterVerification');
+
+    authRef.current = { ...authRef.current, principal: { kind: 'api_key' } } as typeof authRef.current;
+    expect((await post()).status).toBe(201);
+    expect(serviceMocks.createTicket.mock.calls.at(-1)![0].deviceLinkSource).toBe('api');
+  });
+
   it('creates via ticketService and returns 201', async () => {
     serviceMocks.createTicket.mockResolvedValue({ id: 't-1', internalNumber: 'T-2026-0001' });
     const res = await makeApp().request('/tickets', {
@@ -894,6 +915,26 @@ describe('GET /tickets/:id — scoped pre-check', () => {
     expect(body.data.orgName).toBeNull();
     expect(body.data.deviceHostname).toBeNull();
     expect(body.data.assigneeName).toBeNull();
+  });
+
+  it('detail comments carry replyApprovedByName for an AI reply and null otherwise', async () => {
+    const now = new Date().toISOString();
+    dbSelectMock
+      .mockResolvedValueOnce([STUB_TICKET])  // scoped ticket lookup
+      .mockResolvedValueOnce([])             // decoration query
+      .mockResolvedValueOnce([               // comments query
+        { id: 'c-ai', ticketId: TICKET_ID, content: 'hello', deletedAt: null, editedAt: null, createdAt: now, isPublic: true, originPrincipalKind: 'ai_agent', replyIntentId: 'intent-1' },
+        { id: 'c-tech', ticketId: TICKET_ID, content: 'hi', deletedAt: null, editedAt: null, createdAt: now, isPublic: true, originPrincipalKind: 'user', replyIntentId: null }
+      ])
+      .mockResolvedValueOnce([])             // attachments
+      .mockResolvedValueOnce([{ id: 'intent-1', name: 'Tess Tech' }]) // reply approver lookup
+      .mockResolvedValue([]);
+
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`);
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries((await res.json()).data.comments.map((c: { id: string }) => [c.id, c]));
+    expect(byId['c-ai'].replyApprovedByName).toBe('Tess Tech');
+    expect(byId['c-tech'].replyApprovedByName).toBeNull();
   });
 
   it('returns soft-deleted comments to staff as tombstones with empty content', async () => {
@@ -1496,7 +1537,7 @@ describe('PATCH /tickets/:id — delegates to updateTicketFields', () => {
     expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
       TICKET_ID,
       expect.objectContaining({ subject: 'Updated subject' }),
-      expect.objectContaining({ userId: 'u-1' })
+      expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
     );
   });
 
@@ -1527,7 +1568,7 @@ describe('PATCH /tickets/:id — delegates to updateTicketFields', () => {
     });
     expect(res.status).toBe(200);
     expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
-      TICKET_ID, { budgetMinutes: 60, budgetAmount: '250.00' }, expect.objectContaining({ userId: 'u-1' }),
+      TICKET_ID, { budgetMinutes: 60, budgetAmount: '250.00' }, expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
     );
   });
 
@@ -1638,7 +1679,35 @@ describe('PATCH /tickets/:id — delegates to updateTicketFields', () => {
       expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
         TICKET_ID,
         expect.objectContaining({ deviceId: DEVICE_ID }),
-        expect.objectContaining({ userId: 'u-1' })
+        expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
+    );
+    });
+
+    it('W03: an interactive session stamps technician; an API key stamps api', async () => {
+      dbSelectMock.mockResolvedValueOnce([{ ...STUB_TICKET, orgId: 'org-1' }]);
+      serviceMocks.updateTicketFields.mockResolvedValue({ ...STUB_TICKET, deviceId: DEVICE_ID });
+      authRef.current = { ...authRef.current, principal: { kind: 'user_session' } } as typeof authRef.current;
+      const res = await makeApp().request(`/tickets/${TICKET_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: DEVICE_ID })
+      });
+      expect(res.status).toBe(200);
+      expect(serviceMocks.updateTicketFields).toHaveBeenLastCalledWith(
+        TICKET_ID, expect.objectContaining({ deviceId: DEVICE_ID }), expect.objectContaining({ userId: 'u-1' }),
+        undefined, { deviceLinkSource: 'technician' },
+      );
+
+      dbSelectMock.mockResolvedValueOnce([{ ...STUB_TICKET, orgId: 'org-1' }]);
+      authRef.current = { ...authRef.current, principal: { kind: 'api_key' } } as typeof authRef.current;
+      await makeApp().request(`/tickets/${TICKET_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: DEVICE_ID })
+      });
+      expect(serviceMocks.updateTicketFields).toHaveBeenLastCalledWith(
+        TICKET_ID, expect.objectContaining({ deviceId: DEVICE_ID }), expect.objectContaining({ userId: 'u-1' }),
+        undefined, { deviceLinkSource: 'api' },
       );
     });
 
@@ -1655,8 +1724,8 @@ describe('PATCH /tickets/:id — delegates to updateTicketFields', () => {
       expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
         TICKET_ID,
         expect.objectContaining({ deviceId: null }),
-        expect.objectContaining({ userId: 'u-1' })
-      );
+        expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
+    );
     });
   });
 });
@@ -2497,7 +2566,7 @@ describe('ticket_type — staff routes', () => {
     expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
       TICKET_ID,
       { ticketType: 'problem' },
-      expect.objectContaining({ userId: 'u-1' })
+      expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
     );
   });
 

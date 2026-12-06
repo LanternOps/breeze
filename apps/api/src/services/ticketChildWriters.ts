@@ -190,7 +190,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/ticketService.ts::addTicketComment': TF(['ticket_comments', 'ticket_attachments']),
   'services/ticketService.ts::editTicketComment': TF(['ticket_comments']),
   'services/ticketService.ts::deleteTicketComment': TF(['ticket_comments']),
-  'services/ticketService.ts::addAiTriageNote': TF(['ticket_comments']),
+  'services/ticketService.ts::addAiTicketNote': TF(['ticket_comments']),
   'services/ticketService.ts::postProposalNote': TF(['ticket_comments']),
   'services/ticketService.ts::addCallerVerificationSystemComment': TF(['ticket_comments'], {
     tombstoneGuard: false,
@@ -201,6 +201,8 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   // Ticket-row writers that also write a feed comment.
   'services/ticketService.ts::changeTicketStatus': TF(['ticket_comments']),
   'services/ticketService.ts::updateTicketFields': TF(['ticket_comments']),
+  // #4176 W03: confirming the device writes an internal feed line.
+  'services/ticketDeviceConfirm.ts::confirmTicketDevice': TF(['ticket_comments']),
   'services/ticketService.ts::assignTicket': TF(['ticket_comments']),
   'services/ticketService.ts::revalidateTicketAssignee': TF(['ticket_comments']),
   'services/ticketService.ts::linkAlertToTicket': TF(['ticket_alert_links', 'ticket_comments']),
@@ -290,7 +292,12 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/ticketService.ts::sendTicketDraft': PRE(['ticket_drafts', 'ticket_comments']),
   'services/ticketService.ts::discardTicketDraft': PRE(['ticket_drafts']),
   'services/ticketService.ts::consumeResolutionDraft': PRE(['ticket_drafts'], { guardHeldByCaller: true }),
-  'services/aiToolsTicketing.ts::insertDraft': PRE(['ticket_drafts']),
+  'services/ticketDraftInsert.ts::insertTicketDraftOnce': PRE(['ticket_drafts']),
+  // W07 (#4176): the AI reply release locks the draft, then the ticket, then
+  // consumes the draft; the comment itself goes through addTicketComment.
+  'services/ticketReply/releaseReply.ts::releaseInTransaction': PRE(['ticket_drafts']),
+  'services/ticketReply/offerReviewReply.ts::offerReviewReply': PRE(['ticket_drafts']),
+  'services/ticketReply/sendAsAi.ts::saveEdit': PRE(['ticket_drafts']),
 
   // ── Movers ──────────────────────────────────────────────────────────────
   'services/ticketService.ts::moveTicketOrg': {

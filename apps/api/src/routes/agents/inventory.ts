@@ -12,6 +12,7 @@ import {
 import { ownDeviceRowChangedHands, updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import { staleAgentCredentialRejection } from '../../middleware/agentAuthRejection';
 import { syncDeviceDisks, syncDeviceNetwork, writeHardwareReport } from '../../services/inventoryChildSync';
+import { recordDeviceVolumeUsageIsolated } from '../../services/deviceVolumeHistory';
 import {
   agentMemoryInventorySchema,
   agentWarrantyInfoSchema,
@@ -187,7 +188,13 @@ inventoryRoutes.put('/:id/disks', bodyLimit({ maxSize: 5 * 1024 * 1024, onError:
 
   // Diff + upsert, not delete + re-insert: an unchanged report must not take
   // the partner-export org lock (#6698, services/inventoryChildSync.ts).
-  await db.transaction((tx) => syncDeviceDisks(tx, device, data.disks, new Date()));
+  const now = new Date();
+  await db.transaction((tx) => syncDeviceDisks(tx, device, data.disks, now));
+
+  // Per-volume daily history (#13090), after the sync and in its own
+  // savepoint: a failure is logged and never fails this report. The sample day
+  // is the UTC day of `now`; most reports of a day only read the catalog.
+  await recordDeviceVolumeUsageIsolated(device, data.disks, now);
 
   return c.json({ success: true, count: data.disks.length });
 });

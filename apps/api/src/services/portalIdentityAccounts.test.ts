@@ -109,7 +109,7 @@ describe('createIdentityOnlyAccount', () => {
     expect(where.params).toEqual(expect.arrayContaining([ORG, 'jane@acme.example']));
 
     expect(linkLoginToContact).toHaveBeenCalledWith(tx, {
-      orgId: ORG, email: 'jane@acme.example', name: 'Jane', actor: { userId: null }, roles: ['portal'], unionRoles: ['portal'],
+      orgId: ORG, email: 'jane@acme.example', name: 'Jane', actor: { userId: null }, createdVia: 'portal', roles: ['portal'], unionRoles: ['portal'],
     });
 
     const [account, identity] = inserts();

@@ -258,7 +258,7 @@ describe('scanManifest top-level fields (#11233)', () => {
   });
 
   it('refuses a request for a key it cannot match or already owns', () => {
-    expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['aKeyLongerThanSixteen'] })).toThrow();
+    expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['aKeyThatIsLongerThanThirtyTwoChars'] })).toThrow();
     expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['files'] })).toThrow();
     expect(() => createManifestScanner({ onEntry: () => {} }, { fields: ['id'] })).toThrow();
   });

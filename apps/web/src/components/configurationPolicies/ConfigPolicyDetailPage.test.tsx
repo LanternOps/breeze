@@ -547,7 +547,7 @@ describe('ConfigPolicyDetailPage — URL hash deep-linking', () => {
     await screen.findByRole('heading', { name: 'Test Policy' });
     expect(screen.getByTestId('config-policy-rail-tab-patch')).toHaveAccessibleName('Patches, Set here');
     expect(screen.getByTestId('config-policy-rail-tab-backup')).toHaveAccessibleName('Backup, From parent');
-    expect(screen.getByTestId('config-policy-rail-tab-pam')).toHaveAccessibleName('Privileged Access, Not set');
+    expect(screen.getByTestId('config-policy-rail-tab-pam')).toHaveAccessibleName('Privileged Access (Beta), Not set');
   });
 });
 

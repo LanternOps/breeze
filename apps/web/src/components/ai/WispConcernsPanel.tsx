@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
-import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES } from '@breeze/shared';
-import type { Concern, ConcernSeverity, ConcernStatus } from '@breeze/shared';
+import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES, foldedUnderRollup } from '@breeze/shared';
+import type { Concern, ConcernProposal, ConcernSeverity, ConcernStatus, WispNeedsYouCount } from '@breeze/shared';
 import {
   dismissWispConcern,
   feedbackWispConcern,
-  listWispConcerns,
+  loadWispConcerns,
   resolveWispConcern,
   snoozeWispConcern,
 } from '../../lib/wispConcernsApi';
@@ -15,11 +15,13 @@ import { showToast } from '@/components/shared/Toast';
 import { useAiStore } from '@/stores/aiStore';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseConcernProposal } from '@/lib/wispConcernProposal';
+import { wispAttemptSentence } from '@/lib/wispAttemptSentence';
 import { NEEDS_YOU_HASH, concernIdFromHash } from '../wisp/wispThreadHash';
 import { needsYouOrder } from '../wisp/wispHome';
 import { safeActivityHref } from '../wisp/wispActivity';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import WispTalkButton from '../wisp/WispTalkButton';
+import WispConcernAcknowledge from './WispConcernAcknowledge';
 
 const LIVE: ConcernStatus[] = ['open', 'snoozed'];
 const ALL: ConcernStatus[] = ['open', 'snoozed', 'resolved', 'dismissed'];
@@ -84,8 +86,12 @@ export function WispConcernsPanel({
   crossOrg?: boolean;
   /** Replaces the panel's own title (the Wisp home heads the section itself). */
   title?: string;
-  /** Every committed load, so a host can keep its own counts in step (W08 home "needs you"). */
-  onLoaded?: (concerns: Concern[]) => void;
+  /**
+   * Every committed load, so a host can keep its own counts in step (W08 home
+   * "needs you"): the rows and the server's count (#12946), null when the
+   * response had no readable one.
+   */
+  onLoaded?: (concerns: Concern[], needsYouCount: WispNeedsYouCount | null) => void;
   /** Bumped by the host to reload (the thread page, when the grant's status changes — #10104). */
   refreshKey?: number;
   /**
@@ -121,11 +127,13 @@ export function WispConcernsPanel({
     const token = ++loadToken.current;
     try {
       const statuses = showAll ? ALL : LIVE;
-      const next = crossOrg ? await listWispConcerns(grantId, statuses, { crossOrg: true }) : await listWispConcerns(grantId, statuses);
+      const { concerns: next, needsYouCount } = crossOrg
+        ? await loadWispConcerns(grantId, statuses, { crossOrg: true })
+        : await loadWispConcerns(grantId, statuses);
       if (token !== loadToken.current) return;
       setConcerns(next);
       setLoadFailed(false);
-      onLoadedRef.current?.(next);
+      onLoadedRef.current?.(next, needsYouCount);
     } catch (err) {
       console.error('[WispConcernsPanel] loading concerns failed', err);
       if (token === loadToken.current) setLoadFailed(true);
@@ -204,6 +212,36 @@ export function WispConcernsPanel({
       }
     }, () => { setFeedbackNoteId(null); setFeedbackNote(''); });
 
+  /**
+   * W02 (#12956): the card's one sentence about its proposal. A done proposal
+   * says whether the fix held; a not-run one says why the approved fix was not
+   * run (a reason this build does not know still says nothing was sent). The
+   * action is in a person's words (#12978); an older API sends no label, so
+   * the target summary stands in.
+   */
+  const proposalSentence = (p: ConcernProposal): string => {
+    const target = p.actionLabel ?? p.targetSummary;
+    const a = p.attempt;
+    // W03b (plan D11): a proposal Wisp's policy decided says what became of the attempt.
+    if (a) {
+      const said = wispAttemptSentence(t, a, {
+        state: p.state === 'accepted' ? 'in_progress' : p.state === 'done' ? 'done' : p.state === 'failed' ? 'failed' : 'other',
+        verification: p.verification,
+        target,
+      });
+      if (said) return said;
+      // An attempt not yet confirmed by a device result never reads as done, whatever the row says.
+      if (a.phase === 'authorized') return t('wispConcerns.proposal.attempt.inProgress');
+    }
+    if (p.state === 'done' && p.verification) {
+      return t(/* i18n-dynamic */ `wispConcerns.proposal.verification.${p.verification}`, { target });
+    }
+    if (p.state === 'not_run') {
+      return t(/* i18n-dynamic */ `wispConcerns.proposal.not_run.${p.notRun ?? 'other'}`, { target });
+    }
+    return t(/* i18n-dynamic */ `wispConcerns.proposal.${p.state}`, { target });
+  };
+
   const renderFeedback = (c: Concern) => {
     const r = c.recipient;
     if (!r) return null;
@@ -277,14 +315,33 @@ export function WispConcernsPanel({
     return reviewKey.split(',').flatMap((id) => byId.get(id) ?? []);
   }, [concerns, reviewKey]);
 
+  // #12946: the children of an open rollup parent are listed under it, not
+  // beside it: the same rule (@breeze/shared foldedUnderRollup) the brief and
+  // the server's count use. A reviewed child stays in the review list.
+  const { folded, childrenOf } = useMemo(() => {
+    const reviewedIds = new Set(reviewed.map((c) => c.id));
+    const foldedIds = foldedUnderRollup(concerns);
+    const byId = new Map(concerns.map((c) => [c.id, c]));
+    const kids = new Map<string, Concern[]>();
+    for (const c of concerns) {
+      if (c.childConcernIds.length === 0) continue;
+      const shown = c.childConcernIds.flatMap((id) => {
+        const child = byId.get(id);
+        return child && foldedIds.has(id) && !reviewedIds.has(id) ? [child] : [];
+      });
+      if (shown.length > 0) kids.set(c.id, shown);
+    }
+    return { folded: foldedIds, childrenOf: kids };
+  }, [concerns, reviewed]);
+
   const grouped = useMemo(() => {
     const reviewedIds = new Set(reviewed.map((c) => c.id));
-    const rest = concerns.filter((c) => !reviewedIds.has(c.id));
+    const rest = concerns.filter((c) => !reviewedIds.has(c.id) && !folded.has(c.id));
     return SEVERITY_ORDER
       // Within a severity, approvals first: they block work (W08 needsYouOrder).
       .map((severity) => ({ severity, items: needsYouOrder(rest.filter((c) => c.severity === severity)) }))
       .filter((g) => g.items.length > 0);
-  }, [concerns, reviewed]);
+  }, [concerns, reviewed, folded]);
 
   const renderRow = (c: Concern) => {
     const expanded = selectedId === c.id;
@@ -302,7 +359,9 @@ export function WispConcernsPanel({
     // person is asked AND the server still hands out the approval link (it
     // withholds it for another org's intent or a partner-level concern).
     const proposal = parseConcernProposal(c.proposal);
-    const approvalIntentId = proposal?.state === 'awaiting_approval' ? c.approvalIntentId : null;
+    // An attempt means a request is no longer live: no link to approve it, whatever else the wire says.
+    const approvalIntentId = proposal?.state === 'awaiting_approval' && !proposal.attempt ? c.approvalIntentId : null;
+    const shownVerification = proposal?.attempt?.phase === 'unconfirmed' ? null : (proposal?.verification ?? null);
     return (
       <li
         key={c.id}
@@ -337,10 +396,21 @@ export function WispConcernsPanel({
           <p className="mt-1 pl-3.5 text-[11px]" data-testid={`wisp-concern-outcome-text-${c.id}`}>{c.outcome}</p>
         )}
         {proposal && (
-          <div className="mt-1 pl-3.5 text-[11px]" data-testid={`wisp-concern-proposal-${c.id}`} data-state={proposal.state}>
+          <div
+            className="mt-1 pl-3.5 text-[11px]"
+            data-testid={`wisp-concern-proposal-${c.id}`}
+            data-state={proposal.state}
+            data-not-run={proposal.notRun ?? undefined}
+            data-attempt={proposal.attempt?.phase}
+          >
             <span className="break-words" data-testid={`wisp-concern-proposal-text-${c.id}`}>
-              {/* #12978: the action in a person's words; an older API sends none, so the target summary stands in. */}
-              {t(/* i18n-dynamic */ `wispConcerns.proposal.${proposal.state}`, { target: proposal.actionLabel ?? proposal.targetSummary })}
+              {shownVerification ? (
+                <span data-testid={`wisp-concern-verification-${c.id}`} data-verification={shownVerification}>
+                  {proposalSentence(proposal)}
+                </span>
+              ) : (
+                proposalSentence(proposal)
+              )}
             </span>
             {proposal.state === 'refused' && proposal.refusal && (
               <span className="block text-muted-foreground" data-testid={`wisp-concern-proposal-reason-${c.id}`}>
@@ -372,6 +442,15 @@ export function WispConcernsPanel({
           >
             {t('wispConcerns.openLink')}
           </a>
+        )}
+        {proposal?.attempt?.phase === 'unconfirmed' && (
+          <WispConcernAcknowledge
+            concernId={c.id}
+            orgId={c.orgId}
+            intentId={proposal.intentId}
+            target={proposal.actionLabel ?? proposal.targetSummary}
+            onAcknowledged={() => void load()}
+          />
         )}
         {renderFeedback(c)}
         {live && (
@@ -460,6 +539,11 @@ export function WispConcernsPanel({
               {t('wispConcerns.resolveSubmit')}
             </button>
           </div>
+        )}
+        {childrenOf.has(c.id) && (
+          <ul className="mt-1.5 space-y-1 border-l pl-2" data-testid={`wisp-concern-children-${c.id}`}>
+            {childrenOf.get(c.id)!.map(renderRow)}
+          </ul>
         )}
       </li>
     );

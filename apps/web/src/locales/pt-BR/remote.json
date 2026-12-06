@@ -669,8 +669,6 @@
     "stopService": "Parar serviço",
     "summary": "{{shown}} de {{total}} serviços em {{device}}",
     "title": "Gerenciador de Serviços",
-    "windowsOnlyDescription": "O Gerenciador de Serviços está disponível apenas para dispositivos Windows. {{device}} executa {{os}}.",
-    "windowsOnlyTitle": "Disponível apenas no Windows",
     "monitorThis": "Monitorar isto"
   },
   "sessionHistory": {

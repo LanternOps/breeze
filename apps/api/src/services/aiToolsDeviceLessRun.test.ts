@@ -54,6 +54,8 @@ vi.mock('./remoteSessionCreate', () => ({
 vi.mock('./logRedaction', () => ({ redactAgentLogRow: (r: any) => ({ message: r.message, fields: r.fields }) }));
 vi.mock('./featureConfigResolver', () => ({
   resolveBackupConfigForDevice: vi.fn(async () => ({ configId: 'cfg', featureLinkId: 'fl' })),
+  // Pass-through of the real helper (unit-tested in featureConfigResolver.backupSelectionSpecs.test.ts).
+  hypervStagingDirFromSettings: (s: { targets?: { stagingDir?: string } } | null | undefined) => s?.targets?.stagingDir,
 }));
 
 import { db } from '../db';

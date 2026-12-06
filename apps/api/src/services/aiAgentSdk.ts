@@ -1158,6 +1158,11 @@ export function intentCreationRefusal(toolName: string, input: unknown, err: unk
     return 'fleet_design_not_found: Nothing was filed. No Fleet Design with this report id could be read in the '
       + 'organization this request belongs to. Check the id with list_fleet_designs and try again.';
   }
+  // #12956 W03a (review B-1): a Wisp promotion is requested on the Impact page
+  // by a person; the message says where, and is safe to hand back verbatim.
+  if (toolName === 'manage_ai_agents' && code === 'wisp_promotion_route_only' && err instanceof Error) {
+    return `${code}: ${err.message}`;
+  }
   return 'Failed to create approval record';
 }
 

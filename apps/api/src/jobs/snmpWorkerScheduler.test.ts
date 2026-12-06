@@ -63,6 +63,9 @@ vi.mock('../db', () => {
     const rows = selectResults.shift() ?? [];
     const chain: Record<string, unknown> = {};
     chain.from = () => chain;
+    // #8950: agent selection orders the candidates and joins device_network.
+    chain.orderBy = () => chain;
+    chain.innerJoin = () => chain;
     chain.where = (condition: unknown) => {
       captured.selectWheres.push(condition);
       return chain;

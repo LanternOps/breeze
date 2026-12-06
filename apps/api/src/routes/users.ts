@@ -476,7 +476,7 @@ async function deliverInvite(
 
 function writeUserAudit(
   c: any,
-  auth: { orgId: string | null; user: { id: string; email?: string; name?: string } },
+  auth: { orgId: string | null; partnerId?: string | null; user: { id: string; email?: string; name?: string } },
   scopeContext: ScopeContext | null,
   event: {
     action: string;
@@ -489,6 +489,7 @@ function writeUserAudit(
 
   createAuditLogAsync({
     orgId: orgId ?? undefined,
+    partnerId: orgId ? undefined : (scopeContext?.scope === 'partner' ? scopeContext.partnerId : auth.partnerId) ?? undefined,
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     action: event.action,

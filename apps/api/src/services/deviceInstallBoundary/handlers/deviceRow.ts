@@ -54,6 +54,8 @@ export const INSTALL_BOUNDARY_RESET_COLUMNS = {
   backupReadProtocolVersion: null,
   backupIntegrityProtocolVersion: null,
   backupWriteProtocolVersion: null,
+  // #13125 W05a: same "not reported yet" reset as the helper protocols above.
+  backupHypervCheckpointProtocolVersion: null,
   agentIdentityEpochAck: null,
   rollbackComponentVersions: null,
   editionMigrationDispatchedAt: null,

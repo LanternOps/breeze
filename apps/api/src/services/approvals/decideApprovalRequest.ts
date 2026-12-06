@@ -21,6 +21,7 @@ import {
   ReauthRequiredError,
   type AssuranceDecision,
 } from '../authenticatorAssurance';
+import { stepUpRequiredBody } from '../stepUpRequiredBody';
 import {
   isApprovalDecideGrantEligible,
   mintApprovalDecideGrant,
@@ -1302,10 +1303,10 @@ export async function decideApprovalRequest(
         // WebAuthn challenge. Gated to `approved` only — a deny stays available
         // in every case, since denying only cancels the action.
         if (linkedIntent.requestedByUserId === userId) {
-          // A PAM elevation intent can never be
+          // A PAM elevation intent or a Wisp-lane promotion can never be
           // self-approved, even by a genuine sole operator. The fan-out never
           // creates the requester-owned row for these; this refuses anyway.
-          if (isSoleOperatorSelfApprovalForbidden(linkedIntent.actionName)) {
+          if (isSoleOperatorSelfApprovalForbidden(linkedIntent.actionName, linkedIntent.arguments)) {
             recordActionIntentEvent({
               orgId: linkedIntent.orgId,
               intentId: linkedIntent.id,
@@ -1573,7 +1574,7 @@ export async function decideApprovalRequest(
       });
     } catch (err) {
       if (err instanceof StepUpRequiredError) {
-        return { httpStatus: 403, body: { error: 'step_up_required', requiredLevel: err.requiredLevel } };
+        return { httpStatus: 403, body: stepUpRequiredBody(err) };
       }
       if (err instanceof ReauthRequiredError) {
         // Critical (L4) approve with a valid signature but no fresh re-auth — tell

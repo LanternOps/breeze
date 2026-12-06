@@ -7,8 +7,8 @@
 
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
-import { discoveredAssets, snmpDevices, snmpMetrics, snmpTemplates, devices } from '../db/schema';
-import { eq, and, or, sql } from 'drizzle-orm';
+import { deviceNetwork, discoveredAssets, snmpDevices, snmpMetrics, snmpTemplates, devices } from '../db/schema';
+import { eq, and, or, sql, asc, isNotNull, like } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { isReusableState } from '../services/bullmqUtils';
@@ -18,6 +18,9 @@ import type { AgentCommand } from '../routes/agentWs';
 import { decryptSnmpSecret } from '../services/snmpSecrets';
 import { buildOidSpecs, selectOidSpecsForSeq, POLL_LIMITS, type OidSpec } from '../services/snmpOidSpecs';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { ipv4Slash24Prefix } from '../services/networkExecutorSelection';
+import { buildSnmpAgentCandidates, pickSnmpAgent } from './snmpAgentSelection';
+import { recordPrinterPoll } from '../services/networkPrinterReadings';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -26,6 +29,17 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
 };
 
 const SNMP_QUEUE = 'snmp';
+
+/**
+ * Bounds on the two agent-selection reads (#8950). The candidate list is
+ * ordered server-first in SQL with the same keys the ranker uses, so its head
+ * is always the best off-subnet pick; the cap only stops a large legacy
+ * org-wide row from loading every online device in the org. The on-/24 read is
+ * expected to be small; it is capped at 500 interface rows, and since it uses
+ * the same order, truncation only drops lower-ranked agents, never the pick.
+ */
+const SNMP_AGENT_CANDIDATE_LIMIT = 20;
+const SNMP_AGENT_SUBNET_ROW_LIMIT = 500;
 
 /**
  * Failure backoff for SNMP polling (issue #3217).
@@ -233,7 +247,12 @@ export function createSnmpWorker(): Worker<SnmpJobData> {
         case 'poll-device':
           return await processPollDevice(job.data);
         case 'process-poll-results':
-          return await processPollResults(job.data);
+          // Receipt time is the job's enqueue time (spec §5.4): a backlog must not move printer readings onto the
+          // day the queue drained, and agent-supplied timestamps are not trusted for it.
+          return await processPollResults(
+            job.data,
+            Number.isFinite(job.timestamp) ? new Date(job.timestamp) : new Date(),
+          );
         default:
           throw new Error(`Unknown job type: ${(job.data as { type: string }).type}`);
       }
@@ -432,8 +451,9 @@ async function loadPollDispatchInputs(data: PollDeviceJobData): Promise<PollDisp
     executionSiteId = asset.siteId;
   }
 
-  // Find an online agent for this org — and, for asset-bound rows, the current
-  // asset site. `device.orgId` is the live row, never the job payload (#3226).
+  // The eligible-agent scope: online agents in this org — and, for asset-bound
+  // rows, the current asset site. Which of them polls is ranked below.
+  // `device.orgId` is the live row, never the job payload (#3226).
   //
   // Quick Support exclusion: ephemeral devices (`devices.isEphemeral`) live in
   // the hidden per-partner 'quick_support' org and are a stranger's personal
@@ -454,13 +474,45 @@ async function loadPollDispatchInputs(data: PollDeviceJobData): Promise<PollDisp
   // falling back to an org-wide pick (#5777).
   if (executionSiteId !== null) agentConditions.push(eq(devices.siteId, executionSiteId));
 
-  const [onlineAgent] = await db
-    .select({ agentId: devices.agentId })
-    .from(devices)
-    .where(and(...agentConditions))
-    .limit(1);
+  // Which eligible agent polls (#8950, interim): an agent on the target's
+  // private /24 first, then servers, then oldest enrolment and device id. Both
+  // reads below use `candidateScope`, i.e. exactly the conditions above, so the
+  // preference only re-orders agents that were already eligible; it never
+  // widens the org/site scope. See `snmpAgentSelection.ts`.
+  const candidateScope = and(...agentConditions, isNotNull(devices.agentId));
+  const candidateColumns = {
+    deviceId: devices.id,
+    agentId: devices.agentId,
+    deviceRole: devices.deviceRole,
+    enrolledAt: devices.enrolledAt,
+  };
+  // Same key order as `rankSnmpAgentCandidates` minus the subnet step, so the
+  // head of this bounded list always holds the best off-subnet candidate.
+  const candidateOrder = [
+    sql`case when ${devices.deviceRole} = 'server' then 0 else 1 end`,
+    asc(devices.enrolledAt),
+    asc(devices.id),
+  ];
 
-  const agentId = onlineAgent?.agentId ?? null;
+  const candidateRows = await db
+    .select(candidateColumns)
+    .from(devices)
+    .where(candidateScope)
+    .orderBy(...candidateOrder)
+    .limit(SNMP_AGENT_CANDIDATE_LIMIT);
+
+  const targetPrefix = ipv4Slash24Prefix(device.ipAddress);
+  const onSubnetRows = targetPrefix
+    ? await db
+      .select({ ...candidateColumns, ipAddress: deviceNetwork.ipAddress })
+      .from(devices)
+      .innerJoin(deviceNetwork, eq(deviceNetwork.deviceId, devices.id))
+      .where(and(candidateScope, like(deviceNetwork.ipAddress, `${targetPrefix}%`)))
+      .orderBy(...candidateOrder)
+      .limit(SNMP_AGENT_SUBNET_ROW_LIMIT)
+    : [];
+
+  const agentId = pickSnmpAgent(buildSnmpAgentCandidates(candidateRows, onSubnetRows), device.ipAddress);
   if (!agentId) {
     return { status: 'no-agent', orgId: device.orgId, siteId: executionSiteId };
   }
@@ -636,8 +688,10 @@ const LEGACY_WALK_WARNING_INTERVAL_MS = 60 * 60 * 1000;
 
 /**
  * Process SNMP poll results — write metrics to DB
+ *
+ * `receivedAt` is the server's receipt time (the result job's enqueue time). Only the printer phase reads it.
  */
-async function processPollResults(data: ProcessPollResultsJobData): Promise<{
+async function processPollResults(data: ProcessPollResultsJobData, receivedAt: Date = new Date()): Promise<{
   metricsWritten: number;
 }> {
   const now = new Date();
@@ -768,6 +822,13 @@ async function processPollResults(data: ProcessPollResultsJobData): Promise<{
         .where(eq(snmpDevices.id, data.deviceId));
     }
   });
+
+  // Phase 4 — printer readings (#13018, spec §5.4). Only after Phase 3 has committed, in its own context, and
+  // never throws: a failure is logged and dropped, so it cannot touch the raw poll or the device stamp. A poll
+  // without printer OIDs opens no context and issues no query.
+  if (nonErrorRows > 0) {
+    await recordPrinterPoll({ snmpDeviceId: data.deviceId, orgId: snmpDevice.orgId, observedAt: receivedAt, rows });
+  }
 
   console.log(`[SnmpWorker] Wrote ${rows.length} metrics (${nonErrorRows} with values, ${droppedRows} dropped) for device ${data.deviceId}`);
   return { metricsWritten: rows.length };

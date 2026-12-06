@@ -23,6 +23,7 @@ import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibilit
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
+import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_CLAIM_CANCEL_REASON } from './restartSuspendFence';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -48,6 +49,12 @@ export type ClaimCancelReason =
    * subset delivered (services/installPatchesRevalidation.ts).
    */
   | 'requested_patches_no_longer_eligible'
+  /**
+   * #12321: the row carries the server-only BitLocker-suspend key, which no
+   * rule may yet put on a command (services/restartSuspendFence.ts). Covers a
+   * row queued before the write-time fence was deployed.
+   */
+  | 'restart_suspend_not_allowed'
   | 'isolation_episode_mismatch'
   | 'network-isolation-version-floor'
   /**
@@ -674,6 +681,13 @@ export async function partitionClaimable(
     // to `sent` re-checks the same thing in SQL (commandDispatch.ts).
     if (!commandStampIsCurrent(row.deviceIncarnation, device.installIncarnation)) {
       cancelled.push({ id: row.id, reason: SUPERSEDED_BY_REATTACH_REASON });
+      continue;
+    }
+
+    // #12321: ahead of the drain and teardown exemptions, so no command type
+    // can carry the server-only BitLocker-suspend key to an agent.
+    if (payloadCarriesRestartSuspendKey(row.payload)) {
+      cancelled.push({ id: row.id, reason: RESTART_SUSPEND_CLAIM_CANCEL_REASON });
       continue;
     }
 

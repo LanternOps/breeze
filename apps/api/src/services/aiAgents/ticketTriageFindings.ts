@@ -99,16 +99,23 @@
 import { and, eq } from 'drizzle-orm';
 import {
   TICKET_TRIAGE_CONFIDENCE_FLOOR,
+  isTicketReplyClass,
   type AiAgentPolicySnapshot,
   type TicketTriageFieldProposal,
   type TicketTriagePriority,
-  type TicketTriageProposal,
+  type StoredTicketTriageProposal,
   type TicketTriageSkip,
   type TicketTriageSkipReason,
   type TicketTriageSlot,
 } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { tickets } from '../../db/schema/portal';
+import { ticketDrafts } from '../../db/schema/ticketDrafts';
+import { insertTicketDraft } from '../ticketDraftInsert';
+import { cancelOfferedReplyIntent } from '../ticketReply/cancelOfferedReply';
+import { offerReviewReply } from '../ticketReply/offerReviewReply';
+import { resolveTicketReplyMode } from './ticketReplyMode';
+import { captureException } from '../sentry';
 import type { AuthContext } from '../../middleware/auth';
 import { readAiKillState } from '../aiKillState';
 import { createActionIntent } from '../actionIntents/intentService';
@@ -170,7 +177,7 @@ interface FieldFilterResult {
 /** Gate 1 of the `fields` slot — see this file's header and
  *  `TicketTriageSkipReason`'s docstring for the reason-selection rule. */
 function filterEligibleFields(
-  proposal: TicketTriageProposal,
+  proposal: StoredTicketTriageProposal,
   fieldProvenance: Record<string, string>,
 ): FieldFilterResult {
   const result: FieldFilterResult = { fields: {}, anyProposed: false, anyBelowFloor: false, anyHumanSet: false };
@@ -208,11 +215,13 @@ function fieldsSkipReason(result: FieldFilterResult): TicketTriageSkipReason {
  *  independently (`sanitizeSweepText`, same helper the sweep prompt uses to
  *  neutralize control/bidi-override codepoints) and rejoined with '\n' so
  *  the note keeps its bullet structure instead of collapsing to one line. */
-function noteContent(proposal: TicketTriageProposal): string {
+export function noteContent(proposal: StoredTicketTriageProposal, diagnosisLine?: string | null): string {
   const summary = sanitizeSweepText(proposal.summary, 2000);
   const notes = (proposal.notes ?? []).map((note) => sanitizeSweepText(note, 500));
-  if (notes.length === 0) return summary;
-  return `${summary}\n\nNotes:\n${notes.map((note) => `- ${note}`).join('\n')}`;
+  const body = notes.length === 0 ? summary : `${summary}\n\nNotes:\n${notes.map((note) => `- ${note}`).join('\n')}`;
+  // #4176 W04: the fixed diagnosis line (ticketWorkLauncher.diagnosisLineFor),
+  // server text only, never model output.
+  return diagnosisLine ? `${body}\n\n${diagnosisLine}` : body;
 }
 
 interface Candidate {
@@ -274,6 +283,45 @@ async function determineAutonomyAdvisory(run: TicketTriagePersistRunInput): Prom
   }
 }
 
+async function isReviewModeFor(run: TicketTriagePersistRunInput): Promise<boolean> {
+  const mode = await resolveTicketReplyMode(run.orgId);
+  return mode.mode === 'review' && mode.agentId === run.agentId;
+}
+
+/**
+ * W07: write the reply draft in its own committed system transaction, then
+ * offer it. Idempotent per run: a redelivered finalize finds the run's reply
+ * draft and only re-offers it (the offer is idempotent per draft). Returns the
+ * offered intent id, or null when the draft stays an ordinary technician draft
+ * (a hold, or the mode changed).
+ */
+async function writeAndOfferReviewDraft(
+  run: TicketTriagePersistRunInput,
+  toolInput: Record<string, unknown>,
+): Promise<string | null> {
+  const written = await inSystemDbContext(async (): Promise<{ id: string; supersededIntentId: string | null } | null> => {
+    const [existing] = await db
+      .select({ id: ticketDrafts.id, state: ticketDrafts.state })
+      .from(ticketDrafts)
+      .where(and(eq(ticketDrafts.runId, run.id), eq(ticketDrafts.orgId, run.orgId), eq(ticketDrafts.kind, 'reply')))
+      .limit(1);
+    if (existing) return existing.state === 'active' ? { id: existing.id, supersededIntentId: null } : null;
+    const inserted = await insertTicketDraft({
+      orgId: run.orgId,
+      ticketId: run.ticketId,
+      runId: run.id,
+      kind: 'reply',
+      content: String(toolInput.content),
+      replyClass: isTicketReplyClass(toolInput.replyClass) ? toolInput.replyClass : 'other',
+    });
+    return { id: inserted.id, supersededIntentId: inserted.superseded?.intentId ?? null };
+  });
+  if (!written) return null;
+  if (written.supersededIntentId) await cancelOfferedReplyIntent(written.supersededIntentId);
+  const offer = await offerReviewReply({ draftId: written.id });
+  return offer.offered ? offer.intentId : null;
+}
+
 /**
  * PRECONDITION (inherited from `createActionIntent`, same as
  * `persistSweepFindings`/`persistAlertVerdict`): must NOT be called from
@@ -289,8 +337,10 @@ async function determineAutonomyAdvisory(run: TicketTriagePersistRunInput): Prom
  */
 export async function persistTicketTriage(
   run: TicketTriagePersistRunInput,
-  proposal: TicketTriageProposal,
+  proposal: StoredTicketTriageProposal,
   agentAuth: AuthContext,
+  /** #4176 W04: the note's fixed diagnosis line when the proposal asked for diagnosis. */
+  diagnosis?: { diagnosisLine: string | null },
 ): Promise<{
   intentIds: string[];
   /** GROUND TRUTH subset of `intentIds` whose returned `status` was
@@ -334,7 +384,7 @@ export async function persistTicketTriage(
     // isPublic:false is truthful — the handler forces every agent comment
     // private (aiToolsTicketing.ts addAiTriageNote) — and explicit, so the
     // public-comment escalation (isInputAwareTier3, W02 #6756) never applies.
-    toolInput: { action: 'comment', ticketId: run.ticketId, content: noteContent(proposal), isPublic: false },
+    toolInput: { action: 'comment', ticketId: run.ticketId, content: noteContent(proposal, diagnosis?.diagnosisLine), isPublic: false },
   });
 
   // 2. fields
@@ -373,7 +423,16 @@ export async function persistTicketTriage(
   } else {
     candidates.push({
       slot: 'draft-reply',
-      toolInput: { action: 'draft', ticketId: run.ticketId, kind: 'reply', content: proposal.draftReply },
+      toolInput: {
+        action: 'draft',
+        ticketId: run.ticketId,
+        kind: 'reply',
+        content: proposal.draftReply,
+        // W01 (#4176): the class rides the intent's own arguments into the
+        // draft row. A v1 proposal (accepted only through the stored-type
+        // read side) carries none, so it is 'other' like any missing class.
+        replyClass: (proposal.version === 2 ? proposal.draftReplyClass : undefined) ?? 'other',
+      },
     });
   }
 
@@ -396,12 +455,34 @@ export async function persistTicketTriage(
   const approvedIntentIds: string[] = [];
   let created = 0;
 
+  // W07 (#4176, W00 C7): in `review` mode the reply draft is written directly
+  // and offered as a "Send as AI assistant" card, so the reply intent is the
+  // only approval (spec §4.7). In `draft` mode the slot mints its
+  // manage_tickets:draft intent exactly as before.
+  const reviewMode = proposal.draftReply ? await isReviewModeFor(run) : false;
+
   for (const candidate of candidates) {
     if (created >= run.maxActionsPerRun) {
       console.warn('[ticketTriageFindings] candidate not converted — the run\'s action cap is spent', {
         runId: run.id, agentId: run.agentId, slot: candidate.slot, maxActionsPerRun: run.maxActionsPerRun,
       });
       skipped.push({ item: candidate.slot, reason: 'max_actions_per_run' });
+      continue;
+    }
+    if (candidate.slot === 'draft-reply' && reviewMode) {
+      try {
+        const offered = await writeAndOfferReviewDraft(run, candidate.toolInput);
+        if (offered) {
+          intentIds.push(offered);
+          created += 1;
+        }
+      } catch (error) {
+        console.warn('[ticketTriageFindings] review-mode reply draft not written', {
+          runId: run.id, error: (error as Error).message,
+        });
+        captureException(error instanceof Error ? error : new Error(String(error)));
+        skipped.push({ item: candidate.slot, reason: 'intent_error' });
+      }
       continue;
     }
 

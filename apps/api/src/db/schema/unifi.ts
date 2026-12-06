@@ -211,6 +211,9 @@ export const unifiDeviceTelemetry = pgTable('unifi_device_telemetry', {
   numClients: integer('num_clients'),
   discoveredAssetId: uuid('discovered_asset_id').references(() => discoveredAssets.id),
   poePorts: jsonb('poe_ports'),
+  // When poe_ports was last read from the controller (#7271). The collector reads it
+  // in a rotating device-detail window and the ingest keeps it between visits.
+  poeObservedAt: timestamp('poe_observed_at'),
   raw: jsonb('raw').notNull(),
   // Wi-Fi current state (topology v2 materializer, spec section 8.3). Written only by the
   // materializer; each family is gated by its own *_observed_at (non-null = that family's row was present).

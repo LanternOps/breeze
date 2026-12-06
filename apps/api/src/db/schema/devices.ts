@@ -360,6 +360,11 @@ export const devices = pgTable('devices', {
   // through brokered storage sessions; 0 = it writes with the configured
   // storage destination.
   backupWriteProtocolVersion: integer('backup_write_protocol_version'),
+  // Hyper-V checkpoint backup capability of the same installed helper (#13125
+  // W05a), its own field so the write protocol stays at 2. 1 = supported, 0 =
+  // not supported (absent from the beat = 0). NULL = not reported yet or the
+  // last probe got no answer: a null beat never keeps a stored positive value.
+  backupHypervCheckpointProtocolVersion: integer('backup_hyperv_checkpoint_protocol_version'),
   rollbackComponentVersions: jsonb('rollback_component_versions').$type<Record<string, string> | null>(),
   // Agent-reported build edition + migration-needed flag (heartbeat telemetry).
   // Non-sensitive; drives the self-hosted migration banner. Written unconditionally

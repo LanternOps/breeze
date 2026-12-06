@@ -212,6 +212,8 @@ describe('getDeviceOrgDenormalizedTables() coverage', () => {
       'security_agent_device_status',
       'device_oem_update_status',
       'device_oem_policy_side',
+      'device_volume_usage_daily',
+      'device_volumes',
       'device_wake_attempts',
       'device_wake_status',
     ]);

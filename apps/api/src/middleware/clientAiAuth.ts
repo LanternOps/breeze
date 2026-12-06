@@ -1,6 +1,8 @@
 import type { Context, Next } from 'hono';
 import { and, eq } from 'drizzle-orm';
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { portalUsers, organizations, partners } from '../db/schema';
 import { getRedis } from '../services/redis';
@@ -152,11 +154,16 @@ export async function clientAiAuthMiddleware(c: Context, next: Next) {
   // #3127 — the chat message-send route owns its DB context (it waits on a
   // blocked turn between two short ones; see selfManagedDbContextRoutes.ts), so
   // it must not inherit a request transaction held across that wait.
-  if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
-    return next();
-  }
+  // The default per-statement limit applies on both branches: the
+  // request-long transaction below, and every context the self-managed route
+  // opens for itself (requestStatementBudget.ts).
+  return runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => {
+    if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
+      return next();
+    }
 
-  return withDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
+    return withRequestDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
+  });
 }
 
 /**

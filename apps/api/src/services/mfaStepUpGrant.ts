@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import type { WispAcknowledgeKind } from '@breeze/shared';
 import { getRedis } from './redis';
 
 /**
@@ -188,7 +189,15 @@ export type StepUpOperation =
   // { deviceId, baselineVersion }, the opaque version of the exact baseline
   // and held key the operator reviewed (services/tpmBaseline), so a grant can
   // never accept a different key. Consumed after every refusal.
-  | 'device_tpm_baseline_accept';
+  | 'device_tpm_baseline_accept'
+  // Wisp autonomy ladder W02 (#12956, R9): acknowledging the adverse attempts
+  // that suspend a Wisp operation for the whole org. `requireMfa()` alone
+  // follows the tenant's MFA setting, so this proven-factor grant is what
+  // makes the acknowledgement a second-factor action. Bound by resourceDigest
+  // to the exact { orgId, opKey, attempts (id, kind, adverse time), reason }
+  // the person was shown (wispAcknowledgeResourceDigest), so a grant can never
+  // acknowledge an attempt the page did not show. Single-use, default TTL.
+  | 'wisp_acknowledge_failures';
 
 export interface StepUpGrant {
   id: string;
@@ -751,6 +760,56 @@ export function wispGrantResourceDigest(input: {
   // id, so it is left exactly as given (#10119).
   const canonical = `${canonicalId(input.grantorUserId)}:${canonicalId(input.partnerId)}:${input.orgId === null ? '*' : canonicalId(input.orgId)}:${input.requestedCeilingHash}`;
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * One Wisp attempt exactly as the acknowledgement page showed it: adverse
+ * (`failed`, `did_not_hold`) or, from W03b, `unconfirmed` (a policy-authorised
+ * attempt that could not be confirmed).
+ */
+export interface WispAcknowledgeResourceAttempt {
+  intentId: string;
+  kind: WispAcknowledgeKind;
+  /** The wire text of the adverse time (UTC, microseconds), hashed as given. */
+  adverseAt: string;
+}
+
+/**
+ * `wisp_acknowledge_failures` binding (#12956 W02, R9): the org, the
+ * operation, every attempt shown (id, kind, adverse time) and the reason.
+ *
+ *  - Attempts are put in canonical order (by lower-cased intent id, then kind,
+ *    then adverse time), so the digest does not depend on the order the page
+ *    listed them in. They are not deduplicated: the resource schema refuses a
+ *    repeated id, and a list with one is a different list.
+ *  - `orgId` and each `intentId` are uuid-typed at the source and folded with
+ *    `canonicalId`. `opKey`, `kind` and `adverseAt` are hashed exactly as
+ *    given: an op key is case-significant, and an adverse time a microsecond
+ *    apart is a different attempt.
+ *  - `reason` is trimmed, as it is stored.
+ */
+export function wispAcknowledgeResourceDigest(input: {
+  orgId: string;
+  opKey: string;
+  attempts: readonly WispAcknowledgeResourceAttempt[];
+  reason: string;
+}): `sha256:${string}` {
+  const attempts = input.attempts
+    .map((attempt) => ({ adverseAt: attempt.adverseAt, intentId: canonicalId(attempt.intentId), kind: attempt.kind }))
+    .sort((x, y) => compareText(x.intentId, y.intentId) || compareText(x.kind, y.kind) || compareText(x.adverseAt, y.adverseAt));
+  const canonical = JSON.stringify({
+    kind: 'wisp_acknowledge_failures',
+    orgId: canonicalId(input.orgId),
+    opKey: input.opKey,
+    attempts,
+    reason: input.reason.trim(),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/** Code-unit order, independent of locale. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export function passkeyRemovalResourceDigest(passkeyId: string): `sha256:${string}` {

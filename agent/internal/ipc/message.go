@@ -767,6 +767,16 @@ type SessionInfoItem struct {
 	// IdleMinutes is minutes since last user input in the session, capped at
 	// one week. Nil when the platform could not measure input idle.
 	IdleMinutes *int `json:"idleMinutes,omitempty"`
+	// SignInScreen marks the physical console session while nobody is signed
+	// in to it (the Windows sign-in screen); Username is then "". It is the
+	// only user-less session listed: pre-allocated RDP sessions with no user
+	// are dropped. A desktop connect to it captures the sign-in screen. With
+	// no user to run as it is no use as a script target; the web script
+	// pickers leave it out (nothing on the agent or API enforces that).
+	// Omitted when false, so every other item keeps its old shape. An older
+	// server passes the item itself through without the flag, as a session
+	// with an empty username (#13072).
+	SignInScreen bool `json:"signInScreen,omitempty"`
 }
 
 // WatchdogPing is sent by the watchdog to the agent to request a liveness check.

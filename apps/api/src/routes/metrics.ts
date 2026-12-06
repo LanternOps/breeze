@@ -394,8 +394,16 @@ const backupAttestationsTotal = new Counter({
 
 const backupSnapshotFileIndexTotal = new Counter({
   name: 'breeze_backup_snapshot_file_index_total',
-  help: 'Snapshot file index events: inline_dropped (a result arrived without its file list because it did not fit), hydration (a run building the index from the manifest ended) and statistics (a large publish refreshed the table\'s planner statistics), by outcome (dropped, complete, skipped, a failure code, or analyzed/busy/error)',
+  help: 'Snapshot file index events: inline_dropped (a result arrived without its file list because it did not fit), hydration (a run building the index from the manifest ended) statistics (a large publish refreshed the table\'s planner statistics) and publish (a hydration published its index, counting the rows it wrote), by outcome (dropped, complete, skipped, a failure code, analyzed/busy/error, or for publish the format: rows, delta, checkpoint)',
   labelNames: ['event', 'outcome'] as const,
+  registers: [register]
+});
+
+// 0.05 is the checkpoint rebase threshold: past it the publisher writes a new checkpoint.
+const backupSnapshotIndexDeltaRatio = new Histogram({
+  name: 'breeze_backup_snapshot_index_delta_ratio',
+  help: 'Per delta publish of the snapshot file index, (adds + tombstones) / checkpoint entries: how far a snapshot drifted from the checkpoint it diffs against',
+  buckets: [0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1],
   registers: [register]
 });
 
@@ -1071,6 +1079,11 @@ function recordSnapshotFileIndexMetric(event: string, outcome: string, count = 1
     .inc(safeCount);
 }
 
+function recordSnapshotIndexDeltaRatioMetric(ratio: number): void {
+  if (!Number.isFinite(ratio) || ratio < 0) return;
+  backupSnapshotIndexDeltaRatio.observe(ratio);
+}
+
 function recordRestoreIntegrityMetric(commandType: string, status: string, reason: string, count = 1): void {
   const safeCount = safeMetricCount(count);
   if (safeCount === 0) return;
@@ -1302,6 +1315,7 @@ function bindMetricsRecorders(): void {
     onSnapshotPublishRefused: recordSnapshotPublishRefusedMetric,
     onRestoreIntegrity: recordRestoreIntegrityMetric,
     onSnapshotFileIndex: recordSnapshotFileIndexMetric,
+    onSnapshotIndexDeltaRatio: recordSnapshotIndexDeltaRatioMetric,
   });
 
   setAnomalyMetricsRecorder({

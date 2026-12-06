@@ -12,6 +12,7 @@ import '@/lib/i18n';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
 import { randomUuid } from '@/lib/randomUuid';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const SCHEME_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/;
 
@@ -277,6 +278,7 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
           <Globe className="h-4 w-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.networkProxy.title')}</h3>
           <SettingBadge fieldId="networkProxy.dedicatedTunnelOrigin" />
+          <MaturityBadge feature="proxy_dedicated_origin" />
         </div>
         {/* A header-saved boolean is a checkbox; the switch look is reserved for
             autosave controls (spec §3.1). A partner-wide infrastructure choice

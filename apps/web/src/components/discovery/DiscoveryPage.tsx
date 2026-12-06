@@ -1,4 +1,6 @@
 import TopologyEntry from '../topology/TopologyEntry';
+import MaturityBadge from '../shared/MaturityBadge';
+import type { FeatureKey } from '@breeze/shared';
 import { useCallback, useMemo, useState, useEffect } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -398,7 +400,12 @@ export default function DiscoveryPage() {
     changes: t('discoveryPage.tabs.changes'),
     baselines: t('discoveryPage.tabs.baselines')
   };
-  const tabButtons = DISCOVERY_TABS.map((id) => ({ id, label: tabLabels[id] }));
+  const tabButtons: { id: DiscoveryTab; label: string; feature?: FeatureKey }[] =
+    DISCOVERY_TABS.map((id) => ({
+      id,
+      label: tabLabels[id],
+      feature: id === 'topology' ? 'topology_map' : undefined,
+    }));
 
   const fetchProfiles = useCallback(async () => {
     // No concrete org → don't fire the unscoped request (it would 400). This
@@ -772,11 +779,17 @@ export default function DiscoveryPage() {
             key={tab.id}
             type="button"
             onClick={() => handleTabClick(tab.id)}
-            className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
+            className={`${tab.feature ? 'inline-flex items-center gap-1 ' : ''}rounded-full border px-4 py-2 text-sm font-medium transition ${
               activeTab === tab.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             {tab.label}
+            {tab.feature && (
+              <>
+                {' '}
+                <MaturityBadge feature={tab.feature} variant="tag" />
+              </>
+            )}
           </button>
         ))}
       </div>

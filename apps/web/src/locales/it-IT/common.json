@@ -17,12 +17,12 @@
     "dashboard": "Dashboard",
     "devices": "Dispositivi e asset",
     "alerts": "Avvisi",
-    "approvals": "Approvazioni",
+    "approvals": "Approvazioni di azioni",
     "pendingApprovals": "{{count}} approvazioni in attesa",
     "pendingApprovals_one": "{{count}} approvazione in attesa",
     "pendingApprovals_other": "{{count}} approvazioni in attesa",
     "tickets": "Ticket",
-    "incidents": "Incidenti di sicurezza",
+    "incidents": "Risposta di sicurezza",
     "remoteAccess": "Accesso remoto",
     "scripts": "Script",
     "patches": "Patch",
@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Rete",
+    "printers": "Stampanti",
     "jobs": "Attività",
     "flows": "Flussi",
     "previewTag": "Anteprima",
@@ -99,7 +100,7 @@
     "softwareInventory": "Inventario software",
     "softwarePolicies": "Criteri software",
     "securityOverview": "Panoramica",
-    "aiRisk": "Rischio IA",
+    "aiRisk": "Governance dell'IA",
     "deviceBackup": "Backup dispositivi",
     "sectionServiceDesk": "Service desk",
     "serviceManagement": "Gestione servizi",
@@ -115,7 +116,7 @@
     "ticketsIncidents": "Incidenti",
     "ticketsServiceRequests": "Richieste di servizio",
     "ticketsProblems": "Problemi",
-    "ticketsChanges": "Modifiche",
+    "ticketsChanges": "Richieste di modifica",
     "endpointMessages": "Messaggi",
     "securityDetectionRules": "Regole di rilevamento",
     "planAndFeatures": "Piano e funzionalità",
@@ -240,10 +241,6 @@
     },
     "help": "Assistenza",
     "more": "Altro",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "Questa funzionalità è in accesso anticipato. Il comportamento potrebbe cambiare e alcune operazioni potrebbero non funzionare come previsto. Non è consigliata per l'uso in produzione senza test."
-    },
     "mcp": {
       "connecting": "Stai connettendo un agente AI?",
       "title": "Indirizza qui il tuo agente AI",
@@ -724,7 +721,8 @@
         "switched": "Passato a {{name}}",
         "linkedOrgUnavailable": "L’organizzazione collegata non è disponibile. Viene mostrata la selezione corrente."
       },
-      "fleetView": "Visualizzazione flotta · {{count}} organizzazioni",
+      "fleetView_one": "Visualizzazione flotta \u00b7 {{count}} organizzazione",
+      "fleetView_other": "Visualizzazione flotta \u00b7 {{count}} organizzazioni",
       "noSelection": "Seleziona organizzazione",
       "searchOrganizations": "Cerca organizzazioni…",
       "noMatches": "Nessuna organizzazione corrisponde",
@@ -1259,11 +1257,7 @@
         "sections": {
           "basicInformation": "Informazioni di base",
           "connectionDetails": "Dettagli di connessione",
-          "credentials": "Credenziali",
-          "syncSettings": "Sincronizzazione dei ticket"
-        },
-        "sync": {
-          "unavailable": "La sincronizzazione dei ticket non è ancora disponibile. Le connessioni possono essere testate e usate per importare aziende come organizzazioni; nessun dato dei ticket viene scambiato tra Breeze e il tuo PSA."
+          "credentials": "Credenziali"
         },
         "testDirtyHint": "Salva prima di procedere: il test verifica le credenziali memorizzate, non le modifiche non salvate.",
         "validation": {
@@ -2396,7 +2390,7 @@
         },
         "loading": "Caricamento incidenti...",
         "tryAgain": "Riprova",
-        "title": "Incidenti di sicurezza",
+        "title": "Risposta di sicurezza",
         "description": "Tieni traccia degli incidenti e dei risultati EDR nelle tue organizzazioni.",
         "filters": {
           "tracked": "Monitorati",

@@ -116,3 +116,13 @@ export function unattendedNoteExpiryDays(input: Record<string, unknown>): number
 export function unattendedNoteWriteContext(toolName: string): { unattendedNoteWrite: true } | undefined {
   return toolName === 'set_device_context' ? { unattendedNoteWrite: true } : undefined;
 }
+
+/**
+ * The line a device-note reader's consumer (get_device_context, the device-page
+ * prompt preload) adds when the reader left older notes out (#11986), or null
+ * when it left none out. It carries a number only, never note text.
+ */
+export function olderDeviceNotesLine(olderCount: number): string | null {
+  if (!Number.isInteger(olderCount) || olderCount <= 0) return null;
+  return `…and ${olderCount} older ${olderCount === 1 ? 'note' : 'notes'} not shown.`;
+}
