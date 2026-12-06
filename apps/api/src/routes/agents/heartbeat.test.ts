@@ -6259,6 +6259,49 @@ describe('POST /agents/:id/heartbeat — helper/watchdog upgrade gating', () => 
     expect(body.watchdogUpgradeTo).toBe('0.66.0'); // bootstrap → offered despite manual
   });
 
+  // #13141 — agents before the fix kept reporting a deleted helper's last
+  // version (read from status files that outlive the install) while also
+  // reporting helperInstallIssue 'awaiting_server_offer'. The issue code means
+  // no helper is installed, so it takes the ungated bootstrap branch, including
+  // when the stale version already equals the latest.
+  async function postStaleHelperVersion(helperInstallIssue?: string) {
+    const { compareAgentVersions, getOrgAgentUpdateConfig } = await import('./helpers');
+    vi.mocked(compareAgentVersions).mockReturnValue(0); // stale version == latest
+    vi.mocked(getOrgAgentUpdateConfig).mockResolvedValue({ settings: { policy: 'manual', maintenanceWindow: null }, pins: { agent: null, watchdog: null } });
+    selectMock.mockReturnValueOnce(selectChainResolving([deviceWithWatchdog]));
+    selectMock.mockReturnValue(selectChainResolving([{ version: '0.66.0' }]));
+    return buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        role: 'agent', agentVersion: '0.65.10', helperVersion: '0.66.0',
+        ...(helperInstallIssue ? { helperInstallIssue } : {}),
+        metrics: minimalHeartbeatBody.metrics,
+      }),
+    });
+  }
+
+  it('awaiting_server_offer with a stale helperVersion → bootstraps the helper under manual policy', async () => {
+    const resp = await postStaleHelperVersion('awaiting_server_offer');
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBe('0.66.0');
+  });
+
+  it('a reported helperVersion with no install issue → no helper offer at the same version', async () => {
+    const resp = await postStaleHelperVersion();
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBeFalsy();
+  });
+
+  it('a different install issue does not trigger the bootstrap offer', async () => {
+    const resp = await postStaleHelperVersion('crash_loop');
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBeFalsy();
+  });
+
   // #2125 — a policy lookup failure must fail closed on the helper and watchdog
   // version-to-version channels too, not just the main agent channel.
   it('policy lookup failure → withholds helper and watchdog version-to-version upgrades (fail closed)', async () => {
