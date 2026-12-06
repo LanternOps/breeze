@@ -644,6 +644,7 @@
     "allStatus": "Tüm Durumlar",
     "cannotStartMasked": "Maskelenmiş birimler başlatılamaz. Önce cihazda birimin maskesini kaldırın.",
     "cannotStopAgent": "Temsilci Durdurulamıyor",
+    "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine Yeniden Başlat'ı kullanın.",
     "changeStartupType": "Başlangıç Türünü Değiştir",
     "confirmAction": "Eylemi Onayla",
     "dependencies": "Bağımlılıklar",

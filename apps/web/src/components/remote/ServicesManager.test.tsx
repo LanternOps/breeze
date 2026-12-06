@@ -53,6 +53,26 @@ describe('ServicesManager headings', () => {
     expect(screen.getByText('Masked')).toBeInTheDocument();
   });
 
+  // The agent refuses Stop on its macOS watchdog job (#13357); Restart stays.
+  it.each([
+    ['macos', 'com.breeze.watchdog', true],
+    ['linux', 'breeze-watchdog', false],
+  ] as const)('on %s, Stop on %s is blocked: %s', (os, name, blocked) => {
+    render(
+      <ServicesManager
+        deviceId="d1"
+        deviceOs={os}
+        services={[{ name, displayName: name, status: 'Running', startupType: 'Automatic', account: '' }]}
+      />,
+    );
+    if (blocked) {
+      expect(screen.getByTitle('The Breeze watchdog cannot be stopped. Use Restart instead.')).toBeDisabled();
+    } else {
+      expect(screen.getByTitle('Stop Service')).toBeEnabled();
+    }
+    expect(screen.getByTitle('Restart Service')).toBeEnabled();
+  });
+
   it.each([
     ['linux', 'breeze-agent'],
     ['macos', 'com.breeze.agent'],

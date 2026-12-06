@@ -83,6 +83,13 @@ export function isAgentService(name: string): boolean {
   return AGENT_SERVICE_NAMES.has(name.toLowerCase());
 }
 
+// The agent refuses Stop on its macOS watchdog launchd job (#13357): Stop
+// would unload it, where launchd used to undo the stop at once. Restart is
+// still allowed, and the Linux and Windows watchdogs are unchanged.
+function isStopProtectedWatchdog(name: string, os: 'windows' | 'macos' | 'linux'): boolean {
+  return os === 'macos' && name.toLowerCase() === 'com.breeze.watchdog';
+}
+
 export default function ServicesManager({
   deviceId,
   deviceName = 'Unknown Device',
@@ -515,8 +522,18 @@ export default function ServicesManager({
                                   serviceDisplayName: service.displayName
                                 })
                               }
-                              disabled={service.status === 'Stopped' || isAgentService(service.name)}
-                              title={isAgentService(service.name) ? t('servicesManager.cannotStopAgent') : t('servicesManager.stopService')}
+                              disabled={
+                                service.status === 'Stopped' ||
+                                isAgentService(service.name) ||
+                                isStopProtectedWatchdog(service.name, deviceOs)
+                              }
+                              title={
+                                isAgentService(service.name)
+                                  ? t('servicesManager.cannotStopAgent')
+                                  : isStopProtectedWatchdog(service.name, deviceOs)
+                                    ? t('servicesManager.cannotStopWatchdog')
+                                    : t('servicesManager.stopService')
+                              }
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
                             >
                               <Square className="h-4 w-4 text-red-600" />

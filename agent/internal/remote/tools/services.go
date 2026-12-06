@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -25,6 +26,20 @@ func validateServiceName(name string) (string, error) {
 		return "", fmt.Errorf("service name contains invalid characters")
 	}
 	return trimmed, nil
+}
+
+// macOSWatchdogLabel is the Breeze watchdog's launchd job.
+const macOSWatchdogLabel = "com.breeze.watchdog"
+
+// stopProtectedService refuses Stop on the Breeze watchdog launchd job. It
+// is a KeepAlive job in /Library/LaunchDaemons, so Stop would now boot it out;
+// before, launchd undid the stop at once and the watchdog kept running. Keep
+// that outcome. Restart stays allowed. Linux and Windows are unchanged.
+func stopProtectedService(goos, name string) error {
+	if goos == "darwin" && strings.EqualFold(name, macOSWatchdogLabel) {
+		return fmt.Errorf("cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead")
+	}
+	return nil
 }
 
 // onlySystemdEscapes reports whether every backslash in name starts a systemd
@@ -159,6 +174,9 @@ func StopService(payload map[string]any) CommandResult {
 			fmt.Errorf("cannot stop the Breeze agent service — the device will go offline and become unreachable"),
 			time.Since(startTime).Milliseconds(),
 		)
+	}
+	if err := stopProtectedService(runtime.GOOS, name); err != nil {
+		return NewErrorResult(err, time.Since(startTime).Milliseconds())
 	}
 
 	err = stopServiceOS(name)

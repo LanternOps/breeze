@@ -451,6 +451,32 @@ func TestLaunchdDaemonDisabled(t *testing.T) {
 	}
 }
 
+// Stop on the Breeze watchdog launchd job used to be undone by launchd at
+// once; now that Stop boots KeepAlive jobs out, it is refused instead so the
+// watchdog keeps watching. Linux and Windows are unchanged.
+func TestStopProtectedService(t *testing.T) {
+	tests := []struct {
+		goos, name string
+		refused    bool
+	}{
+		{"darwin", "com.breeze.watchdog", true},
+		{"darwin", "COM.BREEZE.WATCHDOG", true},
+		{"darwin", "com.breezelab.keepalive", false},
+		{"linux", "breeze-watchdog", false},
+		{"linux", "com.breeze.watchdog", false},
+		{"windows", "BreezeWatchdog", false},
+	}
+	for _, tt := range tests {
+		err := stopProtectedService(tt.goos, tt.name)
+		if (err != nil) != tt.refused {
+			t.Errorf("stopProtectedService(%s, %s) = %v, want refused=%v", tt.goos, tt.name, err, tt.refused)
+		}
+		if err != nil && !strings.Contains(err.Error(), "watchdog") {
+			t.Errorf("refusal does not say why: %v", err)
+		}
+	}
+}
+
 // Only "no such job" means not loaded; any other print failure is an error,
 // not a reason to treat a loaded job as absent.
 func TestLaunchctlPrintNotFound(t *testing.T) {

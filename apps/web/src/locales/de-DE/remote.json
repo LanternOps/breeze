@@ -644,6 +644,7 @@
     "allStatus": "Alle Status",
     "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
     "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
+    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",

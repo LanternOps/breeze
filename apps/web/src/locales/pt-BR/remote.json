@@ -644,6 +644,7 @@
     "allStatus": "Todos os status",
     "cannotStartMasked": "Unidades mascaradas não podem ser iniciadas. Remova primeiro o mascaramento da unidade no dispositivo.",
     "cannotStopAgent": "Não é possível parar o agente",
+    "cannotStopWatchdog": "O watchdog do Breeze não pode ser parado. Use Reiniciar.",
     "changeStartupType": "Alterar tipo de inicialização",
     "confirmAction": "Confirmar ação",
     "dependencies": "Dependências",
