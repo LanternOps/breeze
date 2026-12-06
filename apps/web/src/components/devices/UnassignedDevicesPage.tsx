@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Inbox, RefreshCw } from 'lucide-react';
+import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
 import AccessDenied from '../shared/AccessDenied';
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
-import { useHashState } from '../../lib/useHashState';
+import { useHashState, useHashTab } from '../../lib/useHashState';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import DeployKeysPanel from './deployKeys/DeployKeysPanel';
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
 
@@ -22,8 +24,18 @@ export interface ParkedDeviceRow extends ParkedDeviceSummary {
 /** The largest batch POST /pre-assignment/devices/assign-bulk accepts. */
 const MAX_BATCH = 50;
 
+/**
+ * The page's two tabs (#8318 wave D-2). The hash is `#deploy-keys` on the key
+ * tab; on the device tab it names the device whose assign dialog is open.
+ */
+const TABS = ['devices', 'deploy-keys'] as const;
+type UnassignedTab = (typeof TABS)[number];
+const DEPLOY_KEYS_TAB: UnassignedTab = 'deploy-keys';
+const TAB_TEST_ID_PREFIX = 'unassigned-tab-';
+
 /** The hash names the device whose assign dialog is open (URL state convention). */
 function parseHashDeviceId(hash: string): string | null | undefined {
+  if (hash === DEPLOY_KEYS_TAB) return null;
   return hash.length > 0 ? decodeURIComponent(hash) : undefined;
 }
 
@@ -39,7 +51,8 @@ function writeHash(deviceId: string | null) {
 /**
  * Devices enrolled with a partner deploy key wait in the partner's holding
  * area until a full partner admin assigns them. Only full partner admins reach
- * this page (the API refuses everyone else with 403).
+ * this page (the API refuses everyone else with 403). The second tab manages
+ * the partner's deploy-key switch and its deploy keys (#8318 wave D-2).
  */
 /**
  * The Unassigned Devices surface exists only while the platform's
@@ -64,6 +77,7 @@ function UnassignedDevicesContent() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [tab, setTab] = useHashTab<UnassignedTab>(TABS, 'devices');
   // A 403 is a permission state, not a transient failure: show AccessDenied
   // instead of the page chrome and a raw server error.
   const [accessDenied, setAccessDenied] = useState(false);
@@ -113,37 +127,62 @@ function UnassignedDevicesContent() {
 
   const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : t('unassignedDevices.never'));
 
+  const changeTab = (next: string) => {
+    const chosen = next === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : 'devices';
+    setTab(chosen);
+    setActiveId(null);
+    if (chosen === DEPLOY_KEYS_TAB) window.location.hash = DEPLOY_KEYS_TAB;
+    else writeHash(null);
+  };
+
   if (accessDenied) {
     return <AccessDenied testId="unassigned-devices-denied" />;
   }
 
   return (
     <div className="space-y-4" data-testid="unassigned-devices-page">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t('unassignedDevices.description')}</p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
-            data-testid="parked-devices-refresh"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            {t('unassignedDevices.refresh')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setBulkOpen(true)}
-            disabled={selectedDevices.length < 2}
-            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            data-testid="parked-devices-bulk-assign"
-          >
-            {t('unassignedDevices.bulkAssign', { count: selectedDevices.length })}
-          </button>
-        </div>
+      <div>
+        <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{t('unassignedDevices.description')}</p>
+      </div>
+
+      <OverflowTabs
+        tabs={[
+          { id: 'devices', label: t('unassignedDevices.tabs.devices'), icon: <MonitorSmartphone className="h-4 w-4" aria-hidden="true" /> },
+          { id: DEPLOY_KEYS_TAB, label: t('unassignedDevices.tabs.deployKeys'), icon: <KeyRound className="h-4 w-4" aria-hidden="true" /> },
+        ]}
+        activeTab={tab}
+        onTabChange={changeTab}
+        testIdPrefix={TAB_TEST_ID_PREFIX}
+      />
+
+      <div
+        role="tabpanel"
+        id={overflowPanelId(tab, TAB_TEST_ID_PREFIX)}
+        aria-labelledby={overflowTabId(tab, TAB_TEST_ID_PREFIX)}
+        className="space-y-4"
+      >
+      {tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel /> : (
+      <>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
+          data-testid="parked-devices-refresh"
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {t('unassignedDevices.refresh')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setBulkOpen(true)}
+          disabled={selectedDevices.length < 2}
+          className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          data-testid="parked-devices-bulk-assign"
+        >
+          {t('unassignedDevices.bulkAssign', { count: selectedDevices.length })}
+        </button>
       </div>
 
       {atCap && (
@@ -247,6 +286,9 @@ function UnassignedDevicesContent() {
           onCompleted={completed}
         />
       )}
+      </>
+      )}
+      </div>
     </div>
   );
 }

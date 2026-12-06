@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Yükleniyor...",
     "loadingBackupOverview": "Yedeklemeye genel bakış yükleniyor...",
-    "alpha": "Alfa",
     "tryAgain": "Tekrar deneyin",
     "activeInstantBoots": "Aktif anlık önyüklemeler",
     "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Korumalı bir Hyper-V ana bilgisayarı mevcuttur, ancak keşif, ana bilgisayarın çevrimiçi olmasını gerektirir.",
     "hyperVBackup": "Hyper-V Yedekleme",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "VM'leri, kontrol noktalarını, VM olarak geri yüklemeyi ve anında önyükleme işlemlerini yönetin.",
+    "manageVmsCheckpointsAndRestoreAsVm": "VM'leri, kontrol noktalarını ve VM olarak geri yükleme işlemlerini yönetin.",
     "discoverHyperVHost": "Hyper-V ana bilgisayarını keşfedin",
     "selectProtectedHost": "Korumalı ana makineyi seçin",
     "noProtectedHyperVHosts": "Korumalı Hyper-V ana bilgisayarı yok",
@@ -729,6 +729,7 @@
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",
     "vmRestoreWizard": "VM Geri Yükleme Sihirbazı",
     "restoreABackupAsAHyperVVirtual": "Bir yedeği Hyper-V sanal makinesi veya anında önyükleme olarak geri yükleyin.",
+    "restoreABackupAsAHyperVVirtualMachine": "Bir yedeği Hyper-V sanal makinesi olarak geri yükleyin.",
     "selectBackupSnapshot": "Yedekleme anlık görüntüsünü seçin",
     "chooseTheSnapshotToRestoreAsAVirtual": "Sanal makine olarak geri yüklenecek anlık görüntüyü seçin.",
     "noSnapshotsAvailable": "Anlık görüntü yok.",
@@ -778,7 +779,8 @@
     "rebuildErrorSnapshotNotFound": "Bu anlık görüntü artık mevcut değil. Sayfayı yenileyin ve başka bir anlık görüntü seçin.",
     "rebuildErrorHostNotFound": "Seçilen yeniden oluşturma ana bilgisayarı artık mevcut değil. Başka bir ana bilgisayar seçin.",
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
-    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin."
+    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
+    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -854,7 +856,8 @@
     "executeErrorInvalidSourceReference": "Başlatılamıyor: bir kurtarma grubu geçersiz tanımlayıcıya sahip bir kurtarma kaynağına başvuruyor. Grubu düzenleyip kaynağını yeniden seçin.",
     "executeErrorInvalidStepConfig": "Başlatılamıyor: bir kurtarma grubunun adım yapılandırması geçersiz. Grubu düzenleyip ayarlarını düzeltin.",
     "executeErrorResourceNotFound": "Başlatılamıyor: bu planın başvurduğu bir anlık görüntü artık mevcut değil. Etkilenen grubu düzenleyip güncel bir anlık görüntü seçin.",
-    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor."
+    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor.",
+    "executeErrorStepTypeUnavailable": "Başlatılamıyor: bu planda adım türü bu sunucuda kullanılamayan bir grup var. O grubun adım türünü değiştirin ve planı yeniden başlatın."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",

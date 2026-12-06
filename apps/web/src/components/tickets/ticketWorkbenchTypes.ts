@@ -1,7 +1,7 @@
 import type { useTranslation } from 'react-i18next';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketPriority, TicketStatus } from './ticketConfig';
-import type { TicketReplyClass } from '@breeze/shared';
+import type { TicketReplyClass, TicketReplyHoldCode } from '@breeze/shared';
 
 export type TFunction = ReturnType<typeof useTranslation>['t'];
 
@@ -40,10 +40,29 @@ export type TicketAiDraft = {
   id: string;
   kind: 'reply' | 'resolution_note';
   content: string;
+  /** W07: the saved edit, if any. A pending AI reply offer pins `editedBody ?? content`. */
+  editedBody?: string | null;
   createdAt: string;
   runId: string | null;
   /** W01 (#12384): set on a reply draft written after W01; null otherwise. */
   replyClass?: TicketReplyClass | null;
+  /** W07: how a reply draft is sent (review mode offers "Send as AI assistant"). */
+  replyState?: TicketReplyState;
+};
+
+/** The text a draft card shows and sends: the saved edit, else the original. */
+export function draftDisplayText(draft: Pick<TicketAiDraft, 'content' | 'editedBody'>): string {
+  return draft.editedBody ?? draft.content;
+}
+
+export type TicketReplyState = {
+  mode: 'draft' | 'review';
+  offeredIntentId: string | null;
+  viewerApprovalRequestId: string | null;
+  canSendAsAi: boolean;
+  recipient: string | null;
+  disclosureLine: string | null;
+  lastHold: TicketReplyHoldCode | null;
 };
 
 export type UserOption = { id: string; name: string | null; email: string };

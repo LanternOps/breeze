@@ -450,6 +450,8 @@ x-api-env: &api-env
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}
   # Browser remote desktop rollout flag (#9557). Off by default; temporary.
   BREEZE_BROWSER_DESKTOP_ENABLED: ${BREEZE_BROWSER_DESKTOP_ENABLED:-false}
+  # Unsupported preview of hidden features (feature maturity registry). Empty by default.
+  BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
   BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST: ${BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST:-}
   BREEZE_OEM_UPDATES_DISABLED_LANES: ${BREEZE_OEM_UPDATES_DISABLED_LANES:-}
   # Scheduled runs and overnight reboots started per 10-minute tick. Empty keeps the default.
@@ -1325,7 +1327,7 @@ services:
       fi;
       umask 077;
       printf "%s\n" "appendonly yes" "maxmemory ${REDIS_MAXMEMORY:-256mb}" "maxmemory-policy noeviction" "maxclients 10000" "requirepass $$password" > /tmp/redis.conf;
-      exec redis-server /tmp/redis.conf'
+      chown root:redis /tmp/redis.conf; chmod 0640 /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf'
     secrets:
       - redis_password
     volumes:

@@ -19,3 +19,5 @@ export * from './flows';
 export * from './entitlements';
 // Partner settings field catalog + inheritance read-model DTOs (#9170).
 export * from './settings';
+// Feature maturity registry: Beta labels and hidden features.
+export * from './featureMaturity';

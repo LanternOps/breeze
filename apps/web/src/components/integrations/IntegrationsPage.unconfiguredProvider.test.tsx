@@ -41,11 +41,9 @@ vi.mock("../../stores/auth", async (importActual) => ({
 }));
 
 vi.mock("../webhooks/WebhooksPage", () => ({ default: () => <div /> }));
-vi.mock("./CommunicationIntegrations", () => ({ default: () => <div /> }));
 vi.mock("../psa/PsaConnectionsPage", () => ({ default: () => <div /> }));
 vi.mock("./SecurityIntegration", () => ({ default: () => <div /> }));
 vi.mock("./HuntressIntegration", () => ({ default: () => <div /> }));
-vi.mock("./MonitoringIntegration", () => ({ default: () => <div /> }));
 vi.mock("./GoogleWorkspaceIntegration", () => ({ default: () => <div /> }));
 vi.mock("./M365Integration", () => ({ default: () => <div /> }));
 vi.mock("./M365CustomerGraphReadCard", () => ({

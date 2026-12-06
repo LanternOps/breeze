@@ -171,6 +171,10 @@ export interface Draft {
    *  ONLY the org's own override" semantics as `ticketAutonomousWrites`. See
    *  `AiAgentTriggers.ticketWorkRuns`. */
   ticketWorkRuns: boolean;
+  /** Org-row-only: 'review' sends customer replies as the AI assistant after
+   *  a technician approves; 'draft' (default) leaves them for a technician to
+   *  send. See `AiAgentTriggers.ticketReplyMode`. */
+  ticketReplyMode: 'draft' | 'review';
   /** W05: the policy model, by registry offering. null = follow the
    *  `ai_agents` default. */
   offeringId: string | null;
@@ -221,6 +225,7 @@ export function draftFrom(
     scriptIds: agent?.actAssets?.scriptIds ?? [],
     ticketAutonomousWrites: agent?.triggers?.ticketAutonomousWrites ?? false,
     ticketWorkRuns: agent?.triggers?.ticketWorkRuns ?? false,
+    ticketReplyMode: agent?.triggers?.ticketReplyMode ?? 'draft',
     offeringId: agent?.offeringId ?? null,
     offeringIdTouched: false,
   };
@@ -337,6 +342,7 @@ export function buildAgentSaveBody(
       respectMaintenanceWindows: draft.respectMaintenanceWindows,
       ticketAutonomousWrites: draft.ticketAutonomousWrites,
       ticketWorkRuns: draft.ticketWorkRuns,
+      ticketReplyMode: draft.ticketReplyMode,
     },
     toolAllowlist: lines(draft.toolAllowlist),
     protectedResources: {

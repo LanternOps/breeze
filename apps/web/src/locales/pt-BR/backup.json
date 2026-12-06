@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Carregando...",
     "loadingBackupOverview": "Carregando visão geral de backup...",
-    "alpha": "Alpha",
     "tryAgain": "Tentar novamente",
     "activeInstantBoots": "Instant boots ativos",
     "monitorInstantBootSessionsThatAreStillPending": "Monitore sessões de instant boot que ainda estão pendentes ou em execução."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Existe um host Hyper-V protegido, mas a descoberta exige que o host esteja online.",
     "hyperVBackup": "Backup Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gerencie VMs, checkpoints, restauração como VM e operações de instant boot.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Gerencie VMs, pontos de verificação e operações de restauração como VM.",
     "discoverHyperVHost": "Descobrir host Hyper-V",
     "selectProtectedHost": "Selecionar host protegido",
     "noProtectedHyperVHosts": "Nenhum host Hyper-V protegido",
@@ -729,6 +729,7 @@
     "loadingVmRestoreOptions": "Carregando opções de restauração de VM...",
     "vmRestoreWizard": "Assistente de restauração de VM",
     "restoreABackupAsAHyperVVirtual": "Restaure um backup como uma máquina virtual Hyper-V ou instant boot.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restaure um backup como uma máquina virtual do Hyper-V.",
     "selectBackupSnapshot": "Selecionar snapshot de backup",
     "chooseTheSnapshotToRestoreAsAVirtual": "Escolha o snapshot a restaurar como uma máquina virtual.",
     "noSnapshotsAvailable": "Nenhum snapshot disponível.",
@@ -778,7 +779,8 @@
     "rebuildErrorSnapshotNotFound": "Este snapshot não existe mais. Atualize a página e escolha outro snapshot.",
     "rebuildErrorHostNotFound": "O host de reconstrução selecionado não existe mais. Escolha outro host.",
     "enterAVmNameToContinue": "Insira um nome de VM para continuar.",
-    "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração."
+    "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
+    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -854,7 +856,8 @@
     "executeErrorInvalidSourceReference": "Não é possível iniciar: um grupo de recuperação referencia uma origem de recuperação com identificador inválido. Edite o grupo e selecione a origem novamente.",
     "executeErrorInvalidStepConfig": "Não é possível iniciar: um grupo de recuperação tem configuração de etapa inválida. Edite o grupo e corrija as configurações.",
     "executeErrorResourceNotFound": "Não é possível iniciar: um snapshot referenciado por este plano não existe mais. Edite o grupo afetado e escolha um snapshot atual.",
-    "executeErrorBackupWriteRequired": "Não é possível iniciar: este plano contém um grupo de reconstrução bare-metal, que exige a permissão de gravação de backups."
+    "executeErrorBackupWriteRequired": "Não é possível iniciar: este plano contém um grupo de reconstrução bare-metal, que exige a permissão de gravação de backups.",
+    "executeErrorStepTypeUnavailable": "Não é possível iniciar: este plano tem um grupo cujo tipo de etapa não está disponível neste servidor. Altere o tipo de etapa desse grupo e inicie o plano novamente."
   },
   "dRExecutionView": {
     "executionDetails": "Detalhes da execução",

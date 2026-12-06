@@ -9,6 +9,7 @@ const { getConfigMock } = vi.hoisted(() => ({
 vi.mock('../../config/validate', () => ({ getConfig: getConfigMock }));
 
 import { MailgunInboundProvider } from './mailgun';
+import { senderAuthNamesSender } from './requesterVerification';
 
 const SIGNING_KEY = 'test-signing-key';
 const sign = (timestamp: string, token: string) =>
@@ -182,6 +183,9 @@ describe('MailgunInboundProvider.parse', () => {
     expect(n.senderAuth!.dkim).toBe('pass');
     expect(n.senderAuth!.dmarc).toBe('pass');
     expect(n.senderAuth!.verified).toBe(true);
+    // lane (#12388): Mailgun's own MX stamp names the sender.
+    expect(n.senderAuth!.source).toBe('provider-stamp');
+    expect(senderAuthNamesSender(n.senderAuth!.source)).toBe(true);
   });
 
   it('marks a sender NOT verified when SPF fails and there is no DMARC pass', async () => {

@@ -101,7 +101,10 @@ vi.mock('../../db/schema', async () => ({
   ticketComments: {
     id: 'id', ticketId: 'ticketId', authorName: 'authorName',
     content: 'content', isPublic: 'isPublic', deletedAt: 'deletedAt',
-    createdAt: 'createdAt'
+    createdAt: 'createdAt',
+    // Real columns so the isAiReply SQL expression compiles to inspectable text.
+    originPrincipalKind: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.originPrincipalKind,
+    replyIntentId: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.replyIntentId,
   },
   ticketStatuses: {
     id: 'id', name: 'name', color: 'color'
@@ -283,6 +286,27 @@ describe('GET /tickets/:id — portal internal-note isolation', () => {
     // The WHERE clause arguments must reference the deletedAt column (value 'deletedAt' per schema mock)
     const whereStr = JSON.stringify(capturedWhereArgs);
     expect(whereStr).toContain('deletedAt');
+  });
+
+  it('portal comments carry isAiReply for an AI reply', async () => {
+    let selectedFields: Record<string, unknown> | undefined;
+    setupMocks([{ id: 'c-ai', content: 'hi', authorName: 'AI', createdAt: new Date(), isAiReply: true }]);
+    const base = dbSelectMock.getMockImplementation()!;
+    let n = 0;
+    dbSelectMock.mockImplementation((...args: unknown[]) => {
+      n++;
+      if (n === 2) selectedFields = args[0] as Record<string, unknown>;
+      return (base as (...a: unknown[]) => unknown)(...args);
+    });
+    // base counts its own calls from 1; wrapper forwards so both stay aligned.
+    const res = await app.request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    expect(selectedFields).toBeDefined();
+    expect(selectedFields!.isAiReply).toBeDefined();
+    const compiled = portalDialect.sqlToQuery(selectedFields!.isAiReply as never);
+    expect(compiled.sql).toMatch(/"origin_principal_kind" = 'ai_agent' AND .*"reply_intent_id" IS NOT NULL/i);
+    const body = await res.json();
+    expect(body.ticket.comments[0].isAiReply).toBe(true);
   });
 
   it('response body only contains the comments the DB returned (no phantom injection)', async () => {

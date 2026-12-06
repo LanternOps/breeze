@@ -21,7 +21,7 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 
@@ -209,6 +209,15 @@ async function loadProfile(id: string) {
   const [row] = await getTestDb().select().from(backupProfiles).where(eq(backupProfiles.id, id));
   return row;
 }
+
+// Cloud Backup is a hidden feature (feature maturity registry); the trigger_c2c_sync and
+// restore_c2c_items cases preview it so they keep testing the org axis.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('manage_backup_profiles — partner-wide gate, org axis and the `previous` block', () => {
   let f: Fixture;

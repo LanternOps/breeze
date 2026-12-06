@@ -184,6 +184,7 @@ vi.mock('../../db', () => ({
   }
 }));
 vi.mock('../../db/schema', () => ({
+  actionIntents: { id: 'action_intents.id', orgId: 'action_intents.org_id', decidedByUserId: 'action_intents.decided_by_user_id' },
   tickets: {
     id: 'id', orgId: 'orgId', partnerId: 'partnerId', status: 'status',
     priority: 'priority', assignedTo: 'assignedTo', categoryId: 'categoryId',
@@ -914,6 +915,26 @@ describe('GET /tickets/:id — scoped pre-check', () => {
     expect(body.data.orgName).toBeNull();
     expect(body.data.deviceHostname).toBeNull();
     expect(body.data.assigneeName).toBeNull();
+  });
+
+  it('detail comments carry replyApprovedByName for an AI reply and null otherwise', async () => {
+    const now = new Date().toISOString();
+    dbSelectMock
+      .mockResolvedValueOnce([STUB_TICKET])  // scoped ticket lookup
+      .mockResolvedValueOnce([])             // decoration query
+      .mockResolvedValueOnce([               // comments query
+        { id: 'c-ai', ticketId: TICKET_ID, content: 'hello', deletedAt: null, editedAt: null, createdAt: now, isPublic: true, originPrincipalKind: 'ai_agent', replyIntentId: 'intent-1' },
+        { id: 'c-tech', ticketId: TICKET_ID, content: 'hi', deletedAt: null, editedAt: null, createdAt: now, isPublic: true, originPrincipalKind: 'user', replyIntentId: null }
+      ])
+      .mockResolvedValueOnce([])             // attachments
+      .mockResolvedValueOnce([{ id: 'intent-1', name: 'Tess Tech' }]) // reply approver lookup
+      .mockResolvedValue([]);
+
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`);
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries((await res.json()).data.comments.map((c: { id: string }) => [c.id, c]));
+    expect(byId['c-ai'].replyApprovedByName).toBe('Tess Tech');
+    expect(byId['c-tech'].replyApprovedByName).toBeNull();
   });
 
   it('returns soft-deleted comments to staff as tombstones with empty content', async () => {

@@ -3,7 +3,7 @@ import type { GraphMessage } from './graphMailClient';
 import type { NormalizedInboundEmail, SenderAuth } from '../inboundEmail/types';
 import { BREEZE_OUTBOUND_HEADER } from '../emailDomains/outboundMarker';
 import { htmlToText } from '../inboundEmail/htmlToText';
-import { addressDomain, authservIdOf, buildSenderAuth, envelopeAllowsStamps, leadingAuthservId, normalizeVerdict, parseAuthClauses, parseAuthClausesOrNull, stampsUnreadableReason } from '../inboundEmail/authenticationResults';
+import { addressDomain, authservIdOf, buildSenderAuth, envelopeAllowsStamps, withVerdictSource, leadingAuthservId, normalizeVerdict, parseAuthClauses, parseAuthClausesOrNull, stampsUnreadableReason } from '../inboundEmail/authenticationResults';
 import { MAX_BODY_BYTES } from './normalizeGmailMessage';
 import type { ArcEvaluation } from './arcSeal';
 
@@ -236,10 +236,13 @@ function graphSenderAuth(
   if (!authAs) {
     // Like Gmail: the raw From header(s), when Graph returns them, must agree.
     const fromHeaders = (headers ?? []).filter((h) => h.name.toLowerCase() === 'from').map((h) => h.value);
+    // Exchange does not write a mailbox-domain line, so a pass here may be the
+    // sender's own line: it passes the R4 gate as before, but its source says it
+    // names no sender (SenderAuth.source 'mailbox-domain-stamp', #12388).
     const auth = stampsReadable
       ? buildSenderAuth(trustedAuthResults(headers, mailboxDomain), fromHeaders.length <= 1 ? fromAddress : null, fromHeaders)
       : buildSenderAuth(undefined);
-    if (auth.verified) return { senderAuth: auth };
+    if (auth.verified) return { senderAuth: withVerdictSource(auth, 'mailbox-domain-stamp') };
     if (auth.dmarc !== 'fail' && isExchangeIntraTenant(headers)) {
       // The intra-tenant stamp is about where the message came from, not the From
       // domain (see SenderAuth.source); it vouches for the From address as given.
@@ -361,8 +364,8 @@ export function normalizeGraphMessage(
       ccRecipients: msg.ccRecipients ?? [],
       graphConversationId: msg.conversationId,
       receivedDateTime: msg.receivedDateTime,
-      // Audit trail for which source passed the R4 gate (#8299, #10862); absent when
-      // none of the Exchange or gateway sources did.
+      // Audit trail for which source passed the R4 gate (#8299, #10862, #12388);
+      // absent when the sender is not verified.
       ...(senderAuth.source ? { senderAuthSource: senderAuth.source } : {}),
       // Persist the normalized body + sender name under the same neutral keys the
       // Gmail normalizer writes. ticket_email_inbound has no body column, and the

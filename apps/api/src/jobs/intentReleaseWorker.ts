@@ -1,4 +1,5 @@
 import { Job, Worker } from 'bullmq';
+import { ticketReplyHoldErrorCode } from '../services/ticketReply/releaseErrorCode';
 import {
   isWispWatchableOpKey,
   parseSweepTriggerKey,
@@ -15,6 +16,7 @@ import { approvalRequests } from '../db/schema/approvals';
 import { devices } from '../db/schema/devices';
 import { organizationUsers } from '../db/schema/users';
 import { getBullMQConnection } from '../services/redis';
+import { isToolMaturityHidden, toolMaturityFeature } from '../services/aiToolEnvGates';
 import { captureException } from '../services/sentry';
 import {
   claimTaskLinkedIntentForDispatch,
@@ -1585,6 +1587,17 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
   }
   let { auth } = revalidation;
 
+  // Feature maturity registry: the tool's feature was hidden after the approval (or the
+  // preview list changed). Refuse terminally before any dispatch path (executeTool, the
+  // headless providers, a tenant executor), never retry, and log why server-side.
+  if (isToolMaturityHidden(intent.actionName)) {
+    console.warn(
+      `[featureMaturity] refused released intent ${intent.id} (${intent.actionName}): ${toolMaturityFeature(intent.actionName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`,
+    );
+    await failIntent(intent, 'tool_unavailable', { details: { actionName: intent.actionName } });
+    return;
+  }
+
   // W5 PR C (#5220, Decision 8): an INVOKED-FLOW intent (a chat Tier-3
   // `flow__<slug>` call) starts a flow run with the APPROVER as its
   // triggerer. It never reaches executeTool (a flow tool is not a registered
@@ -2188,14 +2201,16 @@ export async function completeReleasedIntent(intent: ActionIntent, outcome: Rele
     // #5205 W04 (#5209): the operation row records the outcome BEFORE the CAS
     // is attempted, so a lost race cannot discard it (baseline §4).
     await persistTaskOperationOutcome(intent, storedResult, true);
+    // W07 (#4176, W00 C9): a held AI reply records its hold code.
+    const returnedErrorCode = ticketReplyHoldErrorCode(intent.actionName, storedResult) ?? 'tool_returned_error';
     const failed = await terminalizeIntent(intent, 'failed', {
       executedAt: returnedErrorExecutedAt(wispDispatch),
-      errorCode: 'tool_returned_error',
+      errorCode: returnedErrorCode,
       result: storedResult,
       wispDispatch,
     });
     if (failed) {
-      auditReleaseFailure(intent, 'tool_returned_error', { returnedError: true });
+      auditReleaseFailure(intent, returnedErrorCode, { returnedError: true });
     } else {
       // Lost the CAS after the tool ran — the side effect happened; surface it.
       // The operation row above already holds the result, so this is now a

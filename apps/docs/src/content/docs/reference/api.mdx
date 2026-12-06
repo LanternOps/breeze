@@ -456,22 +456,24 @@ See [Running on device groups](/features/scripts/#running-on-device-groups) for 
 
 ## Script Library
 
+**Deprecated.** These endpoints will be removed; use the Scripts API under `/scripts`. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/script-library/categories` | List categories |
-| `POST` | `/script-library/categories` | Create category |
-| `GET` | `/script-library/categories/:id` | Get category |
-| `PATCH` | `/script-library/categories/:id` | Update category |
-| `DELETE` | `/script-library/categories/:id` | Delete category |
-| `GET` | `/script-library/tags` | List script tags |
-| `POST` | `/script-library/tags` | Create tag |
-| `DELETE` | `/script-library/tags/:id` | Delete tag |
-| `GET` | `/script-library/scripts/:id/versions` | List script versions |
-| `POST` | `/script-library/scripts/:id/versions` | Create new version |
-| `POST` | `/script-library/scripts/:id/rollback/:versionId` | Rollback to version |
-| `GET` | `/script-library/templates` | List templates |
-| `POST` | `/script-library/from-template/:templateId` | Create script from template |
-| `GET` | `/script-library/scripts/:id/usage-stats` | Script usage statistics |
+| `GET` | `/script-library/categories` | List categories (deprecated) |
+| `POST` | `/script-library/categories` | Create category (deprecated) |
+| `GET` | `/script-library/categories/:id` | Get category (deprecated) |
+| `PATCH` | `/script-library/categories/:id` | Update category (deprecated) |
+| `DELETE` | `/script-library/categories/:id` | Delete category (deprecated) |
+| `GET` | `/script-library/tags` | List script tags (deprecated) |
+| `POST` | `/script-library/tags` | Create tag (deprecated) |
+| `DELETE` | `/script-library/tags/:id` | Delete tag (deprecated) |
+| `GET` | `/script-library/scripts/:id/versions` | List script versions (deprecated) |
+| `POST` | `/script-library/scripts/:id/versions` | Create new version (deprecated) |
+| `POST` | `/script-library/scripts/:id/rollback/:versionId` | Rollback to version (deprecated) |
+| `GET` | `/script-library/templates` | List templates (deprecated) |
+| `POST` | `/script-library/from-template/:templateId` | Create script from template (deprecated) |
+| `GET` | `/script-library/scripts/:id/usage-stats` | Script usage statistics (deprecated) |
 
 ## Automations
 
@@ -551,13 +553,12 @@ Platform-admin scope. Backs the third-party application patching catalog and AI 
 
 ### Patch Policies
 
+**Deprecated.** Read-only. Use patch settings on configuration policies and Update Rings (`/update-rings`). See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/patch-policies` | List patch policies |
-| `POST` | `/patch-policies` | Create policy |
-| `GET` | `/patch-policies/:id` | Get policy |
-| `PATCH` | `/patch-policies/:id` | Update policy |
-| `DELETE` | `/patch-policies/:id` | Delete policy |
+| `GET` | `/patch-policies` | List patch policies (deprecated) |
+| `GET` | `/patch-policies/:id` | Get policy (deprecated) |
 
 ## Security
 
@@ -910,10 +911,6 @@ Device-scoped management commands exposed as REST endpoints.
 | `GET` | `/policies/compliance/summary` | Compliance summary |
 | `GET` | `/policies/compliance/device/:deviceId` | Per-device compliance across every assigned policy |
 | `GET` | `/policies/:id` | Get policy |
-| `POST` | `/policies` | Create policy |
-| `PUT` | `/policies/:id` | Replace policy |
-| `PATCH` | `/policies/:id` | Update policy |
-| `DELETE` | `/policies/:id` | Delete policy |
 | `POST` | `/policies/:id/deactivate` | Deactivate policy |
 | `GET` | `/policies/:id/compliance` | Policy compliance details |
 
@@ -1030,18 +1027,20 @@ Reading webhooks and their delivery log requires `webhooks:read`; creating, upda
 
 ## Plugins
 
+**Deprecated.** See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/plugins/catalog` | List available plugins |
-| `GET` | `/plugins/catalog/:slug` | Get plugin details |
-| `GET` | `/plugins/installations` | List installations |
-| `POST` | `/plugins/installations` | Install plugin |
-| `GET` | `/plugins/installations/:id` | Get installation |
-| `PATCH` | `/plugins/installations/:id` | Update config |
-| `DELETE` | `/plugins/installations/:id` | Uninstall |
-| `POST` | `/plugins/installations/:id/enable` | Enable |
-| `POST` | `/plugins/installations/:id/disable` | Disable |
-| `GET` | `/plugins/installations/:id/logs` | Plugin logs |
+| `GET` | `/plugins/catalog` | List available plugins (deprecated) |
+| `GET` | `/plugins/catalog/:slug` | Get plugin details (deprecated) |
+| `GET` | `/plugins/installations` | List installations (deprecated) |
+| `POST` | `/plugins/installations` | Install plugin (deprecated) |
+| `GET` | `/plugins/installations/:id` | Get installation (deprecated) |
+| `PATCH` | `/plugins/installations/:id` | Update config (deprecated) |
+| `DELETE` | `/plugins/installations/:id` | Uninstall (deprecated) |
+| `POST` | `/plugins/installations/:id/enable` | Enable (deprecated) |
+| `POST` | `/plugins/installations/:id/disable` | Disable (deprecated) |
+| `GET` | `/plugins/installations/:id/logs` | Plugin logs (deprecated) |
 
 ## Custom Fields
 
@@ -1389,8 +1388,8 @@ Customer approval of ticket work is off by default (`enabled: false`). From v0.1
 | `PATCH` | `/psa/connections/:id` | Update connection |
 | `DELETE` | `/psa/connections/:id` | Delete connection |
 | `POST` | `/psa/connections/:id/test` | Test connection |
-| `POST` | `/psa/connections/:id/sync` | Trigger sync |
-| `GET` | `/psa/connections/:id/status` | Sync status |
+| `POST` | `/psa/connections/:id/sync` | Trigger sync (deprecated; returns `501`) |
+| `POST` | `/psa/connections/:id/status` | Update connection status |
 | `GET` | `/psa/tickets` | List tickets |
 | `GET` | `/psa/connections/:id/tickets` | Tickets for connection |
 
@@ -1549,6 +1548,8 @@ A few mounted route groups are documented on their feature pages rather than rep
 | `/s1`, `/huntress` | SentinelOne and Huntress EDR integration endpoints (credentials, mappings, webhooks, sync). See [EDR Integrations](/features/edr-integrations/). |
 | `/edr` | Provider-framework EDR integrations (Bitdefender GravityZone first): connections, company-to-organization mappings, and synced endpoints with their device links and open detection counts. API only in v0.122.1. See [EDR Integrations](/features/edr-integrations/). |
 | `/m365`, `/onedrive`, `/office-addin` | Microsoft 365 tenant connection, Graph sync, OneDrive helper, and Office add-in endpoints. See [Cloud Tenant Integrations (M365)](/features/identity-integrations/) and [OneDrive Helper](/features/onedrive-helper/). |
+| `/browser-security` | **Deprecated.** Browser extension inventory and policies. See [Browser Security](/features/browser-security/). |
+| `/integrations` | **Deprecated.** Communication, monitoring, ticketing, and legacy PSA settings. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). |
 | `/trust`, `/trust/access`, `/trust/attestation` | Public Trust Center endpoints: the published page payload, document access requests, and the signed attestation (`/trust/attestation/jwks.json`, `/trust/attestation/:partnerSlug[/:orgSlug]`). Unauthenticated. See [Trust Center](/security/trust-center/) and [Trust Center attestation](/security/trust-center-attestation/). |
 
 ## Search

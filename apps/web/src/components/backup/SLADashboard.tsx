@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import SLAConfigDialog from './SLAConfigDialog';
-import AlphaBadge from '../shared/AlphaBadge';
+import MaturityBadge from '../shared/MaturityBadge';
 import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
@@ -174,7 +174,7 @@ export default function SLADashboard() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer="Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning." />
+      <MaturityBadge feature="backup_sla" variant="banner" disclaimer={"Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."} />
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {error}

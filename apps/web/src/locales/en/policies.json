@@ -117,6 +117,7 @@
       "deleting": "Deleting..."
     },
     "featureTabs": {
+      "featureHidden": "This option is not available on this server.",
       "automationTab": {
         "schedule": "Schedule",
         "event": "Event",
@@ -649,7 +650,7 @@
         "customPortalURL": "Custom Portal URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (defaults to server URL)",
         "leaveBlankToUseTheDefaultBreeze": "Leave blank to use the default Breeze server URL.",
-        "lifecycleMode": "Helper lifecycle on RD Session Hosts",
+        "lifecycleMode": "Assist lifecycle on RD Session Hosts",
         "lifecycleModeAuto": "Auto (on-demand on RDS hosts)",
         "lifecycleModeAlwaysOn": "Always on (helper per session)",
         "lifecycleModeOnDemand": "On demand (spawn when targeted)",
@@ -663,8 +664,8 @@
         "endpointMessagingHelp": "Lets technicians send messages to the person at the device.",
         "allowUserReply": "Allow replies from the user",
         "allowUserReplyHelp": "Lets the person at the device reply in a chat a technician starts. When off, chats are one-way.",
-        "brandingTitle": "Helper branding",
-        "brandingHelp": "Text and colors shown in the Helper. Leave a field blank to inherit. Logos, links and custom styles are not supported.",
+        "brandingTitle": "Assist branding",
+        "brandingHelp": "Text and colors shown in Assist. Leave a field blank to inherit. Logos, links and custom styles are not supported.",
         "brandingDisplayName": "Display name",
         "brandingCompanyName": "Company name",
         "brandingWelcomeTitle": "Welcome title",
@@ -679,7 +680,7 @@
         "brandingErrorTooLong": "Use at most {{max}} characters.",
         "brandingErrorControl": "Remove control or invisible formatting characters.",
         "brandingErrorColor": "Use a color in the form #RRGGBB, for example #1A3C8F.",
-        "brandingErrorContrast": "This color is hard to read on the Helper background. Choose a darker or lighter color."
+        "brandingErrorContrast": "This color is hard to read on the Assist background. Choose a darker or lighter color."
       },
       "inlineEntityPicker": {
         "search": "Search...",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Copied with a change",
       "notices": {
-        "consent_required": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone. Tick it in the copy to accept the licence again."
+        "consent_required": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone. Tick it in the copy to accept the licence again.",
+        "consent_required_not_offered": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone."
       },
       "confirm": "Copy policy",
       "copying": "Copying…",

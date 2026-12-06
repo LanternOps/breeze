@@ -231,6 +231,7 @@ function exemptByPattern(file: string): boolean {
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
   'services/ticketDeviceConfirm.ts': 'reads one device by id for the confirm feed line, after the ticket row (and so its org) is locked; selects no targets',
+  'services/ticketReply/replyLimits.ts': "AI reply screen (W07 #4176): single-ticket read keyed by the merge set's own device ids, pinned to the ticket org; selects no fleet",
   'services/aiAgents/ticketWorkAdmission.ts': "reads the one device a ticket names (or its requester's single checkout) and compares its org with the ticket org, refusing any other; a parked device sits in the holding org and cannot match; selects no targets",
   'services/learnedNetworks/maintenance.ts': 'derived: refreshes learned-network last-seen times from device confirmations the heartbeat already accepted and applies retention; selects no device to act on',
   'services/aiAgents/analysisFrame.ts': 'analysis frame (W02 analysis sessions): expands one customer org or site the coordinator already checked against GrantCeiling.orgIds, which never contains a holding org, so a parked device cannot match; selects read scope for a run that cannot act',
@@ -550,6 +551,7 @@ const EXEMPT: Record<string, string> = {
   'services/deviceReattach/reachability.ts': 'reinstall reattach (#8318 §8): reads where the TWO devices a human named are (by id) to decide reachability before any lock; selects no targets and dispatches nothing',
   'services/reinstallCandidates/viewer.ts': 'reinstall hints (#8318 §7.3): the read-only candidates view for ONE source (by id), ranked by ranking.ts so hidden-org targets stay out; parked sources only to full partner admins; selects no targets for work and dispatches nothing',
   'services/unassignedPool/parkedDeviceReads.ts': 'the parked-device list itself, shown only to full partner admins through the pre-assignment routes; reads, never selects work',
+  'services/deployKeys/manage.ts': 'deploy-key management (#8318 wave D-2): counts each key\'s live parked devices for the key list shown to full partner admins; reads, never selects work',
   'services/flows/triggerScope.ts': "org-pinned: enriches a flow trigger with the one device its event payload names, only when that device is in the run's own org (#5219); selects no targets and dispatches nothing",
   'services/devicePolicySet.ts': 'derived: every candidate policy assignment of the one device a heartbeat already identified (loaded in its org-scoped context); selects no work',
   'services/helperSettings.ts': 'derived: the effective Helper setting of the one device a heartbeat or Helper token already identified; selects no work',

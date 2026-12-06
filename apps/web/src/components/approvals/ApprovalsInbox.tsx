@@ -41,7 +41,14 @@ import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
 import { ApprovalMfaCodeField } from './ApprovalMfaCodeField';
-import { ApprovalReauthField, type ApprovalReauthMode } from './ApprovalReauthField';
+import { ApprovalReauthEntry, type ApprovalReauthMode } from './ApprovalReauthField';
+import {
+  approvalReauthDecideOpts,
+  approvalReauthModes,
+  approvalReauthSecret,
+  reauthPasswordErrorKind,
+  type ApprovalReauthSecret,
+} from '@/lib/approvalReauth';
 import { RegisterApproverDeviceLink } from './RegisterApproverDeviceLink';
 import { badgeClass } from '../aiAgents/statusBadge';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -409,10 +416,7 @@ export default function ApprovalsInbox() {
   // `false` drops the password. A code is offered unless the account is known
   // to have no authenticator app. Neither → the card says how to get one
   // (an SSO-only account, #8862) instead of a field that can never work.
-  const reauthModesAvailable: readonly ApprovalReauthMode[] = [
-    ...(authUser?.hasPassword === false ? [] : (['password'] as const)),
-    ...(codeUsable === false ? [] : (['totp'] as const)),
-  ];
+  const reauthModesAvailable = approvalReauthModes(authUser);
   const reauthUnavailable = reauthModesAvailable.length === 0;
   // A session stored before /users/me carried `totpEnrolled`: ask once.
   const codeUsableAskedRef = useRef(false);
@@ -894,7 +898,7 @@ export default function ApprovalsInbox() {
    * re-auth password. Undefined when the card takes neither or nothing was
    * typed.
    */
-  const takeSecret = (approval: PendingApproval): { kind: ApprovalReauthMode; value: string } | undefined => {
+  const takeSecret = (approval: PendingApproval): ApprovalReauthSecret | undefined => {
     if (codeEntryIds.has(approval.id)) {
       const code = takeCode(approval.id);
       return code ? { kind: 'totp', value: code } : undefined;
@@ -908,14 +912,11 @@ export default function ApprovalsInbox() {
       delete next[approval.id];
       return next;
     });
-    // A password is sent as typed; a code is trimmed like the code field's.
-    const value = kind === 'password' ? (raw.trim() ? raw : '') : raw.trim();
-    return value ? { kind, value } : undefined;
+    return approvalReauthSecret(kind, raw);
   };
 
   /** The decide options that carry a taken secret. */
-  const secretOpts = (secret: { kind: ApprovalReauthMode; value: string } | undefined) =>
-    !secret ? {} : secret.kind === 'password' ? { reauthPassword: secret.value } : { mfaCode: secret.value };
+  const secretOpts = approvalReauthDecideOpts;
 
   /** Takes the card's typed code for one approve and clears it. Undefined when
    *  the card takes no code or none was typed. */
@@ -975,20 +976,9 @@ export default function ApprovalsInbox() {
     sentKind: ApprovalReauthMode = 'totp',
   ): DecisionErrorKind | null => {
     if (codeSent && sentKind === 'password') {
-      // The password check's own refusals (routes/auth/helpers.ts
-      // requireCurrentPasswordStepUp). Its 429/503 carry no machine code, but
-      // they are answered before the decide core runs, so the status is enough.
-      if (err instanceof ActionError) {
-        // The helper repeats one sentence as `error` and `message` on its 429
-        // and 503 (its 429 adds `retryAfter`); the decide core's own refusals
-        // carry a machine token instead, and a global rate-limit 429 is not
-        // a password attempt.
-        const body = err.body as { error?: unknown; message?: unknown; retryAfter?: unknown } | null | undefined;
-        const helperShaped = typeof body?.message === 'string' && body.message === body.error;
-        if (err.status === 401 && decisionCodeErrorKind(err) === 'codeRejected') return 'passwordRejected';
-        if (err.status === 429 && helperShaped && typeof body?.retryAfter === 'number') return 'passwordThrottled';
-        if (err.status === 503 && helperShaped) return 'passwordUnavailable';
-      }
+      // The password check's own refusals (lib/approvalReauth.ts).
+      const passwordKind = reauthPasswordErrorKind(err);
+      if (passwordKind) return passwordKind;
     } else if (codeSent) {
       const codeKind = decisionCodeErrorKind(err);
       if (codeKind) return codeKind;
@@ -1527,6 +1517,15 @@ export default function ApprovalsInbox() {
             >
               {approval.orgName ?? t('unknownOrganization')}
             </p>
+            {approval.ticket && (
+              <a
+                href={`/tickets/${encodeURIComponent(approval.ticket.id)}`}
+                className="text-xs font-medium text-primary underline"
+                data-testid="approval-ticket-link"
+              >
+                {t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
+              </a>
+            )}
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-foreground">
                 {approval.actionLabel}
@@ -1728,8 +1727,8 @@ export default function ApprovalsInbox() {
                 onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
               />
             )}
-            {reauthEntry && !reauthUnavailable && (
-              <ApprovalReauthField
+            {reauthEntry && (
+              <ApprovalReauthEntry
                 approvalId={approval.id}
                 mode={reauthModeFor(approval.id)}
                 modes={reauthModesAvailable}
@@ -1747,17 +1746,6 @@ export default function ApprovalsInbox() {
                   });
                 }}
               />
-            )}
-            {reauthEntry && reauthUnavailable && (
-              <p
-                className="mt-3 text-sm text-muted-foreground"
-                data-testid={`approval-reauth-unavailable-${approval.id}`}
-              >
-                {t('reauth.unavailable')}{' '}
-                <a className="font-medium underline underline-offset-4" href="/settings/profile">
-                  {t('reauth.openProfile')}
-                </a>
-              </p>
             )}
           </div>
 

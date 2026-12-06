@@ -669,8 +669,6 @@
     "stopService": "Arrêter le service",
     "summary": "{{shown}} de {{total}} services sur {{device}}",
     "title": "Services",
-    "windowsOnlyDescription": "Le Gestionnaire de Services n’est disponible que pour les appareils Windows. {{device}} court {{os}}.",
-    "windowsOnlyTitle": "Windows seulement",
     "monitorThis": "Surveiller ceci"
   },
   "sessionHistory": {

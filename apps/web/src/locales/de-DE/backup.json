@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Laden...",
     "loadingBackupOverview": "Backup-Übersicht wird geladen...",
-    "alpha": "Alpha",
     "tryAgain": "Versuchen Sie es erneut",
     "activeInstantBoots": "Aktive Sofortstiefel",
     "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Es ist ein geschützter Hyper-V-Host vorhanden, für die Erkennung muss der Host jedoch online sein.",
     "hyperVBackup": "Hyper-V-Backup",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Verwalten Sie VMs, Prüfpunkte, Wiederherstellung als VM und Instant-Boot-Vorgänge.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Verwalten Sie VMs, Prüfpunkte und Wiederherstellungen als VM.",
     "discoverHyperVHost": "Entdecken Sie den Hyper-V-Host",
     "selectProtectedHost": "Wählen Sie den geschützten Host aus",
     "noProtectedHyperVHosts": "Keine geschützten Hyper-V-Hosts",
@@ -729,6 +729,7 @@
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
     "vmRestoreWizard": "VM-Wiederherstellungsassistent",
     "restoreABackupAsAHyperVVirtual": "Stellen Sie ein Backup als virtuelle Hyper-V-Maschine oder als Instant Boot wieder her.",
+    "restoreABackupAsAHyperVVirtualMachine": "Stellen Sie ein Backup als virtuelle Hyper-V-Maschine wieder her.",
     "selectBackupSnapshot": "Wählen Sie Backup-Snapshot aus",
     "chooseTheSnapshotToRestoreAsAVirtual": "Wählen Sie den Snapshot aus, der als virtuelle Maschine wiederhergestellt werden soll.",
     "noSnapshotsAvailable": "Keine Snapshots verfügbar.",
@@ -778,7 +779,8 @@
     "rebuildErrorSnapshotNotFound": "Dieser Snapshot existiert nicht mehr. Laden Sie die Seite neu und wählen Sie einen anderen Snapshot.",
     "rebuildErrorHostNotFound": "Der ausgewählte Rebuild-Host existiert nicht mehr. Wählen Sie einen anderen Host.",
     "enterAVmNameToContinue": "Geben Sie einen VM-Namen ein, um fortzufahren.",
-    "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten."
+    "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
+    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot."
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -854,7 +856,8 @@
     "executeErrorInvalidSourceReference": "Start nicht möglich: Eine Wiederherstellungsgruppe verweist auf eine Wiederherstellungsquelle, die keine gültige Kennung ist. Bearbeiten Sie die Gruppe und wählen Sie die Quelle erneut aus.",
     "executeErrorInvalidStepConfig": "Start nicht möglich: Eine Wiederherstellungsgruppe hat eine ungültige Schrittkonfiguration. Bearbeiten Sie die Gruppe und korrigieren Sie ihre Einstellungen.",
     "executeErrorResourceNotFound": "Start nicht möglich: Ein von diesem Plan referenzierter Snapshot existiert nicht mehr. Bearbeiten Sie die betroffene Gruppe und wählen Sie einen aktuellen Snapshot.",
-    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert."
+    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert.",
+    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",

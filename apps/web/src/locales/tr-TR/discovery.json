@@ -193,7 +193,7 @@
     "tabs": {
       "assets": "Varlıklar",
       "baselines": "Taban Hatları",
-      "changes": "Değişiklikler",
+      "changes": "Ağ değişiklikleri",
       "jobs": "İş İlanları",
       "profiles": "Profiller",
       "topology": "Topoloji"
@@ -299,6 +299,7 @@
     "subnetsHelp": "CIDR aralıklarını virgülle veya yeni satırlarla ayırarak girin.",
     "validation": {
       "invalidCidr": "\"{{value}}\": geçerli bir CIDR aralığı veya IP adresi değil",
+      "nameRequired": "Bir profil adı girin.",
       "octet": "\"{{value}}\": sekizli değeri 255'i aşıyor",
       "prefix": "\"{{value}}\": önek uzunluğu 0–32 olmalıdır",
       "subnetRequired": "En az bir alt ağ veya IP adresi gerekli.",

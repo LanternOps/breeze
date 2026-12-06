@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Chargement...",
     "loadingBackupOverview": "Chargement de la sauvegarde générale...",
-    "alpha": "Alpha",
     "tryAgain": "Réessayer",
     "activeInstantBoots": "Démarrages instantanés actifs",
     "monitorInstantBootSessionsThatAreStillPending": "Surveillez les sessions de démarrage instantané qui sont encore en attente ou en cours."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Un hôte protégé Hyper-V existe, mais la découverte exige que l’hôte soit en ligne.",
     "hyperVBackup": "Hyper-V Soutien",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gérer les VM, les points de contrôle, la restauration en tant que VM et les opérations de démarrage instantané.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Gérez les VM, les points de contrôle et les opérations de restauration en tant que VM.",
     "discoverHyperVHost": "Découvrez Hyper-V hôte",
     "selectProtectedHost": "Sélectionner l’hôte protégé",
     "noProtectedHyperVHosts": "Pas d’hôtes protégés Hyper-V",
@@ -729,6 +729,7 @@
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
     "vmRestoreWizard": "Assistant de restauration VM",
     "restoreABackupAsAHyperVVirtual": "Restaurez une sauvegarde sous forme de machine virtuelle Hyper-V ou par démarrage instantané.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restaurez une sauvegarde sous forme de machine virtuelle Hyper-V.",
     "selectBackupSnapshot": "Sélectionner l’instantané de sauvegarde",
     "chooseTheSnapshotToRestoreAsAVirtual": "Choisissez l’instantané à restaurer en tant que machine virtuelle.",
     "noSnapshotsAvailable": "Aucune capture d’écran disponible.",
@@ -778,7 +779,8 @@
     "rebuildErrorSnapshotNotFound": "Cet instantané n’existe plus. Actualisez la page et choisissez un autre instantané.",
     "rebuildErrorHostNotFound": "L’hôte de reconstruction sélectionné n’existe plus. Choisissez un autre hôte.",
     "enterAVmNameToContinue": "Saisissez un nom de VM pour continuer.",
-    "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration."
+    "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration.",
+    "noRestoreModeAvailable": "Cet instantané ne peut pas être restauré en tant que VM. Seul le moteur de reconstruction est disponible, et il exige un instantané de machine complète marqué comme restaurable en bare metal. Choisissez un tel instantané."
   },
   "vaultConfigDialog": {
     "device": "Appareil",
@@ -854,7 +856,8 @@
     "executeErrorInvalidSourceReference": "Démarrage impossible : un groupe de récupération référence une source de récupération dont l'identifiant est invalide. Modifiez le groupe et sélectionnez de nouveau sa source.",
     "executeErrorInvalidStepConfig": "Démarrage impossible : un groupe de récupération a une configuration d'étape invalide. Modifiez le groupe et corrigez ses paramètres.",
     "executeErrorResourceNotFound": "Démarrage impossible : un instantané référencé par ce plan n'existe plus. Modifiez le groupe concerné et choisissez un instantané actuel.",
-    "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes."
+    "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes.",
+    "executeErrorStepTypeUnavailable": "Démarrage impossible : ce plan contient un groupe dont le type d'étape n'est pas disponible sur ce serveur. Changez le type d'étape de ce groupe, puis relancez le plan."
   },
   "dRExecutionView": {
     "executionDetails": "Détails de l’exécution",

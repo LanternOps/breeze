@@ -256,8 +256,9 @@ export function decideErrorCopy(token: string): string | undefined {
   if (token === 'mfa_check_unavailable') return i18n.t('approvals:errors.codeUnavailable');
   if (token === 'mfa_method_not_permitted') return i18n.t('approvals:errors.codeNotPermitted');
   // #13133: a critical approve that came without a fresh account re-auth.
-  // Only the approvals inbox collects one, so the copy names where to go.
-  // The inbox replaces this with its own inline field and copy.
+  // The default for a caller that cannot collect one names where to go; every
+  // surface with a re-auth field (the inbox, and #13279's chat approval card
+  // and run card) passes `reauthRequiredMessage` with its own copy instead.
   if (token === 'reauth_required') return i18n.t('approvals:errors.reauthElsewhere');
   if (token === 'site_access_denied') return i18n.t('approvals:errors.siteAccessDenied');
   if (token === 'self_approval_forbidden') return i18n.t('approvals:errors.selfApprovalForbidden');
@@ -490,7 +491,7 @@ export async function decideIntentApproval(
      *  offers its own remedy (the approvals inbox's code field). */
     mfaRequiredMessage?: string;
     /** The caller's own copy for a 401 `reauth_required`, for a surface that
-     *  collects the re-auth itself (the approvals inbox's re-auth field). */
+     *  collects the re-auth itself (`ApprovalReauthEntry`). */
     reauthRequiredMessage?: string;
   },
 ): Promise<IntentDecisionOutcome> {

@@ -2,11 +2,17 @@
 title: Bare Metal Recovery
 description: Boot the Breeze recovery media, enter a one-time code, and rebuild a Linux machine from a whole-machine snapshot onto a blank disk — or, as the fallback, reinstall an OS yourself and recover files or OS state into it with a recovery token.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 12
   label: "Bare Metal Recovery"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_bare_metal" />
 
 Bare Metal Recovery (BMR) has two modes.
 
@@ -175,6 +181,7 @@ A path mapping (`--target-path <source>=<target>`, or the token's `targetPaths` 
 - **Command line or token, not both.** `--target-path` mappings replace the token's `targetPaths`; when both are present the result carries a warning that the token's were not used.
 - **Refused before anything is written.** The recovery stops, before any system state or file is written, when a mapping matches nothing in the snapshot (the error names it — check the spelling and the drive letter), when a mapping has an empty source or target, when two spellings of one source give different targets, when a folder mapping's target is not an absolute path on the recovery machine, or when folder mappings would put two different files at the same destination. The token stays usable for another attempt after a refused run.
 - **Safety checks.** A folder-mapped entry is never written through a symbolic link under the target folder, through a mapped link the same recovery restores, or over a link already at its destination; such an entry is reported as a failed file. When any mapping is given, an entry whose path contains a `.` or `..` component is refused (reported as a failed file) rather than restored in place.
+- **Windows junctions.** Junctions the backup recorded (for example the `My Music` and `Application Data` profile junctions) are recreated after every file, on a Windows recovery machine only. A junction is placed like a file, and it points at wherever this recovery restores its target: the recorded target when the target is restored in place, the mapped location when the target's folder is mapped (a junction to `C:\Data\X` under `--target-path 'C:\Data=D:\Restore\Data'` points at `D:\Restore\Data\X`). A mapped junction whose target is not under any mapping is not recreated, so a restored junction never points back into the original location; nor is one whose mapped target passes through a link. Skipped junctions are named in `warnings` (the first ten, then a count). A junction that cannot be created (something else is already at its path, or the snapshot's entry is invalid) counts as a failed file and makes the run `partial`. Recovered on Linux or macOS, a Windows snapshot's junctions are not recreated and one warning names them; the status is unaffected. Volume mount points are never captured by the backup, so a recovery has none to restore.
 
 <Aside type="caution" title="Older recovery helpers match exact file paths only">
   A recovery helper built before folder mappings were supported compares each source with each file's full original path and ignores anything else: a folder mapping, or a `targetPaths` list, matches nothing and every file restores to its original path, overwriting what is there. Download a fresh recovery bundle before relying on a folder mapping.
@@ -318,9 +325,9 @@ described above, but writes the result straight to a **VHDX** disk image
 instead of a physical disk on a platform-matched rebuild host. On a Windows
 rebuild host it can also create (but does not start) a Hyper-V VM from that
 VHDX — only when you ask for one in step 6; otherwise, and always on Linux,
-you attach the VHDX to a VM yourself. It's offered alongside **Full Restore** and
-**Instant Boot** whenever the selected snapshot carries a layout manifest
-(the same **Bare-metal restorable** snapshots the recovery media uses).
+you attach the VHDX to a VM yourself. It's offered whenever the selected
+snapshot carries a layout manifest (the same **Bare-metal restorable** snapshots
+the recovery media uses).
 
 <Steps>
 1. Open the restore workflow for the device and choose **Restore as VM**.

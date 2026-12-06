@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   confirmTicketDevice: vi.fn(),
   launchTicketWorkRun: vi.fn(),
   verifyDeviceAccess: vi.fn(),
+  listTicketWorkRuns: vi.fn(),
+  loadTicketWorkRunForTicket: vi.fn(),
   order: [] as string[],
   contexts: [] as string[],
 }));
@@ -42,6 +44,10 @@ vi.mock('./tickets', async () => {
 vi.mock('../../services/ticketDeviceConfirm', () => ({ confirmTicketDevice: h.confirmTicketDevice }));
 vi.mock('../../services/aiAgents/ticketWorkLauncher', () => ({ launchTicketWorkRun: h.launchTicketWorkRun }));
 vi.mock('../../services/aiTools', () => ({ verifyDeviceAccess: h.verifyDeviceAccess }));
+vi.mock('../../services/aiAgents/ticketWorkReads', () => ({
+  listTicketWorkRuns: h.listTicketWorkRuns,
+  loadTicketWorkRunForTicket: h.loadTicketWorkRunForTicket,
+}));
 
 import { ticketAiWorkRoutes } from './aiWork';
 import { TicketServiceError } from '../../services/ticketService';
@@ -178,5 +184,88 @@ describe('POST /tickets/:id/ai-work (#4176 W04)', () => {
     expect(res.status).toBe(202);
     expect(h.verifyDeviceAccess).toHaveBeenCalledWith(DEVICE_ID, h.authRef.current);
     expect(h.order).toEqual(['verify', 'confirm', 'launch']);
+  });
+});
+
+describe('GET /tickets/:id/ai-work and /ai-work/runs/:runId (#4176 W05)', () => {
+  const RUN_ID = '7b6a5c4d-1111-4222-8333-444455556666';
+  const FOREIGN_RUN = '7b6a5c4d-9999-4222-8333-444455556666';
+  const get = (path: string) => app().request(path);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.permsRef.current = [{ resource: 'tickets', action: 'read' }];
+    h.authRef.current = session('user_session');
+    h.getScopedTicketOr404.mockResolvedValue({ id: TICKET_ID, orgId: 'org-1', deviceId: DEVICE_ID });
+    h.listTicketWorkRuns.mockResolvedValue([{ id: RUN_ID, status: 'completed' }]);
+    h.loadTicketWorkRunForTicket.mockResolvedValue({ id: RUN_ID, status: 'awaiting_approval', intents: [{ id: 'i-1', approvalRequestId: 'ar-1' }] });
+  });
+
+  it('lists the ticket\'s runs for a tickets:read caller (no ai_agents:read needed)', async () => {
+    const res = await get(`/tickets/${TICKET_ID}/ai-work`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [{ id: RUN_ID, status: 'completed' }] });
+    expect(h.listTicketWorkRuns).toHaveBeenCalledWith({
+      orgId: 'org-1', ticketId: TICKET_ID, caller: { allowedSiteIds: undefined, allowedDeviceIds: undefined },
+    });
+  });
+
+  // Strix r4813639379: the ticket's CURRENT device is not the device a run
+  // worked on, so both reads (the list and the run card's poll) take the
+  // caller's site and exact-device axes to apply to each run's own device.
+  it('passes the caller\'s site and device axes to the list and the polled run read', async () => {
+    h.authRef.current = { ...session('user_session'), scope: 'organization', orgId: 'org-1', allowedSiteIds: ['site-2'], allowedDeviceIds: ['dev-2'] };
+    expect((await get(`/tickets/${TICKET_ID}/ai-work`)).status).toBe(200);
+    expect(h.listTicketWorkRuns).toHaveBeenCalledWith(expect.objectContaining({
+      caller: { allowedSiteIds: ['site-2'], allowedDeviceIds: ['dev-2'] },
+    }));
+    expect((await get(`/tickets/${TICKET_ID}/ai-work/runs/${RUN_ID}`)).status).toBe(200);
+    expect(h.loadTicketWorkRunForTicket).toHaveBeenCalledWith(expect.objectContaining({
+      runId: RUN_ID, caller: { allowedSiteIds: ['site-2'], allowedDeviceIds: ['dev-2'] },
+    }));
+  });
+
+  it('an API key may read too (reads need no interactive session)', async () => {
+    h.authRef.current = session('api_key');
+    expect((await get(`/tickets/${TICKET_ID}/ai-work`)).status).toBe(200);
+  });
+
+  it('without tickets:read: 403, nothing read', async () => {
+    h.permsRef.current = [{ resource: 'devices', action: 'read' }];
+    expect((await get(`/tickets/${TICKET_ID}/ai-work`)).status).toBe(403);
+    expect((await get(`/tickets/${TICKET_ID}/ai-work/runs/${RUN_ID}`)).status).toBe(403);
+    expect(h.listTicketWorkRuns).not.toHaveBeenCalled();
+    expect(h.loadTicketWorkRunForTicket).not.toHaveBeenCalled();
+  });
+
+  it('a ticket the caller cannot see: 404, nothing read', async () => {
+    h.getScopedTicketOr404.mockResolvedValue(null);
+    expect((await get(`/tickets/${TICKET_ID}/ai-work`)).status).toBe(404);
+    expect((await get(`/tickets/${TICKET_ID}/ai-work/runs/${RUN_ID}`)).status).toBe(404);
+    expect(h.listTicketWorkRuns).not.toHaveBeenCalled();
+    expect(h.loadTicketWorkRunForTicket).not.toHaveBeenCalled();
+  });
+
+  it('returns the run with the caller\'s own approval row, pinned to the ticket and its org', async () => {
+    const res = await get(`/tickets/${TICKET_ID}/ai-work/runs/${RUN_ID}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { id: RUN_ID, status: 'awaiting_approval', intents: [{ id: 'i-1', approvalRequestId: 'ar-1' }] } });
+    expect(h.loadTicketWorkRunForTicket).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: 'org-1', ticketId: TICKET_ID, runId: RUN_ID, userId: 'u-1',
+    }));
+  });
+
+  it('404s a run of another ticket or another org with no fields', async () => {
+    h.loadTicketWorkRunForTicket.mockResolvedValue(null);
+    const res = await get(`/tickets/${TICKET_ID}/ai-work/runs/${FOREIGN_RUN}`);
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual(['code', 'error']);
+    expect(h.loadTicketWorkRunForTicket).toHaveBeenCalledWith(expect.objectContaining({ runId: FOREIGN_RUN, ticketId: TICKET_ID, orgId: 'org-1' }));
+  });
+
+  it('rejects a malformed run id before any read', async () => {
+    expect((await get(`/tickets/${TICKET_ID}/ai-work/runs/not-a-uuid`)).status).toBe(400);
+    expect(h.loadTicketWorkRunForTicket).not.toHaveBeenCalled();
   });
 });

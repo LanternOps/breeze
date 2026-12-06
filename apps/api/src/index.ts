@@ -19,6 +19,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { securityMiddleware } from './middleware/security';
 import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
+import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
@@ -1266,10 +1267,8 @@ mountExtensionGateway(
 
 app.route('/api/v1', api);
 
-// 404 handler
-app.notFound((c) => {
-  return c.json({ error: 'Not Found', path: c.req.path }, 404);
-});
+// 404 handler (requireFeature answers with the same response for a hidden feature)
+app.notFound(notFoundResponse);
 
 // Error handler
 app.onError((err, c) => {

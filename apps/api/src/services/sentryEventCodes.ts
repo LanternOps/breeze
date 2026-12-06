@@ -191,6 +191,10 @@ export const SENTRY_EVENT_CODES = [
   'inbound_email_sender_auth_unverified',
   /** Inbound mail lost the message-id claim race and duplicated a ticket. */
   'inbound_email_claim_race_lost',
+  /** W07 (#4176): a published AI reply's email was withheld (recipient changed, or an unpinned M365 lane). */
+  'ticket_ai_reply_email_withheld',
+  /** W07 (#4176): an AI reply event named an intent for another ticket; no email. */
+  'ticket_ai_reply_intent_mismatch',
   /**
    * The email-domain provider reported a domain state this build does not know.
    * It is treated as `pending` (which cannot send), so mail is safe — but an

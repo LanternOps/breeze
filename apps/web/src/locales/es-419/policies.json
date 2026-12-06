@@ -117,6 +117,7 @@
       "deleteBlockedByChildren": "Elimine primero las políticas que heredan de esta:"
     },
     "featureTabs": {
+      "featureHidden": "Esta opción no está disponible en este servidor.",
       "automationTab": {
         "schedule": "Cronograma",
         "event": "Evento",
@@ -649,7 +650,7 @@
         "customPortalURL": "Portal personalizado URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (por defecto el servidor URL)",
         "leaveBlankToUseTheDefaultBreeze": "Déjelo en blanco para utilizar el servidor Breeze predeterminado URL.",
-        "lifecycleMode": "Ciclo de vida del asistente en hosts de sesión de RD",
+        "lifecycleMode": "Ciclo de vida de Assist en hosts de sesión de RD",
         "lifecycleModeAuto": "Automático (a demanda en hosts RDS)",
         "lifecycleModeAlwaysOn": "Siempre activo (un asistente por sesión)",
         "lifecycleModeOnDemand": "A demanda (iniciar al seleccionar)",
@@ -663,8 +664,8 @@
         "endpointMessagingHelp": "Permite a los técnicos enviar mensajes a la persona que usa el dispositivo.",
         "allowUserReply": "Permitir respuestas del usuario",
         "allowUserReplyHelp": "Permite que la persona del dispositivo responda en un chat iniciado por un técnico. Si está desactivado, los chats son unidireccionales.",
-        "brandingTitle": "Marca del Helper",
-        "brandingHelp": "Textos y colores que se muestran en el Helper. Deja un campo vacío para heredar. No se admiten logotipos, enlaces ni estilos personalizados.",
+        "brandingTitle": "Marca de Assist",
+        "brandingHelp": "Textos y colores que se muestran en Assist. Deja un campo vacío para heredar. No se admiten logotipos, enlaces ni estilos personalizados.",
         "brandingDisplayName": "Nombre para mostrar",
         "brandingCompanyName": "Nombre de la empresa",
         "brandingWelcomeTitle": "Título de bienvenida",
@@ -679,7 +680,7 @@
         "brandingErrorTooLong": "Usa como máximo {{max}} caracteres.",
         "brandingErrorControl": "Elimina los caracteres de control o de formato invisibles.",
         "brandingErrorColor": "Usa un color con el formato #RRGGBB, por ejemplo #1A3C8F.",
-        "brandingErrorContrast": "Este color es difícil de leer sobre el fondo del Helper. Elige un color más oscuro o más claro."
+        "brandingErrorContrast": "Este color es difícil de leer sobre el fondo de Assist. Elige un color más oscuro o más claro."
       },
       "inlineEntityPicker": {
         "search": "Buscar...",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Copiado con un cambio",
       "notices": {
-        "consent_required": "«Recopilar la garantía HP desde el dispositivo» se copia desactivado: una copia nunca acepta la licencia de HP en nombre de nadie. Márquelo en la copia para volver a aceptar la licencia."
+        "consent_required": "«Recopilar la garantía HP desde el dispositivo» se copia desactivado: una copia nunca acepta la licencia de HP en nombre de nadie. Márquelo en la copia para volver a aceptar la licencia.",
+        "consent_required_not_offered": "“Recopilar la garantía de HP desde el dispositivo” se copia desactivado: una copia nunca acepta la licencia de HP en nombre de nadie."
       },
       "confirm": "Copiar política",
       "copying": "Copiando…",

@@ -26,7 +26,7 @@ type BackupCapabilities struct {
 	SupportsHyperV      bool     `json:"supportsHyperv"`
 	SupportsSystemState bool     `json:"supportsSystemState"`
 	SupportsVault       bool     `json:"supportsVault"`
-	Providers           []string `json:"providers"` // s3, local, azure, gcs, b2
+	Providers           []string `json:"providers"` // local, s3
 }
 
 // ProtocolInfoFlag is the breeze-backup flag that prints ProtocolInfo as one
