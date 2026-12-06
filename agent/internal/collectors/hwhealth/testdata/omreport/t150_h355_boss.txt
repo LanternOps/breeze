@@ -1,0 +1,50 @@
+List of Controllers in the system
+
+Controller
+
+ID;Status;Name;Slot ID;State;Firmware Version;Minimum Required Firmware Version;Driver Version;Number of Connectors;Cache Memory Size;Current Controller Mode
+0;Ok;PERC H355 Adapter;PCIe Slot 2;Ready;52.19.1-4309;Not Applicable;7.719.06.00;1;0 MB;RAID
+
+Controller
+
+ID;Status;Name;Slot ID;State;Firmware Version;Minimum Required Firmware Version;Driver Version;Number of Connectors;Cache Memory Size
+1;Ok;BOSS-S1;Embedded;Ready;2.5.13.3024;Not Applicable;Not Applicable;Not Available;Not Applicable
+===
+List of Virtual Disks in the System
+
+Controller PERC H355 Adapter (Slot 2)
+
+ID;Status;Name;State;Hot Spare Policy violated;Encrypted;Layout;Size;T10 Protection Information Status;Associated Fluid Cache State ;Device Name;Bus Protocol;Media;Read Policy;Write Policy;Cache Policy;Stripe Element Size;Disk Cache Policy
+0;Ok;Data;Ready;Not Assigned;Not Applicable;RAID-1;1,862.50 GB (1999844147200 bytes);No;Not Applicable;Windows Disk 1;SATA;HDD;No Read Ahead;Write Through;Not Applicable;64 KB;Unchanged
+
+Controller BOSS-S1 (Embedded)
+
+ID;Status;Name;State;Hot Spare Policy violated;Encrypted;Layout;Size;T10 Protection Information Status;Associated Fluid Cache State ;Device Name;Bus Protocol;Media;Read Policy;Write Policy;Cache Policy;Stripe Element Size;Disk Cache Policy
+0;Ok;VD_R1_1;Ready;Not Applicable;Not Applicable;RAID-1;223.51 GB (239990276096 bytes);No;Not Applicable;;SATA;SSD;No Read Ahead;Write Through;Not Applicable;64 KB;Disabled
+===
+List of Batteries in the System
+
+Controller PERC H355 Adapter (Slot 2)
+
+ID;Status;Name;State;Recharge Count;Max Recharge Count;Learn State;Next Learn Time;Maximum Learn Delay
+0;Non-Critical;Battery ;Missing;Not Applicable;Not Applicable;Not Applicable;Not Applicable;Not Applicable
+
+Controller BOSS-S1 (Slot Embedded)
+
+ID;Status;Name;State;Recharge Count;Max Recharge Count;Learn State;Next Learn Time;Maximum Learn Delay
+No Batteries found
+===
+List of Physical Disks on Controller PERC H355 Adapter (Slot 2)
+
+Controller PERC H355 Adapter (Slot 2)
+
+ID;Status;Name;State;Failure Predicted;Serial No.;Capacity;Product ID
+0:0:0;Ok;Physical Disk 0:0:0;Online;No;DISK-A;1,862.50 GB (1999844147200 bytes);Fixture disk
+0:0:1;Ok;Physical Disk 0:0:1;Online;No;DISK-B;1,862.50 GB (1999844147200 bytes);Fixture disk
+===
+List of Physical Disks on Controller BOSS-S1 (Embedded)
+
+Controller BOSS-S1 (Embedded)
+
+ID;Status;Name;State;Failure Predicted;Serial No.;Capacity;Product ID
+No physical disks found
