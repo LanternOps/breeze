@@ -5515,6 +5515,7 @@
       "cycle": "Kural, kendileri de bu filtreye başvuran gruplara başvuruyor.",
       "id_conflict": "Aynı kimliğe sahip bir cihaz grubu zaten var.",
       "evaluation_failed": "Kural henüz değerlendirilemedi. Değerlendirme otomatik olarak yeniden denenecek.",
+      "classification_failed": "Bu kayıtlı filtre kontrol edilemedi. Düzenleyicide açıp yeniden kaydedin; hâlâ burada görünüyorsa destek ile iletişime geçin.",
       "unknown": "Filtre dönüştürülemedi."
     }
   }

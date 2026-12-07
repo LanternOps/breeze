@@ -67,6 +67,15 @@ describe('UnconvertedSavedFilters', () => {
     },
   );
 
+  it('explains a failed check with its own copy, not the generic fallback', async () => {
+    mockFetch.mockResolvedValue(response({ data: [row({ reason: 'classification_failed' })] }));
+    render(<UnconvertedSavedFilters />);
+    const item = await screen.findByTestId('unconverted-saved-filter-filter-1');
+    expect(UNCONVERTED_REASONS).toContain('classification_failed');
+    expect(item).toHaveTextContent('could not be checked');
+    expect(item).not.toHaveTextContent(i18n.t('devices:unconvertedFilters.reasons.unknown'));
+  });
+
   it('falls back to a generic reason for a reason it does not know', async () => {
     mockFetch.mockResolvedValue(response({ data: [row({ reason: 'something_new' })] }));
     render(<UnconvertedSavedFilters />);

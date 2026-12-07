@@ -5515,6 +5515,7 @@
       "cycle": "Its rule refers to groups that refer back to it.",
       "id_conflict": "A device group with the same id already exists.",
       "evaluation_failed": "It could not be evaluated yet; it is retried automatically.",
+      "classification_failed": "This saved filter could not be checked. Open it in the editor and save it again; if it still appears here, contact support.",
       "unknown": "It could not be converted."
     }
   }

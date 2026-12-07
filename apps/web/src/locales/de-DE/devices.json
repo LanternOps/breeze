@@ -5515,6 +5515,7 @@
       "cycle": "Die Regel verweist auf Gruppen, die ihrerseits auf diesen Filter verweisen.",
       "id_conflict": "Eine Gerätegruppe mit derselben ID ist bereits vorhanden.",
       "evaluation_failed": "Die Regel konnte noch nicht ausgewertet werden. Die Auswertung wird automatisch erneut versucht.",
+      "classification_failed": "Dieser gespeicherte Filter konnte nicht geprüft werden. Öffnen Sie ihn im Editor und speichern Sie ihn erneut; wenn er weiterhin hier erscheint, wenden Sie sich an den Support.",
       "unknown": "Der Filter konnte nicht umgewandelt werden."
     }
   }

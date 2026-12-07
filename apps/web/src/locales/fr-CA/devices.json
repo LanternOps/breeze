@@ -5515,6 +5515,7 @@
       "cycle": "La règle fait référence à des groupes qui font à leur tour référence à ce filtre.",
       "id_conflict": "Un groupe d’appareils portant le même identifiant existe déjà.",
       "evaluation_failed": "La règle n’a pas encore pu être évaluée. Une nouvelle tentative est lancée automatiquement.",
+      "classification_failed": "Ce filtre enregistré n’a pas pu être vérifié. Ouvrez-le dans l’éditeur et enregistrez-le à nouveau ; s’il apparaît toujours ici, communiquez avec le soutien.",
       "unknown": "Impossible de convertir le filtre."
     }
   }

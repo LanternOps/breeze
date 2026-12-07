@@ -5515,6 +5515,7 @@
       "cycle": "La regola fa riferimento a gruppi che a loro volta fanno riferimento al filtro.",
       "id_conflict": "Esiste già un gruppo di dispositivi con lo stesso ID.",
       "evaluation_failed": "Non è stato ancora possibile valutare la regola. La valutazione verrà ritentata automaticamente.",
+      "classification_failed": "Non è stato possibile controllare questo filtro salvato. Aprilo nell’editor e salvalo di nuovo; se compare ancora qui, contatta l’assistenza.",
       "unknown": "Impossibile convertire il filtro."
     }
   }

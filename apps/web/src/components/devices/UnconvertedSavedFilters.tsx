@@ -24,6 +24,7 @@ export const UNCONVERTED_REASONS = [
   "cycle",
   "id_conflict",
   "evaluation_failed",
+  "classification_failed",
 ] as const;
 type UnconvertedReason = (typeof UNCONVERTED_REASONS)[number];
 
