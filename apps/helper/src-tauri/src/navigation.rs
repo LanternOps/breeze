@@ -3,6 +3,10 @@
 //! The page owns drops, and the window loads only the app itself: the
 //! bundled assets at the platform's app origin, or the dev server in a dev
 //! build. Every other URL is refused.
+//!
+//! The main window loads only its own origin. The handler also sees frame
+//! navigations on macOS and Linux, so an embedded frame added in future is
+//! added to this rule deliberately, with its own origin and tests.
 
 use reqwest::Url;
 
