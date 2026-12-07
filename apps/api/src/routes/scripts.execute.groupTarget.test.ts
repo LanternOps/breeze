@@ -682,7 +682,7 @@ describe('POST /scripts/:id/execute — partner groups (#13193)', () => {
   });
 
   it('an organization user and a system caller get no partner-group option (today\'s refusal)', async () => {
-    for (const headers of [{}, { 'x-test-auth': 'system' }]) {
+    for (const headers of [{}, { 'x-test-auth': 'system' }] as Record<string, string>[]) {
       resolveScriptRunTargetsMock.mockResolvedValueOnce({
         ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error: 'refused', groupIds: [PG],
       });
