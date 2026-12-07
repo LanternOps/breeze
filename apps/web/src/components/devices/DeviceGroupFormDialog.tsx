@@ -333,7 +333,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     event.preventDefault();
     const trimmedName = form.name.trim();
     if (!trimmedName) {
-      setFormError("Group name is required.");
+      setFormError(t("deviceGroupForm.nameRequired"));
       return;
     }
     // A new group must land in one org; edits keep the group's existing owner.
@@ -349,7 +349,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       const hasValidCondition = form.filterConditions.conditions.some((c) =>
         "conditions" in c ? true : c.value !== "" && c.value !== null && c.value !== undefined);
       if (!hasValidCondition) {
-        setFormError("Add at least one filter condition to a dynamic group.");
+        setFormError(t("deviceGroupForm.conditionRequired"));
         return;
       }
     }

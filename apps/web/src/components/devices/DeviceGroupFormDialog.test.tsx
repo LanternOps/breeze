@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n } from '@/lib/i18n';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -156,6 +156,26 @@ describe('DeviceGroupFormDialog', () => {
     await userEvent.click(screen.getByTestId('group-form-submit'));
     expect(await screen.findByTestId('group-form-error')).toHaveTextContent('A group with this name already exists');
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('says in the user language that the group needs a name', async () => {
+    serve();
+    render(<DeviceGroupFormDialog open mode="create" devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(await screen.findByTestId('group-form-error')).toHaveTextContent(i18n.t('devices:deviceGroupForm.nameRequired'));
+    expect(i18n.exists('devices:deviceGroupForm.nameRequired')).toBe(true);
+    expect(savedCall('POST')).toBeUndefined();
+  });
+
+  it('says in the user language that a dynamic group needs a condition', async () => {
+    serve();
+    render(<DeviceGroupFormDialog open mode="create" devices={[]} initialFilter={{ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(await screen.findByTestId('group-form-error')).toHaveTextContent(i18n.t('devices:deviceGroupForm.conditionRequired'));
+    expect(i18n.exists('devices:deviceGroupForm.conditionRequired')).toBe(true);
+    expect(savedCall('POST')).toBeUndefined();
   });
 
   it('renders in the shared Dialog', () => {

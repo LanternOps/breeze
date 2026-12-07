@@ -5483,7 +5483,9 @@
     "description": "Descripción (opcional)",
     "partnerRefusedReason": "No disponible: la regla usa una condición por organización o grupo de dispositivos, que no se puede usar en un grupo de todo el socio.",
     "lagHint": "La ventana de tiempo de esta regla es inferior a {{minutes}} minutos. Las reglas que dependen del tiempo se vuelven a evaluar cada {{minutes}} minutos, por lo que la actualización de la membresía puede demorarse hasta {{minutes}} minutos.",
-    "notSavedTitle": "No se guardó con el grupo"
+    "notSavedTitle": "No se guardó con el grupo",
+    "nameRequired": "El nombre del grupo es obligatorio.",
+    "conditionRequired": "Agrega al menos una condición de filtro a un grupo dinámico."
   },
   "groupEvaluation": {
     "evaluated": "Se evaluó {{time}}",

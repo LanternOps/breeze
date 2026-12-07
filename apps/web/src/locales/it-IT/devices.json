@@ -5483,7 +5483,9 @@
     "description": "Descrizione (facoltativa)",
     "partnerRefusedReason": "Non disponibile: la regola usa una condizione relativa a un’organizzazione o a un gruppo di dispositivi, che non è consentita nei gruppi a livello di partner.",
     "lagHint": "La finestra temporale di questa regola è inferiore a {{minutes}} minuti. Le regole che dipendono dal tempo vengono rivalutate ogni {{minutes}} minuti, quindi l’aggiornamento dell’appartenenza al gruppo può avere un ritardo massimo di {{minutes}} minuti.",
-    "notSavedTitle": "Non salvato con il gruppo"
+    "notSavedTitle": "Non salvato con il gruppo",
+    "nameRequired": "Il nome del gruppo è obbligatorio.",
+    "conditionRequired": "Aggiungi almeno una condizione di filtro a un gruppo dinamico."
   },
   "groupEvaluation": {
     "evaluated": "Valutato {{time}}",

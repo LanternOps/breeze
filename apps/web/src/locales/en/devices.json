@@ -5483,7 +5483,9 @@
     "description": "Description (optional)",
     "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
     "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
-    "notSavedTitle": "Not saved with the group"
+    "notSavedTitle": "Not saved with the group",
+    "nameRequired": "Group name is required.",
+    "conditionRequired": "Add at least one filter condition to a dynamic group."
   },
   "groupEvaluation": {
     "evaluated": "Evaluated {{time}}",
