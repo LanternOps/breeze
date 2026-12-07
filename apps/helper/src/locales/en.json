@@ -123,6 +123,7 @@
   "contact.email": "Email",
   "contact.today": "Today: {hours}",
   "contact.closedToday": "Closed today",
+  "contact.endOfDay": "midnight",
   "contact.timezone": "Times shown in {timezone}",
   "computer.copyName": "Copy name",
   "computer.copyAll": "Copy all details",

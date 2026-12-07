@@ -123,6 +123,7 @@
   "contact.email": "Courriel",
   "contact.today": "Aujourd’hui : {hours}",
   "contact.closedToday": "Fermé aujourd’hui",
+  "contact.endOfDay": "minuit",
   "contact.timezone": "Heures affichées en {timezone}",
   "computer.copyName": "Copier le nom",
   "computer.copyAll": "Copier tous les détails",

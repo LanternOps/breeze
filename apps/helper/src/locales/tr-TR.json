@@ -123,6 +123,7 @@
   "contact.email": "E-posta",
   "contact.today": "Bugün: {hours}",
   "contact.closedToday": "Bugün kapalı",
+  "contact.endOfDay": "24:00",
   "contact.timezone": "Saatler {timezone} saat dilimine göre gösterilir",
   "computer.copyName": "Adı kopyala",
   "computer.copyAll": "Tüm ayrıntıları kopyala",

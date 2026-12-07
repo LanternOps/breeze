@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import supportFixture from '../../../../packages/shared/src/fixtures/prompt-host/v2/branding_sync.support.json';
+import { CATALOG_LOCALES } from '../i18n';
 import { setUiContext } from '../i18n/uiContext';
 import { supportFromWire, type SupportContact } from '../prompt/identity';
 import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
@@ -114,14 +115,37 @@ describe('formatSupportHours', () => {
       ],
     };
     const out = formatSupportHours(hours, 'en', WEDNESDAY);
-    expect(out.lines).toEqual(['Mon 8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM', 'Wed 8:00 AM – 12:00 AM']);
-    expect(out.today).toBe('8:00 AM – 12:00 AM');
+    expect(out.lines).toEqual(['Mon 8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM', 'Wed 8:00 AM – midnight']);
+    expect(out.today).toBe('8:00 AM – midnight');
     // German weekday and 24-hour times (the exact abbreviation follows the ICU data).
     const de = formatSupportHours(hours, 'de-DE', WEDNESDAY);
     expect(de.lines[0]).toMatch(/^Mo\.? 0?8:00 – 12:00, 13:00 – 17:00$/);
   });
 
-  it('falls back to the device clock for an unknown timezone', () => {
+  it('Today uses the partner\'s time zone, not UTC or the device clock', () => {
+    // 2026-12-03T03:00Z: Wednesday 21:00 in Chicago, Thursday 03:00 UTC,
+    // Thursday 12:00 in Tokyo. The device zone is the same for both calls,
+    // so only the partner's zone can make the answers differ.
+    const instant = new Date('2026-12-03T03:00:00Z');
+    const days = [
+      { day: 3, open: '08:00', close: '22:00' },
+      { day: 4, open: '09:00', close: '17:00' },
+    ];
+    expect(formatSupportHours({ timezone: 'America/Chicago', days }, 'en', instant).today).toBe('8:00 AM – 10:00 PM');
+    expect(formatSupportHours({ timezone: 'Asia/Tokyo', days }, 'en', instant).today).toBe('9:00 AM – 5:00 PM');
+  });
+
+  it.each(CATALOG_LOCALES)('a 24:00 close reads as the end of the day in %s', (locale) => {
+    const hours = { timezone: 'America/Chicago', days: [{ day: 3, open: '08:00', close: '24:00' }] };
+    const out = formatSupportHours(hours, locale, WEDNESDAY);
+    const close = out.today!.split(' – ')[1]!;
+    // Never the start-of-day form ("12:00 AM", "00:00", "0:00").
+    expect(close).not.toMatch(/^(12:00|0?0:00)/);
+    expect(close).not.toMatch(/AM|a\.\s?m\./i);
+    expect(out.lines[0]).toContain(close);
+  });
+
+  it('hides Today for an unknown time zone', () => {
     const out = formatSupportHours({ timezone: 'Not/AZone', days: [] }, 'en', WEDNESDAY);
     expect(out.today).toBeNull();
     expect(out.lines).toEqual([]);

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 
+import { translate } from '../i18n';
 import { useT, useUiContext } from '../i18n/uiContext';
 import { supportFromWire, type SupportContact, type SupportHours } from '../prompt/identity';
 import { useShellIdentity } from '../shell/identity';
@@ -68,6 +69,9 @@ export function useSupportContact(): Contact | null {
 const MONDAY_UTC = Date.UTC(2024, 0, 1);
 
 function timeLabel(hhmm: string, locale: string): string {
+  // A 24:00 close is the end of the day, never the "12:00 AM" / "00:00" of
+  // its start (which reads like an opening time).
+  if (hhmm === '24:00') return translate('contact.endOfDay', locale);
   const [h, m] = hhmm.split(':').map(Number);
   return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(
     new Date(Date.UTC(2000, 0, 1, h, m)),
