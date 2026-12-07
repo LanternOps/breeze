@@ -70,3 +70,16 @@ describe('errorMessages — 401 vs 403 distinction', () => {
     expect(isAccessDenied(null)).toBe(false);
   });
 });
+
+// #13507: the session could not be renewed because refresh gave no verdict.
+// The person is still signed in, so the copy says the failure is temporary and
+// never that the session expired.
+describe('errorMessages — a refresh with no verdict reads as temporary', () => {
+  it('names the condition and says the person is still signed in', async () => {
+    const { AuthRefreshUnavailableError } = await import('../stores/auth');
+    const err = new AuthRefreshUnavailableError();
+    expect(getErrorTitle(err)).toBe('Reconnecting');
+    expect(getErrorMessage(err)).toMatch(/still signed in/i);
+    expect(getErrorMessage(err)).not.toMatch(/expired|sign in again/i);
+  });
+});
