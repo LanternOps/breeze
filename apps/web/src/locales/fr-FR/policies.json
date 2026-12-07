@@ -646,7 +646,7 @@
         "computerTabSwitch": "Onglet Cet ordinateur",
         "computerTabSwitchHelp": "Affiche dans Assist l’onglet Cet ordinateur, avec le nom, les adresses IP et le numéro de série de cet ordinateur, ainsi que Cet ordinateur dans le menu de l’icône Assist.",
         "requestsSwitch": "Demandes dans Assist",
-        "requestsSwitchHelp": "Ajoute Envoyer une demande au menu de l’icône Assist. Cette option ouvre l’assistant dans Assist.",
+        "requestsSwitchHelp": "Ajoute Envoyer une demande au menu de l’icône Assist. Lorsque les demandes sont disponibles, cette option ouvre le formulaire de demande ; sinon, elle ouvre l’onglet Assistant.",
         "customPortalURL": "Portail personnalisé URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (par défaut serveur URL)",
         "leaveBlankToUseTheDefaultBreeze": "Laissez vide pour utiliser le serveur par défaut Breeze URL.",

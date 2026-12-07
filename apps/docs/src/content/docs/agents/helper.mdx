@@ -13,7 +13,7 @@ Breeze Assist (installed as Breeze Helper) is a companion application that runs 
 Assist is designed for **end users**, not IT administrators. It speaks in simple, non-technical language and uses a filtered subset of AI tools appropriate for the permission level configured by the organization. Destructive operations always require explicit approval before they reach the device.
 
 <Aside>
-  Assist requires the Breeze agent to be enrolled and connected. It authenticates to the API using its own helper-scoped `brz_`-prefixed token — issued alongside, but distinct from, the agent's own token — and communicates with the agent service over a local IPC socket. Each request also re-checks the device credential's lifecycle state (suspended, decommissioned, quarantined, or an inactive tenant), and Assist's database access is scoped to its own organization only, with no partner-wide access.
+  Assist requires the Breeze agent to be enrolled and connected. It authenticates to the API using its own helper-scoped `brz_`-prefixed token — issued alongside, but distinct from, the agent's own token — and communicates with the agent service over a local IPC socket. Each request also re-checks the device credential's lifecycle state (suspended, decommissioned, quarantined, or an inactive tenant), and Assist's database access is scoped to its own organization only, with no partner-wide access. Where [per-person sign-in](#per-person-sign-in) is on, the assistant, screenshots and requests use a short-lived credential issued for the signed-in account.
 </Aside>
 
 ---
@@ -36,6 +36,37 @@ Key capabilities:
 - **Self-Service Tools** -- disk cleanup, service management, alert viewing, security posture checks
 - **System Tray** -- persistent status indicator with contextual menu items
 - **Desktop Notifications** -- IT-initiated notifications delivered to the user's session
+
+---
+
+## The Assist window
+
+The Assist window is what the person at the computer sees when they open Assist from the tray. A guide you can give to them is on [Your IT team's app](/features/breeze-assist-for-end-users/).
+
+The window has up to five tabs: **Home**, **Assistant**, **Requests**, **This computer**, and **Files** when the Workspace extension provides it. A tab appears only when what it shows is available on that device. It follows the operating system's light or dark setting and is translated into the same eight languages as the [on-device prompts](/features/end-user-experience/).
+
+- **Home** has a band in your colour with your logo and name, a greeting with the person's first name (from their operating-system account), a line saying your company looks after the computer, and a tile for each thing the person can do: **Ask the assistant**, **Send a request to** *your company*, and **My requests** with how many are open and who replied last. A card shows the computer name with **Copy**, the signed-in account and the system. When requests are not available, your contact card takes the place of the request tiles. Home works with no connection, from the last details the agent delivered.
+- **Welcome** opens the first time each operating-system account opens the window, and again from **What is this app?** on Home. It explains the app in three rows (the assistant, reaching a person, messages from your company) and shows where the tray icon lives on that operating system. Your policy's **Welcome title** and **Welcome message** replace its first lines. Assist never opens itself to show it.
+- **Assistant** is Breeze AI for the person at the computer (see [AI Chat](#ai-chat)). An empty chat suggests four starting questions. While requests are available it has **Talk to a person**, and it can suggest a request (see [Requests from the assistant](#requests-from-the-assistant)).
+- **Requests** lists the person's own requests and their conversations (see [Requests](#requests)).
+- **This computer** shows the computer name with **Copy name** and **Copy all details**, the signed-in account, IP addresses, serial number, model, system version, last restart, storage and memory, read on the computer itself, with the serial number on Windows and Linux and the last check-in taken from Breeze's last answer, so it works offline. Beside it is your contact card, and at the bottom the connection state, last check-in and Assist version.
+
+### Which name, logo and colour appear where
+
+| What | Comes from |
+|---|---|
+| The app's own name (window title, header, tray tooltip, **Open** *name* in the tray menu) | **Display name** in the policy's **Assist branding**. Without one, "Breeze Assist". |
+| Who the person is dealing with ("Send to *company*", "Provided by *company*", the notice that someone replied, the contact card) | The partner's company name. An organization-level policy cannot change it. Until a device has received it, Assist says "your IT team". |
+| Logo | **Settings → Partner → Branding**. Without one, the first letter of the name. |
+| Colour of the band | The policy's **Primary color**, else the partner's brand colour, else the Breeze default. A colour on which neither white nor near-black text is readable (contrast below 4.5:1) is replaced by the default. |
+
+### The contact card
+
+The contact card shows your company name, **Support phone**, **Support email** and today's hours. Set the phone and email under **Settings → Partner → Company**, in the **Contact** section. When **Support phone** or **Support email** is blank, devices show the company phone or email for that field. Every organization under the partner shows the partner's support contact on its devices; an organization's portal settings change what the customer portal shows, not what devices show.
+
+The hours come from the partner's default business calendar (**Settings → Ticketing → Priorities & SLAs**, **Business hours** card), shown in that calendar's time zone. A calendar with more than 14 open intervals in a week is shown without hours.
+
+The contact card needs this release's agent and Assist. An older agent delivers the company name and logo without the contact.
 
 ---
 
@@ -133,7 +164,7 @@ Assist provides a conversational AI interface for end users. Chat sessions are p
 
 1. Click the Breeze tray icon and select **Chat** (or open the Assist window).
 
-2. Assist authenticates to the API using the agent's bearer token and creates a new AI session.
+2. Assist authenticates to the API and creates a new AI session. Where [per-person sign-in](#per-person-sign-in) is on, the session belongs to the signed-in account and only that account sees it in Assist. Staff with the AI sessions read-all permission see each session's first line, turn count and flag in **Settings → AI Usage**.
 
 3. Type a question or describe an issue. The AI responds using real device data from the tools available at your permission level.
 
@@ -198,6 +229,10 @@ Assist uses a tiered tool whitelist that controls which AI tools are available. 
 <Aside type="caution">
   The **extended** permission level grants access to `computer_control`, `execute_command`, `security_scan`, `s1_isolate_device`, `network_discovery`, and `apply_cis_remediation`. `security_scan` and `network_discovery` are Tier 3; `execute_command` is Tier 2 for a handful of read-only command types (`list_processes`, `file_list`, `event_logs_list`) and Tier 3 for everything else — but on Assist path, PAM governs any Tier ≥ 2 tool call regardless of that split, so all of these still require explicit approval before execution here. Only enable extended mode for trusted environments where end users should be able to trigger device commands.
 </Aside>
+
+Where [requests are available](#what-requests-need), every level also gets `propose_request`, which shows a request card in the chat and files nothing (see [Requests from the assistant](#requests-from-the-assistant)). When a step needs approval, the chat shows "This step needs approval from *your company*."
+
+The screen tools (`take_screenshot`, `analyze_screen` and `computer_control`) are refused on a device whose remote-access policy requires user consent.
 
 The default permission level is `basic`. Organizations can raise it via a configuration policy's **Breeze Assist** feature link, applied at the partner, organization, site, device-group, or device level (most specific wins). There is no way to set it directly through Assist configuration endpoint — `GET /helper/config` reports the resolved level but does not accept writes.
 
@@ -333,7 +368,7 @@ Assist always runs in the user's session and always shows its tray icon. Its mai
 
 The tray menu has no **Exit** item. The agent restarts an exited Assist within about 30 seconds, so Exit only made the window come back. Launching Assist by hand (Start menu, Dock, double-click) opens the window. The agent always passes `--config`, and a launch without it counts as manual; `--show` forces the window open in either case. On Windows, launching it again while it already runs in the tray shows the running instance's window instead of starting a second copy.
 
-The tray menu lists, in order: **Open Breeze Assist** (or **Open** and the app name the policy sets), **Send a request** (the policy's **Requests in Assist** switch; until the Requests tab ships it opens the Assistant tab), **This computer** (the **This computer tab** switch), **Open Breeze Portal**, up to eight **custom links**, then **Notifications** and **Open chat** while they have something to show. The tooltip reads "*app name* Support", or "Breeze Assist" when the policy sets no name.
+The tray menu lists, in order: **Open Breeze Assist** (or **Open** and the app name the policy sets), **Send a request** (the policy's **Requests in Assist** switch; it opens the request form, or the Assistant tab where [requests are not available](#what-requests-need)), **My requests (***n***)** while the person has open requests, **This computer** (the **This computer tab** switch), **Open Breeze Portal**, up to eight **custom links**, then **Notifications** and **Open chat** while they have something to show. The tooltip reads "*app name* Support", or "Breeze Assist" when the policy sets no name.
 
 ### Tray icon
 
@@ -364,6 +399,98 @@ Authorization: Bearer brz_<helper-token>
 | `permissionLevel` | string | The resolved permission level for this device: `basic`, `standard`, or `extended` (see [Tool Permission Levels](#tool-permission-levels)) |
 | `allowScreenCapture` | boolean | Always `true` today -- not currently configurable |
 | `sessionRetentionHours` | number | Always `24` today -- not currently configurable |
+| `assistant.state` | string | `on`, `off` (the policy's **Assistant** switch is off, or AI is not set up for the partner or organization) or `paused` (the organization's AI allowance is used up) |
+| `requests.state` | string | `on` when [requests are available](#what-requests-need) for the signed-in person, otherwise `off` |
+| `firstTab` | string | The policy's **Tab that opens first**: `home`, `assistant`, `requests` or `computer` |
+
+---
+
+## Assist policy settings
+
+Everything below is on the **Breeze Assist** tab of a [configuration policy](/features/configuration-policies/). Assign the policy at the partner level for your default, and at an organization, site, device group or device to override it; the most specific assignment wins.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Deploy Breeze Assist to devices** | On for a new policy | Installs and runs Assist. Requests and per-person sign-in need an Assist that the agent installed itself. See [Enabling / Disabling Helper Chat](#enabling--disabling-helper-chat). |
+| **Assistant** | On | Breeze AI in the **Assistant** tab. Turned off, Assist keeps Home, **This computer**, requests and the contact card. The tab is also hidden when AI is not set up or is turned off for the partner or organization. When the organization's AI allowance is used up, the tab stays and says the assistant is not available right now, with **Send a request**. |
+| **Tab that opens first** | Home | **Home**, **Assistant**, **Requests** or **This computer**. When that tab is not available on a device, Assist opens on Home. |
+| **Requests in Assist** | On | **Send a request** in the tray menu and on Home, and the **Requests** tab, where [requests are available](#what-requests-need). When requests are not available, **Send a request** opens the Assistant tab. |
+| **This computer tab** | On | The **This computer** tab and its tray menu item. |
+| **Open Breeze Portal** and **Custom Portal URL** | On, server URL | The portal item in the tray menu. |
+| **Custom links** | None | Up to 8 links in the tray menu. See [Window and Tray Behavior](#window-and-tray-behavior). |
+| **First-run notice** | Off | One notification the first time Assist starts for each person. |
+| **Assist branding** | Inherited | **Display name**, **Welcome title**, **Welcome message**, **Support label** (replaces "Send a request" in the tray menu), **Portal label** and the colours. |
+
+The partner-level settings that Assist shows are edited under **Settings → Partner**: the company name, logo and colour (**Branding**), the [tray icon](#tray-icon) (**Branding**) and the [support contact](#the-contact-card) (**Company**).
+
+---
+
+## Requests
+
+A person can send a request to your team from Assist, follow it, read your public replies and answer them. Each request is a ticket with the source **Breeze Assist**. How a technician works these tickets is in [Ticketing: Requests sent from Breeze Assist](/features/ticketing/#requests-sent-from-breeze-assist).
+
+### What requests need
+
+Requests appear in Assist when all of these are true for the device:
+
+1. **The server has the rollout on for your partner.** `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` are `on`, or `canary` with your partner listed. Both are `off` by default. See [Environment Variables](/deploy/environment/#breeze-assist-rollout).
+2. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
+3. **The policy's Requests in Assist switch is on.**
+4. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
+5. **The person is signed in at the computer.** On Windows that is the console session.
+
+When any of these is not true, Assist hides the request tiles, the **Requests** tab and **Talk to a person**, and Home shows your contact card. Nothing is shown greyed out.
+
+### Per-person sign-in
+
+Each request, and each assistant conversation, belongs to one operating-system account on one computer. The Breeze agent confirms which account owns each Assist window and obtains a short-lived credential for that account from the server: it lasts one hour and is renewed before it runs out. Assist uses it for the assistant, screenshots and requests, and keeps it inside the app; the web view never sees it. The server takes the owner from the credential, never from what Assist sends.
+
+- **The account key** is the Windows account SID, the macOS account's GeneratedUID, or on Linux the user ID together with a record the agent keeps of that account. A name the app shows is display text only.
+- **Two people on one computer** each have their own requests and conversations. Neither can list, open, reply to or download from the other's. People who share one operating-system account are one person to Breeze.
+- **Once a device starts using per-person sign-in, it keeps it**, even if the rollout is later turned back for the partner. A rollback stops new devices from starting.
+- **Each person's list of past conversations starts when the device starts using per-person sign-in.**
+- **When the credential cannot be renewed** (for example, the agent service is stopped or offline), the Assistant and Requests tabs say they are reconnecting and carry on by themselves. Home, **This computer** and the contact card keep working, and the reconnecting line offers your support phone.
+- **The credential ends** when the person signs out, when the device is re-enrolled or reattached, when it moves to another organization, and when Assist is turned off for the device. Turning only the **Assistant** switch off does not end it.
+
+### What a person sends
+
+The form asks **What do you need help with?** (up to 10,000 characters; the first line, cut near 80 characters, becomes the ticket subject), **Is this stopping you from working?** (**Yes** sets the ticket to High priority), an optional **Best way to reach you** (up to 200 characters, shown to technicians as typed), and an optional screenshot. A strip shows what goes with it: the computer name, the account name and the system.
+
+- The ticket's device is the computer, and the requester is the account name the agent confirmed. Link a contact by hand on the ticket.
+- A send that does not go through keeps the draft. Sending again with the same draft creates one ticket, even when the first attempt reached the server.
+- One person can create 5 requests in 10 minutes and send 30 replies in 10 minutes; one computer can create 20 requests an hour.
+- **Report a problem** on the remote-session indicator opens the same form.
+
+### Requests from the assistant
+
+While requests are available, the assistant can suggest a request when it cannot resolve something. A card in the chat shows a subject and summary it drafted, says what is included, and offers **Send**, **Edit** and **Not now**. **Talk to a person** in the assistant header drafts the same card from the person's last messages, marked as wanting a person; with an empty chat it opens the request form instead.
+
+- Nothing is filed until the person presses **Send**. The assistant cannot send a request itself.
+- The ticket gets the summary as its description and a link to the conversation, which a technician opens read-only from the ticket.
+- Suggesting a request is available at every [permission level](#tool-permission-levels).
+- A request sent this way shows **Wants a person** in the ticket queue when it came from **Talk to a person**, or when the assistant marked it so.
+
+### Screenshots on requests
+
+A person can add one picture to a request or a reply: paste it, drop it on the window, or choose a file with **Add a screenshot**. Assist shows it with **Attach** and **Remove** before anything is uploaded, removes the picture's metadata by re-encoding it, and shrinks its long side to 2,560 px.
+
+The server accepts PNG, JPEG and WebP, decided from the file's content, up to 10 MiB, 16,384 px on each side and 100 megapixels. One person can upload 20 files and 50 MiB an hour on a computer, and everyone on that computer together 60 files and 150 MiB an hour. Technicians see and download the picture with the ticket's other attachments. A picture uploaded but never sent is removed after 24 hours.
+
+### Hearing back
+
+The agent's check-in tells Assist when one of its person's requests has changed. Assist then asks the server, with the person's own credential, which requests have new public replies, and:
+
+- puts a dot on the tray icon (on your tray icon or the Breeze icon);
+- adds **My requests (***n***)** to the tray menu, where *n* is the number of open requests;
+- counts requests with new replies on the **Requests** tab;
+- shows one notification, "*Your company* replied to your request.", with "Open your requests from the tray to read the reply." Clicking it opens **Requests**.
+
+The notification never carries ticket text, so a lock screen shows your company name and nothing else. Several replies at once raise one notification, and there is none while the Assist window is in front. A reply reaches the computer within one agent check-in (60 seconds by default). A public reply, an emailed reply, a status change and a merge that moves public comments all count; internal notes do not.
+
+### Re-enrolment and moving a device
+
+- **Re-enrolling or reattaching a device** starts a new install. Credentials from before are refused, and each person's request list in Assist starts empty. The tickets stay in Breeze with their conversations.
+- **Moving a device to another organization**, or merging its organization into another, moves the tickets sent from it, with their request details, to the new organization. Each person's request list in Assist starts again there; technicians in the new organization see the earlier tickets.
 
 ---
 
@@ -445,7 +572,7 @@ Assist communicates with the agent service over a local IPC connection (Unix dom
 | `disconnect` | Either | Graceful shutdown signal |
 
 <Aside type="note" title="Restart prompts on Linux do not use Assist">
-  The end-user restart prompt described in [Patch Management](/features/patch-management/) is drawn by Assist on Windows and macOS, through the `notify` message above. There is no Assist binary for Linux — on a Linux endpoint the agent itself draws the dialog in the signed-in user's graphical session using `zenity`, and falls back to a plain `notify-send` notification (which the user cannot postpone from) when `zenity` is not installed.
+  The end-user restart prompt described in [Patch Management](/features/patch-management/) is drawn by Assist on Windows and macOS, through the `notify` message above. On Linux the restart prompt is drawn by the agent, not Assist: the agent draws the dialog in the signed-in user's graphical session using `zenity`, and falls back to a plain `notify-send` notification (which the user cannot postpone from) when `zenity` is not installed.
 </Aside>
 
 ### Session Security
@@ -454,6 +581,7 @@ Assist communicates with the agent service over a local IPC connection (Unix dom
 - **Session key**: After authentication, the agent issues a hex-encoded session key used for subsequent message integrity.
 - **Scoped access**: The agent controls which IPC message types Assist is allowed to receive via `AllowedScopes`.
 - **API authentication**: Chat requests to the API use a dedicated helper-scoped `brz_` bearer token -- issued at enrollment alongside, but distinct from, the agent's own token -- validated by SHA-256 hash lookup against the `devices.helperTokenHash` column (not `agentTokenHash`).
+- **Per-person credential**: where [per-person sign-in](#per-person-sign-in) is on, the agent obtains a one-hour credential for the operating-system account that owns the Assist session and delivers it only to that session. On such a device the assistant, screenshot and request routes accept only that credential, and Assist sends device-level routes (configuration, device details) with the helper token.
 - **Org isolation**: All API queries include an organization condition derived from the device's `orgId`, ensuring Assist cannot access data from other organizations.
 
 ### How the Helper receives its token
@@ -498,6 +626,21 @@ Some tools run on the end-user's machine rather than the server -- for example, 
 <Aside>
   All Assist endpoints require a valid helper bearer token (`Authorization: Bearer brz_...`) -- a separate credential from the agent's own token, issued to the device at enrollment time. The token is validated by hashing with SHA-256 and matching against the `helperTokenHash` column in the `devices` table. Decommissioned and quarantined devices are rejected with 403, and so is a device whose effective Assist setting is off (`helper_disabled`).
 </Aside>
+
+### Requests
+
+Each request route takes the person from the [per-person credential](#per-person-sign-in) and answers `404` for a request that is not theirs.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/helper/requests` | Send a request (with a client nonce, so a repeat returns the first request) |
+| GET | `/helper/requests` | The person's own requests, newest activity first |
+| GET | `/helper/requests/unread` | How many requests have new replies, and how many are open |
+| GET | `/helper/requests/:id` | The conversation: the description, then public replies, oldest first, and who is live |
+| POST | `/helper/requests/:id/replies` | Reply, optionally with uploaded screenshots |
+| POST | `/helper/requests/:id/read` | Mark the conversation read up to what Assist showed |
+| POST | `/helper/requests/:id/attachments` | Upload a screenshot (PNG, JPEG or WebP bytes) |
+| GET | `/helper/requests/:id/attachments/:attachmentId` | Download a screenshot on a public reply |
 
 ### Creating a Session
 
@@ -577,6 +720,12 @@ Input injection requires Assist to have appropriate permissions. On Windows, Ass
 
 **Assist chat is not visible despite being installed.**
 The organization may have disabled Assist chat. Check the heartbeat response for `helperEnabled: false`. An administrator can re-enable it through organization settings. The change takes effect within 60 seconds (next heartbeat cycle).
+
+**Assist has no Requests tab or Send a request.**
+Work through [What requests need](#what-requests-need): the server rollout for your partner, this release's agent and an Assist the agent installed, the policy's **Requests in Assist** switch, Service Management for the partner, and a person signed in at the computer.
+
+**Assist says it is reconnecting.**
+The agent could not renew the person's credential. Check that the agent service is running and connected. Home, **This computer** and the contact card keep working meanwhile.
 
 **Session expired after 24 hours.**
 Assist chat sessions have a 24-hour maximum lifetime. Expired sessions cannot receive new messages. Start a new session to continue the conversation. Previous session history is preserved and can be listed via `GET /helper/chat/sessions`.

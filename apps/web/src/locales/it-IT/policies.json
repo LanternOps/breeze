@@ -646,7 +646,7 @@
         "computerTabSwitch": "Scheda Questo computer",
         "computerTabSwitchHelp": "Mostra in Assist la scheda Questo computer, con nome, indirizzi IP e numero di serie di questo computer, e Questo computer nel menu dell’icona di Assist.",
         "requestsSwitch": "Richieste in Assist",
-        "requestsSwitchHelp": "Aggiunge Invia una richiesta al menu dell’icona di Assist. Apre l’assistente in Assist.",
+        "requestsSwitchHelp": "Aggiunge Invia una richiesta al menu dell’icona di Assist. Dove le richieste sono disponibili, apre il modulo di richiesta; altrimenti apre la scheda Assistente.",
         "customPortalURL": "URL portale personalizzato",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (predefinito: URL server)",
         "leaveBlankToUseTheDefaultBreeze": "Lascia vuoto per usare l'URL predefinito del server Breeze.",
