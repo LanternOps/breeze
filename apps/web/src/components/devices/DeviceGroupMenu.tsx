@@ -144,11 +144,15 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
 
   // Spec decision 11: only in the all-organizations view, only for a caller who
   // may create partner groups, and only for an organization group whose rule a
-  // partner group can take (no orgId or groupId condition at any depth).
+  // partner group can take (no orgId or groupId condition at any depth). Not
+  // for a group limited to a site: its rule holds only that site's devices,
+  // and a partner group has no site, so the copy would match every site of
+  // every organization.
   const canMakePartnerWide = (group: MenuGroup) =>
     orgScope.scope === 'all' &&
     canCreatePartnerGroup &&
     group.ownerScope === 'organization' &&
+    group.siteId === null &&
     hasEditableRule(group) &&
     !partnerGroupFilterHasRefusedField(group.filterConditions);
 

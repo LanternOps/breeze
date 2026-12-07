@@ -14,6 +14,8 @@ export interface MenuGroup {
   name: string;
   description: string | null;
   orgId: string | null;
+  /** The site an organization group is limited to: it holds only that site's devices. */
+  siteId: string | null;
   ownerScope: GroupOwnerScope;
   type: 'static' | 'dynamic';
   filterConditions: FilterConditionGroup | null;
@@ -63,6 +65,7 @@ export function parseMenuGroup(row: unknown): MenuGroup | null {
     name: row.name,
     description: typeof row.description === 'string' ? row.description : null,
     orgId: typeof row.orgId === 'string' ? row.orgId : null,
+    siteId: typeof row.siteId === 'string' ? row.siteId : null,
     ownerScope,
     type: row.type === 'static' ? 'static' : 'dynamic',
     filterConditions,

@@ -44,6 +44,12 @@ describe('parseMenuGroups', () => {
     });
   });
 
+  it('keeps the site a group is limited to, and null for a group with no site', () => {
+    const [sited, unsited] = parseMenuGroups({ data: [{ ...wireGroup, siteId: 'site-1' }, wireGroup] });
+    expect(sited!.siteId).toBe('site-1');
+    expect(unsited!.siteId).toBeNull();
+  });
+
   it('reads a redacted partner group as a name with no rule, evaluation or creator', () => {
     const [group] = parseMenuGroups({
       data: [{ ...wireGroup, id: 'p-1', orgId: null, partnerId: 'partner-1', ownerScope: 'partner', description: null, filterConditions: null, evaluation: null, createdByMe: false }],

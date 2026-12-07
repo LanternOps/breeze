@@ -95,6 +95,13 @@ describe('Make partner-wide', () => {
     expect(screen.queryByTestId('device-group-menu-make-partner-wide')).not.toBeInTheDocument();
   });
 
+  it('is not offered on a group limited to a site, whose partner-wide copy would match every site', async () => {
+    groups = [{ ...orgGroup, siteId: 'site-1' }];
+    await openOn('g-org');
+    expect(screen.getByTestId('device-group-menu-active')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-group-menu-make-partner-wide')).not.toBeInTheDocument();
+  });
+
   it.each([
     ['an orgId condition', { operator: 'AND', conditions: [{ field: 'orgId', operator: 'equals', value: 'org-1' }] }],
     ['a groupId condition nested in a sub-group', {
