@@ -63,7 +63,7 @@ vi.mock('../../services/ticketTriage', () => ticketTriageMocks);
 const { assistMocks } = vi.hoisted(() => ({
   assistMocks: {
     loadAssistBlocks: vi.fn(async (): Promise<Map<string, unknown>> => new Map()),
-    loadContinuedAs: vi.fn(async (): Promise<unknown> => null),
+    loadContinuedAs: vi.fn(async (_ticket: unknown, _canSee: (id: string) => Promise<unknown>): Promise<unknown> => null),
   },
 }));
 vi.mock('./assistProjection', () => assistMocks);
