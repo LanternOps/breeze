@@ -112,6 +112,14 @@ describe('bookkeeping (workers)', () => {
     expect(h.inserts[1]!.conflict!.set).toMatchObject({ lastBriefAt: at });
   });
 
+  it('markDigestSent without a fingerprint keeps the stored one', async () => {
+    const at = new Date('2026-10-24T08:00:00Z');
+    await markDigestSent(USER, PARTNER, at);
+    expect(h.inserts[0]!.values).not.toHaveProperty('lastDigestFingerprint');
+    expect(h.inserts[0]!.conflict!.set).not.toHaveProperty('lastDigestFingerprint');
+    expect(h.inserts[0]!.conflict!.set).toMatchObject({ lastDigestAt: at });
+  });
+
   it('loadNudgeBookkeeping maps stored rows; no ids → no query', async () => {
     await expect(loadNudgeBookkeeping([])).resolves.toEqual(new Map());
     expect(h.db.select).not.toHaveBeenCalled();

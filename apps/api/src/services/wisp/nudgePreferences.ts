@@ -70,9 +70,9 @@ async function stamp(userId: string, partnerId: string, fields: { lastDigestAt?:
   });
 }
 
-/** Stamp `last_digest_at` and the digested set's fingerprint after a digest (system context; inserts a defaults row when missing). */
-export async function markDigestSent(userId: string, partnerId: string, at: Date, fingerprint: string): Promise<void> {
-  await stamp(userId, partnerId, { lastDigestAt: at, lastDigestFingerprint: fingerprint });
+/** Stamp `last_digest_at`, plus the delivered set's fingerprint when given (system context; inserts a defaults row when missing). */
+export async function markDigestSent(userId: string, partnerId: string, at: Date, fingerprint?: string): Promise<void> {
+  await stamp(userId, partnerId, { lastDigestAt: at, ...(fingerprint !== undefined && { lastDigestFingerprint: fingerprint }) });
 }
 
 /** Stamp `last_brief_at` after a delivered brief (system context; inserts a defaults row when missing). */

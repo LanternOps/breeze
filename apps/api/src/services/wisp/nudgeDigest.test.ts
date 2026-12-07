@@ -142,11 +142,11 @@ describe('runNudgeDigest', () => {
     expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW, expect.any(String));
   });
 
-  it('counts a suppressed (or already-delivered) result but still stamps the window, so the next sweep does not redo it', async () => {
+  it.each(['prefs', 'backoff', 'quiet_hours'] as const)('a %s-suppressed digest stamps the window but not the fingerprint, so the set is sent next window', async (suppressed) => {
     h.results.push(two('g1', 'c1', 'c2'));
-    h.notifyUser.mockImplementation(async () => ({ inApp: false, pushed: 0, suppressed: 'prefs' }));
+    h.notifyUser.mockImplementation(async () => ({ inApp: false, pushed: 0, suppressed }));
     expect(await runNudgeDigest(NOW)).toEqual({ candidates: 1, sent: 0, suppressed: 1 });
-    expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW, expect.any(String));
+    expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW, undefined);
   });
 
   it('#12941: a due window with the same concern set as the last digest sends nothing', async () => {
