@@ -34,9 +34,17 @@ const selectMock = vi.fn(() => chainMock([]));
 const insertMock = vi.fn(() => chainMock([]));
 const updateMock = vi.fn(() => chainMock([]));
 const deleteMock = vi.fn(() => chainMock([]));
-let authState = {
+let authState: {
+  user: { id: string; email: string; name: string };
+  scope: 'organization' | 'partner' | 'system';
+  partnerId: string | null;
+  orgId: string | null;
+  token: { sub: string };
+  allowedSiteIds?: string[];
+  allowedDeviceIds?: string[];
+} = {
   user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
-  scope: 'organization' as const,
+  scope: 'organization',
   partnerId: null,
   orgId: ORG_ID,
   token: { sub: 'user-123' },
@@ -460,6 +468,120 @@ describe('sla routes', () => {
       op: 'and',
       conditions: expect.not.arrayContaining([expect.objectContaining({ op: 'inArray' })]),
     }));
+  });
+
+  describe('site-ceiling write gate on SLA configs (org-wide governance)', () => {
+    const CEILING_DENIED = 'Site-restricted users cannot modify organization-wide settings. Ask an unrestricted administrator.';
+    const send = (method: 'POST' | 'PATCH' | 'DELETE', body?: Record<string, unknown>) => app.request(
+      method === 'POST' ? '/backup/sla/configs' : `/backup/sla/configs/${CONFIG_ID}`,
+      {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      },
+    );
+    const expectNothingTouched = () => {
+      expect(selectMock).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(deleteMock).not.toHaveBeenCalled();
+      expect(findPartnerOwnedGroupIds).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    };
+
+    it('refuses a site-restricted create that targets a device outside the allowlist', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      const res = await send('POST', { name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [OTHER_DEVICE_ID] });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: CEILING_DENIED });
+      expectNothingTouched();
+    });
+
+    it('refuses a site-restricted create that targets a device group', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      const res = await send('POST', { name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetGroups: [GROUP_ID] });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: CEILING_DENIED });
+      expectNothingTouched();
+    });
+
+    it('refuses a site-restricted update of an existing config that covers other sites', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID, OTHER_DEVICE_ID], targetGroups: [] },
+      ]));
+      const res = await send('PATCH', { targetDevices: [DEVICE_ID] });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: CEILING_DENIED });
+      expectNothingTouched();
+    });
+
+    it('refuses a site-restricted update that re-points the config at a device group', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      const res = await send('PATCH', { targetGroups: [GROUP_ID] });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: CEILING_DENIED });
+      expectNothingTouched();
+    });
+
+    it('refuses a site-restricted update that only retunes RPO/RTO', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      const res = await send('PATCH', { rpoTargetMinutes: 1440 });
+      expect(res.status).toBe(403);
+      expectNothingTouched();
+    });
+
+    it('refuses a site-restricted delete', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      selectMock.mockReturnValueOnce(chainMock([{ id: CONFIG_ID }]));
+      const res = await send('DELETE');
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: CEILING_DENIED });
+      expectNothingTouched();
+    });
+
+    it.each(['POST', 'PATCH', 'DELETE'] as const)('refuses an empty site ceiling (%s)', async (method) => {
+      authState.allowedSiteIds = [];
+      const res = await send(method, method === 'DELETE' ? undefined : { name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [DEVICE_ID] });
+      expect(res.status).toBe(403);
+      expectNothingTouched();
+    });
+
+    it.each(['POST', 'PATCH', 'DELETE'] as const)('refuses an exact-device ceiling (%s)', async (method) => {
+      authState.allowedDeviceIds = [DEVICE_ID];
+      const res = await send(method, method === 'DELETE' ? undefined : { name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [DEVICE_ID] });
+      expect(res.status).toBe(403);
+      expectNothingTouched();
+    });
+
+    it('lets an unrestricted caller update a config that covers several sites', async () => {
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID, OTHER_DEVICE_ID], targetGroups: [] },
+      ]));
+      updateMock.mockReturnValueOnce(chainMock([{ id: CONFIG_ID }]));
+      const res = await send('PATCH', { targetDevices: [DEVICE_ID], targetGroups: [GROUP_ID] });
+      expect(res.status).toBe(200);
+      expect(updateMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets an unrestricted caller delete a config', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: CONFIG_ID }]));
+      const res = await send('DELETE');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true });
+      expect(deleteMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not treat a partner-scope caller as site-restricted', async () => {
+      authState = { ...authState, scope: 'partner', partnerId: 'pppppppp', allowedSiteIds: [SITE_A] };
+      insertMock.mockReturnValueOnce(chainMock([{ id: CONFIG_ID, orgId: ORG_ID, name: 'SLA' }]));
+      const res = await app.request(`/backup/sla/configs?orgId=${ORG_ID}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [DEVICE_ID] }),
+      });
+      expect(res.status).toBe(201);
+    });
   });
 
   describe('empty scope validation (#12335)', () => {

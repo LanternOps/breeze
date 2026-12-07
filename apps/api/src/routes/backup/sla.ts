@@ -8,6 +8,7 @@ import { backupSlaConfigs, backupSlaEvents, backupJobs, recoveryReadiness, devic
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { resolveScopedOrgId } from './helpers';
 import { hasSlaTarget, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
 import {
@@ -38,6 +39,13 @@ slaRoutes.post(
   zValidator('json', slaConfigCreateSchema),
   async (c) => {
     const auth = c.get('auth');
+    // A backup SLA config is an org-wide governance object (it can target any
+    // device or group in the org), so a caller carrying a site or exact-device
+    // ceiling may not create, edit or delete one. Same gate as /backup/configs,
+    // /backup/profiles and the configure_backup_sla AI tool.
+    if (!canMutateOrgWideGovernance(auth)) {
+      return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+    }
     const payload = c.req.valid('json');
     const partnerGroupIds = await findPartnerOwnedGroupIds(payload.targetGroups ?? []);
     if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
@@ -112,6 +120,13 @@ slaRoutes.patch(
   zValidator('json', slaConfigUpdateSchema),
   async (c) => {
     const auth = c.get('auth');
+    // A backup SLA config is an org-wide governance object (it can target any
+    // device or group in the org), so a caller carrying a site or exact-device
+    // ceiling may not create, edit or delete one. Same gate as /backup/configs,
+    // /backup/profiles and the configure_backup_sla AI tool.
+    if (!canMutateOrgWideGovernance(auth)) {
+      return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+    }
     const payload = c.req.valid('json');
     const partnerGroupIds = await findPartnerOwnedGroupIds(payload.targetGroups ?? []);
     if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
@@ -182,6 +197,13 @@ slaRoutes.delete(
   zValidator('param', idParamSchema),
   async (c) => {
     const auth = c.get('auth');
+    // A backup SLA config is an org-wide governance object (it can target any
+    // device or group in the org), so a caller carrying a site or exact-device
+    // ceiling may not create, edit or delete one. Same gate as /backup/configs,
+    // /backup/profiles and the configure_backup_sla AI tool.
+    if (!canMutateOrgWideGovernance(auth)) {
+      return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+    }
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
