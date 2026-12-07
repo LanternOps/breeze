@@ -1010,6 +1010,7 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Icône Assist dans la zone de notification",
     "notSet": "Non défini — les organisations se configurent individuellement",
     "imageTooLarge": "L’image est trop grande après encodage (max 400 Ko). Essayez une image plus petite ou plus simple.",
     "readError": "Impossible de lire l’image. Veuillez essayer un autre fichier.",

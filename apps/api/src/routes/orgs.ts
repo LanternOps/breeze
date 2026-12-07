@@ -1,3 +1,4 @@
+import { readPartnerTrayIcon } from '../services/trayIcon';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
 import { deleteSiteTopologyAiSessions } from '../services/topology/siteTopologySessions';
 import { removeUnreferencedScreenshotFiles } from '../services/screenshotStorage';
@@ -264,6 +265,17 @@ async function validateAgentVersionPins(defaults: unknown): Promise<string | nul
     }
   }
   return null;
+}
+
+function preparePartnerTrayIconForWrite(settings: unknown) {
+  const icon = readPartnerTrayIcon(settings);
+  if (icon && !icon.ok) {
+    return { error: 'Tray icon must be a square PNG from 64 to 1024 pixels per side and at most 64 KiB', code: icon.code };
+  }
+  if (icon === null) {
+    const branding = (settings as { branding?: Record<string, unknown> } | null)?.branding;
+    if (branding && typeof branding === 'object') delete branding.trayIconUrl;
+  }
 }
 
 const createPartnerSchema = z.object({
@@ -689,6 +701,8 @@ orgRoutes.post('/partners', requireScope('system'), requireOrgWrite, requireMfa(
   if (createAssigneeError) {
     return c.json({ error: createAssigneeError, code: 'DEFAULT_ASSIGNEE_NOT_ASSIGNABLE' }, 400);
   }
+  const trayError = preparePartnerTrayIconForWrite(data.settings);
+  if (trayError) return c.json(trayError, 400);
   const partnerGroupIds = await partnerEnrollmentGroupIds(data.settings);
   if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
@@ -942,6 +956,8 @@ const partnerSettingsSchema = z.object({
     // PATCH handler against the STORED value, so a legacy value the form re-sends
     // unchanged on an unrelated tab save is not rejected. See `invalidBrandingChanges`.
     logoUrl: z.string().max(400_000, 'Logo data exceeds maximum size (400 KB)').optional(),
+    // readPartnerTrayIcon validates the field and supplies its wire error code.
+    trayIconUrl: z.unknown().optional(),
     primaryColor: z.string().max(100).optional(),
     secondaryColor: z.string().max(100).optional(),
     theme: z.enum(['light', 'dark', 'system']).optional(),
@@ -1213,6 +1229,8 @@ orgRoutes.patch(
   const auth = c.get('auth');
   const body = c.req.valid('json');
 
+  const trayError = preparePartnerTrayIconForWrite(body.settings);
+  if (trayError) return c.json(trayError, 400);
   const partnerGroupIds = await partnerEnrollmentGroupIds(body.settings);
   if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
@@ -1581,6 +1599,8 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
   const id = c.req.param('id')!;
 
   const data = c.req.valid('json');
+  const trayError = preparePartnerTrayIconForWrite(data.settings);
+  if (trayError) return c.json(trayError, 400);
   const partnerGroupIds = await partnerEnrollmentGroupIds(data.settings);
   if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 

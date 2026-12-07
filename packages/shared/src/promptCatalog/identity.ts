@@ -1,7 +1,7 @@
 import { promptIdentitySupportSchema } from './support';
 export { promptIdentitySupportSchema, promptIdentitySupportHoursSchema } from './support';
 import { z } from 'zod';
-import { PROMPT_LOGO_MAX_BYTES, PROMPT_LOGO_MIMES } from '../promptHost/schema';
+import { PROMPT_LOGO_MAX_BYTES, PROMPT_LOGO_MIMES, promptIdentityTrayIconMetaSchema } from '../promptHost/schema';
 import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from './sanitize';
 
 /**
@@ -32,8 +32,13 @@ export const PROMPT_IDENTITY_PROTOCOL_VERSION = 1 as const;
 /** Independent heartbeat claim: securityCapabilities.promptIdentitySupportVersion. */
 export const PROMPT_IDENTITY_SUPPORT_VERSION = 1 as const;
 
+/** Independent heartbeat claim: securityCapabilities.promptIdentityTrayIconVersion. */
+export const PROMPT_IDENTITY_TRAY_ICON_VERSION = 1 as const;
+
 /** Agent-authenticated; answers only for the current sha256, else 404. */
 export const PROMPT_IDENTITY_LOGO_ROUTE = '/api/v1/agents/:id/prompt-identity/logo?sha256=<hex>' as const;
+
+export const PROMPT_IDENTITY_TRAY_ICON_ROUTE = '/api/v1/agents/:id/prompt-identity/tray-icon?sha256=<hex>' as const;
 
 export const promptIdentityScopeIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 
@@ -61,10 +66,12 @@ export const promptIdentityBlockSchema = z.discriminatedUnion('state', [
       .regex(/^#[0-9A-Fa-f]{6}$/)
       .optional(),
     logo: promptIdentityLogoMetaSchema.optional(),
+    trayIcon: promptIdentityTrayIconMetaSchema.optional(),
     support: promptIdentitySupportSchema.optional(),
   }),
 ]);
 
 export type PromptIdentityBlock = z.infer<typeof promptIdentityBlockSchema>;
 export type PromptIdentitySupport = z.infer<typeof promptIdentitySupportSchema>;
+export type PromptIdentityTrayIconMeta = z.infer<typeof promptIdentityTrayIconMetaSchema>;
 export type PromptIdentityLogoMeta = z.infer<typeof promptIdentityLogoMetaSchema>;

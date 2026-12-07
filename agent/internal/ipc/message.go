@@ -303,7 +303,7 @@ type AuthRequest struct {
 	// helpers omit it and are never sent the verb.
 	SupportsPamDialogClose bool `json:"supportsPamDialogClose,omitempty"`
 
-	// PromptIdentityProtocolVersion 2 accepts partner support contact in branding sync.
+	// Branding sync includes support at version 2 and the tray icon at version 3.
 	PromptIdentityProtocolVersion int `json:"promptIdentityProtocolVersion,omitempty"`
 	// PromptProtocolVersion advertises the prompt host contract this
 	// renderer speaks (ipc.PromptProtocolVersion; absent = 0 = none). The

@@ -1010,6 +1010,7 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Assist-Symbol im Infobereich",
     "notSet": "Nicht festgelegt – Organisationen werden individuell konfiguriert",
     "imageTooLarge": "Bild nach der Kodierung zu groß (max. 400 KB). Versuchen Sie es mit einem kleineren oder einfacheren Bild.",
     "readError": "Bild konnte nicht gelesen werden. Bitte versuchen Sie es mit einer anderen Datei.",

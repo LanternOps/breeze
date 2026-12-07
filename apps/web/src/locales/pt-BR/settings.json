@@ -1010,6 +1010,7 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Ícone do Assist na área de notificação",
     "notSet": "Não definido — as organizações configuram individualmente",
     "imageTooLarge": "Imagem muito grande após a codificação (máx. 400 KB). Tente uma imagem menor ou mais simples.",
     "readError": "Não foi possível ler a imagem. Tente outro arquivo.",
