@@ -833,6 +833,13 @@ type HelperPrincipalToken struct {
 	DisplayName string `json:"displayName"`
 }
 
+// TypeAssistRequestsChanged signals a request revision to its owner's Assist session.
+const TypeAssistRequestsChanged = "assist_requests_changed"
+
+type AssistRequestsChanged struct {
+	Revision string `json:"revision"`
+}
+
 // WatchdogCommand is a command forwarded from the watchdog to the agent.
 type WatchdogCommand struct {
 	CommandID string         `json:"commandId"`
