@@ -72,7 +72,6 @@
     "toolSources": "Fuentes de herramientas",
     "aiAgents": "Agentes de IA",
     "customFields": "Campos personalizados",
-    "savedFilters": "Filtros guardados",
     "moreSettings": "Más configuraciones",
     "users": "Usuarios",
     "roles": "Roles",
@@ -494,28 +493,6 @@
       "any": "Cualquiera (OR)",
       "remove": "Quitar grupo"
     },
-    "saved": {
-      "title": "Filtros guardados",
-      "edit": "Editar filtro",
-      "create": "Crear filtro",
-      "new": "Nuevo filtro",
-      "nameRequired": "El nombre es obligatorio",
-      "namePlaceholder": "p. ej., servidores Windows",
-      "description": "Descripción (opcional)",
-      "descriptionPlaceholder": "Describa con qué coincide este filtro",
-      "conditions": "Condiciones",
-      "saveChanges": "Guardar cambios",
-      "search": "Buscar filtros…",
-      "noMatches": "Ningún filtro coincide con su búsqueda",
-      "empty": "Aún no hay filtros guardados. Cree uno para reutilizarlo en todos los grupos e implementaciones.",
-      "createFirst": "Cree su primer filtro",
-      "created": "Creado {{date}}",
-      "deleteConfirm": "¿Eliminar este filtro?",
-      "duplicate": "Duplicado",
-      "saveFailed": "No se pudo guardar el filtro",
-      "deleteFailed": "No se pudo eliminar el filtro",
-      "ownerOrgHint": "Los filtros guardados pertenecen a una organización. Elige a cuál pertenece este filtro."
-    },
     "targets": {
       "modes": {
         "all": "Todos los dispositivos",
@@ -531,8 +508,6 @@
       "selectedGroups": "grupos {{count}} seleccionados",
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
-      "loadSaved": "Cargar filtro guardado:",
-      "select": "Seleccionar",
       "dynamic": "Dinámico",
       "refusedGroup": "No disponible como destino: las reglas de este grupo se basan en campos que el propio dispositivo informa ({{fields}})."
     },

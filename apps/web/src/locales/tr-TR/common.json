@@ -73,7 +73,6 @@
     "aiAgents": "Yapay Zeka Aracıları",
     "customFields": "Özel Alanlar",
     "variables": "Değişkenler",
-    "savedFilters": "Kayıtlı Filtreler",
     "moreSettings": "Diğer ayarlar",
     "users": "Kullanıcılar",
     "roles": "Roller",
@@ -494,28 +493,6 @@
       "any": "Herhangi biri (VEYA)",
       "remove": "Grubu kaldır"
     },
-    "saved": {
-      "title": "Kayıtlı Filtreler",
-      "edit": "Filtreyi Düzenle",
-      "create": "Filtre Oluştur",
-      "new": "Yeni Filtre",
-      "nameRequired": "İsim gerekli",
-      "namePlaceholder": "örneğin, Windows Sunucular",
-      "description": "Açıklama (isteğe bağlı)",
-      "descriptionPlaceholder": "Bu filtrenin neyle eşleştiğini açıklayın",
-      "conditions": "Koşullar",
-      "saveChanges": "Değişiklikleri Kaydet",
-      "search": "Arama filtreleri…",
-      "noMatches": "Aramanızla eşleşen filtre yok",
-      "empty": "Henüz kayıtlı filtre yok. Gruplar ve dağıtımlar arasında yeniden kullanılacak bir tane oluşturun.",
-      "createFirst": "İlk filtrenizi oluşturun",
-      "created": "Oluşturuldu {{date}}",
-      "deleteConfirm": "Bu filtre silinsin mi?",
-      "duplicate": "Çoğalt",
-      "saveFailed": "Filtre kaydedilemedi",
-      "deleteFailed": "Filtre silinemedi",
-      "ownerOrgHint": "Kayıtlı filtreler tek bir kuruluşa aittir. Bu filtrenin hangi kuruluşa ait olacağını seçin."
-    },
     "targets": {
       "modes": {
         "all": "Tüm Cihazlar",
@@ -531,8 +508,6 @@
       "selectedGroups": "{{count}} grup seçildi",
       "noGroups": "Kullanılabilir cihaz grubu yok",
       "deviceCount": "{{count}} cihazlar",
-      "loadSaved": "Kaydedilen filtreyi yükle:",
-      "select": "Seç",
       "dynamic": "Dinamik",
       "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}})."
     },

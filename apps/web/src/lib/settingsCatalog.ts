@@ -11,7 +11,6 @@ import {
   FileCheck,
   FileCode,
   FileSpreadsheet,
-  Filter,
   Fingerprint,
   Key,
   KeyRound,
@@ -106,7 +105,6 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   // Automation & Data
   { id: 'custom-fields', name: 'Custom Fields', labelKey: 'nav.customFields', href: '/settings/custom-fields', icon: ListChecks, group: 'data', requiredPermission: { resource: 'organizations', action: 'read' } },
   { id: 'variables', name: 'Variables', labelKey: 'nav.variables', href: '/settings/variables', icon: Braces, group: 'data', requiredPermission: { resource: 'variables', action: 'read' } },
-  { id: 'filters', name: 'Saved Filters', labelKey: 'nav.savedFilters', href: '/settings/filters', icon: Filter, group: 'data' },
   // Tool Catalog W05 (#5220): the one home of the flow caps (partner default, org lower-only override).
   { id: 'flow-limits', name: 'Flow limits', labelKey: card('flowLimits', 'title'), descriptionKey: card('flowLimits', 'description'), href: '/settings/flow-limits', icon: Workflow, group: 'data', requiresFlows: true, requiredPermission: { resource: 'automations', action: 'read' } },
 

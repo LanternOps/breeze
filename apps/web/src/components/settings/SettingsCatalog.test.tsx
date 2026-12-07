@@ -59,8 +59,10 @@ describe('SettingsCatalog', () => {
   it('renders a grouped card per entry the user may see', () => {
     const { container } = render(<SettingsCatalog />);
     const h = hrefs(container);
-    for (const href of ['/settings/roles', '/settings/filters', '/settings/api-keys', '/settings/ai-agents'])
+    for (const href of ['/settings/roles', '/settings/api-keys', '/settings/ai-agents'])
       expect(h).toContain(href);
+    // Saved filters became device groups (#13184); the old page only redirects.
+    expect(h).not.toContain('/settings/filters');
     // Alert templates moved to /alerts/monitors; the old card only redirected.
     expect(h).not.toContain('/settings/alert-templates');
     expect(container.querySelectorAll('[data-testid^="settings-group-"]').length).toBeGreaterThan(3);
