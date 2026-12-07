@@ -1,0 +1,209 @@
+// #13240 W07 (plan Task 32): the technician opens the assistant conversation
+// behind an Assist request, read through the real ticket routes with real
+// tokens under forced RLS.
+import './setup';
+import { getTestDb } from './setup';
+import { randomUUID } from 'node:crypto';
+import { Hono } from 'hono';
+import { sql } from 'drizzle-orm';
+import { describe, expect, it, vi } from 'vitest';
+import { ticketsRoutes } from '../../routes/tickets';
+import { createAccessToken } from '../../services/jwt';
+import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
+import {
+  assignUserToOrganization, createDevice, createOrganization, createRole, createSite, createUser,
+  grantRolePermissions, setupTestEnvironment,
+} from './db-utils';
+
+const app = new Hono();
+app.route('/tickets', ticketsRoutes);
+
+async function get(token: string, path: string) {
+  const res = await app.request(path, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: res.status, cache: res.headers.get('Cache-Control'), body: await res.json() as any };
+}
+
+async function world() {
+  const env = await setupTestEnvironment({ scope: 'partner' });
+  const partnerId = env.partner.id;
+  const orgA = env.organization.id;
+  const siteA = env.site.id;
+  const siteA2 = (await createSite({ orgId: orgA })).id;
+  const orgB = (await createOrganization({ partnerId })).id;
+  const siteB = (await createSite({ orgId: orgB })).id;
+  const devA1 = (await createDevice({ orgId: orgA, siteId: siteA, hostname: 'HOST-A1' })).id;
+  const devA2 = (await createDevice({ orgId: orgA, siteId: siteA2, hostname: 'HOST-A2' })).id;
+  const devB1 = (await createDevice({ orgId: orgB, siteId: siteB, hostname: 'HOST-B1' })).id;
+
+  async function orgUser(orgId: string, siteIds: string[] | null) {
+    const user = await createUser({ partnerId, orgId, email: `w07-${randomUUID()}@example.test` });
+    const role = await createRole({ scope: 'organization', orgId });
+    await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
+    await assignUserToOrganization(user.id, orgId, role.id);
+    if (siteIds) {
+      await getTestDb().execute(sql`
+        UPDATE organization_users SET site_ids = ${sql.raw(`ARRAY[${siteIds.map((s) => `'${s}'::uuid`).join(',')}]`)}
+        WHERE user_id = ${user.id}`);
+    }
+    return createAccessToken({
+      sub: user.id, email: user.email, roleId: role.id, orgId, partnerId, scope: 'organization',
+      mfa: false, aep: 1, mep: 1, sid: randomUUID(),
+    });
+  }
+
+  async function aiSession(orgId: string, deviceId: string | null) {
+    const [row] = await getTestDb().execute<{ id: string }>(sql`
+      INSERT INTO ai_sessions (org_id, device_id, model) VALUES (${orgId}, ${deviceId}, 'test-model') RETURNING id`);
+    return row!.id;
+  }
+
+  async function message(sessionId: string, over: {
+    role: string; content?: string | null; blocks?: unknown; toolName?: string; toolUseId?: string; at: string;
+  }) {
+    await getTestDb().execute(sql`
+      INSERT INTO ai_messages (session_id, role, content, content_blocks, tool_name, tool_use_id, created_at)
+      VALUES (${sessionId}, ${over.role}, ${over.content ?? null},
+        ${over.blocks === undefined ? null : JSON.stringify(over.blocks)}::jsonb,
+        ${over.toolName ?? null}, ${over.toolUseId ?? null}, ${over.at}::timestamp)`);
+  }
+
+  /** A ticket with an Assist request from `originDeviceId`, linked to `sessionId`. */
+  async function assistTicket(orgId: string, deviceId: string | null, originDeviceId: string, sessionId: string | null) {
+    const id = randomUUID();
+    await getTestDb().execute(sql`
+      INSERT INTO tickets (id, org_id, partner_id, device_id, subject, source, ticket_number, internal_number)
+      VALUES (${id}, ${orgId}, ${partnerId}, ${deviceId}, 'Printer offline', 'assist', ${`REQ-${id.slice(0, 8)}`}, ${uniqueInternalNumber()})`);
+    const [b] = await getTestDb().execute<{ agent_id: string; ownership_epoch: number }>(sql`
+      SELECT agent_id, ownership_epoch FROM devices WHERE id = ${originDeviceId}`);
+    await getTestDb().execute(sql`
+      INSERT INTO assist_requests (org_id, ticket_id, origin_device_id, origin_agent_id, origin_ownership_epoch,
+        owner_key, owner_kind, owner_display_name, entry_point, client_nonce, ai_session_id)
+      VALUES (${orgId}, ${id}, ${originDeviceId}, ${b!.agent_id}, ${b!.ownership_epoch},
+        'win:S-1-5-21-1', 'windows_sid', 'dlopez', 'chat', ${randomUUID()}, ${sessionId})`);
+    return id;
+  }
+
+  return { env, partnerId, orgA, orgB, siteA, siteA2, devA1, devA2, devB1, partner: env.token, orgUser, aiSession, message, assistTicket };
+}
+
+const conversation = (token: string, ticketId: string, suffix = '') => get(token, `/tickets/${ticketId}/assist-conversation${suffix}`);
+
+describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
+  it('returns the linked session\'s user and assistant text only, and records the read', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    // Every kind the message table holds.
+    await w.message(s, { role: 'system', content: 'SYSTEM-PROMPT', at: '2026-12-07T10:00:00Z' });
+    await w.message(s, { role: 'user', content: 'The printer is offline', at: '2026-12-07T10:00:01Z' });
+    await w.message(s, {
+      role: 'assistant', content: 'Let me check.', at: '2026-12-07T10:00:02Z',
+      blocks: [
+        { type: 'thinking', thinking: 'REASONING' },
+        { type: 'text', text: 'Let me check.' },
+        { type: 'tool_use', id: 't1', name: 'check_service', input: { arg: 'TOOL-INPUT' } },
+      ],
+    });
+    await w.message(s, { role: 'tool_use', content: 'TOOL-CALL', toolName: 'check_service', toolUseId: 't1', at: '2026-12-07T10:00:03Z' });
+    await w.message(s, { role: 'tool_result', content: 'TOOL-RESULT', toolName: 'check_service', toolUseId: 't1', at: '2026-12-07T10:00:04Z' });
+    await w.message(s, { role: 'user', content: null, blocks: [{ type: 'image', source: { type: 'base64', data: 'ATTACHMENT' } }], at: '2026-12-07T10:00:05Z' });
+    await w.message(s, { role: 'assistant', content: 'REFUSAL-CARD', blocks: [{ type: 'model_refusal', category: 'x' }], at: '2026-12-07T10:00:06Z' });
+    await w.message(s, { role: 'assistant', content: '{"t":"TOPOLOGY"}', blocks: [{ type: 'topology_explanation', explanation: {} }], at: '2026-12-07T10:00:07Z' });
+    await w.message(s, { role: 'assistant', content: 'The spooler is restarted.', at: '2026-12-07T10:00:08Z' });
+    const ticketId = await w.assistTicket(w.orgA, w.devA1, w.devA1, s);
+
+    const res = await conversation(w.partner, ticketId);
+    expect(res.status).toBe(200);
+    expect(res.cache).toBe('private, no-store');
+    expect(res.body).toEqual({
+      messages: [
+        { role: 'user', text: 'The printer is offline', createdAt: '2026-12-07T10:00:01.000Z' },
+        { role: 'assistant', text: 'Let me check.', createdAt: '2026-12-07T10:00:02.000Z' },
+        { role: 'assistant', text: 'The spooler is restarted.', createdAt: '2026-12-07T10:00:08.000Z' },
+      ],
+      truncated: false,
+    });
+    const raw = JSON.stringify(res.body);
+    for (const marker of ['SYSTEM-PROMPT', 'REASONING', 'TOOL-INPUT', 'TOOL-CALL', 'TOOL-RESULT', 'ATTACHMENT', 'REFUSAL-CARD', 'TOPOLOGY']) {
+      expect(raw).not.toContain(marker);
+    }
+
+    await vi.waitFor(async () => {
+      const rows = await getTestDb().execute<{ details: unknown; org_id: string; actor_id: string }>(sql`
+        SELECT details, org_id, actor_id FROM audit_logs
+        WHERE action = 'ticket.assist_conversation.view' AND resource_id = ${ticketId}`);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ details: { ticketId }, org_id: w.orgA, actor_id: w.env.user.id });
+    }, { timeout: 10_000, interval: 200 });
+  }, 120_000);
+
+  it('the session id cannot be chosen by the caller', async () => {
+    const w = await world();
+    const mine = await w.aiSession(w.orgA, w.devA1);
+    await w.message(mine, { role: 'user', content: 'linked', at: '2026-12-07T10:00:01Z' });
+    const other = await w.aiSession(w.orgA, w.devA1);
+    await w.message(other, { role: 'user', content: 'NOT-LINKED', at: '2026-12-07T10:00:01Z' });
+    const ticketId = await w.assistTicket(w.orgA, w.devA1, w.devA1, mine);
+
+    const res = await conversation(w.partner, ticketId, `?sessionId=${other}`);
+    expect(res.status).toBe(200);
+    expect(res.body.messages.map((m: { text: string }) => m.text)).toEqual(['linked']);
+  }, 120_000);
+
+  it('404 for a ticket with no linked session, and for a linked session in another org or on another device', async () => {
+    const w = await world();
+    const unlinked = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
+    const otherOrg = await w.assistTicket(w.orgA, w.devA1, w.devA1, await w.aiSession(w.orgB, w.devB1));
+    const otherDevice = await w.assistTicket(w.orgA, w.devA1, w.devA1, await w.aiSession(w.orgA, w.devA2));
+    for (const id of [unlinked, otherOrg, otherDevice]) {
+      const res = await conversation(w.partner, id);
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
+    }
+  }, 120_000);
+
+  it('a caller of another org gets 404; a site-restricted caller who can open the ticket reads it, and one who cannot gets 404', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    await w.message(s, { role: 'user', content: 'hello', at: '2026-12-07T10:00:01Z' });
+    const inSite = await w.assistTicket(w.orgA, w.devA1, w.devA1, s);
+    const s2 = await w.aiSession(w.orgA, w.devA2);
+    await w.message(s2, { role: 'user', content: 'hello', at: '2026-12-07T10:00:01Z' });
+    const outOfSite = await w.assistTicket(w.orgA, w.devA2, w.devA2, s2);
+
+    const orgB = await w.orgUser(w.orgB, null);
+    const nf = await conversation(orgB, inSite);
+    expect(nf.status).toBe(404);
+    expect(nf.body).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
+
+    const siteRestricted = await w.orgUser(w.orgA, [w.siteA]);
+    const ok = await conversation(siteRestricted, inSite);
+    expect(ok.status).toBe(200);
+    expect(ok.body.messages).toHaveLength(1);
+    expect((await conversation(siteRestricted, outOfSite)).status).toBe(404);
+  }, 120_000);
+
+  it('serves the newest 500 messages and cuts a long text, saying it truncated', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    await getTestDb().execute(sql`
+      INSERT INTO ai_messages (session_id, role, content, created_at)
+      SELECT ${s}, 'user', 'm' || g, timestamp '2026-12-07 00:00:00' + g * interval '1 second'
+      FROM generate_series(1, 501) AS g`);
+    // A tool row newer than all of them does not count toward the bound.
+    await w.message(s, { role: 'tool_result', content: 'x', toolName: 't', toolUseId: 't1', at: '2026-12-08T00:00:00Z' });
+    const ticketId = await w.assistTicket(w.orgA, w.devA1, w.devA1, s);
+
+    const res = await conversation(w.partner, ticketId);
+    expect(res.status).toBe(200);
+    expect(res.body.truncated).toBe(true);
+    expect(res.body.messages).toHaveLength(500);
+    expect(res.body.messages[0].text).toBe('m2');
+    expect(res.body.messages[499].text).toBe('m501');
+
+    const s2 = await w.aiSession(w.orgA, w.devA1);
+    await w.message(s2, { role: 'assistant', content: 'a'.repeat(20_010), at: '2026-12-07T10:00:01Z' });
+    const long = await conversation(w.partner, await w.assistTicket(w.orgA, w.devA1, w.devA1, s2));
+    expect(long.body.truncated).toBe(true);
+    expect(long.body.messages[0].text).toHaveLength(20_000);
+  }, 120_000);
+});
