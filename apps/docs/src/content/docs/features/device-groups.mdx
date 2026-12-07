@@ -52,7 +52,7 @@ A partner-wide group belongs to the partner (MSP), not to one organization. One 
 
 - **Dynamic only.** A partner-wide group is always a dynamic group built from a filter. It cannot be static, and devices cannot be added, removed or pinned by hand.
 - **No site, parent or organization filter.** The group has no site or parent group. Its filter can use any field except **Organization** (`orgId`) and **Device Group** (`groupId`). The **Site** field is allowed.
-- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Deploy monitor** dialog of a partner-wide monitor. An organization's own policies cannot target it, and other targets (scripts, automations, maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
+- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Deploy monitor** dialog of a partner-wide monitor. Unreleased: a **partner-wide automation** of the same partner can also target it, through the API (see [below](#partner-wide-groups-as-automation-targets)). An organization's own policies and an organization's own automations cannot target it, and other targets (scripts, maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
 - **Precedence.** An assignment to a partner-wide group is a device-group-level assignment. It takes precedence over organization- and site-level assignments of other policies, and a device-level assignment still overrides it.
 
 ### Who can create and change them
@@ -94,6 +94,25 @@ Say you want a monitor on every customer device that has PowerChute Business Edi
 Breeze creates a partner-owned configuration policy assigned to the group. When a device in any customer organization installs the application, it joins the group and gets the monitor; when the application is removed, the device leaves the group.
 
 To reuse the group for another partner-owned configuration policy, open the policy's **Assignments** tab and pick the group under **Device groups (all orgs)**.
+
+### Partner-wide groups as automation targets
+
+Unreleased: an automation created for **All organizations** (`ownerScope: 'partner'`) can use a `groups` target that names its own partner's partner-wide groups. The web app's automation form does not list partner-wide groups yet, so set this target through the API for now.
+
+```json
+{ "conditions": { "type": "groups", "groupIds": ["PARTNER_GROUP_UUID"] } }
+```
+
+- **Saving.** Every id must be a partner-wide group of the automation's own partner; ids are compared regardless of letter case. The ids that are not are checked in this order:
+  1. If any of them is a group of one of your organizations, the answer is `400` `INVALID_TARGET` and names only those organization groups: use one of the partner's groups, all devices, or a filter.
+  2. Otherwise the answer is `400` `PARTNER_GROUP_TARGET_UNSUPPORTED` and names every remaining id. Another partner's group and an unknown id get the same answer.
+
+  A target that mixes an organization group with an unknown id therefore answers `INVALID_TARGET` naming only the organization group; after you remove it, saving again names the unknown id. A `devices` target is still refused (`INVALID_TARGET`). An organization-owned automation still refuses partner-wide groups with `PARTNER_GROUP_TARGET_UNSUPPORTED`.
+- **Who can use it.** Only a partner user with access to **all** organizations (or a system user) can create, edit, delete or manually run a partner-wide automation. Users with access to selected organizations get `403`.
+- **At run time.** The owner check runs again first. If any target id is not one of the partner's groups, the run fails and runs on no device; the reason is in the run log. Each group then goes through the same checks as an organization group, described in [Dynamic groups as execution targets](#dynamic-groups-as-execution-targets). A skipped group is left out with the same warning in the run log and the same audit entry (`device_group.execution_target_refused_agent_reported_fields`). The entry is recorded against no organization and attributed to your partner, so it appears in the partner's audit trail and in no customer organization's audit log. Like every skip, it is recorded at most once every 6 hours per API process for the same group, cause, refused fields and reason, not on every run. If every target group is skipped, the run fails.
+- **Members.** The run uses each group's **stored** members (the result of its last evaluation) and does not re-evaluate rules. Members are read across the partner's organizations, excluding Quick Support and the holding organization: a stored membership counts only when it sits in one of those organizations and the device is still in it. A device that has moved to an organization of another partner is not run.
+- **Event-triggered automations.** The same target applies to the event's device. A stored member runs, for that device only. A device of the partner that is not a member is skipped (`event_device_outside_automation_target`). If every target group is skipped, or any id is not one of the partner's groups, the event is skipped as unresolvable (`event_automation_target_unresolvable`).
+- **Legacy condition lists.** A partner-wide automation whose target is a legacy condition list naming a group (`[{ "type": "group", ... }]`) still resolves no devices. Only the `groups` target accepts partner-wide groups.
 
 ## Creating a group
 
@@ -233,9 +252,12 @@ Such a group is skipped as a target of scripts, automations, software policies a
 | Its rules reference another group (**Device Group** with **is**, **is not**, **is one of** or **is not one of**) that is skipped for any reason in this table, at any depth | the referenced group's reason | Fix the referenced group, or remove the reference. |
 | Its rules cannot be read | `unreadable_rules` | Open the group and save its rules again. |
 | Its rules reference a group that no longer exists or belongs to another organization | `unavailable` | Remove the reference, or point it at a group of the same organization. |
+| It is a partner-wide group whose rules reference another group (a referenced group must have the same owner, and a partner-wide group belongs to no organization) | `unavailable` | Remove the reference. |
 | Its references lead back to a group already in the chain | `cycle` | Remove one of the references. |
 | Its references reach more than 50 groups, the group itself included | `limit` | Reduce how deeply groups reference each other. |
 | It is a static group, or a dynamic group with no rules, and holds members that were not added by hand, or that were pinned and later unpinned | `unexplained_members` | Save a dynamic group with no rules again; on a static group, remove the devices and add them again. |
+
+A partner-wide group that a [partner-wide automation targets](#partner-wide-groups-as-automation-targets) is judged by exactly these rules.
 
 For a dynamic group with rules, Breeze uses the members from the group's last evaluation. Changing a group's rules evaluates it again, together with the groups that reference it.
 
@@ -653,11 +675,13 @@ Partner previews evaluate eligible organizations sequentially within a 5-second 
 
 Partner-owned configuration policies may target their own partner's groups. These assignments use device-group precedence (priority 4), above organization- and site-level assignments. Organization-owned policies cannot target partner groups.
 
+Unreleased: a partner-wide automation (`ownerScope: 'partner'`) may target its own partner's groups with a `groups` target (`conditions: { type: 'groups', groupIds: [...] }`) on `POST /automations` and `PATCH`/`PUT /automations/:id`. Another partner's group or an unknown id answers 400 `PARTNER_GROUP_TARGET_UNSUPPORTED`; an organization's group on a partner-wide automation answers 400 `INVALID_TARGET`. Organization-owned automations refuse partner groups with `PARTNER_GROUP_TARGET_UNSUPPORTED`. See [Partner-wide groups as automation targets](#partner-wide-groups-as-automation-targets).
+
 | Refusal | Response |
 |---|---|
 | Partner-group add/remove devices or pin/unpin | 400 `PARTNER_GROUP_READ_ONLY` |
 | Unsupported filter reference (`orgId`/`groupId` in a partner filter, or a partner-group reference in an organization filter) | 400 `PARTNER_GROUP_FILTER_UNSUPPORTED` |
-| Partner group used on an unsupported target surface | 400 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
+| Partner group used on an unsupported target surface, including an organization-owned automation, or another partner's or an unknown group on a partner-wide automation | 400 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
 | Readable partner group edited or deleted by a partner user without all-organization access | 403 |
 | Partner group outside the caller's read scope, or an organization session using a closed partner-group endpoint | 404, identical to an unknown group |
 
