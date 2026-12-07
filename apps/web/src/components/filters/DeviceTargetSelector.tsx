@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Monitor, Users, Filter as FilterIcon, Globe, Save } from 'lucide-react';
 import type { FilterConditionGroup, DeploymentTargetConfig, DeploymentTargetType } from '@breeze/shared';
 import { FilterBuilder, DEFAULT_FILTER_FIELDS } from './FilterBuilder';
@@ -67,7 +67,10 @@ export interface DeviceTargetSelectorProps {
    * Partner group scope only: the selected group ids that are not among the
    * listed groups (an organization group stored on the target, or one left
    * from before the owner changed). Called once the list has loaded. They stay
-   * selected and shown as not available until the user removes them.
+   * selected and shown as not available until the user removes them. Reported
+   * as `[]` once when the scope goes back to organization, and on unmount.
+   * Must be stable (a state setter or a memoized function): a new function on
+   * every render reports again on every render.
    */
   onUnavailableGroupsChange?: (groupIds: string[]) => void;
   onCanSubmitChange?: (canSubmit: boolean) => void;
@@ -234,11 +237,31 @@ export function DeviceTargetSelector({
   }, [partnerGroups, groupsLoaded, groups, value.type, value.groupIds]);
   const unavailableKey = unavailableGroupIds.join(',');
 
+  // Whether the caller holds a report from partner scope that a later `[]`
+  // must clear; the latest callback, for the clear on unmount.
+  const unavailableReported = useRef(false);
+  const latestUnavailableCallback = useRef(onUnavailableGroupsChange);
+  latestUnavailableCallback.current = onUnavailableGroupsChange;
+
   useEffect(() => {
-    if (!partnerGroups || !groupsLoaded) return;
+    if (!partnerGroups) {
+      // Back to organization scope: clear the caller's last report, once.
+      if (!unavailableReported.current) return;
+      unavailableReported.current = false;
+      onUnavailableGroupsChange?.([]);
+      return;
+    }
+    if (!groupsLoaded) return;
+    unavailableReported.current = true;
     onUnavailableGroupsChange?.(unavailableGroupIds);
     // The joined key stands for the array, whose identity changes every render.
   }, [partnerGroups, groupsLoaded, unavailableKey, onUnavailableGroupsChange]);
+
+  useEffect(() => () => {
+    if (!unavailableReported.current) return;
+    unavailableReported.current = false;
+    latestUnavailableCallback.current?.([]);
+  }, []);
 
   useEffect(() => {
     if (activeMode !== 'manual') onCanSubmitChange?.(true);
@@ -385,7 +408,7 @@ export function DeviceTargetSelector({
               {unavailableGroupIds.map((groupId) => (
                 <label
                   key={groupId}
-                  className="flex cursor-pointer items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+                  className="flex cursor-pointer items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
                 >
                   <input
                     type="checkbox"
@@ -394,9 +417,9 @@ export function DeviceTargetSelector({
                     onChange={(e) => handleGroupToggle(groupId, e.target.checked)}
                     className="h-4 w-4 rounded border-muted text-primary focus:ring-primary"
                   />
-                  <p data-testid={`group-unavailable-${groupId}`} className="flex-1 min-w-0 text-xs text-amber-700 dark:text-amber-500">
+                  <span data-testid={`group-unavailable-${groupId}`} className="flex-1 min-w-0 text-xs text-warning-ink">
                     {t('filters.targets.unavailableGroup', { id: groupId })}
-                  </p>
+                  </span>
                 </label>
               ))}
               {listedGroups.length === 0 ? (
@@ -486,7 +509,7 @@ export function DeviceTargetSelector({
               <div
                 role="alert"
                 data-testid="target-saved-group-not-partner"
-                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-500"
+                className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
               >
                 <p className="font-medium">
                   {t('filters.targets.savedGroupNotSelected', { name: notPartnerSavedGroup })}

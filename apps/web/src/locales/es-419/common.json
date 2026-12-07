@@ -512,7 +512,7 @@
       "refusedGroup": "No disponible como destino: las reglas de este grupo se basan en campos que el propio dispositivo informa ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
       "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo.",
-      "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el partner pueden ser destinos."
+      "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos."
     },
     "preview": {
       "title": "Dispositivos coincidentes",

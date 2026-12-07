@@ -282,7 +282,16 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     );
     const unavailable = (await screen.findByTestId('group-checkbox-org-group')) as HTMLInputElement;
     expect(unavailable.checked).toBe(true);
-    expect(screen.getByTestId('group-unavailable-org-group')).toBeInTheDocument();
+    const reason = screen.getByTestId('group-unavailable-org-group');
+    // The reason names the checkbox, and the row holds only phrasing content
+    // (a <label> may not contain a <p> or <div>).
+    expect(screen.getByRole('checkbox', { name: 'filters.targets.unavailableGroup' })).toBe(unavailable);
+    const row = unavailable.closest('label')!;
+    expect(row.contains(reason)).toBe(true);
+    expect(row.querySelector('p, div')).toBeNull();
+    // Warning colour comes from the tokens, never the raw palette.
+    expect(row.className).toContain('border-warning/40');
+    expect(`${row.className} ${reason.className}`).not.toMatch(/amber-/);
     await waitFor(() => expect(onUnavailable).toHaveBeenLastCalledWith(['org-group']));
 
     fireEvent.click(unavailable);
@@ -309,6 +318,44 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
 
     await act(async () => releasePartner(jsonResponse({ data: [{ id: 'p-1', name: 'All web servers', type: 'dynamic' }] })));
     expect(await screen.findByTestId('group-checkbox-p-1')).toBeInTheDocument();
+  });
+
+  it('reports no unavailable group exactly once when the owner scope goes back to organization', async () => {
+    serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
+    const onUnavailable = vi.fn();
+    const value: DeploymentTargetConfig = { type: 'groups', groupIds: ['p-1', 'org-group'] };
+    const { rerender } = render(
+      <DeviceTargetSelector value={value} onChange={vi.fn()} groupOwnerScope="partner" onUnavailableGroupsChange={onUnavailable} />,
+    );
+    await waitFor(() => expect(onUnavailable).toHaveBeenLastCalledWith(['org-group']));
+    const before = onUnavailable.mock.calls.length;
+
+    rerender(<DeviceTargetSelector value={value} onChange={vi.fn()} groupOwnerScope="organization" onUnavailableGroupsChange={onUnavailable} />);
+    await waitFor(() => expect(onUnavailable.mock.calls.length).toBe(before + 1));
+    expect(onUnavailable).toHaveBeenLastCalledWith([]);
+
+    // Later renders in organization scope report nothing more.
+    rerender(<DeviceTargetSelector value={{ ...value }} onChange={vi.fn()} groupOwnerScope="organization" onUnavailableGroupsChange={onUnavailable} />);
+    await act(async () => Promise.resolve());
+    expect(onUnavailable.mock.calls.length).toBe(before + 1);
+  });
+
+  it('reports no unavailable group exactly once on unmount', async () => {
+    serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
+    const onUnavailable = vi.fn();
+    const { unmount } = render(
+      <DeviceTargetSelector
+        value={{ type: 'groups', groupIds: ['org-group'] }}
+        onChange={vi.fn()}
+        groupOwnerScope="partner"
+        onUnavailableGroupsChange={onUnavailable}
+      />,
+    );
+    await waitFor(() => expect(onUnavailable).toHaveBeenLastCalledWith(['org-group']));
+    const before = onUnavailable.mock.calls.length;
+    unmount();
+    expect(onUnavailable.mock.calls.length).toBe(before + 1);
+    expect(onUnavailable).toHaveBeenLastCalledWith([]);
   });
 
   it('reports no unavailable group when every selected id is listed', async () => {
@@ -377,6 +424,8 @@ describe('DeviceTargetSelector Save as group with partner groups (#13184 W4b)', 
     saveGroup({ id: 'org-new', name: 'Web servers', type: 'dynamic', ownerScope: 'organization' });
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByTestId('target-saved-group-not-partner')).toHaveTextContent('filters.targets.savedGroupNotPartnerWide');
+    expect(screen.getByTestId('target-saved-group-not-partner').className).toContain('text-warning-ink');
+    expect(screen.getByTestId('target-saved-group-not-partner').className).not.toMatch(/amber-/);
     fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
     expect(screen.queryByTestId('group-checkbox-org-new')).not.toBeInTheDocument();
   });

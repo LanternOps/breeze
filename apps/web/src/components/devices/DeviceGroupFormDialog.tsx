@@ -186,6 +186,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const organizationOnly = !partnerOnly && Boolean(props.organizationOnly || ownerOrgId);
   const { t } = useTranslation("devices");
   const titleId = useId();
+  const partnerRefusedId = useId();
   const filterFields = useDeviceFilterFields();
   const { canCreatePartnerGroup } = usePartnerGroupCapabilities();
   const { defaultOwnerScope } = useDefaultOwnerScope();
@@ -694,7 +695,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           )}
 
           {partnerOnlyRefused && (
-            <p data-testid="group-form-partner-refused" className="text-sm text-amber-700 dark:text-amber-500">
+            <p id={partnerRefusedId} data-testid="group-form-partner-refused" className="text-sm text-warning-ink">
               {t("deviceGroupForm.partnerRefusedReason")}
             </p>
           )}
@@ -717,6 +718,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               type="submit"
               data-testid="group-form-submit"
               disabled={submitting || membershipUnavailable || partnerOnlyRefused || (mode === "create" && !isPartnerForm && fleet.needsOrgSelection)}
+              aria-describedby={partnerOnlyRefused ? partnerRefusedId : undefined}
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting

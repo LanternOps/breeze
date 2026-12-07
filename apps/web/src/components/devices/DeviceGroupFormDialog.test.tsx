@@ -295,8 +295,38 @@ describe('DeviceGroupFormDialog from a partner-wide target picker (partnerOnly)'
     await settle();
     await userEvent.type(screen.getByTestId('group-name-input'), 'Group members');
     expect(screen.getByTestId('group-form-submit')).toBeDisabled();
-    expect(screen.getByTestId('group-form-partner-refused').textContent).toBe(i18n.t('devices:deviceGroupForm.partnerRefusedReason'));
+    const reason = screen.getByTestId('group-form-partner-refused');
+    expect(reason.textContent).toBe(i18n.t('devices:deviceGroupForm.partnerRefusedReason'));
+    // The reason describes the disabled Save button, in the warning ink token.
+    expect(reason.id).not.toBe('');
+    expect(screen.getByTestId('group-form-submit').getAttribute('aria-describedby')?.split(' ')).toContain(reason.id);
+    expect(reason.className).toContain('text-warning-ink');
+    expect(reason.className).not.toMatch(/amber-/);
     expect(savedCall('POST')).toBeUndefined();
+  });
+
+  it('enables Save once the refused condition is removed from the rule inside the dialog', async () => {
+    serve();
+    const mixedRule: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [
+        { field: 'hostname', operator: 'contains', value: 'web' },
+        { field: 'groupId', operator: 'equals', value: 'g-1' },
+      ],
+    };
+    render(<DeviceGroupFormDialog open mode="create" partnerOnly initialFilter={mixedRule} devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web servers');
+    expect(screen.getByTestId('group-form-submit')).toBeDisabled();
+    expect(screen.getByTestId('group-form-partner-refused')).toBeInTheDocument();
+
+    const removeButtons = screen.getAllByTitle(i18n.t('common:filters.removeCondition'));
+    expect(removeButtons).toHaveLength(2);
+    await userEvent.click(removeButtons[1]!);
+
+    expect(screen.queryByTestId('group-form-partner-refused')).not.toBeInTheDocument();
+    expect(screen.getByTestId('group-form-submit')).toBeEnabled();
+    expect(screen.getByTestId('group-form-submit').getAttribute('aria-describedby') ?? '').toBe('');
   });
 });
 
