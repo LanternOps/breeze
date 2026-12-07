@@ -228,6 +228,7 @@
   "requests.shot.hint": "Você também pode colar ou soltar uma captura de tela aqui.",
   "requests.shot.capture": "Capturar tela",
   "requests.shot.choose": "Escolha o que capturar. Pressione Esc para cancelar.",
+  "requests.shot.busy": "Uma captura de tela já está sendo feita.",
   "requests.shot.review": "Confira a captura de tela antes de enviá-la à equipe de TI.",
   "requests.shot.preparing": "Preparando a captura de tela…",
   "requests.shot.ready": "Confira a captura de tela e depois anexe ou remova.",

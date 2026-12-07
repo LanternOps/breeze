@@ -228,6 +228,7 @@
   "requests.shot.hint": "Sie können einen Screenshot auch hier einfügen oder hineinziehen.",
   "requests.shot.capture": "Bildschirm aufnehmen",
   "requests.shot.choose": "Wählen Sie aus, was aufgenommen werden soll. Zum Abbrechen drücken Sie Esc.",
+  "requests.shot.busy": "Es wird bereits ein Screenshot aufgenommen.",
   "requests.shot.review": "Prüfen Sie den Screenshot, bevor Sie ihn an Ihr IT-Team senden.",
   "requests.shot.preparing": "Screenshot wird vorbereitet…",
   "requests.shot.ready": "Prüfen Sie den Screenshot und hängen Sie ihn dann an oder entfernen Sie ihn.",

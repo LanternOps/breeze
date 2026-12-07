@@ -411,4 +411,20 @@ describe('Capture screen in the form and the reply box (#13495)', () => {
     expect(prep.prepareImage).not.toHaveBeenCalled();
     expect(within(screen.getByTestId('request-reply')).queryByRole('img', { name: 'Screenshot to attach' })).toBeNull();
   });
+
+  it('a click in the next request while the first dialog is still open says a screenshot is already being taken', async () => {
+    cap.captureAvailable.mockResolvedValue(true);
+    let resolve!: (v: unknown) => void;
+    cap.captureScreen.mockReturnValueOnce(new Promise((r) => (resolve = r))).mockResolvedValueOnce({ outcome: 'busy' });
+    const B = '22222222-2222-4222-8222-222222222222';
+    await showThread();
+    fireEvent.click(within(screen.getByTestId('request-reply')).getByRole('button', { name: 'Capture screen' }));
+    const other = { ...thread(), request: { ...thread().request, id: B } };
+    await act(async () => useRequestsStore.setState({ thread: other as RequestThreadView, view: { kind: 'thread', id: B } }));
+    const reply = screen.getByTestId('request-reply');
+    await act(async () => fireEvent.click(within(reply).getByRole('button', { name: 'Capture screen' })));
+    expect(within(reply).getByRole('status')).toHaveTextContent('A screenshot is already being taken.');
+    expect(within(reply).queryByRole('alert')).toBeNull();
+    await act(async () => resolve({ outcome: 'cancelled' }));
+  });
 });

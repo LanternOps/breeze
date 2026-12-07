@@ -228,6 +228,7 @@
   "requests.shot.hint": "You can also paste or drop a screenshot here.",
   "requests.shot.capture": "Capture screen",
   "requests.shot.choose": "Choose what to capture. Press Esc to cancel.",
+  "requests.shot.busy": "A screenshot is already being taken.",
   "requests.shot.review": "Review the screenshot before sending it to support.",
   "requests.shot.preparing": "Preparing the screenshot…",
   "requests.shot.ready": "Check the screenshot, then attach it or remove it.",

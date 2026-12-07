@@ -43,6 +43,14 @@ describe('screenshot copy', () => {
     }
   });
 
+  it('busy (#13495) is one polite English line, and every catalog has it', () => {
+    expect(en['requests.shot.busy']).toBe('A screenshot is already being taken.');
+    for (const catalog of [de, es419, frCA, frFR, itIT, ptBR, trTR]) {
+      expect(catalog['requests.shot.busy']).toBeTruthy();
+      expect(catalog['requests.shot.busy']).not.toBe(en['requests.shot.busy']);
+    }
+  });
+
   it('French names the key Échap', () => {
     for (const fr of [frFR, frCA]) expect(fr['requests.shot.choose']).toContain('Échap');
   });

@@ -23,7 +23,7 @@ export function useObjectUrl(blob: Blob | null): string | null {
 
 const ACCEPT = 'image/png,image/jpeg,image/webp';
 
-type Status = 'ready' | 'attached' | 'removed' | 'preparing' | null;
+type Status = 'ready' | 'attached' | 'removed' | 'preparing' | 'busy' | null;
 
 /**
  * Choose one screenshot for a message (#13240 W06): paste it, drop it, or
@@ -141,6 +141,9 @@ export function ScreenshotPicker({
     }
     // Rust has just said there is no capture here; after a failure, ask
     // again (a portal that restarted may be back).
+    // Another capture (an earlier click, perhaps in another request) still
+    // has the desktop's dialog open: say so, politely.
+    if (result.outcome === 'busy') setStatus('busy');
     let still = result.outcome !== 'unavailable';
     if (result.outcome === 'failed') {
       still = await captureAvailable();
@@ -209,7 +212,9 @@ export function ScreenshotPicker({
           ? t('requests.shot.removed')
           : status === 'preparing'
             ? t('requests.shot.preparing')
-            : '';
+            : status === 'busy'
+              ? t('requests.shot.busy')
+              : '';
 
   return (
     <div className="ws-shot" data-testid="screenshot-picker">
@@ -265,8 +270,8 @@ export function ScreenshotPicker({
               {t('requests.shot.capture')}
             </button>
           )}
-          <span className="ws-shot-hint" aria-hidden={capturing || undefined}>
-            {capturing ? t('requests.shot.choose') : t('requests.shot.hint')}
+          <span className="ws-shot-hint" aria-hidden={capturing || status === 'busy' || undefined}>
+            {capturing ? t('requests.shot.choose') : status === 'busy' ? t('requests.shot.busy') : t('requests.shot.hint')}
           </span>
         </div>
       )}

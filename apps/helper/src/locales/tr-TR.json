@@ -228,6 +228,7 @@
   "requests.shot.hint": "Ekran görüntüsünü buraya yapıştırabilir veya sürükleyip bırakabilirsiniz.",
   "requests.shot.capture": "Ekranı yakala",
   "requests.shot.choose": "Neyi yakalayacağınızı seçin. İptal etmek için Esc tuşuna basın.",
+  "requests.shot.busy": "Bir ekran görüntüsü zaten alınıyor.",
   "requests.shot.review": "Ekran görüntüsünü BT ekibinize göndermeden önce kontrol edin.",
   "requests.shot.preparing": "Ekran görüntüsü hazırlanıyor…",
   "requests.shot.ready": "Ekran görüntüsünü kontrol edin, ardından ekleyin veya kaldırın.",

@@ -228,6 +228,7 @@
   "requests.shot.hint": "Puoi anche incollare o trascinare qui uno screenshot.",
   "requests.shot.capture": "Cattura schermo",
   "requests.shot.choose": "Scegli cosa catturare. Premi Esc per annullare.",
+  "requests.shot.busy": "È già in corso uno screenshot.",
   "requests.shot.review": "Controlla lo screenshot prima di inviarlo al tuo team IT.",
   "requests.shot.preparing": "Preparazione dello screenshot…",
   "requests.shot.ready": "Controlla lo screenshot, poi allegalo o rimuovilo.",

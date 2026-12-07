@@ -228,6 +228,7 @@
   "requests.shot.hint": "Vous pouvez aussi coller ou déposer une capture d’écran ici.",
   "requests.shot.capture": "Capturer l’écran",
   "requests.shot.choose": "Choisissez ce que vous voulez capturer. Appuyez sur Échap pour annuler.",
+  "requests.shot.busy": "Une capture d’écran est déjà en cours.",
   "requests.shot.review": "Vérifiez la capture d’écran avant de l’envoyer à votre équipe TI.",
   "requests.shot.preparing": "Préparation de la capture d’écran…",
   "requests.shot.ready": "Vérifiez la capture d’écran, puis joignez-la ou supprimez-la.",

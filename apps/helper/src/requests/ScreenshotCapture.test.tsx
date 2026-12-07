@@ -24,6 +24,7 @@ const prepared = (): PreparedImage => ({ blob: new Blob(['p'], { type: 'image/pn
 const captured = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'screenshot.png', { type: 'image/png' });
 const settle = () => act(async () => {});
 const STATUS = 'Choose what to capture. Press Esc to cancel.';
+const BUSY = 'A screenshot is already being taken.';
 const FAILED = 'The screenshot could not be taken. You can paste one or add a file instead.';
 
 function deferred<T>() {
@@ -115,14 +116,27 @@ describe('what the capture brings back', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Capture screen' }));
   });
 
-  it('busy is quiet too: another capture is already open', async () => {
+  it('busy says politely that a screenshot is already being taken', async () => {
     cap.captureScreen.mockResolvedValue({ outcome: 'busy' });
     picker();
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Capture screen' }));
     await settle();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(BUSY);
+    expect(screen.getByText(BUSY, { selector: ':not([role="status"])' })).toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Capture screen' }));
+  });
+
+  it('the busy line goes once the next capture starts', async () => {
+    cap.captureScreen.mockResolvedValueOnce({ outcome: 'busy' }).mockResolvedValueOnce({ outcome: 'cancelled' });
+    picker();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Capture screen' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Capture screen' }));
+    await settle();
+    expect(screen.queryByText(BUSY)).toBeNull();
   });
 
   it('failed says so and offers the other ways; the probe runs again', async () => {
