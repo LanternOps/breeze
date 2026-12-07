@@ -202,14 +202,14 @@
       "tr-TR": "BT destek ekibiniz talebinizi yanıtladı."
     },
     "notify.requestReply.body": {
-      "en": "Open it from the tray to read the reply.",
-      "de-DE": "Öffnen Sie es über den Infobereich, um die Antwort zu lesen.",
-      "es-419": "Ábralo desde la bandeja del sistema para leer la respuesta.",
-      "fr-FR": "Ouvrez-le depuis la zone de notification pour lire la réponse.",
-      "fr-CA": "Ouvrez-le à partir de la zone de notification pour lire la réponse.",
-      "it-IT": "Aprilo dall'area di notifica per leggere la risposta.",
-      "pt-BR": "Abra pela bandeja do sistema para ler a resposta.",
-      "tr-TR": "Yanıtı okumak için sistem tepsisinden açın."
+      "en": "Open your requests from the tray to read the reply.",
+      "de-DE": "Öffnen Sie Ihre Anfragen über den Infobereich, um die Antwort zu lesen.",
+      "es-419": "Abra sus solicitudes desde la bandeja del sistema para leer la respuesta.",
+      "fr-FR": "Ouvrez vos demandes depuis la zone de notification pour lire la réponse.",
+      "fr-CA": "Ouvrez vos demandes à partir de la zone de notification pour lire la réponse.",
+      "it-IT": "Apri le tue richieste dall'area di notifica per leggere la risposta.",
+      "pt-BR": "Abra suas solicitações pela bandeja do sistema para ler a resposta.",
+      "tr-TR": "Yanıtı okumak için taleplerinizi sistem tepsisinden açın."
     }
   }
 }

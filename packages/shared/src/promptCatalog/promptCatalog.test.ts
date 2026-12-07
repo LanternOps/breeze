@@ -89,6 +89,7 @@ describe('prompt catalog files', () => {
       expect(Object.keys(common[key] ?? {}), key).toEqual([...PROMPT_LOCALES]);
     }
     expect(common['notify.requestReply.title']!.en).toBe('{name} replied to your request.');
+    expect(common['notify.requestReply.body']!.en).toBe('Open your requests from the tray to read the reply.');
     // The title names the partner and nothing else; the generic title and the body take no parameter.
     for (const locale of PROMPT_LOCALES) {
       expect(common['notify.requestReply.title']![locale]!.match(/\{\w+\}/g), locale).toEqual(['{name}']);

@@ -291,7 +291,7 @@ mod tests {
     fn reply_notice_text_comes_from_the_catalog_with_the_partner_name() {
         let t = notice_text(Notice::RequestReply, "en", Some("Northwind IT"));
         assert_eq!(t.title, "Northwind IT replied to your request.");
-        assert_eq!(t.body, "Open it from the tray to read the reply.");
+        assert_eq!(t.body, "Open your requests from the tray to read the reply.");
         let generic = notice_text(Notice::RequestReply, "en", None);
         assert_eq!(generic.title, "Your IT support team replied to your request.");
         assert_eq!(notice_text(Notice::RequestReply, "en", Some(" ")).title, generic.title);
