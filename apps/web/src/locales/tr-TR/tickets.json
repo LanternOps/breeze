@@ -748,9 +748,11 @@
       "join": "Canlı katıl",
       "joining": "Katılınıyor…",
       "leave": "Ayrıl",
-      "status": "{{name}} ile canlısınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
+      "status": "{{name}} ile canlı bağlantıdasınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
+      "statusUnnamed": "Canlı bağlantıdasınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
       "internalNote": "Dahili notlar dahili kalır.",
-      "requesterFallback": "istekte bulunan kişi",
+      "tookOver": "{{name}} adlı teknisyenden devraldınız.",
+      "anotherTechnician": "Başka bir teknisyen",
       "joinFailed": "Canlı katılım sağlanamadı",
       "leaveFailed": "Ayrıldınız. Assist sizi bir dakikaya kadar daha gösterebilir.",
       "refused": {
@@ -759,13 +761,14 @@
         "presence_unavailable": "Canlı katılım şu anda kullanılamıyor. Biraz sonra yeniden deneyin."
       },
       "ended": {
-        "not_found": "Artık canlı değilsiniz: bu bilet artık sizin için kullanılabilir değil.",
-        "forbidden": "Artık canlı değilsiniz: bu bilete artık yanıt veremezsiniz.",
-        "not_assist_ticket": "Artık canlı değilsiniz: bu bilet artık bir Assist isteğine bağlı değil.",
-        "ticket_closed": "Artık canlı değilsiniz: bilet kapalı.",
-        "unavailable": "Artık canlı değilsiniz: canlı varlık şu anda kullanılamıyor. Biraz sonra yeniden katılın.",
-        "connection": "Artık canlı değilsiniz: Breeze bağlantısı koptu. Bağlantı geri geldiğinde yeniden katılın.",
-        "away": "Artık canlı değilsiniz çünkü bu sekme bir süre arka planda kaldı."
+        "not_found": "Artık canlı bağlantıda değilsiniz: bu bilet artık sizin için kullanılabilir değil.",
+        "forbidden": "Artık canlı bağlantıda değilsiniz: bu bilete artık yanıt veremezsiniz.",
+        "not_assist_ticket": "Artık canlı bağlantıda değilsiniz: bu bilet artık bir Assist isteğine bağlı değil.",
+        "ticket_closed": "Artık canlı bağlantıda değilsiniz: bilet kapalı.",
+        "unavailable": "Artık canlı bağlantıda değilsiniz: canlı bağlantı şu anda kullanılamıyor. Biraz sonra yeniden katılın.",
+        "connection": "Artık canlı bağlantıda değilsiniz: Breeze bağlantısı koptu. Bağlantı geri geldiğinde yeniden katılın.",
+        "away": "Artık canlı bağlantıda değilsiniz çünkü bu sekme bir süre arka planda kaldı.",
+        "presence_taken": "{{name}} canlı bağlantıya katıldı. Artık canlı bağlantıda değilsiniz."
       }
     }
   },

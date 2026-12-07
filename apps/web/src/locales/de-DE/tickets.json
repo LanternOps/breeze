@@ -748,9 +748,11 @@
       "join": "Live beitreten",
       "joining": "Beitritt läuft…",
       "leave": "Verlassen",
-      "status": "Sie sind live mit {{name}}. Ihre öffentlichen Antworten erscheinen sofort in Assist.",
+      "status": "Sie sind jetzt live bei {{name}}. Ihre öffentlichen Antworten erscheinen sofort in Assist.",
+      "statusUnnamed": "Sie sind jetzt live. Ihre öffentlichen Antworten erscheinen sofort in Assist.",
       "internalNote": "Interne Hinweise bleiben intern.",
-      "requesterFallback": "dem Anforderer",
+      "tookOver": "Sie haben von {{name}} übernommen.",
+      "anotherTechnician": "Ein anderer Techniker",
       "joinFailed": "Live-Beitritt nicht möglich",
       "leaveFailed": "Sie haben die Sitzung verlassen. Assist zeigt Sie möglicherweise noch bis zu eine Minute lang an.",
       "refused": {
@@ -765,7 +767,8 @@
         "ticket_closed": "Sie sind nicht mehr live: Das Ticket ist geschlossen.",
         "unavailable": "Sie sind nicht mehr live: Die Live-Präsenz ist derzeit nicht verfügbar. Treten Sie gleich erneut bei.",
         "connection": "Sie sind nicht mehr live: Die Verbindung zu Breeze wurde unterbrochen. Treten Sie erneut bei, sobald sie wieder besteht.",
-        "away": "Sie sind nicht mehr live, weil dieser Tab eine Weile im Hintergrund war."
+        "away": "Sie sind nicht mehr live, weil dieser Tab eine Weile im Hintergrund war.",
+        "presence_taken": "{{name}} ist live beigetreten. Sie sind nicht mehr live."
       }
     }
   },

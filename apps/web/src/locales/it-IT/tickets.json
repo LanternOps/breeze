@@ -749,8 +749,10 @@
       "joining": "Connessione…",
       "leave": "Esci",
       "status": "Sei in diretta con {{name}}. Le tue risposte pubbliche compaiono subito in Assist.",
+      "statusUnnamed": "Sei in diretta. Le tue risposte pubbliche compaiono subito in Assist.",
       "internalNote": "Le note interne restano interne.",
-      "requesterFallback": "il richiedente",
+      "tookOver": "Hai preso il posto di {{name}}.",
+      "anotherTechnician": "Un altro tecnico",
       "joinFailed": "Impossibile partecipare in diretta",
       "leaveFailed": "Sei uscito. Assist potrebbe mostrarti ancora per un massimo di un minuto.",
       "refused": {
@@ -765,7 +767,8 @@
         "ticket_closed": "Non sei più in diretta: il ticket è chiuso.",
         "unavailable": "Non sei più in diretta: la presenza in diretta non è disponibile al momento. Partecipa di nuovo tra un attimo.",
         "connection": "Non sei più in diretta: la connessione a Breeze si è interrotta. Partecipa di nuovo quando torna disponibile.",
-        "away": "Non sei più in diretta perché questa scheda è rimasta in background per un po'."
+        "away": "Non sei più in diretta perché questa scheda è rimasta in background per un po'.",
+        "presence_taken": "{{name}} partecipa ora in diretta. Non sei più in diretta."
       }
     }
   },

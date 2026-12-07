@@ -749,8 +749,10 @@
       "joining": "Joining…",
       "leave": "Leave",
       "status": "You are live with {{name}}. Your public replies appear in Assist right away.",
+      "statusUnnamed": "You are live. Your public replies appear in Assist right away.",
       "internalNote": "Internal notes stay internal.",
-      "requesterFallback": "the requester",
+      "tookOver": "You took over from {{name}}.",
+      "anotherTechnician": "Another technician",
       "joinFailed": "Could not join live",
       "leaveFailed": "You have left. Assist may show you for up to a minute longer.",
       "refused": {
@@ -765,7 +767,8 @@
         "ticket_closed": "You are no longer live: the ticket is closed.",
         "unavailable": "You are no longer live: live presence is unavailable right now. Join again in a moment.",
         "connection": "You are no longer live: the connection to Breeze was lost. Join again once it is back.",
-        "away": "You are no longer live because this tab was in the background for a while."
+        "away": "You are no longer live because this tab was in the background for a while.",
+        "presence_taken": "{{name}} joined live. You are no longer live."
       }
     }
   },

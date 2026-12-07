@@ -749,8 +749,10 @@
       "joining": "Entrando…",
       "leave": "Sair",
       "status": "Você está ao vivo com {{name}}. Suas respostas públicas aparecem no Assist imediatamente.",
+      "statusUnnamed": "Você está ao vivo. Suas respostas públicas aparecem no Assist imediatamente.",
       "internalNote": "Notas internas permanecem internas.",
-      "requesterFallback": "o solicitante",
+      "tookOver": "Você assumiu no lugar de {{name}}.",
+      "anotherTechnician": "Outro técnico",
       "joinFailed": "Não foi possível entrar ao vivo",
       "leaveFailed": "Você saiu. O Assist pode continuar mostrando você por até um minuto.",
       "refused": {
@@ -765,7 +767,8 @@
         "ticket_closed": "Você não está mais ao vivo: o chamado está fechado.",
         "unavailable": "Você não está mais ao vivo: a presença ao vivo não está disponível no momento. Entre novamente em instantes.",
         "connection": "Você não está mais ao vivo: a conexão com o Breeze foi perdida. Entre novamente quando ela voltar.",
-        "away": "Você não está mais ao vivo porque esta aba ficou em segundo plano por um tempo."
+        "away": "Você não está mais ao vivo porque esta aba ficou em segundo plano por um tempo.",
+        "presence_taken": "{{name}} entrou ao vivo. Você não está mais ao vivo."
       }
     }
   },

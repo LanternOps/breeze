@@ -80,7 +80,7 @@ export default function TicketComposerZone({
   useEffect(() => { setLogTimeOpen(false); }, [ticket.id]);
   // The composer's mode, for the Join live line: only public replies reach Assist.
   const [composerMode, setComposerMode] = useState<'reply' | 'internal'>('reply');
-  const liveRequester = ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName?.trim() || t('ticketWorkbench.assistLive.requesterFallback');
+  const liveRequester = ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName?.trim() || null;
   const showLive = !merged && live !== null && (live.available || live.joined || live.error !== null);
 
   const panels = !merged && (
@@ -348,25 +348,35 @@ export default function TicketComposerZone({
         // here, and the feed reloads every few seconds while joined.
         <div className="border-t px-4 py-2" data-testid="ticket-assist-live">
           <div className="flex max-w-[78ch] flex-wrap items-center gap-x-3 gap-y-1.5">
-            <p role="status" aria-live="polite" className="flex min-w-0 flex-1 basis-48 items-start gap-1.5 text-xs text-muted-foreground" data-testid="ticket-assist-live-status">
-              {live.joined ? (
-                <>
-                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
-                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                    {t('ticketWorkbench.assistLive.status', { name: liveRequester })}
-                    {composerMode === 'internal' && <> {t('ticketWorkbench.assistLive.internalNote')}</>}
-                  </span>
-                </>
-              ) : live.error ? (
-                <span className="min-w-0 break-words">{t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${live.error}`)}</span>
-              ) : null}
-            </p>
+            <div className="flex min-w-0 flex-1 basis-48 items-start gap-1.5 text-xs text-muted-foreground">
+              {live.joined && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />}
+              <p className="min-w-0 break-words [overflow-wrap:anywhere]">
+                <span role="status" aria-live="polite" data-testid="ticket-assist-live-status">
+                  {live.joined ? (
+                    <>
+                      {liveRequester
+                        ? t('ticketWorkbench.assistLive.status', { name: liveRequester })
+                        : t('ticketWorkbench.assistLive.statusUnnamed')}
+                      {live.tookOverFrom && <> {t('ticketWorkbench.assistLive.tookOver', { name: live.tookOverFrom })}</>}
+                    </>
+                  ) : live.error === 'presence_taken' ? (
+                    t('ticketWorkbench.assistLive.ended.presence_taken', { name: live.takenBy || t('ticketWorkbench.assistLive.anotherTechnician') })
+                  ) : live.error ? (
+                    t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${live.error}`)
+                  ) : null}
+                </span>
+                {/* Its own region, so switching reply / internal announces only this sentence. */}
+                <span role="status" aria-live="polite" data-testid="ticket-assist-live-internal">
+                  {live.joined && composerMode === 'internal' && <> {t('ticketWorkbench.assistLive.internalNote')}</>}
+                </span>
+              </p>
+            </div>
             {live.available && (
               <button
                 type="button"
                 onClick={() => void (live.joined ? live.leave() : live.join())}
                 disabled={live.joining}
-                className="ml-auto inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                className="ml-auto inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                 data-testid="ticket-assist-live-toggle"
                 data-joined={live.joined ? 'true' : 'false'}
               >

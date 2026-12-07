@@ -19,7 +19,13 @@ function res(status: number, body: unknown = null, headers: Record<string, strin
     json: vi.fn().mockResolvedValue(body),
   } as unknown as Response;
 }
-const okPut = () => res(200, { live: { name: 'Sam' } });
+const okPut = (expiresInMs = 45_000, previous: { name: string } | null = null) => res(200, { live: { name: 'Sam' }, previous, expiresInMs });
+const RENEW = '/tickets/tk-1/assist-presence?renew=1';
+const JOIN = '/tickets/tk-1/assist-presence';
+/** A PUT that never answers until its signal aborts it. */
+const hang = (init?: RequestInit) => new Promise<Response>((_, reject) => {
+  init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+});
 
 const assistTicket = (id = 'tk-1', overrides: Partial<AssistLiveTicket> = {}): AssistLiveTicket => ({
   id,
@@ -31,7 +37,7 @@ const assistTicket = (id = 'tk-1', overrides: Partial<AssistLiveTicket> = {}): A
 type Call = { url: string; method: string; keepalive?: boolean };
 let calls: Call[] = [];
 /** Answers each PUT from `puts` in order (the last answer repeats); DELETE is 204. */
-function mockPresence(puts: Array<Response | (() => Promise<Response>)> = [okPut()]) {
+function mockPresence(puts: Array<Response | ((init?: RequestInit) => Promise<Response>)> = [okPut()]) {
   let i = 0;
   fetchMock.mockImplementation(async (input, init) => {
     const method = init?.method ?? 'GET';
@@ -39,7 +45,7 @@ function mockPresence(puts: Array<Response | (() => Promise<Response>)> = [okPut
     if (method === 'PUT') {
       const next = puts[Math.min(i, puts.length - 1)];
       i += 1;
-      return typeof next === 'function' ? next() : next;
+      return typeof next === 'function' ? next(init as RequestInit | undefined) : next;
     }
     if (method === 'DELETE') return res(204);
     return res(200, {});
@@ -50,11 +56,12 @@ const deletes = () => calls.filter((c) => c.method === 'DELETE');
 
 function setup(ticket: AssistLiveTicket | null = assistTicket(), ticketId = ticket?.id ?? 'tk-1') {
   const reloadFeed = vi.fn().mockResolvedValue(undefined);
+  const reloadTicket = vi.fn();
   const hook = renderHook(
-    (props: { ticketId: string; ticket: AssistLiveTicket | null }) => useAssistLive({ ...props, reloadFeed }),
+    (props: { ticketId: string; ticket: AssistLiveTicket | null }) => useAssistLive({ ...props, reloadFeed, reloadTicket }),
     { initialProps: { ticketId, ticket } },
   );
-  return { ...hook, reloadFeed };
+  return { ...hook, reloadFeed, reloadTicket };
 }
 
 async function joinNow(result: { current: ReturnType<typeof useAssistLive> }) {
@@ -93,7 +100,7 @@ describe('useAssistLive', () => {
     const { result, reloadFeed } = setup();
     await joinNow(result);
     expect(result.current.joined).toBe(true);
-    expect(puts()).toEqual([{ url: '/tickets/tk-1/assist-presence', method: 'PUT', keepalive: undefined }]);
+    expect(puts()).toEqual([{ url: JOIN, method: 'PUT', keepalive: undefined }]);
     expect(showToast).not.toHaveBeenCalled();
 
     await advance(ASSIST_LIVE_FEED_MS);
@@ -105,6 +112,8 @@ describe('useAssistLive', () => {
     expect(puts()).toHaveLength(2);
     await advance(ASSIST_LIVE_HEARTBEAT_MS);
     expect(puts()).toHaveLength(3);
+    // Joining takes over; the heartbeat only renews.
+    expect(puts().map((c) => c.url)).toEqual([JOIN, RENEW, RENEW]);
     // A heartbeat is not a user action: no success toast, ever.
     expect(showToast).not.toHaveBeenCalled();
     expect(result.current.joined).toBe(true);
@@ -273,31 +282,35 @@ describe('useAssistLive', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('while hidden only the heartbeat runs; back within 45 s stays joined', async () => {
+  it('while hidden only the heartbeat runs; back within 25 s stays joined', async () => {
     mockPresence();
     const { result, reloadFeed } = setup();
     await joinNow(result);
+    await advance(5_000);
+    reloadFeed.mockClear();
     setHidden(true);
-    await advance(40_000);
+    await advance(20_000); // t=25 s: the heartbeat at 20 s ran, no feed reload
     expect(reloadFeed).not.toHaveBeenCalled();
-    expect(puts()).toHaveLength(3); // join + 20 s + 40 s
+    expect(puts()).toHaveLength(2);
     setHidden(false);
     expect(result.current.joined).toBe(true);
     await advance(ASSIST_LIVE_FEED_MS);
     expect(reloadFeed).toHaveBeenCalled();
   });
 
-  it('hidden for more than 45 s ends the joined state', async () => {
+  it('a tab hidden for 25 s stops being live without waiting for it to come back', async () => {
     mockPresence();
     const { result } = setup();
     await joinNow(result);
     setHidden(true);
-    await advance(46_000);
-    setHidden(false);
+    await advance(10 * 60_000);
+    expect(puts().length - 1).toBeLessThanOrEqual(2);
     expect(result.current.joined).toBe(false);
     expect(result.current.error).toBe('away');
     expect(deletes()).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
+    setHidden(false);
+    expect(deletes()).toHaveLength(1);
   });
 
   it('never overlaps feed reloads', async () => {
@@ -331,4 +344,154 @@ describe('useAssistLive', () => {
     act(() => { window.dispatchEvent(new Event('pagehide')); });
     expect(deletes()).toEqual([{ url: '/tickets/tk-1/assist-presence', method: 'DELETE', keepalive: true }]);
   });
+
+  it('a 503 then a 500 retries before the key expires and ends in time when the server stays down', async () => {
+    mockPresence([okPut(), res(503, { code: 'presence_unavailable' }, { 'Retry-After': '10' }), res(500), res(500)]);
+    const { result } = setup();
+    await joinNow(result);
+    await advance(20_000); // t=20: 503, Retry-After 10 → t=30
+    await advance(10_000); // t=30: 500 → retry at min(20, 45 − 30 − 5) = 10 → t=40
+    expect(puts()).toHaveLength(3);
+    expect(result.current.joined).toBe(true);
+    await advance(9_999);
+    expect(puts()).toHaveLength(3);
+    await advance(1); // t=40: 500 again, nothing left of the window → end, before the key is gone
+    expect(puts()).toHaveLength(4);
+    expect(result.current.joined).toBe(false);
+    expect(result.current.error).toBe('connection');
+    expect(deletes()).toHaveLength(1);
+  });
+
+  it('a 503 then a 500 then a success stays joined, every renew inside the window', async () => {
+    mockPresence([okPut(), res(503, null, { 'Retry-After': '10' }), res(500), okPut()]);
+    const { result } = setup();
+    await joinNow(result);
+    await advance(40_000);
+    expect(puts()).toHaveLength(4);
+    expect(result.current.joined).toBe(true);
+    await advance(ASSIST_LIVE_HEARTBEAT_MS);
+    expect(puts()).toHaveLength(5);
+  });
+
+  it('the window comes from expiresInMs of the last answer', async () => {
+    mockPresence([okPut(30_000), res(500), okPut()]);
+    const { result } = setup();
+    await joinNow(result);
+    await advance(20_000); // t=20: 500 → retry at min(20, 30 − 20 − 5) = 5
+    await advance(4_999);
+    expect(puts()).toHaveLength(2);
+    await advance(1);
+    expect(puts()).toHaveLength(3);
+    expect(result.current.joined).toBe(true);
+  });
+
+  it('a heartbeat that hangs is given up after 10 s and retried inside the window', async () => {
+    mockPresence([okPut(), hang, okPut()]);
+    const { result } = setup();
+    await joinNow(result);
+    await advance(20_000);
+    await advance(10_000); // t=30: aborted → retry at min(20, 45 − 30 − 5) = 10
+    expect(result.current.joined).toBe(true);
+    expect(puts()).toHaveLength(2);
+    await advance(10_000);
+    expect(puts()).toHaveLength(3);
+    expect(result.current.joined).toBe(true);
+  });
+
+  it('another technician joining ends this session without clearing their presence', async () => {
+    mockPresence([okPut(), res(409, { code: 'presence_taken', live: { name: 'Alex' } })]);
+    const { result } = setup();
+    await joinNow(result);
+    await advance(ASSIST_LIVE_HEARTBEAT_MS);
+    expect(result.current.joined).toBe(false);
+    expect(result.current.error).toBe('presence_taken');
+    expect(result.current.takenBy).toBe('Alex');
+    expect(deletes()).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('joining says whom it took over from', async () => {
+    mockPresence([okPut(45_000, { name: 'Alex' })]);
+    const { result } = setup();
+    await joinNow(result);
+    expect(result.current.tookOverFrom).toBe('Alex');
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('leave waits for an in-flight heartbeat before clearing presence', async () => {
+    let release!: (r: Response) => void;
+    mockPresence([okPut(), () => new Promise<Response>((r) => { release = r; })]);
+    const { result } = setup();
+    await joinNow(result);
+    await advance(ASSIST_LIVE_HEARTBEAT_MS);
+    expect(puts()).toHaveLength(2);
+    let leaving!: Promise<void>;
+    act(() => { leaving = result.current.leave(); });
+    expect(result.current.joined).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(deletes()).toHaveLength(0);
+    await act(async () => { release(okPut()); await leaving; });
+    expect(deletes()).toHaveLength(1);
+    expect(calls.at(-1)?.method).toBe('DELETE');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    [404, { code: 'not_found' }],
+    [403, { error: 'Forbidden' }],
+    [409, { code: 'ticket_closed' }],
+    [409, { code: 'not_assist_ticket' }],
+    [503, { code: 'presence_unavailable' }],
+  ])('a refused join (%i %o) reloads the ticket', async (status, body) => {
+    mockPresence([res(status, body, status === 503 ? { 'Retry-After': '30' } : {})]);
+    const { result, reloadTicket } = setup();
+    await joinNow(result);
+    expect(result.current.joined).toBe(false);
+    expect(reloadTicket).toHaveBeenCalledTimes(1);
+  });
+
+  it('the ticket losing its Assist request while joined ends with one DELETE', async () => {
+    mockPresence();
+    const { result, rerender } = setup();
+    await joinNow(result);
+    rerender({ ticketId: 'tk-1', ticket: assistTicket('tk-1', { assist: null }) });
+    expect(result.current.joined).toBe(false);
+    expect(result.current.error).toBe('not_assist_ticket');
+    expect(deletes()).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a 401 heartbeat ends silently without a DELETE', async () => {
+    mockPresence([okPut(), res(401)]);
+    const { result } = setup();
+    await joinNow(result);
+    await advance(ASSIST_LIVE_HEARTBEAT_MS);
+    expect(result.current.joined).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(deletes()).toHaveLength(0);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('listeners are detached when the session ends', async () => {
+    mockPresence();
+    const { result } = setup();
+    await joinNow(result);
+    await act(async () => { await result.current.leave(); });
+    expect(deletes()).toHaveLength(1);
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    setHidden(true);
+    await advance(60_000);
+    expect(deletes()).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('joining is per ticket', async () => {
+    mockPresence([() => new Promise<Response>(() => undefined)]);
+    const { result, rerender } = setup();
+    act(() => { void result.current.join(); });
+    expect(result.current.joining).toBe(true);
+    rerender({ ticketId: 'tk-2', ticket: assistTicket('tk-2') });
+    expect(result.current.joining).toBe(false);
+  });
 });
+

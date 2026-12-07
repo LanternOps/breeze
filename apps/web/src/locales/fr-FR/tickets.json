@@ -749,8 +749,10 @@
       "joining": "Connexion…",
       "leave": "Quitter",
       "status": "Vous êtes en direct avec {{name}}. Vos réponses publiques s'affichent immédiatement dans Assist.",
+      "statusUnnamed": "Vous êtes en direct. Vos réponses publiques s'affichent immédiatement dans Assist.",
       "internalNote": "Les notes internes restent internes.",
-      "requesterFallback": "le demandeur",
+      "tookOver": "Vous avez pris le relais de {{name}}.",
+      "anotherTechnician": "Un autre technicien",
       "joinFailed": "Impossible de rejoindre en direct",
       "leaveFailed": "Vous avez quitté. Assist peut encore vous afficher pendant une minute.",
       "refused": {
@@ -763,9 +765,10 @@
         "forbidden": "Vous n'êtes plus en direct : vous ne pouvez plus répondre sur ce ticket.",
         "not_assist_ticket": "Vous n'êtes plus en direct : ce ticket n'est plus lié à une demande Assist.",
         "ticket_closed": "Vous n'êtes plus en direct : le ticket est fermé.",
-        "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Rejoignez de nouveau dans un instant.",
-        "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Rejoignez de nouveau une fois qu'elle est rétablie.",
-        "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment."
+        "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Reconnectez-vous dans un instant.",
+        "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Reconnectez-vous une fois qu'elle est rétablie.",
+        "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment.",
+        "presence_taken": "{{name}} a rejoint la demande en direct. Vous n'êtes plus en direct."
       }
     }
   },

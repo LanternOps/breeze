@@ -282,7 +282,8 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // Join live: the same background reload every mutation uses (the composer
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
-  const assistLive = useAssistLive({ ticketId, ticket, reloadFeed: reloadLiveFeed });
+  const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
+  const assistLive = useAssistLive({ ticketId, ticket, reloadFeed: reloadLiveFeed, reloadTicket: reloadAfterRefusedJoin });
 
   // Bulk actions in the queue mutate tickets behind the pane's back; the parent
   // bumps refreshToken after a bulk apply so the detail can't go stale. The ref

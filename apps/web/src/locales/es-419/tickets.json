@@ -749,8 +749,10 @@
       "joining": "Uniéndose…",
       "leave": "Salir",
       "status": "Está en vivo con {{name}}. Sus respuestas públicas aparecen de inmediato en Assist.",
+      "statusUnnamed": "Está en vivo. Sus respuestas públicas aparecen de inmediato en Assist.",
       "internalNote": "Las notas internas permanecen internas.",
-      "requesterFallback": "el solicitante",
+      "tookOver": "Tomó el relevo de {{name}}.",
+      "anotherTechnician": "Otro técnico",
       "joinFailed": "No se pudo unir en vivo",
       "leaveFailed": "Ha salido. Es posible que Assist lo muestre hasta un minuto más.",
       "refused": {
@@ -765,7 +767,8 @@
         "ticket_closed": "Ya no está en vivo: el ticket está cerrado.",
         "unavailable": "Ya no está en vivo: la presencia en vivo no está disponible en este momento. Vuelva a unirse en un momento.",
         "connection": "Ya no está en vivo: se perdió la conexión con Breeze. Vuelva a unirse cuando se restablezca.",
-        "away": "Ya no está en vivo porque esta pestaña estuvo en segundo plano durante un rato."
+        "away": "Ya no está en vivo porque esta pestaña estuvo en segundo plano durante un rato.",
+        "presence_taken": "{{name}} se unió en vivo. Ya no está en vivo."
       }
     }
   },

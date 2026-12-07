@@ -129,7 +129,7 @@ describe('TicketComposerZone AI reply card', () => {
 const assistInfo = { entryPoint: 'form' as const, wantsPerson: false, blocking: false, ownerDisplayName: 'Pat Doe', deviceHostname: null, contactHint: null, hasConversation: false };
 
 function liveState(overrides: Partial<AssistLive> = {}): AssistLive {
-  return { available: true, joined: false, joining: false, error: null, join: vi.fn(), leave: vi.fn(), ...overrides };
+  return { available: true, joined: false, joining: false, error: null, takenBy: null, tookOverFrom: null, join: vi.fn(), leave: vi.fn(), ...overrides };
 }
 
 function renderLiveZone(live: AssistLive | null, ticketOverrides: Record<string, unknown> = {}) {
@@ -203,12 +203,40 @@ describe('TicketComposerZone Join live', () => {
     expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You are live with Pat (form).');
   });
 
-  it('adds that internal notes stay internal while the composer is on an internal note', () => {
+  it('says internal notes stay internal in a polite region of its own while the composer is on an internal note', () => {
     renderLiveZone(liveState({ joined: true }));
+    const internal = () => screen.queryByTestId('ticket-assist-live-internal');
+    expect(internal()).toHaveTextContent('');
     act(() => { composerProps.last?.onModeChange?.('internal'); });
-    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('Internal notes stay internal.');
-    act(() => { composerProps.last?.onModeChange?.('reply'); });
+    expect(internal()).toHaveAttribute('role', 'status');
+    expect(internal()).toHaveAttribute('aria-live', 'polite');
+    expect(internal()).toHaveTextContent('Internal notes stay internal.');
+    // Toggling announces only that sentence: the main line does not change.
     expect(screen.getByTestId('ticket-assist-live-status')).not.toHaveTextContent('Internal notes stay internal.');
+    expect(screen.getByTestId('ticket-assist-live-status')).not.toContainElement(internal());
+    act(() => { composerProps.last?.onModeChange?.('reply'); });
+    expect(internal()).toHaveTextContent('');
+  });
+
+  it('uses the extra-small button size', () => {
+    renderLiveZone(liveState());
+    expect(screen.getByTestId('ticket-assist-live-toggle').className).toMatch(/(^| )px-2( |$)/);
+    expect(screen.getByTestId('ticket-assist-live-toggle').className).toMatch(/(^| )py-1( |$)/);
+  });
+
+  it('without a name for the person, the line still reads as a sentence', () => {
+    renderLiveZone(liveState({ joined: true }), { submitterName: null, assist: { ...assistInfo, ownerDisplayName: null } });
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You are live. Your public replies appear in Assist right away.');
+  });
+
+  it('says whom the join took over from', () => {
+    renderLiveZone(liveState({ joined: true, tookOverFrom: 'Alex Kim' }));
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You took over from Alex Kim.');
+  });
+
+  it('says who joined when another technician took over', () => {
+    renderLiveZone(liveState({ error: 'presence_taken', takenBy: 'Alex Kim' }));
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('Alex Kim joined live. You are no longer live.');
   });
 
   it('shows Joining while the join is in flight', () => {
