@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -243,6 +244,122 @@ func TestAssistRevisions_SameOwnerLeaseRecreatedDuringUpdates(t *testing.T) {
 		updates <- nil
 		if len(h.m.leases) != 0 {
 			t.Fatal("expected the last connection to release its lease")
+		}
+	}
+}
+
+func TestAssistRevisions_DeliveryRequiresCurrentIssuanceOnConnection(t *testing.T) {
+	h := newRevisionHarness(t)
+	s := h.addSession(t, "live", 1, revisionTestOwner)
+	h.beat(t)
+	expectCredential(t, s)
+
+	// A completed refresh has published its issuance to the lease. This
+	// connection still holds the previous credential.
+	c := h.m.connections[s.session]
+	c.delivery.Lock()
+	h.m.mu.Lock()
+	l := c.lease
+	l.token.Replace("refreshed-token")
+	l.issuance = "refreshed-issuance"
+	l.revision = "bb"
+	h.m.mu.Unlock()
+	h.m.forwardAssistRevision(c)
+	c.delivery.Unlock()
+	expectRevisions(t, s)
+
+	h.m.syncConnection(c)
+	if expectCredential(t, s) != "refreshed-token" {
+		t.Fatal("expected the current lease credential")
+	}
+	expectRevisions(t, s, "bb")
+	h.m.reconcile()
+	expectRevisions(t, s)
+}
+
+func TestAssistRevisions_EachSessionReceivesItsOwnersRevisionsDuringChurn(t *testing.T) {
+	h := newRevisionHarness(t)
+	var mu sync.Mutex
+	h.m.sessions = func() []*sessionbroker.Session {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]*sessionbroker.Session(nil), h.sessions...)
+	}
+	h.m.owner = func(s *sessionbroker.Session) (principalOwner, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		o, ok := h.owners[s]
+		return o, ok
+	}
+	h.m.setMintAllowed(true)
+	type peer struct {
+		helperTokenSession
+		prefix string
+	}
+	var peers []peer
+	owners := []string{revisionTestOwner, revisionTestOtherOwner}
+	prefixes := []string{"a", "b"}
+	for round := range 10 {
+		var beats [20]HeartbeatResponse
+		for i := range beats {
+			n := round*len(beats) + i
+			beats[i] = revisionResponse(t, revisionFixture{owners[0], fmt.Sprintf("a%03x", n)}, revisionFixture{owners[1], fmt.Sprintf("b%03x", n)})
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for i := range beats {
+				h.hb.processHeartbeatResponse(&beats[i])
+				h.m.reconcile()
+			}
+		}()
+
+		mu.Lock()
+		s := h.addSession(t, "reused", 1, owners[round%2])
+		mu.Unlock()
+		peers = append(peers, peer{s, prefixes[round%2]})
+		h.m.reconcile()
+		if round >= 2 {
+			mu.Lock()
+			h.owners[peers[round-2].session] = principalOwner{key: owners[(round+1)%2]}
+			mu.Unlock()
+		}
+		if round >= 4 {
+			old := peers[round-4].session
+			_ = old.Close()
+			h.m.sessionClosed(old)
+		}
+		<-done
+	}
+	h.m.reconcile()
+	for _, p := range peers {
+		_ = p.session.Close()
+		if err := p.client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		frames := 0
+		for {
+			env, err := p.client.Recv()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if env.Type != ipc.TypeAssistRequestsChanged {
+				continue
+			}
+			var hint ipc.AssistRequestsChanged
+			if err := json.Unmarshal(env.Payload, &hint); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(hint.Revision, p.prefix) {
+				t.Fatal("expected each revision to belong to the session's original owner")
+			}
+			frames++
+		}
+		if frames == 0 {
+			t.Fatal("expected a revision for each owning session")
 		}
 	}
 }

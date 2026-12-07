@@ -51,9 +51,33 @@ func TestAssistRevisions_UpsertsFirst64AndEvictsLeastRecentlyUpdatedOwner(t *tes
 	expectRevisions(t, live)
 }
 
+func TestAssistRevisions_LiveLeaseDeliversUpdateAfterCacheEviction(t *testing.T) {
+	h := newRevisionHarness(t)
+	s := h.addSession(t, "live", 1, revisionTestOwner)
+	h.beat(t, revisionFixture{revisionTestOwner, "a1"})
+	expectCredential(t, s)
+	expectRevisions(t, s, "a1")
+
+	update := revisionResponse(t, revisionFixture{revisionTestOwner, "a2"})
+	h.hb.processHeartbeatResponse(&update)
+	var newer [64]revisionFixture
+	for i := range newer {
+		newer[i] = revisionFixture{fmt.Sprintf("win:S-1-5-21-%d", i+1), "bb"}
+	}
+	evict := revisionResponse(t, newer[:]...)
+	h.hb.processHeartbeatResponse(&evict)
+	if _, cached := h.m.latestRevisions[revisionTestOwner]; cached {
+		t.Fatal("expected eviction before the next worker pass")
+	}
+	h.m.reconcile()
+	expectRevisions(t, s, "a2")
+	h.m.reconcile()
+	expectRevisions(t, s)
+}
+
 func TestAssistRevisions_AcceptsAccountKeyCharactersAndLowercaseHex(t *testing.T) {
 	h := newRevisionHarness(t)
-	maxKey := "win:S-1-5-" + strings.Repeat("1", 118)
+	maxKey := "win:S-1-5-" + strings.Repeat("1", 200-len("win:S-1-5-"))
 	valid := strings.Repeat("f", 64)
 	keys := []string{maxKey, "mac:01234567-89AB-CDEF-ABCD-0123456789EF", "lin:1000:01234567-89ab-4def-abcd-0123456789ef"}
 	badKeys := []string{maxKey + "1", "win:S_1", "mac:Z", "lin:1000/abc", "win:S 1", "lin:1000:\u200b", "mac:\u202e", "mac:é", "mac:g", "win:s"}

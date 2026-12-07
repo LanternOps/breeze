@@ -8,13 +8,11 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
 const maxAssistRevisionEntries = 64
 
-// The three account-key formats use hex, the win/mac/lin prefixes, SID's S,
-// colons and hyphens. Preserve the exact spelling used for the account binding.
-var assistRevisionOwnerKey = regexp.MustCompile(`^[0-9A-Fa-fSilmnw:-]{1,128}$`)
 var assistRevisionDigest = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
 
 type assistRevision struct {
@@ -30,7 +28,7 @@ func readAssistRevision(dec *json.Decoder) (assistRevision, bool) {
 	}
 	var entry assistRevision
 	valid := dec.Decode(&fields) == nil &&
-		json.Unmarshal(fields.OwnerKey, &entry.OwnerKey) == nil && assistRevisionOwnerKey.MatchString(entry.OwnerKey) &&
+		json.Unmarshal(fields.OwnerKey, &entry.OwnerKey) == nil && sessionbroker.OwnerKeyPattern.MatchString(entry.OwnerKey) &&
 		json.Unmarshal(fields.Revision, &entry.Revision) == nil && assistRevisionDigest.MatchString(entry.Revision)
 	return entry, valid
 }
@@ -108,6 +106,9 @@ func (m *principalTokenManager) recordRevisionLocked(entry assistRevision) {
 	}
 	m.latestRevisions[entry.OwnerKey] = entry.Revision
 	m.revisionOwners = append(m.revisionOwners, entry.OwnerKey)
+	if lease := m.leases[entry.OwnerKey]; lease != nil {
+		lease.revision = entry.Revision
+	}
 }
 
 func (m *principalTokenManager) updateLeaseRevisionLocked(l *principalLease) {
