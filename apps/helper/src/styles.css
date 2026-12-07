@@ -1899,7 +1899,10 @@ body {
 /* ----------------------------------------------------------
    Active-Session Banner (Remote Session)
    ---------------------------------------------------------- */
-.banner-root, .banner-root body { background: transparent; }
+/* The banner window is transparent around its pill. `banner-window` is set on
+   <html> (windows/BannerWindow.tsx) so this outranks `html, body` above and
+   reaches body; other windows keep the canvas (#13047). */
+html.banner-window, html.banner-window body { background: transparent; }
 .helper-sessionbanner { display: inline-flex; align-items: center; gap: 8px; margin: 8px auto 0;
   padding: 7px 14px; background: var(--bg-secondary); border: 1px solid var(--border);
   border-radius: var(--radius-lg); box-shadow: 0 4px 16px rgba(0,0,0,.45); font-size: 12px;

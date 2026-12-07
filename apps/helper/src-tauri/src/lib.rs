@@ -952,6 +952,21 @@ fn get_consent_request(
         .and_then(|bridge| bridge.current())
 }
 
+/// The label the session banner shows. The banner page pulls it on mount, so
+/// a `banner-show` event emitted before its listener was ready is never lost
+/// (#13047). Only the banner window may read it.
+#[tauri::command]
+fn get_banner_state(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Option<crate::ipc::desktop::BannerView> {
+    if !crate::ipc::desktop::banner_window_allowed(window.label()) {
+        return None;
+    }
+    app.try_state::<std::sync::Arc<crate::ipc::desktop::BannerState>>()
+        .and_then(|state| crate::ipc::desktop::banner_view_for(window.label(), &state))
+}
+
 /// The pending caller-verification request for this window. Only the window
 /// labelled `caller-verify-<verification_id>` may read it.
 #[tauri::command]
@@ -2308,6 +2323,7 @@ pub fn run() {
             submit_consent,
             consent_presented,
             get_consent_request,
+            get_banner_state,
             get_caller_verify_request,
             get_caller_verify_logo,
             submit_caller_verify,
@@ -2591,6 +2607,9 @@ pub fn run() {
             // Tauri command (which the React consent window invokes).
             let bridge = std::sync::Arc::new(crate::ipc::desktop::ConsentBridge::default());
             app.manage(bridge.clone());
+            // Session banner (#13047): the label on screen, for a banner page
+            // that mounts after its `banner-show` event.
+            app.manage(std::sync::Arc::new(crate::ipc::desktop::BannerState::default()));
             // Caller verification (W02): pending prompts for the
             // `caller-verify-<id>` windows, shared with the IPC loop.
             let caller_verify =
@@ -3888,6 +3907,9 @@ mod tests {
             //    list (#10190 W04), the main window only.
             ("get_notification_list", "crate::ipc::desktop::list_window_allowed(window.label())"),
             ("prompt_list_action", "crate::ipc::desktop::list_window_allowed(window.label())"),
+            //  - get_banner_state: the session banner's label (#13047), the
+            //    `session-banner` window only.
+            ("get_banner_state", "crate::ipc::desktop::banner_window_allowed(window.label())"),
             //  - get_caller_verify_logo: the synced logo bytes for the caller-verify
             //    window of a live request only (#10190 W04).
             (

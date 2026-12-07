@@ -64,12 +64,63 @@ struct ConsentRequestEvent<'a> {
     nonce: Option<&'a str>,
 }
 
-/// Payload emitted to the banner window's React frontend.
-#[derive(Debug, Serialize)]
-struct BannerShowEvent<'a> {
-    label: &'a str,
+/// What the session banner shows: the `banner-show` event payload, and what
+/// `get_banner_state` returns to a banner page that mounted after the event.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BannerView {
+    pub label: String,
     #[serde(rename = "startedAt")]
-    started_at: i64,
+    pub started_at: i64,
+}
+
+impl From<&BannerShowRequest> for BannerView {
+    fn from(req: &BannerShowRequest) -> Self {
+        BannerView { label: req.label.clone(), started_at: req.started_at_unix_ms }
+    }
+}
+
+/// The banner currently on screen, held in Tauri managed state (#13047).
+/// `show_banner_window` creates the window and emits `banner-show` in the same
+/// call, before the page has mounted and started listening, so the event alone
+/// left a fresh banner empty. The page pulls this on mount instead, the same
+/// way the consent window pulls `get_consent_request`.
+#[derive(Default)]
+pub struct BannerState {
+    current: Mutex<Option<BannerView>>,
+}
+
+impl BannerState {
+    /// Record the banner to show, or `None` once it is hidden.
+    pub fn set(&self, view: Option<BannerView>) {
+        // A poisoned lock still holds a usable value; never leave a stale label.
+        *self.current.lock().unwrap_or_else(|e| e.into_inner()) = view;
+    }
+
+    /// The banner to show, if one is up.
+    pub fn current(&self) -> Option<BannerView> {
+        self.current.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// Only the banner window reads the banner (it names the technician).
+pub fn banner_window_allowed(label: &str) -> bool {
+    label == BANNER_WINDOW_LABEL
+}
+
+/// What `get_banner_state` returns to the window labelled `label`.
+pub fn banner_view_for(label: &str, state: &BannerState) -> Option<BannerView> {
+    if banner_window_allowed(label) {
+        state.current()
+    } else {
+        None
+    }
+}
+
+fn set_banner_view(app: &AppHandle, view: Option<BannerView>) {
+    match app.try_state::<std::sync::Arc<BannerState>>() {
+        Some(state) => state.set(view),
+        None => eprintln!("[helper] session banner state not initialized"),
+    }
 }
 
 fn none_if_empty(s: &str) -> Option<&str> {
@@ -230,9 +281,14 @@ pub fn close_consent_window(app: &AppHandle) {
 /// `inner_size(360,52)`, top-center, `transparent(true).decorations(false)
 ///  .always_on_top(true).skip_taskbar(true).focused(false)`.
 pub fn show_banner_window(app: &AppHandle, req: &BannerShowRequest) {
+    let view = BannerView::from(req);
+    // Stored before the window exists so a page that mounts after the
+    // `banner-show` event below can still pull its label (#13047).
+    set_banner_view(app, Some(view.clone()));
+
     if let Some(win) = app.get_webview_window(BANNER_WINDOW_LABEL) {
         let _ = win.show();
-        emit_banner_show(app, req);
+        emit_banner_show(app, &view);
         return;
     }
 
@@ -263,8 +319,13 @@ pub fn show_banner_window(app: &AppHandle, req: &BannerShowRequest) {
     };
 
     match builder.build() {
-        Ok(_win) => emit_banner_show(app, req),
-        Err(e) => eprintln!("[helper] failed to create session banner window: {}", e),
+        // Best effort: the page also pulls the view on mount, so a missed
+        // event only delays the label, never loses it.
+        Ok(_win) => emit_banner_show(app, &view),
+        Err(e) => {
+            set_banner_view(app, None);
+            eprintln!("[helper] failed to create session banner window: {}", e);
+        }
     }
 }
 
@@ -283,18 +344,16 @@ fn primary_top_center(app: &AppHandle, w: f64, h: f64) -> Option<(f64, f64)> {
     Some((x, y))
 }
 
-fn emit_banner_show(app: &AppHandle, req: &BannerShowRequest) {
-    let event = BannerShowEvent {
-        label: &req.label,
-        started_at: req.started_at_unix_ms,
-    };
-    if let Err(e) = app.emit("banner-show", &event) {
+fn emit_banner_show(app: &AppHandle, view: &BannerView) {
+    if let Err(e) = app.emit("banner-show", view) {
         eprintln!("[helper] failed to emit banner-show: {}", e);
     }
 }
 
 /// Close the session banner window (on `banner_hide`).
 pub fn hide_banner_window(app: &AppHandle) {
+    // Cleared first: a page that has not mounted yet must not show it.
+    set_banner_view(app, None);
     if let Some(win) = app.get_webview_window(BANNER_WINDOW_LABEL) {
         if let Err(e) = win.close() {
             eprintln!("[helper] failed to close session banner window: {}", e);
@@ -927,5 +986,67 @@ mod tests {
         let small = Rect { x: 0.0, y: 0.0, width: 1024.0, height: 728.0 };
         let top = place_prompt(small, Presentation::Indicator, 0);
         assert!(inside(small, PROMPT_PILL_EXPANDED, top));
+    }
+
+    // #13047: the banner window is sent `banner-show` before its page listens,
+    // so the label it should show is held for the page to pull on mount.
+    fn banner_req(label: &str, started: i64) -> BannerShowRequest {
+        BannerShowRequest {
+            session_id: "sess-1".into(),
+            label: label.into(),
+            started_at_unix_ms: started,
+        }
+    }
+
+    #[test]
+    fn banner_state_holds_the_latest_show_until_hidden() {
+        let state = BannerState::default();
+        assert_eq!(state.current(), None);
+
+        state.set(Some(BannerView::from(&banner_req("Billy is connected", 1_000))));
+        state.set(Some(BannerView::from(&banner_req("Alice is connected", 2_000))));
+        assert_eq!(
+            state.current(),
+            Some(BannerView { label: "Alice is connected".into(), started_at: 2_000 })
+        );
+
+        // A banner hidden before its page mounted must not appear on a pull.
+        state.set(None);
+        assert_eq!(state.current(), None);
+    }
+
+    #[test]
+    fn banner_view_has_the_event_shape_the_page_reads() {
+        let v = serde_json::to_value(BannerView::from(&banner_req("Billy is connected", 42))).unwrap();
+        assert_eq!(v, serde_json::json!({ "label": "Billy is connected", "startedAt": 42 }));
+    }
+
+    #[test]
+    fn only_the_banner_window_reads_the_banner() {
+        let state = BannerState::default();
+        state.set(Some(BannerView::from(&banner_req("Billy is connected", 1))));
+        assert!(banner_view_for(BANNER_WINDOW_LABEL, &state).is_some());
+        for other in ["main", "consent", "message-1", "chat-1", "prompt-0123abcd", "caller-verify-1", "banner", ""] {
+            assert!(!banner_window_allowed(other), "{other}");
+            assert_eq!(banner_view_for(other, &state), None, "{other}");
+        }
+    }
+
+    // The window is created and `banner-show` emitted in the same call, so the
+    // view must be stored before the window is built (and dropped on hide).
+    #[test]
+    fn banner_show_stores_the_view_before_building_and_hide_clears_it() {
+        let src = include_str!("desktop.rs").split("\nmod tests {").next().unwrap();
+        let fn_body = |name: &str| {
+            let start = src.find(name).unwrap_or_else(|| panic!("{name}"));
+            let end = src[start..].find("\n}\n").map(|i| i + start).unwrap();
+            &src[start..end]
+        };
+        let show = fn_body("pub fn show_banner_window");
+        let stored = show.find("set_banner_view(app, Some(").expect("show stores the view");
+        assert!(stored < show.find("get_webview_window").unwrap(), "stored before reuse");
+        assert!(stored < show.find("builder.build()").unwrap(), "stored before build");
+        let hide = fn_body("pub fn hide_banner_window");
+        assert!(hide.contains("set_banner_view(app, None)"), "hide clears the view");
     }
 }
