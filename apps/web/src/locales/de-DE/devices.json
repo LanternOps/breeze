@@ -3878,27 +3878,6 @@
     },
     "label": "Schnellfilter"
   },
-  "savedViewsMenu": {
-    "applyTitle": "„{{name}}“ anwenden",
-    "buildFilterFirst": "Erstellen Sie zunächst einen Filter",
-    "defaultAppliedTitle": "Standardansicht – wird beim Laden angewendet",
-    "deleteTitle": "„{{name}}“ löschen",
-    "empty": "Noch keine gespeicherten Ansichten. Erstellen Sie einen Filter und speichern Sie ihn dann als Ansicht.",
-    "manageAll": "Alle Ansichten verwalten",
-    "ownerOrgHint": "Ansichten gehören zu genau einer Organisation. Wählen Sie, welcher Organisation diese Ansicht gehört.",
-    "saveCurrent": "Aktuelle Ansicht speichern…",
-    "saveCurrentTitle": "Speichern Sie den aktuellen Filter als Ansicht",
-    "setDefaultTitle": "Als Standardansicht festlegen",
-    "title": "Gespeicherte Ansichten",
-    "toasts": {
-      "deleteFailed": "Ansicht konnte nicht gelöscht werden",
-      "deleted": "Gelöschte Ansicht „{{name}}“",
-      "saveFailed": "Ansicht konnte nicht gespeichert werden",
-      "saved": "Gespeicherte Ansicht „{{name}}“"
-    },
-    "viewNamePlaceholder": "Name anzeigen…",
-    "views": "Ansichten"
-  },
   "scriptPickerModal": {
     "allCategories": "Alle Kategorien",
     "availableCount": "{{count}} Skript(e) verfügbar",
@@ -5526,5 +5505,53 @@
       "classification_failed": "Dieser gespeicherte Filter konnte nicht geprüft werden. Öffnen Sie ihn im Editor und speichern Sie ihn erneut; wenn er weiterhin hier erscheint, wenden Sie sich an den Support.",
       "unknown": "Der Filter konnte nicht umgewandelt werden."
     }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Gruppen",
+    "title": "Gerätegruppen",
+    "showing": "Angezeigt",
+    "searchPlaceholder": "Gruppen suchen",
+    "createdByMe": "Von mir erstellt",
+    "all": "Alle",
+    "savedFilters": "Gespeicherte Filter",
+    "empty": "Es gibt noch keine Gerätegruppen. Erstellen Sie einen Filter und speichern Sie ihn als Gruppe.",
+    "noMatches": "Keine Gruppe entspricht Ihrer Suche.",
+    "loadFailed": "Die Gerätegruppen konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "applyTitle": "Geräte der Gruppe „{{name}}“ anzeigen",
+    "applySavedFilterTitle": "Gespeicherten Filter „{{name}}“ anwenden",
+    "editRuleTitle": "Regel der Gruppe „{{name}}“ als Filter bearbeiten",
+    "setDefaultTitle": "Diese Gruppe beim Öffnen der Geräteliste anzeigen",
+    "defaultSetTitle": "Wird beim Öffnen der Geräteliste angezeigt. Wählen Sie diese Option aus, um die Anzeige zu deaktivieren.",
+    "manage": "Gerätegruppen verwalten",
+    "saveAsGroup": "Als Gruppe speichern…",
+    "saveAsGroupTitle": "Aktuellen Filter als Gerätegruppe speichern",
+    "buildFilterFirst": "Erstellen Sie zuerst einen Filter",
+    "listShowsGroup": "Die Liste zeigt eine Gruppe. Um daraus eine neue Gruppe zu erstellen, bearbeiten Sie zuerst die Regel der Gruppe.",
+    "notSaved": {
+      "search": "Suchtext",
+      "vpn": "VPN-Filter",
+      "deviceClass": "Geräteklasse",
+      "sort": "Sortierreihenfolge",
+      "columns": "Spaltenauswahl",
+      "pageSize": "Seitengröße"
+    },
+    "makePartnerWide": "Partnerweite Gruppe erstellen…",
+    "makePartnerWideTitle": "Eine Gruppe mit derselben Regel für alle Organisationen erstellen",
+    "makePartnerWideConfirmTitle": "Eine partnerweite Gruppe aus „{{name}}“ erstellen?",
+    "makePartnerWideMessage": "Dadurch wird eine neue Gruppe mit derselben Regel für alle Organisationen erstellt. Die Organisationsgruppe „{{name}}“ bleibt unverändert und wird überall weiterverwendet, wo sie bereits verwendet wird.",
+    "makePartnerWideConfirm": "Partnerweite Gruppe erstellen",
+    "partnerWideCreated": "Die partnerweite Gruppe „{{name}}“ wurde erstellt",
+    "partnerWideFailed": "Die partnerweite Gruppe konnte nicht erstellt werden",
+    "editingRule": "Die Regel der Gruppe „{{name}}“ wird bearbeitet",
+    "ruleChanged": "Der Filter entspricht nicht mehr der Gruppenregel.",
+    "saveAsNewGroup": "Als neue Gruppe speichern…",
+    "updateGroup": "Gruppe aktualisieren…",
+    "updateConfirmTitle": "Die Regel der Gruppe „{{name}}“ aktualisieren?",
+    "updateConfirmMessage": "Die neue Regel gilt überall, wo diese Gruppe verwendet wird. Alle Richtlinien, Automatisierungen und Ziele, die auf die Gruppe verweisen, wirken sich künftig auf die Geräte aus, die der neuen Regel entsprechen.",
+    "updateConfirmStale": "Jemand hat die Regel dieser Gruppe geändert, nachdem Sie mit der Bearbeitung begonnen haben. Beim Aktualisieren wird diese Änderung durch Ihren Filter ersetzt.",
+    "updateConfirm": "Gruppe aktualisieren",
+    "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
+    "updateFailed": "Die Gruppe konnte nicht aktualisiert werden"
   }
 }

@@ -6195,10 +6195,6 @@
     "failedToDeleteRole": "Falha ao excluir função",
     "anErrorOccurred": "Ocorreu um erro"
   },
-  "savedFiltersPage": {
-    "savedFilters": "Filtros salvos",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Crie e gerencie filtros reutilizáveis para dispositivos. Esses filtros podem ser usados em listas de dispositivos, grupos dinâmicos e direcionamento de implantação."
-  },
   "settingsSectionNav": {
     "settingsSection": "Seção de configurações",
     "settingsSections": "Seções de configurações",
