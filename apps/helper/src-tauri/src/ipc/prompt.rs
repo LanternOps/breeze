@@ -683,8 +683,9 @@ pub struct PromptView {
 }
 
 /// The MSP identity for the webview's header, with the tracker's change
-/// counter (a window keeps the highest). `state` is `set` or `none` (never
-/// synced on this session, or `cleared`). The logo is the agent's bytes
+/// counter (a window keeps the highest). `state` is `set`, `cleared` (the
+/// agent synced that it has no identity for this device) or `none` (never
+/// synced on this session, or the connection ended). The logo is the agent's bytes
 /// (base64), drawn from a local Blob URL; no remote URL is ever involved.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -768,6 +769,9 @@ pub struct PromptTracker {
     focus: FocusLimiter,
     /// The MSP identity from the last `prompt_branding_sync`; never a cleared one.
     identity: Option<PromptBrandingSync>,
+    /// The agent's last sync on this session was `cleared` (it has no identity
+    /// for this device, for example after a re-enrolment). Reset on disconnect.
+    identity_cleared: bool,
     /// The negotiated locale of the last valid branding sync (set or cleared).
     /// Kept across a disconnect so the tray does not flip language.
     sync_locale: Option<String>,
@@ -803,6 +807,7 @@ impl PromptTracker {
             closed_revs: HashMap::new(),
             focus: FocusLimiter::default(),
             identity: None,
+            identity_cleared: false,
             sync_locale: None,
             seq: 0,
             version: 0,
@@ -1202,6 +1207,7 @@ impl PromptTracker {
         self.prompts.clear();
         self.closed_revs.clear();
         self.identity = None;
+        self.identity_cleared = false;
         self.request_support = None;
         cards
     }
@@ -1289,6 +1295,7 @@ impl PromptTracker {
             b.support = None;
         }
         self.sync_locale = Some(b.locale.clone());
+        self.identity_cleared = b.cleared;
         self.identity = if b.cleared { None } else { Some(b) };
         true
     }
@@ -1328,7 +1335,11 @@ impl PromptTracker {
         let id = self.identity.as_ref();
         PromptIdentityView {
             version: self.version,
-            state: if id.is_some() { "set" } else { "none" },
+            state: match (id.is_some(), self.identity_cleared) {
+                (true, _) => "set",
+                (false, true) => "cleared",
+                (false, false) => "none",
+            },
             partner_name: id.and_then(|b| b.partner_name.clone()),
             primary_color: id.and_then(|b| b.primary_color.clone()),
             logo: id.and_then(|b| b.logo.clone()),
@@ -3674,14 +3685,22 @@ mod tests {
         assert!(t.on_branding_sync(cleared));
         assert!(t.identity().is_none(), "cleared drops the identity");
         let view = t.identity_view();
-        assert_eq!(view.state, "none");
+        // `cleared` (the agent has no identity for this device) is told apart
+        // from `none` (no connection), so Assist forgets a cached contact.
+        assert_eq!(view.state, "cleared");
         assert!(view.partner_name.is_none() && view.primary_color.is_none() && view.logo.is_none());
         // ...but its locale still drives the chrome.
         assert_eq!(view.locale.as_deref(), Some("en"));
         assert_eq!(t.chrome_locale(), Some("en"));
         let json = serde_json::to_value(&view).unwrap();
-        assert_eq!(json["state"], "none");
+        assert_eq!(json["state"], "cleared");
         assert!(json["version"].as_u64().unwrap() > 0);
+        // A later disconnect is "none" again; a later set sync is "set".
+        t.on_disconnect();
+        assert_eq!(t.identity_view().state, "none");
+        let set: PromptBrandingSync = serde_json::from_str(BRANDING_SET).unwrap();
+        assert!(t.on_branding_sync(set));
+        assert_eq!(t.identity_view().state, "set");
     }
 
     // ----- decoding -----

@@ -23,8 +23,12 @@ import { chromeString } from './chrome';
 export interface PromptIdentityWire {
   /** Rust's change counter: a window keeps the highest one it has seen. */
   version: number;
-  /** `none`: never synced on this session, or the agent sent `cleared`. */
-  state: 'set' | 'none';
+  /**
+   * `cleared`: the agent synced that it has no identity for this device (for
+   * example after a re-enrolment). `none`: never synced on this session, or
+   * the connection ended.
+   */
+  state: 'set' | 'cleared' | 'none';
   partnerName: string | null;
   primaryColor: string | null;
   logo: PromptIdentityWireLogo | null;
@@ -271,5 +275,10 @@ export function usePromptIdentity(
     // sync that hands back an equal logo object.
   }, [logoKey, urls]);
 
-  return { identity, logoUrl: identity ? logoUrl : null, locale: wire?.locale ?? null };
+  return {
+    identity,
+    logoUrl: identity ? logoUrl : null,
+    locale: wire?.locale ?? null,
+    cleared: wire?.state === 'cleared',
+  };
 }

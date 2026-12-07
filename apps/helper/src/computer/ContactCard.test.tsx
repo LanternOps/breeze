@@ -78,6 +78,17 @@ describe('ContactCard', () => {
     expect(screen.getByTestId('contact-card')).toHaveTextContent('+1 555 0100');
   });
 
+  it('a cleared sync forgets the last-known contact', () => {
+    localStorage.setItem(CONTACT_CACHE_KEY, JSON.stringify({ partnerName: 'Old MSP', support: SUPPORT }));
+    // The agent synced that it has no identity for this device (re-enrolment,
+    // another partner): the previous partner's phone is never shown.
+    const { container } = render(
+      wrap(<ContactCard now={WEDNESDAY} />, { identity: null, logoUrl: null, locale: 'en', cleared: true }),
+    );
+    expect(container).toBeEmptyDOMElement();
+    expect(localStorage.getItem(CONTACT_CACHE_KEY)).toBeNull();
+  });
+
   it('forgets the last-known contact when the partner removes it', () => {
     localStorage.setItem(CONTACT_CACHE_KEY, JSON.stringify({ partnerName: 'Old', support: SUPPORT }));
     const { container } = render(wrap(<ContactCard now={WEDNESDAY} />, identity(null)));

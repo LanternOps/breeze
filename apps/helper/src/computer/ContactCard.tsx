@@ -12,7 +12,10 @@ import { useShellIdentity } from '../shell/identity';
  *
  * The identity is dropped when the agent connection ends, so the last-known
  * contact is kept on this computer for Home and This computer to show with
- * no connection. A synced identity without a contact removes it.
+ * no connection. A synced identity without a contact removes it, and so does
+ * a cleared sync (the agent has no identity for this device, for example
+ * after a re-enrolment to another partner): only "no connection" shows the
+ * last-known contact.
  */
 
 export const CONTACT_CACHE_KEY = 'breeze-assist-contact';
@@ -38,25 +41,25 @@ function readLastKnown(): Contact | null {
   }
 }
 
-/** The partner's contact: the synced one, else the last-known one when no identity is synced. */
+/** The partner's contact: the synced one, else the last-known one when there is no connection. */
 export function useSupportContact(): Contact | null {
-  const { identity } = useShellIdentity();
+  const { identity, cleared = false } = useShellIdentity();
 
   const contact = useMemo<Contact | null>(() => {
     if (identity?.support) return { partnerName: identity.partnerName, support: identity.support };
-    if (identity) return null;
+    if (identity || cleared) return null;
     return readLastKnown();
-  }, [identity]);
+  }, [identity, cleared]);
 
   useEffect(() => {
-    if (!identity) return;
+    if (!identity && !cleared) return;
     try {
       if (contact) localStorage.setItem(CONTACT_CACHE_KEY, JSON.stringify(contact));
       else localStorage.removeItem(CONTACT_CACHE_KEY);
     } catch (err) {
       console.warn('[assist] could not keep the support contact', err);
     }
-  }, [identity, contact]);
+  }, [identity, cleared, contact]);
 
   return contact;
 }

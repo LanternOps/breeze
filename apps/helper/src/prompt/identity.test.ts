@@ -168,6 +168,19 @@ describe('usePromptIdentity', () => {
     expect(result.current.logoUrl).toBeNull();
     expect(result.current.locale).toBe('en');
     expect(urls.revoke).toHaveBeenCalledWith('blob:assist/a');
+    expect(result.current.cleared).toBe(false);
+  });
+
+  it('tells a cleared sync apart from no connection', async () => {
+    const { api, push } = fakeApi(set());
+    const { result } = renderHook(() => usePromptIdentity(api, true, { create: () => 'blob:x', revoke: () => {} }));
+    await waitFor(() => expect(result.current.identity).not.toBeNull());
+    expect(result.current.cleared).toBe(false);
+    await push({ ...none(3), state: 'cleared' });
+    expect(result.current.identity).toBeNull();
+    expect(result.current.cleared).toBe(true);
+    await push(none(4));
+    expect(result.current.cleared).toBe(false);
   });
 
   it('the event is only a notice: the identity is pulled through the label-checked command', async () => {

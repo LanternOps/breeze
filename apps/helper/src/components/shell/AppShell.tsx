@@ -61,8 +61,13 @@ export default function AppShell() {
   const prompts = useNotificationList();
   const shellIdentity = usePromptIdentity();
   const identity = useMemo(
-    () => ({ identity: shellIdentity.identity, logoUrl: shellIdentity.logoUrl, locale: shellIdentity.locale }),
-    [shellIdentity.identity, shellIdentity.logoUrl, shellIdentity.locale],
+    () => ({
+      identity: shellIdentity.identity,
+      logoUrl: shellIdentity.logoUrl,
+      locale: shellIdentity.locale,
+      cleared: shellIdentity.cleared,
+    }),
+    [shellIdentity.identity, shellIdentity.logoUrl, shellIdentity.locale, shellIdentity.cleared],
   );
 
   // A tab that stops being available (Files when the extension goes away)
