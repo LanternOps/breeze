@@ -1,6 +1,11 @@
 ---
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import DeviceCompare from '../../components/devices/DeviceCompare';
+import { isFeatureVisibleOnServer } from '../../lib/featureMaturity.server';
+
+// Hidden feature (feature maturity registry): answer exactly like an unknown URL unless this
+// server's BREEZE_PREVIEW_FEATURES lists device_compare. The island's FeatureGate stays as a second layer.
+if (!isFeatureVisibleOnServer('device_compare')) return Astro.rewrite('/404');
 ---
 
 <DashboardLayout titleKey="titles.devicesCompare">

@@ -24,11 +24,20 @@
  *      method and path is checked on its own and gets no credit for the first
  *      one's gate.
  *   3. A route under an enforced manifest's `apiRoutes` must have a
- *      `requireFeature(key)` handler in that chain: after the authentication
- *      middleware when the chain has one (so callers without a session still
- *      get 401) and before any permission gate (so a hidden feature does not
- *      reveal itself through a 403). A route with no authentication middleware
- *      (a public callback) must run the gate first.
+ *      `requireFeature(key)` handler in that chain, before any permission gate
+ *      (so a hidden feature does not reveal itself through a 403). Where it
+ *      sits relative to authentication depends on the route group:
+ *      - feature-exclusive group (the `apiRoutes` entry is an index.ts mount
+ *        path, so its router serves only that feature): the gate runs before
+ *        every authentication middleware, so a caller without credentials gets
+ *        the same 404 as a path no router owns while the feature is hidden,
+ *        and the normal 401 once it is previewed;
+ *      - a path inside a router shared with visible functionality: the gate
+ *        runs after authentication, because that router answers 401 to a
+ *        caller without credentials for every path under its prefix, missing
+ *        ones included; a 404 there would single the hidden path out.
+ *      A route with no authentication middleware (a public callback) must run
+ *      the gate first.
  *   4. No route outside a key's `apiRoutes` may carry that key's gate. This is
  *      what catches `use('*', requireFeature(...))` on a router mounted at a
  *      shared prefix, which would 404 every sibling route.
@@ -37,7 +46,10 @@
  *   6. A behavioural probe sends real requests through the composed app with
  *      authentication mocked to full access: hidden ⇒ the same status and body
  *      (path aside) as a missing sibling path under the same mount, and the
- *      handler is never reached; previewed ⇒ the handler runs.
+ *      handler is never reached; previewed ⇒ the handler runs. Each probe is
+ *      repeated without credentials: hidden ⇒ a feature-exclusive route
+ *      answers like a path no router owns, a shared-router route like its
+ *      missing sibling; previewed ⇒ 401.
  *
  * Fixture tests at the end run the same analysis on tiny apps, proving the
  * `.all()` and duplicate-registration cases are flagged.
@@ -103,7 +115,9 @@ const probe = vi.hoisted(() => ({
   c2cOrgResolved: vi.fn((): string | null => null),
 }));
 
-// Full-access caller for the behavioural probe. Only authMiddleware is replaced:
+// Full-access caller for the behavioural probe when the request carries an
+// Authorization header; without one, the real authMiddleware answers (its
+// missing-header 401 touches no database). Only authMiddleware is replaced:
 // requireScope and requireMfa are the real ones (they read only the auth context
 // set here), and requirePermission is the real one too, with its one database
 // read (getUserPermissions) answered with a full-access grant below. The
@@ -113,7 +127,11 @@ vi.mock('../middleware/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../middleware/auth')>();
   return {
     ...actual,
-    authMiddleware: async (c: { set: (key: string, value: unknown) => void }, next: () => Promise<void>) => {
+    authMiddleware: async (
+      c: { req: { header: (name: string) => string | undefined }; set: (key: string, value: unknown) => void },
+      next: () => Promise<void>,
+    ) => {
+      if (!c.req.header('authorization')) return actual.authMiddleware(c as never, next as never);
       c.set('auth', {
         user: { id: probe.USER_ID, email: 'probe@example.com', name: 'Probe', isPlatformAdmin: false },
         token: { sub: probe.USER_ID, scope: 'organization', type: 'access', mfa: true },
@@ -195,8 +213,30 @@ interface Findings {
   leaked: string[];
 }
 
+/** Full paths of the routers index.ts mounts (`api` mounts sit under /api/v1), normalised. */
+function mountFullPaths(mounts: readonly { owner: 'api' | 'app'; path: string }[]): Set<string> {
+  return new Set(mounts.map((mount) => {
+    const full = `${mount.owner === 'api' ? '/api/v1' : ''}${mount.path === '/' ? '' : mount.path}`;
+    return normaliseRoutePath(full === '' ? '/' : full);
+  }));
+}
+
+/**
+ * True when `path` lies under an `apiRoutes` entry that is itself a mount path: the router
+ * mounted there exists only for the feature, so its gate runs before authentication.
+ */
+function inExclusiveGroup(manifest: HiddenFeatureOwnership, path: string, mountPaths: ReadonlySet<string>): boolean {
+  const normalised = normaliseRoutePath(path);
+  return manifest.apiRoutes.some((entry) => mountPaths.has(normaliseRoutePath(entry)) && underEntry(normalised, entry));
+}
+
 /** Steps 2–4 of the header, for any app. `mountOf` labels a registration by its first entry. */
-function analyse(target: Hono, manifests: HiddenFeatureOwnership[], mountOf: (index: number) => string): Findings {
+function analyse(
+  target: Hono,
+  manifests: HiddenFeatureOwnership[],
+  mountOf: (index: number) => string,
+  mountPaths: ReadonlySet<string> = new Set(),
+): Findings {
   const registrations = groupRegistrations(target.routes);
   const findings: Findings = {
     registrationKeys: registrations.map((registration) => registration.key),
@@ -232,10 +272,17 @@ function analyse(target: Hono, manifests: HiddenFeatureOwnership[], mountOf: (in
       findings.ungated.push(label);
       continue;
     }
+    const firstAuthIndex = handlers.findIndex((handler) => AUTH_GATES.has(handler));
     const lastAuthIndex = handlers.reduce((last, handler, i) => (AUTH_GATES.has(handler) ? i : last), -1);
     const firstPermissionIndex = handlers.findIndex((handler) => permissionGateLabel(handler) !== undefined);
     if (lastAuthIndex < 0 && gateIndex !== 0) {
       findings.misordered.push(`${label}: public route, requireFeature must be the first handler (is #${gateIndex})`);
+    } else if (inExclusiveGroup(owner, registration.path, mountPaths)) {
+      if (firstAuthIndex >= 0 && gateIndex > firstAuthIndex) {
+        findings.misordered.push(
+          `${label}: feature-exclusive group, requireFeature (#${gateIndex}) must run before authentication (#${firstAuthIndex})`,
+        );
+      }
     } else if (lastAuthIndex >= 0 && gateIndex < lastAuthIndex) {
       findings.misordered.push(`${label}: requireFeature (#${gateIndex}) runs before authentication (#${lastAuthIndex})`);
     }
@@ -250,6 +297,7 @@ function analyse(target: Hono, manifests: HiddenFeatureOwnership[], mountOf: (in
 let app: Hono;
 let findings: Findings;
 let untracked: string[] = [];
+let mountPaths: Set<string> = new Set();
 
 beforeAll(async () => {
   const composed = await composeIndexApp();
@@ -260,7 +308,8 @@ beforeAll(async () => {
     .map((route, i) => ({ route, i }))
     .filter(({ route }) => !registrationTag(route))
     .map(({ route, i }) => `${route.method} ${route.path} (${composed.routeMounts[i]?.expression ?? '?'})`);
-  findings = analyse(app, MANIFESTS, (index) => composed.routeMounts[index]?.expression ?? '?');
+  mountPaths = mountFullPaths(indexMounts);
+  findings = analyse(app, MANIFESTS, (index) => composed.routeMounts[index]?.expression ?? '?', mountPaths);
 }, 300_000); // Cold imports of every route module traverse the whole service graph.
 
 describe('feature maturity route ownership contract', () => {
@@ -308,8 +357,17 @@ describe('feature maturity route ownership contract', () => {
     ).toEqual([]);
   });
 
-  it('runs each gate after authentication and before permission checks', () => {
+  it('runs each gate before permission checks, and before or after authentication by route group', () => {
     expect(findings.misordered).toEqual([]);
+  });
+
+  it('treats exactly the whole-router groups as feature-exclusive (meta)', () => {
+    const exclusive = MANIFESTS.flatMap((manifest) =>
+      manifest.apiRoutes
+        .filter((entry) => inExclusiveGroup(manifest, entry, mountPaths))
+        .map((entry) => `${manifest.key}: ${entry}`),
+    ).sort();
+    expect(exclusive).toEqual(['asset_circuits: /api/v1/circuits', 'c2c_backup: /api/v1/c2c']);
   });
 
   it('never runs a feature gate on a route the feature does not own', () => {
@@ -425,10 +483,20 @@ const PROBES: Partial<Record<HiddenFeatureKey, { read: ProbeRequest; write: Prob
   },
 };
 
-async function send(request: ProbeRequest, path = request.path): Promise<{ status: number; body: unknown }> {
+/** A path no router owns: what a caller without credentials gets for an unknown address. */
+const UNMOUNTED_PATH = '/api/v1/__no_such_route__/probe';
+
+async function send(
+  request: Pick<ProbeRequest, 'method' | 'path' | 'body'>,
+  path = request.path,
+  { signedIn = true }: { signedIn?: boolean } = {},
+): Promise<{ status: number; body: unknown }> {
+  const headers: Record<string, string> = {};
+  if (signedIn) headers.authorization = 'Bearer feature-maturity-probe';
+  if (request.body !== undefined) headers['content-type'] = 'application/json';
   const response = await app.request(path, {
     method: request.method,
-    headers: request.body === undefined ? undefined : { 'content-type': 'application/json' },
+    headers,
     body: request.body === undefined ? undefined : JSON.stringify(request.body),
   });
   const text = await response.text();
@@ -496,6 +564,31 @@ describe('feature maturity route behaviour', () => {
     expect(missing.status).toBe(404);
     expect(withoutPath(hidden, request.path)).toEqual(withoutPath(missing, request.missing));
     expect(request.reached(), 'the route handler ran while the feature was hidden').toBe(false);
+  });
+
+  it('answers a request without credentials for a path no router owns with 404', async () => {
+    const missing = await send({ method: 'GET', path: UNMOUNTED_PATH }, UNMOUNTED_PATH, { signedIn: false });
+    expect(missing.status).toBe(404);
+  });
+
+  it.each(cases)('$key: $request.method $request.path without credentials answers like a missing route while hidden', async ({ key, request }) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    // Feature-exclusive group: like a path no router owns. Shared router: like its missing
+    // sibling, which that router's authentication answers (401) for every path under its prefix.
+    const exclusive = inExclusiveGroup(HIDDEN_FEATURE_OWNERSHIP[key], request.path, mountPaths);
+    const reference = exclusive ? UNMOUNTED_PATH : request.missing;
+    const hidden = await send(request, request.path, { signedIn: false });
+    const missing = await send(request, reference, { signedIn: false });
+    expect(hidden.status).toBe(exclusive ? 404 : 401);
+    expect(withoutPath(hidden, request.path)).toEqual(withoutPath(missing, reference));
+    expect(request.reached(), 'the route handler ran without credentials').toBe(false);
+  });
+
+  it.each(cases)('$key: $request.method $request.path without credentials answers 401 while previewed', async ({ key, request }) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', key);
+    const previewed = await send(request, request.path, { signedIn: false });
+    expect(previewed.status).toBe(401);
+    expect(request.reached(), 'the route handler ran without credentials').toBe(false);
   });
 
   it.each(cases)('$key: $request.method $request.path reaches its handler while previewed', async ({ key, request }) => {
