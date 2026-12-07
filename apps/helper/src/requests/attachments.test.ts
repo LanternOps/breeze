@@ -15,7 +15,10 @@ vi.mock('../stores/chatStore', () => {
 import {
   blobFromBase64,
   downloadScreenshot,
+  forgetFailedThumbnails,
   loadThumbnail,
+  noteThumbnailOwner,
+  retryThumbnail,
   parseRetryAfter,
   resetThumbnailsForTests,
   toBase64,
@@ -186,10 +189,84 @@ describe('downloads', () => {
     expect(bridge.invoke).toHaveBeenCalledTimes(1);
   });
 
-  it('a failed thumbnail is tried again on a later load', async () => {
-    bridge.invoke.mockRejectedValueOnce(new Error('connection reset')).mockResolvedValueOnce(ok());
+  it('a failed thumbnail is not fetched again on the next mount, only on Try again or the next thread open', async () => {
+    bridge.invoke.mockRejectedValueOnce(new Error('connection reset')).mockResolvedValue(ok());
     expect(await loadThumbnail(R, X)).toBeNull();
+    expect(await loadThumbnail(R, X)).toBeNull();
+    expect(bridge.invoke).toHaveBeenCalledTimes(1);
+    retryThumbnail(X);
     expect(await loadThumbnail(R, X)).not.toBeNull();
     expect(bridge.invoke).toHaveBeenCalledTimes(2);
+
+    resetThumbnailsForTests();
+    bridge.invoke.mockReset().mockRejectedValueOnce(new Error('connection reset')).mockResolvedValue(ok());
+    expect(await loadThumbnail(R, X)).toBeNull();
+    forgetFailedThumbnails();
+    expect(await loadThumbnail(R, X)).not.toBeNull();
+    expect(bridge.invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('at most two downloads are in flight; the rest wait their turn', async () => {
+    const releases: Array<() => void> = [];
+    bridge.invoke.mockImplementation(
+      () => new Promise((resolve) => releases.push(() => resolve(ok()))),
+    );
+    const ids = ['a', 'b', 'c', 'd'].map((c) => `${c.repeat(8)}-0000-4000-8000-000000000000`);
+    const loads = ids.map((id) => loadThumbnail(R, id));
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bridge.invoke).toHaveBeenCalledTimes(2);
+    releases.shift()!();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bridge.invoke).toHaveBeenCalledTimes(3);
+    while (releases.length) {
+      releases.shift()!();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect((await Promise.all(loads)).every((b) => b !== null)).toBe(true);
+    expect(bridge.invoke).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the most recently used thumbnails within its byte cap', async () => {
+    resetThumbnailsForTests({ capBytes: 10 }); // each test blob is 4 bytes
+    bridge.invoke.mockResolvedValue(ok());
+    const [a, b, c] = ['a', 'b', 'c'].map((ch) => `${ch.repeat(8)}-0000-4000-8000-000000000000`);
+    await loadThumbnail(R, a!);
+    await loadThumbnail(R, b!);
+    await loadThumbnail(R, a!); // a is now the most recent
+    await loadThumbnail(R, c!); // b is evicted
+    expect(bridge.invoke).toHaveBeenCalledTimes(3);
+    await loadThumbnail(R, a!);
+    expect(bridge.invoke).toHaveBeenCalledTimes(3);
+    await loadThumbnail(R, b!);
+    expect(bridge.invoke).toHaveBeenCalledTimes(4);
+  });
+
+  it('the cap is 50 MB', async () => {
+    const mod = await import('./attachments');
+    expect(mod.THUMBNAIL_CACHE_BYTES).toBe(50 * 1024 * 1024);
+  });
+
+  it('a change of person or credential empties the cache, and a download begun before it is not kept', async () => {
+    noteThumbnailOwner('ready:Dana');
+    bridge.invoke.mockResolvedValue(ok());
+    await loadThumbnail(R, X);
+    noteThumbnailOwner('ready:Dana');
+    await loadThumbnail(R, X);
+    expect(bridge.invoke).toHaveBeenCalledTimes(1);
+    noteThumbnailOwner('ready:Sam');
+    await loadThumbnail(R, X);
+    expect(bridge.invoke).toHaveBeenCalledTimes(2);
+
+    let release!: () => void;
+    bridge.invoke.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve(ok()))));
+    const Z = '66666666-6666-4666-8666-666666666666';
+    const early = loadThumbnail(R, Z);
+    await new Promise((r) => setTimeout(r, 0));
+    noteThumbnailOwner('unavailable:');
+    release();
+    expect(await early).toBeNull();
+    await loadThumbnail(R, Z);
+    expect(bridge.invoke).toHaveBeenCalledTimes(4);
   });
 });

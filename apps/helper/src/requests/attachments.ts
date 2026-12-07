@@ -248,23 +248,102 @@ export async function downloadScreenshot(requestId: string, attachmentId: string
 
 /*
  * Thumbnails share the 120-per-minute view budget with the list and the
- * thread, so each attachment is downloaded once per session. The bytes are
- * kept; each view makes its own `blob:` URL and revokes it when it goes.
+ * thread, so each attachment is downloaded once per session:
+ *
+ * - kept least-recently-used, within THUMBNAIL_CACHE_BYTES;
+ * - at most MAX_DOWNLOADS_IN_FLIGHT at a time, the rest wait their turn;
+ * - a failed download is fetched again only on Try again (`retryThumbnail`)
+ *   or when a thread is next opened (`forgetFailedThumbnails`);
+ * - everything is dropped when the person or their credential changes
+ *   (`noteThumbnailOwner`), and a download begun before that is not kept.
+ *
+ * The bytes are kept; each view makes its own `blob:` URL and revokes it.
  */
-let thumbnails = new Map<string, Promise<Blob | null>>();
+export const THUMBNAIL_CACHE_BYTES = 50 * 1024 * 1024;
+export const MAX_DOWNLOADS_IN_FLIGHT = 2;
 
-export function loadThumbnail(requestId: string, attachmentId: string): Promise<Blob | null> {
-  const hit = thumbnails.get(attachmentId);
-  if (hit) return hit;
-  const pending = downloadScreenshot(requestId, attachmentId).then((blob) => {
-    // Not kept when it failed, so a later view may try again.
-    if (!blob) thumbnails.delete(attachmentId);
-    return blob;
-  });
-  thumbnails.set(attachmentId, pending);
-  return pending;
+let capBytes = THUMBNAIL_CACHE_BYTES;
+/** Insertion order is use order: the first entry is the least recently used. */
+let cached = new Map<string, Blob>();
+let cachedBytes = 0;
+let pending = new Map<string, Promise<Blob | null>>();
+let failed = new Set<string>();
+let generation = 0;
+let owner: string | null = null;
+let inFlight = 0;
+let waitingTurn: Array<() => void> = [];
+
+function keep(id: string, blob: Blob): void {
+  cached.set(id, blob);
+  cachedBytes += blob.size;
+  for (const [oldest, old] of cached) {
+    if (cachedBytes <= capBytes) break;
+    cached.delete(oldest);
+    cachedBytes -= old.size;
+  }
 }
 
-export function resetThumbnailsForTests(): void {
-  thumbnails = new Map();
+async function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  if (inFlight >= MAX_DOWNLOADS_IN_FLIGHT) await new Promise<void>((go) => waitingTurn.push(go));
+  inFlight++;
+  try {
+    return await task();
+  } finally {
+    inFlight--;
+    waitingTurn.shift()?.();
+  }
+}
+
+export function loadThumbnail(requestId: string, attachmentId: string): Promise<Blob | null> {
+  const hit = cached.get(attachmentId);
+  if (hit) {
+    cached.delete(attachmentId);
+    cached.set(attachmentId, hit);
+    return Promise.resolve(hit);
+  }
+  if (failed.has(attachmentId)) return Promise.resolve(null);
+  const already = pending.get(attachmentId);
+  if (already) return already;
+  const started = generation;
+  const load = inTurn(() => downloadScreenshot(requestId, attachmentId)).then((blob) => {
+    if (started !== generation) return null;
+    pending.delete(attachmentId);
+    if (blob) keep(attachmentId, blob);
+    else failed.add(attachmentId);
+    return blob;
+  });
+  pending.set(attachmentId, load);
+  return load;
+}
+
+/** Try again on one thumbnail that could not be fetched. */
+export function retryThumbnail(attachmentId: string): void {
+  failed.delete(attachmentId);
+}
+
+/** A thread is being opened: thumbnails that failed may be fetched again. */
+export function forgetFailedThumbnails(): void {
+  failed.clear();
+}
+
+/** The person or credential the thumbnails are fetched for; a change empties the cache. */
+export function noteThumbnailOwner(key: string): void {
+  if (owner !== null && owner !== key) clearThumbnails();
+  owner = key;
+}
+
+function clearThumbnails(): void {
+  generation++;
+  cached = new Map();
+  cachedBytes = 0;
+  pending = new Map();
+  failed = new Set();
+}
+
+export function resetThumbnailsForTests({ capBytes: cap = THUMBNAIL_CACHE_BYTES }: { capBytes?: number } = {}): void {
+  clearThumbnails();
+  capBytes = cap;
+  owner = null;
+  inFlight = 0;
+  waitingTurn = [];
 }

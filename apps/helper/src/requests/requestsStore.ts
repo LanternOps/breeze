@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import { helperRequest } from '../lib/helperFetch';
 import { useChatStore } from '../stores/chatStore';
-import { uploadScreenshot, type ShotErrorKind } from './attachments';
+import { forgetFailedThumbnails, uploadScreenshot, type ShotErrorKind } from './attachments';
 import type { PreparedImage } from './imagePrep';
 import { windowShowing } from './windowShowing';
 
@@ -656,6 +656,8 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     },
 
     open: async (id) => {
+      // Opening a thread is when screenshots that could not be shown are tried again.
+      forgetFailedThumbnails();
       const token = ++viewToken;
       set({ view: { kind: 'thread', id } });
       if (get().thread?.request.id !== id) set({ thread: null });

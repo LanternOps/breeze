@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useT, useUiContext } from '../i18n/uiContext';
-import { loadThumbnail, SCREENSHOT_TYPES, type ShotErrorKind } from './attachments';
+import { loadThumbnail, retryThumbnail, SCREENSHOT_TYPES, type ShotErrorKind } from './attachments';
 import { useRequestsStore, type RequestMessage, type Shot } from './requestsStore';
 import { useObjectUrl } from './ScreenshotPicker';
 import './screenshots.css';
@@ -125,6 +125,8 @@ function Thumbnail({ requestId, attachmentId }: { requestId: string; attachmentI
   const [blob, setBlob] = useState<Blob | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
+  // Bumped by Try again on a thumbnail that could not be fetched.
+  const [attempt, setAttempt] = useState(0);
   const url = useObjectUrl(blob);
   const thumb = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -133,19 +135,35 @@ function Thumbnail({ requestId, attachmentId }: { requestId: string; attachmentI
     let live = true;
     void loadThumbnail(requestId, attachmentId).then((b) => {
       if (!live) return;
+      setFailed(!b);
       if (b) setBlob(b);
-      else setFailed(true);
     });
     return () => {
       live = false;
     };
-  }, [requestId, attachmentId]);
+  }, [requestId, attachmentId, attempt]);
 
   useEffect(() => {
     if (open) close.current?.focus();
   }, [open]);
 
-  if (failed) return <span className="ws-msg-shot-missing">{t('requests.shot.loadFailed')}</span>;
+  if (failed) {
+    return (
+      <span className="ws-msg-shot-missing">
+        {t('requests.shot.loadFailed')}{' '}
+        <button
+          type="button"
+          className="ws-link"
+          onClick={() => {
+            retryThumbnail(attachmentId);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {t('requests.shot.retry')}
+        </button>
+      </span>
+    );
+  }
   if (!url) return null;
   const hide = () => {
     setOpen(false);

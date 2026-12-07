@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,17 +18,18 @@ vi.mock('../computer/useThisComputer', () => ({
 }));
 vi.mock('./windowShowing', () => ({ windowShowing: vi.fn(async () => true), onWindowShown: vi.fn(() => () => {}) }));
 vi.mock('../home/osAccount', () => ({ useOsAccount: () => ({ username: 'dlopez', realName: 'Dana Lopez' }) }));
-vi.mock('../shell/usePrincipal', () => ({ usePrincipal: () => ({ status: 'ready', displayName: null }) }));
+const principal = vi.hoisted(() => ({ status: 'ready' as const, displayName: null as string | null }));
+vi.mock('../shell/usePrincipal', () => ({ usePrincipal: () => ({ ...principal }) }));
 const prep = vi.hoisted(() => ({ prepareImage: vi.fn() }));
 vi.mock('./imagePrep', async (orig) => ({ ...(await orig<typeof import('./imagePrep')>()), prepareImage: prep.prepareImage }));
 
 import { helperRequest } from '../lib/helperFetch';
 import { setUiContext } from '../i18n/uiContext';
 import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
-import { resetThumbnailsForTests } from './attachments';
+import { loadThumbnail, resetThumbnailsForTests } from './attachments';
 import type { PreparedImage } from './imagePrep';
 import { resetRequestsForTests, useRequestsStore, type RequestThreadView, type Shot } from './requestsStore';
-import { RequestsTab } from './RequestsTab';
+import { RequestsTab, useRequestsSync } from './RequestsTab';
 import { summary, thread } from './testFixtures';
 
 const API = 'https://api.example.test/api/v1/helper/requests';
@@ -218,11 +219,47 @@ describe('attachments in the thread', () => {
     for (const u of made) expect(urls.revoke).toHaveBeenCalledWith(u);
   });
 
-  it('a thumbnail that cannot be fetched says so', async () => {
-    bridge.invoke.mockResolvedValue({ status: 429, headers: {}, body: '{}' });
+  it('a thumbnail that cannot be fetched says so, and is fetched again only on Try again', async () => {
+    bridge.invoke.mockResolvedValueOnce({ status: 429, headers: {}, body: '{}' });
     await showThread(withAttachments());
     await act(async () => {});
     expect(screen.getByText("This screenshot can't be shown right now.")).toBeInTheDocument();
+    // A poll that re-renders the thread does not fetch it again.
+    await act(async () => useRequestsStore.setState({ thread: withAttachments() }));
+    expect(downloads()).toHaveLength(1);
+    bridge.invoke.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: '', body_base64: png });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    await act(async () => {});
+    expect(downloads()).toHaveLength(2);
+    expect(screen.getByRole('img', { name: 'Screenshot attached to this message' })).toBeInTheDocument();
+  });
+
+  it('opening a thread again fetches a thumbnail that failed', async () => {
+    bridge.invoke.mockResolvedValueOnce({ status: 429, headers: {}, body: '{}' });
+    expect(await loadThumbnail(A, X)).toBeNull();
+    bridge.invoke.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: '', body_base64: png });
+    api({ [`GET /${A}`]: json(200, thread()) });
+    await useRequestsStore.getState().open(A);
+    expect(await loadThumbnail(A, X)).not.toBeNull();
+    expect(downloads()).toHaveLength(2);
+  });
+
+  it('a change of person empties the thumbnails', async () => {
+    bridge.invoke.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: '', body_base64: png });
+    api({ 'GET /': json(200, { requests: [] }) });
+    principal.displayName = 'Dana';
+    const hook = renderHook(() => useRequestsSync(true));
+    await loadThumbnail(A, X);
+    hook.rerender();
+    await loadThumbnail(A, X);
+    expect(downloads()).toHaveLength(1);
+    principal.displayName = 'Sam';
+    hook.rerender();
+    await loadThumbnail(A, X);
+    expect(downloads()).toHaveLength(2);
+    principal.displayName = null;
   });
 
   it('the reply box keeps Send off until its screenshot may be sent again', async () => {

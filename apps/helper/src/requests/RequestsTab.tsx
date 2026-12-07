@@ -5,6 +5,7 @@ import { useT } from '../i18n/uiContext';
 import { usePartnerName } from '../shell/identity';
 import { Reconnecting } from '../shell/Reconnecting';
 import { usePrincipal } from '../shell/usePrincipal';
+import { noteThumbnailOwner } from './attachments';
 import { RequestList } from './RequestList';
 import { RequestThread } from './RequestThread';
 import { useRequestsStore } from './requestsStore';
@@ -16,7 +17,9 @@ import { SendRequestForm } from './SendRequestForm';
  * the shell, so Home and the tab badge have the list before the tab opens.
  */
 export function useRequestsSync(enabled: boolean): void {
-  const { status } = usePrincipal();
+  const { status, displayName } = usePrincipal();
+  // Screenshots fetched for one person or credential are not kept for the next.
+  useEffect(() => noteThumbnailOwner(`${status}:${displayName ?? ''}`), [status, displayName]);
   useEffect(() => {
     if (enabled && status !== 'unavailable') void useRequestsStore.getState().load();
   }, [enabled, status]);
