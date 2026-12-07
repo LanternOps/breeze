@@ -4,6 +4,7 @@
 //! own "Copy" press; no token, no server identifier.
 
 use std::net::IpAddr;
+use std::time::Duration;
 
 use serde::Serialize;
 
@@ -85,10 +86,29 @@ pub fn parse_ioreg_serial(out: &str) -> Option<String> {
     plain_fact(value.strip_prefix('"')?.strip_suffix('"')?)
 }
 
+/// A network or remote file system (a share, not a disk in this computer).
+/// Case-insensitive; FUSE mounts count when their driver reaches another
+/// machine.
+pub fn is_network_fs(file_system: &str) -> bool {
+    const NETWORK_FS: &[&str] = &[
+        // macOS
+        "smbfs", "afpfs", "nfs", "webdav", "ftp", "macfuse", "osxfuse",
+        // Linux (and the Windows names sysinfo may report)
+        "cifs", "smb", "smb2", "smb3", "nfs4", "9p", "davfs", "glusterfs", "ceph", "afs", "lustre", "gfs2", "ocfs2",
+        "ncpfs", "coda", "beegfs", "gpfs",
+        // Remote FUSE drivers
+        "fuse.sshfs", "sshfs", "fuse.rclone", "fuse.s3fs", "fuse.gcsfuse", "fuse.goofys", "fuse.davfs2",
+        "fuse.gvfsd-fuse", "fuse.glusterfs", "fuse.cephfs", "fuse.juicefs", "fuse.curlftpfs",
+    ];
+    let fs = file_system.to_ascii_lowercase();
+    NETWORK_FS.contains(&fs.as_str())
+}
+
 /// Whether a mounted volume is one of this computer's fixed disks, as a
-/// person would name them: no removable media, no system or virtual mounts.
+/// person would name them: no removable media, no network shares or remote
+/// FUSE mounts, no system or virtual mounts.
 pub fn keep_volume(os: &str, mount: &str, file_system: &str, removable: bool) -> bool {
-    if removable {
+    if removable || is_network_fs(file_system) {
         return false;
     }
     match os {
@@ -116,18 +136,55 @@ fn os_key() -> &'static str {
     }
 }
 
+/// How long a fact command may run before it is killed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
+/// The most stdout kept from a fact command (the rest is read and dropped).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const COMMAND_OUTPUT_CAP: usize = 64 * 1024;
+
+/// Run a fixed command (absolute path, fixed arguments) and return its stdout
+/// when it succeeds within `timeout`, keeping at most `cap` bytes. A command
+/// still running at the timeout is killed and gives None.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn run_bounded(cmd: &str, args: &[&str], timeout: Duration, cap: usize) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
+
+    let mut child =
+        Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut kept = Vec::new();
+        let _ = (&mut stdout).take(cap as u64).read_to_end(&mut kept);
+        // Drain the rest so the command is never blocked on a full pipe.
+        let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        kept
+    });
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let kept = reader.join().ok()?;
+                return status.success().then(|| String::from_utf8_lossy(&kept).into_owned());
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // The reader ends with the pipe; it is not waited for.
+                return None;
+            }
+        }
+    }
+}
+
 /// Model and serial, where a normal account can read them.
 fn model_and_serial() -> (Option<String>, Option<String>) {
     #[cfg(target_os = "macos")]
     {
-        let run = |cmd: &str, args: &[&str]| {
-            std::process::Command::new(cmd)
-                .args(args)
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        };
+        let run = |cmd: &str, args: &[&str]| run_bounded(cmd, args, COMMAND_TIMEOUT, COMMAND_OUTPUT_CAP);
         let model = run("/usr/sbin/sysctl", &["-n", "hw.model"]).and_then(|m| plain_fact(&m));
         let serial =
             run("/usr/sbin/ioreg", &["-rd1", "-c", "IOPlatformExpertDevice"]).and_then(|o| parse_ioreg_serial(&o));
@@ -288,6 +345,63 @@ mod tests {
         assert!(!keep_volume("linux", "/snap/core/1", "squashfs", false));
         assert!(!keep_volume("linux", "/run/user/1000", "tmpfs", false));
         assert!(!keep_volume("linux", "/var/lib/docker/overlay2/x", "overlay", false));
+    }
+
+    /// A network share or remote FUSE mount is not one of this computer's
+    /// fixed disks (and reading it can stall on a dead server).
+    #[test]
+    fn network_and_remote_mounts_are_not_fixed_disks() {
+        let cases: &[(&str, &str, &str)] = &[
+            ("macos", "/Volumes/Share", "smbfs"),
+            ("macos", "/Volumes/Old", "afpfs"),
+            ("macos", "/Volumes/Exports", "nfs"),
+            ("macos", "/Volumes/dav.example.test", "webdav"),
+            ("macos", "/Volumes/ftp.example.test", "ftp"),
+            ("macos", "/Volumes/Remote", "macfuse"),
+            ("macos", "/Volumes/Remote", "osxfuse"),
+            ("linux", "/mnt/share", "cifs"),
+            ("linux", "/mnt/share", "smb3"),
+            ("linux", "/mnt/share", "smbfs"),
+            ("linux", "/mnt/nfs", "nfs"),
+            ("linux", "/mnt/nfs", "nfs4"),
+            ("linux", "/home/me/remote", "fuse.sshfs"),
+            ("linux", "/mnt/host", "9p"),
+            ("linux", "/mnt/cloud", "fuse.rclone"),
+            ("linux", "/mnt/bucket", "fuse.s3fs"),
+            ("linux", "/mnt/dav", "davfs"),
+            ("linux", "/mnt/gluster", "glusterfs"),
+            ("linux", "/mnt/ceph", "ceph"),
+            ("linux", "/mnt/afs", "afs"),
+            ("linux", "/run/user/1000/gvfs", "fuse.gvfsd-fuse"),
+            ("windows", "Z:\\", "SMB"),
+        ];
+        for (os, mount, fs) in cases {
+            assert!(!keep_volume(os, mount, fs, false), "{os} {mount} {fs} is a network mount");
+            assert!(is_network_fs(fs), "{fs}");
+        }
+        // Local file systems stay.
+        for fs in ["apfs", "hfs", "ext4", "xfs", "btrfs", "NTFS", "exfat", "fuse.ntfs-3g"] {
+            assert!(!is_network_fs(fs), "{fs} is local");
+        }
+        assert!(keep_volume("macos", "/Volumes/Backup", "exfat", false));
+        assert!(keep_volume("linux", "/data", "btrfs", false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_command_times_out_and_caps_output() {
+        use std::time::{Duration, Instant};
+        assert_eq!(run_bounded("/bin/echo", &["hi"], Duration::from_secs(3), 1024).as_deref(), Some("hi\n"));
+        // A wedged command is killed at the timeout.
+        let started = Instant::now();
+        assert_eq!(run_bounded("/bin/sleep", &["10"], Duration::from_millis(200), 1024), None);
+        assert!(started.elapsed() < Duration::from_secs(3), "killed, not waited for");
+        // Output past the cap is dropped (the command still runs to its end).
+        let out = run_bounded("/usr/bin/seq", &["1", "100000"], Duration::from_secs(3), 1024).expect("seq");
+        assert_eq!(out.len(), 1024);
+        assert!(out.starts_with("1\n2\n"));
+        // A failing command is None.
+        assert_eq!(run_bounded("/usr/bin/false", &[], Duration::from_secs(3), 1024), None);
     }
 
     /// The command refuses `message-*` windows (technician-authored content)
