@@ -132,16 +132,12 @@ func (s *Shipper) publishAttempt(next func(prev *attemptRecord) *attemptRecord) 
 	}
 }
 
-// shipHeld ships a batch the loop holds in a local slice, exposing its size
-// to QueueDepth for the duration: during an outage the buffer channel reads
-// ~empty while hundreds of entries wait in hand.
-// The returned slice reuses the batch storage and holds any refused suffix.
+// shipHeld reuses the loop's batch storage and publishes the retained depth.
 func (s *Shipper) shipHeld(batch []LogEntry) []LogEntry {
-	s.pendingBatch.Store(int32(len(batch)))
-	defer s.pendingBatch.Store(0)
 	consumed := s.shipBatch(batch)
 	held := copy(batch, batch[consumed:])
 	clear(batch[held:])
+	s.pendingBatch.Store(int32(held))
 	return batch[:held]
 }
 

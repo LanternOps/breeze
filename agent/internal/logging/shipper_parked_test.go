@@ -227,6 +227,9 @@ func TestShipperKeepsRefusedChunkWhenInputBufferIsFull(t *testing.T) {
 	batch := makeEntries(maxEntriesPerShipRequest + 1)
 	want := batch[maxEntriesPerShipRequest].Message
 	held := s.shipHeld(batch)
+	if got, wantDepth := s.HealthSnapshot().QueueDepth, len(s.buffer)+1; got != wantDepth {
+		t.Fatalf("depth with one refused entry = %d, want %d", got, wantDepth)
+	}
 	if len(held) != 1 || held[0].Message != want {
 		t.Fatalf("held = %v, want only %q", held, want)
 	}
