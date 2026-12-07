@@ -849,15 +849,16 @@ groupRoutes.patch(
 );
 
 // POST /:id/evaluate - Refresh: queue an evaluation of the group's members
-// (#13184 C4). The same access, permission and site checks as PATCH on the same
-// group; no MFA, since it changes no configuration. One request per group per
-// minute (services/groupEvaluationRequests.ts, `queueGroupRefresh`).
+// (#13184 C4). The same access, permission, site and MFA checks as PATCH on the
+// same group: the queued evaluation rewrites the group's membership. One request
+// per group per minute (services/groupEvaluationRequests.ts, `queueGroupRefresh`).
 groupRoutes.post(
   '/:id/evaluate',
   requireScope('organization', 'partner', 'system'),
   zValidator('param', groupIdParamSchema),
   requireReadableGroup,
   requireGroupWrite,
+  requireMfa(),
   async (c) => {
     const auth = c.get('auth');
     const group = c.get('resolvedGroup');

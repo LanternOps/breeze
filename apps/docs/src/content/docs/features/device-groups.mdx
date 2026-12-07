@@ -474,7 +474,7 @@ Unreleased: group responses include `evaluation` with `state`, `evaluatedAt` and
 
 **Evaluated at** (`evaluation.evaluatedAt`) shows when Breeze last evaluated the group's membership against its rule. For a dynamic organization group with a rule, changing the rule or site evaluates the group in the same save request and updates this timestamp. A completed Refresh or time-relative sweep evaluation also updates it. A per-device status re-evaluation leaves the whole-group timestamp as it was.
 
-**Refresh** queues an evaluation through `POST /api/v1/groups/:id/evaluate` or `POST /api/v1/device-groups/:id/evaluate`. It requires `devices:write` and the same organization and site access as editing the group. Refreshing a partner-wide group also requires partner-wide write access. Refresh changes no configuration and requires no MFA.
+**Refresh** queues an evaluation through `POST /api/v1/groups/:id/evaluate` or `POST /api/v1/device-groups/:id/evaluate`. It requires `devices:write` and the same organization and site access as editing the group. Refreshing a partner-wide group also requires partner-wide write access. Like other group changes, Refresh requires an MFA-verified session, because the queued evaluation rewrites the group's membership.
 
 | Status | When |
 |---|---|
