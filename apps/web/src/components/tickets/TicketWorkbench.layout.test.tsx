@@ -213,6 +213,29 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     expect(select.className).not.toContain('min-w-[9rem]');
   });
 
+  it('phone width: the meta line wraps, so the org, requester, Wants a person and Imported fit 320px (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      orgName: 'Northwind Traders International Holdings Group',
+      submitterName: 'Dana Lopez-Fitzgerald',
+      migrationWindowId: '6f1c2b0a-5d4e-4f3a-8b2c-1d0e9f8a7b6c',
+      assist: { entryPoint: 'form', wantsPerson: true, blocking: false, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const meta = await screen.findByTestId('ticket-workbench-meta');
+    // A line that may not wrap overflows a 320px header once both chips sit beside the org.
+    expect(meta.className).toContain('flex-wrap');
+    const chip = screen.getByTestId('ticket-workbench-wants-person');
+    const imported = screen.getByTestId('ticket-workbench-imported');
+    expect(meta).toContainElement(chip);
+    expect(meta).toContainElement(imported);
+    // Each chip keeps its words together and is never wider than the line.
+    for (const el of [chip, imported]) {
+      expect(el.className).toContain('whitespace-nowrap');
+      expect(el.className).toContain('max-w-full');
+    }
+  });
+
   it('phone width: the header scrolls away with the thread; the tab bar and composer stay pinned', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);

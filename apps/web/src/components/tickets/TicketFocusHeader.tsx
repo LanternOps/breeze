@@ -136,7 +136,7 @@ export default function TicketFocusHeader({
               </>
             )}
           </div>
-          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="ticket-workbench-meta">
+          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground" data-testid="ticket-workbench-meta">
             <EntityLink kind="org" id={ticket.orgId} name={ticket.orgName ?? ''} tone="muted" className="min-w-0 max-w-[50%] shrink" />
             {requester && (
               <>
@@ -146,11 +146,11 @@ export default function TicketFocusHeader({
             )}
             {ticket.assist?.wantsPerson && (
               // #13240 W07: the one place the focus view says it (the requester block does not repeat it).
-              <WantsPersonChip testId="ticket-workbench-wants-person" />
+              <WantsPersonChip testId="ticket-workbench-wants-person" className="max-w-full" />
             )}
             {ticket.migrationWindowId && (
               // #8313: imported through a migration window.
-              <span className="shrink-0 rounded-md border bg-muted px-1.5 py-0.5 font-medium" data-testid="ticket-workbench-imported">
+              <span className="max-w-full shrink-0 whitespace-nowrap rounded-md border bg-muted px-1.5 py-0.5 font-medium" data-testid="ticket-workbench-imported">
                 {t('ticketQueueList.imported')}
               </span>
             )}

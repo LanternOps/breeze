@@ -9,11 +9,12 @@ interface Props {
 }
 
 /** #13240 W07: the person who sent this Breeze Assist request asked for a
- *  person. One chip for the queue row and the focus header. */
+ *  person. One chip for the queue row and the focus header, in the attention
+ *  tone (DESIGN.md chip-warning: waiting on a human, not an error). */
 export default function WantsPersonChip({ testId, className }: Props) {
   const { t } = useTranslation('tickets');
   return (
-    <span className={cn(TICKET_ROW_CHIP_CLASS, 'border-primary/30 bg-primary/10 text-primary-ink', className)} data-testid={testId}>
+    <span className={cn(TICKET_ROW_CHIP_CLASS, 'border-warning/30 bg-warning/15 text-warning-ink', className)} data-testid={testId}>
       {t('ticketQueueList.wantsPerson')}
     </span>
   );

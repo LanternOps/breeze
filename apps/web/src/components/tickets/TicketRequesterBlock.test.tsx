@@ -157,7 +157,8 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
   it('shows the blocking flag; Wants a person is the focus header chip, not repeated here (#13240 W07)', () => {
     renderAssist({ ...ASSIST, blocking: true, wantsPerson: true });
     expect(screen.getByTestId('ticket-requester-assist-blocking')).toHaveTextContent('Stopping their work');
-    expect(screen.getByTestId('ticket-requester-assist')).not.toHaveTextContent(/person/i);
+    expect(screen.queryByText('Wants a person')).toBeNull();
+    expect(screen.queryByTestId('ticket-requester-assist-wants-person')).toBeNull();
     document.body.innerHTML = '';
     renderAssist(ASSIST);
     expect(screen.queryByTestId('ticket-requester-assist-blocking')).toBeNull();
