@@ -1056,9 +1056,22 @@
   color: var(--ws-ink);
   background: var(--ws-surface);
   border: 1px solid var(--ws-border-subtle);
-  border-left: 3px solid var(--ws-accent);
+  border-inline-start: 3px solid var(--ws-accent);
   border-radius: var(--ws-radius-surface);
   overflow-wrap: anywhere;
+}
+
+/* The model's words: a tinted, bordered block of their own. */
+.ws-proposal-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--ws-canvas);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-control);
 }
 
 .ws-proposal-subject {
@@ -1113,7 +1126,8 @@
   .ws-request-msg,
   .ws-request-seg,
   .ws-request-error,
-  .ws-proposal {
+  .ws-proposal,
+  .ws-proposal-quote {
     border: 1px solid CanvasText;
   }
   .ws-request-seg-item input:checked + span {

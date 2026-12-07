@@ -27,13 +27,22 @@ function patch(id: string, change: Partial<ProposalCardState>): void {
 
 const card = (id: string): ProposalCardState | undefined => useChatStore.getState().proposals[id];
 
+/** The text can change: shown, not sending, and no send whose outcome is unknown. */
+export function proposalEditable(c: ProposalCardState): boolean {
+  return c.status === 'shown' && !c.sending && !c.locked && !c.detached;
+}
+
+/** Errors after which the request may exist: the text is fixed from then on. */
+const OUTCOME_UNKNOWN = new Set(['network', 'maybe_sent']);
+
 export function editProposal(id: string): void {
-  if (card(id)?.status === 'shown' && !card(id)?.sending) patch(id, { editing: true });
+  const c = card(id);
+  if (c && proposalEditable(c)) patch(id, { editing: true });
 }
 
 export function setProposalText(id: string, change: Partial<Pick<ProposalCardState, 'subject' | 'summary'>>): void {
-  if (card(id)?.sending) return;
-  patch(id, change);
+  const c = card(id);
+  if (c && proposalEditable(c)) patch(id, change);
 }
 
 /** Not now: the card goes away for this chat and nothing is filed. */
@@ -48,19 +57,40 @@ export function dismissProposal(id: string): void {
  */
 export async function sendProposal(id: string, onSent: (requestId: string) => void): Promise<void> {
   const current = card(id);
-  if (!current || current.status !== 'shown' || current.sending || !proposalReady(current)) return;
+  if (!current || current.status !== 'shown' || current.sending || current.detached || !proposalReady(current)) return;
   patch(id, { sending: true, error: null });
   const outcome = await useRequestsStore.getState().sendFromChat({
     subject: current.subject,
     text: current.summary,
     wantsPerson: current.proposal.wantsPerson,
-    sessionId: current.sessionId ?? useChatStore.getState().sessionId,
+    sessionId: current.sessionId,
     clientNonce: current.clientNonce,
   });
   if (!outcome.ok) {
-    patch(id, { sending: false, error: outcome.error });
+    patch(id, {
+      sending: false,
+      error: outcome.error,
+      locked: current.locked || OUTCOME_UNKNOWN.has(outcome.error),
+      detached: outcome.error === 'gone',
+    });
     return;
   }
   patch(id, { sending: false, error: null, editing: false, status: 'sent', requestId: outcome.request.id });
   onSent(outcome.request.id);
+}
+
+/**
+ * The chat could not be attached: start the send form with the card's
+ * summary (ahead of any text already in the form) and its wantsPerson.
+ */
+export function proposalToSendForm(id: string): void {
+  const c = card(id);
+  if (!c) return;
+  const requests = useRequestsStore.getState();
+  const current = requests.draft.text;
+  requests.setDraft({
+    text: current.trim() ? `${c.summary}\n\n${current}` : c.summary,
+    ...(c.proposal.wantsPerson ? { wantsPerson: true } : {}),
+  });
+  requests.show({ kind: 'form' });
 }

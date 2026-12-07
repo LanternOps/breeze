@@ -14,8 +14,8 @@ import {
 import { useWorkspaceStore } from './workspaceStore';
 import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 import {
+  checkRequestProposal,
   newProposalCard,
-  parseRequestProposal,
   type ProposalCardState,
 } from '../assistant/requestProposal';
 
@@ -397,11 +397,32 @@ async function handleClientToolRequest(event: {
   }
 }
 
+/** Chats that already logged an ignored proposal (one content-free line per chat). */
+const proposalLogged = new Set<string>();
+
+function logIgnoredProposal(sessionId: string | null, reason: string): void {
+  const key = sessionId ?? '';
+  if (proposalLogged.has(key)) return;
+  proposalLogged.add(key);
+  console.warn(`[assist] request_proposal ignored: ${reason}`);
+}
+
+/** Test seam: forget which chats logged an ignored proposal. */
+export function resetProposalLogForTests(): void {
+  proposalLogged.clear();
+}
+
+/**
+ * Apply stream events to the chat. `streamSessionId` is the chat the stream
+ * belongs to: a request proposal is shown only in that chat, and only while
+ * it is the one on screen.
+ */
 export async function processSSELines(
   lines: string[],
   currentAssistantId: { value: string | null },
   set: (fn: (s: ChatState) => Partial<ChatState>) => void,
   setDirect: (partial: Partial<ChatState>) => void,
+  streamSessionId: string | null = null,
 ): Promise<void> {
   const pending: Promise<void>[] = [];
   for (const line of lines) {
@@ -512,10 +533,31 @@ export async function processSSELines(
         case 'request_proposal': {
           // Shown only while requests are on for this person (the Requests
           // tab's availability); a malformed or repeated proposal is ignored.
-          const proposal = parseRequestProposal(event);
-          if (!proposal || useCapabilitiesStore.getState().server?.requests !== 'on') break;
+          const checked = checkRequestProposal(event);
+          if (!checked.ok) {
+            logIgnoredProposal(streamSessionId, checked.reason);
+            break;
+          }
+          if (useCapabilitiesStore.getState().server?.requests !== 'on') {
+            logIgnoredProposal(streamSessionId, 'requests_off');
+            break;
+          }
+          if (!streamSessionId) {
+            logIgnoredProposal(streamSessionId, 'no_session');
+            break;
+          }
+          const sessionId = streamSessionId;
+          const proposal = checked.proposal;
+          let ignored: string | null = null;
           set((s) => {
-            if (s.proposals[proposal.proposalId]) return {};
+            if (s.sessionId !== sessionId) {
+              ignored = 'other_chat';
+              return {};
+            }
+            if (s.proposals[proposal.proposalId]) {
+              ignored = 'duplicate';
+              return {};
+            }
             const marker: ChatMessage = {
               id: `proposal-${proposal.proposalId}`,
               role: 'request_proposal',
@@ -525,9 +567,10 @@ export async function processSSELines(
             };
             return {
               messages: [...s.messages, marker],
-              proposals: { ...s.proposals, [proposal.proposalId]: newProposalCard(proposal, s.sessionId) },
+              proposals: { ...s.proposals, [proposal.proposalId]: newProposalCard(proposal, sessionId) },
             };
           });
+          if (ignored) logIgnoredProposal(streamSessionId, ignored);
           break;
         }
 
@@ -948,6 +991,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Send message and process SSE stream
       let buffer = '';
       const currentAssistantId = { value: null as string | null };
+      const streamSessionId = currentSessionId;
 
       const streamResult = await helperStreamRequest(
         agentConfig,
@@ -962,14 +1006,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
           buffer += text;
           const lines = buffer.split('\n');
           buffer = lines.pop() ?? '';
-          processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial));
+          processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
         },
         // onDone
         (error?: string) => {
           // Process any remaining buffer
           if (buffer.trim()) {
             const lines = buffer.split('\n');
-            processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial));
+            processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
           }
           if (error) {
             set(() => ({ error, isStreaming: false }));

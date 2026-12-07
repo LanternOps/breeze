@@ -5,13 +5,14 @@ import type { RequestErrorKind } from '../requests/requestsStore';
  * `request_proposal` event, and the card state Assist keeps for it.
  *
  * The event is declared here rather than in packages/shared: Assist is its
- * only reader, and the API side emits it from `propose_request`. Its exact
- * JSON is
+ * only reader, and the API side emits it from `propose_request`. Its JSON is
  *   { "type": "request_proposal", "proposalId": "<uuid v4>",
  *     "subject": "<1..120 chars>", "summary": "<1..2,000 chars>",
  *     "wantsPerson": <boolean> }
- * and anything else is ignored. A proposal is only shown: nothing is sent,
- * stored on the server or drafted until the person presses Send.
+ * Each of the five keys is checked; other keys are ignored. Invisible
+ * direction and zero-width characters are removed from the text, and the
+ * subject is one line. A proposal is only shown: nothing is sent, stored on
+ * the server or drafted until the person presses Send.
  */
 
 export const PROPOSAL_SUBJECT_MAX = 120;
@@ -24,22 +25,36 @@ export interface RequestProposal {
   wantsPerson: boolean;
 }
 
-const KEYS = ['type', 'proposalId', 'subject', 'summary', 'wantsPerson'];
+/** Why an event was ignored. Names a field, never its content. */
+export type ProposalIgnoredReason = 'shape' | 'proposalId' | 'subject' | 'summary' | 'wantsPerson';
+
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** Bidi controls (U+202A-U+202E, U+2066-U+2069, U+200E, U+200F) and zero-width characters (U+200B-U+200D, U+2060, U+FEFF). */
+const INVISIBLE = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u200b-\u200d\u2060\ufeff]/g;
 
-const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+const clean = (v: string) => v.replace(INVISIBLE, '');
+const oneLine = (v: string) => clean(v).replace(/[\t\r\n ]+/g, ' ').trim();
+const within = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 
-/** The proposal in a stream event, or null for anything that is not exactly the wire shape. */
-export function parseRequestProposal(raw: unknown): RequestProposal | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+export function checkRequestProposal(
+  raw: unknown,
+): { ok: true; proposal: RequestProposal } | { ok: false; reason: ProposalIgnoredReason } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'shape' };
   const e = raw as Record<string, unknown>;
-  const keys = Object.keys(e);
-  if (keys.length !== KEYS.length || !keys.every((k) => KEYS.includes(k))) return null;
-  if (e.type !== 'request_proposal') return null;
-  if (typeof e.proposalId !== 'string' || !UUID_V4.test(e.proposalId)) return null;
-  if (!text(e.subject, PROPOSAL_SUBJECT_MAX) || !text(e.summary, PROPOSAL_SUMMARY_MAX)) return null;
-  if (typeof e.wantsPerson !== 'boolean') return null;
-  return { proposalId: e.proposalId, subject: e.subject, summary: e.summary, wantsPerson: e.wantsPerson };
+  if (e.type !== 'request_proposal') return { ok: false, reason: 'shape' };
+  if (typeof e.proposalId !== 'string' || !UUID_V4.test(e.proposalId)) return { ok: false, reason: 'proposalId' };
+  const subject = within(e.subject, PROPOSAL_SUBJECT_MAX) ? oneLine(e.subject) : '';
+  if (!subject) return { ok: false, reason: 'subject' };
+  const summary = within(e.summary, PROPOSAL_SUMMARY_MAX) ? clean(e.summary) : '';
+  if (!summary.trim()) return { ok: false, reason: 'summary' };
+  if (typeof e.wantsPerson !== 'boolean') return { ok: false, reason: 'wantsPerson' };
+  return { ok: true, proposal: { proposalId: e.proposalId, subject, summary, wantsPerson: e.wantsPerson } };
+}
+
+/** The proposal in a stream event, or null for anything that does not pass `checkRequestProposal`. */
+export function parseRequestProposal(raw: unknown): RequestProposal | null {
+  const checked = checkRequestProposal(raw);
+  return checked.ok ? checked.proposal : null;
 }
 
 /**
@@ -48,8 +63,8 @@ export function parseRequestProposal(raw: unknown): RequestProposal | null {
  */
 export interface ProposalCardState {
   proposal: RequestProposal;
-  /** The chat the proposal came from. */
-  sessionId: string | null;
+  /** The chat the proposal came from; Send attaches only this one. */
+  sessionId: string;
   clientNonce: string;
   status: 'shown' | 'dismissed' | 'sent';
   editing: boolean;
@@ -58,11 +73,18 @@ export interface ProposalCardState {
   sending: boolean;
   /** A send was refused or did not arrive; Send reads Try again. */
   error: RequestErrorKind | null;
+  /**
+   * A send may have reached the server (`network`, `maybe_sent`): the text
+   * is fixed from then on, so Try again sends exactly what was sent.
+   */
+  locked: boolean;
+  /** The chat could not be attached (`gone`): the card offers the send form instead. */
+  detached: boolean;
   /** The request Send created. */
   requestId: string | null;
 }
 
-export function newProposalCard(proposal: RequestProposal, sessionId: string | null): ProposalCardState {
+export function newProposalCard(proposal: RequestProposal, sessionId: string): ProposalCardState {
   return {
     proposal,
     sessionId,
@@ -73,6 +95,8 @@ export function newProposalCard(proposal: RequestProposal, sessionId: string | n
     summary: proposal.summary,
     sending: false,
     error: null,
+    locked: false,
+    detached: false,
     requestId: null,
   };
 }
