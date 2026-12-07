@@ -53,6 +53,7 @@
       "providerUnavailable": "Dieses Fernwartungstool ist für dieses Gerät nicht mehr verfügbar. Aktualisieren Sie die Seite und versuchen Sie es erneut."
     },
     "fallback": {
+      "linuxLimitation": "Der Linux-Viewer kann noch keinen Remote-Desktop auf einem Gerät öffnen, dessen Agent als Dienst läuft, und das gilt für jedes Windows-Gerät.",
       "linuxFirstRun": "Machen Sie die heruntergeladene Datei unter Linux ausführbar (chmod +x) und starten Sie sie einmal. Damit wird der Viewer registriert und Sitzungen öffnen sich danach automatisch.",
       "linuxFuse": "Wenn sie sich ohne Fenster beendet, fehlt FUSE 2: Installieren Sie libfuse2t64 (Debian 13 / Ubuntu 24.04+) bzw. libfuse2 auf älteren Versionen, oder starten Sie sie mit --appimage-extract-and-run.",
       "title": "Viewer nicht geöffnet?",

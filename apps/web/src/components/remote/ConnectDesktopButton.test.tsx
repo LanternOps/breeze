@@ -349,6 +349,43 @@ describe('ConnectDesktopButton — viewer-not-installed fallback card', () => {
     expect(screen.getByText(/--appimage-extract-and-run/i)).toBeInTheDocument();
   });
 
+  it('tells Linux users the viewer cannot open a service-mode device yet', async () => {
+    // The Linux viewer has no WebRTC (#9557, #11740), and every Windows agent
+    // runs as a service. The limit is stated where the download is offered.
+    downloadMock.mockReturnValue({
+      os: 'linux',
+      label: 'Linux',
+      url: 'https://example.test/breeze-viewer-linux.AppImage',
+      filename: 'breeze-viewer-linux.AppImage',
+    });
+
+    await reachFallbackCard();
+
+    const limitation = screen.getByText(/cannot yet open a remote desktop on a device whose agent runs as a service/i);
+    expect(limitation).toBeInTheDocument();
+    // Shown before the chmod +x and FUSE hints.
+    const firstRun = screen.getByText(/chmod \+x/i);
+    expect(
+      limitation.compareDocumentPosition(firstRun) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['macos', 'macOS', 'breeze-viewer-macos.dmg'],
+    ['windows', 'Windows', 'breeze-viewer-windows.msi'],
+  ])('omits the Linux viewer limitation on %s', async (os, label, filename) => {
+    downloadMock.mockReturnValue({
+      os,
+      label,
+      url: `https://example.test/${filename}`,
+      filename,
+    });
+
+    await reachFallbackCard();
+
+    expect(screen.queryByText(/cannot yet open a remote desktop/i)).toBeNull();
+  });
+
   it('omits the Linux first-run hint on other platforms', async () => {
     downloadMock.mockReturnValue({
       os: 'macos',

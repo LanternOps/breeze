@@ -117,7 +117,7 @@ The countdown (30 seconds by default) starts when the prompt is confirmed on scr
 - On Assist the pill expands to show the technician, their organization, your MSP name and when it started, with **End session** (when your policy allows it) and **Report a problem**.
 - **End session** always asks first ("End this remote session? The technician will be disconnected.") and its default is **Keep session**. Your policy's **Let the user end the session** controls whether it is offered; it is on by default. **Report a problem** opens Assist's request form where [requests are available](/agents/helper/#what-requests-need), and the Assistant tab otherwise.
 - On Windows without Assist, the pill is the native one. It lets clicks through unless End session is allowed, in which case a click asks the same confirmation.
-- **On macOS and Linux without Assist there is no indicator.** The user still gets the start and end notices.
+- **On macOS and Linux without Assist there is no indicator.** Assist does not connect to the agent on Linux yet ([#13233](https://github.com/LanternOps/breeze/issues/13233)), so on Linux this is the case in practice. The user still gets the start and end notices.
 
 When a session ends, a "Remote session ended" card with the duration stays in the list. Every consent outcome is audited with the renderer that drew it.
 

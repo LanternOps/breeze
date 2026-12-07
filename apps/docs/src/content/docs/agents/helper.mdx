@@ -72,7 +72,7 @@ The contact card needs this release's agent and Assist. An older agent delivers 
 
 ## Installation
 
-Assist can be deployed automatically via config policy or installed manually. On Windows, the agent downloads the MSI installer, runs it silently, and the session broker spawns Assist into the user's desktop session. On macOS, the agent downloads the DMG, mounts and copies the app to `/Applications`. On Linux, the agent downloads the AppImage. The agent also detects headless mode (macOS LaunchDaemon, Linux systemd) and routes desktop commands through IPC to Assist instead of attempting direct screen capture.
+Assist can be deployed automatically via config policy or installed manually. On Windows, the agent downloads the MSI installer, runs it silently, and the session broker spawns Assist into the user's desktop session. On macOS, the agent downloads the DMG, mounts and copies the app to `/Applications`. On Linux, the agent downloads the AppImage, but Assist on Linux does not connect to the agent yet (see the caution on the Linux tab below). The agent also detects headless mode (macOS LaunchDaemon, Linux systemd) and routes desktop commands through IPC to Assist instead of attempting direct screen capture.
 
 <Tabs>
   <TabItem label="Windows">
@@ -87,6 +87,10 @@ C:\Program Files\Breeze Helper\Breeze Helper.exe
 
   </TabItem>
   <TabItem label="Linux">
+
+<Aside type="caution" title="Assist on Linux does not connect to the agent yet">
+  On Linux, Assist starts but cannot read its configuration or connect to the agent, so the device page can show Assist as not deployed while its process runs. Windows and macOS are the supported platforms for now. Progress is tracked in [#13233](https://github.com/LanternOps/breeze/issues/13233). The steps below are kept for people working on that problem.
+</Aside>
 
 Install the user helper and enable it as a user-level systemd service:
 
@@ -698,7 +702,7 @@ The end user does not approve tool calls from inside the Assist chat -- there is
 ## Troubleshooting
 
 **Assist tray icon does not appear.**
-Assist requires a display server to show the tray icon. On Linux, verify that `DISPLAY` or `WAYLAND_DISPLAY` is set in the user session. On Windows, Assist is spawned by the session broker -- check agent logs for "starting helper in session" messages. If the agent service is not running, Assist cannot start.
+Assist requires a display server to show the tray icon. Assist on Linux does not connect to the agent yet ([#13233](https://github.com/LanternOps/breeze/issues/13233)), so a missing icon there is a known limitation, not a display problem. On Windows, Assist is spawned by the session broker -- check agent logs for "starting helper in session" messages. If the agent service is not running, Assist cannot start.
 
 **"Invalid agent credentials" when Assist tries to chat.**
 Assist authenticates to the API using its own helper-scoped `brz_` token, separate from the agent's own token. If the device was re-enrolled or the token was rotated, Assist's cached token may be stale. Restart the agent service to pick up the new token. Also verify the device is not in `decommissioned` or `quarantined` status.
