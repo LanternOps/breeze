@@ -69,8 +69,8 @@ vi.mock('../../services/eventBus', async (importOriginal) => ({
   publishEvent: vi.fn(async () => randomUUID()),
 }));
 
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { automationOccurrenceClaims, automationRuns, automations } from '../../db/schema';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { auditLogs, automationOccurrenceClaims, automationRuns, automations } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
 import * as runtime from '../../services/automationRuntime';
 import type { BreezeEvent } from '../../services/eventBus';
@@ -545,14 +545,37 @@ describe('event-triggered automation — partner-wide owner on a partner group',
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(OUTSIDE));
   });
 
-  it('a group the gate refuses is skipped as unresolvable, even for a member, and the refusal is audited', async () => {
+  it('a group the gate refuses is skipped as unresolvable, even for a member, and the refusal is audited to the partner once', async () => {
     const { gPartnerRefused } = await seedPartnerGroups(f);
     const automation = await partnerGroupAutomation(gPartnerRefused);
 
     expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
     expect(await runsOf(automation.id)).toHaveLength(0);
     expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${UNRESOLVABLE}.*refused as an execution target`)));
-    await vi.waitFor(async () => expect(await refusalAuditCount(gPartnerRefused)).toBeGreaterThanOrEqual(1), { timeout: 5_000, interval: 50 });
+    // A scheduled run's resolution, in the worker's system context, inside the same window.
+    const scheduled = await system(() => runtime.resolveAutomationTargetsDetailed(automation));
+    expect(scheduled.problems).toEqual([expect.stringMatching(/refused as an execution target/)]);
+
+    await expectAuditCountSettles(gPartnerRefused, 1);
+    const rows = await getTestDb().execute<{ org_id: string | null; partner_id: string | null }>(sql`
+      SELECT org_id, partner_id FROM audit_logs WHERE action = ${REFUSED_GROUP_AUDIT_ACTION} AND resource_id = ${gPartnerRefused}::uuid
+    `);
+    expect(rows.map((row) => ({ orgId: row.org_id, partnerId: row.partner_id }))).toEqual([{ orgId: null, partnerId: f.partnerId }]);
+
+    const readAs = (ctx: DbAccessContext) => runOutsideDbContext(() => withDbAccessContext(ctx, () => db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, REFUSED_GROUP_AUDIT_ACTION), eq(auditLogs.resourceId, gPartnerRefused)))));
+    const partnerReader: DbAccessContext = {
+      scope: 'partner', orgId: null, accessibleOrgIds: [f.orgA, f.orgB], accessiblePartnerIds: [f.partnerId],
+      currentPartnerId: f.partnerId, userId: null,
+    };
+    const orgReader: DbAccessContext = {
+      scope: 'organization', orgId: f.orgA, accessibleOrgIds: [f.orgA], accessiblePartnerIds: [],
+      currentPartnerId: f.partnerId, userId: null,
+    };
+    expect(await readAs(partnerReader)).toHaveLength(1);
+    expect(await readAs(orgReader)).toHaveLength(0);
   });
 
   it('another partner\'s group is skipped as unresolvable, naming it', async () => {

@@ -18,12 +18,15 @@
  *     resolution (shared by every group and every organization). The judgement
  *     does not depend on the organizations resolved, so the problems and
  *     warnings of a resolution restricted to one device equal those of the
- *     full resolution. Each refusal is audited once, against no organization,
- *     under the same action an organization group's refusal uses, as a
- *     partner-owned policy's refused group target is
- *     (`configPolicyAssignmentDevices.ts`): a customer organization's audit
- *     log never carries a partner group's refused fields, and a partner with
- *     many organizations writes one row, not one per organization.
+ *     full resolution. Each refusal is audited against no organization and
+ *     attributed to the automation's partner (so the partner's audit trail
+ *     shows it whether a worker or a request wrote it), under the same action
+ *     an organization group's refusal uses, as a partner-owned policy's
+ *     refused group target is (`configPolicyAssignmentDevices.ts`): a customer
+ *     organization's audit log never carries a partner group's refused fields,
+ *     and a partner with many organizations writes one row, not one per
+ *     organization. The audit writer records a given refusal at most once per
+ *     window per API process (`claimRefusalAuditWindow`).
  *  3. Members, in one query for all owner organizations (sent in chunks of
  *     1,000 organization ids): the stored `device_group_memberships` rows of
  *     the accepted groups whose organization is an owner organization, whose
@@ -105,7 +108,7 @@ export async function resolvePartnerAutomationGroupTargets(input: {
   const judged = await resolveExecutionSafeGroupIds(requested, { members: { scope: 'group', scan } });
   const missing = judged.refusedGroups.filter(isMissingRequestedGroup);
   const refused = judged.refusedGroups.filter((group) => !isMissingRequestedGroup(group));
-  auditRefusedExecutionGroups(null, REFUSED_GROUP_AUDIT_ACTION, refused);
+  auditRefusedExecutionGroups(null, REFUSED_GROUP_AUDIT_ACTION, refused, { partnerId });
 
   const problems: string[] = [];
   if (missing.length > 0) problems.push(partnerWideGroupOwnerProblem(missing.map((group) => group.id)));

@@ -151,17 +151,20 @@ async function insertAutomation(values: { orgId: string | null; partnerId: strin
 
 const partnerWide = (...groupIds: string[]) => insertAutomation({ orgId: null, partnerId: f.partnerId, groupIds });
 
-async function auditRows(groupId: string): Promise<Array<{ orgId: string | null; details: Record<string, unknown> }>> {
-  let rows: Array<{ orgId: string | null; details: Record<string, unknown> }> = [];
-  await vi.waitFor(async () => {
-    rows = (await getTestDb().execute<{ org_id: string | null; details: Record<string, unknown> }>(sql`
-      SELECT org_id, details FROM audit_logs WHERE action = ${REFUSED_ACTION} AND resource_id = ${groupId}::uuid
-    `)).map((row) => ({ orgId: row.org_id, details: row.details }));
-    expect(rows.length).toBeGreaterThan(0);
-  }, { timeout: 5_000, interval: 50 });
-  // One row for the partner-owned target, against no organization: a customer
-  // organization's audit log never carries a partner group's refused fields.
-  expect(rows.map((row) => row.orgId)).toEqual([null]);
+type AuditRow = { orgId: string | null; partnerId: string | null; details: Record<string, unknown> };
+
+async function auditRows(groupId: string): Promise<AuditRow[]> {
+  const read = async () => (await getTestDb().execute<{ org_id: string | null; partner_id: string | null; details: Record<string, unknown> }>(sql`
+    SELECT org_id, partner_id, details FROM audit_logs WHERE action = ${REFUSED_ACTION} AND resource_id = ${groupId}::uuid
+  `)).map((row) => ({ orgId: row.org_id, partnerId: row.partner_id, details: row.details }));
+  await vi.waitFor(async () => expect((await read()).length).toBeGreaterThan(0), { timeout: 5_000, interval: 50 });
+  // Fire-and-forget writes: make sure no second row follows.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  const rows = await read();
+  // One row for the partner-owned target, against no organization and attributed
+  // to the automation's partner (a worker writes it with no request auth): a
+  // customer organization's audit log never carries a partner group's refused fields.
+  expect(rows.map((row) => ({ orgId: row.orgId, partnerId: row.partnerId }))).toEqual([{ orgId: null, partnerId: f.partnerId }]);
   return rows;
 }
 
