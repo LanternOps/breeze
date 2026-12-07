@@ -97,6 +97,18 @@ describe('partner device groups', () => {
     auth('partner', false); serve([partner]); render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
+  it('does not offer "Monitor this group" on a partner-wide group without partner-wide write', async () => {
+    auth('partner', false); serve([partner, { ...organization, orgId: 'org-1' }]); render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
+    expect(screen.queryByTestId('group-monitor-partner-group')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('group-actions-partner-group')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('group-actions-org-group'));
+    expect(screen.getByTestId('group-monitor-org-group')).toBeInTheDocument();
+  });
+  it('offers "Monitor this group" on a partner-wide group with partner-wide write', async () => {
+    serve([partner]); render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
+    await userEvent.click(screen.getByTestId('group-actions-partner-group'));
+    expect(screen.getByTestId('group-monitor-partner-group')).toBeInTheDocument();
+  });
   it('shows the provider note and hides rules and write actions for redacted org viewers', async () => {
     auth('organization'); serve([{ ...partner, filterConditions: null, evaluation: null }]); render(<DeviceGroupsPage />);
     expect(await screen.findByTestId('group-managed-by-partner-partner-group')).toHaveTextContent('Managed by your service provider');

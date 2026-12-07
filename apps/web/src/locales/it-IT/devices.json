@@ -1397,7 +1397,9 @@
     "managedByPartner": "Gestito dal tuo fornitore di servizi. Le regole di appartenenza non sono mostrate; vedi i dispositivi della tua organizzazione.",
     "partnerDynamicType": "Dinamico · Tutte le org.",
     "partnerDeleteWarning": "Questa operazione rimuove il gruppo da ogni organizzazione ed elimina le relative assegnazioni dei criteri.",
-    "policyRefusedForGroup": "Non è stato applicato nulla. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Non è stato applicato nulla. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitora questo gruppo",
+    "moreActionsFor": "Altre azioni per {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Impossibile recuperare l'inventario hardware",
@@ -5484,5 +5486,45 @@
       "device_not_found": "Dispositivo non trovato, oppure non puoi esaminarne la chiave TPM."
     },
     "reviewNeedsAccess": "Un utente del partner autorizzato a modificare ed eliminare i dispositivi può esaminarlo."
+  },
+  "deviceGroupForm": {
+    "description": "Descrizione (facoltativa)",
+    "partnerRefusedReason": "Non disponibile: la regola usa una condizione relativa a un’organizzazione o a un gruppo di dispositivi, che non è consentita nei gruppi a livello di partner.",
+    "lagHint": "La finestra temporale di questa regola è inferiore a {{minutes}} minuti. Le regole che dipendono dal tempo vengono rivalutate ogni {{minutes}} minuti, quindi l’aggiornamento dell’appartenenza al gruppo può avere un ritardo massimo di {{minutes}} minuti.",
+    "notSavedTitle": "Non salvato con il gruppo",
+    "nameRequired": "Il nome del gruppo è obbligatorio.",
+    "conditionRequired": "Aggiungi almeno una condizione di filtro a un gruppo dinamico."
+  },
+  "groupEvaluation": {
+    "evaluated": "Valutato {{time}}",
+    "pending": "Non ancora valutato · una valutazione è in coda",
+    "pendingSince": "Valutazione in coda · ultima valutazione: {{time}}",
+    "evaluating": "Valutazione in corso…",
+    "refresh": "Aggiorna",
+    "refreshFailed": "Impossibile aggiornare il gruppo",
+    "stillQueued": "Ancora in coda. Ricontrolla tra poco.",
+    "retryAfter_one": "Il gruppo è stato aggiornato meno di un minuto fa. Riprova tra {{count}} secondo.",
+    "retryAfter_other": "Il gruppo è stato aggiornato meno di un minuto fa. Riprova tra {{count}} secondi."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtro salvato non è stato convertito in un gruppo di dispositivi",
+    "title_other": "{{count}} filtri salvati non sono stati convertiti in gruppi di dispositivi",
+    "intro": "È in corso la conversione dei filtri salvati in gruppi di dispositivi. Non è stato possibile convertire questi filtri. Aprine uno nell’editor per correggere la regola e salvarlo come gruppo, oppure scaricalo.",
+    "openInEditor": "Apri nell’editor",
+    "download": "Scarica JSON",
+    "loadFailed": "Impossibile caricare i filtri salvati che non sono stati convertiti.",
+    "retry": "Riprova",
+    "truncated": "Ci sono altri filtri salvati non convertiti oltre a quelli elencati qui. Scegli un’organizzazione per restringere l’elenco.",
+    "retryStateUnavailable": "Alcuni filtri salvati la cui conversione non è riuscita potrebbero non essere elencati al momento.",
+    "reasons": {
+      "invalid_json": "Impossibile leggere la regola salvata.",
+      "invalid_filter": "La regola usa un campo, un operatore o un valore non ammesso nei gruppi di dispositivi.",
+      "partner_group_reference": "La regola fa riferimento a un gruppo a livello di partner che un gruppo dell’organizzazione non può usare.",
+      "cycle": "La regola fa riferimento a gruppi che a loro volta fanno riferimento al filtro.",
+      "id_conflict": "Esiste già un gruppo di dispositivi con lo stesso ID.",
+      "evaluation_failed": "Non è stato ancora possibile valutare la regola. La valutazione verrà ritentata automaticamente.",
+      "classification_failed": "Non è stato possibile controllare questo filtro salvato. Aprilo nell’editor e salvalo di nuovo; se compare ancora qui, contatta l’assistenza.",
+      "unknown": "Impossibile convertire il filtro."
+    }
   }
 }

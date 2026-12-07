@@ -1397,7 +1397,9 @@
     "managedByPartner": "Hizmet sağlayıcınız tarafından yönetilir. Üyelik kuralları gösterilmez; kuruluşunuzun cihazlarını görürsünüz.",
     "partnerDynamicType": "Dinamik · Tüm kuruluşlar",
     "partnerDeleteWarning": "Bu işlem grubu tüm kuruluşlardan kaldırır ve ilke atamalarını siler.",
-    "policyRefusedForGroup": "Hiçbir şey uygulanmadı. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Hiçbir şey uygulanmadı. {{group}}: {{reason}}",
+    "monitorThisGroup": "Bu grubu izle",
+    "moreActionsFor": "{{name}} için diğer işlemler"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Donanım envanteri getirilemedi",
@@ -5484,5 +5486,45 @@
       "device_not_found": "Cihaz bulunamadı veya TPM anahtarını inceleyemezsiniz."
     },
     "reviewNeedsAccess": "Cihazları düzenleme ve silme izni olan bir iş ortağı kullanıcısı bunu inceleyebilir."
+  },
+  "deviceGroupForm": {
+    "description": "Açıklama (isteğe bağlı)",
+    "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
+    "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
+    "notSavedTitle": "Grupla birlikte kaydedilmedi",
+    "nameRequired": "Grup adı gereklidir.",
+    "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin."
+  },
+  "groupEvaluation": {
+    "evaluated": "{{time}} değerlendirildi",
+    "pending": "Henüz değerlendirilmedi · bir değerlendirme sıraya alındı",
+    "pendingSince": "Değerlendirme sıraya alındı · son değerlendirme: {{time}}",
+    "evaluating": "Değerlendiriliyor…",
+    "refresh": "Yenile",
+    "refreshFailed": "Grup yenilenemedi",
+    "stillQueued": "Hâlâ sırada. Kısa süre sonra tekrar bakın.",
+    "retryAfter_one": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin.",
+    "retryAfter_other": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} kayıtlı filtre cihaz grubuna dönüştürülemedi",
+    "title_other": "{{count}} kayıtlı filtre cihaz grubuna dönüştürülemedi",
+    "intro": "Kayıtlı filtreler cihaz gruplarına dönüştürülüyor. Bu filtreler dönüştürülemedi. Bir filtreyi düzenleyicide açıp kuralını düzeltin ve grup olarak kaydedin veya filtreyi indirin.",
+    "openInEditor": "Düzenleyicide aç",
+    "download": "JSON indir",
+    "loadFailed": "Dönüştürülemeyen kayıtlı filtreler yüklenemedi.",
+    "retry": "Yeniden dene",
+    "truncated": "Burada listelenenlerden daha fazla kayıtlı filtre dönüştürülmedi. Listeyi daraltmak için bir kuruluş seçin.",
+    "retryStateUnavailable": "Dönüştürülemeyen bazı kayıtlı filtreler şu anda listelenmeyebilir.",
+    "reasons": {
+      "invalid_json": "Filtrenin kayıtlı kuralı okunamadı.",
+      "invalid_filter": "Kural, cihaz gruplarında kullanılamayan bir alan, işleç veya değer içeriyor.",
+      "partner_group_reference": "Kural, kuruluş gruplarında kullanılamayan iş ortağı genelindeki bir gruba başvuruyor.",
+      "cycle": "Kural, kendileri de bu filtreye başvuran gruplara başvuruyor.",
+      "id_conflict": "Aynı kimliğe sahip bir cihaz grubu zaten var.",
+      "evaluation_failed": "Kural henüz değerlendirilemedi. Değerlendirme otomatik olarak yeniden denenecek.",
+      "classification_failed": "Bu kayıtlı filtre kontrol edilemedi. Düzenleyicide açıp yeniden kaydedin; hâlâ burada görünüyorsa destek ile iletişime geçin.",
+      "unknown": "Filtre dönüştürülemedi."
+    }
   }
 }

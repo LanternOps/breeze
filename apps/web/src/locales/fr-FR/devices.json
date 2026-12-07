@@ -1397,7 +1397,9 @@
     "managedByPartner": "Géré par votre prestataire de services. Les règles d’appartenance ne sont pas affichées ; vous voyez les appareils de votre organisation.",
     "partnerDynamicType": "Dynamique · Toutes les org.",
     "partnerDeleteWarning": "Cette action supprime le groupe de toutes les organisations et supprime ses affectations de politiques.",
-    "policyRefusedForGroup": "Rien n’a été appliqué. {{group}} : {{reason}}"
+    "policyRefusedForGroup": "Rien n’a été appliqué. {{group}} : {{reason}}",
+    "monitorThisGroup": "Surveiller ce groupe",
+    "moreActionsFor": "Plus d’actions pour {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Impossible de récupérer l’inventaire matériel",
@@ -5484,5 +5486,45 @@
       "device_not_found": "L’appareil est introuvable, ou vous ne pouvez pas examiner sa clé TPM."
     },
     "reviewNeedsAccess": "Un utilisateur du partenaire autorisé à modifier et supprimer des appareils peut l’examiner."
+  },
+  "deviceGroupForm": {
+    "description": "Description (facultative)",
+    "partnerRefusedReason": "Non disponible : la règle utilise une condition portant sur une organisation ou un groupe d’appareils, ce qui est impossible pour un groupe à l’échelle du partenaire.",
+    "lagHint": "La fenêtre temporelle de cette règle est inférieure à {{minutes}} minutes. Les règles qui dépendent du temps sont réévaluées toutes les {{minutes}} minutes. La mise à jour de l’appartenance au groupe peut donc avoir jusqu’à {{minutes}} minutes de retard.",
+    "notSavedTitle": "Non enregistré avec le groupe",
+    "nameRequired": "Le nom du groupe est obligatoire.",
+    "conditionRequired": "Ajoutez au moins une condition de filtre à un groupe dynamique."
+  },
+  "groupEvaluation": {
+    "evaluated": "Évalué {{time}}",
+    "pending": "Pas encore évalué · une évaluation est en file d’attente",
+    "pendingSince": "Évaluation en file d’attente · dernière évaluation : {{time}}",
+    "evaluating": "Évaluation en cours…",
+    "refresh": "Actualiser",
+    "refreshFailed": "Impossible d’actualiser le groupe",
+    "stillQueued": "Toujours en file d’attente. Revenez voir sous peu.",
+    "retryAfter_one": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} seconde.",
+    "retryAfter_other": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} secondes."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtre enregistré n’a pas été converti en groupe d’appareils",
+    "title_other": "{{count}} filtres enregistrés n’ont pas été convertis en groupes d’appareils",
+    "intro": "Les filtres enregistrés sont en cours de conversion en groupes d’appareils. Ces filtres n’ont pas pu être convertis. Ouvrez l’un d’eux dans l’éditeur pour corriger sa règle et l’enregistrer en tant que groupe, ou téléchargez-le.",
+    "openInEditor": "Ouvrir dans l’éditeur",
+    "download": "Télécharger le JSON",
+    "loadFailed": "Impossible de charger les filtres enregistrés qui n’ont pas été convertis.",
+    "retry": "Réessayer",
+    "truncated": "Cette liste ne montre pas tous les filtres enregistrés non convertis. Choisissez une organisation pour la réduire.",
+    "retryStateUnavailable": "Certains filtres enregistrés dont la conversion a échoué peuvent ne pas être listés pour le moment.",
+    "reasons": {
+      "invalid_json": "Impossible de lire la règle enregistrée.",
+      "invalid_filter": "La règle utilise un champ, un opérateur ou une valeur que les groupes d’appareils n’acceptent pas.",
+      "partner_group_reference": "La règle fait référence à un groupe à l’échelle du partenaire, qu’un groupe d’organisation ne peut pas utiliser.",
+      "cycle": "La règle fait référence à des groupes qui renvoient à leur tour à ce filtre.",
+      "id_conflict": "Un groupe d’appareils portant le même identifiant existe déjà.",
+      "evaluation_failed": "La règle n’a pas encore pu être évaluée. Une nouvelle tentative est lancée automatiquement.",
+      "classification_failed": "Ce filtre enregistré n’a pas pu être vérifié. Ouvrez-le dans l’éditeur et enregistrez-le à nouveau ; s’il apparaît toujours ici, contactez le support.",
+      "unknown": "Impossible de convertir le filtre."
+    }
   }
 }

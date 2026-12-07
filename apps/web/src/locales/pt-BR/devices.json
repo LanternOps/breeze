@@ -1397,7 +1397,9 @@
     "managedByPartner": "Gerenciado pelo seu provedor de serviços. As regras de associação não são exibidas; você vê os dispositivos da sua organização.",
     "partnerDynamicType": "Dinâmico · Todas as org.",
     "partnerDeleteWarning": "Isso remove o grupo de todas as organizações e exclui suas atribuições de políticas.",
-    "policyRefusedForGroup": "Nada foi aplicado. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Nada foi aplicado. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitorar este grupo",
+    "moreActionsFor": "Mais ações para {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Falha ao buscar o inventário de hardware",
@@ -5484,5 +5486,45 @@
       "device_not_found": "O dispositivo não foi encontrado ou você não pode revisar a chave do TPM dele."
     },
     "reviewNeedsAccess": "Um usuário do parceiro com permissão para editar e excluir dispositivos pode revisá-la."
+  },
+  "deviceGroupForm": {
+    "description": "Descrição (opcional)",
+    "partnerRefusedReason": "Não disponível: a regra usa uma condição por organização ou grupo de dispositivos, que não pode ser usada em um grupo de todo o parceiro.",
+    "lagHint": "A janela de tempo desta regra é inferior a {{minutes}} minutos. As regras que dependem do tempo são reavaliadas a cada {{minutes}} minutos, por isso a atualização da associação pode atrasar até {{minutes}} minutos.",
+    "notSavedTitle": "Não foi salvo com o grupo",
+    "nameRequired": "O nome do grupo é obrigatório.",
+    "conditionRequired": "Adicione pelo menos uma condição de filtro a um grupo dinâmico."
+  },
+  "groupEvaluation": {
+    "evaluated": "Avaliado {{time}}",
+    "pending": "Ainda não avaliado · avaliação na fila",
+    "pendingSince": "Avaliação na fila · última avaliação: {{time}}",
+    "evaluating": "Avaliando…",
+    "refresh": "Atualizar",
+    "refreshFailed": "Não foi possível atualizar o grupo",
+    "stillQueued": "Ainda na fila. Volte a verificar em breve.",
+    "retryAfter_one": "O grupo foi atualizado há menos de um minuto. Tente novamente em {{count}} segundo.",
+    "retryAfter_other": "O grupo foi atualizado há menos de um minuto. Tente novamente em {{count}} segundos."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtro salvo não foi convertido em grupo de dispositivos",
+    "title_other": "{{count}} filtros salvos não foram convertidos em grupos de dispositivos",
+    "intro": "Os filtros salvos estão sendo convertidos em grupos de dispositivos. Não foi possível converter estes filtros. Abra um deles no editor para corrigir a regra e salvá-lo como grupo ou baixe o filtro.",
+    "openInEditor": "Abrir no editor",
+    "download": "Baixar JSON",
+    "loadFailed": "Não foi possível carregar os filtros salvos que não foram convertidos.",
+    "retry": "Tentar novamente",
+    "truncated": "Há mais filtros salvos não convertidos do que os listados aqui. Escolha uma organização para restringir a lista.",
+    "retryStateUnavailable": "Alguns filtros salvos cuja conversão falhou podem não estar listados no momento.",
+    "reasons": {
+      "invalid_json": "Não foi possível ler a regra armazenada.",
+      "invalid_filter": "A regra usa um campo, operador ou valor que os grupos de dispositivos não aceitam.",
+      "partner_group_reference": "A regra faz referência a um grupo de todo o parceiro, que um grupo da organização não pode usar.",
+      "cycle": "A regra faz referência a grupos que, por sua vez, fazem referência ao filtro.",
+      "id_conflict": "Já existe um grupo de dispositivos com o mesmo ID.",
+      "evaluation_failed": "A regra ainda não pôde ser avaliada. A avaliação será repetida automaticamente.",
+      "classification_failed": "Não foi possível verificar este filtro salvo. Abra-o no editor e salve-o novamente; se ele continuar aparecendo aqui, entre em contato com o suporte.",
+      "unknown": "Não foi possível converter o filtro."
+    }
   }
 }

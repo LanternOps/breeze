@@ -1397,7 +1397,9 @@
     "managedByPartner": "Von Ihrem Dienstleister verwaltet. Mitgliedschaftsregeln werden nicht angezeigt; Sie sehen die Geräte Ihrer Organisation.",
     "partnerDynamicType": "Dynamisch · Alle Org.",
     "partnerDeleteWarning": "Dadurch wird die Gruppe aus allen Organisationen entfernt und ihre Richtlinienzuweisungen werden gelöscht.",
-    "policyRefusedForGroup": "Es wurde nichts angewendet. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Es wurde nichts angewendet. {{group}}: {{reason}}",
+    "monitorThisGroup": "Diese Gruppe überwachen",
+    "moreActionsFor": "Weitere Aktionen für {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Das Abrufen des Hardwareinventars ist fehlgeschlagen",
@@ -5484,5 +5486,45 @@
       "device_not_found": "Das Gerät wurde nicht gefunden, oder Sie können seinen TPM-Schlüssel nicht prüfen."
     },
     "reviewNeedsAccess": "Ein Partnerbenutzer, der Geräte bearbeiten und löschen darf, kann ihn prüfen."
+  },
+  "deviceGroupForm": {
+    "description": "Beschreibung (optional)",
+    "partnerRefusedReason": "Nicht verfügbar: Die Regel verwendet eine Bedingung für eine Organisation oder Gerätegruppe. Solche Bedingungen sind in partnerweiten Gruppen nicht zulässig.",
+    "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
+    "notSavedTitle": "Nicht mit der Gruppe gespeichert",
+    "nameRequired": "Ein Gruppenname ist erforderlich.",
+    "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu."
+  },
+  "groupEvaluation": {
+    "evaluated": "Ausgewertet {{time}}",
+    "pending": "Noch nicht ausgewertet · eine Auswertung ist eingeplant",
+    "pendingSince": "Auswertung eingeplant · zuletzt ausgewertet: {{time}}",
+    "evaluating": "Wird ausgewertet…",
+    "refresh": "Aktualisieren",
+    "refreshFailed": "Die Gruppe konnte nicht aktualisiert werden",
+    "stillQueued": "Noch in der Warteschlange. Sehen Sie in Kürze wieder nach.",
+    "retryAfter_one": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunde erneut.",
+    "retryAfter_other": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunden erneut."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} gespeicherter Filter wurde nicht in eine Gerätegruppe umgewandelt",
+    "title_other": "{{count}} gespeicherte Filter wurden nicht in Gerätegruppen umgewandelt",
+    "intro": "Gespeicherte Filter werden in Gerätegruppen umgewandelt. Diese Filter konnten nicht umgewandelt werden. Öffnen Sie einen davon im Editor, um seine Regel zu korrigieren und ihn als Gruppe zu speichern, oder laden Sie ihn herunter.",
+    "openInEditor": "Im Editor öffnen",
+    "download": "JSON herunterladen",
+    "loadFailed": "Die gespeicherten Filter, die nicht umgewandelt wurden, konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "truncated": "Es wurden mehr gespeicherte Filter nicht umgewandelt, als hier aufgeführt sind. Wählen Sie eine Organisation aus, um die Liste einzugrenzen.",
+    "retryStateUnavailable": "Einige gespeicherte Filter, deren Umwandlung fehlgeschlagen ist, werden derzeit möglicherweise nicht aufgeführt.",
+    "reasons": {
+      "invalid_json": "Die gespeicherte Regel konnte nicht gelesen werden.",
+      "invalid_filter": "Die Regel enthält ein für Gerätegruppen unzulässiges Feld, einen unzulässigen Operator oder einen unzulässigen Wert.",
+      "partner_group_reference": "Die Regel verweist auf eine partnerweite Gruppe, die eine Organisationsgruppe nicht verwenden kann.",
+      "cycle": "Die Regel verweist auf Gruppen, die ihrerseits auf diesen Filter verweisen.",
+      "id_conflict": "Eine Gerätegruppe mit derselben ID ist bereits vorhanden.",
+      "evaluation_failed": "Die Regel konnte noch nicht ausgewertet werden. Die Auswertung wird automatisch erneut versucht.",
+      "classification_failed": "Dieser gespeicherte Filter konnte nicht geprüft werden. Öffnen Sie ihn im Editor und speichern Sie ihn erneut; wenn er weiterhin hier erscheint, wenden Sie sich an den Support.",
+      "unknown": "Der Filter konnte nicht umgewandelt werden."
+    }
   }
 }

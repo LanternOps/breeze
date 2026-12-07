@@ -682,6 +682,10 @@ const TARGET_GLOBS = [
   'src/components/aiAgents/StopRunControl.tsx',
   'src/components/aiAgents/RunDetailPage.tsx',
   'src/components/aiAgents/RunsListPage.tsx',
+  // #13184 W3a: the shared device group create/edit dialog saves the group and its static membership through runAction.
+  'src/components/devices/DeviceGroupFormDialog.tsx',
+  // #13184 W3a: group Refresh (POST /device-groups/:id/evaluate) goes through runAction.
+  'src/components/devices/GroupEvaluationStatus.tsx',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.
