@@ -983,10 +983,13 @@ it('self-manages trust-page publish and unpublish, and no sibling trust-page rou
 
 describe('Assist writes release the helper read connection before the system transaction', () => {
   const prefix = '/api/v1/helper/requests';
-  it.each(['', '/id/replies', '/id/read'])('opts the POST %s into short DB phases', path => {
+  it.each(['', '/id/replies', '/id/read', '/id/attachments'])('opts the POST %s into short DB phases', path => {
     expect(isSelfManagedDbContextRoute('POST', prefix + path)).toBe(true);
   });
-  it.each([['GET',''], ['GET','/id'], ['POST','/id/attachments']])('retains the ambient context for %s %s', (method, path) => {
+  it('releases the read connection before streaming attachment content', () => {
+    expect(isSelfManagedDbContextRoute('GET', prefix + '/id/attachments/file-id')).toBe(true);
+  });
+  it.each([['GET',''], ['GET','/id'], ['GET','/id/attachments']])('retains the ambient context for %s %s', (method, path) => {
     expect(isSelfManagedDbContextRoute(method!, prefix + path)).toBe(false);
   });
 });

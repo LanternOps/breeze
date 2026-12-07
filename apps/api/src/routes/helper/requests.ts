@@ -1,8 +1,15 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
-import { assistReplySchema, assistRequestCreateSchema } from '@breeze/shared';
+import { Readable } from 'node:stream';
+import { bodyLimit } from 'hono/body-limit';
+import { assistReplySchema, assistRequestCreateSchema, TICKET_ATTACHMENT_LIMITS } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { withDbAccessContext } from '../../db';
+import { bodyLimitOnError } from '../../middleware/bodyLimitGate';
+import { uploadAssistAttachment, getAssistAttachment } from '../../services/assistRequests/attachments';
+import { contentDispositionFor } from '../../services/attachmentFilename';
+import { AttachmentExpiredError, AttachmentStorageError, openBytes } from '../../services/ticketAttachmentStorage';
+import { captureException } from '../../services/sentry';
 import { helperDbAccessContext } from '../../middleware/helperAuth';
 import { spendFromBucket, TOO_MANY_REQUESTS } from '../../middleware/rateLimitBudget';
 import { requestRefusal } from '../../services/assistRequests/availability';
@@ -55,7 +62,7 @@ helperRequestRoutes.post('/', zValidator('json', assistRequestCreateSchema), asy
   }
 });
 
-function perOwnerMinute(bucket: 'view' | 'read', limit: number): MiddlewareHandler {
+function perOwnerMinute(bucket: 'view' | 'read' | 'upload', limit: number): MiddlewareHandler {
   return async (c, next) => {
     const device = c.get('helperDevice');
     const owner = principalRateLimitSuffix(c.get('helperPrincipal')!.principalKey);
@@ -100,4 +107,58 @@ helperRequestRoutes.post('/:id/read', perOwnerMinute('read', 60), idParam, zVali
     c.req.valid('param').id, c.req.valid('json').throughSeq, helperRead(c));
   if (!result) return c.json(missing, 404);
   return 'code' in result ? c.json(result, 409) : c.json(result);
+});
+
+const screenshotTooLarge = bodyLimitOnError('ticket-attachment', TICKET_ATTACHMENT_LIMITS.maxBytes, 'Attachment too large (max 10 MiB)');
+const screenshotBodyLimit = bodyLimit({ maxSize: TICKET_ATTACHMENT_LIMITS.maxBytes, onError: screenshotTooLarge });
+
+const capScreenshot: MiddlewareHandler = async (c, next) => {
+  const declared = c.req.header('Content-Length');
+  if (declared !== undefined) {
+    if (Number(declared) > TICKET_ATTACHMENT_LIMITS.maxBytes) return screenshotTooLarge(c);
+    // Always select Hono's byte-counting stream path, including for a declared length.
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete('Content-Length');
+    c.req.raw = new Request(c.req.raw, { headers });
+  }
+  return screenshotBodyLimit(c, next);
+};
+
+helperRequestRoutes.post('/:id/attachments', perOwnerMinute('upload', 30), idParam, capScreenshot, async c => {
+  const bytes = Buffer.from(await c.req.arrayBuffer());
+  const result = await uploadAssistAttachment(c.get('helperDevice'), c.get('helperPrincipal')!,
+    c.req.valid('param').id.toLowerCase(), bytes, helperRead(c)).catch(error => {
+    if (!(error instanceof AttachmentStorageError)) throw error;
+    captureException(error);
+    return { status: 503, body: { error: 'Attachment storage is unavailable' } } as const;
+  });
+  if (!result) return c.json(missing, 404);
+  if (result.status === 429) c.header('Retry-After', '3600');
+  return c.json(result.body, result.status);
+});
+
+const attachmentParam = zValidator('param', z.object({ id: z.uuid(), attachmentId: z.uuid() }));
+helperRequestRoutes.get('/:id/attachments/:attachmentId', viewBudget, attachmentParam, async c => {
+  const device = c.get('helperDevice');
+  const principal = c.get('helperPrincipal')!;
+  const { id, attachmentId } = c.req.valid('param');
+  const inHelper = helperRead(c);
+  const row = await inHelper(() => getAssistAttachment(device, principal, id.toLowerCase(), attachmentId));
+  if (!row) return c.json(missing, 404);
+  if ('code' in row) return c.json(row, 409);
+  try {
+    const { body, contentLength } = await openBytes(row, { orgId: device.orgId, inContext: inHelper });
+    if (!body) return c.json(missing, 404);
+    return c.body(Buffer.isBuffer(body) ? new Uint8Array(body) : Readable.toWeb(body) as ReadableStream, 200, {
+      'Content-Type': row.contentType,
+      'Content-Length': String(contentLength ?? row.byteSize),
+      'Content-Disposition': contentDispositionFor(row.contentType, row.filename),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+  } catch (error) {
+    if (error instanceof AttachmentExpiredError) return c.json({ code: error.code, error: error.message }, 410);
+    captureException(error);
+    return c.json({ error: 'Attachment storage is unavailable' }, 503);
+  }
 });

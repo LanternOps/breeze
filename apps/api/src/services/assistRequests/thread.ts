@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { AssistRequestThread, AssistThreadMessage } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { ownedRequestConditions, resolveOwnedRequestHead, type RequestDevice, type RequestPrincipal } from './access';
+import { ownedRequestFamily, resolveOwnedRequestHead, type RequestDevice, type RequestPrincipal } from './access';
 import { getOwnedRequestDetail } from './list';
 
 const MAX_MESSAGES = 500;
@@ -28,14 +28,8 @@ export async function getAssistRequestThread(
   if (!head) return null;
   const request = await getOwnedRequestDetail(device, principal, head);
   if (!request) return null;
-  const owner = ownedRequestConditions(device, principal);
   const rows = await db.execute<AssistThreadMessage & Record<string, unknown>>(sql`
-    WITH RECURSIVE family AS (
-      SELECT id, ticket_id FROM assist_requests WHERE id = ${head} AND ${owner}
-      UNION
-      SELECT assist_requests.id, assist_requests.ticket_id FROM assist_requests
-        JOIN family ON family.id = assist_requests.folded_into_request_id WHERE ${owner}
-    ), visible AS (
+    WITH RECURSIVE family AS (${ownedRequestFamily(device, principal, head)}), visible AS (
       SELECT t.id, f.id AS request_id, t.description, t.created_at, t.submitter_name, t.merged_into_ticket_id
       FROM tickets t JOIN family f ON f.ticket_id = t.id
       WHERE t.org_id = ${device.orgId} AND t.deleted_at IS NULL

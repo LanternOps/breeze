@@ -456,6 +456,11 @@ const ROUTE_LEVEL_BODY_LIMITS: Record<
     globalMaxSize: 1 * MB,
     note: 'route limit (32KB) is TIGHTER than the global default, so it applies as written.',
   },
+  'helper/requests.ts': {
+    paths: ['/api/v1/helper/requests/11111111-1111-4111-8111-111111111111/attachments'],
+    globalMaxSize: 10 * MB,
+    note: 'Assist accepts a raw screenshot of up to 10 MiB.',
+  },
   'wispThreads.ts': {
     paths: ['/api/v1/wisp/thread/11111111-1111-4111-8111-111111111111/attachments'],
     globalMaxSize: 6 * MB,

@@ -2,6 +2,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { helperRoutes } from '../../routes/helper';
 import { describe, expect, it, vi } from 'vitest';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { aiSessions, assistRequests, auditLogs, devices, organizations, partners, ticketComments, tickets } from '../../db/schema';
@@ -333,7 +334,6 @@ describe('Assist request summary replies', () => {
       { ...comment, content: 'Removed reply', deletedAt: later },
       { ...comment, content: 'Pending', commentType: 'status_change' },
     ]);
-    const { helperRoutes } = await import('../../routes/helper');
     const { mintPrincipalToken } = await import('../../services/helperPrincipalTokens');
     await getTestDb().update(organizations).set({ settings: { helper: { enabled: true } } })
       .where(eq(organizations.id, f.device.orgId));

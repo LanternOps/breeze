@@ -106,6 +106,10 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
       error: 'Package too large (max 500MB)',
     };
   }
+  // Raw Assist screenshots share the 10 MiB ticket attachment cap.
+  if (/^\/api\/v1\/helper\/requests\/[^/]+\/attachments$/.test(path)) {
+    return { rule: 'ticket-attachment', maxSize: 10 * 1024 * 1024, error: 'Attachment too large (max 10 MiB)' };
+  }
   // Ticket comment attachments (W08 #3902): one multipart file per request,
   // capped at 10 MiB by TICKET_ATTACHMENT_LIMITS.maxBytes and by the
   // ticket_attachments_size_chk CHECK. Without this carve-out every upload
