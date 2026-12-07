@@ -286,7 +286,7 @@ vi.mock('./aiDispatch', async (importOriginal) => ({
 
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
-import { RULE_LESS_GROUP_UPDATE_REFUSAL } from './aiToolSchemasFleet';
+import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
 import type { AiTool } from './aiTools';
 import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/helpers';
 import { listFleetFindings } from './fleetFindings/query';
@@ -418,11 +418,11 @@ describe('manage_groups peripheral reconciliation', () => {
     expect(mockDeleteDeviceGroup).not.toHaveBeenCalled();
   });
 
-  describe('update of a dynamic group that has no rule', () => {
-    const storedGroup = (filterConditions: unknown) => {
+  describe('update and the stored group type and rule', () => {
+    const storedGroup = (filterConditions: unknown, type: 'static' | 'dynamic' = 'dynamic') => {
       vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
         limit: vi.fn().mockResolvedValue([{
-          id: 'group-1', orgId: 'org-1', partnerId: null, siteId: null, name: 'Servers', type: 'dynamic', filterConditions,
+          id: 'group-1', orgId: 'org-1', partnerId: null, siteId: null, name: 'Servers', type, filterConditions,
         }]),
       }) }) } as any);
     };
@@ -466,6 +466,28 @@ describe('manage_groups peripheral reconciliation', () => {
       const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', filterConditions: rule }, auth));
       expect(result).toMatchObject({ success: true });
       expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { filterConditions: rule }, expect.any(Object));
+    });
+
+    it.each([
+      ['null', null],
+      ['a rule', { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] }],
+    ])('a static group with filterConditions %s is refused and nothing is written', async (_label, filterConditions) => {
+      storedGroup(null, 'static');
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed', filterConditions }, auth));
+      expect(result).toEqual({ error: STATIC_GROUP_RULE_REFUSAL });
+      expect(mockUpdateOrgDeviceGroup).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('a static group is renamed without filterConditions', async () => {
+      storedGroup(null, 'static');
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { name: 'Renamed' }, expect.any(Object));
     });
 
     it('a dynamic group with a rule is renamed without filterConditions', async () => {

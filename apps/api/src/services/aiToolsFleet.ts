@@ -2115,8 +2115,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         }
 
         // The assistant does not change a group's type, so a rule for a static
-        // group would never be in effect: refused, as on create.
-        if (existing.type !== 'dynamic' && input.filterConditions !== undefined && input.filterConditions !== null) {
+        // group would never be in effect, and null would remove nothing that
+        // its approval text says leaves: any filterConditions is refused.
+        if (existing.type !== 'dynamic' && input.filterConditions !== undefined) {
           return JSON.stringify({ error: STATIC_GROUP_RULE_REFUSAL });
         }
         // Every save of a dynamic group with no rule removes the rows a former
