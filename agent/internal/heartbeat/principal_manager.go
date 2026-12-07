@@ -12,14 +12,16 @@ import (
 )
 
 type principalConnection struct {
-	delivery  sync.Mutex
-	session   *sessionbroker.Session
-	pinnedKey string
-	lease     *principalLease
-	delivered string
+	delivery     sync.Mutex
+	session      *sessionbroker.Session
+	pinnedKey    string
+	lease        *principalLease
+	delivered    string
+	lastRevision string
 }
 
 type principalLease struct {
+	revision             string // latest revision for the live members of this owner
 	owner                principalOwner
 	members              map[*principalConnection]bool
 	issuance             string
@@ -99,6 +101,7 @@ func (m *principalTokenManager) setMintAllowedLocked(allowed bool) {
 	if !allowed {
 		for _, l := range m.leases {
 			m.retireLocked(l)
+			l.revision = ""
 		}
 		for _, s := range m.ownerStates {
 			s.resetFailures()
@@ -156,6 +159,7 @@ func (m *principalTokenManager) detachLocked(c *principalConnection, resetFailur
 	c.lease = nil
 	delete(l.members, c)
 	if len(l.members) == 0 {
+		l.revision = ""
 		m.retireLocked(l)
 		if s := m.ownerStates[l.owner.key]; resetFailures && s != nil {
 			s.resetFailures()
@@ -179,23 +183,7 @@ func (m *principalTokenManager) sessionClosed(s *sessionbroker.Session) {
 // Synchronize membership and clear expired frames before scheduling one
 // request per owner. The worker rechecks the budget immediately before HTTP.
 func (m *principalTokenManager) reconcile() {
-	for _, s := range m.sessions() {
-		if !eligibleForPrincipalToken(s) {
-			continue
-		}
-		m.mu.Lock()
-		c := m.connections[s]
-		if c == nil && m.mintAllowed && !s.IsClosed() {
-			c = &principalConnection{session: s}
-			m.connections[s] = c
-		}
-		// No account lookup or IPC is needed between delivery and refresh.
-		quiet := c != nil && c.lease != nil && c.lease.token != nil && c.delivered == c.lease.issuance && m.now().Before(c.lease.refreshAt)
-		m.mu.Unlock()
-		if c != nil && !quiet {
-			m.syncConnection(c)
-		}
-	}
+	m.syncConnections(nil)
 	m.mu.Lock()
 	var due []*principalLease
 	generation := m.generation
@@ -224,11 +212,40 @@ func (m *principalTokenManager) reconcile() {
 	m.flushRevokes()
 }
 
+func (m *principalTokenManager) syncConnections(revisions *assistRevisionBlock) {
+	for _, s := range m.sessions() {
+		if !eligibleForPrincipalToken(s) {
+			continue
+		}
+		m.mu.Lock()
+		c := m.connections[s]
+		if c == nil && m.mintAllowed && !s.IsClosed() {
+			c = &principalConnection{session: s}
+			m.connections[s] = c
+		}
+		// The heartbeat records the latest revision under the membership lock.
+		// A fresh connection takes the usual binding path first.
+		if revisions != nil && c != nil && c.lease != nil {
+			if m.mintAllowed && !s.IsClosed() {
+				revisions.update(c.lease)
+			}
+			m.mu.Unlock()
+			continue
+		}
+		quiet := c != nil && c.lease != nil && c.lease.token != nil && c.delivered == c.lease.issuance &&
+			(c.lease.revision == "" || c.lastRevision == c.lease.revision) && m.now().Before(c.lease.refreshAt)
+		m.mu.Unlock()
+		if c != nil && !quiet {
+			m.syncConnection(c, revisions)
+		}
+	}
+}
+
 // syncConnection re-attests the actual receiving connection immediately
 // before copying an owner credential into its frame. It serializes writes
 // for that connection, including clears, without holding the manager lock
 // across directory, file or IPC operations.
-func (m *principalTokenManager) syncConnection(c *principalConnection) {
+func (m *principalTokenManager) syncConnection(c *principalConnection, revisions *assistRevisionBlock) {
 	c.delivery.Lock()
 	defer c.delivery.Unlock()
 	s := c.session
@@ -260,6 +277,11 @@ func (m *principalTokenManager) syncConnection(c *principalConnection) {
 		l.members[c] = true
 	}
 	l := c.lease
+	if revisions != nil && valid {
+		revisions.update(l)
+		m.mu.Unlock()
+		return
+	}
 	if l != nil && l.token != nil && !m.now().Before(l.expiresAt) {
 		m.retireLocked(l)
 	}
@@ -272,6 +294,8 @@ func (m *principalTokenManager) syncConnection(c *principalConnection) {
 		m.mu.Unlock()
 		if changed {
 			_ = s.Close()
+		} else {
+			m.forwardAssistRevision(c)
 		}
 		return
 	}
@@ -306,7 +330,11 @@ func (m *principalTokenManager) syncConnection(c *principalConnection) {
 			log.Warn("assist credential delivery failed; closing session")
 			_ = s.Close()
 			m.sessionClosed(s)
+			return
 		}
+	}
+	if target != "" {
+		m.forwardAssistRevision(c)
 	}
 	if changed {
 		_ = s.Close()
@@ -348,7 +376,7 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 		members = leaseMembers(l)
 		m.mu.Unlock()
 		for _, c := range members {
-			m.syncConnection(c)
+			m.syncConnection(c, nil)
 		}
 		m.flushRevokes()
 		return
@@ -403,7 +431,7 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 	members = leaseMembers(l)
 	m.mu.Unlock()
 	for _, c := range members {
-		m.syncConnection(c)
+		m.syncConnection(c, nil)
 	}
 	m.flushRevokes()
 }
