@@ -8,6 +8,7 @@ import {
   verifyToken,
   verifyPassword,
   rateLimiter,
+  refundRateLimitEntries,
   loginLimiter,
   getRefreshRateLimit,
   getRefreshRateWindowSeconds,
@@ -844,6 +845,14 @@ loginRoutes.post('/logout', authMiddleware, async (c) => {
   return c.json({ success: true });
 });
 
+class RefreshRateLimitStoreUnavailable extends Error {}
+
+function refreshStoreUnavailable(c: Context) {
+  recordFailedLogin('refresh_store_unavailable');
+  c.header('Retry-After', '1');
+  return c.json({ error: 'Service temporarily unavailable' }, 503);
+}
+
 // Refresh token
 loginRoutes.post('/refresh', async (c) => {
   const refreshToken = resolveRefreshToken(c);
@@ -923,12 +932,11 @@ loginRoutes.post('/refresh', async (c) => {
   // an operator at ten page views per minute AND let one wedged tab starve the
   // same person's other devices (#3696).
   const e2eMode = process.env.E2E_MODE === '1' || process.env.E2E_MODE === 'true';
+  const redis = e2eMode ? null : getRedis();
+  const refreshRateKey = `refresh:fam:${payload.fam}`;
+  let admittedEntries: string[] | undefined;
   if (!e2eMode) {
-    const redis = getRedis();
-    if (!redis) {
-      return c.json({ error: 'Service temporarily unavailable' }, 503);
-    }
-    const refreshRateKey = `refresh:fam:${payload.fam}`;
+    if (!redis) return refreshStoreUnavailable(c);
     const refreshRateCheck = await rateLimiter(
       redis,
       refreshRateKey,
@@ -939,8 +947,15 @@ loginRoutes.post('/refresh', async (c) => {
       // advertise below is unhonourable: it is derived from the OLDEST entry,
       // so a client that waits exactly that long can still be rejected by its
       // own queued-up rejections and be pushed further out each time (#3696).
-      { refundOnReject: true }
-    );
+      {
+        refundOnReject: true,
+        onStoreUnavailable: cause => { throw new RefreshRateLimitStoreUnavailable('Refresh limiter unavailable', { cause }); },
+      }
+    ).catch(error => {
+      if (error instanceof RefreshRateLimitStoreUnavailable) return null;
+      throw error;
+    });
+    if (!refreshRateCheck) return refreshStoreUnavailable(c);
     if (!refreshRateCheck.allowed) {
       // Clamp to >=1: `resetAt` can round to 0 when the oldest entry in the
       // sliding window is about to age out, and a `Retry-After: 0` reads as
@@ -959,6 +974,7 @@ loginRoutes.post('/refresh', async (c) => {
         retryAfter
       }, 429);
     }
+    admittedEntries = refreshRateCheck.entries;
   }
 
   // Task 7: the family id comes from the verified JWT claim (`fam`) — it's
@@ -969,7 +985,11 @@ loginRoutes.post('/refresh', async (c) => {
 
   const jtiStatus = await lookupRefreshTokenJti(payload.jti);
   if (jtiStatus === 'unavailable') {
-    return c.json({ error: 'Service temporarily unavailable' }, 503);
+    if (admittedEntries?.length) {
+      // Start the refund before responding and keep the retry deadline independent of Redis.
+      void refundRateLimitEntries(redis, refreshRateKey, admittedEntries).catch(() => {});
+    }
+    return refreshStoreUnavailable(c);
   }
   if (jtiStatus === 'revoked') {
     // Distinguish a benign concurrent/double-fired refresh from a true

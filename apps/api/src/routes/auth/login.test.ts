@@ -1987,6 +1987,7 @@ describe('POST /refresh — per-family rate limiting (#3696)', () => {
     originalE2eMode = process.env.E2E_MODE;
     delete process.env.E2E_MODE;
 
+    vi.mocked(enforceIpAllowlist).mockResolvedValue({ decision: 'allow' });
     vi.mocked(resolveRefreshToken).mockReturnValue('refresh-token');
     vi.mocked(validateCookieCsrfRequest).mockReturnValue(null);
     vi.mocked(db.select).mockReturnValue(selectChain([{
@@ -2054,7 +2055,7 @@ describe('POST /refresh — per-family rate limiting (#3696)', () => {
       120,
       30,
       1,
-      { refundOnReject: true },
+      { refundOnReject: true, onStoreUnavailable: expect.any(Function) },
     );
   });
 
@@ -2067,7 +2068,7 @@ describe('POST /refresh — per-family rate limiting (#3696)', () => {
       60,
       60,
       1,
-      { refundOnReject: true },
+      { refundOnReject: true, onStoreUnavailable: expect.any(Function) },
     );
   });
 
