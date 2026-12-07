@@ -67,3 +67,15 @@ export async function resolveOwnedRequestHead(device: RequestDevice, principal: 
   `);
   return head?.id ?? null;
 }
+
+/** Current head and all of its folded requests, scoped at every step. */
+export function ownedRequestFamily(device: RequestDevice, principal: RequestPrincipal, head: string) {
+  const owner = ownedRequestConditions(device, principal);
+  return sql`SELECT assist_requests.id, assist_requests.ticket_id FROM assist_requests
+    JOIN tickets t ON t.id = assist_requests.ticket_id AND t.org_id = assist_requests.org_id
+      AND t.deleted_at IS NULL AND t.merged_into_ticket_id IS NULL
+    WHERE assist_requests.id = ${head} AND folded_into_request_id IS NULL AND ${owner}
+    UNION
+    SELECT assist_requests.id, assist_requests.ticket_id FROM assist_requests
+    JOIN family ON family.id = assist_requests.folded_into_request_id WHERE ${owner}`;
+}

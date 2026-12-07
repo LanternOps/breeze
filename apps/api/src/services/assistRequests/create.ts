@@ -32,7 +32,7 @@ export async function insertAssistRequest(
   }).returning({ id: assistRequests.id });
   const request = row && await getOwnedRequestSummary(device, principal, row.id);
   if (!request) throw new Error('Created Assist request is missing');
-  return { request, audit };
+  return { request, ticketId: ticket.id, audit };
 }
 
 async function replay(device: RequestDevice, principal: RequestPrincipal, clientNonce: string) {

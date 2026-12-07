@@ -58,6 +58,9 @@ func TestOwnerKey_Windows_UsesSIDNotClientUsername(t *testing.T) {
 	if !ok {
 		t.Fatal("verified console session should get an owner key")
 	}
+	if !OwnerKeyPattern.MatchString(key) {
+		t.Fatal("expected the account key to match the shared owner-key pattern")
+	}
 	if key != "win:"+testSID || kind != OwnerKindWindowsSID {
 		t.Fatalf("key/kind = %q/%q, want win:<SID>/windows_sid", key, kind)
 	}
@@ -91,6 +94,9 @@ func TestOwnerKey_Darwin_UsesGeneratedUID(t *testing.T) {
 	}
 	if asked != "alice" {
 		t.Fatalf("dscl asked for %q, want the account resolved from the kernel uid", asked)
+	}
+	if !OwnerKeyPattern.MatchString(key) {
+		t.Fatal("expected the account key to match the shared owner-key pattern")
 	}
 	if key != "mac:5D0F7A62-3C1E-4C0B-9A6E-2B1F4E7D8C90" || kind != OwnerKindMacOSGUID || display != "alice" {
 		t.Fatalf("got %q %q %q", key, kind, display)
@@ -155,6 +161,9 @@ func mustLinuxKey(t *testing.T, b *Broker, s *Session) string {
 	key, kind, display, ok := b.OwnerKeyForSession(s)
 	if !ok {
 		t.Fatal("expected an owner key")
+	}
+	if !OwnerKeyPattern.MatchString(key) {
+		t.Fatal("expected the account key to match the shared owner-key pattern")
 	}
 	if kind != OwnerKindLinuxUID || !strings.HasPrefix(key, "lin:1000:") || display != "alice" && display != "bob" {
 		t.Fatalf("got %q %q %q", key, kind, display)

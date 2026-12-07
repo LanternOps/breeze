@@ -281,6 +281,7 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/support': 'own account: emails support as caller; rate limited, no tenant data written',
   // routes/helper/requests.ts
   'POST /api/v1/helper/requests': 'device credential: Assist per-person credential and install ownership',
+  'POST /api/v1/helper/requests/:id/attachments': 'device credential: Assist per-person credential and install ownership',
   'POST /api/v1/helper/requests/:id/read': 'device credential: Assist per-person credential and install ownership',
   'POST /api/v1/helper/requests/:id/replies': 'device credential: Assist per-person credential and install ownership',
   // routes/helper/index.ts

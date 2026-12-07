@@ -860,7 +860,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   - `from` is `'you'` for `author_type = 'assist'`, else `'staff'`. `authorName` for staff is the technician's display name.
   - Reading a folded ID returns the owned head in `request` and the family's public messages (§5.2).
   - The response window holds up to 500 messages, including the opening description and the newest 499 other visible messages in chronological order. `truncated` is true when older messages fall outside that window. A matching `since` cursor returns the following messages. A cursor outside the current window returns the window.
-  - The list and thread GETs share a limit of 120 views per minute per device and owner.
+  - The list, thread and attachment download GETs share a limit of 120 views per minute per device and owner.
 - `POST /helper/requests/:id/replies` uses the system-context transaction of Task 24. Verify the current device binding under `FOR SHARE`, then lock the ticket and its owned request row in that order.
   - Verify the current device binding under `FOR SHARE` before taking the ticket lock, then re-check the request ownership under lock. This order matches the device move.
   - Insert the comment with `authorType: 'assist'`, `isPublic: true`, `authorName: assistDisplayName(principal.displayUsername)`, `originPrincipalKind: 'user'` and `client_nonce`. The outbox row (`writeTicketCommentedOutbox`, `apps/api/src/services/ticketService.ts:461`) is written in the same transaction; the queue event follows the commit, as `announceCustomerComment` does (`:492`). It never calls `addTicketComment`, so it never stamps first response.
@@ -973,11 +973,13 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - `ticket_attachments.assist_request_id uuid` (FK `assist_requests(id) ON DELETE SET NULL`), with a partial index on `(assist_request_id, created_at) WHERE comment_id IS NULL`. `uploaded_by_user_id` is already nullable and stays null for these rows; `ticket_attachments_import_shape_chk` constrains only imported rows and is not changed. The job that reaps pending uploads after 24 hours must reap these too.
-- `POST /helper/requests/:id/attachments`: raw bytes, `Content-Type` one of `image/jpeg`, `image/png`, `image/webp`; at most 10 MiB; type decided by `sniffAttachmentMime` (`apps/api/src/services/attachmentSniff.ts:13`), never the header. Stored through `putBytes` (`apps/api/src/services/ticketAttachmentStorage.ts`) with `assist_request_id` set and `comment_id` null. → `201 { id, filename, contentType, byteSize }`.
-- A reply claims its attachments in one statement, inside the reply's transaction: `UPDATE ticket_attachments SET comment_id = …, attached_at = now() WHERE id = ANY(…) AND assist_request_id = <request> AND ticket_id = <ticket> AND org_id = <org> AND comment_id IS NULL`. If fewer rows change than ids were sent, the whole reply is refused.
-- The new column gets an export-policy class (`included`).
-- `GET /helper/requests/:id/attachments/:attachmentId` serves the bytes only when the attachment's comment is public, not deleted and on a ticket of this request (or a row folded into it), or when it is this request's own pending upload.
-- Limits per owner: 20 files and 50 MiB per hour.
+- `POST /helper/requests/:id/attachments` accepts raw bytes. `sniffAttachmentMime` identifies JPEG, PNG or WebP. The file may be at most 10 MiB, 16,384 pixels on each side and 100 megapixels. Store through `putBytes` with `assist_request_id` set and `comment_id` null. Each successful upload creates an attachment and returns `201 { id, filename, contentType, byteSize }`.
+- Upload errors carry human-readable `error` text and a machine-readable `code`. Return `413 too_large` for byte size, `413 dimensions_too_large` for dimensions, `415 unsupported_type` for unsupported bytes or an unreadable image header, `429 rate_limited` for exhausted allowance and `503 storage_unavailable` when the allowance or object store is unavailable. Send `Retry-After` on 429 and `Retry-After: 30` when the allowance store is unavailable.
+- Allow 30 upload attempts per minute per person on a device. Admit each upload against both rolling-hour allowances atomically. Each person on a device has 20 files and 50 MiB. The device shares 60 files and 150 MiB across its owners.
+- In the reply transaction, claim every named attachment in one statement matching its ID, source request, source ticket, organization and pending state. A partial match rolls back the reply. An attachment-only reply creates a public comment with empty text. A closed-request reply returns `201 { request }` with the new head and attaches the images to its ticket. Download through the new request ID.
+- A replay of an accepted reply nonce returns the accepted reply and preserves the original attachment set. To attach another pending image, send a new reply with a fresh nonce.
+- The new column has tenant export classification `included`.
+- `GET /helper/requests/:id/attachments/:attachmentId` serves the head’s own pending uploads and attachments on visible public comments of the head or its folded members. The member’s ticket must be visible. Downloads share the 120-per-minute view budget with list and thread reads. The thread lists attachments only on public replies.
 
 - [ ] **Red:** `a PDF is refused even with an image content type`; `an 11 MiB upload is refused`; `a reply cannot claim another request's pending attachment`; `a reply naming one missing attachment is refused and claims none`; `a closed-request reply with a screenshot attaches it to the new ticket`; `an attachment on an internal note is never served to the requester`; `owner B cannot download owner A's attachment`; `the 21st upload in an hour is rate limited`; `a technician sees the requester's image in the ticket feed`; `a pending requester upload older than 24 hours is reaped`.
 - [ ] **Run** → FAIL. **Green** → **Run** → PASS; export-policy integration suite → PASS; `pnpm db:check-drift` → clean.
@@ -994,7 +996,10 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - `#[tauri::command] fn capture_available(window) -> bool`. On macOS it is `CGPreflightScreenCaptureAccess()`; Assist never asks for the permission. On Linux under Wayland it is false.
 - `prepareImage(file: Blob): Promise<{ blob: Blob; contentType: 'image/png' | 'image/jpeg'; width: number; height: number }>` scales the long side down to 2560 px and re-encodes as JPEG at quality 0.85 when the result would exceed 4 MiB.
 - The picker shows the image for approval with `Attach` and `Remove` before anything is uploaded. Paste and drop work wherever the picker is shown.
-- Form flow: create the request, upload, then reply with the attachment. If the upload or the reply fails, the thread opens with `Your request was sent. The screenshot was not.` and a `Try again` button that reuses the same image and nonce.
+- Create the request once, upload the approved image, then send the reply. If the upload or reply fails, open the thread with `Your request was sent. The screenshot was not.` and a `Try again` button. Assist keeps pending attachment IDs between upload and reply. The thread lists attachments on public replies only. An attachment-only reply creates a public comment with empty text.
+- Each upload creates a new ID. Once Assist has that ID, `Try again` sends only the reply with the same ID and nonce. A replay returns the accepted reply with its original attachments. A subsequent reply that must attach a pending image uses a new nonce.
+- On a closed request, `201 { request }` identifies the new head. Show that thread and use its request ID to download attachments from the new ticket. Downloads share the list and thread budget of 120 views per minute.
+- Assist switches on the upload response’s `code`. Handle `413 too_large`, `413 dimensions_too_large`, `415 unsupported_type`, `429 rate_limited` and `503 storage_unavailable`. Honor `Retry-After` on 429 and the 30-second retry delay for allowance-store outages. The API identifies PNG, JPEG and WebP from their bytes and accepts up to 10 MiB, 16,384 pixels per side and 100 megapixels. The rolling-hour allowances are 20 files and 50 MiB per person on a device and 60 files and 150 MiB for everyone on the device.
 
 - [ ] **Spike first (half a day):** confirm `xcap` passes the supply-chain review and captures on Windows 11, macOS with and without the permission, and X11. If it fails either check, ship this task with paste and drop only, drop `capture.rs`, and open a follow-up for capture through the agent's user helper.
 - [ ] **Red:**
@@ -1242,6 +1247,18 @@ These replace the text of the tasks named. Each came from the wave's independent
 1. Each request stores the ownership epoch it was sent under (Task 23). The epoch is part of nonce uniqueness and ticket merge eligibility. A merge across ownership epochs returns `MERGE_ASSIST_OWNER_MISMATCH`. Task 24’s `ownedRequestConditions` requires `origin_ownership_epoch = device.ownershipEpoch`.
 
 *Open for Todd:* Should a person’s request list carry across a device org move or an org merge? Today a new ownership epoch starts a new list. The tickets move with the device and stay visible to technicians.
+
+### Plan calls made during W06 (2026-12-07)
+
+1. **Upload responses (Tasks 28, 29).** Assist switches on `code`. Size and dimension refusals return `413 too_large` and `413 dimensions_too_large`. Unsupported bytes and unreadable headers return `415 unsupported_type`. An exhausted allowance returns `429 rate_limited`. An unavailable allowance or object store returns `503 storage_unavailable`. Each carries human-readable `error` text.
+2. **Rolling upload allowances (Tasks 28, 29).** A person on a device may upload 20 files and 50 MiB per hour. Everyone on that device shares 60 files and 150 MiB per hour. Each 429 carries `Retry-After`.
+3. **Upload retries (Task 29).** Each successful upload creates an attachment ID. Once Assist has that ID, it retries only the reply.
+4. **Reply retries (Task 29).** Replaying an accepted nonce returns the accepted reply with its original attachment set. Use a fresh nonce for a new reply that must attach a pending image.
+5. **Closed requests (Task 29).** A reply on a closed request returns `201 { request }` with the new head. Attachments belong to the new ticket and download through the new request ID.
+6. **Pending images (Task 29).** The thread lists attachments on public replies only. Assist keeps its own pending IDs between upload and reply.
+7. **Download budget (Task 29).** Downloads share the 120-per-minute view budget with the request list and thread.
+8. **Image limits (Tasks 28, 29).** Identify PNG, JPEG and WebP from the bytes. Accept up to 10 MiB, 16,384 pixels on each side and 100 megapixels.
+9. **Attachment-only replies (Tasks 28, 29).** Store a public comment with empty text when a reply carries only attachments.
 
 ## Plan calls (differences from the spec, for review)
 
