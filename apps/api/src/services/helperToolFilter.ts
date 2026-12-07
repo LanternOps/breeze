@@ -68,15 +68,21 @@ const TOOL_WHITELIST: Record<HelperPermissionLevel, readonly string[]> = {
   extended: EXTENDED_TOOLS,
 };
 
-/** Session-local display tools supplied by the authenticated helper MCP factory. */
+/** Helper-local tools run outside the pre/post tool hooks by design. They may only display content. */
 export const HELPER_LOCAL_TOOL_TIERS = { propose_request: 1 } as const;
+
+export function helperSupportsRequestProposal(capabilities: readonly string[] | undefined): boolean {
+  return capabilities?.includes('request_proposal') === true;
+}
 
 /** Only offered tier-one helper tools may use the display-only dispatch path. */
 export function helperDisplayToolAllowed(
   toolName: keyof typeof HELPER_LOCAL_TOOL_TIERS,
   allowedTools: readonly string[] | undefined,
+  capabilities: readonly string[] | undefined,
 ): boolean {
-  return HELPER_LOCAL_TOOL_TIERS[toolName] === 1
+  return helperSupportsRequestProposal(capabilities)
+    && HELPER_LOCAL_TOOL_TIERS[toolName] === 1
     && !BLOCKED_TOOLS.has(toolName)
     && isAllowedForSession(toolName, allowedTools ?? []);
 }

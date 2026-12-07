@@ -16,7 +16,6 @@ import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext
 import { aiSessions, aiMessages, deviceHardware, devices } from '../../db/schema';
 import { streamingSessionManager } from '../../services/streamingSessionManager';
 import { createProposeRequestTool } from '../../services/assistRequests/proposeTool';
-import { resolvePromptIdentity } from '../../services/promptIdentity';
 import { buildHelperSystemPrompt } from '../../services/helperAiAgent';
 import {
   clientToolsSchema,
@@ -29,7 +28,13 @@ import {
   CLIENT_DECLARED_MCP_SERVER_NAME,
   type ClientToolDeclaration,
 } from '../../services/clientSessionTools';
-import { getHelperAllowedMcpToolNames, getHelperAllowedTools, helperDisplayToolAllowed, type HelperPermissionLevel } from '../../services/helperToolFilter';
+import {
+  getHelperAllowedMcpToolNames,
+  getHelperAllowedTools,
+  helperDisplayToolAllowed,
+  helperSupportsRequestProposal,
+  type HelperPermissionLevel,
+} from '../../services/helperToolFilter';
 import { createBreezeMcpServer } from '../../services/aiAgentSdkTools';
 import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { sanitizeUserMessage } from '../../services/aiInputSanitizer';
@@ -118,15 +123,21 @@ function helperMcpServerFactory(
   clientTools: ClientToolDeclaration[],
   sessionId: string,
   canPropose: (() => Promise<boolean>) | undefined,
+  capabilities: readonly string[] | undefined,
 ): NonNullable<Parameters<typeof streamingSessionManager.getOrCreate>[8]> {
   const onlyTools = new Set(getHelperAllowedTools(level));
   return (getAuth, onPreToolUse, onPostToolUse, getSession) => {
-    const proposal = canPropose ? createProposeRequestTool(sessionId, async () => {
-      const session = getSession();
-      const permitted = await canPropose();
-      return permitted && session.state === 'processing' && streamingSessionManager.get(sessionId) === session
-        && helperDisplayToolAllowed('propose_request', session.allowedTools);
-    }, event => getSession().eventBus.publish(event)) : undefined;
+    const proposal = canPropose ? createProposeRequestTool(
+      sessionId,
+      async () => {
+        const session = getSession();
+        const permitted = await canPropose();
+        return permitted && session.state === 'processing' && streamingSessionManager.get(sessionId) === session
+          && helperDisplayToolAllowed('propose_request', session.allowedTools, capabilities);
+      },
+      event => getSession().eventBus.publish(event),
+      () => getSession().eventBus.hasHelperSubscriber(),
+    ) : undefined;
     if (clientTools.length) {
       return {
         name: CLIENT_DECLARED_MCP_SERVER_NAME,
@@ -143,22 +154,22 @@ function helperMcpServerFactory(
   };
 }
 
-async function helperChatPrompt(c: Context, permissionLevel: HelperPermissionLevel, hasClientTools: boolean) {
+function helperChatPrompt(
+  c: Context, permissionLevel: HelperPermissionLevel, hasClientTools: boolean, requestsAvailable = false,
+) {
   const device = c.get('helperDevice');
-  const identity = await resolvePromptIdentity(device.orgId);
-  const requestsAvailable = Boolean(c.get('helperCanProposeRequest'));
-  const systemPrompt = buildHelperSystemPrompt({
+  return buildHelperSystemPrompt({
     hostname: device.hostname, deviceId: device.id, orgId: device.orgId, permissionLevel,
     osType: device.osType, osVersion: device.osVersion, agentVersion: device.agentVersion,
-    hasClientTools, partnerName: identity?.partnerName, requestsAvailable,
+    hasClientTools, partnerName: c.get('helperPromptPartnerName'), requestsAvailable,
   });
-  return { systemPrompt, requestsAvailable };
 }
 
 async function runHelperPreFlight(
   sessionId: string,
   content: string,
   c: Context,
+  requestsAvailable: boolean,
 ): Promise<
   | { ok: true; session: typeof aiSessions.$inferSelect; sanitizedContent: string; systemPrompt: string; maxBudgetUsd: number | undefined; allowedTools: string[]; permissionLevel: HelperPermissionLevel; clientTools: ClientToolDeclaration[]; model: ResolvedModel }
   | { ok: false; error: string; status: number; code?: ResolveFailureReason; billingCode?: AiDenialClientCode }
@@ -259,7 +270,7 @@ async function runHelperPreFlight(
   const clientTools = clientToolsFromSession(session);
   const hasClientTools = clientTools.length > 0;
 
-  const { systemPrompt, requestsAvailable } = await helperChatPrompt(c, permissionLevel, hasClientTools);
+  const systemPrompt = helperChatPrompt(c, permissionLevel, hasClientTools, requestsAvailable);
   const allowedTools = hasClientTools
     ? clientDeclaredToolMcpNames(clientTools, requestsAvailable)
     : getHelperAllowedMcpToolNames(permissionLevel, requestsAvailable);
@@ -318,7 +329,7 @@ helperRoutes.post(
     const clientTools = body.clientTools ?? [];
     const hasClientTools = clientTools.length > 0;
 
-    const { systemPrompt } = await helperChatPrompt(c, permissionLevel, hasClientTools);
+    const systemPrompt = helperChatPrompt(c, permissionLevel, hasClientTools);
 
     // #6473 — mirrors createSession in services/aiAgent.ts: without this,
     // Helper-originated sessions also fell back to the ai_sessions schema
@@ -375,12 +386,15 @@ helperRoutes.post(
   requireAssistant,
   zValidator('json', z.object({
     content: z.string().min(1).max(10000),
+    capabilities: z.array(z.string().regex(/^[a-z_]{1,64}$/)).max(16).optional()
+      .describe('Capabilities supported by the Assist client for this turn. Include request_proposal to display support request cards. Only recognized capabilities affect the turn.'),
   })),
   async (c) => {
     const device = c.get('helperDevice');
     const auth = c.get('auth');
     const sessionId = c.req.param('id');
-    const { content } = c.req.valid('json');
+    const { content, capabilities } = c.req.valid('json');
+    const canPropose = helperSupportsRequestProposal(capabilities) ? c.get('helperCanProposeRequest') : undefined;
 
     // #3127: this route is registered in selfManagedDbContextRoutes, so
     // helperAuth holds no request transaction across the handler. Each DB phase
@@ -395,7 +409,7 @@ helperRoutes.post(
       runOutsideDbContext(() => withDbAccessContext(helperDbContext, fn));
 
     // Pre-flight checks
-    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, c));
+    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, c, Boolean(canPropose)));
     if (!preflight.ok) {
       if (preflight.code) {
         return c.json({ error: preflight.error, code: preflight.code, recoverable: true }, preflight.status as 409);
@@ -409,7 +423,7 @@ helperRoutes.post(
     const { session: dbSession, sanitizedContent, systemPrompt, allowedTools, permissionLevel, clientTools, model } = preflight;
     const binding = turnBindingFrom(model);
 
-    const mcpServerFactory = helperMcpServerFactory(permissionLevel, clientTools, sessionId, c.get('helperCanProposeRequest'));
+    const mcpServerFactory = helperMcpServerFactory(permissionLevel, clientTools, sessionId, canPropose, capabilities);
 
     const priorSession = streamingSessionManager.get(sessionId);
     if (priorSession?.state === 'processing') {
@@ -551,6 +565,7 @@ helperRoutes.post(
     const { activeSession, events } = dispatch;
 
     return streamSSE(c, async (stream) => {
+      stream.onAbort(() => activeSession.eventBus.unsubscribe(subscriptionId));
       try {
         for await (const event of events) {
           await stream.writeSSE({

@@ -363,6 +363,21 @@ describe('tool_result pairing by the SDK tool_use_id (#7931)', () => {
 });
 
 describe('Assist request proposal transcript', () => {
+  it('delivers a proposal-only assistant message through the live card alone', async () => {
+    const name = 'mcp__breeze__propose_request';
+    const id = 'proposal-only';
+    const block = { type: 'tool_use', id, name, input: { subject: 'Printer', summary: 'Tray jam after restart' } };
+    const session = await runTurn('assist-proposal-only', [
+      { msg: { type: 'stream_event', event: { type: 'content_block_start', content_block: block } } },
+      { msg: { type: 'assistant', message: { content: [block], usage: { input_tokens: 9, output_tokens: 4 } } } },
+      { msg: userToolResultMessage(id, 'Shown to the person.') },
+      { msg: RESULT_MSG },
+    ], { model: makeResolvedModel('platform', { surface: 'helper' }) });
+    expect(insertedRows.filter(row => row.role)).toEqual([]);
+    expect(session.eventBus.getReplayEvents().filter(event => event.type.startsWith('tool_'))).toEqual([]);
+    expect(flagUpdates()).toEqual([]);
+  });
+
   it.each(['breeze', 'client_tools'])('keeps the %s proposal in the live card and preserves ordinary assistant text and usage', async (serverName) => {
     const name = `mcp__${serverName}__propose_request`;
     const id = 'proposal-tool-use';

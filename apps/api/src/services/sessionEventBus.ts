@@ -241,6 +241,15 @@ export class SessionEventBus {
     return this.seq;
   }
 
+  hasHelperSubscriber(): boolean {
+    // The Assist stream ends at the queued done event.
+    if (this.doneSeen) return false;
+    for (const subscriber of this.subscribers.values()) {
+      if (subscriber.kind === 'helper') return true;
+    }
+    return false;
+  }
+
   get subscriberCount(): number {
     return this.subscribers.size;
   }

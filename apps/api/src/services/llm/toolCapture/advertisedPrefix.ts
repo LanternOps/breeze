@@ -48,7 +48,8 @@ const MEASURED_PROFILES: readonly MeasuredProfile[] = ['minimal', 'standard', 'f
  */
 export const PREFIX_SURFACE_SOURCES: Readonly<Partial<Record<ProfiledSurface, readonly CaptureSurfaceId[]>>> = Object.freeze({
   chat: ['chat'],
-  helper: ['helper-basic', 'helper-standard', 'helper-extended'],
+  helper: ['helper-basic', 'helper-standard', 'helper-extended',
+    'helper-basic-requests', 'helper-standard-requests', 'helper-extended-requests'],
   script_builder: ['script-builder'],
   // #13236 W1: the whole-catalog grant is the largest `full` agent variant.
   ai_agents: ['agent-full-remediation', 'agent-full-whole-catalog', 'agent-analysis'],

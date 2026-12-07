@@ -6519,6 +6519,6 @@ export function breezeServerTools(
   );
 
   const registered = [...boundTools, ...wrappedExtraTools.filter((t) => admit(t.name))];
-  if (options?.helperRequestProposal) registered.push(options.helperRequestProposal);
+  if (options?.helperRequestProposal) registered.push(options.helperRequestProposal as SdkTool);
   return registered;
 }

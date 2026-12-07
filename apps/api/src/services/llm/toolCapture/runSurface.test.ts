@@ -82,14 +82,30 @@ describe('runSurfaceCapture', () => {
       expect(getCaptureSystemPrompt(surface)).not.toContain('## Available Tools by Domain');
       queryMock.mockReturnValueOnce(messages([]));
       const capture = await runSurfaceCapture({ ...baseOpts, surface });
-      expect(capture.registeredToolNames).toContain('propose_request');
-      const registry = queryMock.mock.lastCall![0].options.mcpServers.breeze.instance._registeredTools;
-      expect(registry.propose_request).toBeDefined();
-      const result = await registry.propose_request.handler({ subject: 'Printer', summary: 'Offline' }, {});
-      expect(result.isError).toBe(true);
+      expect(capture.registeredToolNames).not.toContain('propose_request');
       expect(queryMock.mock.lastCall![0].options.systemPrompt).toBe(expected);
     },
   );
+
+  it('registers the offered proposal with a deny-bound capture handler', async () => {
+    const surface = CAPTURE_SURFACES['helper-basic-requests'];
+    expect(surface).toBeDefined();
+    queryMock.mockReturnValueOnce(messages([]));
+    const capture = await runSurfaceCapture({ ...baseOpts, surface });
+    expect(capture.registeredToolNames).toContain('propose_request');
+    const registry = queryMock.mock.lastCall![0].options.mcpServers.breeze.instance._registeredTools;
+    expect(registry.propose_request).toBeDefined();
+    const result = await registry.propose_request.handler({ subject: 'Printer', summary: 'Offline' }, {});
+    expect(result.isError).toBe(true);
+  });
+
+  it('reserves proposals for personal Assist sessions when capturing technician chat', async () => {
+    queryMock.mockReturnValueOnce(messages([]));
+    const capture = await runSurfaceCapture({ ...baseOpts, surface: CAPTURE_SURFACES.chat });
+    const options = queryMock.mock.lastCall![0].options;
+    expect(capture.registeredToolNames).not.toContain('propose_request');
+    expect(options.allowedTools).not.toContain('mcp__breeze__propose_request');
+  });
 
   it('sends the production full agent prompt with synthetic context', async () => {
     const surface = CAPTURE_SURFACES['agent-full'];

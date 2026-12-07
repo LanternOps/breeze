@@ -15,7 +15,6 @@ vi.mock('../../db', async original => ({
 vi.mock('../../services/aiModels/sessionModel', () => ({
   chooseSessionModel: async () => ({ model: 'test', offeringId: 'off', offeringPartnerId: 'partner', options: null }),
 }));
-vi.mock('../../services/promptIdentity', () => ({ resolvePromptIdentity: async (_orgId: string) => null }));
 vi.mock('../../services/helperPermissions', () => ({ resolveHelperPermissionLevelForDevice: async () => 'basic' }));
 vi.mock('../../services/effectiveSettings', async original => ({
   ...await original<typeof import('../../services/effectiveSettings')>(), getEffectiveAiBudget: async () => ({ maxTurnsPerSession: 10 }),

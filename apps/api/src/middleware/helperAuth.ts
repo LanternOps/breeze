@@ -9,6 +9,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { createHash } from 'crypto';
 import { and, eq, or } from 'drizzle-orm';
+import { captureException } from '../services/sentry';
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { devices, organizations } from '../db/schema';
@@ -18,7 +19,7 @@ import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
 import { PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
-import { isPrincipalToken, lookupLivePrincipalToken } from '../services/helperPrincipalTokens';
+import { isPrincipalToken, lookupLivePrincipalToken, type HelperPrincipalRow } from '../services/helperPrincipalTokens';
 import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
 import { assistRequestsAvailability } from '../services/assistRequests/availability';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
@@ -40,10 +41,13 @@ export interface HelperDevice {
 declare module 'hono' {
   interface ContextVariableMap {
     helperDevice: HelperDevice;
+    allowAssistPrincipal: boolean;
+    helperPrincipal: Pick<HelperPrincipalRow, 'id' | 'principalKey' | 'principalKind' | 'displayUsername'> | null;
     /** Effective Helper enabled setting for the device, resolved by helperAuth. */
     helperEnabled: boolean;
     /** The device's effective Helper settings (#13240: the Assist fields for /helper/config). */
     helperSettings: HelperSettings;
+    helperPromptPartnerName?: string;
     /** Read-only recheck used by the personal chat tool at display time. */
     helperCanProposeRequest?: () => Promise<boolean>;
   }
@@ -270,6 +274,16 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   };
 
   c.set('auth', syntheticAuth);
+
+  if (isChatTurn && settings.assistantEnabled !== false) {
+    try {
+      const { resolveDevicePromptIdentity } = await import('../services/promptIdentity');
+      const identity = await resolveDevicePromptIdentity({ deviceId: device.id, orgId: device.orgId, partnerId: device.partnerId });
+      if (identity.state === 'set' && identity.partnerName) c.set('helperPromptPartnerName', identity.partnerName);
+    } catch (error) {
+      captureException(error, c, { service: 'helperPromptIdentity', orgId: device.orgId });
+    }
+  }
 
   // #3127 — the chat message-send route owns its DB context (it waits on a
   // blocked turn between two short ones; see selfManagedDbContextRoutes.ts), so

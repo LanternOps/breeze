@@ -113,9 +113,7 @@ vi.mock('../../services/helperSettings', () => ({
   buildHelperConfigUpdate: vi.fn(async () => ({ enabled: true })),
 }));
 
-vi.mock('../../services/helperAiAgent', () => ({
-  buildHelperSystemPrompt: vi.fn(() => 'helper system prompt'),
-}));
+vi.mock('../../services/helperAiAgent', { spy: true });
 
 vi.mock('../../services/streamingSessionManager', () => ({
   streamingSessionManager: {
@@ -220,11 +218,11 @@ vi.mock('../../services/serviceManagement', async original => ({
 }));
 vi.mock('../../services/promptIdentity', async original => ({
   ...await original<typeof import('../../services/promptIdentity')>(),
-  resolvePromptIdentity: vi.fn<typeof import('../../services/promptIdentity').resolvePromptIdentity>(),
+  resolveDevicePromptIdentity: vi.fn<typeof import('../../services/promptIdentity').resolveDevicePromptIdentity>().mockResolvedValue({ state: 'cleared' }),
 }));
 import { lookupLivePrincipalToken } from '../../services/helperPrincipalTokens';
 import { getServiceManagementMode } from '../../services/serviceManagement';
-import { resolvePromptIdentity } from '../../services/promptIdentity';
+import { resolveDevicePromptIdentity } from '../../services/promptIdentity';
 import { SessionEventBus } from '../../services/sessionEventBus';
 import { createClientDeclaredMcpServer } from '../../services/clientSessionTools';
 import type { ActiveSession } from '../../services/streamingSessionManager';
@@ -314,7 +312,13 @@ describe('helper routes permission derivation', () => {
     { principal: true, rollout: 'on', show: false, mode: 'native', client: false, offered: false },
     { principal: true, rollout: 'on', show: true, mode: 'off', client: false, offered: false },
     { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, removeFromTurn: true },
-  ] as const)('personal offer and stream for $principal/$rollout/$show/$mode/client=$client', async scenario => {
+    ...(['basic', 'standard', 'extended'] as const).map(level => ({
+      principal: true, rollout: 'on', show: true, mode: 'native' as const, client: false, offered: false, level,
+      capabilities: undefined,
+    })),
+    { principal: true, rollout: 'on', show: true, mode: 'native', client: true, offered: false, capabilities: ['future_card'] },
+    { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, disconnect: true },
+  ] as const)('personal offer and stream for $principal/$rollout/$show/$mode/client=$client (case %#)', async scenario => {
     vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
     vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', scenario.rollout);
     try {
@@ -325,9 +329,9 @@ describe('helper routes permission derivation', () => {
       vi.mocked(getServiceManagementMode).mockResolvedValue(scenario.mode);
       const policy = { enabled: true, showRequestSupport: scenario.show, showDeviceInfo: true, showOpenPortal: false };
       vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(policy);
-      vi.mocked(resolvePromptIdentity).mockResolvedValueOnce({ partnerName: 'Example MSP', partnerNameStatus: 'usable',
-        partnerId: 'partner-1', orgId: 'org-1', scopeId: 'scope' });
-      vi.mocked(resolveHelperPermissionLevelForDevice).mockResolvedValueOnce('basic');
+      vi.mocked(resolveDevicePromptIdentity).mockResolvedValueOnce({ state: 'set', partnerName: 'Example MSP',
+        partnerId: 'partner-1', scopeId: 'scope' });
+      vi.mocked(resolveHelperPermissionLevelForDevice).mockResolvedValueOnce('level' in scenario ? scenario.level : 'basic');
       mockHelperAuthDevice();
       vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{
         id: 'session-1', orgId: 'org-1', turnCount: 0, maxTurns: 50, status: 'active', title: 'Test chat',
@@ -338,6 +342,7 @@ describe('helper routes permission derivation', () => {
       let proposal: ReturnType<typeof import('../../services/assistRequests/proposeTool').createProposeRequestTool> | undefined;
       const active = { breezeSessionId: 'session-1', eventBus, state: 'processing',
         inputController: { pushMessage: async (_content: string) => {
+          if ('disconnect' in scenario) return;
           try {
             if (proposal) await proposal.handler({ subject: 'Printer offline', summary: 'Restarted the printer.', wantsPerson: true }, {});
           } finally {
@@ -362,15 +367,24 @@ describe('helper routes permission derivation', () => {
       vi.mocked(streamingSessionManager.tryTransitionToProcessing).mockReturnValueOnce(true);
       const res = await app.request('/helper/chat/sessions/session-1/messages', {
         method: 'POST', headers: { Authorization: scenario.principal ? 'Bearer brz_p_test' : 'Bearer brz_agent_test',
-          'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Please help' }),
+          'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Please help',
+            capabilities: 'capabilities' in scenario ? scenario.capabilities : ['request_proposal'] }),
       });
-      const wire = await res.text();
       expect(res.status).toBe(200);
-      expect(resolvePromptIdentity).toHaveBeenCalledWith('org-1');
+      if ('disconnect' in scenario) {
+        await res.body!.cancel();
+        expect(await proposal!.handler({ subject: 'Printer offline', summary: 'Restarted.', wantsPerson: undefined }, {})).toMatchObject({
+          isError: true, content: [{ text: "The person's Assist window is not connected. Do not say a request was shown." }],
+        });
+        return;
+      }
+      const wire = await res.text();
+      const call = vi.mocked(streamingSessionManager.getOrCreate).mock.calls.at(-1)!;
+      expect(call[4].includes('propose_request')).toBe(scenario.offered);
+      expect(resolveDevicePromptIdentity).toHaveBeenCalledWith({ deviceId: 'device-1', orgId: 'org-1', partnerId: 'partner-1' });
       expect(buildHelperSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({
         requestsAvailable: scenario.offered, partnerName: 'Example MSP',
       }));
-      const call = vi.mocked(streamingSessionManager.getOrCreate).mock.calls.at(-1)!;
       const name = `mcp__${scenario.client ? 'client_tools' : 'breeze'}__propose_request`;
       expect(call[7]?.includes(name)).toBe(scenario.offered);
       expect(proposal?.name === 'propose_request').toBe(scenario.offered);
@@ -382,6 +396,20 @@ describe('helper routes permission derivation', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it.each([
+    { capabilities: 'request_proposal' }, { capabilities: Array<string>(17).fill('a') },
+    { capabilities: ['a'.repeat(65)] }, { capabilities: [''] }, { capabilities: ['Request-Card'] },
+    { capabilities: [12] },
+  ])('validates the capabilities array before dispatch for $capabilities', async body => {
+    mockHelperAuthDevice();
+    const res = await app.request('/helper/chat/sessions/session-1/messages', {
+      method: 'POST', headers: { Authorization: 'Bearer brz_agent_token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Please help', ...body }),
+    });
+    expect(res.status).toBe(400);
+    expect(streamingSessionManager.getOrCreate).not.toHaveBeenCalled();
   });
 
   it('ignores client-selected permissionLevel when creating helper sessions', async () => {
@@ -761,7 +789,7 @@ describe('helper routes permission derivation', () => {
     const systemPrompt = getOrCreateCall?.[4];
     const allowedTools = getOrCreateCall?.[7] as string[] | undefined;
 
-    expect(systemPrompt).toBe('helper system prompt');
+    expect(systemPrompt).toBe(vi.mocked(buildHelperSystemPrompt).mock.results.at(-1)?.value);
     expect(allowedTools).toContain('mcp__breeze__file_operations');
     expect(allowedTools).not.toContain('mcp__breeze__execute_command');
     expect(getOrCreateCall?.[6]).toEqual(expect.objectContaining({
@@ -1026,6 +1054,11 @@ describe('helper routes permission derivation', () => {
       }
     });
     const depths: Record<string, number> = {};
+    const identityError = new Error('Partner identity unavailable');
+    vi.mocked(resolveDevicePromptIdentity).mockImplementationOnce(async (_device) => {
+      depths.identity = depth;
+      throw identityError;
+    });
     mockHelperAuthDevice();
     vi.mocked(resolveHelperPermissionLevelForDevice).mockImplementation(async () => {
       depths.preflight = depth;
@@ -1098,7 +1131,10 @@ describe('helper routes permission derivation', () => {
     await res.text();
 
     expect(res.status).toBe(200);
-    expect(depths).toEqual({ preflight: 1, settle: 0, reserve: 0, getOrCreate: 1, insert: 1 });
+    expect(buildHelperSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({ partnerName: undefined }));
+    expect(vi.mocked(streamingSessionManager.getOrCreate).mock.calls.at(-1)?.[4]).not.toContain('The IT support provider');
+    expect(captureExceptionMock).toHaveBeenCalledWith(identityError, expect.anything(), expect.objectContaining({ orgId: 'org-1' }));
+    expect(depths).toEqual({ identity: 0, preflight: 1, settle: 0, reserve: 0, getOrCreate: 1, insert: 1 });
     expect(activeSession.inputController.pushMessage).toHaveBeenCalledWith('hello');
     expect(depth).toBe(0);
   });

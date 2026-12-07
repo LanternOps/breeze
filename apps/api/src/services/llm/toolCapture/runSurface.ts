@@ -166,8 +166,15 @@ export function getCaptureSystemPrompt(surface: CaptureSurface): string {
     case 'helper-basic':
     case 'helper-standard':
     case 'helper-extended':
+    case 'helper-basic-requests':
+    case 'helper-standard-requests':
+    case 'helper-extended-requests':
       if (!surface.helperPermissionLevel) throw new Error(`Missing Helper permission level: ${surface.id}`);
-      return buildHelperSystemPrompt({ ...HELPER_CAPTURE_FIXTURE, permissionLevel: surface.helperPermissionLevel });
+      return buildHelperSystemPrompt({
+        ...HELPER_CAPTURE_FIXTURE,
+        permissionLevel: surface.helperPermissionLevel,
+        requestsAvailable: Boolean(surface.helperRequestProposal),
+      });
     case 'agent-full':
     case 'agent-full-remediation':
     case 'agent-full-whole-catalog':

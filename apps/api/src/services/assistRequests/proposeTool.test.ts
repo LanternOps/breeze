@@ -15,10 +15,14 @@ const input = { subject: 'Printer offline', summary: 'Restarted the printer.' };
 const shown = 'Shown to the person. It is not sent until they press Send. Do not say it was sent.';
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-async function turn(sessionId: string = randomUUID(), offered: () => boolean | Promise<boolean> = () => true) {
+async function turn(
+  sessionId: string = randomUUID(),
+  offered: () => boolean | Promise<boolean> = () => true,
+  hasHelperSubscriber = () => true,
+) {
   const { createProposeRequestTool } = await import('./proposeTool');
   const publish = vi.fn((_event: AssistRequestProposalEvent) => {});
-  const tool = createProposeRequestTool(sessionId, offered, publish);
+  const tool = createProposeRequestTool(sessionId, offered, publish, hasHelperSubscriber);
   return { call: (args: typeof input & { wantsPerson?: boolean }) => tool.handler({ ...args, wantsPerson: args.wantsPerson }, {}), publish };
 }
 
@@ -62,9 +66,28 @@ describe('propose_request', () => {
     expect(create.text).toBe(proposal.summary);
   });
 
+  it('normalizes maximum-length proposal fields for display and unchanged chat submission', async () => {
+    const strip = '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200b\u2060\ufeff';
+    const keep = '\u200c\u200d\u200e\u200f';
+    const prefix = `A${strip}\r\nB${keep}`;
+    const subject = prefix.padEnd(120, 's');
+    const summary = prefix.padEnd(2000, 't');
+    const { call, publish } = await turn();
+    expect((await call({ subject, summary })).isError).not.toBe(true);
+    const event = publish.mock.calls[0]![0];
+    expect(event.subject).toBe(`A B${keep}${'s'.repeat(120 - prefix.length)}`);
+    expect(event.summary).toBe(`A\r\nB${keep}${'t'.repeat(2000 - prefix.length)}`);
+    const create = assistRequestCreateSchema.parse({
+      entryPoint: 'chat', subject: event.subject, text: event.summary,
+      wantsPerson: event.wantsPerson, sessionId: randomUUID(), clientNonce: randomUUID(),
+    });
+    expect(create.subject).toBe(event.subject);
+    expect(create.text).toBe(event.summary);
+  });
+
   it('advertises both field limits to the model', async () => {
     const { createProposeRequestTool } = await import('./proposeTool');
-    const tool = createProposeRequestTool(randomUUID(), () => false, () => {});
+    const tool = createProposeRequestTool(randomUUID(), () => false, () => {}, () => false);
     for (const io of ['input', 'output'] as const) {
       expect(z.toJSONSchema(z.object(tool.inputSchema), { io })).toMatchObject({
         properties: {
@@ -93,6 +116,50 @@ describe('propose_request', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('validates proposal fields before checking availability', async () => {
+    const offered = vi.fn(() => true);
+    const { call, publish } = await turn(randomUUID(), offered);
+    for (const field of ['subject', 'summary']) {
+      const result = await call({ ...input, [field]: '\u200b\u2060\ufeff' });
+      expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(field) }] });
+    }
+    expect(offered).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('checks the per-turn limit before checking availability', async () => {
+    const offered = vi.fn(() => true);
+    const { call, publish } = await turn(randomUUID(), offered);
+    for (let i = 0; i < 3; i++) await call(input);
+    offered.mockClear();
+    expect((await call(input)).isError).toBe(true);
+    expect(offered).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledTimes(3);
+  });
+
+  it('reserves a session slot only for a proposal with a live Assist subscriber', async () => {
+    const session = randomUUID();
+    let connected = true;
+    const offered = vi.fn(async () => true).mockImplementationOnce(async () => {
+      connected = false;
+      return true;
+    });
+    const first = await turn(session, offered, () => connected);
+    expect(await first.call(input)).toMatchObject({
+      isError: true, content: [{ text: "The person's Assist window is not connected. Do not say a request was shown." }],
+    });
+    expect(first.publish).not.toHaveBeenCalled();
+
+    connected = true;
+    for (let i = 0; i < 4; i++) {
+      const next = i === 0 ? first : await turn(session);
+      const remaining = i === 3 ? 1 : 3;
+      for (let j = 0; j < remaining; j++) expect((await next.call(input)).isError).not.toBe(true);
+      expect(next.publish).toHaveBeenCalledTimes(remaining);
+    }
+    expect((await (await turn(session)).call(input)).isError).toBe(true);
+  });
+
   it('checks availability for each call', async () => {
     let offered = true;
     const { call, publish } = await turn(randomUUID(), () => offered);
@@ -109,15 +176,17 @@ describe('propose_request', () => {
 
   it('displays at most three proposals per turn, including concurrent calls', async () => {
     const session = randomUUID();
-    const first = await turn(session);
+    const offered = vi.fn(async () => true);
+    const first = await turn(session, offered);
     await first.call({ ...input, subject: '' });
     const results = await Promise.all(Array.from({ length: 4 }, () => first.call(input)));
     expect(results.map(result => result.isError === true)).toEqual([false, false, false, true]);
     expect(first.publish).toHaveBeenCalledTimes(3);
+    expect(offered).toHaveBeenCalledTimes(3);
     expect((await (await turn(session)).call(input)).isError).not.toBe(true);
   });
 
-  it('allows ten proposals per session in a rolling hour across turns', async () => {
+  it('allows ten proposals per chat session in a rolling hour per API process', async () => {
     vi.useFakeTimers();
     try {
       const session = randomUUID();

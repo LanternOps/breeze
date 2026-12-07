@@ -48,6 +48,30 @@ describe('SessionEventBus (#9427)', () => {
     expect(await drain(plain, 1)).toEqual([delta('x')]);
   });
 
+  it('identifies a live helper subscriber through subscription changes', () => {
+    const bus = new SessionEventBus();
+    bus.subscribe('console');
+    bus.subscribeSequenced('attach');
+    expect(bus.hasHelperSubscriber()).toBe(false);
+    bus.subscribe('window', 'helper');
+    expect(bus.hasHelperSubscriber()).toBe(true);
+    bus.unsubscribe('window');
+    expect(bus.hasHelperSubscriber()).toBe(false);
+    bus.subscribe('window', 'helper');
+    bus.subscribe('window');
+    expect(bus.hasHelperSubscriber()).toBe(false);
+    bus.subscribe('window', 'helper');
+    bus.closeAll();
+    expect(bus.hasHelperSubscriber()).toBe(false);
+  });
+
+  it('ends the card delivery window when the turn publishes done', () => {
+    const bus = new SessionEventBus();
+    bus.subscribe('window', 'helper');
+    bus.publish({ type: 'done' });
+    expect(bus.hasHelperSubscriber()).toBe(false);
+  });
+
   it('delivers an Assist proposal only to live subscribers', async () => {
     const bus = new SessionEventBus();
     const sub = bus.subscribe('helper', 'helper');

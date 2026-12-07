@@ -4,9 +4,12 @@ import {
   getHelperAllowedTools,
   validateHelperToolAccess,
   helperDisplayToolAllowed,
+  HELPER_LOCAL_TOOL_TIERS,
 } from './helperToolFilter';
 import { BLOCKED_TOOLS, checkGuardrails } from './aiGuardrails';
-import { HELPER_TOOL_SCOPING } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, HELPER_TOOL_SCOPING } from './aiTools';
+import { TOOL_TIERS } from './aiAgentSdkTools';
+import { createProposeRequestTool } from './assistRequests/proposeTool';
 
 describe('helperToolFilter', () => {
   it('excludes Tier 3 computer control from standard helper access', () => {
@@ -159,12 +162,32 @@ describe.each(['basic', 'standard', 'extended'] as const)('%s personal helper', 
 it('requires an offered tier-one display tool and honors the tool blocklist', () => {
   const name = 'propose_request';
   expect(checkGuardrails(name, {}).allowed).toBe(false);
-  expect(helperDisplayToolAllowed(name, [])).toBe(false);
-  expect(helperDisplayToolAllowed(name, ['mcp__breeze__propose_request'])).toBe(true);
+  expect(helperDisplayToolAllowed(name, [], ['request_proposal'])).toBe(false);
+  expect(helperDisplayToolAllowed(name, ['mcp__breeze__propose_request'], ['request_proposal'])).toBe(true);
   const block = vi.spyOn(BLOCKED_TOOLS, 'has').mockReturnValue(true);
   try {
-    expect(helperDisplayToolAllowed(name, ['mcp__breeze__propose_request'])).toBe(false);
+    expect(helperDisplayToolAllowed(name, ['mcp__breeze__propose_request'], ['request_proposal'])).toBe(false);
   } finally {
     block.mockRestore();
   }
 });
+
+it('reserves distinct names for helper-local display tools', () => {
+  const registry = getAllRegisteredToolNamesIncludingHidden();
+  for (const name of Object.keys(HELPER_LOCAL_TOOL_TIERS)) {
+    expect(Object.hasOwn(TOOL_TIERS, name), name).toBe(false);
+    expect(registry).not.toContain(name);
+  }
+});
+
+it.each([undefined, [], ['future_card']].map(capabilities => ({ capabilities })))(
+  'requires the card capability at display time for $capabilities', async ({ capabilities }) => {
+    const allowedTools = ['mcp__breeze__propose_request'];
+    const publish = vi.fn<Parameters<typeof createProposeRequestTool>[2]>();
+    const proposal = createProposeRequestTool('test-session',
+      () => helperDisplayToolAllowed('propose_request', allowedTools, capabilities), publish, () => true);
+    const result = await proposal.handler({ subject: 'Printer', summary: 'Restarted.', wantsPerson: false }, {});
+    expect(result.isError).toBe(true);
+    expect(publish).not.toHaveBeenCalled();
+  },
+);

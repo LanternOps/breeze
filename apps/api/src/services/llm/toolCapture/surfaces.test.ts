@@ -53,7 +53,8 @@ describe('CAPTURE_SURFACES derive from the surfaces\' own exports', () => {
 
   it.each(['basic', 'standard', 'extended'] as const)(
     'captures the request proposal for an eligible %s helper session', (level) => {
-      const surface = CAPTURE_SURFACES[`helper-${level}`];
+      const surface = CAPTURE_SURFACES[`helper-${level}-requests`];
+      expect(surface).toBeDefined();
       const name = 'mcp__breeze__propose_request';
       expect(surface.allowedTools).toContain(name);
       expect(surface.allowedTools).toEqual(getHelperAllowedMcpToolNames(level, true));
@@ -64,6 +65,16 @@ describe('CAPTURE_SURFACES derive from the surfaces\' own exports', () => {
         expect(request.tools.filter(tool => tool.name === name)).toHaveLength(1);
         expect(request.system).toContain('propose_request');
       }
+    },
+  );
+
+  it.each(['basic', 'standard', 'extended'] as const)(
+    'captures the default %s helper with only its device tools', level => {
+      const surface = CAPTURE_SURFACES[`helper-${level}`];
+      const request = advertisedRequest(surface, 'full');
+      expect(surface.allowedTools).toEqual(getHelperAllowedMcpToolNames(level));
+      expect(request.tools.map(tool => tool.name)).not.toContain('mcp__breeze__propose_request');
+      expect(request.system).not.toContain('propose_request');
     },
   );
 

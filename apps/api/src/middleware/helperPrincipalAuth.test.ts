@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { helperRoutes } from '../routes/helper';
 import { helperAuth } from './helperAuth';
+import { allowAssistPrincipal, requireAssistPrincipal } from './helperPrincipalAuth';
 
 const { live, settings, state, tenantState } = vi.hoisted(() => ({
   live: vi.fn(), settings: vi.fn(), tenantState: vi.fn(), state: { status: 'online', organizationType: 'customer' },
@@ -18,6 +19,7 @@ vi.mock('../db', async original => ({
   withDbAccessContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
 }));
+vi.mock('../services/promptIdentity', () => ({ resolveDevicePromptIdentity: async () => ({ state: 'cleared' }) }));
 vi.mock('../services/helperSettings', () => ({ buildHelperConfigUpdate: settings }));
 vi.mock('../services/tenantStatus', async original => ({
   ...await original<typeof import('../services/tenantStatus')>(), getAgentTenantState: tenantState,
@@ -66,10 +68,9 @@ it('checks the current partner mode and verified owner when a personal chat turn
   vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
   try {
     settings.mockResolvedValue({ enabled: true, showRequestSupport: true });
-    const probe = new Hono().use('*', async (c, next) => {
-      c.set('allowAssistPrincipal', true);
-      await next();
-    }).use('*', helperAuth).post('/helper/chat/sessions/:id/messages', async c => {
+    const probe = new Hono().use('*', allowAssistPrincipal, helperAuth, requireAssistPrincipal).post('/helper/chat/sessions/:id/messages', async c => {
+      expect(c.get('allowAssistPrincipal')).toBe(true);
+      expect(c.get('helperPrincipal')?.id).toBe('issuance');
       const canDisplay = c.get('helperCanProposeRequest');
       expect(c.get('helperDevice').serviceManagementMode).toBe('native');
       expect(await canDisplay?.()).toBe(true);
