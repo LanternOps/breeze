@@ -1011,7 +1011,16 @@
           "notAvailable": "Esta conversa não está disponível.",
           "failed": "Não foi possível carregar a conversa.",
           "roleUser": "Usuário final",
-          "roleAssistant": "Assistente"
+          "roleAssistant": "Assistente",
+          "fromTicket": "Do chamado <link>{{number}}</link>",
+          "fromTicketUnknown": "De um chamado anterior",
+          "relatedHeading": "Outras conversas desta solicitação",
+          "relatedTicket": "Chamado {{number}}",
+          "relatedTicketUnknown": "Um chamado anterior",
+          "back": "Voltar à conversa deste chamado",
+          "showingRelated": "Mostrando a conversa do chamado {{number}}.",
+          "showingRelatedUnknown": "Mostrando a conversa de um chamado anterior.",
+          "showingHome": "Mostrando a conversa deste chamado."
         }
       }
     },

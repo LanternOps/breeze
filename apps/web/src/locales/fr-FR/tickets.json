@@ -1011,7 +1011,16 @@
           "notAvailable": "Cette conversation n’est pas disponible.",
           "failed": "Impossible de charger la conversation.",
           "roleUser": "Utilisateur final",
-          "roleAssistant": "Assistant IA"
+          "roleAssistant": "Assistant IA",
+          "fromTicket": "Du ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "D’un ticket antérieur",
+          "relatedHeading": "Autres conversations sur cette demande",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "Un ticket antérieur",
+          "back": "Retour à la conversation de ce ticket",
+          "showingRelated": "Affichage de la conversation du ticket {{number}}.",
+          "showingRelatedUnknown": "Affichage de la conversation d’un ticket antérieur.",
+          "showingHome": "Affichage de la conversation de ce ticket."
         }
       }
     },

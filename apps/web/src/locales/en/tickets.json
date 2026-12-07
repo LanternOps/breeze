@@ -1011,7 +1011,16 @@
           "notAvailable": "This conversation is not available.",
           "failed": "The conversation could not be loaded.",
           "roleUser": "End user",
-          "roleAssistant": "Assistant"
+          "roleAssistant": "Assistant",
+          "fromTicket": "From ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "From an earlier ticket",
+          "relatedHeading": "Other conversations on this request",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "An earlier ticket",
+          "back": "Back to this ticket's conversation",
+          "showingRelated": "Showing the conversation on ticket {{number}}.",
+          "showingRelatedUnknown": "Showing the conversation on an earlier ticket.",
+          "showingHome": "Showing this ticket's conversation."
         }
       }
     },

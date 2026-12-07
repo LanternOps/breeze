@@ -1011,7 +1011,16 @@
           "notAvailable": "Esta conversación no está disponible.",
           "failed": "No se pudo cargar la conversación.",
           "roleUser": "Usuario final",
-          "roleAssistant": "Asistente"
+          "roleAssistant": "Asistente",
+          "fromTicket": "Del ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "De un ticket anterior",
+          "relatedHeading": "Otras conversaciones de esta solicitud",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "Un ticket anterior",
+          "back": "Volver a la conversación de este ticket",
+          "showingRelated": "Se muestra la conversación del ticket {{number}}.",
+          "showingRelatedUnknown": "Se muestra la conversación de un ticket anterior.",
+          "showingHome": "Se muestra la conversación de este ticket."
         }
       }
     },

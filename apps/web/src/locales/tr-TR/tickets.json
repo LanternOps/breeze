@@ -1011,7 +1011,16 @@
           "notAvailable": "Bu görüşme kullanılamıyor.",
           "failed": "Görüşme yüklenemedi.",
           "roleUser": "Son kullanıcı",
-          "roleAssistant": "Asistan"
+          "roleAssistant": "Asistan",
+          "fromTicket": "<link>{{number}}</link> numaralı biletten",
+          "fromTicketUnknown": "Önceki bir biletten",
+          "relatedHeading": "Bu talepteki diğer görüşmeler",
+          "relatedTicket": "Bilet {{number}}",
+          "relatedTicketUnknown": "Önceki bir bilet",
+          "back": "Bu biletin görüşmesine dön",
+          "showingRelated": "{{number}} numaralı biletin görüşmesi gösteriliyor.",
+          "showingRelatedUnknown": "Önceki bir biletin görüşmesi gösteriliyor.",
+          "showingHome": "Bu biletin görüşmesi gösteriliyor."
         }
       }
     },
