@@ -363,4 +363,17 @@ describe('TicketQueueList Wants a person chip (#13240 W07)', () => {
     expect(screen.queryByTestId('ticket-row-wants-person-tk-n')).toBeNull();
     expect(screen.queryByTestId('ticket-row-wants-person-tk-p')).toBeNull();
   });
+
+  it('a merged tombstone listed under Show merged keeps its Wants a person chip beside Merged', () => {
+    render(
+      <TicketQueueList
+        tickets={[makeTicket({ id: 'tk-m', mergedIntoTicketId: 'tk-s', assist: assist(true) })]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        loading={false}
+      />
+    );
+    expect(screen.getByTestId('ticket-row-merged-tk-m')).toHaveTextContent('Merged');
+    expect(screen.getByTestId('ticket-row-wants-person-tk-m')).toHaveTextContent('Wants a person');
+  });
 });

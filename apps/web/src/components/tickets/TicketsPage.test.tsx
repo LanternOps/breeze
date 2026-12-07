@@ -1586,6 +1586,23 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     expect(window.location.hash).toBe('#T-2026-0001');
   });
 
+  it('the sort, type and Show merged writers keep wantsPerson=1 (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&wantsPerson=1'));
+    fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: 'problem' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&wantsPerson=1'));
+    fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&merged=1&wantsPerson=1'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(ticketFetchUrls().at(-1)).toContain('showMerged=true');
+    expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
+  });
+
   it('Wants a person counts as a filter, and clearing the filters turns it off (#13240 W07)', async () => {
     window.location.hash = '#wantsPerson=1';
     mockListApi((url) => (url.includes('wantsPerson=true') ? [] : [healthy]));
