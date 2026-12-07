@@ -331,6 +331,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    // React bubbles a submit across the Dialog portal: rendered inside another
+    // <form>, saving the group would submit that form too.
+    event.stopPropagation();
     const trimmedName = form.name.trim();
     if (!trimmedName) {
       setFormError(t("deviceGroupForm.nameRequired"));

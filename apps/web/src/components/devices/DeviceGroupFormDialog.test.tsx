@@ -158,6 +158,24 @@ describe('DeviceGroupFormDialog', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it('does not submit a form it is rendered inside when the group is saved', async () => {
+    serve();
+    const outerSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    const onSaved = vi.fn();
+    render(
+      <form onSubmit={outerSubmit}>
+        <DeviceGroupFormDialog open mode="create" devices={[]} onClose={vi.fn()} onSaved={onSaved} />
+      </form>,
+    );
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'All web servers');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(savedCall('POST')?.[0]).toBe('/device-groups');
+    expect(outerSubmit).not.toHaveBeenCalled();
+  });
+
   it('says in the user language that the group needs a name', async () => {
     serve();
     render(<DeviceGroupFormDialog open mode="create" devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
