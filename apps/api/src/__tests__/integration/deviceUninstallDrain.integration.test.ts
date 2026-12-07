@@ -92,7 +92,11 @@ import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite, createUser, deviceAgentId } from './db-utils';
 import { withSystemDbAccessContext } from '../../db';
 import { deviceCommands, devices, organizations, partners } from '../../db/schema';
-import { isDeviceUninstallDraining } from '../../services/deviceUninstallDrain';
+import {
+  DEVICE_UNINSTALL_HANDOFF_RETRIES,
+  isDeviceUninstallDraining,
+  redeliverFailedDeviceRemoveUninstall,
+} from '../../services/deviceUninstallDrain';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
 import {
@@ -397,6 +401,169 @@ describe('#3986 delivery — a Removed device collects its uninstall and nothing
     const afterAck = await heartbeat(agentApp, device);
     expect(afterAck.status).toBe(403);
     expect(await withSystemDbAccessContext(() => isDeviceUninstallDraining(device.id))).toBe(false);
+  });
+});
+
+// ===========================================================================
+// 1b. A failed hand-off is re-delivered (#12714)
+// ===========================================================================
+
+async function postResult(
+  app: Hono,
+  device: SeededDevice,
+  commandId: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  return app.request(`/api/v1/agents/${device.agentId}/commands/${commandId}/result`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${device.agentToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+const FAILED_HANDOFF = {
+  status: 'failed',
+  exitCode: 1,
+  error: 'self-uninstall failed before teardown handoff — agent service remains installed, retry required',
+};
+
+describe('#12714 a failed uninstall hand-off keeps the drain open, under a budget', () => {
+  it('re-delivers after each failure until the budget is spent, then closes the drain', async () => {
+    const tenant = await seedTenant();
+    const device = await seedDevice(tenant.orgId, tenant.siteId, 'online');
+    const deviceApp = buildDeviceApp();
+    const agentApp = buildAgentApp();
+
+    const removeRes = await removeDevice(deviceApp, device.id, true);
+    expect(removeRes.status, await removeRes.clone().text()).toBe(200);
+    const [first] = await readUninstallRows(device.id);
+    const deadline = first!.deviceRemoveExpiresAt!.getTime();
+
+    const seen = new Set<string>();
+    for (let attempt = 1; attempt <= DEVICE_UNINSTALL_HANDOFF_RETRIES + 1; attempt += 1) {
+      const beat = await heartbeat(agentApp, device);
+      expect(beat.status, `attempt ${attempt}: ${await beat.clone().text()}`).toBe(200);
+      const delivered = ((await beat.json()) as { commands: Array<{ id: string; type: string; payload?: unknown }> })
+        .commands;
+      expect(delivered.map((cmd) => cmd.type)).toEqual(['self_uninstall']);
+      // Every attempt is a new row, delivered once.
+      expect(seen.has(delivered[0]!.id)).toBe(false);
+      seen.add(delivered[0]!.id);
+
+      const res = await postResult(agentApp, device, delivered[0]!.id, FAILED_HANDOFF);
+      expect(res.status, await res.clone().text()).toBe(200);
+    }
+
+    const rows = await readUninstallRows(device.id);
+    expect(rows).toHaveLength(DEVICE_UNINSTALL_HANDOFF_RETRIES + 1);
+    for (const row of rows) {
+      expect(row.status).toBe('failed');
+      // Same reasons and the SAME deadline: a retry never extends the window.
+      expect(row.uninstallReasons).toEqual(['device_remove']);
+      expect(row.deviceRemoveExpiresAt!.getTime()).toBe(deadline);
+    }
+
+    // Budget spent: nothing left to collect, so the window is over.
+    expect(await withSystemDbAccessContext(() => isDeviceUninstallDraining(device.id))).toBe(false);
+    const after = await heartbeat(agentApp, device);
+    expect(after.status).toBe(403);
+  });
+
+  it('a retry that succeeds ends the drain like a first-time success', async () => {
+    const tenant = await seedTenant();
+    const device = await seedDevice(tenant.orgId, tenant.siteId, 'online');
+    const deviceApp = buildDeviceApp();
+    const agentApp = buildAgentApp();
+
+    expect((await removeDevice(deviceApp, device.id, true)).status).toBe(200);
+
+    const beat1 = await heartbeat(agentApp, device);
+    const [cmd1] = ((await beat1.json()) as { commands: Array<{ id: string }> }).commands;
+    expect((await postResult(agentApp, device, cmd1!.id, FAILED_HANDOFF)).status).toBe(200);
+
+    const beat2 = await heartbeat(agentApp, device);
+    expect(beat2.status).toBe(200);
+    const [cmd2] = ((await beat2.json()) as { commands: Array<{ id: string; payload?: Record<string, unknown> }> })
+      .commands;
+    expect(cmd2!.id).not.toBe(cmd1!.id);
+    // removeConfig carries over from the Remove.
+    expect(cmd2!.payload).toMatchObject({ removeConfig: true });
+    expect((await postResult(agentApp, device, cmd2!.id, { status: 'completed', exitCode: 0 })).status).toBe(200);
+
+    const statuses = (await readUninstallRows(device.id)).map((row) => row.status).sort();
+    expect(statuses).toEqual(['completed', 'failed']);
+    expect((await heartbeat(agentApp, device)).status).toBe(403);
+  });
+
+  it('re-delivers nothing once the device is restored or the reason was released', async () => {
+    const tenant = await seedTenant();
+    const device = await seedDevice(tenant.orgId, tenant.siteId, 'online');
+    const deviceApp = buildDeviceApp();
+    const agentApp = buildAgentApp();
+
+    expect((await removeDevice(deviceApp, device.id, true)).status).toBe(200);
+    const beat = await heartbeat(agentApp, device);
+    const [cmd] = ((await beat.json()) as { commands: Array<{ id: string }> }).commands;
+
+    // Restore while the row is `sent`: the restore strips device_remove from it.
+    expect((await restoreDevice(deviceApp, device.id)).status).toBe(200);
+    expect((await postResult(agentApp, device, cmd!.id, FAILED_HANDOFF)).status).toBe(200);
+
+    const rows = await readUninstallRows(device.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toBe('failed');
+  });
+
+  it('refuses to re-deliver past the deadline or for a row without device_remove', async () => {
+    const tenant = await seedTenant();
+    const device = await seedDevice(tenant.orgId, tenant.siteId, 'decommissioned');
+
+    const insertFailed = async (reasons: string[] | null, expiresAt: Date | null) => {
+      const [row] = await getTestDb()
+        .insert(deviceCommands)
+        .values({
+          deviceId: device.id,
+          type: 'self_uninstall',
+          payload: { removeConfig: true },
+          status: 'failed',
+          targetRole: 'agent',
+          uninstallReasons: reasons,
+          deviceRemoveExpiresAt: expiresAt,
+        })
+        .returning({ id: deviceCommands.id });
+      return row!.id;
+    };
+    const redeliver = (id: string) =>
+      withSystemDbAccessContext(() =>
+        getTestDb().transaction((tx) =>
+          redeliverFailedDeviceRemoveUninstall(tx as never, {
+            id,
+            deviceId: device.id,
+            payload: { removeConfig: true },
+            createdBy: null,
+          }),
+        ),
+      );
+
+    const expired = await insertFailed(['device_remove'], new Date(Date.now() - 60_000));
+    expect(await redeliver(expired)).toEqual({ requeued: false, reason: 'deadline_passed' });
+
+    const abuse = await insertFailed(null, new Date(Date.now() + 3_600_000));
+    expect(await redeliver(abuse)).toEqual({ requeued: false, reason: 'not_device_remove' });
+
+    const offboarding = await insertFailed(['tenant_offboarding'], new Date(Date.now() + 3_600_000));
+    expect(await redeliver(offboarding)).toEqual({ requeued: false, reason: 'not_device_remove' });
+
+    expect(await readUninstallRows(device.id)).toHaveLength(3);
+    expect(await withSystemDbAccessContext(() => isDeviceUninstallDraining(device.id))).toBe(false);
+
+    // POSITIVE CONTROL, so the refusals above cannot pass vacuously.
+    const live = await insertFailed(['device_remove'], new Date(Date.now() + 3_600_000));
+    expect(await redeliver(live)).toMatchObject({ requeued: true, retry: 1 });
+    expect(await withSystemDbAccessContext(() => isDeviceUninstallDraining(device.id))).toBe(true);
   });
 });
 
