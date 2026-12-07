@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// #13507: the boot and reload guards keep the session while POST /auth/refresh
+// #13507: AuthOverlay (the boot and reload guard) keeps the session while POST /auth/refresh
 // gives no verdict (503, 429, a network failure): a "reconnecting" state with
 // capped backoff, no redirect to sign-in, and the page continues once refresh
 // succeeds. A 401 from refresh still ends the session.
@@ -11,12 +11,8 @@ vi.mock('@/lib/authBinding', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/authBinding')>()),
   ensureBrowserAuthBinding: vi.fn(async () => {}),
 }));
-vi.mock('../layout/Sidebar', () => ({ default: () => <nav data-testid="sidebar" /> }));
-vi.mock('../layout/Header', () => ({ default: () => <header data-testid="header" /> }));
 
 import AuthOverlay from './AuthOverlay';
-import AuthGuard from './AuthGuard';
-import DashboardWrapper from '../layout/DashboardWrapper';
 import { navigateTo } from '../../lib/navigation';
 import { stopSessionReconnect, useAuthStore, type Tokens, type User } from '../../stores/auth';
 
@@ -153,35 +149,5 @@ describe('AuthOverlay on reload', () => {
     await advance(2_000);
     expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true });
     expect(screen.queryByTestId('auth-reconnecting-overlay')).not.toBeInTheDocument();
-  });
-});
-
-describe('AuthGuard and DashboardWrapper on boot', () => {
-  it.each([
-    ['AuthGuard', () => <AuthGuard><main data-testid="page" /></AuthGuard>],
-    ['DashboardWrapper', () => <DashboardWrapper currentPath="/devices"><main data-testid="page" /></DashboardWrapper>],
-  ])('%s: a sustained 503 does not redirect, and the page renders on recovery', async (_name, ui) => {
-    let down = true;
-    refreshAnswer = () => (down ? res(503) : res(200, { tokens: newTokens }));
-    render(ui());
-    await advance(60_000);
-    expectNoSignInRedirect();
-    expect(screen.queryByTestId('page')).not.toBeInTheDocument();
-    expect(useAuthStore.getState().authReconnectAt).not.toBeNull();
-
-    down = false;
-    await advance(31_000);
-    expect(screen.getByTestId('page')).toBeInTheDocument();
-    expectNoSignInRedirect();
-  });
-
-  it.each([
-    ['AuthGuard', () => <AuthGuard><main data-testid="page" /></AuthGuard>],
-    ['DashboardWrapper', () => <DashboardWrapper currentPath="/devices"><main data-testid="page" /></DashboardWrapper>],
-  ])('%s: a sustained 429 does not redirect', async (_name, ui) => {
-    refreshAnswer = () => res(429, { retryAfter: 30 }, { 'Retry-After': '30' });
-    render(ui());
-    await advance(15_000);
-    expectNoSignInRedirect();
   });
 });

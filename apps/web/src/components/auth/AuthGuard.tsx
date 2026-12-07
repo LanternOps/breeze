@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { beginSessionReconnect, restoreAccessTokenFromCookieDetailed, useAuthStore } from '../../stores/auth';
-import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
+import { restoreAccessTokenFromCookieDetailed, useAuthStore } from '../../stores/auth';
 import { Loader2 } from 'lucide-react';
 import { navigateTo } from '../../lib/navigation';
 
@@ -11,7 +10,7 @@ interface AuthGuardProps {
 
 export default function AuthGuard({ children }: AuthGuardProps) {
   const { t } = useTranslation('auth');
-  const { isAuthenticated, isLoading, tokens, authThrottledUntil, authReconnectAt } = useAuthStore();
+  const { isAuthenticated, isLoading, tokens, authThrottledUntil } = useAuthStore();
   const [isChecking, setIsChecking] = useState(true);
   const [isRecovering, setIsRecovering] = useState(false);
   const [recoverAttempted, setRecoverAttempted] = useState(false);
@@ -33,8 +32,6 @@ export default function AuthGuard({ children }: AuthGuardProps) {
       // eviction path was never entered. Leave recovery armed while throttled.
       const { authThrottledUntil: throttledUntil } = useAuthStore.getState();
       if (throttledUntil && throttledUntil > Date.now()) return;
-      // Nor while the store is reconnecting after a refresh with no verdict (#13507).
-      if (useAuthStore.getState().authReconnectAt !== null) return;
       setIsRecovering(false);
     }, 10000);
 
@@ -64,23 +61,13 @@ export default function AuthGuard({ children }: AuthGuardProps) {
       // the redirect-to-login below must stay dormant. AuthOverlay's throttle
       // mask owns that state.
       void restoreAccessTokenFromCookieDetailed().then((outcome) => {
-        // Not gated on `cancelled`: the setRecoverAttempted/setIsRecovering
-        // calls above re-run this effect at once, which flips `cancelled` on
-        // this closure long before the refresh settles (the SSO branch has the
-        // same note). Gating here made every outcome but a restored token a
-        // no-op until a safety timer fired (#13507). Setting state after an
-        // unmount is a no-op.
+        if (cancelled) return;
         setIsRecovering(false);
         // 'throttled' (#3696) is NOT a dead session: the server rate-limited
         // /auth/refresh and never judged the cookie. Returning here leaves the
         // guard rendering its spinner instead of redirecting; the store retries
         // and AuthOverlay's throttle mask (where mounted) explains the wait.
         if (outcome === 'throttled') return;
-        // Any other answer without a verdict (#13507): keep the session and
-        // reconnect; the redirect below stays dormant while that runs.
-        if (verdictOfRefreshOutcome(outcome) === 'no_verdict') {
-          beginSessionReconnect();
-        }
       });
       return () => { cancelled = true; };
     }
@@ -94,24 +81,20 @@ export default function AuthGuard({ children }: AuthGuardProps) {
     if (authThrottledUntil && authThrottledUntil > Date.now()) {
       return () => { cancelled = true; };
     }
-    // Nor while reconnecting after a refresh with no verdict (#13507).
-    if (authReconnectAt !== null) {
-      return () => { cancelled = true; };
-    }
     if (!isAuthenticated || !tokens?.accessToken) {
       void navigateTo('/login', { replace: true });
     }
 
     return () => { cancelled = true; };
-  }, [isAuthenticated, isLoading, isChecking, tokens, recoverAttempted, isRecovering, authThrottledUntil, authReconnectAt]);
+  }, [isAuthenticated, isLoading, isChecking, tokens, recoverAttempted, isRecovering, authThrottledUntil]);
 
   // Fast path: authenticated with token — render children immediately
   if (!isChecking && !isLoading && isAuthenticated && tokens?.accessToken) {
     return <>{children}</>;
   }
 
-  // Show loading while checking auth, and while reconnecting (#13507)
-  if (isChecking || isLoading || isRecovering || authReconnectAt !== null) {
+  // Show loading while checking auth
+  if (isChecking || isLoading || isRecovering) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="text-center">
