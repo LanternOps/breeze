@@ -6,6 +6,7 @@ import { usePartnerName } from '../shell/identity';
 import { RequestError } from './RequestError';
 import { REQUEST_TEXT_MAX, useRequestsStore, type RequestMessage } from './requestsStore';
 import { stateClass, stateLabelKey } from './stateLabel';
+import { onWindowShown } from './windowShowing';
 
 /** "10:09" today, else "7 Dec, 10:09", in the session locale. */
 export function formatWhen(iso: string, locale: string, now: Date = new Date()): string {
@@ -28,8 +29,10 @@ const isVisible = () => typeof document === 'undefined' || document.visibilitySt
  * One request's conversation (spec §3.5, right). The person's own text is
  * plain text; staff replies go through the anti-phishing markdown renderer
  * (`MessageMarkdown`, on `safeMarkdown`), never as HTML, and links leave
- * through its opener only. While this view is mounted in a visible window it
- * acknowledges the activity sequence it displayed, and nothing more.
+ * through its opener only. While this view is mounted in a visible page it
+ * asks the store to acknowledge the activity sequence it displayed; the store
+ * also checks that the native window is showing at that moment. When the
+ * window is shown again the check runs again.
  */
 export function RequestThread({ id }: { id: string }) {
   const t = useT();
@@ -39,14 +42,21 @@ export function RequestThread({ id }: { id: string }) {
   const loadingThread = useRequestsStore((s) => s.threadLoading);
   const threadError = useRequestsStore((s) => s.threadError);
   const onScreen = useRequestsStore((s) => s.threadOnScreen);
-  const { setThreadOnScreen, markRead, open } = useRequestsStore.getState();
+  const { setThreadOnScreen, markRead, open, show } = useRequestsStore.getState();
   const [visible, setVisible] = useState(isVisible);
+  // Bumped when the native window is shown again, to re-run the read check.
+  const [shownTick, setShownTick] = useState(0);
 
-  // On screen = this view is mounted and the window is visible.
+  // On screen = this view is mounted and the page is visible (the store adds
+  // the native window check when it acknowledges).
   useEffect(() => {
     const update = () => setVisible(isVisible());
     document.addEventListener('visibilitychange', update);
-    return () => document.removeEventListener('visibilitychange', update);
+    const stop = onWindowShown(() => setShownTick((n) => n + 1));
+    return () => {
+      document.removeEventListener('visibilitychange', update);
+      stop();
+    };
   }, []);
   useEffect(() => {
     setThreadOnScreen(visible);
@@ -58,7 +68,7 @@ export function RequestThread({ id }: { id: string }) {
   const unread = thread?.request.unread ?? false;
   useEffect(() => {
     if (onScreen && shownId && shownSeq && unread) void markRead(shownId, shownSeq);
-  }, [onScreen, shownId, shownSeq, unread, markRead]);
+  }, [onScreen, shownId, shownSeq, unread, markRead, shownTick]);
 
   // When a thread arrives and focus is nowhere useful (the list it came from
   // is hidden on a narrow window, or the page body), move it to the title.
@@ -75,6 +85,13 @@ export function RequestThread({ id }: { id: string }) {
       <div className="ws-request-thread-empty">
         {loadingThread ? (
           <p role="status">{t('shell.loading')}</p>
+        ) : threadError === 'gone' ? (
+          <>
+            <p role="alert">{t('requests.thread.gone')}</p>
+            <button type="button" className="ws-link" onClick={() => show({ kind: 'list' })}>
+              {t('requests.thread.backToList')}
+            </button>
+          </>
         ) : threadError ? (
           <>
             <p role="alert">{t('requests.thread.loadFailed')}</p>
@@ -93,7 +110,14 @@ export function RequestThread({ id }: { id: string }) {
   return (
     <section className="ws-request-thread" aria-labelledby={`thread-${request.id}`}>
       <header className="ws-request-thread-head">
-        <h2 id={`thread-${request.id}`} ref={title} className="ws-request-thread-title" tabIndex={-1}>
+        <h2
+          id={`thread-${request.id}`}
+          ref={title}
+          className="ws-request-thread-title"
+          tabIndex={-1}
+          dir="auto"
+          title={request.subject}
+        >
           {request.subject}
         </h2>
         <span className={stateClass(request.state)}>{t(stateLabelKey(request.state))}</span>
@@ -125,7 +149,9 @@ function Message({ message, partner, locale }: { message: RequestMessage; partne
     return (
       <div className="ws-request-msg ws-request-msg-you">
         <span className="ws-sr-only">{t('requests.thread.you', { time })}</span>
-        <p className="ws-request-msg-plain">{message.body}</p>
+        <p className="ws-request-msg-plain" dir="auto">
+          {message.body}
+        </p>
       </div>
     );
   }
@@ -137,7 +163,9 @@ function Message({ message, partner, locale }: { message: RequestMessage; partne
           ? t('requests.thread.staff', { name, partnerName: partner, time })
           : t('requests.thread.staffGeneric', { name, time })}
       </p>
-      <MessageMarkdown body={message.body} maxLength={REQUEST_TEXT_MAX} />
+      <div dir="auto">
+        <MessageMarkdown body={message.body} maxLength={REQUEST_TEXT_MAX} />
+      </div>
     </div>
   );
 }
@@ -152,8 +180,8 @@ function ReplyBox({ id }: { id: string }) {
   const fieldId = useId();
   const partner = usePartnerName();
   const draft = useRequestsStore((s) => s.replyDrafts[id]);
-  const replying = useRequestsStore((s) => s.replying);
-  const error = useRequestsStore((s) => s.replyError);
+  const replying = useRequestsStore((s) => s.replyState[id]?.replying ?? false);
+  const error = useRequestsStore((s) => s.replyState[id]?.error ?? null);
   const { setReplyDraft, reply } = useRequestsStore.getState();
   const body = draft?.body ?? '';
   const ready = !!body.trim() && !replying;
@@ -177,6 +205,7 @@ function ReplyBox({ id }: { id: string }) {
           id={fieldId}
           className="ws-request-input ws-request-reply-input"
           rows={2}
+          dir="auto"
           maxLength={REQUEST_TEXT_MAX}
           value={body}
           placeholder={

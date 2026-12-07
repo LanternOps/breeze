@@ -48,7 +48,9 @@ export function RequestList() {
                 aria-current={selected === request.id ? 'true' : undefined}
                 onClick={() => show({ kind: 'thread', id: request.id })}
               >
-                <span className="ws-request-item-subject">{request.subject}</span>
+                <span className="ws-request-item-subject" dir="auto" title={request.subject}>
+                  {request.subject}
+                </span>
                 <span className="ws-request-item-meta">
                   <span className={stateClass(request.state)}>{t(stateLabelKey(request.state))}</span>
                   {request.unread && (

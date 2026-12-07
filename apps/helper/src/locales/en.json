@@ -156,7 +156,6 @@
   "assistant.sendRequest": "Send a request",
   "home.tile.myRequestsCount": "My requests ({count})",
   "home.tile.requestReplied": "{name} replied {time}",
-  "requests.badge": "{count} with new replies",
   "requests.state.open": "Open",
   "requests.state.waiting": "Waiting on you",
   "requests.state.done": "Done",
@@ -190,12 +189,17 @@
   "requests.thread.send": "Send",
   "requests.thread.loadFailed": "Couldn't load this request.",
   "requests.error.retry": "Try again",
-  "requests.error.rate_limited": "You've sent several messages in a short time. Wait a minute, then try again. What you wrote is kept.",
+  "requests.error.rate_limited": "You've sent several messages in a short time. Wait a few minutes and try again. What you wrote is kept.",
   "requests.error.unavailable": "Requests aren't available right now. What you wrote is kept.",
   "requests.error.service_off": "{partnerName} isn't taking requests here right now. What you wrote is kept.",
   "requests.error.service_offGeneric": "Your IT team isn't taking requests here right now. What you wrote is kept.",
   "requests.error.reconnecting": "Reconnecting to your account. Try again in a moment. What you wrote is kept.",
   "requests.error.network": "Couldn't connect. Check your connection, then try again. What you wrote is kept.",
   "requests.error.moved": "This request moved while you were writing. Try again.",
-  "requests.error.failed": "Something went wrong. Try again. What you wrote is kept."
+  "requests.error.failed": "Something went wrong. Try again. What you wrote is kept.",
+  "requests.badgeOne": "{count} request with a new reply",
+  "requests.badgeOther": "{count} requests with new replies",
+  "requests.error.maybe_sent": "This may already have been sent. Check the conversation before sending again.",
+  "requests.thread.gone": "This request is no longer available.",
+  "requests.thread.backToList": "Back to your requests"
 }

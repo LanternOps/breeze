@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
 import { ChatDraftContext } from '../../assistant/draft';
@@ -10,7 +10,7 @@ import { HomeBand } from '../../home/BrandBand';
 import { useRequestsSync } from '../../requests/RequestsTab';
 import { unreadCount, useRequestsStore } from '../../requests/requestsStore';
 import { CapabilitiesContext, useAssistCapabilities } from '../../shell/capabilities';
-import { startCapabilitiesRefresh } from '../../shell/capabilitiesStore';
+import { startCapabilitiesRefresh, useCapabilitiesStore, waitForCapabilities } from '../../shell/capabilitiesStore';
 import { ShellIdentityContext } from '../../shell/identity';
 import { ShellNavContext, type ShellView } from '../../shell/nav';
 import { ShellHeader } from '../../shell/ShellHeader';
@@ -57,17 +57,15 @@ export default function AppShell() {
   useEffect(() => startCapabilitiesRefresh(), []);
 
   // Requests (#13240 W05): the list for Home and the tab badge, and the send
-  // form for the tray and the session pill when requests are on. The latest
-  // answer is read through a ref, so a tray event uses what is known now.
+  // form for the tray and the session pill when requests are on.
   const requestsOn = caps.requests === 'on';
   useRequestsSync(requestsOn);
   const unreadRequests = useRequestsStore((s) => unreadCount(s.requests));
-  const requestsOnRef = useRef(requestsOn);
-  requestsOnRef.current = requestsOn;
   /** The send form when requests are on; today's assistant when they are off (§3.3). */
   const openSendRequest = useCallback(
     (prefill?: string) => {
-      if (!requestsOnRef.current) {
+      // Read now, not from the last render: the hash may wait for the answer.
+      if (useCapabilitiesStore.getState().server?.requests !== 'on') {
         go('assistant');
         if (prefill) setDraft((cur) => (cur.trim() ? `${prefill}${cur}` : prefill));
         return;
@@ -134,15 +132,24 @@ export default function AppShell() {
   // it. Read on mount too: the hash may be set before the shell is up. With
   // requests on (#13240 W05) the same draft pre-fills the send form instead.
   useEffect(() => {
+    let live = true;
     const take = () => {
       const req = parseRequestSupportHash(window.location.hash);
       if (!req) return;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      openSendRequest(`${chromeString('chrome.remoteReportDraft', req.locale, { sessionId: req.sessionId })} `);
+      const prefill = `${chromeString('chrome.remoteReportDraft', req.locale, { sessionId: req.sessionId })} `;
+      // On a cold start the capabilities may not have answered yet: wait for
+      // the first answer (bounded), so requests-on opens the form.
+      void waitForCapabilities().then(() => {
+        if (live) openSendRequest(prefill);
+      });
     };
     take();
     window.addEventListener('hashchange', take);
-    return () => window.removeEventListener('hashchange', take);
+    return () => {
+      live = false;
+      window.removeEventListener('hashchange', take);
+    };
   }, [openSendRequest]);
 
   // Notifications is listed only while there is something in it (or the
@@ -156,7 +163,9 @@ export default function AppShell() {
       return {
         key: tab.id,
         label: t(tab.labelKey),
-        ...(count > 0 ? { badge: { count, label: t('requests.badge', { count }) } } : {}),
+        ...(count > 0
+          ? { badge: { count, label: t(count === 1 ? 'requests.badgeOne' : 'requests.badgeOther', { count }) } }
+          : {}),
       };
     }),
     ...(showNotifications

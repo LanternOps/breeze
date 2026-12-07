@@ -12,6 +12,14 @@ const facts = vi.hoisted(() => ({ name: 'DANA-LT-042', system: 'Windows 11 23H2'
 vi.mock('../computer/useThisComputer', () => ({
   useThisComputer: () => ({ local: null, name: facts.name, system: facts.system, serial: null, model: null, lastCheckIn: null, online: true, loading: false, failed: false }),
 }));
+const win = vi.hoisted(() => ({ showing: true, shown: [] as Array<() => void> }));
+vi.mock('./windowShowing', () => ({
+  windowShowing: vi.fn(async () => win.showing),
+  onWindowShown: vi.fn((cb: () => void) => {
+    win.shown.push(cb);
+    return () => {};
+  }),
+}));
 vi.mock('../home/osAccount', () => ({ useOsAccount: () => ({ username: 'dlopez', realName: 'Dana Lopez' }) }));
 const principal = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable' | 'not_supported' }));
 vi.mock('../shell/usePrincipal', () => ({ usePrincipal: () => ({ status: principal.status, displayName: null }) }));
@@ -55,9 +63,14 @@ beforeEach(() => {
   vi.mocked(helperRequest).mockReset();
   principal.status = 'ready';
   act(() => setUiContext({ locale: 'en' }));
+  win.showing = true;
+  win.shown = [];
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  vi.restoreAllMocks();
+});
 
 async function openForm() {
   api({ 'GET /': res(200, { requests: [] }) });
@@ -135,7 +148,7 @@ describe('Send a request', () => {
   });
 
   it.each([
-    [res(429), 'Wait a minute'],
+    [res(429), 'Wait a few minutes and try again.'],
     [res(403, { code: 'requests_unavailable' }), "Requests aren't available right now"],
     [res(409, { code: 'service_management_off' }), "Northwind IT isn't taking requests"],
     ['principal_unavailable', 'Reconnecting to your account'],
@@ -182,6 +195,16 @@ describe('the list', () => {
     expect(within(list).getByRole('button', { name: 'New request' })).toBeInTheDocument();
   });
 
+  it('a long subject is truncated with its full text in a tooltip, in its own direction', async () => {
+    const long = 'שלום — the printer on the second floor keeps going offline every single morning';
+    api({ 'GET /': res(200, { requests: [summary({ subject: long })] }) });
+    render(wrap(<RequestsTab />));
+    await act(async () => {});
+    const subject = screen.getByText(long);
+    expect(subject).toHaveAttribute('title', long);
+    expect(subject).toHaveAttribute('dir', 'auto');
+  });
+
   it('says reconnecting when the per-person credential is missing', async () => {
     principal.status = 'unavailable';
     api({ 'GET /': new Error('principal_unavailable') });
@@ -223,6 +246,45 @@ describe('a thread', () => {
     expect(within(log).getByText('Sam Rivera · Northwind IT', { exact: false })).toBeInTheDocument();
   });
 
+  it('the title, messages and reply box follow the direction of their own text', async () => {
+    await openThread();
+    expect(screen.getByRole('heading', { name: 'Printer offline' })).toHaveAttribute('dir', 'auto');
+    expect(screen.getByRole('heading', { name: 'Printer offline' })).toHaveAttribute('title', 'Printer offline');
+    expect(screen.getByText('The printer is offline.')).toHaveAttribute('dir', 'auto');
+    expect(screen.getByText('Are you near it?').closest('[dir]')).toHaveAttribute('dir', 'auto');
+    expect(screen.getByRole('textbox', { name: 'Your reply' })).toHaveAttribute('dir', 'auto');
+  });
+
+  it('a request that is no longer available says so and leads back to the list', async () => {
+    api({ 'GET /': res(200, { requests: [] }), [`GET /${A}`]: res(404, { error: 'Request not found' }) });
+    render(wrap(<RequestsTab />));
+    await act(async () => {});
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    await act(async () => {});
+    expect(screen.getByText('This request is no longer available.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to your requests' }));
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'list' });
+  });
+
+  it('a thread that arrives while the window is hidden or minimized is not marked read until the window shows', async () => {
+    win.showing = false;
+    await openThread();
+    expect(posts().filter((p) => p.url.endsWith('/read'))).toEqual([]);
+    win.showing = true;
+    await act(async () => win.shown.forEach((cb) => cb()));
+    expect(posts().filter((p) => p.url.endsWith('/read'))).toEqual([{ url: `${API}/${A}/read`, body: { throughSeq: '9' } }]);
+  });
+
+  it('a reply error on one request is not shown on another', async () => {
+    await openThread();
+    act(() => useRequestsStore.setState({ replyState: { [B]: { replying: false, error: 'rate_limited' } } }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled(); // empty box, not blocked by B
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your reply' }), { target: { value: 'Hi' } });
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
   it('opening a thread marks it read through the sequence it displayed', async () => {
     await openThread();
     const read = posts().filter((p) => p.url.endsWith('/read'));
@@ -250,7 +312,7 @@ describe('a thread', () => {
       [`POST /${A}/read`]: res(200, {}),
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
-    expect(screen.getByRole('alert')).toHaveTextContent('Wait a minute');
+    expect(screen.getByRole('alert')).toHaveTextContent('Wait a few minutes and try again.');
     expect(screen.getByRole('textbox', { name: 'Your reply' })).toHaveValue('Yes. Orange light.');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
     const sent = posts().filter((p) => p.url.endsWith('/replies'));

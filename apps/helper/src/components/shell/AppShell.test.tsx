@@ -56,7 +56,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ status: 50
 import { listen } from '@tauri-apps/api/event';
 import { resetWelcomeForTests } from '../../welcome/Welcome';
 import AppShell from './AppShell';
-import { resetCapabilitiesForTests } from '../../shell/capabilitiesStore';
+import { CAPABILITIES_WAIT_MS, resetCapabilitiesForTests, useCapabilitiesStore } from '../../shell/capabilitiesStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { resetRequestsForTests, useRequestsStore } from '../../requests/requestsStore';
@@ -406,9 +406,10 @@ describe('Request Support from the session pill', () => {
     window.history.replaceState(null, '', window.location.pathname);
   });
 
-  it('the request-support hash still opens the assistant with the report draft', () => {
+  it('the request-support hash still opens the assistant with the report draft', async () => {
     window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
     render(<AppShell />);
+    await act(async () => {});
     expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
     expect(box().value).toBe(`Problem with remote session ${SESSION}: `);
     expect(window.location.hash).toBe('');
@@ -430,16 +431,18 @@ describe('Request Support from the session pill', () => {
     resetRequestsForTests();
   });
 
-  it("pre-fills the draft in the session prompt's locale", () => {
+  it("pre-fills the draft in the session prompt's locale", async () => {
     window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
     render(<AppShell />);
+    await act(async () => {});
     expect(box().value).toBe(`Problem mit der Remotesitzung ${SESSION}: `);
   });
 
-  it('opens it when the hash arrives while the window is already up', () => {
+  it('opens it when the hash arrives while the window is already up', async () => {
     render(<AppShell />);
+    await act(async () => {});
     expect(screen.getByTestId('home-tab')).toBeInTheDocument();
-    act(() => {
+    await act(async () => {
       window.history.replaceState(null, '', `#request-support/pt-BR/${SESSION}`);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
@@ -448,7 +451,44 @@ describe('Request Support from the session pill', () => {
     expect(window.location.hash).toBe('');
   });
 
-  it('ignores any other hash, a malformed locale and a malformed session id', () => {
+  describe('on a cold start, before the server has answered', () => {
+    const hold = () => useCapabilitiesStore.setState({ refresh: () => new Promise<void>(() => {}) });
+    afterEach(() => {
+      vi.useRealTimers();
+      resetCapabilitiesForTests();
+      resetRequestsForTests();
+    });
+
+    it('the hash waits for the capabilities and opens the form when they say requests are on', async () => {
+      resetCapabilitiesForTests();
+      resetRequestsForTests();
+      hold();
+      window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+      render(<AppShell />);
+      await act(async () => {});
+      expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+      await act(async () =>
+        useCapabilitiesStore.setState({ server: { assistant: 'on', requests: 'on', firstTab: 'home' }, answered: true }),
+      );
+      expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem with remote session ${SESSION}: `);
+    });
+
+    it('with no answer it opens the assistant after a bounded wait, as today', async () => {
+      vi.useFakeTimers();
+      resetCapabilitiesForTests();
+      hold();
+      window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+      render(<AppShell />);
+      await act(async () => {});
+      expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(CAPABILITIES_WAIT_MS));
+      expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+      expect(box().value).toBe(`Problem with remote session ${SESSION}: `);
+    });
+  });
+
+  it('ignores any other hash, a malformed locale and a malformed session id', async () => {
     for (const hash of [
       '#request-support/en/bad<id>',
       `#request-support/EN/${SESSION}`,
@@ -457,6 +497,7 @@ describe('Request Support from the session pill', () => {
     ]) {
       window.history.replaceState(null, '', hash);
       const { unmount } = render(<AppShell />);
+      await act(async () => {});
       expect(screen.getByTestId('home-tab')).toBeInTheDocument();
       expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
       unmount();
@@ -521,7 +562,9 @@ describe('server capabilities', () => {
     await act(async () => {});
     const requests = tab(/^Requests/);
     expect(within(requests).getByTestId('tab-badge')).toHaveTextContent('2');
-    expect(requests).toHaveAccessibleName('Requests 2 with new replies');
+    expect(requests).toHaveAccessibleName('Requests 2 requests with new replies');
+    act(() => useRequestsStore.setState({ requests: [summary({ id: 'a', unread: true })] }));
+    expect(tab(/^Requests/)).toHaveAccessibleName('Requests 1 request with a new reply');
     act(() => useRequestsStore.setState({ requests: [summary({ id: 'a', unread: false })] }));
     expect(within(tab(/^Requests/)).queryByTestId('tab-badge')).toBeNull();
     resetRequestsForTests();

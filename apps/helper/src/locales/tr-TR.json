@@ -156,7 +156,6 @@
   "assistant.sendRequest": "Talep gönder",
   "home.tile.myRequestsCount": "Taleplerim ({count})",
   "home.tile.requestReplied": "{name} {time} yanıt verdi",
-  "requests.badge": "{count} talepte yeni yanıt var",
   "requests.state.open": "Açık",
   "requests.state.waiting": "Yanıtınız bekleniyor",
   "requests.state.done": "Tamamlandı",
@@ -190,12 +189,17 @@
   "requests.thread.send": "Gönder",
   "requests.thread.loadFailed": "Bu talep yüklenemedi.",
   "requests.error.retry": "Tekrar dene",
-  "requests.error.rate_limited": "Kısa sürede birden fazla mesaj gönderdiniz. Bir dakika bekleyip tekrar deneyin. Yazdıklarınız saklandı.",
+  "requests.error.rate_limited": "Kısa sürede birden fazla mesaj gönderdiniz. Birkaç dakika bekleyip tekrar deneyin. Yazdıklarınız saklandı.",
   "requests.error.unavailable": "Talepler şu anda kullanılamıyor. Yazdıklarınız saklandı.",
   "requests.error.service_off": "{partnerName} şu anda burada talep kabul etmiyor. Yazdıklarınız saklandı.",
   "requests.error.service_offGeneric": "BT ekibiniz şu anda burada talep kabul etmiyor. Yazdıklarınız saklandı.",
   "requests.error.reconnecting": "Hesabınıza yeniden bağlanılıyor. Birazdan tekrar deneyin. Yazdıklarınız saklandı.",
   "requests.error.network": "Bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin. Yazdıklarınız saklandı.",
   "requests.error.moved": "Siz yazarken bu talep taşındı. Tekrar deneyin.",
-  "requests.error.failed": "Bir sorun oluştu. Tekrar deneyin. Yazdıklarınız saklandı."
+  "requests.error.failed": "Bir sorun oluştu. Tekrar deneyin. Yazdıklarınız saklandı.",
+  "requests.badgeOne": "Yeni yanıtı olan {count} talep",
+  "requests.badgeOther": "Yeni yanıtları olan {count} talep",
+  "requests.error.maybe_sent": "Bu zaten gönderilmiş olabilir. Tekrar göndermeden önce yazışmayı kontrol edin.",
+  "requests.thread.gone": "Bu talep artık mevcut değil.",
+  "requests.thread.backToList": "Taleplerinize dön"
 }

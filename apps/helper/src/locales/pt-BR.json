@@ -156,7 +156,6 @@
   "assistant.sendRequest": "Enviar uma solicitação",
   "home.tile.myRequestsCount": "Minhas solicitações ({count})",
   "home.tile.requestReplied": "{name} respondeu {time}",
-  "requests.badge": "{count} com novas respostas",
   "requests.state.open": "Aberta",
   "requests.state.waiting": "Aguardando sua resposta",
   "requests.state.done": "Concluída",
@@ -190,12 +189,17 @@
   "requests.thread.send": "Enviar",
   "requests.thread.loadFailed": "Não foi possível carregar esta solicitação.",
   "requests.error.retry": "Tentar novamente",
-  "requests.error.rate_limited": "Você enviou várias mensagens em pouco tempo. Aguarde um minuto e tente novamente. O que você escreveu foi mantido.",
+  "requests.error.rate_limited": "Você enviou várias mensagens em pouco tempo. Aguarde alguns minutos e tente novamente. O que você escreveu foi mantido.",
   "requests.error.unavailable": "As solicitações não estão disponíveis no momento. O que você escreveu foi mantido.",
   "requests.error.service_off": "{partnerName} não está recebendo solicitações aqui no momento. O que você escreveu foi mantido.",
   "requests.error.service_offGeneric": "Sua equipe de TI não está recebendo solicitações aqui no momento. O que você escreveu foi mantido.",
   "requests.error.reconnecting": "Reconectando à sua conta. Tente novamente em instantes. O que você escreveu foi mantido.",
   "requests.error.network": "Não foi possível conectar. Verifique sua conexão e tente novamente. O que você escreveu foi mantido.",
   "requests.error.moved": "Esta solicitação foi movida enquanto você escrevia. Tente novamente.",
-  "requests.error.failed": "Algo deu errado. Tente novamente. O que você escreveu foi mantido."
+  "requests.error.failed": "Algo deu errado. Tente novamente. O que você escreveu foi mantido.",
+  "requests.badgeOne": "{count} solicitação com uma nova resposta",
+  "requests.badgeOther": "{count} solicitações com novas respostas",
+  "requests.error.maybe_sent": "Isso pode já ter sido enviado. Confira a conversa antes de enviar novamente.",
+  "requests.thread.gone": "Esta solicitação não está mais disponível.",
+  "requests.thread.backToList": "Voltar às suas solicitações"
 }

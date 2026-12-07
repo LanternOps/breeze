@@ -156,7 +156,6 @@
   "assistant.sendRequest": "Anfrage senden",
   "home.tile.myRequestsCount": "Meine Anfragen ({count})",
   "home.tile.requestReplied": "{name} hat {time} geantwortet",
-  "requests.badge": "{count} mit neuen Antworten",
   "requests.state.open": "Offen",
   "requests.state.waiting": "Wartet auf Sie",
   "requests.state.done": "Erledigt",
@@ -190,12 +189,17 @@
   "requests.thread.send": "Senden",
   "requests.thread.loadFailed": "Diese Anfrage konnte nicht geladen werden.",
   "requests.error.retry": "Erneut versuchen",
-  "requests.error.rate_limited": "Sie haben in kurzer Zeit mehrere Nachrichten gesendet. Warten Sie eine Minute und versuchen Sie es dann erneut. Ihr Text bleibt erhalten.",
+  "requests.error.rate_limited": "Sie haben in kurzer Zeit mehrere Nachrichten gesendet. Warten Sie einige Minuten und versuchen Sie es dann erneut. Ihr Text bleibt erhalten.",
   "requests.error.unavailable": "Anfragen sind gerade nicht verfügbar. Ihr Text bleibt erhalten.",
   "requests.error.service_off": "{partnerName} nimmt hier gerade keine Anfragen entgegen. Ihr Text bleibt erhalten.",
   "requests.error.service_offGeneric": "Ihr IT-Team nimmt hier gerade keine Anfragen entgegen. Ihr Text bleibt erhalten.",
   "requests.error.reconnecting": "Die Verbindung zu Ihrem Konto wird wiederhergestellt. Versuchen Sie es gleich noch einmal. Ihr Text bleibt erhalten.",
   "requests.error.network": "Verbindung nicht möglich. Prüfen Sie Ihre Internetverbindung und versuchen Sie es dann erneut. Ihr Text bleibt erhalten.",
   "requests.error.moved": "Diese Anfrage wurde verschoben, während Sie geschrieben haben. Versuchen Sie es erneut.",
-  "requests.error.failed": "Etwas ist schiefgelaufen. Versuchen Sie es erneut. Ihr Text bleibt erhalten."
+  "requests.error.failed": "Etwas ist schiefgelaufen. Versuchen Sie es erneut. Ihr Text bleibt erhalten.",
+  "requests.badgeOne": "{count} Anfrage mit neuer Antwort",
+  "requests.badgeOther": "{count} Anfragen mit neuen Antworten",
+  "requests.error.maybe_sent": "Das wurde möglicherweise schon gesendet. Prüfen Sie die Unterhaltung, bevor Sie es erneut senden.",
+  "requests.thread.gone": "Diese Anfrage ist nicht mehr verfügbar.",
+  "requests.thread.backToList": "Zurück zu Ihren Anfragen"
 }

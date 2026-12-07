@@ -156,7 +156,6 @@
   "assistant.sendRequest": "Envoyer une demande",
   "home.tile.myRequestsCount": "Mes demandes ({count})",
   "home.tile.requestReplied": "{name} a répondu {time}",
-  "requests.badge": "{count} avec de nouvelles réponses",
   "requests.state.open": "Ouverte",
   "requests.state.waiting": "En attente de votre réponse",
   "requests.state.done": "Terminée",
@@ -190,12 +189,17 @@
   "requests.thread.send": "Envoyer",
   "requests.thread.loadFailed": "Impossible de charger cette demande.",
   "requests.error.retry": "Réessayer",
-  "requests.error.rate_limited": "Vous avez envoyé plusieurs messages en peu de temps. Patientez une minute, puis réessayez. Votre texte est conservé.",
+  "requests.error.rate_limited": "Vous avez envoyé plusieurs messages en peu de temps. Patientez quelques minutes, puis réessayez. Votre texte est conservé.",
   "requests.error.unavailable": "Les demandes ne sont pas disponibles pour le moment. Votre texte est conservé.",
   "requests.error.service_off": "{partnerName} n’accepte pas de demandes ici pour le moment. Votre texte est conservé.",
   "requests.error.service_offGeneric": "Votre équipe informatique n’accepte pas de demandes ici pour le moment. Votre texte est conservé.",
   "requests.error.reconnecting": "Reconnexion à votre compte en cours. Réessayez dans un instant. Votre texte est conservé.",
   "requests.error.network": "Connexion impossible. Vérifiez votre connexion, puis réessayez. Votre texte est conservé.",
   "requests.error.moved": "Cette demande a été déplacée pendant que vous écriviez. Réessayez.",
-  "requests.error.failed": "Une erreur s’est produite. Réessayez. Votre texte est conservé."
+  "requests.error.failed": "Une erreur s’est produite. Réessayez. Votre texte est conservé.",
+  "requests.badgeOne": "{count} demande avec une nouvelle réponse",
+  "requests.badgeOther": "{count} demandes avec de nouvelles réponses",
+  "requests.error.maybe_sent": "Ce message a peut-être déjà été envoyé. Vérifiez la conversation avant de l’envoyer à nouveau.",
+  "requests.thread.gone": "Cette demande n’est plus disponible.",
+  "requests.thread.backToList": "Retour à vos demandes"
 }

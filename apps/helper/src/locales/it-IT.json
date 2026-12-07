@@ -156,7 +156,6 @@
   "assistant.sendRequest": "Invia una richiesta",
   "home.tile.myRequestsCount": "Le mie richieste ({count})",
   "home.tile.requestReplied": "{name} ha risposto {time}",
-  "requests.badge": "{count} con nuove risposte",
   "requests.state.open": "Aperta",
   "requests.state.waiting": "In attesa di una tua risposta",
   "requests.state.done": "Completata",
@@ -190,12 +189,17 @@
   "requests.thread.send": "Invia",
   "requests.thread.loadFailed": "Impossibile caricare questa richiesta.",
   "requests.error.retry": "Riprova",
-  "requests.error.rate_limited": "Hai inviato diversi messaggi in poco tempo. Aspetta un minuto, poi riprova. Quello che hai scritto viene conservato.",
+  "requests.error.rate_limited": "Hai inviato diversi messaggi in poco tempo. Aspetta qualche minuto, poi riprova. Quello che hai scritto viene conservato.",
   "requests.error.unavailable": "Le richieste non sono disponibili al momento. Quello che hai scritto viene conservato.",
   "requests.error.service_off": "{partnerName} al momento non accetta richieste qui. Quello che hai scritto viene conservato.",
   "requests.error.service_offGeneric": "Il tuo team IT al momento non accetta richieste qui. Quello che hai scritto viene conservato.",
   "requests.error.reconnecting": "Riconnessione al tuo account in corso. Riprova tra un attimo. Quello che hai scritto viene conservato.",
   "requests.error.network": "Impossibile connettersi. Controlla la connessione, poi riprova. Quello che hai scritto viene conservato.",
   "requests.error.moved": "Questa richiesta è stata spostata mentre scrivevi. Riprova.",
-  "requests.error.failed": "Qualcosa è andato storto. Riprova. Quello che hai scritto viene conservato."
+  "requests.error.failed": "Qualcosa è andato storto. Riprova. Quello che hai scritto viene conservato.",
+  "requests.badgeOne": "{count} richiesta con una nuova risposta",
+  "requests.badgeOther": "{count} richieste con nuove risposte",
+  "requests.error.maybe_sent": "Potrebbe essere già stato inviato. Controlla la conversazione prima di inviarlo di nuovo.",
+  "requests.thread.gone": "Questa richiesta non è più disponibile.",
+  "requests.thread.backToList": "Torna alle tue richieste"
 }

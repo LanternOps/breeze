@@ -15,7 +15,9 @@ export function RequestError({ kind }: { kind: RequestErrorKind | null }) {
       ? partner
         ? t('requests.error.service_off', { partnerName: partner })
         : t('requests.error.service_offGeneric')
-      : t(`requests.error.${kind}`);
+      : kind === 'gone'
+        ? t('requests.thread.gone')
+        : t(`requests.error.${kind}`);
   return (
     <p className="ws-request-error" role="alert">
       {text}

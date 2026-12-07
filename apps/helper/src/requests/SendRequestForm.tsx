@@ -46,6 +46,7 @@ export function SendRequestForm() {
         value={draft.text}
         maxLength={REQUEST_TEXT_MAX}
         rows={5}
+        dir="auto"
         required
         onChange={(e) => setDraft({ text: e.target.value })}
       />
@@ -79,6 +80,7 @@ export function SendRequestForm() {
             type="text"
             value={draft.contactHint}
             maxLength={CONTACT_HINT_MAX}
+            dir="auto"
             autoComplete="off"
             onChange={(e) => setDraft({ contactHint: e.target.value })}
           />
