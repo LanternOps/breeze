@@ -233,6 +233,10 @@
   "requests.proposal.useFormNamed": "Enviar una solicitud: {subject}",
   "requests.shot.add": "Agregar una captura de pantalla",
   "requests.shot.hint": "También puedes pegar o soltar una captura de pantalla aquí.",
+  "requests.shot.capture": "Capturar pantalla",
+  "requests.shot.choose": "Elige qué capturar. Presiona Esc para cancelar.",
+  "requests.shot.busy": "Ya se está tomando una captura de pantalla.",
+  "requests.shot.review": "Revisa la captura de pantalla antes de enviarla a tu equipo de TI.",
   "requests.shot.preparing": "Preparando la captura de pantalla…",
   "requests.shot.ready": "Revisa la captura de pantalla y luego adjúntala o quítala.",
   "requests.shot.attach": "Adjuntar",
@@ -262,5 +266,6 @@
   "requests.shot.error.storage_unavailable": "Por ahora no se pueden recibir capturas de pantalla.",
   "requests.shot.error.reconnecting": "Reconectando con tu cuenta. Inténtalo de nuevo en un momento.",
   "requests.shot.error.network": "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.",
-  "requests.shot.error.failed": "La captura de pantalla no se envió."
+  "requests.shot.error.failed": "La captura de pantalla no se envió.",
+  "requests.shot.error.capture_failed": "No se pudo tomar la captura de pantalla. Puedes pegar una o agregar un archivo."
 }

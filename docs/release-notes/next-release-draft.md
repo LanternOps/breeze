@@ -259,8 +259,7 @@ Breeze Assist becomes a first-class app for the people at managed computers. End
 
 **Not in this release:**
 
-- Taking a screenshot from inside Assist (#13495). People paste, drop or choose a picture file.
-- Showing the conversation of a continued request on its earlier ticket in Assist (#13496).
+- Taking a screenshot from inside Assist on Windows and macOS (#13495). People paste, drop or choose a picture file. On Linux, Assist offers **Capture screen** where the desktop provides a screenshot portal.
 - Per-link icons for custom tray links, diagnostic snapshots attached to requests, and a desktop shortcut for Assist.
 
 ## Migrations

@@ -233,6 +233,10 @@
   "requests.proposal.useFormNamed": "Invia una richiesta: {subject}",
   "requests.shot.add": "Aggiungi uno screenshot",
   "requests.shot.hint": "Puoi anche incollare o trascinare qui uno screenshot.",
+  "requests.shot.capture": "Cattura schermo",
+  "requests.shot.choose": "Scegli cosa catturare. Premi Esc per annullare.",
+  "requests.shot.busy": "È già in corso uno screenshot.",
+  "requests.shot.review": "Controlla lo screenshot prima di inviarlo al tuo team IT.",
   "requests.shot.preparing": "Preparazione dello screenshot…",
   "requests.shot.ready": "Controlla lo screenshot, poi allegalo o rimuovilo.",
   "requests.shot.attach": "Allega",
@@ -262,5 +266,6 @@
   "requests.shot.error.storage_unavailable": "Al momento non è possibile ricevere screenshot.",
   "requests.shot.error.reconnecting": "Riconnessione al tuo account in corso. Riprova tra un attimo.",
   "requests.shot.error.network": "Impossibile connettersi. Controlla la connessione, poi riprova.",
-  "requests.shot.error.failed": "Lo screenshot non è stato inviato."
+  "requests.shot.error.failed": "Lo screenshot non è stato inviato.",
+  "requests.shot.error.capture_failed": "Impossibile acquisire lo screenshot. Puoi incollarne uno o aggiungere un file."
 }

@@ -4,28 +4,16 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { db } from '../../db';
-import { aiMessages, aiSessions, assistRequests } from '../../db/schema';
-import { requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
+import { aiMessages } from '../../db/schema';
+import { requirePermission, requireScope } from '../../middleware/auth';
 import { userRateLimit } from '../../middleware/userRateLimit';
 import { writeAuditEventStrict } from '../../services/auditEvents';
 import { PERMISSIONS } from '../../services/permissions';
 import { captureException } from '../../services/sentry';
-import { deviceInSiteScope } from './siteScope';
+import { loadTicketRequestFamilies, type TicketFamilyScope, type TicketKey } from '../../services/assistRequests/family';
 import { getScopedTicketOr404 } from './tickets';
 
-/**
- * The technician opens the assistant conversation behind an Assist request
- * (#13240 W07, plan Task 32).
- *
- * The conversation is the session named in `assist_requests.ai_session_id` for
- * the ticket the caller can open, and nothing else: no request field names a
- * session. Access is the ticket's own (TICKETS_READ + getScopedTicketOr404),
- * plus the caller's site and device axes over the device the conversation
- * happened on (the origin device may differ from the ticket's), every query runs in the request's DB context so RLS is the floor, and each
- * read is audited with the ticket id only, before the response is sent. The
- * conversation shown is the one the person handed off: messages written at or
- * before the request was created, nothing later.
- */
+export { requestSentAtUtc } from '../../services/assistRequests/family';
 
 export const ASSIST_CONVERSATION_LIMITS = { messages: 500, textChars: 20_000 } as const;
 
@@ -41,6 +29,13 @@ export interface AssistConversation {
   truncated: boolean;
   /** At least one long message was cut; its text ends with an ellipsis. */
   shortened: boolean;
+  source: { ticketId: string; ticketNumber: string | null } | null;
+  related: Array<{
+    requestId: string;
+    ticketId: string;
+    ticketNumber: string | null;
+    startedAt: string;
+  }>;
 }
 
 /** The roles whose text a person wrote or read on the device. */
@@ -114,50 +109,25 @@ const hasConversationText = () => sql`(CASE
     AND ${aiMessages.content} IS NOT NULL AND ${aiMessages.content} <> ''
 END)`;
 
-interface TicketKey { id: string; orgId: string }
-
-/**
- * ai_messages.created_at is a timestamp without time zone holding UTC wall
- * clock; assist_requests.created_at is timestamptz. The send time is taken as
- * UTC wall-clock text with microseconds, so the bound is exact and does not
- * depend on the connection's time zone.
- */
-export const requestSentAtUtc = () =>
-  sql<string>`to_char(${assistRequests.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
-
 /** Messages written at or before the request was sent. */
 export const writtenAtOrBefore = (sentAtUtc: string) => sql`${aiMessages.createdAt} <= ${sentAtUtc}::timestamp`;
 
-type DeviceAxes = Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>;
+/** The ticket’s own hand-off takes priority, followed by the nearest readable hand-off. */
+export async function loadAssistConversation(ticket: TicketKey, axes: TicketFamilyScope): Promise<{
+  conversation: AssistConversation;
+  requestId: string;
+  sourceTicketId: string;
+} | null> {
+  const family = await loadTicketRequestFamilies([ticket], axes);
+  const conversations = family.filter((row): row is typeof row & { conversationSessionId: string; startedAt: string } =>
+    row.conversationSessionId !== null && row.startedAt !== null
+  );
+  if (conversations.length === 0) return null;
 
-/**
- * null when the ticket has no request, no linked session, an origin device
- * outside the caller's site or device axes, or a session that is not the
- * origin device's in the ticket's org (the binding the create route checked).
- */
-export async function loadAssistConversation(ticket: TicketKey, axes: DeviceAxes): Promise<AssistConversation | null> {
-  const [request] = await db
-    .select({
-      aiSessionId: assistRequests.aiSessionId,
-      originDeviceId: assistRequests.originDeviceId,
-      sentAt: requestSentAtUtc(),
-    })
-    .from(assistRequests)
-    .where(and(eq(assistRequests.ticketId, ticket.id), eq(assistRequests.orgId, ticket.orgId)))
-    .limit(1);
-  if (!request?.aiSessionId || !request.originDeviceId) return null;
-  if (!(await deviceInSiteScope(axes, request.originDeviceId))) return null;
-
-  const [session] = await db
-    .select({ id: aiSessions.id })
-    .from(aiSessions)
-    .where(and(
-      eq(aiSessions.id, request.aiSessionId),
-      eq(aiSessions.orgId, ticket.orgId),
-      eq(aiSessions.deviceId, request.originDeviceId),
-    ))
-    .limit(1);
-  if (!session) return null;
+  // Newest first breaks ties between hand-offs at the same depth.
+  const primary = conversations.reduce((nearest, row) => row.depth < nearest.depth ? row : nearest);
+  const related = conversations.filter(row => row.requestId !== primary.requestId)
+    .map(({ requestId, ticketId, ticketNumber, startedAt }) => ({ requestId, ticketId, ticketNumber, startedAt }));
 
   const rows = await db
     .select({
@@ -171,12 +141,12 @@ export async function loadAssistConversation(ticket: TicketKey, axes: DeviceAxes
     })
     .from(aiMessages)
     .where(and(
-      eq(aiMessages.sessionId, session.id),
+      eq(aiMessages.sessionId, primary.conversationSessionId),
       inArray(aiMessages.role, [...CONVERSATION_ROLES]),
       isNull(aiMessages.toolName),
       isNull(aiMessages.toolUseId),
       hasConversationText(),
-      writtenAtOrBefore(request.sentAt),
+      writtenAtOrBefore(primary.sentAt),
     ))
     .orderBy(desc(aiMessages.createdAt), desc(aiMessages.id))
     .limit(ASSIST_CONVERSATION_LIMITS.messages + 1);
@@ -191,7 +161,12 @@ export async function loadAssistConversation(ticket: TicketKey, axes: DeviceAxes
     if (bounded.cut) shortened = true;
     messages.push({ role: row.role, text: bounded.text, createdAt: row.createdAt.toISOString() });
   }
-  return { messages, truncated, shortened };
+  const source = primary.ticketId === ticket.id ? null : { ticketId: primary.ticketId, ticketNumber: primary.ticketNumber };
+  return {
+    conversation: { messages, truncated, shortened, source, related },
+    requestId: primary.requestId,
+    sourceTicketId: primary.ticketId,
+  };
 }
 
 const idParam = z.object({ id: z.string().guid() });
@@ -217,8 +192,9 @@ ticketAssistConversationRoutes.get(
     const ticket = await getScopedTicketOr404(auth, id);
     if (!ticket) return notFound(c);
 
-    const conversation = await loadAssistConversation(ticket, auth);
-    if (!conversation) return notFound(c);
+    const result = await loadAssistConversation(ticket, auth);
+    if (!result) return notFound(c);
+    const { conversation, requestId, sourceTicketId } = result;
 
     // Every read is recorded before any text leaves the API. The audit row is
     // written on its own connection outside the request transaction
@@ -230,7 +206,7 @@ ticketAssistConversationRoutes.get(
         action: 'ticket.assist_conversation.view',
         resourceType: 'ticket',
         resourceId: ticket.id,
-        details: { ticketId: ticket.id },
+        details: { ticketId: ticket.id, requestId, sourceTicketId },
         actorId: auth.user.id,
         actorEmail: auth.user.email,
       });
