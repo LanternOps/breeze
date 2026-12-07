@@ -23,6 +23,8 @@ Both systems enforce multi-tenant access control. Organization-scoped users see 
 
 Saved filters let you define a set of conditions that dynamically match devices in your fleet. Users in the same organization can share filters and preview matching devices.
 
+Unreleased: the web app no longer creates, edits or deletes saved filters; save a filter as a [device group](/features/device-groups/#saving-a-filter-as-a-group) instead. Where unconverted saved filters appear in the web app is described under [Saved filters](/features/device-groups/#saved-filters). The API endpoints below remain until they are removed.
+
 ### Conversion to Device Groups
 
 A background job can convert saved filters to dynamic device groups in the same organization. Each group keeps the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on until the name is unique. See [Device Groups](/features/device-groups/).

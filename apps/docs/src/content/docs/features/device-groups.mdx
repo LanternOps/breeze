@@ -145,6 +145,24 @@ curl -X POST /api/v1/groups \
 </TabItem>
 </Tabs>
 
+## Saving a filter as a group
+
+Unreleased: in the web app, a filter you build is kept by saving it as a dynamic group. Everything that targets the group then acts on the same set of devices, and changing the group's rule changes it everywhere.
+
+- **Devices list** -- build a filter, open the **Groups** menu and select **Save as group**. The list then shows the new group.
+- **Target pickers** -- where you choose the devices for a software deployment, an automation or a flow, the **Advanced Filter** tab has a **Save as group** button. It opens the same group form with your filter as the rule. When you save, the target switches to the new group (the **Device Groups** tab, with the group selected). The button is offered only where the picker also accepts device groups, and the group is always created in the organization the picker targets; partner-wide groups cannot be created from a picker. A target that was saved earlier as an advanced filter still opens as a filter and can still be edited as one.
+
+## Saved filters
+
+Unreleased: saved filters are becoming device groups (see [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups)). The web app no longer creates, renames, edits or deletes saved filters:
+
+- The **Saved Filters** settings screen has been removed. `/settings/filters` opens the **Device Groups** page.
+- Target pickers no longer offer **Load saved filter**, and the Alerts list's device filter bar no longer has a saved-filter list.
+- A saved filter that has not been converted yet can still be applied to the Devices list from the **Saved filters** section of the **Groups** menu. Save it as a group from there to keep it.
+- A saved filter that cannot be converted is listed on the **Device Groups** page with the reason. **Open in editor** loads its rule into the Devices list so you can fix it and save it as a group; **Download JSON** saves a copy.
+
+The saved-filter API endpoints remain for one release; see [Filters and search](/reference/filters-and-search/#saved-filters).
+
 ## Membership management
 
 ### Adding devices to a static group
