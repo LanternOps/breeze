@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 describe('resolvePartnerAutomationGroupTargets', () => {
-  it('judges every group once, with the resolution\'s scan and no root organization, and audits each owner org', async () => {
+  it('judges every group once, with the resolution\'s scan and no root organization, and audits once against no organization', async () => {
     const scan = createExecutionTargetScan();
     const refused = { id: G2, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G2 };
     queueReads(
@@ -62,8 +62,8 @@ describe('resolvePartnerAutomationGroupTargets', () => {
     expect(ids).toEqual([G1, G2]);
     expect(options).toEqual({ members: { scope: 'group', scan } });
     expect(options.members.scan).toBe(scan);
-    expect(auditMock.mock.calls.map((call) => call[0])).toEqual(['org-a', 'org-b']);
-    expect(auditMock).toHaveBeenCalledWith('org-a', 'device_group.execution_target_refused_agent_reported_fields', [refused]);
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledWith(null, 'device_group.execution_target_refused_agent_reported_fields', [refused]);
     expect(r.deviceIds.sort()).toEqual(['a1', 'b1']);
     expect(r.problems).toEqual([]);
     expect(r.warnings).toEqual([expect.stringContaining(`Device group ${G2} was excluded`)]);

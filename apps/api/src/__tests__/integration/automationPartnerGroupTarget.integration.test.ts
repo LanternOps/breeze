@@ -8,7 +8,8 @@
  *  - a member moved to an organization of another partner drops out;
  *  - a group the execution-target gate refuses (its own rules, or a group its
  *    rules reference) resolves no devices and fails the run visibly, with the
- *    gate's warning and audit entry, as an organization group does;
+ *    gate's warning and one audit entry against no organization (as a
+ *    partner-owned policy's refused group target is recorded);
  *  - another partner's group, an organization group, or an unknown id resolves
  *    nothing (the owner check runs before memberships are read);
  *  - save-time validation in a partner caller's own DB context accepts only
@@ -155,8 +156,11 @@ async function auditRows(groupId: string): Promise<Array<{ orgId: string | null;
     rows = (await getTestDb().execute<{ org_id: string | null; details: Record<string, unknown> }>(sql`
       SELECT org_id, details FROM audit_logs WHERE action = ${REFUSED_ACTION} AND resource_id = ${groupId}::uuid
     `)).map((row) => ({ orgId: row.org_id, details: row.details }));
-    expect(new Set(rows.map((row) => row.orgId))).toEqual(new Set([f.orgA, f.orgB]));
+    expect(rows.length).toBeGreaterThan(0);
   }, { timeout: 5_000, interval: 50 });
+  // One row for the partner-owned target, against no organization: a customer
+  // organization's audit log never carries a partner group's refused fields.
+  expect(rows.map((row) => row.orgId)).toEqual([null]);
   return rows;
 }
 
@@ -229,7 +233,6 @@ describe('a partner group the execution-target gate refuses', () => {
 
     const audits = await auditRows(f.gRefused);
     expect(audits.map((row) => row.details)).toEqual([
-      expect.objectContaining({ reason: 'refused_fields', refusedFields: ['hostname'], causeGroupId: f.gRefused }),
       expect.objectContaining({ reason: 'refused_fields', refusedFields: ['hostname'], causeGroupId: f.gRefused }),
     ]);
   });

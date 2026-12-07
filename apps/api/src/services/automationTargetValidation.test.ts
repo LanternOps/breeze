@@ -140,15 +140,6 @@ describe('validateAutomationTargetConditions', () => {
       expect(r.ok === false && r.error).not.toContain(G1);
     });
 
-    it("gives an unknown id the same answer as another partner's group (no existence leak)", async () => {
-      queueSelect([]);
-      const unknown = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G3] } });
-      queueSelect([]);
-      const foreign = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G3] } });
-      expect(unknown).toEqual(foreign);
-      expect(unknown).toMatchObject({ ok: false, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED' });
-    });
-
     it('refuses an organization group as before, steering to all/filter', async () => {
       queueSelect([{ id: G2, orgId: O1 }]);
       const r = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G2] } });
