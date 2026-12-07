@@ -12,11 +12,19 @@ import {
   type ClientToolDeclaration,
 } from '../lib/workspaceChatTools';
 import { useWorkspaceStore } from './workspaceStore';
+import { useCapabilitiesStore } from '../shell/capabilitiesStore';
+import {
+  newProposalCard,
+  parseRequestProposal,
+  type ProposalCardState,
+} from '../assistant/requestProposal';
 
 interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant' | 'tool_use' | 'tool_result';
+  role: 'user' | 'assistant' | 'tool_use' | 'tool_result' | 'request_proposal';
   content: string;
+  /** For `request_proposal`: the card in `proposals` shown at this place. */
+  proposalId?: string;
   toolName?: string;
   toolInput?: Record<string, unknown>;
   toolOutput?: unknown;
@@ -70,6 +78,8 @@ interface ChatState {
   principalBlocked: boolean;
   /** The step that hit `principalBlocked`, run once when the credential is ready. */
   pendingRetry: (() => Promise<void>) | null;
+  /** The assistant's request proposals in this chat, by proposal id (#13240 W07). */
+  proposals: Record<string, ProposalCardState>;
 
   initialize: () => Promise<void>;
   /** Record the credential's state; on becoming ready, run the waiting step. */
@@ -499,6 +509,28 @@ export async function processSSELines(
           break;
         }
 
+        case 'request_proposal': {
+          // Shown only while requests are on for this person (the Requests
+          // tab's availability); a malformed or repeated proposal is ignored.
+          const proposal = parseRequestProposal(event);
+          if (!proposal || useCapabilitiesStore.getState().server?.requests !== 'on') break;
+          set((s) => {
+            if (s.proposals[proposal.proposalId]) return {};
+            const marker: ChatMessage = {
+              id: `proposal-${proposal.proposalId}`,
+              role: 'request_proposal',
+              content: '',
+              proposalId: proposal.proposalId,
+              createdAt: new Date(),
+            };
+            return {
+              messages: [...s.messages, marker],
+              proposals: { ...s.proposals, [proposal.proposalId]: newProposalCard(proposal, s.sessionId) },
+            };
+          });
+          break;
+        }
+
         case 'plan_approval_required':
         case 'plan_step_start':
         case 'plan_step_complete':
@@ -641,6 +673,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   principalStatus: 'not_supported',
   principalBlocked: false,
   pendingRetry: null,
+  proposals: {},
 
   principalChanged: (status: PrincipalStatus) => {
     const previous = get().principalStatus;
@@ -827,7 +860,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         createdAt: new Date(m.createdAt),
       }));
 
-      set({ sessionId: id, messages, error: null, approvalNeeded: false });
+      set({ sessionId: id, messages, error: null, approvalNeeded: false, proposals: {} });
     } catch (err) {
       if (isPrincipalUnavailable(err)) {
         set({ principalBlocked: true, pendingRetry: () => get().loadSession(id), error: null });
@@ -1031,6 +1064,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       error: null,
       approvalNeeded: false,
       isFlagged: false,
+      proposals: {},
     });
   },
 
