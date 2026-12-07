@@ -850,7 +850,7 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 			resp.Body.Close()
 			cancel()
-			if resp.StatusCode == http.StatusForbidden && notedRefusal && parked.IsRefusalBody(body) {
+			if resp.StatusCode == http.StatusForbidden && parked.IsRefusalBody(body) && (notedRefusal || s.parked.Parked()) {
 				// Hold this chunk even if assignment arrived during the round trip.
 				s.chunkParkedRefused.Store(true)
 				return false

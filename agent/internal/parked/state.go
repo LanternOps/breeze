@@ -303,8 +303,10 @@ type replayBody struct {
 }
 
 // DoWithRefusal reports whether this state's transport accepted the refusal
-// carried by the returned response. Each request owns its observation through
-// assignment changes and redirects.
+// carried by the returned response. Install this state's Transport as the
+// client's outermost layer to guarantee the same response pointer reaches
+// the caller. When a per-response observation is unavailable, the log shipper
+// holds a 403 with the refusal body if the state is currently parked.
 func (s *State) DoWithRefusal(client *http.Client, req *http.Request) (*http.Response, bool, error) {
 	if s == nil {
 		resp, err := client.Do(req)

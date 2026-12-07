@@ -93,6 +93,37 @@ func TestShipperAssignmentDuringFlushDeliversWithoutAnotherTick(t *testing.T) {
 	})
 }
 
+func TestShipperHoldsParkedRefusalFromUnwrappedClient(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newSeamFixture(t, true, 0)
+		st := parked.New()
+		r := &batchReceiver{t: t, refuse: func(n int) bool {
+			if n == 1 {
+				st.ObserveBeat(true)
+				return true
+			}
+			return false
+		}}
+		s := r.shipper(st)
+		s.httpClient.Transport = r
+		s.Start()
+		defer s.Stop()
+		for _, e := range makeEntries(3) {
+			s.Enqueue(e)
+		}
+		synctest.Wait()
+		fireTick(t, f)
+		synctest.Wait()
+		if snap := s.HealthSnapshot(); snap.QueueDepth != 3 || snap.Dropped != 0 {
+			t.Fatalf("parked depth=%d dropped=%d, want 3 and 0", snap.QueueDepth, snap.Dropped)
+		}
+		r.wantDelivered(0)
+		st.ObserveBeat(false)
+		synctest.Wait()
+		r.wantDelivered(3)
+	})
+}
+
 func TestShipperMidBatchRefusalPreservesOrderDuringRefill(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		newSeamFixture(t, true, 0)
