@@ -97,7 +97,7 @@ To reuse the group for another partner-owned configuration policy, open the poli
 
 ### Partner-wide groups as automation targets
 
-Unreleased: an automation created for **All organizations** (`ownerScope: 'partner'`) can use a `groups` target that names its own partner's partner-wide groups. In the automation form, open **Device Targeting** in **Advanced** mode and choose **Device Groups**: the list shows only your partner's partner-wide groups. A stored organization group is shown as not available and blocks saving until you remove it. **Save as group** on the **Advanced Filter** tab creates a partner-wide group, for users who can create one. Through the API, the target is:
+Unreleased: an automation created for **All organizations** (`ownerScope: 'partner'`) can use a `groups` target that names its own partner's partner-wide groups. In the automation form, open **Device Targeting** in **Advanced** mode and choose **Device Groups**: the list shows only your partner's partner-wide groups. Once the list has loaded, the form marks a stored organization group as not available and blocks saving until you remove it. The server refuses such a target on save in any case, and the form shows its reason. A groups target needs at least one group: with none selected, the form blocks saving and says why. **Save as group** on the **Advanced Filter** tab creates a partner-wide group, for users who can create one. Through the API, the target is:
 
 ```json
 { "conditions": { "type": "groups", "groupIds": ["PARTNER_GROUP_UUID"] } }
