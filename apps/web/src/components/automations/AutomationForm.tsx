@@ -319,7 +319,12 @@ export default function AutomationForm({
   const watchOnFailure = watch('onFailure');
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
-  const submitDisabled = isLoading || partnerIdTargetBlocked;
+  // The server refuses a groups target with no group (either owner); say so
+  // before saving rather than after.
+  const emptyGroupsTargetBlocked = conditionMode === 'advanced'
+    && automationTargetConfig.type === 'groups'
+    && (automationTargetConfig.groupIds?.length ?? 0) === 0;
+  const submitDisabled = isLoading || partnerIdTargetBlocked || emptyGroupsTargetBlocked;
 
   const cronDescription = useMemo(() => {
     if (!watchCronExpression) return '';
@@ -735,6 +740,15 @@ export default function AutomationForm({
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                   >
                     {t('automationForm.partnerTargetBlocked')}
+                  </div>
+                )}
+                {emptyGroupsTargetBlocked && (
+                  <div
+                    role="alert"
+                    data-testid="automation-target-groups-empty"
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  >
+                    {t('automationForm.groupsTargetEmpty')}
                   </div>
                 )}
               </>

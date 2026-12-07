@@ -83,6 +83,42 @@ describe('AutomationForm groups target mode (#8599)', () => {
   });
 });
 
+// A blocked submit would otherwise run the async handleSubmit; give it time.
+const flushSubmit = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+describe('AutomationForm empty groups target (#13184)', () => {
+  it.each(['organization', 'partner'] as const)(
+    'blocks saving a %s automation whose groups target names no group, says why, and lifts the block once one is selected',
+    async (ownerScope) => {
+      if (ownerScope === 'partner') {
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url === '/device-groups?ownerScope=partner') {
+            return respond({ data: [{ id: 'p-1', name: 'All web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['osType'], deviceCount: 12 }] });
+          }
+          if (url.startsWith('/device-groups')) return respond({ data: groups });
+          return respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } });
+        });
+      }
+      const onSubmit = vi.fn();
+      render(<AutomationForm onSubmit={onSubmit} ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope }} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+      const notice = await screen.findByTestId('automation-target-groups-empty');
+      expect(notice.getAttribute('role')).toBe('alert');
+      expect(notice.textContent).toMatch(/at least one device group/i);
+      const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      fireEvent.click(save);
+      await flushSubmit();
+      expect(onSubmit).not.toHaveBeenCalled();
+
+      fireEvent.click(await screen.findByRole('checkbox', { name: ownerScope === 'partner' ? /All web servers/ : /Front desk/ }));
+      expect(screen.queryByTestId('automation-target-groups-empty')).toBeNull();
+      expect(save.disabled).toBe(false);
+    },
+  );
+});
+
 describe('AutomationForm partner groups for a partner-wide automation (#13184 W4b)', () => {
   const partnerGroups = [
     { id: 'p-1', name: 'All web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['osType'], deviceCount: 12 },
@@ -179,9 +215,13 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     expect(screen.queryByTestId('group-unavailable-g-1')).toBeNull();
     expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-    expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: [] });
+    // No group is selected any more: an empty groups target is not saved.
+    expect(screen.getByTestId('automation-target-groups-empty').textContent).toMatch(/at least one device group/i);
+    const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    await flushSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
 
