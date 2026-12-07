@@ -39,6 +39,8 @@ let replace: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // No jitter, so the schedule is exact.
+  vi.spyOn(Math, 'random').mockReturnValue(0);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.mocked(navigateTo).mockClear();
   document.cookie = 'breeze_csrf_token=csrf-test-token; path=/';
@@ -96,8 +98,8 @@ describe('AuthOverlay on reload', () => {
     await advance(60_000);
     expectNoSignInRedirect();
     expect(screen.getByTestId('auth-reconnecting-overlay')).toBeInTheDocument();
-    // Bounded: boot + attempts at +1.9s, +4.8s, +9.7s, +18.6s, +35.5s: 6 x 3 requests.
-    expect(refreshCount()).toBe(18);
+    // Bounded: boot + attempts at +1.9s, +4.8s, +9.7s, +18.6s, +35.5s, +60.4s: 7 x 3 requests.
+    expect(refreshCount()).toBe(21);
 
     down = false;
     await advance(31_000);

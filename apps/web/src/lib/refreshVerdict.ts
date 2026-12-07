@@ -43,10 +43,26 @@ export function verdictOfRefreshOutcome(outcome: RefreshOutcomeKind): RefreshVer
   }
 }
 
+// Every client throttled or cut off in the same server window would otherwise
+// wake at the exact same instant, so its recovery becomes a second
+// synchronized burst (#3984). Jitter only ever ADDS time (never subtracts):
+// the floor stays the raw wait and only the ceiling spreads out.
+export const RETRY_JITTER_FACTOR = 0.25;
+
+export function withRetryJitter(waitMs: number, random: () => number = Math.random): number {
+  return waitMs + Math.floor(random() * waitMs * RETRY_JITTER_FACTOR);
+}
+
 const RECONNECT_BASE_DELAY_MS = 1_000;
 export const RECONNECT_MAX_DELAY_MS = 30_000;
+// Capped before jitter so base + up-to-25% never exceeds RECONNECT_MAX_DELAY_MS.
+const RECONNECT_MAX_BASE_DELAY_MS = Math.floor(RECONNECT_MAX_DELAY_MS / (1 + RETRY_JITTER_FACTOR));
 
-/** Wait before reconnect attempt `attempt` (0-based): doubling, capped. */
-export function reconnectDelayMs(attempt: number): number {
-  return Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_BASE_DELAY_MS * 2 ** Math.max(0, attempt));
+/**
+ * Wait before reconnect attempt `attempt` (0-based): doubling from one second,
+ * base capped at 24s, plus up to 25% jitter (at most 30s in all).
+ */
+export function reconnectDelayMs(attempt: number, random: () => number = Math.random): number {
+  const base = Math.min(RECONNECT_MAX_BASE_DELAY_MS, RECONNECT_BASE_DELAY_MS * 2 ** Math.max(0, attempt));
+  return withRetryJitter(base, random);
 }

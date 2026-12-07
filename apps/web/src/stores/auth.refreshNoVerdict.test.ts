@@ -73,6 +73,8 @@ let loc: ReturnType<typeof mockLocation>;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // No jitter, so schedules are exact; jitter bounds are tested in lib/refreshVerdict.
+  vi.spyOn(Math, 'random').mockReturnValue(0);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   document.cookie = 'breeze_csrf_token=csrf-test-token; path=/';
   setVisibility('visible');
@@ -218,16 +220,16 @@ describe('boot / reload: refresh gives no verdict (#13507)', () => {
 
     // Each reconnect attempt is one bounded refresh: three requests, the last
     // 900ms after the first. The next attempt waits 1s, 2s, 4s, 8s, 16s, then
-    // 30s (the cap) after that.
+    // 24s (the base cap; with jitter at most 30s) after that.
     await vi.advanceTimersByTimeAsync(11 * 60_000);
     const starts = refreshTimes.filter((_, i) => i % 3 === 0);
     const gaps = starts.slice(1).map((t, i) => t - starts[i]!);
-    expect(gaps.slice(0, 8)).toEqual([1_900, 2_900, 4_900, 8_900, 16_900, 30_900, 30_900, 30_900]);
-    expect(gaps.every((g) => g <= 30_900)).toBe(true);
-    // Bounded: eleven minutes of outage is 26 attempts counting the boot
-    // (78 requests), not hundreds.
-    expect(starts).toHaveLength(26);
-    expect(refreshCalls(fetchMock)).toHaveLength(78);
+    expect(gaps.slice(0, 8)).toEqual([1_900, 2_900, 4_900, 8_900, 16_900, 24_900, 24_900, 24_900]);
+    expect(gaps.every((g) => g <= 24_900)).toBe(true);
+    // Bounded: eleven minutes of outage is 31 attempts counting the boot
+    // (93 requests), not hundreds.
+    expect(starts).toHaveLength(31);
+    expect(refreshCalls(fetchMock)).toHaveLength(93);
     expectStillSignedIn(null);
     expect(useAuthStore.getState().authReconnectAt).not.toBeNull();
 
@@ -337,5 +339,75 @@ describe('boot / reload: refresh gives no verdict (#13507)', () => {
     const n = refreshCalls(fetchMock).length;
     await vi.advanceTimersByTimeAsync(120_000);
     expect(refreshCalls(fetchMock)).toHaveLength(n);
+  });
+});
+
+describe('one schedule while refresh gives no verdict (#13507)', () => {
+  it('pollers with an expired token in memory refresh on the backoff schedule, not per poll', async () => {
+    const refreshTimes: number[] = [];
+    const fetchMock = stubFetch(() => {
+      refreshTimes.push(Date.now());
+      return res(503, { error: 'Service temporarily unavailable' });
+    });
+    const t0 = Date.now();
+    const errors: unknown[] = [];
+    // A page polling every 5s for two minutes: 25 polls.
+    for (let poll = 0; poll <= 24; poll += 1) {
+      errors.push(await Promise.all([
+        fetchWithAuth('/devices').catch((e: unknown) => e),
+        vi.advanceTimersByTimeAsync(5_000),
+      ]).then(([e]) => e));
+    }
+    expect(errors).toHaveLength(25);
+    for (const e of errors) expect(e).toBeInstanceOf(AuthRefreshUnavailableError);
+    // Attempts (3 requests each) start only once each window has closed:
+    // windows of 1s, 2s, 4s, 8s, 16s, 24s, 24s after each attempt ends.
+    const starts = refreshTimes.filter((_, i) => i % 3 === 0).map((t) => (t - t0) / 1_000);
+    expect(starts).toEqual([0, 5, 10, 15, 25, 45, 70, 95, 120]);
+    expect(refreshCalls(fetchMock)).toHaveLength(27);
+    expectStillSignedIn(oldTokens.accessToken);
+    expect(useAuthStore.getState().authReconnectAt).toBeNull();
+  });
+
+  it('a successful refresh closes the window: the next 401 refreshes at once', async () => {
+    let down = true;
+    const fetchMock = stubFetch(() => (down ? res(503) : res(200, { tokens: newTokens })));
+    const first = fetchWithAuth('/devices').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await first).toBeInstanceOf(AuthRefreshUnavailableError);
+    expect(refreshCalls(fetchMock)).toHaveLength(3);
+    // Inside the window: no refresh at all.
+    const inWindow = fetchWithAuth('/devices').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await inWindow).toBeInstanceOf(AuthRefreshUnavailableError);
+    expect(refreshCalls(fetchMock)).toHaveLength(3);
+
+    down = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    const ok = fetchWithAuth('/devices');
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await ok).status).toBe(200);
+    expect(refreshCalls(fetchMock)).toHaveLength(4);
+    expectStillSignedIn(newTokens.accessToken);
+  });
+
+  it('while reconnecting, concurrent requests make no refresh calls of their own', async () => {
+    useAuthStore.getState().setTokens(null);
+    const fetchMock = stubFetch(() => res(503));
+    void fetchWithAuth('/devices').catch(() => {});
+    await vi.advanceTimersByTimeAsync(950);
+    expect(refreshCalls(fetchMock)).toHaveLength(3);
+    expect(useAuthStore.getState().authReconnectAt).not.toBeNull();
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => fetchWithAuth(`/poll/${i}`).catch((e: unknown) => e)),
+    );
+    for (const r of results) expect(r).toBeInstanceOf(AuthRefreshUnavailableError);
+    expect(refreshCalls(fetchMock)).toHaveLength(3);
+    // Nor a request without a bearer.
+    expect(fetchMock.mock.calls.filter(([url]) => !isRefresh(url))).toHaveLength(0);
+    // The loop alone owns the next attempt, 1s after the first ended.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(refreshCalls(fetchMock)).toHaveLength(4);
   });
 });

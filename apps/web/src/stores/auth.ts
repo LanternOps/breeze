@@ -24,7 +24,13 @@ import { totpEnrolledAfterPrimaryChange } from '@/lib/mfaFactorState';
 import { getSafeNext, loginPathWithNext } from '@/lib/authNext';
 import { isGlobalScopeRoute } from '@/lib/routeScope';
 import { throttleRetryDelayMs } from '@/lib/throttleRetry';
-import { classifyRefreshStatus, reconnectDelayMs, verdictOfRefreshOutcome } from '@/lib/refreshVerdict';
+import {
+  classifyRefreshStatus,
+  reconnectDelayMs,
+  RETRY_JITTER_FACTOR,
+  verdictOfRefreshOutcome,
+  withRetryJitter,
+} from '@/lib/refreshVerdict';
 import {
   parseMfaChallengeResponse,
   type MfaChallenge,
@@ -640,13 +646,10 @@ const DEFAULT_REFRESH_RETRY_AFTER_MS = 60_000;
 // misconfigured value must not wedge the tab indefinitely.
 const MAX_REFRESH_RETRY_AFTER_MS = 90_000;
 
-// Every client throttled in the same server window reads the same
-// Retry-After and, without this, would wake at the exact same instant — a
-// throttled fleet's own recovery becomes a second synchronized burst (#3984).
-// Jitter only ever ADDS time (never subtracts): retrying before the server's
-// granted window elapses just earns another 429, so the floor stays the raw
-// wait and only the ceiling spreads out.
-const RETRY_JITTER_FACTOR = 0.25;
+// RETRY_JITTER_FACTOR and withRetryJitter live in lib/refreshVerdict, shared
+// with the reconnect schedule (#3984, #13507): a throttled fleet must not wake
+// in lockstep, and retrying before the server's window elapses earns another
+// 429, so jitter only ever adds time.
 
 // The pre-jitter ceiling parseRetryAfterMs clamps to, chosen so base +
 // up-to-25% jitter never exceeds MAX_REFRESH_RETRY_AFTER_MS. Clamping to
@@ -656,10 +659,6 @@ const RETRY_JITTER_FACTOR = 0.25;
 // lockstep problem for precisely the hostile/misconfigured Retry-After values
 // this ceiling exists to bound.
 const MAX_REFRESH_RETRY_BASE_MS = Math.floor(MAX_REFRESH_RETRY_AFTER_MS / (1 + RETRY_JITTER_FACTOR));
-
-function withRetryJitter(waitMs: number): number {
-  return waitMs + Math.floor(Math.random() * waitMs * RETRY_JITTER_FACTOR);
-}
 
 /**
  * Seconds-to-wait from a 429, preferring the standard `Retry-After` header and
@@ -1096,6 +1095,8 @@ async function requestTokenRefreshWaitingOutThrottle(): Promise<RefreshOutcome> 
   // that catches all of them.
   if (outcome.kind === 'restored') {
     ssoExchangeFailed = false;
+    // A live session: the next 401 may refresh at once again (#13507).
+    closeNoVerdictWindow();
   }
 
   return outcome;
@@ -1191,6 +1192,32 @@ export async function restoreAccessTokenFromCookieDetailed(): Promise<'restored'
 // cross-tab lock and the in-flight refresh with every other caller.
 let reconnectActive = false;
 let reconnectAttempt = 0;
+
+// The foreground side of the same schedule (#13507). A page that still holds
+// an (expired) access token gets 401s from every poller; without this, each
+// 401 would start its own bounded refresh, so an outage would cost every open
+// tab about three refresh requests per poll. After a refresh with no verdict
+// on that path, the window stays open for reconnectDelayMs(attempt); requests
+// inside it fail as temporary without refreshing, and the first 401 after it
+// closes tries again. Any minted token, a login and a logout close it.
+let noVerdictUntil = 0;
+let noVerdictAttempt = 0;
+
+function noVerdictWindowOpen(): boolean {
+  return useAuthStore.getState().authReconnectAt !== null || Date.now() < noVerdictUntil;
+}
+
+function openNoVerdictWindow(): void {
+  // Concurrent callers share one in-flight refresh; only the first opens it.
+  if (Date.now() < noVerdictUntil) return;
+  noVerdictUntil = Date.now() + reconnectDelayMs(noVerdictAttempt);
+  noVerdictAttempt += 1;
+}
+
+function closeNoVerdictWindow(): void {
+  noVerdictUntil = 0;
+  noVerdictAttempt = 0;
+}
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRunning = false;
 let reconnectVisibilityListener: (() => void) | null = null;
@@ -1283,6 +1310,7 @@ export function retrySessionReconnectNow(): void {
 
 /** Stop reconnecting and drop the mask. Called on success, verdict, login and logout. */
 export function stopSessionReconnect(): void {
+  closeNoVerdictWindow();
   reconnectActive = false;
   reconnectAttempt = 0;
   if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -1664,6 +1692,11 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // in-memory access token is always gone and enrollment depends entirely on
   // this refresh succeeding here.
   if (!tokens?.accessToken && isAuthenticated) {
+    // While the store is reconnecting (#13507) the loop owns every attempt:
+    // fail at once instead of adding refresh requests outside its schedule.
+    if (useAuthStore.getState().authReconnectAt !== null) {
+      throw new AuthRefreshUnavailableError();
+    }
     const outcome = await requestTokenRefreshShared();
     if (outcome.kind === 'restored') {
       setTokens(outcome.tokens);
@@ -1755,8 +1788,10 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // If unauthorized, attempt cookie-backed refresh once (unless the caller's
   // body is single-use and must never be replayed — see skipUnauthorizedRetry).
   if (response.status === 401 && !skipUnauthorizedRetry) {
-    const outcome = await requestTokenRefreshShared();
-    if (outcome.kind === 'restored') {
+    // Inside an open no-verdict window (#13507) no refresh is sent; the
+    // request may still replay with a token another caller minted meanwhile.
+    const outcome: RefreshOutcome | null = noVerdictWindowOpen() ? null : await requestTokenRefreshShared();
+    if (outcome?.kind === 'restored') {
       setTokens(outcome.tokens);
 
       // Retry original request with new token
@@ -1778,15 +1813,20 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         // put the same false copy in every widget's error card. The typed error
         // is unrecognised by callers (deliberately — see AuthThrottledError) and
         // AuthOverlay's waiting mask owns the visible state.
+        if (outcome === null) {
+          throw new AuthRefreshUnavailableError();
+        }
         if (outcome.kind === 'throttled') {
           throw new AuthThrottledError(
             useAuthStore.getState().authThrottledUntil ?? Date.now() + outcome.retryAfterMs
           );
         }
         // No verdict at all (#13507): same reasoning. The session and the
-        // access token in memory stay; the next request tries the refresh
-        // again. Thrown, not the 401, for the same copy reason as above.
+        // access token in memory stay, and the window above opens, so the
+        // next attempt follows the backoff schedule. Thrown, not the 401, for
+        // the same copy reason as above.
         if (verdictOfRefreshOutcome(outcome.kind) === 'no_verdict') {
+          openNoVerdictWindow();
           throw new AuthRefreshUnavailableError();
         }
         // A refusal: the session is over. Still return the 401 below —
