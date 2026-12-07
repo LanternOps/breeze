@@ -7,7 +7,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const authState = vi.hoisted(() => ({ user: null as null | { canManagePartnerWide?: boolean } }));
+
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (state: typeof authState) => unknown) => selector(authState),
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -162,5 +167,52 @@ describe('GroupTargetPicker', () => {
     installFetch({ listStatus: 500 });
     render(<Harness />);
     expect(await screen.findByTestId('group-list-error')).toBeTruthy();
+  });
+});
+
+describe('GroupTargetPicker partner groups', () => {
+  const partnerGroup = {
+    id: 'g-partner', name: 'All workstations', type: 'dynamic', filterFieldsUsed: ['osType'], deviceCount: 9,
+    siteId: null, orgId: null, ownerScope: 'partner',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.user = null;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/device-groups?ownerScope=all') return respond({ data: [...groups, partnerGroup] });
+      if (url.startsWith('/device-groups?') || url === '/device-groups') return respond({ data: groups });
+      return respond({ data: [], total: 0 });
+    });
+  });
+
+  it('lists the partner\'s groups, marked All orgs, for a partner-wide user with no organization pinned', async () => {
+    authState.user = { canManagePartnerWide: true };
+    render(<Harness />);
+
+    expect(await screen.findByText('All workstations')).toBeTruthy();
+    expect(fetchMock.mock.calls[0]![0]).toBe('/device-groups?ownerScope=all');
+    expect(screen.getByTestId('group-owner-badge-g-partner')).toBeTruthy();
+    expect(screen.queryByTestId('group-owner-badge-g-static')).toBeNull();
+    fireEvent.click(screen.getByTestId('group-checkbox-g-partner'));
+    expect((screen.getByTestId('group-checkbox-g-partner') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('keeps the organization\'s groups only when an organization is pinned', async () => {
+    authState.user = { canManagePartnerWide: true };
+    render(<Harness orgId="11111111-1111-4111-8111-111111111111" />);
+
+    expect(await screen.findByText('Front desk')).toBeTruthy();
+    expect(fetchMock.mock.calls[0]![0]).toBe('/device-groups?orgId=11111111-1111-4111-8111-111111111111');
+    expect(screen.queryByText('All workstations')).toBeNull();
+  });
+
+  it('does not ask for partner groups for a user without partner-wide access', async () => {
+    authState.user = { canManagePartnerWide: false };
+    render(<Harness />);
+
+    expect(await screen.findByText('Front desk')).toBeTruthy();
+    expect(fetchMock.mock.calls[0]![0]).toBe('/device-groups');
+    expect(screen.queryByText('All workstations')).toBeNull();
   });
 });

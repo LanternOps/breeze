@@ -67,6 +67,14 @@ describe('postScriptExecute auth and trust handling', () => {
     await postScriptExecute('s-1', ['d-1'], {}, 'system', 'fb').catch(() => undefined);
     expect(showToast).toHaveBeenCalled();
   });
+
+  it("shows a partner-group 403 inline with the server's reason, not a generic toast", async () => {
+    const reason = 'Running a script on partner-wide device groups requires access to all organizations of the partner (orgAccess "all")';
+    fetchMock.mockResolvedValue(json(403, { error: reason, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: ['g-1'] }));
+    const err = await postScriptExecute('s-1', { type: 'groups', groupIds: ['g-1'] }, {}, 'system', 'fb').catch((e) => e);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(describeScriptExecuteError(err, t, new Map(), 'fb')).toBe(reason);
+  });
 });
 
 describe('describeScriptExecuteError', () => {
@@ -100,6 +108,15 @@ describe('describeScriptExecuteError', () => {
     );
     expect(none).toContain('noTargets');
     expect(none).toContain('group g-1 was excluded');
+  });
+
+  it("names the server's reason for PARTNER_GROUP_TARGET_UNSUPPORTED, not the generic code copy", () => {
+    // runAction replaces the message with the errors-namespace copy for the
+    // code, which speaks of configuration policies; the server says why here.
+    const err = new ActionError('generic copy', 400, 'PARTNER_GROUP_TARGET_UNSUPPORTED', { error: 'server reason', groupIds: ['g-1'] });
+    expect(describeScriptExecuteError(err, t, names, 'fb')).toBe('server reason');
+    expect(describeScriptExecuteError(new ActionError('generic copy', 400, 'PARTNER_GROUP_TARGET_UNSUPPORTED', {}), t, names, 'fb'))
+      .toBe('generic copy');
   });
 
   it('falls back to the error message for anything else', () => {
