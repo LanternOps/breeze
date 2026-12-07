@@ -88,6 +88,14 @@ pub(crate) struct BinaryPlan {
     pub response_base64: bool,
 }
 
+/// The one window that may send or receive screenshot bytes.
+pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
+
+/// The whole-request deadline for one screenshot upload. When it passes the
+/// request is cancelled and not sent again.
+pub(crate) const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+
+pub(crate) const ERR_WINDOW: &str = "Screenshots are sent and shown in the main window only";
 pub(crate) const ERR_UPLOAD_ROUTE: &str =
     "Binary request bodies are accepted only for a screenshot upload";
 pub(crate) const ERR_BOTH_BODIES: &str = "A request carries body or body_base64, not both";
@@ -638,6 +646,7 @@ mod tests {
             url,
             prepared.headers,
             prepared.body,
+            prepared.timeout,
             credential_for_path(&prepared.relative_path),
             principal,
             || Ok("brz_device".to_string()),
@@ -662,7 +671,7 @@ mod tests {
         );
         request.body_base64 = Some(STANDARD.encode(&bytes));
         request.body_content_type = Some("image/webp".into());
-        let prepared = crate::prepare_fetch(&base, &request).unwrap();
+        let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
         assert!(!prepared.response_base64);
         send(prepared, &base, &live_principal()).await.unwrap();
         let got = seen.lock().unwrap().clone();
@@ -694,7 +703,7 @@ mod tests {
         let required = PrincipalToken::new();
         required.note_principal_required();
         let err = send(
-            crate::prepare_fetch(&base, &request).unwrap(),
+            crate::prepare_fetch(&base, &request, "main").unwrap(),
             &base,
             &required,
         )
@@ -729,7 +738,7 @@ mod tests {
             request.body_base64 = Some(encoded.clone());
             request.body_content_type = Some("image/png".into());
             assert!(
-                crate::prepare_fetch(base, &request).is_err(),
+                crate::prepare_fetch(base, &request, "main").is_err(),
                 "{method} {url}"
             );
         }
@@ -741,14 +750,14 @@ mod tests {
         );
         other.body_base64 = Some(encoded.clone());
         other.body_content_type = Some("image/png".into());
-        assert!(crate::prepare_fetch(base, &other)
+        assert!(crate::prepare_fetch(base, &other, "main")
             .unwrap_err()
             .contains("configured API origin"));
         // response_base64 off the download route.
         let mut down = fetch_request(format!("{base}{}", upload_path()), "GET", &[]);
         down.response_base64 = Some(true);
         assert_eq!(
-            crate::prepare_fetch(base, &down).err().as_deref(),
+            crate::prepare_fetch(base, &down, "main").err().as_deref(),
             Some(ERR_DOWNLOAD_ROUTE)
         );
     }
@@ -759,7 +768,7 @@ mod tests {
         let mut request = fetch_request(format!("{base}{}", upload_path()), "POST", &[]);
         request.body_base64 = Some(STANDARD.encode([1u8]));
         request.body_content_type = Some("image/jpeg".into());
-        let prepared = crate::prepare_fetch(base, &request).unwrap();
+        let prepared = crate::prepare_fetch(base, &request, "main").unwrap();
         assert_eq!(prepared.relative_path, upload_path());
         assert_eq!(prepared.body.as_deref(), Some(&[1u8][..]));
     }
@@ -878,7 +887,7 @@ mod tests {
             .find("deny_message_window(window.label())?")
             .expect("message windows refused");
         let prepare = fetch
-            .find("prepare_fetch(&api_url, &request)?")
+            .find("prepare_fetch(&api_url, &request, window.label())?")
             .expect("checked");
         let send = fetch.find("send_helper_request(").expect("sent");
         assert!(deny < prepare && prepare < send);
@@ -887,6 +896,23 @@ mod tests {
 
     /// HTML drop events reach the page on every OS only when the native
     /// drag-and-drop handler is off for the main window.
+    #[test]
+    fn the_main_window_guards_navigation() {
+        let lib = include_str!("lib.rs")
+            .split("\nmod tests {")
+            .next()
+            .unwrap();
+        let start = lib
+            .find("let wb = tauri::WebviewWindowBuilder::new(")
+            .unwrap();
+        let builder = &lib[start..start + lib[start..].find(".visible(false);").unwrap()];
+        assert!(
+            builder.contains(".on_navigation(move |url| navigation::main_window_navigation_allowed(url, dev_url.as_ref()))"),
+            "{builder}"
+        );
+        assert!(lib.contains("let dev_url = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };"));
+    }
+
     #[test]
     fn the_main_window_lets_the_page_receive_drops() {
         let lib = include_str!("lib.rs")
@@ -901,5 +927,117 @@ mod tests {
             builder.contains(".disable_drag_drop_handler()"),
             "{builder}"
         );
+    }
+
+    // --- fix round: window, deadline ---
+
+    #[test]
+    fn binary_asks_are_refused_outside_the_main_window() {
+        let base = "https://api.example.test";
+        let mut up = fetch_request(format!("{base}{}", upload_path()), "POST", &[]);
+        up.body_base64 = Some(STANDARD.encode([1u8]));
+        up.body_content_type = Some("image/png".into());
+        let mut down = fetch_request(format!("{base}{}", download_path()), "GET", &[]);
+        down.response_base64 = Some(true);
+        for label in [
+            "message-1",
+            "chat-abc",
+            "prompt-x",
+            "caller-verify-1",
+            "",
+            "Main",
+        ] {
+            assert_eq!(
+                crate::prepare_fetch(base, &up, label).err().as_deref(),
+                Some(ERR_WINDOW),
+                "{label}"
+            );
+            assert_eq!(
+                crate::prepare_fetch(base, &down, label).err().as_deref(),
+                Some(ERR_WINDOW),
+                "{label}"
+            );
+        }
+        assert!(crate::prepare_fetch(base, &up, "main").is_ok());
+        assert!(crate::prepare_fetch(base, &down, "main").is_ok());
+        // A text call is not a binary ask.
+        let text = fetch_request(
+            format!("{base}/api/v1/helper/requests/{R}/replies"),
+            "POST",
+            &[],
+        );
+        assert!(crate::prepare_fetch(base, &text, "chat-abc").is_ok());
+    }
+
+    #[test]
+    fn only_an_upload_gets_its_own_deadline() {
+        let base = "https://api.example.test";
+        let mut up = fetch_request(format!("{base}{}", upload_path()), "POST", &[]);
+        up.body_base64 = Some(STANDARD.encode([1u8]));
+        up.body_content_type = Some("image/png".into());
+        assert_eq!(
+            crate::prepare_fetch(base, &up, "main").unwrap().timeout,
+            Some(UPLOAD_TIMEOUT)
+        );
+        assert_eq!(UPLOAD_TIMEOUT, std::time::Duration::from_secs(180));
+        let mut down = fetch_request(format!("{base}{}", download_path()), "GET", &[]);
+        down.response_base64 = Some(true);
+        assert_eq!(
+            crate::prepare_fetch(base, &down, "main").unwrap().timeout,
+            None
+        );
+        let text = fetch_request(
+            format!("{base}/api/v1/helper/requests/{R}/replies"),
+            "POST",
+            &[],
+        );
+        assert_eq!(
+            crate::prepare_fetch(base, &text, "main").unwrap().timeout,
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn the_deadline_cancels_the_request() {
+        // A server that accepts and never answers.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                held.push(sock);
+            }
+        });
+        let url = reqwest::Url::parse(&format!("http://{addr}{}", upload_path())).unwrap();
+        let started = std::time::Instant::now();
+        let err = crate::send_helper_request(
+            reqwest::Client::new(),
+            Method::POST,
+            url,
+            reqwest::header::HeaderMap::new(),
+            Some(vec![1, 2, 3]),
+            Some(std::time::Duration::from_millis(200)),
+            CredentialKind::Principal,
+            &live_principal(),
+            || Ok("brz_device".to_string()),
+        )
+        .await
+        .err()
+        .expect("timed out");
+        match err {
+            crate::HelperSendError::Request { error, .. } => assert!(error.is_timeout()),
+            _ => panic!("not a request error"),
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_timed_out_upload_is_not_sent_again() {
+        // (connect, timeout, upload) -> retry once on a fresh config
+        assert!(crate::retry_after_transport_error(true, false, false));
+        assert!(crate::retry_after_transport_error(true, false, true));
+        assert!(crate::retry_after_transport_error(false, true, false));
+        assert!(!crate::retry_after_transport_error(false, true, true));
+        assert!(!crate::retry_after_transport_error(false, false, false));
     }
 }

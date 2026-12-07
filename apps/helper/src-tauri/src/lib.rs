@@ -1,5 +1,6 @@
 mod app_shell;
 mod attachment_fetch;
+mod navigation;
 mod chrome;
 mod ipc;
 mod notify;
@@ -1605,6 +1606,7 @@ async fn send_helper_request(
     url: reqwest::Url,
     header_map: HeaderMap,
     body: Option<Vec<u8>>,
+    timeout: Option<std::time::Duration>,
     kind: CredentialKind,
     principal: &PrincipalToken,
     device_token: impl FnOnce() -> Result<String, String>,
@@ -1620,6 +1622,9 @@ async fn send_helper_request(
 
     if let Some(body) = body {
         req_builder = req_builder.body(body);
+    }
+    if let Some(timeout) = timeout {
+        req_builder = req_builder.timeout(timeout);
     }
 
     req_builder
@@ -1661,9 +1666,22 @@ struct PreparedFetch {
     headers: HeaderMap,
     body: Option<Vec<u8>>,
     response_base64: bool,
+    /// Set for a screenshot upload only (`attachment_fetch::UPLOAD_TIMEOUT`).
+    timeout: Option<std::time::Duration>,
 }
 
-fn prepare_fetch(api_url: &str, request: &HelperFetchRequest) -> Result<PreparedFetch, String> {
+/// After a transport error, `helper_fetch` re-reads the agent config and
+/// sends once more: on a failed connect, or on a timeout of anything but an
+/// upload (an upload that timed out is cancelled and left to the person).
+fn retry_after_transport_error(connect: bool, timeout: bool, upload: bool) -> bool {
+    connect || (timeout && !upload)
+}
+
+fn prepare_fetch(
+    api_url: &str,
+    request: &HelperFetchRequest,
+    window_label: &str,
+) -> Result<PreparedFetch, String> {
     // Validate that the request URL targets the configured API server.
     // This prevents SSRF and token leakage to arbitrary hosts.
     request_url_allowed(api_url, &request.url)?;
@@ -1701,6 +1719,12 @@ fn prepare_fetch(api_url: &str, request: &HelperFetchRequest) -> Result<Prepared
         },
     )?;
 
+    let binary_ask = binary.body.is_some() || binary.response_base64;
+    if binary_ask && window_label != attachment_fetch::MAIN_WINDOW_LABEL {
+        return Err(attachment_fetch::ERR_WINDOW.to_string());
+    }
+    let timeout = binary.body.is_some().then_some(attachment_fetch::UPLOAD_TIMEOUT);
+
     let mut headers = HeaderMap::new();
     if let Some(content_type) = binary.content_type {
         // An upload carries only its allowlisted type, never the caller's headers.
@@ -1733,6 +1757,7 @@ fn prepare_fetch(api_url: &str, request: &HelperFetchRequest) -> Result<Prepared
         headers,
         body,
         response_base64: binary.response_base64,
+        timeout,
     })
 }
 
@@ -1772,7 +1797,9 @@ async fn helper_fetch(
         headers: header_map,
         body: request_body,
         response_base64,
-    } = prepare_fetch(&api_url, &request)?;
+        timeout,
+    } = prepare_fetch(&api_url, &request, window.label())?;
+    let is_upload = timeout.is_some();
 
     use HelperSendError as SendError;
 
@@ -1807,6 +1834,7 @@ async fn helper_fetch(
                 url,
                 header_map,
                 body,
+                timeout,
                 credential_kind,
                 principal_token(),
                 || select_bearer_token(ipc_token, file_token),
@@ -1817,7 +1845,9 @@ async fn helper_fetch(
 
     let response = match send_once(client, file_token, api_url).await {
         Ok(response) => response,
-        Err(SendError::Request { error, .. }) if error.is_connect() || error.is_timeout() => {
+        Err(SendError::Request { error, .. })
+            if retry_after_transport_error(error.is_connect(), error.is_timeout(), is_upload) =>
+        {
             // Transport failure — the agent may have swapped server_url.
             // Re-read agent.yaml and retry exactly once.
             invalidate_http_state().await;
@@ -2242,6 +2272,7 @@ pub fn run() {
             // default data path to resolve to the SYSTEM profile directory
             // (systemprofile\AppData\Local) which may not exist or be accessible
             // when running in a user session rather than Session 0.
+            let dev_url = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
             let wb = tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
@@ -2251,6 +2282,9 @@ pub fn run() {
             .inner_size(920.0, 640.0)
             .min_inner_size(360.0, 520.0)
             .resizable(true)
+            // The window loads the app itself and nothing else; a drop or a
+            // link never takes it anywhere.
+            .on_navigation(move |url| navigation::main_window_navigation_allowed(url, dev_url.as_ref()))
             // Screenshots dropped on a request (W06) arrive as page drop
             // events; the native file-drop handler would take them first.
             .disable_drag_drop_handler()
@@ -2628,6 +2662,7 @@ mod tests {
             Method::GET,
             url,
             HeaderMap::new(),
+            None,
             None,
             credential_for_path(path),
             principal,
@@ -3404,6 +3439,7 @@ mod tests {
             ("main.rs", prod_of(include_str!("main.rs"))),
             ("app_shell.rs", prod_of(include_str!("app_shell.rs"))),
             ("attachment_fetch.rs", prod_of(include_str!("attachment_fetch.rs"))),
+            ("navigation.rs", prod_of(include_str!("navigation.rs"))),
             ("chrome.rs", prod_of(include_str!("chrome.rs"))),
             ("requirements.rs", prod_of(include_str!("requirements.rs"))),
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
