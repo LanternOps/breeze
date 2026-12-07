@@ -195,7 +195,7 @@ export function evaluateMergeEligibility(
     || sourceOwner.originOwnershipEpoch !== targetOwner.originOwnershipEpoch
     || sourceOwner.ownerKey !== targetOwner.ownerKey
   )) {
-    push('assist_owner_mismatch', 'both', 'Both tickets must be Assist requests from the same account, device, install and ownership epoch.');
+    push('MERGE_ASSIST_OWNER_MISMATCH', 'both', 'Both tickets must be Assist requests from the same account, device, install and ownership epoch.');
   }
   const pinSide = sideOf(facts.pinnedTicketIds.has(src.id), facts.pinnedTicketIds.has(dst.id));
   if (pinSide) push('MERGE_DELIVERABLE_PINNED', pinSide, 'A ticket tied to a service deliverable cannot be merged');

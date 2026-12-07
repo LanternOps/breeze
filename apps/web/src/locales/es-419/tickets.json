@@ -980,6 +980,7 @@
         "confirmedBy": "Confirmado por {{name}} {{ago}}",
         "confirmedBySomeone": "Confirmado {{ago}}",
         "fromAlert": "Desde la alerta",
+        "fromAssist": "Breeze Assist creó el vínculo en esta computadora.",
         "unconfirmedAi": "Elegido por la IA. Sin confirmar.",
         "unconfirmedApi": "Definido por una integración. Sin confirmar.",
         "unconfirmedOther": "Sin confirmar.",

@@ -3,7 +3,7 @@ ALTER TABLE public.tickets DROP CONSTRAINT IF EXISTS tickets_device_link_source_
 ALTER TABLE public.tickets ADD CONSTRAINT tickets_device_link_source_chk CHECK (
   device_link_source IS NULL
   OR device_link_source IN ('technician', 'alert', 'requester_assignment', 'ai', 'api', 'import', 'merge', 'unknown', 'assist')
-);
+) NOT VALID;
 
 CREATE OR REPLACE FUNCTION public.breeze_tickets_link_provenance()
 RETURNS trigger

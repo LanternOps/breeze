@@ -980,6 +980,7 @@
         "confirmedBy": "{{name}} tarafından onaylandı {{ago}}",
         "confirmedBySomeone": "Onaylandı {{ago}}",
         "fromAlert": "Uyarıdan",
+        "fromAssist": "Bu bilgisayarda Breeze Assist tarafından bağlandı.",
         "unconfirmedAi": "Yapay zekâ seçti. Onaylanmadı.",
         "unconfirmedApi": "Bir entegrasyon belirledi. Onaylanmadı.",
         "unconfirmedOther": "Onaylanmadı.",

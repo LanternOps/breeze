@@ -39,7 +39,7 @@ describe('evaluateMergeEligibility (#8972 W1, spec §3.1)', () => {
 
   it.each([SRC, DST])('requires a matching Assist request on both tickets ($id)', (ticket) => {
     const assistOwners = new Map([[ticket.id, owner]]);
-    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['assist_owner_mismatch:both']);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['MERGE_ASSIST_OWNER_MISMATCH:both']);
   });
 
   it.each([
@@ -50,13 +50,13 @@ describe('evaluateMergeEligibility (#8972 W1, spec §3.1)', () => {
     { ...owner, originDeviceId: null },
   ])('requires the same owner, device, install and epoch (%o)', (other) => {
     const assistOwners = new Map([[SRC.id, owner], [DST.id, other]]);
-    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['assist_owner_mismatch:both']);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['MERGE_ASSIST_OWNER_MISMATCH:both']);
   });
 
   it('requires a known origin device on both requests', () => {
     const detached = { ...owner, originDeviceId: null };
     const assistOwners = new Map([[SRC.id, detached], [DST.id, detached]]);
-    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['assist_owner_mismatch:both']);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['MERGE_ASSIST_OWNER_MISMATCH:both']);
   });
 
   it('allows two requests of one owner on one device, install and ownership epoch', () => {

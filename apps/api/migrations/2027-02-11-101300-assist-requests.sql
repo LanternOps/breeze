@@ -22,7 +22,12 @@ CREATE TABLE IF NOT EXISTS public.assist_requests (
   CONSTRAINT assist_requests_ticket_org_fk FOREIGN KEY (ticket_id, org_id)
     REFERENCES public.tickets(id, org_id) ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE,
   CONSTRAINT assist_requests_entry_point_chk CHECK (entry_point IN ('form', 'chat')),
-  CONSTRAINT assist_requests_owner_kind_chk CHECK (owner_kind IN ('windows_sid', 'macos_guid', 'linux_uid'))
+  CONSTRAINT assist_requests_owner_kind_chk CHECK (owner_kind IN ('windows_sid', 'macos_guid', 'linux_uid')),
+  CONSTRAINT assist_requests_key_kind_chk CHECK (
+    (owner_kind = 'windows_sid' AND owner_key LIKE 'win:_%')
+    OR (owner_kind = 'macos_guid' AND owner_key LIKE 'mac:_%')
+    OR (owner_kind = 'linux_uid' AND owner_key LIKE 'lin:_%')
+  )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS assist_requests_nonce_uq

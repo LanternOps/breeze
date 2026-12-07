@@ -1,6 +1,6 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { isPgUniqueViolation, pgErrorCode } from '@breeze/shared/pgErrors';
+import { isPgUniqueViolation, pgErrorCode, pgErrorConstraint } from '@breeze/shared/pgErrors';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -33,24 +33,24 @@ async function seed() {
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
 
-async function createTicket(f: Fixture) {
+async function createTicket(f: Fixture, source: 'assist' | 'manual' = 'assist') {
   const ticketId = randomUUID();
   await getTestDb().execute(sql`
     INSERT INTO tickets (id, org_id, partner_id, device_id, subject, source, ticket_number, internal_number)
-    VALUES (${ticketId}, ${f.sourceOrg}, ${f.partnerId}, ${f.deviceId}, 'Printer offline', 'assist',
+    VALUES (${ticketId}, ${f.sourceOrg}, ${f.partnerId}, ${f.deviceId}, 'Printer offline', ${source},
             ${`REQ-${ticketId.slice(0, 8)}`}, ${uniqueInternalNumber()})
   `);
   return ticketId;
 }
 
-async function createRequest(f: Fixture, { nonce = randomUUID(), epoch = f.epoch } = {}) {
+async function createRequest(f: Fixture, { nonce = randomUUID(), epoch = f.epoch, ownerKind = 'windows_sid' } = {}) {
   const ticketId = await createTicket(f);
   const [row] = await getTestDb().execute<{ id: string }>(sql`
     INSERT INTO assist_requests
       (org_id, ticket_id, origin_device_id, origin_agent_id, origin_ownership_epoch,
        owner_key, owner_kind, entry_point, client_nonce)
     VALUES (${f.sourceOrg}, ${ticketId}, ${f.deviceId}, ${f.agentId}, ${epoch},
-            'win:S-1-5-21-101', 'windows_sid', 'form', ${nonce})
+            'win:S-1-5-21-101', ${ownerKind}, 'form', ${nonce})
     RETURNING id
   `);
   return { id: row!.id, ticketId };
@@ -69,6 +69,14 @@ async function expectMovedRequest(f: Fixture, id: string) {
     org_id: f.targetOrg, ticket_org: f.targetOrg, origin_device_id: f.deviceId,
     origin_agent_id: f.agentId, origin_ownership_epoch: f.epoch,
   });
+}
+
+function moveDevice(f: Fixture) {
+  return withSystemDbAccessContext(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+    deviceId: f.deviceId, sourceOrgId: f.sourceOrg, targetOrgId: f.targetOrg, targetSiteId: f.targetSite,
+    targetOrgName: 'Target', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
+    actor: { userId: f.userId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
+  })));
 }
 
 async function merge(f: Fixture, source: string, target: string) {
@@ -102,16 +110,27 @@ describe('Assist request ownership and tenancy', () => {
   it('device org move takes the request row with its ticket and preserves its origin epoch', async () => {
     const f = await seed();
     const request = await createRequest(f);
-    await withSystemDbAccessContext(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
-      deviceId: f.deviceId, sourceOrgId: f.sourceOrg, targetOrgId: f.targetOrg, targetSiteId: f.targetSite,
-      targetOrgName: 'Target', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
-      actor: { userId: f.userId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
-    })));
+    await moveDevice(f);
     await expectMovedRequest(f, request.id);
     const [device] = await getTestDb().execute<{ ownership_epoch: number }>(sql`
       SELECT ownership_epoch FROM devices WHERE id = ${f.deviceId}
     `);
     expect(device!.ownership_epoch).toBeGreaterThan(f.epoch);
+  }, 60_000);
+
+  it('keeps a detached ticket and its request in their org when the origin device moves', async () => {
+    const f = await seed();
+    const request = await createRequest(f);
+    await getTestDb().execute(sql`UPDATE tickets SET device_id = NULL WHERE id = ${request.ticketId}`);
+
+    await moveDevice(f);
+
+    const [row] = await getTestDb().execute(sql`
+      SELECT r.org_id, t.org_id AS ticket_org, t.device_id, d.org_id AS origin_device_org
+      FROM assist_requests r JOIN tickets t ON t.id = r.ticket_id JOIN devices d ON d.id = r.origin_device_id
+      WHERE r.id = ${request.id} AND d.id = ${f.deviceId}
+    `);
+    expect(row).toEqual({ org_id: f.sourceOrg, ticket_org: f.sourceOrg, device_id: null, origin_device_org: f.targetOrg });
   }, 60_000);
 
   it('a ticket moved to another org takes its request row and preserves its origin epoch', async () => {
@@ -154,6 +173,12 @@ describe('Assist request ownership and tenancy', () => {
     expect(await getTestDb().execute(sql`SELECT id FROM assist_requests WHERE id = ${request.id}`)).toEqual([]);
   });
 
+  it('requires the owner key prefix to match the owner kind', async () => {
+    const f = await seed();
+    await expect(createRequest(f, { ownerKind: 'macos_guid' })).rejects.toSatisfy((err: unknown) =>
+      pgErrorCode(err) === '23514' && pgErrorConstraint(err) === 'assist_requests_key_kind_chk');
+  });
+
   it('enforces nonce uniqueness within one install, epoch and owner and permits reuse in a new epoch', async () => {
     const f = await seed();
     const nonce = randomUUID();
@@ -180,11 +205,19 @@ describe('Assist request ownership and tenancy', () => {
     ]));
   }, 60_000);
 
+  it('requires an Assist request on both tickets when merging a request with a manual ticket', async () => {
+    const f = await seed();
+    const request = await createRequest(f);
+    const manualTicketId = await createTicket(f, 'manual');
+    await expect(merge(f, request.ticketId, manualTicketId)).rejects.toMatchObject({ code: 'MERGE_ASSIST_OWNER_MISMATCH' });
+    await expect(merge(f, manualTicketId, request.ticketId)).rejects.toMatchObject({ code: 'MERGE_ASSIST_OWNER_MISMATCH' });
+  }, 60_000);
+
   it('merge execution requires matching origin ownership epochs', async () => {
     const f = await seed();
     const first = await createRequest(f);
     const second = await createRequest(f, { epoch: f.epoch + 1 });
-    await expect(merge(f, first.ticketId, second.ticketId)).rejects.toMatchObject({ code: 'assist_owner_mismatch' });
+    await expect(merge(f, first.ticketId, second.ticketId)).rejects.toMatchObject({ code: 'MERGE_ASSIST_OWNER_MISMATCH' });
     const rows = await getTestDb().execute(sql`
       SELECT id FROM assist_requests WHERE org_id = ${f.sourceOrg} AND folded_into_request_id IS NULL
     `);

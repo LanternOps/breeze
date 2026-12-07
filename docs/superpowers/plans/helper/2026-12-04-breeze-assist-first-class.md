@@ -761,7 +761,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - *Plan call: requests bind to the agent id and ownership epoch at creation.* Device moves, ticket moves and org merges update only the request’s `org_id`.
 - **Dispositions:** org cascade delete; org merge `repoint` (a `follows-parent` row would keep the old `org_id` and fail its composite FK); export `included` for the scalar columns and `excludedSensitive` for `owner_key`, `client_nonce` and `contact_hint`; a device org move rewrites `org_id` through `ticket_id IN (SELECT id FROM tickets WHERE device_id = …)`; a ticket org move rewrites it in the ticket-child loop; device delete nulls `origin_device_id` and keeps the row.
 - **Ticket merge.** `ticket_id` is unique, so the row is not repointed. When ticket S merges into D:
-  - `MergeRefusalCode` gains `'assist_owner_mismatch'`. `evaluateMergeEligibility` refuses unless neither ticket has a request row, or both have one with equal, non-null `origin_device_id`, equal `origin_agent_id`, equal `origin_ownership_epoch` and equal `owner_key`. `execute.ts` re-checks it under both ticket locks.
+  - `MergeRefusalCode` gains `'MERGE_ASSIST_OWNER_MISMATCH'`. `evaluateMergeEligibility` refuses unless neither ticket has a request row, or both have one with equal, non-null `origin_device_id`, equal `origin_agent_id`, equal `origin_ownership_epoch` and equal `owner_key`. `execute.ts` re-checks it under both ticket locks.
   - S's row gets `folded_into_request_id = D's row`, and every row already folded into S is re-pointed to D, so a chain is never more than one step. `MERGED_TABLES` gains the table with that statement.
   - Folding and the refusal ship together in this task.
 
@@ -937,11 +937,11 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 **Interfaces:**
 - List and detail gain `assist: { entryPoint: 'form' | 'chat'; wantsPerson: boolean; blocking: boolean; ownerDisplayName: string | null; deviceHostname: string | null; contactHint: string | null; hasConversation: boolean } | null`.
 - Requester block line (English): `OS account {ownerDisplayName} on {deviceHostname}, confirmed by the Breeze agent. Not linked to a contact.` Below it, when present: `Best way to reach them: {contactHint}`. The contact picker stays, so a technician sets the contact by hand.
-- The merge dialog explains the `assist_owner_mismatch` refusal from Task 23 (English): `A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.`
+- The merge dialog explains the `MERGE_ASSIST_OWNER_MISMATCH` refusal from Task 23 (English): `A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.`
 
 - [ ] **Red:**
   - `ticket detail returns the assist block only for a ticket with a request row`.
-  - Web: `the requester block shows the account line and the contact hint`; `the merge dialog explains assist_owner_mismatch`.
+  - Web: `the requester block shows the account line and the contact hint`; `the merge dialog explains MERGE_ASSIST_OWNER_MISMATCH`.
 - [ ] **Run** → FAIL. **Green** → **Run** → PASS; typecheck → exit 0.
 - [ ] **Lab:** with `ASSIST_REQUESTS_ROLLOUT=canary` for our tenant: send a request on Windows, macOS and Linux; reply as a technician; reply back; resolve; reply again; close; reply again. Record each step.
 - [ ] **Commit:** `feat(tickets): show Assist requests to technicians and restrict merges (W05)`.
@@ -1211,7 +1211,7 @@ These replace the text of the tasks named. Each came from the wave's independent
 
 ### Plan calls made during W05a (2026-12-06)
 
-1. Each request stores the ownership epoch it was sent under (Task 23). The epoch is part of nonce uniqueness and ticket merge eligibility. Task 24’s `ownedRequestConditions` requires `origin_ownership_epoch = device.ownershipEpoch`.
+1. Each request stores the ownership epoch it was sent under (Task 23). The epoch is part of nonce uniqueness and ticket merge eligibility. A merge across ownership epochs returns `MERGE_ASSIST_OWNER_MISMATCH`. Task 24’s `ownedRequestConditions` requires `origin_ownership_epoch = device.ownershipEpoch`.
 
 *Open for Todd:* Should a person’s request list carry across a device org move or an org merge? Today a new ownership epoch starts a new list. The tickets move with the device and stay visible to technicians.
 

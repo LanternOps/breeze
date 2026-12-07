@@ -42,4 +42,9 @@ export const assistRequests = pgTable('assist_requests', {
   index('assist_requests_folded_idx').on(t.foldedIntoRequestId).where(sql`${t.foldedIntoRequestId} IS NOT NULL`),
   check('assist_requests_entry_point_chk', sql`${t.entryPoint} IN ('form', 'chat')`),
   check('assist_requests_owner_kind_chk', sql`${t.ownerKind} IN ('windows_sid', 'macos_guid', 'linux_uid')`),
+  check('assist_requests_key_kind_chk', sql`
+    (${t.ownerKind} = 'windows_sid' AND ${t.ownerKey} LIKE 'win:_%')
+    OR (${t.ownerKind} = 'macos_guid' AND ${t.ownerKey} LIKE 'mac:_%')
+    OR (${t.ownerKind} = 'linux_uid' AND ${t.ownerKey} LIKE 'lin:_%')
+  `),
 ]);
