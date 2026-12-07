@@ -174,16 +174,99 @@ describe('runSavedFilterConversion (enforce)', () => {
     expect(bucketSum(report)).toBe(report.rows);
   });
 
-  it('examines at most 500 rows per organization per run and counts the rest as notExamined', async () => {
-    state.scanRows = [...Array.from({ length: 503 }, () => scanRow(ORG_A)), scanRow(ORG_B)];
+  it('pages past refused rows: a convertible row on a later page converts in the same run', async () => {
+    const refused = [scanRow(ORG_A), scanRow(ORG_A), scanRow(ORG_A), scanRow(ORG_A)];
+    const valid = scanRow(ORG_A);
+    state.scanRows = [...refused, valid];
+    const refusedIds = new Set(refused.map((row) => row.id));
+    vi.mocked(checkConvertedOrgGroup).mockImplementation(async (input) => (
+      refusedIds.has(input.id) ? { ok: false, reason: 'invalid_filter', details: [] } : { ok: true, plan: {} as never }
+    ));
+
+    const report = await runSavedFilterConversion('enforce', { store: memoryStore(), perOrgLimit: 1, examinePageSize: 3, maxExaminedPerOrg: 9 });
+
+    expect(report.converted).toBe(1);
+    expect(vi.mocked(createConvertedOrgDeviceGroup).mock.calls.map(([input]) => input.id)).toEqual([valid.id]);
+    expect(report.skipped.invalid_filter).toBe(4);
+    expect(report.notExamined).toBe(0);
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('stops examining an organization at the cap: the rest are notExamined, with one log line naming the organization and the count', async () => {
+    state.scanRows = [...Array.from({ length: 12 }, () => scanRow(ORG_B)), scanRow(ORG_A)];
+    vi.mocked(checkConvertedOrgGroup).mockImplementation(async (input) => (
+      input.orgId === ORG_B ? { ok: false, reason: 'invalid_filter', details: [] } : { ok: true, plan: {} as never }
+    ));
+
+    const report = await runSavedFilterConversion('enforce', { store: memoryStore(), examinePageSize: 3, maxExaminedPerOrg: 9 });
+
+    expect(report.skipped.invalid_filter).toBe(9);
+    expect(report.notExamined).toBe(3);
+    expect(report.converted).toBe(1);
+    expect(vi.mocked(checkConvertedOrgGroup).mock.calls.filter(([input]) => input.orgId === ORG_B)).toHaveLength(9);
+    const capLines = logged(warn).filter((line) => line.includes('notExamined'));
+    expect(capLines).toHaveLength(1);
+    expect(capLines[0]).toContain(ORG_B);
+    expect(capLines[0]).toContain('notExamined=3');
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('stops paging an organization once its places are full: later pages are overLimit, not classified', async () => {
+    state.scanRows = Array.from({ length: 7 }, () => scanRow(ORG_A));
+
+    const report = await runSavedFilterConversion('enforce', { store: memoryStore(), perOrgLimit: 1, examinePageSize: 3, maxExaminedPerOrg: 9 });
+
+    expect(report).toMatchObject({ converted: 1, overLimit: 6, notExamined: 0 });
+    expect(checkConvertedOrgGroup).toHaveBeenCalledTimes(3);
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  it('the default bound examines 5,000 rows of an organization, in pages', async () => {
+    state.scanRows = Array.from({ length: 5002 }, () => scanRow(ORG_A));
     vi.mocked(checkConvertedOrgGroup).mockImplementation(async () => ({ ok: false, reason: 'invalid_filter', details: [] }));
+
+    const report = await runSavedFilterConversion('enforce', { store: null });
+
+    expect(report.skipped.invalid_filter).toBe(5000);
+    expect(report.notExamined).toBe(2);
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+
+  for (const [label, error] of [
+    ['a lock conflict (40P01)', () => pgError('40P01')],
+    ['a statement timeout (57014)', () => pgError('57014')],
+    ['a closed connection', () => Object.assign(new Error('write CONNECTION_CLOSED'), { code: 'CONNECTION_CLOSED' })],
+  ] as const) {
+    it(`a classification that fails with ${label} is retried next run: no backoff, no audit, not classification_failed`, async () => {
+      const row = scanRow(ORG_A);
+      const valid = scanRow(ORG_A);
+      state.scanRows = [row, valid];
+      const store = memoryStore();
+      vi.mocked(checkConvertedOrgGroup).mockImplementation(async (input) => {
+        if (input.id === row.id) throw error();
+        return { ok: true, plan: {} as never };
+      });
+
+      const report = await runSavedFilterConversion('enforce', { store });
+
+      expect(report.skipped.classification_failed).toBe(0);
+      expect(report.retryNextRun).toBe(1);
+      expect(report.converted).toBe(1);
+      expect([...store.keys.keys()].some((key) => key.includes(row.id))).toBe(false);
+      expect(vi.mocked(writeAuditEvent).mock.calls.filter(([, event]) => event.resourceId === row.id)).toEqual([]);
+      expect(bucketSum(report)).toBe(report.rows);
+    });
+  }
+
+  it('a classifier that throws a non-database error is classification_failed', async () => {
+    const row = scanRow(ORG_A);
+    state.scanRows = [row];
+    vi.mocked(checkConvertedOrgGroup).mockRejectedValueOnce(new RangeError('Maximum call stack size exceeded'));
 
     const report = await runSavedFilterConversion('enforce', { store: memoryStore() });
 
-    expect(report.skipped.invalid_filter).toBe(501);
-    expect(report.notExamined).toBe(3);
-    expect(vi.mocked(checkConvertedOrgGroup)).toHaveBeenCalledTimes(501);
-    expect(bucketSum(report)).toBe(report.rows);
+    expect(report.skipped.classification_failed).toBe(1);
+    expect(report.retryNextRun).toBe(0);
   });
 
   it('a mark that matches nothing is counted apart from busy organizations', async () => {
@@ -364,6 +447,29 @@ describe('runSavedFilterConversion (report)', () => {
 
     expect(report).toMatchObject({ rows: 2, wouldConvert: 1 });
     expect(report.skipped.classification_failed).toBe(1);
+    expect(bucketSum(report)).toBe(report.rows);
+  });
+});
+
+describe('runSavedFilterConversion (report), transient classification failures', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('counts a lock conflict as retryNextRun, not classification_failed', async () => {
+    const row = scanRow(ORG_A);
+    state.scanRows = [row, scanRow(ORG_A)];
+    vi.mocked(checkConvertedOrgGroup).mockImplementation(async (input) => {
+      if (input.id === row.id) throw pgError('55P03');
+      return { ok: true, plan: {} as never };
+    });
+
+    const report = await runSavedFilterConversion('report', { store: null });
+
+    expect(report).toMatchObject({ wouldConvert: 1, retryNextRun: 1 });
+    expect(report.skipped.classification_failed).toBe(0);
     expect(bucketSum(report)).toBe(report.rows);
   });
 });

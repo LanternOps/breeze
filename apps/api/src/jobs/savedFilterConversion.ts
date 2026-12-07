@@ -28,12 +28,17 @@
  *   Anything but a conversion rolls the transaction back: a refused or failed
  *   row writes nothing and is tried again on a later run.
  *
- * Bounded work: each run classifies (read-only, as `report` does) at most
- * `MAX_EXAMINED_PER_ORG` (500) rows per organization; the rest are counted
- * `notExamined`. A refused row is counted under its reason every run and takes
- * no place; at most `perOrgLimit` (25) rows that pass are attempted per
- * organization, taken one per organization in turn, so one large organization
- * cannot starve the rest. Each attempt has a deadline (statement and lock
+ * Bounded work: each run walks an organization's unconverted rows in id order,
+ * a page (`EXAMINE_PAGE_SIZE`, 500) at a time, classifying each (read-only, as
+ * `report` does), until it has `perOrgLimit` (25) rows that pass or the rows
+ * run out; later pages are `overLimit`. A refused row is counted under its
+ * reason every run and takes no place, so refused rows with low ids cannot
+ * hold back valid rows after them. At most `MAX_EXAMINED_PER_ORG` (5,000) rows
+ * of one organization are classified per run; the rest are `notExamined`, with
+ * one log line naming the organization. Due rows are taken one per
+ * organization in turn, so one large organization cannot starve the rest.
+ * A classification that fails for a transient reason (lock, timeout, lost
+ * connection) is retried next run with no backoff and no audit. Each attempt has a deadline (statement and lock
  * timeouts, and a check before the mark). A row that fails evaluation, or
  * whose classification throws, is retried with backoff (about 1, 2, 4 hours,
  * capped at 24 hours, with jitter), kept in Redis keyed by the filter id and
@@ -64,6 +69,7 @@ import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvent
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { isPgUniqueViolation, pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
 import { safeErrorMessage } from '../services/aiModels/safeDbError';
+import { isRetryableWhileDeferred } from '../db/deferUntilWritable';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -117,7 +123,11 @@ export interface SavedFilterConversionReport {
   overLimit: number;
   /** Rows past the per-organization classification bound this run (`MAX_EXAMINED_PER_ORG`). */
   notExamined: number;
-  /** Rows to retry next run with no backoff: the organization was busy (a lock, or a unique violation other than the group id). */
+  /**
+   * Rows to retry next run with no backoff: the organization was busy (a lock,
+   * or a unique violation other than the group id), or the row's
+   * classification failed for a transient reason (lock, timeout, lost connection).
+   */
   retryNextRun: number;
   /** Rows edited, deleted or converted elsewhere while this run converted them; retried next run with no backoff. */
   changedDuringRun: number;
@@ -137,6 +147,10 @@ export interface SavedFilterConversionOptions {
   store?: ConversionStateStore | null;
   now?: () => number;
   perOrgLimit?: number;
+  /** Rows of one organization classified per page (`EXAMINE_PAGE_SIZE`). */
+  examinePageSize?: number;
+  /** Rows of one organization classified per run at most (`MAX_EXAMINED_PER_ORG`). */
+  maxExaminedPerOrg?: number;
   rowDeadlineMs?: number;
   /** Test seam: runs inside the row transaction just before the conditional mark. */
   beforeMark?: (row: { id: string; orgId: string }) => Promise<void>;
@@ -144,8 +158,10 @@ export interface SavedFilterConversionOptions {
 
 const MODE_ENV = 'SAVED_FILTER_CONVERSION_MODE';
 const DEFAULT_PER_ORG_LIMIT = 25;
+/** An organization's unconverted rows are classified this many at a time, until its places are full. */
+export const EXAMINE_PAGE_SIZE = 500;
 /** At most this many unconverted rows of one organization are classified per run. */
-export const MAX_EXAMINED_PER_ORG = 500;
+export const MAX_EXAMINED_PER_ORG = 5000;
 const DEVICE_GROUPS_PKEY = 'device_groups_pkey';
 const DEFAULT_ROW_DEADLINE_MS = 60_000;
 const ROW_LOCK_TIMEOUT_MS = 10_000;
@@ -229,7 +245,23 @@ export async function classifySavedFilter(
   return { ok: false, reason: checked.reason, details: checked.details };
 }
 
-/** A classification that threw, as a row result: the error's message, scrubbed of query values. */
+/**
+ * A classification failure that says nothing about the row: a lock conflict,
+ * a statement or lock timeout, or a lost or refused connection. Callers retry
+ * (the job) or fail (a request) instead of recording `classification_failed`.
+ */
+export function isTransientClassificationError(error: unknown): boolean {
+  const code = pgErrorCode(error);
+  if (code && (BUSY_SQLSTATES.has(code) || code === '57014')) return true;
+  return isRetryableWhileDeferred(error);
+}
+
+/**
+ * A deterministic classification failure (a non-database error, or a data
+ * error such as 22P02), as a row result: the error's message, scrubbed of
+ * query values. Transient errors are not row results: see
+ * `isTransientClassificationError`.
+ */
 export function classificationFailure(error: unknown): SavedFilterClassification {
   return { ok: false, reason: 'classification_failed', details: [safeErrorMessage(error)] };
 }
@@ -484,10 +516,12 @@ function qualifiesForPartnerWide(conditions: unknown): boolean {
 /**
  * The read-only classification of one scanned row, in its own system
  * transaction (a savepoint if a context were held), with the catch outside
- * it: a row whose classification throws is `classification_failed`, and the
- * run goes on. The organization's rule groups are read once per organization.
+ * it: a row whose classification throws deterministically is
+ * `classification_failed`, one that fails for a transient reason is
+ * `transient`, and the run goes on. The organization's rule groups are read
+ * once per organization.
  */
-async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly OrgRuleGroup[]>): Promise<SavedFilterClassification> {
+async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly OrgRuleGroup[]>): Promise<SavedFilterClassification | 'transient'> {
   try {
     return await withSystemDbAccessContextIsolated(async () => {
       let orgRules = rulesByOrg.get(row.orgId);
@@ -498,19 +532,27 @@ async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly
       return classifySavedFilter(row, row.partnerId, { orgRules });
     });
   } catch (error) {
+    if (isTransientClassificationError(error)) {
+      console.warn(`[SavedFilterConversion] classification of savedFilterId=${row.id} orgId=${row.orgId} failed transiently; retried next run: ${safeErrorMessage(error)}`);
+      return 'transient';
+    }
     return classificationFailure(error);
   }
 }
 
-/** Counts rows per organization against `MAX_EXAMINED_PER_ORG`; false once the organization's bound is reached. */
-function examineBound(): (orgId: string) => boolean {
-  const examined = new Map<string, number>();
-  return (orgId) => {
-    const seen = examined.get(orgId) ?? 0;
-    if (seen >= MAX_EXAMINED_PER_ORG) return false;
-    examined.set(orgId, seen + 1);
-    return true;
-  };
+/** The scanned rows by organization, each list in id order (the scan's order). */
+function byOrganization(rows: ScannedRow[]): ScannedRow[][] {
+  const lists = new Map<string, ScannedRow[]>();
+  for (const row of rows) {
+    const list = lists.get(row.orgId);
+    if (list) list.push(row);
+    else lists.set(row.orgId, [row]);
+  }
+  return [...lists.values()];
+}
+
+function logExaminationBound(orgId: string, notExamined: number, bound: number): void {
+  console.warn(`[SavedFilterConversion] examination bound reached: orgId=${orgId} notExamined=${notExamined} bound=${bound}; examined next run`);
 }
 
 function logRowSkip(row: SavedFilterRow, reason: SavedFilterSkipReason, cause: SkipCause): void {
@@ -518,20 +560,29 @@ function logRowSkip(row: SavedFilterRow, reason: SavedFilterSkipReason, cause: S
 }
 
 /** Report mode: every read and classification, no write, no evaluation. */
-async function classifyAll(rows: ScannedRow[], report: SavedFilterConversionReport): Promise<void> {
+async function classifyAll(rows: ScannedRow[], report: SavedFilterConversionReport, options: SavedFilterConversionOptions): Promise<void> {
   const takenByOrg = new Map<string, Set<string>>();
   const rulesByOrg = new Map<string, readonly OrgRuleGroup[]>();
-  const mayExamine = examineBound();
+  const maxExamined = options.maxExaminedPerOrg ?? MAX_EXAMINED_PER_ORG;
+  const examined = new Map<string, number>();
+  const notExaminedByOrg = new Map<string, number>();
   for (const row of rows) {
     if (!isEligibleOrg({ status: row.orgStatus, deletedAt: row.orgDeletedAt })) {
       report.rowsInUnavailableOrgs += 1;
       continue;
     }
-    if (!mayExamine(row.orgId)) {
+    const seen = examined.get(row.orgId) ?? 0;
+    if (seen >= maxExamined) {
       report.notExamined += 1;
+      notExaminedByOrg.set(row.orgId, (notExaminedByOrg.get(row.orgId) ?? 0) + 1);
       continue;
     }
+    examined.set(row.orgId, seen + 1);
     const classification = await classifyScanned(row, rulesByOrg);
+    if (classification === 'transient') {
+      report.retryNextRun += 1;
+      continue;
+    }
     if (!classification.ok) {
       report.skipped[classification.reason] += 1;
       if (classification.reason === 'classification_failed') logRowSkip(row, classification.reason, 'classification');
@@ -547,6 +598,7 @@ async function classifyAll(rows: ScannedRow[], report: SavedFilterConversionRepo
     if (picked.collided) report.nameCollisions += 1;
     report.wouldConvert += 1;
   }
+  for (const [orgId, count] of notExaminedByOrg) logExaminationBound(orgId, count, maxExamined);
 }
 
 /** Interleaves each organization's due rows, one per organization in turn. */
@@ -593,40 +645,59 @@ async function convertDue(rows: ScannedRow[], report: SavedFilterConversionRepor
   // organization's `perOrgLimit` places, so rows that can never convert as
   // they stand do not hold the places of valid rows with higher ids. They are
   // counted under their reason every run.
+  const pageSize = Math.max(1, options.examinePageSize ?? EXAMINE_PAGE_SIZE);
+  const maxExamined = options.maxExaminedPerOrg ?? MAX_EXAMINED_PER_ORG;
   const dueByOrg = new Map<string, ScannedRow[]>();
   const rulesByOrg = new Map<string, readonly OrgRuleGroup[]>();
-  const mayExamine = examineBound();
-  for (const row of rows) {
-    if (!isEligibleOrg({ status: row.orgStatus, deletedAt: row.orgDeletedAt })) {
-      report.rowsInUnavailableOrgs += 1;
+  for (const orgRows of byOrganization(rows)) {
+    const orgId = orgRows[0]!.orgId;
+    if (!isEligibleOrg({ status: orgRows[0]!.orgStatus, deletedAt: orgRows[0]!.orgDeletedAt })) {
+      report.rowsInUnavailableOrgs += orgRows.length;
       continue;
     }
-    const failure = await readConversionFailure(store, row.id, row.updatedAtRaw);
-    if (failure && failure.retryAt > now()) {
-      report.inBackoff += 1;
-      continue;
-    }
-    if (!mayExamine(row.orgId)) {
-      report.notExamined += 1;
-      continue;
-    }
-    const classification = await classifyScanned(row, rulesByOrg);
-    if (!classification.ok) {
-      report.skipped[classification.reason] += 1;
-      logRowSkip(row, classification.reason, 'classification');
-      if (classification.reason === 'classification_failed') {
-        await recordConversionFailure(store, row, 'classification_failed', classification.details, now());
+    const due: ScannedRow[] = [];
+    let examined = 0;
+    let notExamined = 0;
+    // A page at a time, in id order, until the organization's places are full.
+    for (let start = 0; start < orgRows.length; start += pageSize) {
+      if (due.length >= perOrgLimit) {
+        report.overLimit += orgRows.length - start;
+        break;
       }
-      await auditSkip(store, row, classification.reason, classification.details);
-      continue;
+      for (const row of orgRows.slice(start, start + pageSize)) {
+        const failure = await readConversionFailure(store, row.id, row.updatedAtRaw);
+        if (failure && failure.retryAt > now()) {
+          report.inBackoff += 1;
+          continue;
+        }
+        if (examined >= maxExamined) {
+          notExamined += 1;
+          continue;
+        }
+        examined += 1;
+        const classification = await classifyScanned(row, rulesByOrg);
+        if (classification === 'transient') {
+          report.retryNextRun += 1;
+          continue;
+        }
+        if (!classification.ok) {
+          report.skipped[classification.reason] += 1;
+          logRowSkip(row, classification.reason, 'classification');
+          if (classification.reason === 'classification_failed') {
+            await recordConversionFailure(store, row, 'classification_failed', classification.details, now());
+          }
+          await auditSkip(store, row, classification.reason, classification.details);
+          continue;
+        }
+        if (due.length >= perOrgLimit) report.overLimit += 1;
+        else due.push(row);
+      }
     }
-    const due = dueByOrg.get(row.orgId) ?? [];
-    if (due.length >= perOrgLimit) {
-      report.overLimit += 1;
-      continue;
+    if (notExamined > 0) {
+      report.notExamined += notExamined;
+      logExaminationBound(orgId, notExamined, maxExamined);
     }
-    due.push(row);
-    dueByOrg.set(row.orgId, due);
+    if (due.length > 0) dueByOrg.set(orgId, due);
   }
 
   // An organization that was busy, or found unavailable, is not tried again this run.
@@ -690,7 +761,7 @@ export async function runSavedFilterConversion(
     }
   }
 
-  if (mode === 'report') await classifyAll(rows, report);
+  if (mode === 'report') await classifyAll(rows, report, options);
   else await convertDue(rows, report, options, store);
   console.log(`saved_filter_conversion_report ${JSON.stringify(report)}`);
   return report;
