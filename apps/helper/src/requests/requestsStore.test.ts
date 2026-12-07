@@ -223,7 +223,7 @@ describe('replies', () => {
       .mockResolvedValueOnce(reply(200, thread()));
     await useRequestsStore.getState().reply(A);
     expect(replyErr(A)).toBe('rate_limited');
-    expect(useRequestsStore.getState().replyDrafts[A]).toEqual({ body: 'Yes, orange light', clientNonce: nonce });
+    expect(useRequestsStore.getState().replyDrafts[A]).toEqual({ body: 'Yes, orange light', clientNonce: nonce, sentWith: [] });
     await useRequestsStore.getState().reply(A);
     const posts = calls().filter((c) => c.method === 'POST');
     expect(posts.map((p) => p.url)).toEqual([`${API}/${A}/replies`, `${API}/${A}/replies`]);
@@ -264,7 +264,7 @@ describe('replies', () => {
     expect(calls().filter((c) => c.method === 'POST')).toHaveLength(2);
     const s = useRequestsStore.getState();
     expect(replyErr(B)).toBe('moved');
-    expect(s.replyDrafts[B]).toEqual({ body: 'Still broken', clientNonce: nonce });
+    expect(s.replyDrafts[B]).toEqual({ body: 'Still broken', clientNonce: nonce, sentWith: [] });
     // The head is on screen, so the kept draft is where the person sees it.
     expect(s.view).toEqual({ kind: 'thread', id: B });
   });
@@ -288,7 +288,7 @@ describe('replies', () => {
       .mockResolvedValueOnce(reply(409, { code: 'nonce_conflict' }))
       .mockResolvedValueOnce(reply(200, thread()));
     await useRequestsStore.getState().reply(A);
-    expect(useRequestsStore.getState().replyDrafts[A]).toEqual({ body: 'Hello', clientNonce: nonce });
+    expect(useRequestsStore.getState().replyDrafts[A]).toEqual({ body: 'Hello', clientNonce: nonce, sentWith: [] });
     expect(replyErr(A)).toBe('maybe_sent');
     expect(calls()[1]).toMatchObject({ method: 'GET', url: `${API}/${A}` });
   });

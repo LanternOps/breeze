@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const bridge = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock('../lib/helperFetch', () => ({
+  helperRequest: vi.fn(),
+  getTauriInvoke: vi.fn(async () => bridge.invoke),
+  requireDevBearerToken: vi.fn(() => 'dev'),
+}));
+vi.mock('../stores/chatStore', () => {
+  const state = { agentConfig: { api_url: 'https://api.example.test/', agent_id: 'a1' } };
+  return { useChatStore: Object.assign(() => state, { getState: () => state }) };
+});
+
+import {
+  blobFromBase64,
+  downloadScreenshot,
+  loadThumbnail,
+  parseRetryAfter,
+  resetThumbnailsForTests,
+  toBase64,
+  uploadScreenshot,
+} from './attachments';
+import type { PreparedImage } from './imagePrep';
+
+const API = 'https://api.example.test/api/v1/helper/requests';
+/** Standard base64, independent of the code under test. */
+const b64 = (bytes: ArrayLike<number>) => btoa(String.fromCharCode(...Array.from(bytes)));
+
+const R = '11111111-1111-4111-8111-111111111111';
+const X = '33333333-3333-4333-8333-333333333333';
+
+const image = (bytes = [1, 2, 3, 250]): PreparedImage => ({
+  blob: new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+  contentType: 'image/png',
+  width: 2,
+  height: 2,
+});
+const answer = (status: number, body: unknown = {}, headers: Record<string, string> = {}) => ({
+  status,
+  headers,
+  body: JSON.stringify(body),
+  body_base64: null,
+  stream_id: null,
+});
+
+beforeEach(() => {
+  bridge.invoke.mockReset();
+  resetThumbnailsForTests();
+  vi.useRealTimers();
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('base64', () => {
+  it('round-trips bytes of every value', async () => {
+    const bytes = new Uint8Array(70_000).map((_, i) => i % 256);
+    const encoded = await toBase64(new Blob([bytes]));
+    let expected = '';
+    for (let i = 0; i < bytes.length; i += 4096) expected += String.fromCharCode(...bytes.subarray(i, i + 4096));
+    expect(encoded).toBe(btoa(expected));
+    const back = blobFromBase64(encoded, 'image/png');
+    expect(back.type).toBe('image/png');
+    expect(await toBase64(back)).toBe(encoded);
+  });
+});
+
+describe('parseRetryAfter', () => {
+  it('reads seconds and dates, and falls back', () => {
+    const now = Date.parse('2026-12-07T10:00:00Z');
+    expect(parseRetryAfter('120', now, 30)).toBe(now + 120_000);
+    expect(parseRetryAfter('Mon, 07 Dec 2026 10:05:00 GMT', now, 30)).toBe(Date.parse('2026-12-07T10:05:00Z'));
+    expect(parseRetryAfter(undefined, now, 30)).toBe(now + 30_000);
+    expect(parseRetryAfter('soon', now, 30)).toBe(now + 30_000);
+  });
+});
+
+describe('uploadScreenshot', () => {
+  it('sends the prepared bytes as base64 with the prepared type, and nothing else', async () => {
+    bridge.invoke.mockResolvedValueOnce(answer(201, { id: X, filename: 's.png', contentType: 'image/png', byteSize: 4 }));
+    const out = await uploadScreenshot(R, image());
+    expect(out).toEqual({ ok: true, attachment: { id: X, filename: 's.png', contentType: 'image/png', byteSize: 4 } });
+    expect(bridge.invoke).toHaveBeenCalledWith('helper_fetch', {
+      request: {
+        url: `${API}/${R}/attachments`,
+        method: 'POST',
+        body_base64: b64([1, 2, 3, 250]),
+        body_content_type: 'image/png',
+        stream: false,
+      },
+    });
+  });
+
+  it.each([
+    [413, 'too_large'],
+    [413, 'dimensions_too_large'],
+    [415, 'unsupported_type'],
+  ] as const)('maps %i %s to its own kind with no wait', async (status, code) => {
+    bridge.invoke.mockResolvedValueOnce(answer(status, { code, error: 'server words' }));
+    expect(await uploadScreenshot(R, image())).toEqual({ ok: false, error: code, retryAt: null, moved: null });
+  });
+
+  it('honours Retry-After on 429 rate_limited', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-07T10:00:00Z') });
+    bridge.invoke.mockResolvedValueOnce(answer(429, { code: 'rate_limited' }, { 'retry-after': '3600' }));
+    expect(await uploadScreenshot(R, image())).toEqual({
+      ok: false, error: 'rate_limited', retryAt: Date.parse('2026-12-07T11:00:00Z'), moved: null,
+    });
+  });
+
+  it('waits 30 seconds on 503 storage_unavailable', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-07T10:00:00Z') });
+    bridge.invoke.mockResolvedValueOnce(answer(503, { code: 'storage_unavailable' }, { 'retry-after': '30' }));
+    expect(await uploadScreenshot(R, image())).toMatchObject({ error: 'storage_unavailable', retryAt: Date.parse('2026-12-07T10:00:30Z') });
+    bridge.invoke.mockResolvedValueOnce(answer(503, { code: 'storage_unavailable' }));
+    expect(await uploadScreenshot(R, image())).toMatchObject({ error: 'storage_unavailable', retryAt: Date.parse('2026-12-07T10:00:30Z') });
+  });
+
+  it('follows a moved request and reads other failures', async () => {
+    const head = { id: X, number: 'T-2', subject: 's', state: 'open', createdAt: '', lastActivityAt: '', unread: false, lastReplyBy: null };
+    bridge.invoke.mockResolvedValueOnce(answer(409, { code: 'request_moved', request: head }));
+    expect(await uploadScreenshot(R, image())).toMatchObject({ ok: false, error: 'failed', moved: head });
+    bridge.invoke.mockRejectedValueOnce(new Error('principal_unavailable'));
+    expect(await uploadScreenshot(R, image())).toMatchObject({ ok: false, error: 'reconnecting' });
+    bridge.invoke.mockRejectedValueOnce(new Error('connection reset'));
+    expect(await uploadScreenshot(R, image())).toMatchObject({ ok: false, error: 'network' });
+    bridge.invoke.mockResolvedValueOnce(answer(500, { error: 'x' }));
+    expect(await uploadScreenshot(R, image())).toMatchObject({ ok: false, error: 'failed' });
+  });
+});
+
+describe('downloads', () => {
+  const png = b64([0x89, 0x50, 0x4e, 0x47]);
+  const ok = (type = 'image/png') => ({ status: 200, headers: { 'content-type': type }, body: '', body_base64: png, stream_id: null });
+
+  it('asks Rust for the bytes of the download route and builds a typed Blob', async () => {
+    bridge.invoke.mockResolvedValueOnce(ok());
+    const out = await downloadScreenshot(R, X);
+    expect(bridge.invoke).toHaveBeenCalledWith('helper_fetch', {
+      request: { url: `${API}/${R}/attachments/${X}`, method: 'GET', response_base64: true, stream: false },
+    });
+    expect(out?.type).toBe('image/png');
+  });
+
+  it('refuses a type outside the three image types', async () => {
+    bridge.invoke.mockResolvedValueOnce(ok('text/html'));
+    expect(await downloadScreenshot(R, X)).toBeNull();
+    bridge.invoke.mockResolvedValueOnce(answer(404, { error: 'Request not found' }));
+    expect(await downloadScreenshot(R, X)).toBeNull();
+  });
+
+  it('thumbnails are fetched once per attachment', async () => {
+    bridge.invoke.mockResolvedValue(ok());
+    const [a, b] = await Promise.all([loadThumbnail(R, X), loadThumbnail(R, X)]);
+    const c = await loadThumbnail(R, X);
+    expect(a).toBe(b);
+    expect(c).toBe(a);
+    expect(bridge.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed thumbnail is tried again on a later load', async () => {
+    bridge.invoke.mockRejectedValueOnce(new Error('connection reset')).mockResolvedValueOnce(ok());
+    expect(await loadThumbnail(R, X)).toBeNull();
+    expect(await loadThumbnail(R, X)).not.toBeNull();
+    expect(bridge.invoke).toHaveBeenCalledTimes(2);
+  });
+});
