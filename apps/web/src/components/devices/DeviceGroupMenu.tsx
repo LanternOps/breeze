@@ -99,14 +99,15 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const activeId = referencedGroupId(value);
   const activeGroup = activeId ? groups.find((group) => group.id === activeId) ?? null : null;
 
-  // The group whose rule "Edit rule" copied into the list filter. Kept while
+  // The group whose rule "Edit rule" copied into the list filter, with the rule
+  // as it was then (Update group compares it with the stored rule). Kept while
   // the list shows a rule (changed or not); a group reference or no filter
   // ends it.
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; rule: FilterConditionGroup } | null>(null);
   useEffect(() => {
-    if (value === null || activeId !== null) setEditingId(null);
+    if (value === null || activeId !== null) setEditing(null);
   }, [value, activeId]);
-  const editingGroup = editingId && value && !activeId ? groups.find((group) => group.id === editingId) ?? null : null;
+  const editingGroup = editing && value && !activeId ? groups.find((group) => group.id === editing.id) ?? null : null;
   const ruleChanged = editingGroup !== null && !sameFilter(value, editingGroup.filterConditions);
 
   // A group the list refers to but the menu has not read yet (saved in another
@@ -171,7 +172,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const editRule = (group: MenuGroup) => {
     if (!group.filterConditions) return;
     onApply(group.filterConditions);
-    setEditingId(group.id);
+    setEditing({ id: group.id, rule: group.filterConditions });
     close();
   };
 
@@ -285,11 +286,11 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                         {t('deviceGroupMenu.saveAsNewGroup')}
                       </button>
                     )}
-                    {canWriteGroup(editingGroup) && (
+                    {canWriteGroup(editingGroup) && editing && (
                       <button
                         type="button"
                         data-testid="device-group-menu-update-group"
-                        onClick={() => confirm({ kind: 'update', group: editingGroup, filter: value })}
+                        onClick={() => confirm({ kind: 'update', group: editingGroup, filter: value, loadedRule: editing.rule })}
                         className="inline-flex h-7 items-center rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground transition hover:opacity-90"
                       >
                         {t('deviceGroupMenu.updateGroup')}
@@ -397,7 +398,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                           onClick={() => {
                             onApply(filter.conditions);
                             // The list no longer shows the edited group's rule.
-                            setEditingId(null);
+                            setEditing(null);
                             close();
                           }}
                           title={t('deviceGroupMenu.applySavedFilterTitle', { name: filter.name })}
@@ -445,6 +446,11 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
       <DeviceGroupMenuConfirm
         confirmation={confirmation}
         onClose={() => setConfirmation(null)}
+        onGone={() => {
+          setConfirmation(null);
+          // The group was deleted: drop it from the menu.
+          void reload(true);
+        }}
         onDone={(done) => {
           setConfirmation(null);
           void reload(true);

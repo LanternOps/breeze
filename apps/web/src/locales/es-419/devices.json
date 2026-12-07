@@ -5548,6 +5548,7 @@
     "updateGroup": "Actualizar grupo…",
     "updateConfirmTitle": "¿Actualizar la regla de «{{name}}»?",
     "updateConfirmMessage": "La nueva regla se aplica en todos los lugares donde se usa este grupo. Todas las políticas, automatizaciones y destinos que hacen referencia al grupo actuarán sobre los dispositivos que coincidan con la nueva regla.",
+    "updateConfirmStale": "Alguien cambió la regla de este grupo después de que empezaste a editarla. Al actualizar, tu filtro reemplaza ese cambio.",
     "updateConfirm": "Actualizar grupo",
     "updated": "Se actualizó la regla de «{{name}}»",
     "updateFailed": "No se pudo actualizar el grupo"

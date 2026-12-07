@@ -5548,6 +5548,7 @@
     "updateGroup": "Update group…",
     "updateConfirmTitle": "Update the rule of \"{{name}}\"?",
     "updateConfirmMessage": "The new rule applies everywhere this group is used. Every policy, automation and target that names the group will act on the devices the new rule matches.",
+    "updateConfirmStale": "Someone changed this group's rule after you started editing it. Updating replaces their change with your filter.",
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
     "updateFailed": "Could not update the group"
