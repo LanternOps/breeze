@@ -7,9 +7,14 @@
  */
 import './setup';
 
+import { randomUUID } from 'node:crypto';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { coreRoutes } from '../../routes/devices/core';
+import { helperRoutes } from '../../routes/helper';
+import { createAccessToken } from '../../services/jwt';
 import { executeOrgMerge } from '../../services/orgMerge';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import {
@@ -18,7 +23,8 @@ import {
   mintPrincipalToken,
   revokePrincipalTokens,
 } from '../../services/helperPrincipalTokens';
-import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
+import { createDevice, createOrganization, createPartner, createSite, createUser, setupTestEnvironment } from './db-utils';
+import { seedAgentDevice } from './deviceReattachFixtures';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -95,6 +101,38 @@ describe('helper_principal_tokens contract', () => {
       SELECT current_user AS who, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user
     `)) as unknown as Array<{ who: string; rolsuper: boolean; rolbypassrls: boolean }>;
     expect(role).toMatchObject({ who: 'breeze_app', rolsuper: false, rolbypassrls: false });
+  });
+
+  runDb('an administrator reset ends personal helper access only for the reset device', async () => {
+    const { organization, site, user, partner, role } = await setupTestEnvironment({
+      scope: 'organization', organizationOptions: { settings: { helper: { enabled: true } } },
+    });
+    const place = { orgId: organization.id, siteId: site.id };
+    const target = await seedAgentDevice(place);
+    const sibling = await seedAgentDevice(place);
+    const first = await mint(target.id);
+    const second = await mint(target.id, 'win:S-1-5-21-1-2-3-1002');
+    const other = await mint(sibling.id);
+    const app = new Hono().route('/devices', coreRoutes).route('/helper', helperRoutes);
+    const sessions = (token: string) => app.request('/helper/chat/sessions', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    for (const credential of [first, second, other]) {
+      expect((await sessions(credential.token)).status).toBe(200);
+    }
+
+    const adminToken = await createAccessToken({
+      sub: user.id, email: user.email, roleId: role.id, orgId: organization.id,
+      partnerId: partner.id, scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    });
+    const reset = await app.request(`/devices/${target.id}/agent-token/rotate`, {
+      method: 'POST', headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(reset.status).toBe(200);
+    expect((await sessions(first.token)).status).toBe(401);
+    expect((await sessions(second.token)).status).toBe(401);
+    expect((await sessions(other.token)).status).toBe(200);
+    expect((await tokensOf(target.id)).map(row => row.revoke_reason)).toEqual(['rotated', 'rotated']);
   });
 
   runDb('prunes old revoked and expired issuances while retaining live and recently revoked rows', async () => {

@@ -10,6 +10,7 @@ import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY } from '../../
 import { onboardingServerUrl } from '../../services/onboardingServerUrl';
 import { invalidateOrgDeviceCount } from '../../services/agentOrgRateLimit';
 import { CLEARED_AGENT_CREDENTIALS } from '../../services/agentCredentialHashes';
+import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { reliabilityProvisionalSql } from '../../services/reliabilityBaselineQueries';
 import {
   devices,
@@ -2239,6 +2240,10 @@ coreRoutes.post(
       })
       .where(eq(devices.id, deviceId))
       .returning();
+
+    if (!updated) return c.json({ error: 'Device not found' }, 404);
+    // The device update holds the mint lock through this request transaction.
+    await revokePrincipalTokens(updated.id, { reason: 'rotated' });
 
     // The DB generation check in agentWs is cluster-authoritative; this local
     // close is the low-latency path for a socket owned by this API instance.

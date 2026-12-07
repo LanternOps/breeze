@@ -644,6 +644,18 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     support: { phone: '555-0100', email: 'help@example.test', hours: { timezone: 'UTC', days: [{ day: 1, open: '08:00', close: '17:00' }] } },
   };
 
+  it('delivers support contacts and the Assist mint directive on the same heartbeat', async () => {
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat({ securityCapabilities: {
+      promptIdentityProtocolVersion: 1,
+      promptIdentitySupportVersion: 1,
+      assistPrincipalProtocolVersion: 1,
+    } });
+    expect(body.promptIdentity).toEqual(WITH_SUPPORT);
+    expect(body.assistIdentity).toEqual({ mint: true });
+  });
+
   it('no support block for an agent at protocol version 1', async () => {
     buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
     const body = await beat(CAPABLE);
