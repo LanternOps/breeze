@@ -28,14 +28,19 @@
  *   Anything but a conversion rolls the transaction back: a refused or failed
  *   row writes nothing and is tried again on a later run.
  *
- * Bounded work: at most `perOrgLimit` (25) due rows per organization per run,
- * taken one per organization in turn, so one large organization cannot
- * starve the rest. Each attempt has a deadline (statement and lock timeouts,
- * and a check before the mark). A row that fails evaluation is retried with
- * backoff (about 1, 2, 4 hours, capped at 24 hours, with jitter), kept in
- * Redis keyed by the filter id and its `updated_at`, so an edit resets it.
- * Losing that state only means an earlier retry. A lock conflict or a row
- * changed meanwhile has no backoff.
+ * Bounded work: each run classifies (read-only, as `report` does) at most
+ * `MAX_EXAMINED_PER_ORG` (500) rows per organization; the rest are counted
+ * `notExamined`. A refused row is counted under its reason every run and takes
+ * no place; at most `perOrgLimit` (25) rows that pass are attempted per
+ * organization, taken one per organization in turn, so one large organization
+ * cannot starve the rest. Each attempt has a deadline (statement and lock
+ * timeouts, and a check before the mark). A row that fails evaluation, or
+ * whose classification throws, is retried with backoff (about 1, 2, 4 hours,
+ * capped at 24 hours, with jitter), kept in Redis keyed by the filter id and
+ * its `updated_at`, so an edit resets it. Losing that state only means an
+ * earlier retry. A lock conflict or a row changed meanwhile has no backoff.
+ * Every row that is refused or fails in `enforce` logs one line with its id,
+ * organization and reason (no name, no rule content).
  *
  * The job runs with no user and in system scope, where RLS narrows nothing:
  * every read is filtered by the row's organization (and partner) in the query.
@@ -43,20 +48,22 @@
 import { Queue, Worker } from 'bullmq';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
-import { db, hasDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, hasDbAccessContext, runOutsideDbContext, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
 import { deviceGroups, organizationUsers, organizations, savedFilters, users } from '../db/schema';
 import {
   checkConvertedOrgGroup,
   createConvertedOrgDeviceGroup,
   type ConvertedGroupRefusalReason,
+  type ConvertedOrgGroupCheckReads,
 } from '../services/deviceGroupSave';
 import { parseGroupFilterShape } from '../services/deviceGroupFilterShape';
 import { FilterQueryTimeoutError } from '../services/filterEngine';
-import { partnerGroupFilterRefusal } from '../services/groupFilterRefs';
+import { partnerGroupFilterRefusal, readOrgRuleGroups, type OrgRuleGroup } from '../services/groupFilterRefs';
 import { AUTOMATION_ELIGIBLE_ORG_STATUSES } from '../services/tenantStatus';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
 import { getBullMQConnection, getRedis } from '../services/redis';
-import { pgErrorCode } from '../utils/pgErrors';
+import { isPgUniqueViolation, pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
+import { safeErrorMessage } from '../services/aiModels/safeDbError';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -68,12 +75,23 @@ export type SavedFilterSkipReason =
   | 'partner_group_reference'
   | 'cycle'
   | 'id_conflict'
-  | 'evaluation_failed';
+  | 'evaluation_failed'
+  /** The read-only classification itself threw; `details` holds the (scrubbed) error. */
+  | 'classification_failed';
 
 export const SAVED_FILTER_SKIP_REASONS: readonly SavedFilterSkipReason[] = [
-  'invalid_json', 'invalid_filter', 'partner_group_reference', 'cycle', 'id_conflict', 'evaluation_failed',
+  'invalid_json', 'invalid_filter', 'partner_group_reference', 'cycle', 'id_conflict', 'evaluation_failed', 'classification_failed',
 ];
 
+/** The reasons a row is retried with backoff instead of on every run. */
+export type BackoffReason = Extract<SavedFilterSkipReason, 'evaluation_failed' | 'classification_failed'>;
+
+/**
+ * The counts of one run. Every unconverted row found (`rows`) lands in exactly
+ * one of: `converted`, `wouldConvert`, a `skipped` reason,
+ * `rowsInUnavailableOrgs`, `inBackoff`, `overLimit`, `notExamined`,
+ * `retryNextRun` or `changedDuringRun`.
+ */
 export interface SavedFilterConversionReport {
   mode: 'report' | 'enforce';
   /** Unconverted rows found. */
@@ -93,10 +111,16 @@ export interface SavedFilterConversionReport {
   orgs: number;
   /** Rows of organizations whose erasure or merge has started (or that are not eligible); left alone. */
   rowsInUnavailableOrgs: number;
-  /** Rows not attempted this run: in backoff after a failed evaluation, or over the per-org limit. */
-  deferred: number;
-  /** Rows to retry next run with no backoff: the organization was busy, or the row changed meanwhile. */
+  /** Rows not attempted this run because an earlier attempt failed and its backoff has not run out (enforce). */
+  inBackoff: number;
+  /** Rows that pass classification but were not attempted: the organization's per-run limit was reached (enforce). */
+  overLimit: number;
+  /** Rows past the per-organization classification bound this run (`MAX_EXAMINED_PER_ORG`). */
+  notExamined: number;
+  /** Rows to retry next run with no backoff: the organization was busy (a lock, or a unique violation other than the group id). */
   retryNextRun: number;
+  /** Rows edited, deleted or converted elsewhere while this run converted them; retried next run with no backoff. */
+  changedDuringRun: number;
 }
 
 /** The small key-value surface the job keeps its retry and audit state in. */
@@ -120,6 +144,9 @@ export interface SavedFilterConversionOptions {
 
 const MODE_ENV = 'SAVED_FILTER_CONVERSION_MODE';
 const DEFAULT_PER_ORG_LIMIT = 25;
+/** At most this many unconverted rows of one organization are classified per run. */
+export const MAX_EXAMINED_PER_ORG = 500;
+const DEVICE_GROUPS_PKEY = 'device_groups_pkey';
 const DEFAULT_ROW_DEADLINE_MS = 60_000;
 const ROW_LOCK_TIMEOUT_MS = 10_000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -187,14 +214,24 @@ export type SavedFilterClassification =
  * stored JSON, then the save service's checks for a dynamic org group with
  * this id (`checkConvertedOrgGroup`). `partnerId` is the organization's own
  * partner. A row past the referencing-group limit is one `enforce` would
- * attempt (the save refuses it, counted as `evaluation_failed`).
+ * attempt (the save refuses it, counted as `evaluation_failed`). `reads`:
+ * what a batch caller already read (see `checkConvertedOrgGroup`).
  */
-export async function classifySavedFilter(row: Pick<SavedFilterRow, 'id' | 'orgId' | 'conditions'>, partnerId: string | null): Promise<SavedFilterClassification> {
+export async function classifySavedFilter(
+  row: Pick<SavedFilterRow, 'id' | 'orgId' | 'conditions'>,
+  partnerId: string | null,
+  reads: ConvertedOrgGroupCheckReads = {},
+): Promise<SavedFilterClassification> {
   const parsed = parseSavedFilterConditions(row.conditions);
   if (!parsed.ok) return { ok: false, reason: 'invalid_json', details: parsed.details };
-  const checked = await checkConvertedOrgGroup({ id: row.id, orgId: row.orgId, partnerId, filterConditions: parsed.value });
+  const checked = await checkConvertedOrgGroup({ id: row.id, orgId: row.orgId, partnerId, filterConditions: parsed.value }, reads);
   if (checked.ok || checked.reason === 'reference_limit') return { ok: true };
   return { ok: false, reason: checked.reason, details: checked.details };
+}
+
+/** A classification that threw, as a row result: the error's message, scrubbed of query values. */
+export function classificationFailure(error: unknown): SavedFilterClassification {
+  return { ok: false, reason: 'classification_failed', details: [safeErrorMessage(error)] };
 }
 
 // ---------------------------------------------------------------------------
@@ -208,6 +245,8 @@ export interface ConversionFailureState {
   attempts: number;
   retryAt: number;
   details: string[];
+  /** Absent in state written before `classification_failed` existed: `evaluation_failed`. */
+  reason?: BackoffReason;
 }
 
 export function redisConversionStateStore(): ConversionStateStore | null {
@@ -220,30 +259,57 @@ export function redisConversionStateStore(): ConversionStateStore | null {
   };
 }
 
-/** The recorded evaluation failure of a row as it stands (its current `updated_at`), if any. */
-export async function readConversionFailure(store: ConversionStateStore | null, id: string, updatedAtRaw: string): Promise<ConversionFailureState | null> {
-  if (!store) return null;
+/**
+ * The recorded failure of a row as it stands (its current `updated_at`), and
+ * whether the store could answer at all: `available` is false with no store or
+ * when the read fails.
+ */
+export async function readConversionFailureState(
+  store: ConversionStateStore | null,
+  id: string,
+  updatedAtRaw: string,
+): Promise<{ failure: ConversionFailureState | null; available: boolean }> {
+  if (!store) return { failure: null, available: false };
+  let raw: string | null;
   try {
-    const raw = await store.get(backoffKey(id, updatedAtRaw));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ConversionFailureState>;
-    if (typeof parsed.attempts !== 'number' || typeof parsed.retryAt !== 'number') return null;
-    return { attempts: parsed.attempts, retryAt: parsed.retryAt, details: Array.isArray(parsed.details) ? parsed.details.map(String) : [] };
+    raw = await store.get(backoffKey(id, updatedAtRaw));
   } catch (error) {
-    console.warn(`[SavedFilterConversion] could not read the retry state of ${id}; retrying it now`, error);
-    return null;
+    console.warn(`[SavedFilterConversion] could not read the retry state of ${id}; retrying it now: ${safeErrorMessage(error)}`);
+    return { failure: null, available: false };
+  }
+  if (!raw) return { failure: null, available: true };
+  try {
+    const parsed = JSON.parse(raw) as Partial<ConversionFailureState>;
+    if (typeof parsed.attempts !== 'number' || typeof parsed.retryAt !== 'number') return { failure: null, available: true };
+    return {
+      failure: {
+        attempts: parsed.attempts,
+        retryAt: parsed.retryAt,
+        details: Array.isArray(parsed.details) ? parsed.details.map(String) : [],
+        ...(parsed.reason === 'classification_failed' || parsed.reason === 'evaluation_failed' ? { reason: parsed.reason } : {}),
+      },
+      available: true,
+    };
+  } catch {
+    console.warn(`[SavedFilterConversion] the retry state of ${id} is unreadable; retrying it now`);
+    return { failure: null, available: true };
   }
 }
 
-async function recordConversionFailure(store: ConversionStateStore | null, row: SavedFilterRow, details: string[], now: number): Promise<void> {
+/** The recorded failure of a row as it stands (its current `updated_at`), if any. */
+export async function readConversionFailure(store: ConversionStateStore | null, id: string, updatedAtRaw: string): Promise<ConversionFailureState | null> {
+  return (await readConversionFailureState(store, id, updatedAtRaw)).failure;
+}
+
+async function recordConversionFailure(store: ConversionStateStore | null, row: SavedFilterRow, reason: BackoffReason, details: string[], now: number): Promise<void> {
   if (!store) return;
   const previous = await readConversionFailure(store, row.id, row.updatedAtRaw);
   const attempts = (previous?.attempts ?? 0) + 1;
-  const state: ConversionFailureState = { attempts, retryAt: now + conversionBackoffMs(attempts), details };
+  const state: ConversionFailureState = { attempts, retryAt: now + conversionBackoffMs(attempts), details, reason };
   try {
     await store.set(backoffKey(row.id, row.updatedAtRaw), JSON.stringify(state), BACKOFF_STATE_TTL_SECONDS);
   } catch (error) {
-    console.warn(`[SavedFilterConversion] could not record the retry state of ${row.id}; it is retried next run`, error);
+    console.warn(`[SavedFilterConversion] could not record the retry state of ${row.id}; it is retried next run: ${safeErrorMessage(error)}`);
   }
 }
 
@@ -253,10 +319,13 @@ async function recordConversionFailure(store: ConversionStateStore | null, row: 
 
 type RowOutcome =
   | { kind: 'converted'; name: string; collided: boolean; deviceCount: number }
-  | { kind: 'skipped'; reason: SavedFilterSkipReason; details: string[] }
+  | { kind: 'skipped'; reason: SavedFilterSkipReason; details: string[]; cause: SkipCause }
   | { kind: 'busy' }
   | { kind: 'changed' }
   | { kind: 'org_unavailable' };
+
+/** Where a skip came from, for the per-row log line (the reason alone does not tell a deadline from a refusal). */
+type SkipCause = 'classification' | 'refused' | 'deadline' | 'statement_timeout' | 'unique_violation' | 'error';
 
 /** Carries a non-conversion outcome out of the row transaction, rolling it back. */
 class RowOutcomeSignal extends Error {
@@ -295,7 +364,7 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
       if (!isEligibleOrg(org)) throw new RowOutcomeSignal({ kind: 'org_unavailable' });
 
       const parsed = parseSavedFilterConditions(row.conditions);
-      if (!parsed.ok) throw new RowOutcomeSignal({ kind: 'skipped', reason: 'invalid_json', details: parsed.details });
+      if (!parsed.ok) throw new RowOutcomeSignal({ kind: 'skipped', reason: 'invalid_json', details: parsed.details, cause: 'refused' });
 
       const { name, collided } = pickConvertedGroupName(row.name, await takenGroupNames(row.orgId));
       const created = await createConvertedOrgDeviceGroup({
@@ -304,14 +373,17 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
       });
       if (!created.ok) {
         if ('reason' in created) {
-          throw new RowOutcomeSignal({ kind: 'skipped', reason: skipReasonForRefusal(created.reason), details: created.details });
+          throw new RowOutcomeSignal({ kind: 'skipped', reason: skipReasonForRefusal(created.reason), details: created.details, cause: 'refused' });
         }
         if (created.refusal.body.code === ERROR_CODES.GROUP_SAVE_RETRY) throw new RowOutcomeSignal({ kind: 'busy' });
-        throw new RowOutcomeSignal({ kind: 'skipped', reason: 'evaluation_failed', details: [String(created.refusal.body.error ?? 'The group could not be saved')] });
+        throw new RowOutcomeSignal({
+          kind: 'skipped', reason: 'evaluation_failed', cause: 'refused',
+          details: [String(created.refusal.body.error ?? 'The group could not be saved')],
+        });
       }
 
       if (Date.now() - started > options.rowDeadlineMs) {
-        throw new RowOutcomeSignal({ kind: 'skipped', reason: 'evaluation_failed', details: ['The conversion ran past its deadline'] });
+        throw new RowOutcomeSignal({ kind: 'skipped', reason: 'evaluation_failed', details: ['The conversion ran past its deadline'], cause: 'deadline' });
       }
       await options.beforeMark?.({ id: row.id, orgId: row.orgId });
       const marked = await db.update(savedFilters).set({ convertedAt: new Date() })
@@ -328,13 +400,22 @@ async function convertRow(row: SavedFilterRow, options: Required<Pick<SavedFilte
   } catch (error) {
     if (error instanceof RowOutcomeSignal) return error.outcome;
     const code = pgErrorCode(error);
-    if (code === '23505') return { kind: 'skipped', reason: 'id_conflict', details: ['A device group with this id already exists'] };
+    // Another owner took the id after the pre-check: the row can never convert as it is.
+    if (isPgUniqueViolation(error, DEVICE_GROUPS_PKEY)) {
+      return { kind: 'skipped', reason: 'id_conflict', details: ['A device group with this id already exists'], cause: 'unique_violation' };
+    }
+    if (code === '23505') {
+      // Some other unique index (a membership or log row raced): nothing about
+      // the row itself, so it is retried next run like a busy organization.
+      console.warn(`[SavedFilterConversion] unique violation converting savedFilterId=${row.id} orgId=${row.orgId} constraint=${pgErrorConstraint(error) ?? 'unknown'}; retried next run`);
+      return { kind: 'busy' };
+    }
     if (code && BUSY_SQLSTATES.has(code)) return { kind: 'busy' };
     if (error instanceof FilterQueryTimeoutError || code === '57014') {
-      return { kind: 'skipped', reason: 'evaluation_failed', details: ['The group\'s rule ran out of time'] };
+      return { kind: 'skipped', reason: 'evaluation_failed', details: ['The group\'s rule ran out of time'], cause: 'statement_timeout' };
     }
-    console.error(`[SavedFilterConversion] conversion of ${row.id} failed`, error);
-    return { kind: 'skipped', reason: 'evaluation_failed', details: ['The group could not be created or evaluated'] };
+    console.error(`[SavedFilterConversion] conversion of savedFilterId=${row.id} orgId=${row.orgId} failed: ${safeErrorMessage(error)}`);
+    return { kind: 'skipped', reason: 'evaluation_failed', details: ['The group could not be created or evaluated'], cause: 'error' };
   }
 }
 
@@ -389,7 +470,7 @@ function emptyReport(mode: 'report' | 'enforce'): SavedFilterConversionReport {
     mode, rows: 0, alreadyConverted: 0, converted: 0, wouldConvert: 0,
     skipped: Object.fromEntries(SAVED_FILTER_SKIP_REASONS.map((reason) => [reason, 0])) as Record<SavedFilterSkipReason, number>,
     nameCollisions: 0, createdBySiteRestrictedUsers: 0, createdByPartnerUsers: 0, partnerUserRowsQualifyingForPartnerWide: 0,
-    orgs: 0, rowsInUnavailableOrgs: 0, deferred: 0, retryNextRun: 0,
+    orgs: 0, rowsInUnavailableOrgs: 0, inBackoff: 0, overLimit: 0, notExamined: 0, retryNextRun: 0, changedDuringRun: 0,
   };
 }
 
@@ -400,17 +481,60 @@ function qualifiesForPartnerWide(conditions: unknown): boolean {
   return shape.ok && partnerGroupFilterRefusal(shape.filter) === null;
 }
 
+/**
+ * The read-only classification of one scanned row, in its own system
+ * transaction (a savepoint if a context were held), with the catch outside
+ * it: a row whose classification throws is `classification_failed`, and the
+ * run goes on. The organization's rule groups are read once per organization.
+ */
+async function classifyScanned(row: ScannedRow, rulesByOrg: Map<string, readonly OrgRuleGroup[]>): Promise<SavedFilterClassification> {
+  try {
+    return await withSystemDbAccessContextIsolated(async () => {
+      let orgRules = rulesByOrg.get(row.orgId);
+      if (!orgRules) {
+        orgRules = await readOrgRuleGroups(row.orgId);
+        rulesByOrg.set(row.orgId, orgRules);
+      }
+      return classifySavedFilter(row, row.partnerId, { orgRules });
+    });
+  } catch (error) {
+    return classificationFailure(error);
+  }
+}
+
+/** Counts rows per organization against `MAX_EXAMINED_PER_ORG`; false once the organization's bound is reached. */
+function examineBound(): (orgId: string) => boolean {
+  const examined = new Map<string, number>();
+  return (orgId) => {
+    const seen = examined.get(orgId) ?? 0;
+    if (seen >= MAX_EXAMINED_PER_ORG) return false;
+    examined.set(orgId, seen + 1);
+    return true;
+  };
+}
+
+function logRowSkip(row: SavedFilterRow, reason: SavedFilterSkipReason, cause: SkipCause): void {
+  console.warn(`[SavedFilterConversion] not converted: savedFilterId=${row.id} orgId=${row.orgId} reason=${reason} cause=${cause}`);
+}
+
 /** Report mode: every read and classification, no write, no evaluation. */
 async function classifyAll(rows: ScannedRow[], report: SavedFilterConversionReport): Promise<void> {
   const takenByOrg = new Map<string, Set<string>>();
+  const rulesByOrg = new Map<string, readonly OrgRuleGroup[]>();
+  const mayExamine = examineBound();
   for (const row of rows) {
     if (!isEligibleOrg({ status: row.orgStatus, deletedAt: row.orgDeletedAt })) {
       report.rowsInUnavailableOrgs += 1;
       continue;
     }
-    const classification = await withSystemDbAccessContext(() => classifySavedFilter(row, row.partnerId), 'savedFilterConversion.classify');
+    if (!mayExamine(row.orgId)) {
+      report.notExamined += 1;
+      continue;
+    }
+    const classification = await classifyScanned(row, rulesByOrg);
     if (!classification.ok) {
       report.skipped[classification.reason] += 1;
+      if (classification.reason === 'classification_failed') logRowSkip(row, classification.reason, 'classification');
       continue;
     }
     let taken = takenByOrg.get(row.orgId);
@@ -445,7 +569,7 @@ async function auditSkip(store: ConversionStateStore | null, row: SavedFilterRow
   try {
     if (!(await store.setIfAbsent(skipAuditKey(row.id), reason, SKIP_AUDIT_TTL_SECONDS))) return;
   } catch (error) {
-    console.warn(`[SavedFilterConversion] could not dedupe the skip audit of ${row.id}; not written`, error);
+    console.warn(`[SavedFilterConversion] could not dedupe the skip audit of ${row.id}; not written: ${safeErrorMessage(error)}`);
     return;
   }
   audit({
@@ -460,15 +584,45 @@ async function convertDue(rows: ScannedRow[], report: SavedFilterConversionRepor
   const perOrgLimit = options.perOrgLimit ?? DEFAULT_PER_ORG_LIMIT;
   const rowDeadlineMs = options.rowDeadlineMs ?? DEFAULT_ROW_DEADLINE_MS;
 
-  // The organization's eligibility is read in each row's transaction, under
-  // its row lock (convertRow), not from the scan: an erasure or merge that
-  // starts after the scan is seen there.
+  // An organization the scan already saw as unavailable is left alone. The
+  // eligibility that counts is read again in each row's transaction, under
+  // its row lock (convertRow): an erasure or merge that starts after the scan
+  // is seen there.
+  //
+  // Each row is classified (read-only) before it may take one of the
+  // organization's `perOrgLimit` places, so rows that can never convert as
+  // they stand do not hold the places of valid rows with higher ids. They are
+  // counted under their reason every run.
   const dueByOrg = new Map<string, ScannedRow[]>();
+  const rulesByOrg = new Map<string, readonly OrgRuleGroup[]>();
+  const mayExamine = examineBound();
   for (const row of rows) {
+    if (!isEligibleOrg({ status: row.orgStatus, deletedAt: row.orgDeletedAt })) {
+      report.rowsInUnavailableOrgs += 1;
+      continue;
+    }
     const failure = await readConversionFailure(store, row.id, row.updatedAtRaw);
+    if (failure && failure.retryAt > now()) {
+      report.inBackoff += 1;
+      continue;
+    }
+    if (!mayExamine(row.orgId)) {
+      report.notExamined += 1;
+      continue;
+    }
+    const classification = await classifyScanned(row, rulesByOrg);
+    if (!classification.ok) {
+      report.skipped[classification.reason] += 1;
+      logRowSkip(row, classification.reason, 'classification');
+      if (classification.reason === 'classification_failed') {
+        await recordConversionFailure(store, row, 'classification_failed', classification.details, now());
+      }
+      await auditSkip(store, row, classification.reason, classification.details);
+      continue;
+    }
     const due = dueByOrg.get(row.orgId) ?? [];
-    if ((failure && failure.retryAt > now()) || due.length >= perOrgLimit) {
-      report.deferred += 1;
+    if (due.length >= perOrgLimit) {
+      report.overLimit += 1;
       continue;
     }
     due.push(row);
@@ -495,7 +649,10 @@ async function convertDue(rows: ScannedRow[], report: SavedFilterConversionRepor
         break;
       case 'skipped':
         report.skipped[outcome.reason] += 1;
-        if (outcome.reason === 'evaluation_failed') await recordConversionFailure(store, row, outcome.details, now());
+        logRowSkip(row, outcome.reason, outcome.cause);
+        if (outcome.reason === 'evaluation_failed' || outcome.reason === 'classification_failed') {
+          await recordConversionFailure(store, row, outcome.reason, outcome.details, now());
+        }
         await auditSkip(store, row, outcome.reason, outcome.details);
         break;
       case 'busy':
@@ -503,7 +660,7 @@ async function convertDue(rows: ScannedRow[], report: SavedFilterConversionRepor
         stoppedOrgs.set(row.orgId, 'busy');
         break;
       case 'changed':
-        report.retryNextRun += 1;
+        report.changedDuringRun += 1;
         break;
       case 'org_unavailable':
         report.rowsInUnavailableOrgs += 1;

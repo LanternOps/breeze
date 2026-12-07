@@ -17,13 +17,14 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { deleteDeviceGroup } from '../../services/deviceGroupDelete';
-import { auditLogs, deviceGroups, organizationUsers, organizations, savedFilters } from '../../db/schema';
+import { auditLogs, deviceGroupMemberships, deviceGroups, organizationUsers, organizations, savedFilters } from '../../db/schema';
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { executeOrgMerge } from '../../services/orgMerge';
 import {
   runSavedFilterConversion,
   type ConversionStateStore,
   type SavedFilterConversionOptions,
+  type SavedFilterConversionReport,
 } from '../../jobs/savedFilterConversion';
 import { createOrganization, createPartner, createUser, setupTestEnvironment } from './db-utils';
 import { HAS_DB, WEB_RULE, WINDOWS_RULE, groupRow, memberOf, members, seedDevice, sorted, unique } from './deviceGroupSaveFixtures';
@@ -79,6 +80,13 @@ async function orgGroup(orgId: string, values: Partial<typeof deviceGroups.$infe
 
 function run(mode: 'report' | 'enforce', orgIds: string[], extra: Partial<SavedFilterConversionOptions> = {}) {
   return runSavedFilterConversion(mode, { orgIds, store: memoryStore(), ...extra });
+}
+
+/** Every row lands in exactly one bucket. */
+function bucketSum(report: SavedFilterConversionReport): number {
+  return report.converted + report.wouldConvert + Object.values(report.skipped).reduce((a, b) => a + b, 0)
+    + report.rowsInUnavailableOrgs + report.inBackoff + report.overLimit + report.notExamined
+    + report.retryNextRun + report.changedDuringRun;
 }
 
 describe('saved filter conversion (enforce)', () => {
@@ -158,6 +166,10 @@ describe('saved filter conversion (enforce)', () => {
     const other = await org();
     const foreign = await orgGroup(other.orgId);
     await savedFilter(o.orgId, { id: foreign.id });
+    // The report sees the id across owners too, so it does not count the row as one that would convert.
+    const reported = await run('report', [o.orgId]);
+    expect(reported).toMatchObject({ wouldConvert: 0 });
+    expect(reported.skipped.id_conflict).toBe(1);
     const report = await run('enforce', [o.orgId]);
     expect(report.skipped.id_conflict).toBe(1);
     expect((await filterRow(foreign.id))!.convertedAt).toBeNull();
@@ -265,7 +277,7 @@ describe('saved filter conversion (enforce)', () => {
     // Inside the backoff window the row is not attempted.
     now += 10 * 60_000;
     const waiting = await run('enforce', [o.orgId], { store, now: clock });
-    expect(waiting).toMatchObject({ deferred: 1 });
+    expect(waiting).toMatchObject({ inBackoff: 1, overLimit: 0 });
     expect(waiting.skipped.evaluation_failed).toBe(0);
 
     // An edit resets the backoff.
@@ -277,7 +289,7 @@ describe('saved filter conversion (enforce)', () => {
     now += 3 * 60 * 60_000;
     const later = await run('enforce', [o.orgId], { store, now: clock });
     expect(later.skipped.evaluation_failed).toBe(1);
-    expect(later.deferred).toBe(0);
+    expect(later.inBackoff).toBe(0);
   });
 
   runDb('a row edited while it converts is not converted with the old rule; it converts with the new one next run', async () => {
@@ -289,7 +301,7 @@ describe('saved filter conversion (enforce)', () => {
         await sys(() => db.update(savedFilters).set({ conditions: WINDOWS_RULE, updatedAt: new Date() }).where(eq(savedFilters.id, row.id)));
       },
     });
-    expect(report).toMatchObject({ converted: 0, retryNextRun: 1 });
+    expect(report).toMatchObject({ converted: 0, changedDuringRun: 1, retryNextRun: 0 });
     expect(await groupRow(row.id)).toBeUndefined();
     expect((await filterRow(row.id))!.convertedAt).toBeNull();
 
@@ -343,9 +355,53 @@ describe('saved filter conversion (enforce)', () => {
     for (let i = 0; i < 3; i++) await savedFilter(a.orgId);
     await savedFilter(b.orgId);
     const report = await run('enforce', [a.orgId, b.orgId], { perOrgLimit: 2 });
-    expect(report).toMatchObject({ converted: 3, deferred: 1, orgs: 2 });
+    expect(report).toMatchObject({ converted: 3, overLimit: 1, inBackoff: 0, orgs: 2 });
+    expect(bucketSum(report)).toBe(report.rows);
     const next = await run('enforce', [a.orgId, b.orgId], { perOrgLimit: 2 });
     expect(next.converted).toBe(1);
+  });
+
+  runDb('a refused row with a lower id takes no per-org place: the valid row with a higher id converts in the same run', async () => {
+    const o = await org();
+    const ids = [randomUUID(), randomUUID()].sort();
+    await savedFilter(o.orgId, { id: ids[0], conditions: { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] } });
+    await savedFilter(o.orgId, { id: ids[1] });
+
+    const report = await run('enforce', [o.orgId], { perOrgLimit: 1 });
+
+    expect(report).toMatchObject({ rows: 2, converted: 1, overLimit: 0 });
+    expect(report.skipped.invalid_filter).toBe(1);
+    expect(bucketSum(report)).toBe(report.rows);
+    expect((await groupRow(ids[1]!))!.type).toBe('dynamic');
+    expect(await groupRow(ids[0]!)).toBeUndefined();
+
+    // Refused again (not deferred) on the next run.
+    const next = await run('enforce', [o.orgId], { perOrgLimit: 1 });
+    expect(next.skipped.invalid_filter).toBe(1);
+    expect(bucketSum(next)).toBe(next.rows);
+  });
+
+  runDb('a rule with a group condition that is not a UUID does not stop the report, and converts like any rule the engine evaluates', async () => {
+    const o = await org();
+    const ids = [randomUUID(), randomUUID()].sort();
+    // A group NAME saved as a groupId value (#8760): the engine matches no group with it.
+    const byName = { operator: 'OR' as const, conditions: [{ field: 'groupId', operator: 'equals', value: 'Servers' }] };
+    await savedFilter(o.orgId, { id: ids[0], conditions: byName });
+    await savedFilter(o.orgId, { id: ids[1] });
+
+    const report = await run('report', [o.orgId]);
+    expect(report).toMatchObject({ rows: 2, wouldConvert: 2 });
+    expect(report.skipped.classification_failed).toBe(0);
+    expect(bucketSum(report)).toBe(report.rows);
+
+    const enforced = await run('enforce', [o.orgId]);
+    expect(enforced).toMatchObject({ rows: 2, converted: 2 });
+    expect(bucketSum(enforced)).toBe(enforced.rows);
+    expect(await members(ids[1]!)).toEqual(sorted([o.web1, o.web2]));
+    expect((await groupRow(ids[0]!))!.filterConditions).toEqual(byName);
+    const firstMembers = await sys(() => db.select({ deviceId: deviceGroupMemberships.deviceId }).from(deviceGroupMemberships)
+      .where(eq(deviceGroupMemberships.groupId, ids[0]!)));
+    expect(firstMembers).toEqual([]);
   });
 
   runDb('org erasure and org merge run cleanly on a converted organization', async () => {
@@ -384,6 +440,7 @@ describe('saved filter conversion (report)', () => {
     await savedFilter(o.orgId, { conditions: '{not json' });
     const report = await run('report', [o.orgId]);
     expect(report).toMatchObject({ mode: 'report', rows: 2, wouldConvert: 1, converted: 0 });
+    expect(bucketSum(report)).toBe(report.rows);
     expect(report.skipped).toMatchObject({ invalid_json: 1, evaluation_failed: 0 });
     expect(await groupRow(valid.id)).toBeUndefined();
     expect((await filterRow(valid.id))!.convertedAt).toBeNull();

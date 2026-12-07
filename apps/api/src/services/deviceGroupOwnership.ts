@@ -2,6 +2,7 @@ import { ERROR_CODES } from '@breeze/shared';
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deviceGroupMemberships, deviceGroups, organizations } from '../db/schema';
+import { PG_UUID_REGEX } from '../utils/uuid';
 
 /** Partner-owned definitions have no owning organization. */
 export function isPartnerOwnedGroup(g: { orgId: string | null }): boolean {
@@ -81,9 +82,13 @@ export async function findPartnerOwnedGroupIds(ids: readonly string[]): Promise<
  * caller passes the organization's own partner, read from that organization's
  * row. A request-scoped caller reads in system scope pinned to that partner,
  * as the lookup above does.
+ *
+ * A value that is not a UUID names no group (a group NAME saved into a rule,
+ * #8760; the filter engine drops it the same way), so it is dropped here
+ * instead of raising 22P02 against the uuid column.
  */
 export async function findPartnerOwnedGroupIdsOfPartner(ids: readonly string[], partnerId: string): Promise<string[]> {
-  const uniqueIds = [...new Set(ids)];
+  const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
   if (uniqueIds.length === 0) return [];
   const ctx = getCurrentDbAccessContext();
   if (!ctx) throw new Error('Group filter reference validation requires a database access context');
@@ -91,6 +96,28 @@ export async function findPartnerOwnedGroupIdsOfPartner(ids: readonly string[], 
     .where(and(inArray(deviceGroups.id, uniqueIds), isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, partnerId)));
   const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
   return [...new Set(rows.map((row) => row.id))];
+}
+
+/**
+ * Which of `ids` any device group holds, whatever its owner (any organization
+ * or partner). Existence only: no row data leaves the query, and values that
+ * are not UUIDs are never taken.
+ *
+ * For the saved-filter conversion's id check (`checkConvertedOrgGroup`): the
+ * job runs in system scope and reads straight through; the unconverted list
+ * (a request) reaches it the way it reaches `findPartnerOwnedGroupIdsOfPartner`
+ * above, in system scope, so the list, the report and the conversion agree on
+ * an id another organization holds. The ids asked about are the caller's own
+ * saved filter ids, which the server generates.
+ */
+export async function deviceGroupIdsTaken(ids: readonly string[]): Promise<Set<string>> {
+  const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
+  if (uniqueIds.length === 0) return new Set();
+  const ctx = getCurrentDbAccessContext();
+  if (!ctx) throw new Error('Device group id check requires a database access context');
+  const read = () => db.select({ id: deviceGroups.id }).from(deviceGroups).where(inArray(deviceGroups.id, uniqueIds));
+  const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
+  return new Set(rows.map((row) => row.id));
 }
 
 export function partnerGroupTargetRefusal(ids: string[]): {

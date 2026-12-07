@@ -74,7 +74,7 @@ import { parseGroupFilterShape } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
-import { findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
+import { deviceGroupIdsTaken, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
 import { pgErrorCode } from '../utils/pgErrors';
 import { lockGroupRows } from './deviceGroupRowLocks';
 import type { AuthContext } from '../middleware/auth';
@@ -620,23 +620,36 @@ export type ConvertedOrgGroupCheck =
   | { ok: true; plan: ConvertedOrgGroupPlan }
   | { ok: false; reason: ConvertedGroupRefusalReason; details: string[] };
 
+/** Reads a batch caller already made for `checkConvertedOrgGroup`. */
+export interface ConvertedOrgGroupCheckReads {
+  orgRules?: readonly OrgRuleGroup[];
+  idTaken?: boolean;
+}
+
 const refusedConversion = (reason: ConvertedGroupRefusalReason, details: string[]): ConvertedOrgGroupCheck => ({ ok: false, reason, details });
 
 /**
  * The checks a save of a dynamic org group with this id and rule runs, with
  * no write: the rule's shape and `validateFilter`, the partner-wide group
  * reference refusal, the self-reference and cycle checks over the org's rules,
- * and the referencing-group limit. Also refuses an id an org group already
- * holds. Every read is filtered by the organization (and partner references by
+ * and the referencing-group limit. Also refuses an id any device group
+ * already holds, whatever its owner (`deviceGroupIdTaken`, existence only), so
+ * the report, the unconverted list and the conversion agree on `id_conflict`.
+ * Every other read is filtered by the organization (and partner references by
  * its partner) in the query itself, so it answers the same in system scope as
  * in a request scope that can see the organization.
+ *
+ * A batch caller may pass what it already read for many rows: `orgRules`,
+ * the organization's rule groups (one read per organization), and `idTaken`,
+ * this id's answer from one `deviceGroupIdsTaken` call. Each is read here
+ * otherwise.
  */
 export async function checkConvertedOrgGroup(
   input: Pick<ConvertedOrgGroupInput, 'id' | 'orgId' | 'partnerId' | 'filterConditions'>,
+  options: ConvertedOrgGroupCheckReads = {},
 ): Promise<ConvertedOrgGroupCheck> {
-  const [existing] = await db.select({ id: deviceGroups.id }).from(deviceGroups)
-    .where(and(eq(deviceGroups.id, input.id), eq(deviceGroups.orgId, input.orgId))).limit(1);
-  if (existing) return refusedConversion('id_conflict', ['A device group with this id already exists']);
+  const idTaken = options.idTaken ?? (await deviceGroupIdsTaken([input.id])).has(input.id);
+  if (idTaken) return refusedConversion('id_conflict', ['A device group with this id already exists']);
 
   const shape = parseGroupFilterShape(input.filterConditions);
   if (!shape.ok) return refusedConversion('invalid_filter', MALFORMED_RULE);
@@ -655,7 +668,7 @@ export async function checkConvertedOrgGroup(
 
   // A group whose rule already names this id references the new group: the
   // same cycle check and referencing walk a save of this group id runs.
-  const orgRules = await readOrgRuleGroups(input.orgId);
+  const orgRules = options.orgRules ?? await readOrgRuleGroups(input.orgId);
   const graph = groupReferenceGraph(orgRules);
   const cycle = findCycleInGraph(input.id, filter, graph);
   if (cycle) return refusedConversion('cycle', ['Filter creates a membership cycle between dynamic groups']);
