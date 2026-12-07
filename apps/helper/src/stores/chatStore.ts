@@ -51,7 +51,7 @@ type ConnectionState =
   | 'connected'
   | 'error';
 
-interface ChatState {
+export interface ChatState {
   connectionState: ConnectionState;
   connectionError: string | null;
   agentConfig: AgentConfig | null;
@@ -422,6 +422,16 @@ export function resetProposalLogForTests(): void {
 }
 
 /**
+ * The chat with `card` added at its end: the card in `proposals`, and a
+ * marker message where it shows. Used by the stream and by Talk to a person.
+ */
+export function withProposalCard(s: ChatState, card: ProposalCardState): Pick<ChatState, 'messages' | 'proposals'> {
+  const id = card.proposal.proposalId;
+  const marker: ChatMessage = { id: `proposal-${id}`, role: 'request_proposal', content: '', proposalId: id, createdAt: new Date() };
+  return { messages: [...s.messages, marker], proposals: { ...s.proposals, [id]: card } };
+}
+
+/**
  * Apply stream events to the chat. `streamSessionId` is the chat the stream
  * belongs to: a request proposal is shown only in that chat, and only while
  * it is the one on screen.
@@ -567,17 +577,7 @@ export async function processSSELines(
               ignored = 'duplicate';
               return {};
             }
-            const marker: ChatMessage = {
-              id: `proposal-${proposal.proposalId}`,
-              role: 'request_proposal',
-              content: '',
-              proposalId: proposal.proposalId,
-              createdAt: new Date(),
-            };
-            return {
-              messages: [...s.messages, marker],
-              proposals: { ...s.proposals, [proposal.proposalId]: newProposalCard(proposal, sessionId) },
-            };
+            return withProposalCard(s, newProposalCard(proposal, sessionId));
           });
           if (ignored) logIgnoredProposal(streamSessionId, ignored);
           break;
