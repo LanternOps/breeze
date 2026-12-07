@@ -425,6 +425,7 @@ const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolved
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
   requestStatusTransitionReevaluation: vi.fn(),
+  previousDeviceStatus: vi.fn(() => ({ previousStatusSql: true })),
 }));
 
 vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));
@@ -535,9 +536,9 @@ export function setupHeartbeatHarness() {
   insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
 }
 
-export function resetSelects() {
+export function resetSelects(deviceOverrides: Record<string, unknown> = {}) {
   selectMock.mockReset();
-  selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+  selectMock.mockReturnValueOnce(selectChainResolving([{ ...pendingDevice, ...deviceOverrides }]));
   selectMock.mockReturnValue(selectChainResolving([]));
 }
 

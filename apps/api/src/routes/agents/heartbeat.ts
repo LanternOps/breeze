@@ -24,7 +24,7 @@ import {
 import { ownDeviceRowChangedHands, selectOwnDeviceRowForUpdate, updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import type { OsFloorHoldReason } from '../../services/agentOsFloor';
 import { hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
-import type { BatteryStatus, ContainmentDesiredBlock, DesktopAccessState, TCCPermissions } from '@breeze/shared';
+import type { AssistOwnerRevision, BatteryStatus, ContainmentDesiredBlock, DesktopAccessState, TCCPermissions } from '@breeze/shared';
 import { ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { refreshReadinessAfterRecovery } from '../../services/bareMetalReadinessRefresh';
@@ -42,7 +42,9 @@ import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
 import { notePromptHostReportDropped, recordPromptHostObservation } from '../../services/promptHostObservation';
 import { enabledPromptKinds } from '../../services/promptHostConfig';
-import { deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
+import { pgErrorCode } from '../../utils/pgErrors';
+import { deviceAssistRevisions } from '../../services/assistRequests/revisions';
+import { assistRequestsStage, deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
 import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
 import { noteRebootUserActionDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
 import { callerVerificationEnabled } from '../../config/env';
@@ -860,7 +862,15 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
 
   const scoped = await withDbAccessContext(
     dbContext,
-    async (): Promise<Response | typeof STALE_CALLER | { deviceOrgId: string; deviceSiteId: string; deviceOwnershipEpoch: number; deviceId: string; checkAssistCredentials: boolean; mainResponse: Record<string, unknown>; remoteManagement: RemoteManagementDecision }> => {
+    async (): Promise<Response | typeof STALE_CALLER | {
+      deviceOrgId: string;
+      deviceSiteId: string;
+      deviceOwnershipEpoch: number;
+      deviceId: string;
+      checkAssistCredentials: boolean;
+      mainResponse: Record<string, unknown> & { assistRevisions?: AssistOwnerRevision[] };
+      remoteManagement: RemoteManagementDecision;
+    }> => {
 
   // #8318 §6.4: the beat's FIRST statement reads its own row bound to the
   // authenticated id + agent_id and locks it (FOR NO KEY UPDATE, see
@@ -2698,6 +2708,22 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     }
   }
 
+  let assistRevisions: AssistOwnerRevision[] | undefined;
+  if (data.securityCapabilities?.assistRevisionsProtocolVersion === 1
+    && device.assistIdentityEnforcedAt && agent.partnerId && assistRequestsStage(agent.partnerId)) {
+    try {
+      const rows = await withDbTransaction(() => deviceAssistRevisions(device));
+      if (rows.length > 0) assistRevisions = rows.map(({ ownerKey, revision }) => ({ ownerKey, revision }));
+    } catch (err) {
+      const rawCode = pgErrorCode(err);
+      const code = rawCode && /^[A-Z0-9_]{1,64}$/.test(rawCode) ? rawCode : undefined;
+      const name = err instanceof Error && /^[A-Za-z]{1,64}$/.test(err.name) ? err.name : 'Error';
+      console.warn('[heartbeat] Assist revisions lookup failed', { deviceId: device.id, code, name });
+      const failure = Object.assign(new Error('Assist revisions lookup failed'), { code, name });
+      captureException(failure, undefined, { phase: 'assist_revisions', deviceId: device.id });
+    }
+  }
+
   // Main-branch response payload — built inside the org context, but the
   // manifest-trust-keyset and policy probe config are fetched AFTER this
   // context closes (see below).
@@ -2709,6 +2735,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     deviceId: device.id,
     remoteManagement,
     mainResponse: {
+      ...(assistRevisions ? { assistRevisions } : {}),
       ...(assistState.assistPrincipalProtocolVersion === 1
         ? { assistIdentity: { mint: assistMintAllowed } } : {}),
       containment,

@@ -29,6 +29,21 @@ export const assistRequestCreateSchema = z.object({
 export type AssistRequestCreate = z.infer<typeof assistRequestCreateSchema>;
 export type AssistRequestState = 'open' | 'waiting' | 'done';
 
+export interface AssistOwnerRevision {
+  ownerKey: string;
+  /** Compare this opaque digest by equality. */
+  revision: string;
+}
+
+export interface AssistRequestsUnread {
+  /** Total number of visible unread requests for this owner. */
+  count: number;
+  open: number;
+  revision?: string;
+  /** Up to 200 unread requests, newest staff activity first. Sequences are decimal 64-bit integers. */
+  unread: Array<{ id: string; activitySeq: string }>;
+}
+
 export interface AssistRequestSummary {
   id: string;
   number: string;
