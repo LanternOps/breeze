@@ -222,6 +222,20 @@ export function leadingAuthservId(value: string): string | null {
   return first === undefined ? null : first.trim().split(/\s+/)[0]!.toLowerCase();
 }
 
+/**
+ * Whether a value holds a quoted-string in its DMARC clause or in any clause after
+ * it. Writers put DMARC last and write it, and what follows it, as plain tokens
+ * (`dmarc=pass header.from=example.com; compauth=pass reason=100`); the values they
+ * quote, such as smtp.mailfrom and smtp.helo, come before it. A caller reads no
+ * verdict from a value for which this is true. True for a value that does not split.
+ */
+export function quotedFromDmarcClause(value: string): boolean {
+  const parts = splitAuthClauses(value);
+  if (parts === null) return true;
+  const dmarcAt = parts.findIndex((p, i) => i > 0 && /^\s*dmarc\s*=/i.test(p));
+  return dmarcAt > 0 && parts.slice(dmarcAt).some((p) => p.includes('"'));
+}
+
 /** The authserv-id of a value that parses, lower-cased; null otherwise. */
 export function authservIdOf(authResults: string): string | null {
   if (!parseAuthClausesOrNull(authResults)) return null;
