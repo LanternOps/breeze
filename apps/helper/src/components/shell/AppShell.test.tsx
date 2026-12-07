@@ -76,6 +76,7 @@ function setChatState(overrides: Record<string, unknown> = {}) {
     sendMessage: vi.fn(),
     clearMessages: vi.fn(),
     flagSession: vi.fn(),
+    principalChanged: vi.fn(),
     loadSession: vi.fn(),
     loadSessions: vi.fn(),
     ...overrides,
