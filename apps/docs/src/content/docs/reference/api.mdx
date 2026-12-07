@@ -125,7 +125,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/groups` | List groups; `ownerScope=organization` (default), `partner`, or `all` |
-| `GET` | `/groups/unconverted-saved-filters` | List saved filters with conversion blockers or evaluation failures in the caller's accessible organizations. Requires `devices:read` |
+| `GET` | `/groups/unconverted-saved-filters` | List saved filters with conversion blockers or evaluation failures in the caller's accessible organizations; optional `orgId` narrows to one of them (the web client sends the pinned organization). Requires `devices:read` |
 | `GET` | `/groups/:id` | Get group details |
 | `POST` | `/groups` | Create group; body `ownerScope=organization` (default) or `partner` (dynamic only) |
 | `PATCH` | `/groups/:id` | Update group |
@@ -139,7 +139,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `DELETE` | `/groups/:id/devices/:deviceId/pin` | Unpin device |
 | `GET` | `/groups/:id/membership-log` | Group membership change log |
 
-`GET /groups/unconverted-saved-filters` returns `{ data: Array<{ id, orgId, name, description, conditions, reason, details }> }`. The `reason` is `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, or `evaluation_failed`. The `details` field is an array of strings.
+`GET /groups/unconverted-saved-filters` returns `{ data: Array<{ id, orgId, name, description, conditions, reason, details }>, truncated, retryStateAvailable }`. The `reason` is `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, `evaluation_failed`, or `classification_failed` (the check itself failed; `details` holds the error). `id_conflict` includes an ID already used by a device group in another organization. The `details` field is an array of strings. At most 500 unconverted filters are examined per request, ordered by organization and ID; `truncated` is `true` when more exist, so narrow with `orgId`. For a partner caller, `orgId` lists only that organization, and an organization outside the caller's access returns `403`; an organization-scoped caller always gets its own organization. An `orgId` that is not a UUID returns `400`. `retryStateAvailable` is `false` when the job's retry state (Redis) cannot be read; filters whose last conversion attempt failed may then be missing from `data`.
 
 ## Tags
 
@@ -1065,13 +1065,13 @@ The saved filter CRUD endpoints and saved filter preview are **deprecated** and 
 | `GET` | `/filters` | List saved filters (deprecated) |
 | `POST` | `/filters` | Create filter (deprecated). An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details` |
 | `GET` | `/filters/:id` | Get filter (deprecated) |
-| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated) |
+| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated). An invalid rule in `conditions` returns `400`, as `POST` does |
 | `DELETE` | `/filters/:id` | Delete unconverted filter (deprecated) |
 | `POST` | `/filters/:id/preview` | Preview saved filter (deprecated). For converted filters, preview the group's current rule |
 
 Both `GET /filters` and `GET /filters/:id` include the boolean `converted`. For a converted filter, the response uses the group's current name, description and rule. If the group was deleted or the caller cannot see it, the list omits the filter and the single-filter request returns `404`. Site-restricted users cannot see organization-wide groups.
 
-`PATCH /filters/:id` and `DELETE /filters/:id` return `410` for a converted filter, with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Use `/groups/:id` to update or delete the group. Updates and deletes still work for unconverted filters.
+`PATCH /filters/:id` and `DELETE /filters/:id` return `410` for a converted filter, with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Use `/groups/:id` to update or delete the group. If the group was deleted or the caller cannot see it, they return `404`, as `GET /filters/:id` does. Updates and deletes still work for unconverted filters.
 
 ## Catalog & Billing
 

@@ -29,7 +29,7 @@ A background job can convert saved filters to dynamic device groups in the same 
 
 `SAVED_FILTER_CONVERSION_MODE` controls the job. `off` disables it. The default, `report`, only logs counts. Operators can also run `pnpm --filter @breeze/api saved-filter-conversion:report`. Conversion starts only when an operator sets the mode to `enforce`.
 
-Filters with conversion blockers or evaluation failures remain saved filters. `GET /api/v1/groups/unconverted-saved-filters` lists them with the reason and details. See the [API reference](/reference/api/#device-groups).
+Filters with conversion blockers or evaluation failures remain saved filters. `GET /api/v1/groups/unconverted-saved-filters` lists them with the reason and details. In `enforce`, a filter that cannot convert as it stands does not use up its organization's hourly allowance, so valid filters still convert. A filter that failed evaluation is retried after a backoff of about 1, 2, 4 hours, up to 24 hours. See the [API reference](/reference/api/#device-groups).
 
 ### Creating a Saved Filter
 
@@ -528,13 +528,13 @@ Both `GET /filters` and `GET /filters/:id` include the boolean `converted`. For 
 | `description` | `string \| null` | Up to 1,000 characters, or `null` to clear |
 | `conditions` | `ConditionGroup` | Must contain at least one condition |
 
-**Response:** `200 OK` with the updated saved filter object.
+**Response:** `200 OK` with the updated saved filter object. When `conditions` is sent, an invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`, as `POST` does.
 
 #### `DELETE /filters/:id`
 
 **Response:** `200 OK` with the deleted saved filter object.
 
-For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Update or delete the group under `/groups`.
+For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Update or delete the group under `/groups`. If the group was deleted or the caller cannot see it, they return `404`, as `GET /filters/:id` does.
 
 #### `POST /filters/preview`
 
