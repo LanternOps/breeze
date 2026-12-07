@@ -49,7 +49,6 @@ import {
   isMissingRequestedGroup,
   resolveExecutionSafeGroupIds,
   warningsForRefusedExecutionGroups,
-  type ExecutionTargetScan,
 } from './executionTargetGating';
 
 /** The audit action every refused group target is recorded under, as for an organization's `groups` target. */
@@ -80,8 +79,6 @@ export async function resolvePartnerAutomationGroupTargets(input: {
    */
   loadOwnerOrgIds: () => Promise<string[]>;
   onlyDeviceId?: string;
-  /** The resolution's scan; one is created when the caller has none. Never one per organization or group. */
-  scan?: ExecutionTargetScan;
 }): Promise<PartnerGroupTargetResolution> {
   const { partnerId, onlyDeviceId } = input;
   // Lowercase, as the database returns ids, so every comparison below matches.
@@ -103,8 +100,8 @@ export async function resolvePartnerAutomationGroupTargets(input: {
     return { deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(notOwn)] };
   }
 
-  // 2. The gate, unchanged, with one scan for the whole resolution.
-  const scan = input.scan ?? createExecutionTargetScan();
+  // 2. The gate, unchanged, with one scan for the whole resolution (never one per organization or group).
+  const scan = createExecutionTargetScan();
   const judged = await resolveExecutionSafeGroupIds(requested, { members: { scope: 'group', scan } });
   const missing = judged.refusedGroups.filter(isMissingRequestedGroup);
   const refused = judged.refusedGroups.filter((group) => !isMissingRequestedGroup(group));

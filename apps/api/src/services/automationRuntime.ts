@@ -24,7 +24,6 @@ import { resolveDeploymentTargets } from './deploymentEngine';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
 import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
 import { resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
-import type { ExecutionTargetScan } from './executionTargetGating';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
@@ -1132,12 +1131,6 @@ export interface AutomationTargetResolutionOptions {
    * `warnings`, which run diagnostics carry.
    */
   deploymentWarnings?: string[];
-  /**
-   * The whole-group member reads of this resolution (`executionTargetGating.ts`),
-   * for a partner-wide `groups` target. Created per resolution when absent:
-   * one resolution is one scan, shared by every group and owner organization.
-   */
-  scan?: ExecutionTargetScan;
 }
 
 /**
@@ -1221,7 +1214,6 @@ export async function resolveAutomationTargetsDetailed(
         groupIds: automation.conditions.groupIds ?? [],
         loadOwnerOrgIds: () => automationOwnerOrgIds(automation, options.onlyDevice?.orgId),
         onlyDeviceId: options.onlyDevice?.deviceId,
-        scan: options.scan,
       });
     }
     return resolveAutomationGroupTargets(automation.orgId, automation.conditions.groupIds ?? [], options);

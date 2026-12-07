@@ -70,8 +70,7 @@ beforeEach(() => {
 });
 
 describe('resolvePartnerAutomationGroupTargets', () => {
-  it('judges every group once, with the resolution\'s scan and no root organization, and audits once against no organization', async () => {
-    const scan = createExecutionTargetScan();
+  it('judges every group once, with a new scan and no root organization, and audits once against no organization', async () => {
     const refused = { id: G2, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G2 };
     queueReads(
       [{ id: G1, orgId: null, partnerId: P1 }, { id: G2, orgId: null, partnerId: P1 }],
@@ -80,14 +79,13 @@ describe('resolvePartnerAutomationGroupTargets', () => {
     resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [refused] });
 
     const r = await resolvePartnerAutomationGroupTargets({
-      partnerId: P1, groupIds: [G1, G2, G1], loadOwnerOrgIds: async () => ['org-a', 'org-b'], scan,
+      partnerId: P1, groupIds: [G1, G2, G1], loadOwnerOrgIds: async () => ['org-a', 'org-b'],
     });
 
     expect(resolveMock).toHaveBeenCalledTimes(1);
     const [ids, options] = resolveMock.mock.calls[0]!;
     expect(ids).toEqual([G1, G2]);
-    expect(options).toEqual({ members: { scope: 'group', scan } });
-    expect(options.members.scan).toBe(scan);
+    expect(options).toEqual({ members: { scope: 'group', scan: createExecutionTargetScan() } });
     expect(auditMock).toHaveBeenCalledTimes(1);
     expect(auditMock).toHaveBeenCalledWith(null, 'device_group.execution_target_refused_agent_reported_fields', [refused], { partnerId: P1 });
     expect(r.deviceIds.sort()).toEqual(['a1', 'b1']);
@@ -197,5 +195,22 @@ describe('resolvePartnerAutomationGroupTargets', () => {
     expect(r).toEqual({ deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(['not-a-uuid', G2])] });
     expect(rendered(ownerWheres[0]).params).not.toContain('not-a-uuid');
     expect(resolveMock).not.toHaveBeenCalled();
+  });
+  it('creates one scan per resolution and takes none from the caller', async () => {
+    const callerScan = createExecutionTargetScan();
+    for (let i = 0; i < 2; i += 1) {
+      queueReads([{ id: G1, orgId: null, partnerId: P1 }]);
+      resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
+      await resolvePartnerAutomationGroupTargets({
+        partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => [],
+        ...{ scan: callerScan },
+      } as Parameters<typeof resolvePartnerAutomationGroupTargets>[0]);
+    }
+
+    const scans = resolveMock.mock.calls.map((call) => call[1].members.scan);
+    expect(scans).toHaveLength(2);
+    expect(scans[0]).not.toBe(callerScan);
+    expect(scans[1]).not.toBe(callerScan);
+    expect(scans[0]).not.toBe(scans[1]);
   });
 });
