@@ -663,6 +663,8 @@
         "firstTabAssistant": "Asistan",
         "firstTabRequests": "Talepler",
         "firstTabComputer": "Bu bilgisayar",
+        "firstRunNotice": "İlk çalıştırma bildirimi",
+        "firstRunNoticeHelp": "Her kişinin ilk başlatmasında, desteği kimin sağladığını ve Assist’in sistem tepsisinde olduğunu belirten tek seferlik bir bildirim gösterir. Assist’i açmaz.",
         "customLinks": "Özel bağlantılar",
         "customLinksHelp": "Assist simgesinin menüsünde en fazla 8 bağlantı. Bağlantılar varsayılan tarayıcıda açılır ve https:// ile başlamalıdır.",
         "customLinkLabelNumbered": "{{n}}. bağlantının etiketi",

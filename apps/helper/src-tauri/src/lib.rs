@@ -1,6 +1,7 @@
 mod app_shell;
 mod chrome;
 mod ipc;
+mod notify;
 mod requirements;
 mod single_instance;
 mod this_computer;
@@ -2068,6 +2069,9 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // The first-run notice (#13240 W03), raised from Rust only: the
+        // capabilities grant the webviews no notification permission.
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
@@ -2368,6 +2372,9 @@ pub fn run() {
             let identity_app = app.handle().clone();
             prompts.set_identity_notifier(move || crate::ipc::desktop::publish_prompt_identity(&identity_app));
             app.manage(prompts.clone());
+            // Once per OS account, when the policy turns it on; it waits for
+            // the MSP's name and never opens a window (#13240 W03).
+            notify::spawn_first_run_notice(app.handle(), load_helper_config().first_run_notice);
             let desktop_ctx = crate::ipc::client::DesktopCtx {
                 app: app.handle().clone(),
                 bridge,
@@ -3256,6 +3263,7 @@ mod tests {
             ("tray_menu.rs", prod_of(include_str!("tray_menu.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
+            ("notify.rs", prod_of(include_str!("notify.rs"))),
             ("ipc/mod.rs", prod_of(include_str!("ipc/mod.rs"))),
             ("ipc/caller_verify.rs", prod_of(include_str!("ipc/caller_verify.rs"))),
             ("ipc/chat.rs", prod_of(include_str!("ipc/chat.rs"))),

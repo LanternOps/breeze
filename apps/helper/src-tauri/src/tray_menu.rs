@@ -11,6 +11,8 @@ use crate::{chrome, ui_context, CustomLink, HelperConfig};
 /// shown only while the person has open requests (W08 gives it a count).
 /// There is deliberately no Exit: the agent's session watcher respawns an
 /// exited Assist within ~30s, so Exit only made the window return.
+/// `tray_menu_entries` emits its entries in this order (pinned by a test).
+#[cfg(test)]
 pub(crate) const TRAY_MENU_ORDER: [&str; 15] = [
     "open_assist",
     "send_request",

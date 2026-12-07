@@ -438,3 +438,29 @@ describe('HelperTab — custom links', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 });
+
+// #13240 W03: the first-run notice, default off.
+describe('HelperTab — first-run notice', () => {
+  it('saves firstRunNotice into inline settings', async () => {
+    saveMock.mockClear();
+    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
+    const notice = screen.getByRole('switch', { name: 'First-run notice' });
+    expect(notice.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(notice);
+    expect(notice.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByText('Save'));
+    await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
+    expect(call[1].inlineSettings.firstRunNotice).toBe(true);
+  });
+
+  it('reads a stored firstRunNotice and is disabled while deploy is off', () => {
+    const { unmount } = render(
+      <HelperTab {...baseProps} existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, firstRunNotice: true } }} />,
+    );
+    expect(screen.getByRole('switch', { name: 'First-run notice' }).getAttribute('aria-checked')).toBe('true');
+    unmount();
+    render(<HelperTab {...baseProps} existingLink={helperLink(false)} />);
+    expect((screen.getByRole('switch', { name: 'First-run notice' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

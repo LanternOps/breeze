@@ -48,6 +48,12 @@ base64 = "=0.23.1"
 # Default features off: no `component`/`user` (and no rayon); only what the
 # tab reads.
 sysinfo = { version = "=0.38.4", default-features = false, features = ["system", "disk", "network"] }
+# The first-run notice (#13240 W03): one OS notification raised from Rust.
+# Pinned exactly after supply-chain review: the official Tauri plugin
+# (tauri-apps/plugins-workspace, Apache-2.0 OR MIT), built on notify-rust.
+# Default features only (no windows7-compat). The webview gets no
+# notification permission: the capabilities grant none.
+tauri-plugin-notification = "=2.8.1"
 
 [dev-dependencies]
 # `test-util` enables paused/virtual-clock tests (start_paused, time::advance)

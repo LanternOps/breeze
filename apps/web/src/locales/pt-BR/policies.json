@@ -663,6 +663,8 @@
         "firstTabAssistant": "Assistente",
         "firstTabRequests": "Solicitações",
         "firstTabComputer": "Este computador",
+        "firstRunNotice": "Aviso na primeira inicialização",
+        "firstRunNoticeHelp": "Mostra uma notificação única na primeira inicialização de cada pessoa, informando quem presta o suporte e que o Assist está na bandeja do sistema. Não abre o Assist.",
         "customLinks": "Links personalizados",
         "customLinksHelp": "Até 8 links no menu do ícone do Assist. Os links devem começar com https:// e abrem no navegador padrão.",
         "customLinkLabelNumbered": "Rótulo do link {{n}}",

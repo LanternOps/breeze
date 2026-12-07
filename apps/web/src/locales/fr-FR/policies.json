@@ -663,6 +663,8 @@
         "firstTabAssistant": "Assistant",
         "firstTabRequests": "Demandes",
         "firstTabComputer": "Cet ordinateur",
+        "firstRunNotice": "Avis au premier démarrage",
+        "firstRunNoticeHelp": "Affiche une notification unique au premier démarrage de chaque personne, indiquant qui fournit l’assistance et qu’Assist se trouve dans la zone de notification. N’ouvre pas Assist.",
         "customLinks": "Liens personnalisés",
         "customLinksHelp": "Jusqu’à 8 liens dans le menu de l’icône Assist. Les liens doivent commencer par https:// et s’ouvrent dans le navigateur par défaut.",
         "customLinkLabelNumbered": "Libellé du lien {{n}}",

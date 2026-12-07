@@ -663,6 +663,8 @@
         "firstTabAssistant": "Assistant",
         "firstTabRequests": "Requests",
         "firstTabComputer": "This computer",
+        "firstRunNotice": "First-run notice",
+        "firstRunNoticeHelp": "Shows a one-time notification on each person's first start, saying who provides support and that Assist is in the tray. It does not open Assist.",
         "customLinks": "Custom links",
         "customLinksHelp": "Up to 8 links in the menu of the Assist icon. Links must start with https:// and open in the default browser.",
         "customLinkLabelNumbered": "Link {{n}} label",
