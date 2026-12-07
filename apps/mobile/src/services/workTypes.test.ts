@@ -73,6 +73,11 @@ describe('fetchWorkTypes (#4628 W04)', () => {
     expect(shouldReportWorkTypeLoadFailure(timeout)).toBe(false);
     // The session changed under the request — sign-out, not a bug.
     expect(shouldReportWorkTypeLoadFailure({ code: 'session_superseded' })).toBe(false);
+    // The refresh gave no verdict (#13507): the server is unreachable or busy
+    // and the session stays. An outage, not a bug in this screen.
+    expect(
+      shouldReportWorkTypeLoadFailure({ name: 'ApiError', statusCode: 503, code: 'session_refresh_unavailable' }),
+    ).toBe(false);
     // A server error or a contract drift is a bug somebody should see.
     expect(shouldReportWorkTypeLoadFailure({ statusCode: 500 })).toBe(true);
     expect(shouldReportWorkTypeLoadFailure(new WorkTypeListMalformedError())).toBe(true);
