@@ -38,8 +38,12 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
  */
 const INVISIBLE = /[\u202a-\u202e\u2066-\u2069\u200b\u2060\ufeff]/g;
 
-const clean = (v: string) => v.replace(INVISIBLE, '');
-const oneLine = (v: string) => clean(v).replace(/[\t\r\n ]+/g, ' ').trim();
+/** A proposal's summary as the card shows it: invisible characters removed. */
+export const proposalSummaryText = (v: string) => v.replace(INVISIBLE, '');
+/** A proposal's subject as the card shows it: cleaned, on one line. */
+export const proposalSubjectText = (v: string) => proposalSummaryText(v).replace(/[\t\r\n ]+/g, ' ').trim();
+const clean = proposalSummaryText;
+const oneLine = proposalSubjectText;
 const within = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 
 export function checkRequestProposal(
