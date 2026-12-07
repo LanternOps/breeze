@@ -82,8 +82,17 @@ export function ShotRetry({ id }: { id: string }) {
   };
   return (
     <div className="ws-shot-retry" data-testid="shot-retry">
-      <p>{t('requests.shot.notSent')}</p>
-      <ShotProblem shot={shot} />
+      {shot.error === 'failed' ? (
+        // The generic failure is this line itself: it is said once.
+        <p className="ws-request-error" role="alert">
+          {t('requests.shot.notSent')}
+        </p>
+      ) : (
+        <>
+          <p>{t('requests.shot.notSent')}</p>
+          <ShotProblem shot={shot} />
+        </>
+      )}
       <div className="ws-shot-actions">
         {!(shot.error && FINAL.has(shot.error)) && (
           <button type="button" className="ws-button-primary" disabled={waiting || shot.busy} onClick={() => void retry()}>

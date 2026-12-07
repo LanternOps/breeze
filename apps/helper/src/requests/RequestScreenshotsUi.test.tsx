@@ -142,7 +142,6 @@ describe('the retry line', () => {
     ['rate_limited', 'Several screenshots were sent from this computer recently.', true],
     ['storage_unavailable', "Screenshots can't be received right now.", true],
     ['network', "Couldn't connect.", true],
-    ['failed', 'The screenshot was not sent.', true],
   ] as const)('%s has its own message', async (error, text, retry) => {
     useRequestsStore.setState({ shots: { [A]: shotState({ error }) } });
     await showThread();
@@ -151,6 +150,16 @@ describe('the retry line', () => {
     expect(line).toHaveTextContent(text);
     expect(!!within(line).queryByRole('button', { name: 'Try again' })).toBe(retry);
     expect(within(line).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
+
+  it('a generic failure says once that the request was sent and the screenshot was not', async () => {
+    useRequestsStore.setState({ shots: { [A]: shotState({ error: 'failed' }) } });
+    await showThread();
+    const line = screen.getByTestId('shot-retry');
+    expect(within(line).getByRole('alert')).toHaveTextContent('Your request was sent. The screenshot was not.');
+    expect(line).not.toHaveTextContent('The screenshot was not sent.');
+    expect(within(line).getAllByText(/screenshot was not/)).toHaveLength(1);
+    expect(within(line).getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 
   it('Try again stays off until Retry-After has passed, and says when', async () => {

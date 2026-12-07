@@ -245,7 +245,7 @@
   "requests.shot.sent": "Capture d’écran envoyée.",
   "requests.shot.retry": "Réessayer",
   "requests.shot.retryAt": "Vous pourrez réessayer à {time}.",
-  "requests.shot.error.too_large": "Cette capture d’écran est trop volumineuse pour être envoyée. La limite est de 10 MB.",
+  "requests.shot.error.too_large": "Cette capture d’écran est trop volumineuse pour être envoyée. La limite est de 10 Mo.",
   "requests.shot.error.dimensions_too_large": "Cette image est trop grande pour être envoyée. Essayez une capture d’écran plus petite.",
   "requests.shot.error.unsupported_type": "Ce type de fichier ne peut pas être envoyé. Utilisez une image PNG, JPEG ou WebP.",
   "requests.shot.error.unreadable": "Cette image n’a pas pu être lue. Essayez une autre capture d’écran.",

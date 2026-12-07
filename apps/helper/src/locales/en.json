@@ -229,7 +229,7 @@
   "requests.shot.ready": "Check the screenshot, then attach it or remove it.",
   "requests.shot.attach": "Attach",
   "requests.shot.remove": "Remove",
-  "requests.shot.attached": "Screenshot attached. It is sent with your message.",
+  "requests.shot.attached": "Screenshot attached. It will be sent with your message.",
   "requests.shot.removed": "Screenshot removed.",
   "requests.shot.previewAlt": "Screenshot to attach",
   "requests.shot.thumbAlt": "Screenshot attached to this message",
