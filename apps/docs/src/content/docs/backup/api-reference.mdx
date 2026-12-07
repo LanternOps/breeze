@@ -165,12 +165,14 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/sla/configs` | Create SLA configuration |
+| POST | `/backup/sla/configs` | Create SLA configuration. Requires at least one device or device group in `targetDevices` / `targetGroups`; otherwise `400` |
 | GET | `/backup/sla/configs` | List SLA configurations |
-| PATCH | `/backup/sla/configs/:id` | Update an SLA configuration |
+| PATCH | `/backup/sla/configs/:id` | Update an SLA configuration. `400` if the change would leave it with no devices and no groups |
 | DELETE | `/backup/sla/configs/:id` | Delete an SLA configuration and its events |
 | GET | `/backup/sla/events` | Query SLA events and breaches |
 | GET | `/backup/sla/dashboard` | Compliance dashboard: active configs, breach counts, average RPO/RTO |
+
+An SLA config that targets no device and no group measures nothing. The dashboard counts such configs in `unscopedConfigs` (and the rest in `measuredConfigs`), never as compliant. When no config is measured, `compliancePercent`, `avgRpoMinutes` and `avgRtoMinutes` are `null`, not 100 or 0. Configs saved with an empty scope before this rule are kept and can still be renamed or deactivated.
 
 ---
 

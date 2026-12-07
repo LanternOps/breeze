@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hasSlaTarget, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
 import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
 import {
   backupRetentionSchema as sharedBackupRetentionSchema,
@@ -726,6 +727,11 @@ export const slaConfigCreateSchema = z.object({
   targetGroups: z.array(z.string().guid()).optional(),
   alertOnBreach: z.boolean().optional(),
   isActive: z.boolean().optional(),
+}).refine((v) => hasSlaTarget(v.targetDevices, v.targetGroups), {
+  // An SLA that targets nothing measures nothing (#12335). There is no
+  // "all devices" scope: the worker only evaluates the listed devices/groups.
+  message: SLA_EMPTY_SCOPE_MESSAGE,
+  path: ['targetDevices'],
 });
 
 export const slaConfigUpdateSchema = z.object({

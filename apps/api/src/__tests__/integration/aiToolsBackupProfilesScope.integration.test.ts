@@ -371,6 +371,7 @@ describe('configure_backup_sla — site ceiling and org axis', () => {
   runDb('an unrestricted caller creates and updates in its own org', async () => {
     const created = await run(f, 'orgA', 'configure_backup_sla', {
       action: 'create', name: 'new', rpoTargetMinutes: 30, rtoTargetMinutes: 60,
+      targetGroups: ['77777777-7777-4777-8777-777777777777'],
     });
     expect(created.error).toBeUndefined();
     expect(created.success).toBe(true);
