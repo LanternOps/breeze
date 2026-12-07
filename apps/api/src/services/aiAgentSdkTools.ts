@@ -1,3 +1,4 @@
+import type { createProposeRequestTool } from './assistRequests/proposeTool';
 import { AI_AGENT_RUN_STATUSES, CATALOG_TAB_KEYS, TOPOLOGY_INTERFACE_METRIC_SERIES, type AiToolDomain } from '@breeze/shared';
 /**
  * AI Agent SDK Tool Definitions
@@ -6420,6 +6421,8 @@ export function breezeServerTools(
   extraTools: SdkTool[] = [],
   options?: {
     onlyTools?: ReadonlySet<string>;
+    /** Live helper card, bound to the verified turn by the helper factory. */
+    helperRequestProposal?: ReturnType<typeof createProposeRequestTool>;
     /**
      * #10430: a tool this rejects is not registered at all, registry or extra.
      * Set for a Wisp chat session from its grant ceiling's tool term
@@ -6515,5 +6518,7 @@ export function breezeServerTools(
     { getAuth, getActiveSession, onPreToolUse, onPostToolUse },
   );
 
-  return [...boundTools, ...wrappedExtraTools.filter((t) => admit(t.name))];
+  const registered = [...boundTools, ...wrappedExtraTools.filter((t) => admit(t.name))];
+  if (options?.helperRequestProposal) registered.push(options.helperRequestProposal as SdkTool);
+  return registered;
 }

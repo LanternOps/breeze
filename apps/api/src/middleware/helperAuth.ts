@@ -9,7 +9,8 @@
 import type { MiddlewareHandler } from 'hono';
 import { createHash } from 'crypto';
 import { and, eq, or } from 'drizzle-orm';
-import { db, withSystemDbAccessContext, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
+import { captureException } from '../services/sentry';
+import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { devices, organizations } from '../db/schema';
 import type { AuthContext } from './auth';
@@ -18,8 +19,9 @@ import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
 import { PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
-import { isPrincipalToken, lookupLivePrincipalToken } from '../services/helperPrincipalTokens';
+import { isPrincipalToken, lookupLivePrincipalToken, type HelperPrincipalRow } from '../services/helperPrincipalTokens';
 import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
+import { assistRequestsAvailability } from '../services/assistRequests/availability';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 
 export interface HelperDevice {
@@ -39,10 +41,15 @@ export interface HelperDevice {
 declare module 'hono' {
   interface ContextVariableMap {
     helperDevice: HelperDevice;
+    allowAssistPrincipal: boolean;
+    helperPrincipal: Pick<HelperPrincipalRow, 'id' | 'principalKey' | 'principalKind' | 'displayUsername'> | null;
     /** Effective Helper enabled setting for the device, resolved by helperAuth. */
     helperEnabled: boolean;
     /** The device's effective Helper settings (#13240: the Assist fields for /helper/config). */
     helperSettings: HelperSettings;
+    helperPromptPartnerName?: string;
+    /** Read-only recheck used by the personal chat tool at display time. */
+    helperCanProposeRequest?: () => Promise<boolean>;
   }
 }
 
@@ -79,7 +86,9 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   const personal = isPrincipalToken(token);
   if (personal && !c.get('allowAssistPrincipal')) return c.json({ error: 'Invalid agent credentials' }, 401);
 
-  const binding = await withSystemDbAccessContext(async () => {
+  const isChatTurn = c.req.method === 'POST' && /\/helper\/chat\/sessions(?:\/[^/]+\/messages)?\/?$/.test(c.req.path);
+  const needsRequestMode = isChatTurn || /\/helper\/(?:config\/?$|requests(?:\/|$))/.test(c.req.path);
+  const loadBinding = () => withSystemDbAccessContext(async () => {
     const principal = personal ? await lookupLivePrincipalToken(tokenHash) : null;
     if (personal && !principal) return null;
 
@@ -124,13 +133,11 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
       )
       .limit(1);
     if (!row) return null;
-    // The partner owns its module switch. Read it alongside the authenticated
-    // binding for the two Assist surfaces that advertise or use requests.
-    const needsMode = principal && /\/helper\/(?:config\/?$|requests(?:\/|$))/.test(c.req.path);
-    const serviceManagementMode = needsMode ? await getServiceManagementMode(row.partnerId) : null;
+    const serviceManagementMode = principal && needsRequestMode ? await getServiceManagementMode(row.partnerId) : null;
     return { device: row, principal, serviceManagementMode };
   });
 
+  const binding = await loadBinding();
   if (!binding) return c.json({ error: 'Invalid agent credentials' }, 401);
   const { device, principal } = binding;
   if (!principal && !matchAgentTokenHash({
@@ -193,6 +200,20 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   if (!helperEnabled) {
     return c.json(HELPER_DISABLED_REFUSAL, 403);
   }
+  if (isChatTurn && principal && assistRequestsAvailability(binding, device.partnerId, settings, principal) === 'on') {
+    c.set('helperCanProposeRequest', () => runOutsideDbContext(async () => {
+      const live = await loadBinding();
+      if (!live?.principal || live.principal.id !== principal.id || live.device.partnerId !== device.partnerId) return false;
+      const lifecycle = await evaluateDeviceCredentialLifecycle(live.device, { allowDraining: false });
+      if (lifecycle.denied || isUnassignedPoolOrgType(live.device.organizationType)) return false;
+      const current = await withDbAccessContext(helperDbAccessContext(live.device), () =>
+        buildHelperConfigUpdate(live.device.id, live.device.orgId, {
+          skipCacheRead: true, skipCacheWrite: true, revokeOnDisable: false,
+        }));
+      return current.enabled && current.assistantEnabled !== false
+        && assistRequestsAvailability(live, live.device.partnerId, current, live.principal) === 'on';
+    }));
+  }
   c.set('helperEnabled', helperEnabled);
   c.set('helperSettings', settings);
   c.set('helperPrincipal', principal && {
@@ -253,6 +274,16 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   };
 
   c.set('auth', syntheticAuth);
+
+  if (isChatTurn && settings.assistantEnabled !== false) {
+    try {
+      const { resolveDevicePromptIdentity } = await import('../services/promptIdentity');
+      const identity = await resolveDevicePromptIdentity({ deviceId: device.id, orgId: device.orgId, partnerId: device.partnerId });
+      if (identity.state === 'set' && identity.partnerName) c.set('helperPromptPartnerName', identity.partnerName);
+    } catch (error) {
+      captureException(error, c, { service: 'helperPromptIdentity', orgId: device.orgId });
+    }
+  }
 
   // #3127 — the chat message-send route owns its DB context (it waits on a
   // blocked turn between two short ones; see selfManagedDbContextRoutes.ts), so

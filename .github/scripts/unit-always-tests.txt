@@ -537,6 +537,7 @@ apps/api/src/services/alertCooldownFallback.contract.test.ts
 apps/api/src/services/alertLifecycle/singleReader.contract.test.ts
 apps/api/src/services/approvals/chatPlanApproval.contract.test.ts
 apps/api/src/services/approvals/chatToolApproval.contract.test.ts
+apps/api/src/services/assistRequests/proposalBoundary.contract.test.ts
 apps/api/src/services/attestation/androidKeyAttestation.test.ts
 apps/api/src/services/attestation/appleAppAttest.test.ts
 apps/api/src/services/auditDirectInsertTracking.test.ts
