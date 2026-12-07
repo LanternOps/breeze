@@ -249,7 +249,6 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
     if (!mounted.current) return;
     reread(groupId, group.evaluation?.evaluatedAt ?? null, 1);
     // The timers and setters are stable refs; `t` is the only input.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t]);
 
   return { refresh, refreshingIds, retryAfterSeconds, refreshOutcomes };

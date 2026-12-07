@@ -263,7 +263,6 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       setMembershipLoading(false);
     }
     // Open edge only: the props are read as they are when the dialog opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {
