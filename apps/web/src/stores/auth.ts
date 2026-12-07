@@ -421,6 +421,15 @@ function readPersistedOrgId(): string | null {
   }
 }
 
+/**
+ * The organization `fetchWithAuth` injects as `orgId` when a request names
+ * none: the header selection on an organization-scoped route, null in the
+ * All-organizations view and on global (catalog) routes.
+ */
+export function getAmbientOrgId(): string | null {
+  return _getOrgId ? _getOrgId() : readPersistedOrgId();
+}
+
 // API helper functions
 // In development, set PUBLIC_API_URL=http://localhost:3001. In production behind a
 // reverse proxy (Caddy), leave it empty so requests use relative paths (/api/v1/...).
@@ -1461,7 +1470,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // header island has imported orgStore (which registers the provider). Fall back
   // to a side-effect-free read of the persisted selection (no orgStore import, so
   // no store bootstrap or network) so the first request is scoped (#9642).
-  const ambient = _getOrgId ? _getOrgId() : readPersistedOrgId();
+  const ambient = getAmbientOrgId();
   const url = applyOrgId(rawUrl, { skipOrgIdInjection, orgIdOverride, ambient });
 
   const { tokens: initialTokens, isAuthenticated, setTokens } = useAuthStore.getState();

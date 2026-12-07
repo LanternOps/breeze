@@ -24,7 +24,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'services/configPolicyAssignmentDevices.ts': { guards: 2, reason: 'shared patch assignment expansion for the patch scheduler and update rings (#8442): partner-level fan-out leaves the holding org out; the update-ring partner clamp leaves it out of every subset level' },
   'services/networkExecutorSelection.ts': { guards: 1, reason: 'network monitor executor candidates' },
   'services/automationRuntime.ts': { guards: 2, reason: 'automation owner orgs and target devices' },
-  'services/automationRuntimePartnerGroups.ts': { guards: 1, reason: "a partner-wide automation's partner-group target: stored members per owner org (owner orgs from automationRuntime already leave the holding org out)" },
+  'services/partnerGroupTargets.ts': { guards: 2, reason: "a partner group as an execution target (a partner-wide automation's groups target, a partner user's script run): the partner's owner organizations leave Quick Support and the holding org out, and stored members carry the parked-device predicate" },
   'services/automationWebhookContext.ts': { guards: 1, reason: 'partner-wide automation webhook: owner-context org allowlist the run targets' },
   // --- workers and schedulers ---------------------------------------------
   'jobs/alertWorker.ts': { guards: 2, reason: 'scheduled alert rule evaluation over orgs and devices' },

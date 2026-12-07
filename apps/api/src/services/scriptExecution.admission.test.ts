@@ -218,6 +218,16 @@ describe('executeScriptOnDevices admission contract', () => {
     ]);
     expect(vi.mocked(dispatchScriptToDevice).mock.calls.map(([call]) => call.device.id)).toEqual(['ok']);
     expect(db.insert).not.toHaveBeenCalled();
+    // The organization each device was read in at admission; none for a device
+    // that was not found or sits in an organization the caller cannot access.
+    expect(result.deviceOrgIds).toEqual({
+      'site-denied': 'org-a',
+      'script-org': 'org-b',
+      os: 'org-a',
+      decommissioned: 'org-a',
+      maintenance: 'org-a',
+      ok: 'org-a',
+    });
   });
 
   /**
@@ -407,6 +417,7 @@ describe('executeScriptOnDevices admission contract', () => {
     const second = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['org-a-1', 'org-b-1'], auth, permissions });
 
     expect(first.ok && first.admission.targets.map((target) => target.batchId)).toEqual(['batch-a', 'batch-b']);
+    expect(first.ok && first.deviceOrgIds).toEqual({ 'org-a-1': 'org-a', 'org-b-1': 'org-b' });
     expect(second.ok && second.admission.requestId).not.toBe(first.ok && first.admission.requestId);
   });
 });

@@ -5,7 +5,9 @@ import { Loader2, Users } from 'lucide-react';
 import { asList } from '@/lib/asList';
 import { executionRefusedFieldsUsed } from '@/lib/executionRefusedFields';
 import { MAX_SCRIPT_RUN_GROUPS } from '@/lib/scriptExecute';
-import { fetchWithAuth } from '../../stores/auth';
+import { useJwtClaims } from '@/lib/authScope';
+import { AllOrgsBadge } from '../devices/AllOrgsBadge';
+import { fetchWithAuth, getAmbientOrgId, useAuthStore } from '../../stores/auth';
 
 type GroupRow = {
   id: string;
@@ -13,6 +15,8 @@ type GroupRow = {
   type: 'static' | 'dynamic';
   filterFieldsUsed: string[];
   deviceCount: number | null;
+  /** A partner-wide group (no owning organization). */
+  partnerWide: boolean;
 };
 
 type MemberRow = { deviceId: string; hostname: string; displayName?: string | null; status: string; osType: string };
@@ -53,6 +57,7 @@ function toGroupRow(raw: unknown): GroupRow | null {
       ? row.filterFieldsUsed.filter((f): f is string => typeof f === 'string')
       : [],
     deviceCount: typeof row.deviceCount === 'number' ? row.deviceCount : null,
+    partnerWide: row.ownerScope === 'partner',
   };
 }
 
@@ -73,12 +78,26 @@ export default function GroupTargetPicker({
   // groupId -> members, or 'error' when that group's member list failed.
   const [members, setMembers] = useState<Record<string, MemberRow[] | 'error'>>({});
   const requested = useRef(new Set<string>());
+  // A partner user with access to every organization may run a script on the
+  // partner's own groups across organizations; nobody else may (the server
+  // refuses), so only they are offered them. Only in the all-organizations
+  // view: with an organization pinned by props or selected in the header
+  // (what fetchWithAuth would inject) the list is that organization's groups.
+  const jwt = useJwtClaims();
+  const partnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide === true);
 
   useEffect(() => {
     let cancelled = false;
     setListState('loading');
-    const url = orgId ? `/device-groups?orgId=${encodeURIComponent(orgId)}` : '/device-groups';
-    fetchWithAuth(url)
+    const offerPartnerGroups = !orgId && partnerScope && canManagePartnerWide && getAmbientOrgId() === null;
+    // The partner-wide request carries no orgId, so each row's device count covers every organization.
+    const request = orgId
+      ? fetchWithAuth(`/device-groups?orgId=${encodeURIComponent(orgId)}`)
+      : offerPartnerGroups
+        ? fetchWithAuth('/device-groups?ownerScope=all', { skipOrgIdInjection: true })
+        : fetchWithAuth('/device-groups');
+    request
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
@@ -92,7 +111,7 @@ export default function GroupTargetPicker({
     return () => {
       cancelled = true;
     };
-  }, [orgId, reloadKey]);
+  }, [orgId, partnerScope, canManagePartnerWide, reloadKey]);
 
   // Membership of every selected group, read once per group. This is what the
   // Groups page shows (dynamic groups: the last materialised evaluation), and
@@ -252,6 +271,7 @@ export default function GroupTargetPicker({
                   <div className="flex flex-wrap items-center gap-2">
                     <Users className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="font-medium">{group.name}</span>
+                    {group.partnerWide && <AllOrgsBadge groupId={group.id} />}
                     {group.type === 'dynamic' && (
                       <span
                         data-testid={`group-dynamic-${group.id}`}

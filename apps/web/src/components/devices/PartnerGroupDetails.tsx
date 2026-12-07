@@ -7,10 +7,7 @@ import { GroupEvaluationStatus, type GroupEvaluation } from './GroupEvaluationSt
 
 export type PartnerGroupEvaluation = GroupEvaluation;
 
-export function AllOrgsBadge({ groupId }: { groupId: string }) {
-  const { t } = useTranslation('devices');
-  return <span data-testid={`group-owner-badge-${groupId}`} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{t('partnerGroups.allOrgs')}</span>;
-}
+export { AllOrgsBadge } from './AllOrgsBadge';
 
 /** A partner group's evaluation, in the per-organization wording. */
 export function PartnerGroupEvaluationStatus({ groupId, evaluation }: { groupId: string; evaluation: PartnerGroupEvaluation }) {
