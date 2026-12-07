@@ -117,7 +117,7 @@
     "qrcode": "^1.5.4",
     "re2-wasm": "^1.0.2",
     "reflect-metadata": "^0.2.2",
-    "resend": "^6.28.1",
+    "resend": "^6.41.0",
     "sanitize-html": "^2.18.0",
     "semver": "^7.8.6",
     "ssh2-sftp-client": "^12.1.1",
