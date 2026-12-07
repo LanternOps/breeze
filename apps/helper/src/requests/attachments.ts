@@ -42,7 +42,6 @@ const UPLOAD_CODES: readonly ShotErrorKind[] = [
   'rate_limited',
   'storage_unavailable',
 ];
-const UPLOAD_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 const PRINCIPAL_UNAVAILABLE = 'principal_unavailable';
 
@@ -191,7 +190,9 @@ export async function uploadScreenshot(requestId: string, image: PreparedImage):
   if (!cfg) return { ok: false, error: 'reconnecting', retryAt: null, moved: null };
   let res: RawAnswer;
   try {
-    res = await withTimeout(upload(cfg, requestsUrl(cfg, `/${encodeURIComponent(requestId)}/attachments`), image), UPLOAD_TIMEOUT_MS);
+    // No deadline here: Rust gives the upload its own (180 s) and cancels it
+    // when it passes, so the answer seen here is always the real outcome.
+    res = await upload(cfg, requestsUrl(cfg, `/${encodeURIComponent(requestId)}/attachments`), image);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const error: ShotErrorKind = message === PRINCIPAL_UNAVAILABLE ? 'reconnecting' : 'network';

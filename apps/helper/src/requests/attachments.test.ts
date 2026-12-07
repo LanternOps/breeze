@@ -90,6 +90,20 @@ describe('uploadScreenshot', () => {
     });
   });
 
+  it('a slow upload that succeeds is a success: the window waits for the real outcome, and uploads once', async () => {
+    vi.useFakeTimers();
+    bridge.invoke.mockImplementationOnce(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve(answer(201, { id: X, filename: 's.png', contentType: 'image/png', byteSize: 4 })), 179_000),
+        ),
+    );
+    const pending = uploadScreenshot(R, image());
+    await vi.advanceTimersByTimeAsync(179_000);
+    expect(await pending).toMatchObject({ ok: true, attachment: { id: X } });
+    expect(bridge.invoke).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     [413, 'too_large'],
     [413, 'dimensions_too_large'],
