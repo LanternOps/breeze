@@ -564,3 +564,22 @@ describe('requests from the chat (#13240 W07)', () => {
     expect(await pending).toEqual({ ok: false, error: 'network' });
   });
 });
+
+describe('a draft started from an assistant proposal', () => {
+  it('keeps wantsPerson across a reload and sends it with the form', async () => {
+    useRequestsStore.getState().setDraft({ text: 'Printer', blocking: false, wantsPerson: true });
+    resetRequestsForTests({ keepStorage: true });
+    expect(useRequestsStore.getState().draft.wantsPerson).toBe(true);
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(201, summary()));
+    await useRequestsStore.getState().send();
+    expect(calls()[0]!.body).toMatchObject({ entryPoint: 'form', text: 'Printer', wantsPerson: true });
+    expect(useRequestsStore.getState().draft.wantsPerson).toBeUndefined();
+  });
+
+  it('a form draft without it sends no wantsPerson', async () => {
+    useRequestsStore.getState().setDraft({ text: 'Printer', blocking: false });
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(201, summary()));
+    await useRequestsStore.getState().send();
+    expect(calls()[0]!.body).not.toHaveProperty('wantsPerson');
+  });
+});

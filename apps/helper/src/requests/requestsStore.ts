@@ -67,6 +67,8 @@ export interface RequestDraft {
   blocking: boolean | null;
   contactHint: string;
   clientNonce: string;
+  /** The person asked for a person (a draft started from an assistant proposal). */
+  wantsPerson?: boolean;
 }
 
 export interface ReplyDraft {
@@ -106,7 +108,8 @@ export interface ChatRequestInput {
   subject: string;
   text: string;
   wantsPerson: boolean;
-  sessionId: string | null;
+  /** The chat the request attaches; always the one that produced it. */
+  sessionId: string;
   clientNonce: string;
 }
 
@@ -240,6 +243,7 @@ function readDraft(): RequestDraft {
     blocking: typeof raw.blocking === 'boolean' ? raw.blocking : null,
     contactHint: typeof raw.contactHint === 'string' ? raw.contactHint.slice(0, CONTACT_HINT_MAX) : '',
     clientNonce: raw.clientNonce,
+    ...(raw.wantsPerson === true ? { wantsPerson: true } : {}),
   };
 }
 
@@ -262,7 +266,13 @@ export function canSend(draft: RequestDraft): boolean {
 
 
 function sameDraft(a: RequestDraft, b: RequestDraft): boolean {
-  return a.text === b.text && a.blocking === b.blocking && a.contactHint === b.contactHint && a.clientNonce === b.clientNonce;
+  return (
+    a.text === b.text &&
+    a.blocking === b.blocking &&
+    a.contactHint === b.contactHint &&
+    a.clientNonce === b.clientNonce &&
+    !!a.wantsPerson === !!b.wantsPerson
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -536,6 +546,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         text: sent.text.trim(),
         blocking: sent.blocking === true,
         ...(hint ? { contactHint: hint } : {}),
+        ...(sent.wantsPerson ? { wantsPerson: true } : {}),
         clientNonce: sent.clientNonce,
       });
       const current = get().draft;
@@ -572,7 +583,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         subject: input.subject.trim(),
         text: input.text.trim(),
         wantsPerson: input.wantsPerson,
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        sessionId: input.sessionId,
         clientNonce: input.clientNonce,
       }),
 
