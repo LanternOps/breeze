@@ -44,7 +44,19 @@ func (p *AppleSoftwareUpdateProvider) Scan() ([]AvailablePatch, error) {
 		return nil, fmt.Errorf("softwareupdate list failed: %w", err)
 	}
 
-	return parseSoftwareUpdateList(output), nil
+	patches := parseSoftwareUpdateList(output)
+	markAppleMajorUpgrades(patches, installedMacOSVersion())
+	return patches, nil
+}
+
+// installedMacOSVersion is the running macOS version ("15.7.1"), or "" when
+// sw_vers fails; then no update is marked as a major upgrade.
+func installedMacOSVersion() string {
+	output, err := commandOutputWithTimeout(patchListTimeout, "sw_vers", "-productVersion")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(output))
 }
 
 func (p *AppleSoftwareUpdateProvider) Install(patchID string) (InstallResult, error) {
