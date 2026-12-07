@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { assistRequests, devices } from '../../db/schema';
+import { aiSessions, assistRequests, devices } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 
 /**
@@ -60,12 +60,22 @@ function assistBlocksQuery(tickets: readonly TicketKey[], axes: DeviceAxes) {
       aiSessionId: assistRequests.aiSessionId,
       foldedIntoRequestId: assistRequests.foldedIntoRequestId,
       deviceHostname: devices.hostname,
+      // Non-null when the caller may see the origin computer (the join below).
+      originVisible: devices.id,
+      // Non-null when the linked session is in the request's org and on its
+      // origin computer: the conversation route serves only that binding.
+      conversationSessionId: aiSessions.id,
     })
     .from(assistRequests)
     .leftJoin(devices, and(
       eq(devices.id, assistRequests.originDeviceId),
       eq(devices.orgId, assistRequests.orgId),
       ...originDeviceVisible(axes),
+    ))
+    .leftJoin(aiSessions, and(
+      eq(aiSessions.id, assistRequests.aiSessionId),
+      eq(aiSessions.orgId, assistRequests.orgId),
+      eq(aiSessions.deviceId, assistRequests.originDeviceId),
     ))
     .where(and(inArray(assistRequests.ticketId, ticketIds), inArray(assistRequests.orgId, orgIds)));
 }
@@ -93,7 +103,8 @@ export async function loadAssistBlocks(
         ownerDisplayName: row.ownerDisplayName,
         deviceHostname: row.deviceHostname,
         contactHint: row.contactHint,
-        hasConversation: row.aiSessionId !== null,
+        // The link is offered only when the conversation route would serve it.
+        hasConversation: row.aiSessionId !== null && row.originVisible !== null && row.conversationSessionId !== null,
       },
       folded: row.foldedIntoRequestId !== null,
     });
