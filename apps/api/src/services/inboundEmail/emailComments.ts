@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { ticketComments, tickets } from '../../db/schema';
+import { noteAssistStaffActivity } from '../assistRequests/activity';
 import { announceCustomerComment } from '../ticketService';
 import { lockTicketForWrite } from '../ticketRowLock';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
@@ -10,6 +11,13 @@ export interface EmailCommentInput {
   senderPortalUserId?: string | null;
   authorName: string; // stored portal-user name preferred over spoofable display name — caller resolves
   content: string;
+  /**
+   * #4176 W05 (W00 C5): the contact the AUTHENTICATED sender matched, through
+   * a read-only match (never created here). Only the inbound pipeline's
+   * verified-reply path passes it; every other caller leaves it null. An
+   * identity stamp, not trust: ticketWorkRequester.ts decides what it means.
+   */
+  senderContactId?: string | null;
   /**
    * Default true. False only for a comment written in the same pipeline step
    * that already emitted `ticket.created` (the carrier comment for a new
@@ -28,7 +36,7 @@ export interface EmailCommentInput {
 // by breeze_ticket_parent_portal_insert). Email-sourced comments are ALWAYS public
 // (spec §4: email can never create an internal note).
 export async function insertEmailAuthoredComment(input: EmailCommentInput): Promise<{ commentId: string }> {
-  const { ticketId, senderPortalUserId, authorName, content, emitEvent = true } = input;
+  const { ticketId, senderPortalUserId, senderContactId, authorName, content, emitEvent = true } = input;
 
   // #8972 W0: ticket row lock before the comment. A ticket this context
   // cannot lock leaves the INSERT to answer exactly as before (RLS / FK).
@@ -38,6 +46,7 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
     ticketId,
     userId: null,
     portalUserId: senderPortalUserId ?? null,
+    senderContactId: senderContactId ?? null,
     authorName,
     authorType: 'email',
     commentType: 'comment',
@@ -48,6 +57,7 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   }).returning();
   const comment = inserted[0];
   if (!comment) throw new Error('failed to insert inbound comment');
+  await noteAssistStaffActivity(db, ticketId);
   if (!emitEvent) return { commentId: comment.id };
 
   // #8326 / #4176 W02 — the customer-comment pair the portal reply raises too:

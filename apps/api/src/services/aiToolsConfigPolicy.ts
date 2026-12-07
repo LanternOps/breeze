@@ -12,6 +12,7 @@ import {
   complianceInlineSettingsSchema,
   maintenanceInlineSettingsSchema,
   onedriveHelperInlineSettingsSchema,
+  helperInlineSettingsSchema,
   securityAgentsInlineSettingsSchema,
   systemProtectionInlineSettingsSchema,
   containmentInlineSettingsSchema,
@@ -105,6 +106,9 @@ import {
  */
 export const VALIDATED_INLINE_SETTINGS: Record<string, { schema: { safeParse: (raw: unknown) => any }; normalize: boolean }> = {
   onedrive_helper: { schema: onedriveHelperInlineSettingsSchema, normalize: true },
+  // #13240 W02: validates the Assist fields only (older keys pass through), so
+  // a bad link or tab is named to the model, as the HTTP route rejects it.
+  helper: { schema: helperInlineSettingsSchema, normalize: true },
   // #6312: without this entry a malformed maintenance payload throws out of
   // decomposeInlineSettings and reaches the model as GENERIC_TOOL_ERROR_MESSAGE,
   // so it cannot learn that (say) its recurrence value is not one of the four.
@@ -342,7 +346,7 @@ export const POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: Readonly<Record<ConfigFea
   backup: `{ schedule: { frequency: "daily"|"weekly"|"monthly", time: "02:00", dayOfWeek?: 2 (0=Sunday..6=Saturday), dayOfMonth?: 1 (1..28), timezone?: "UTC" }, retention: { preset: "standard"|"extended"|"compliance"|"custom", retentionDays?: 30, maxVersions?: 5 }, paths: [], targets: { paths: [], excludes: [] }, backupMode: "file"|"hyperv"|"mssql"|"system_image", destinationConfigId?: "UUID" }. featurePolicyId → backup PROFILE UUID (manage_backup_profiles — "what to protect"), combined with inlineSettings { schedule, retention, destinationConfigId? } (destination omitted = the device org's default destination). Legacy links with featurePolicyId → backup config UUID still work. Partner-wide policies may link partner-wide profiles; their destination always resolves per device org. Compression, encryption and notification flags are not persisted by configuration-policy backup settings.`,
   sensitive_data: `{ detectionClasses: ["credential","pci","phi","pii","financial"], includePaths: [], excludePaths: [], fileTypes: [], maxFileSizeBytes: 104857600, workers: 4, timeoutSeconds: 300, scheduleType: "manual"|"interval"|"cron", intervalMinutes?: 60, cron?: "...", timezone: "UTC" }`,
   warranty: `{ enabled: true, warnDays: 90, criticalDays: 30 }`,
-  helper: `{ enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true, portalUrl?: "" } — the show* flags pick which tray-menu items appear; the tray icon itself is always shown.`,
+  helper: `{ enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true, portalUrl?: "https://portal.example.com", assistantEnabled?: true, firstTab?: "home"|"assistant"|"requests"|"computer", firstRunNotice?: false, customLinks?: [{ label: "Service status", url: "https://status.example.com" }] }. The show* flags select tray items. The tray icon is always shown. enabled controls Breeze Assist. assistantEnabled controls the assistant inside it (default true). firstTab defaults to "home", firstRunNotice to false, and customLinks to an empty list. Supply up to eight HTTPS links with labels of 1–40 characters and URLs of up to 500 characters.`,
   pam: `inlineSettings {uacInterceptionEnabled: boolean} — Windows UAC elevation prompt capture (default false / opt-in: capture is OFF when no policy assigns this feature). PAM rules/approvals are managed separately in the /pam console, not via config policies.`,
   vulnerability: `inlineSettings {enabled: boolean} — per-device CVE correlation / vulnerability scanning (default false / opt-in: devices with no policy are NOT scanned). Findings appear in the /vulnerabilities console; correlation runs daily.`,
   device_lifecycle: `inlineSettings {purgeRemovedAfterDays: number|null} — permanently delete removed devices N days after removal (1..3650); null/absent = keep forever. Purge is IRREVERSIBLE: it destroys the device record and all of its history. A daily job applies it; devices whose agent uninstall is still queued are skipped until it completes. Closest level wins, so an org-level link with null opts that org out of a partner-wide window.`,

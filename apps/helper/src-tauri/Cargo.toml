@@ -40,6 +40,24 @@ sys-locale = "=0.3.2"
 # Decode the logo bytes of prompt_branding_sync to check their length and
 # sha256 (#10190 W03). Already in Cargo.lock through tauri: no new crate.
 base64 = "=0.23.1"
+# This computer (#13240 W02): host name, OS, last restart, memory, fixed
+# disks and IP addresses, read locally so the tab works offline. Pinned
+# exactly after supply-chain review: MIT, one maintainer (Guillaume Gomez)
+# since 2015, ~266M downloads. 0.38.4 is the newest line whose MSRV (1.88)
+# the build hosts meet, and it uses the `windows` 0.62 already in this tree.
+# Default features off: no `component`/`user` (and no rayon); only what the
+# tab reads.
+sysinfo = { version = "=0.38.4", default-features = false, features = ["system", "disk", "network"] }
+# The first-run notice (#13240 W03): one OS notification raised from Rust.
+# Pinned exactly after supply-chain review: the official Tauri plugin
+# (tauri-apps/plugins-workspace, Apache-2.0 OR MIT), built on notify-rust.
+# Default features only (no windows7-compat). The webview gets no
+# notification permission: the capabilities grant none.
+tauri-plugin-notification = "=2.8.1"
+# The MSP tray icon (#13240 W03): check the IHDR and decode the synced PNG
+# with explicit allocation limits. Already in Cargo.lock through tauri
+# (tray-icon, muda): no new crate. Pinned to the locked version.
+png = "=0.18.1"
 
 [dev-dependencies]
 # `test-util` enables paused/virtual-clock tests (start_paused, time::advance)
@@ -55,6 +73,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Pipes",
   "Win32_System_Services",
   "Win32_Storage_FileSystem",
+  # This computer: the model name from the BIOS key (#13240 W02).
+  "Win32_System_Registry",
 ] }
 
 [target.'cfg(unix)'.dependencies]

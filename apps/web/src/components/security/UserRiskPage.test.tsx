@@ -158,6 +158,22 @@ describe('UserRiskPage', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/user-risk/users/00000000-0000-4000-8000-000000000010?orgId=00000000-0000-4000-8000-000000000001');
   });
 
+  it('labels the heading with the user_risk Beta badge', async () => {
+    routeFetch();
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(within(heading).getByTestId('maturity-badge-user_risk')).toBeTruthy();
+  });
+
+  it('labels the heading with the user_risk Beta badge when scoring is disabled', async () => {
+    routeFetch({ flags: false });
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-disabled');
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(within(heading).getByTestId('maturity-badge-user_risk')).toBeTruthy();
+  });
+
   it('posts false-positive feedback through runAction', async () => {
     routeFetch({ save: 'ok' });
 

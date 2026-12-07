@@ -6,29 +6,37 @@ import { zValidator, formatZodError } from '../lib/validation';
 import { z } from 'zod';
 import { and, desc, eq, inArray, isNull, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { configPolicyAssignments, configurationPolicies, deviceGroups, deviceGroupMemberships, devices, groupMembershipLog, sites } from '../db/schema';
+import { configPolicyAssignments, configurationPolicies, deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { evaluateFilterWithPreview, extractFieldsFromFilter, validateFilter, FilterQueryTimeoutError } from '../services/filterEngine';
+import { evaluateFilterWithPreview, FilterQueryTimeoutError } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import {
   addManualGroupMemberships,
-  evaluateGroupMembership,
   pinDeviceToGroup,
-  pruneGroupMembershipsOutsideSite,
   removeManualGroupMemberships,
   validateManualMembershipDevices,
 } from '../services/groupMembership';
+import { groupFilterConditionGroupSchema, hasEvaluableRule } from '../services/deviceGroupFilterShape';
+import {
+  createOrgDeviceGroup,
+  createPartnerDeviceGroup,
+  updateOrgDeviceGroup,
+  updatePartnerDeviceGroup,
+  type GroupSaveRefusal,
+} from '../services/deviceGroupSave';
 import { writeRouteAudit } from '../services/auditEvents';
 import type { FilterConditionGroup } from '../services/filterEngine';
 import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from '../services/permissions';
-import { findCycleForSave, findPartnerGroupRefs, partnerGroupFilterRefusal } from '../services/groupFilterRefs';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGroupDelete';
 
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
-import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
+import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGroupEvaluationState';
+import { queueGroupRefresh } from '../services/groupEvaluationRequests';
+import { getRedis } from '../services/redis';
+import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
 import { ERROR_CODES } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
@@ -45,6 +53,10 @@ async function parseGroupRequestBody(request: { json(): Promise<unknown> }): Pro
     if (!(error instanceof SyntaxError)) throw error;
     return { ok: false, error: 'Malformed JSON in request body' };
   }
+}
+
+function refusalResponse(c: { json(body: unknown, status: GroupSaveRefusal['status']): Response }, refusal: GroupSaveRefusal): Response {
+  return c.json(refusal.body, refusal.status);
 }
 
 /**
@@ -77,13 +89,16 @@ type DeviceGroup = {
   partnerId: string | null;
   siteId: string | null;
   name: string;
+  description: string | null;
   type: 'static' | 'dynamic';
   rules: unknown;
   filterConditions: FilterConditionGroup | null;
   filterFieldsUsed: string[];
   parentId: string | null;
   ownerScope: 'organization' | 'partner';
-  evaluation: { state: 'pending' | 'current' | 'partial'; evaluatedAt: string | null; failedOrgs: number } | null;
+  evaluation: GroupEvaluation | null;
+  /** The signed-in person created the group; false for an API key, a group with no creator, and a redacted group. */
+  createdByMe: boolean;
   deviceCount: number;
   createdAt: string;
   updatedAt: string;
@@ -99,20 +114,9 @@ type GroupMembership = {
   addedBy: 'manual' | 'dynamic_rule' | 'policy';
 };
 
-// Helper to validate filter condition groups
-// Using a more permissive schema since deep validation is done by validateFilter
-const filterConditionSchema = z.object({
-  field: z.string(),
-  operator: z.string(),
-  value: z.any()
-});
-
-const filterConditionGroupSchema: z.ZodType<FilterConditionGroup> = z.lazy(() =>
-  z.object({
-    operator: z.enum(['AND', 'OR']),
-    conditions: z.array(z.union([filterConditionSchema, filterConditionGroupSchema]))
-  })
-) as z.ZodType<FilterConditionGroup>;
+// The rule's shape. Deliberately loose about fields, operators and values:
+// validateFilter checks those in the save path (services/deviceGroupSave.ts).
+const filterConditionGroupSchema = groupFilterConditionGroupSchema;
 
 const listGroupsQuerySchema = z.object({
   ownerScope: z.enum(['organization', 'partner', 'all']).default('organization'),
@@ -149,11 +153,15 @@ const listGroupsQuerySchema = z.object({
  */
 const groupFilterConditionsField = filterConditionGroupSchema.nullable().optional();
 
+/** A group's description; `null` on update clears it. */
+const groupDescriptionField = z.string().max(1000).nullable().optional();
+
 const createGroupSchema = z.object({
   ownerScope: z.enum(['organization', 'partner']).default('organization'),
   orgId: z.string().guid().optional(),
   siteId: z.string().guid().optional(),
   name: z.string().min(1).max(255),
+  description: groupDescriptionField,
   type: z.enum(['static', 'dynamic']).default('static'),
   rules: z.any().optional(),
   filterConditions: groupFilterConditionsField,
@@ -170,6 +178,7 @@ const createGroupSchema = z.object({
 
 const updateGroupSchema = z.object({
   name: z.string().min(1).max(255).optional(),
+  description: groupDescriptionField,
   siteId: z.string().guid().nullable().optional(),
   type: z.enum(['static', 'dynamic']).optional(),
   rules: z.any().optional(),
@@ -280,7 +289,7 @@ const requireReadableGroup = createMiddleware<GroupRouteEnv>(async (c, next) => 
 
 /** A safe projection is expanded only with fixed redacted values. */
 function orgReadRow(row: OrgSessionPartnerGroupRow): typeof deviceGroups.$inferSelect {
-  return { ...row, orgId: null, siteId: null, parentId: null, rules: null,
+  return { ...row, orgId: null, siteId: null, parentId: null, rules: null, description: null, createdBy: null,
     filterConditions: null, filterFieldsUsed: [], filterRevision: 1,
     evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0 };
 }
@@ -328,18 +337,26 @@ async function getDeviceCountForGroup(groupId: string, auth?: AuthContext): Prom
   return Number(result?.count ?? 0);
 }
 
-async function siteBelongsToOrg(siteId: string, orgId: string): Promise<boolean> {
-  const [site] = await db
-    .select({ id: sites.id })
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, orgId)))
-    .limit(1);
-
-  return Boolean(site);
+/**
+ * True when the signed-in person created this group (#13184 W3b, the Devices
+ * list "Created by me" section). Only an interactive session counts: an API
+ * key carries its minter's user id, and a key is not that person. The creator's
+ * id itself is never returned.
+ */
+function isCreatedByCaller(
+  group: typeof deviceGroups.$inferSelect,
+  viewer: Pick<AuthContext, 'principal' | 'user'>,
+  redact: boolean,
+): boolean {
+  if (redact || !group.createdBy) return false;
+  // Same rule as isInteractiveUserSession; written here because the route
+  // tests mock the auth module whole.
+  return viewer.principal?.kind === 'user_session' && viewer.user?.id === group.createdBy;
 }
 
 function mapGroupRow(
   group: typeof deviceGroups.$inferSelect,
+  viewer: Pick<AuthContext, 'principal' | 'user'>,
   deviceCount: number,
   redact: boolean,
   deviceIds?: string[],
@@ -351,16 +368,15 @@ function mapGroupRow(
     partnerId: group.partnerId,
     siteId: group.siteId,
     name: group.name,
+    description: redact ? null : group.description ?? null,
     type: group.type,
     rules: redact ? null : group.rules,
     filterConditions: redact ? null : group.filterConditions as FilterConditionGroup | null,
     filterFieldsUsed: redact ? [] : group.filterFieldsUsed ?? [],
     parentId: group.parentId,
     ownerScope: group.orgId === null ? 'partner' : 'organization',
-    evaluation: group.orgId !== null || redact ? null : {
-      state: group.evaluatedRevision < group.filterRevision ? 'pending' : group.evaluationFailedOrgs > 0 ? 'partial' : 'current',
-      evaluatedAt: group.evaluatedAt?.toISOString() ?? null, failedOrgs: group.evaluationFailedOrgs,
-    },
+    evaluation: redact ? null : groupEvaluationState(group),
+    createdByMe: isCreatedByCaller(group, viewer, redact),
     deviceCount,
     createdAt: group.createdAt.toISOString(),
     updatedAt: group.updatedAt.toISOString(),
@@ -565,6 +581,7 @@ groupRoutes.get(
     const data = results.map((group) =>
       mapGroupRow(
         group,
+        auth,
         countMap.get(group.id) ?? 0,
         redactPartnerGroup(group, auth),
         membershipMap?.get(group.id),
@@ -574,6 +591,16 @@ groupRoutes.get(
 
     return c.json({ data, total: data.length });
   }
+);
+
+// GET /unconverted-saved-filters - saved filters the conversion leaves
+// unconverted, with the reason (#13184 C10). Before `/:id`, which would take it.
+groupRoutes.get(
+  '/unconverted-saved-filters',
+  requireScope('organization', 'partner', 'system'),
+  requireGroupRead,
+  zValidator('query', unconvertedSavedFiltersQuerySchema),
+  unconvertedSavedFiltersHandler,
 );
 
 // GET /:id - Get single group
@@ -622,6 +649,7 @@ groupRoutes.get(
     return c.json({
       data: mapGroupRow(
         group,
+        auth,
         deviceCount,
         redactPartnerGroup(group, auth),
         undefined,
@@ -656,18 +684,13 @@ groupRoutes.post(
       if (!auth.partnerId) return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
       if (payload.orgId !== undefined || payload.siteId !== undefined || payload.parentId !== undefined || payload.deviceIds !== undefined || payload.rules !== undefined || payload.type !== 'dynamic' || !payload.filterConditions)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have an organization, site, parent, rules or manual devices' }, 400);
-      const validation = validateFilter(payload.filterConditions);
-      if (!validation.valid) return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
-      const refusal = partnerGroupFilterRefusal(payload.filterConditions);
-      if (refusal) return c.json(refusal, 400);
-      const [group] = await db.insert(deviceGroups).values({ orgId: null, partnerId: auth.partnerId,
-        siteId: null, parentId: null, name: payload.name, type: 'dynamic', filterConditions: payload.filterConditions,
-        filterFieldsUsed: extractFieldsFromFilter(payload.filterConditions),
-      }).returning();
-      if (!group) return c.json({ error: 'Failed to create group' }, 500);
+      const saved = await createPartnerDeviceGroup(auth, {
+        name: payload.name, description: payload.description, filterConditions: payload.filterConditions, createdBy: auth.user.id,
+      });
+      if (!saved.ok) return refusalResponse(c, saved.refusal);
+      const group = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.create', resourceType: 'device_group', resourceId: group.id, resourceName: group.name });
-      requestPartnerGroupEvaluationAfterCommit(group.id, 'created');
-      return c.json({ data: mapGroupRow(group, 0, false) }, 201);
+      return c.json({ data: mapGroupRow(group, auth, 0, false) }, 201);
     }
     const perms = c.get('permissions') as UserPermissions | undefined;
 
@@ -701,94 +724,37 @@ groupRoutes.post(
     }
 
     if (!orgId) return c.json({ error: 'orgId is required' }, 400);
-    if (payload.filterConditions && (await findPartnerGroupRefs(payload.filterConditions)).length)
-      return c.json({ error: 'Organization group filters cannot reference partner-wide groups', code: ERROR_CODES.PARTNER_GROUP_FILTER_UNSUPPORTED }, 400);
+    const groupOrgId = orgId;
 
-    if (perms?.allowedSiteIds && (!payload.siteId || !canAccessSite(perms, payload.siteId))) {
-      return c.json({ error: 'Access to this site denied' }, 403);
-    }
-
-    if (payload.siteId) {
-      const validSite = await siteBelongsToOrg(payload.siteId, orgId);
-      if (!validSite) {
-        return c.json({ error: 'Site not found or belongs to different organization' }, 400);
-      }
-    }
-
-    // Validate parent group if provided
-    if (payload.parentId) {
-      const parent = await getGroupWithAccess(payload.parentId, auth);
-      if (!parent) {
-        return c.json({ error: 'Parent group not found' }, 400);
-      }
-      if (parent.orgId !== orgId) {
-        return c.json({ error: 'Parent group must belong to the same organization' }, 400);
-      }
-      if (!groupSiteAllowed(parent, perms)) {
-        return c.json({ error: 'Access to parent group site denied' }, 403);
-      }
-    }
-
-    // Validate filter conditions for dynamic groups
-    let filterFieldsUsed: string[] = [];
-    if (payload.type === 'dynamic' && payload.filterConditions) {
-      const validation = validateFilter(payload.filterConditions);
-      if (!validation.valid) {
-        return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
-      }
-      filterFieldsUsed = extractFieldsFromFilter(payload.filterConditions);
-    }
-
-    // Initial static membership, validated BEFORE the group row is inserted.
-    //
-    // Order matters: a `return c.json(..., 400)` is a normal response, not an
-    // exception, so the request transaction still commits. Validating after the
-    // insert would leave a stranded empty group behind on every rejected batch
-    // and invite a duplicate on retry. An empty array is not an error — it is
-    // what the dashboard sends for a group with no devices selected.
-    const requestedDeviceIds = payload.deviceIds ?? [];
-    if (requestedDeviceIds.length > 0) {
-      if (payload.type === 'dynamic') {
-        return c.json(
-          {
-            error:
-              'Cannot assign devices to a dynamic group; its membership is computed from filterConditions'
-          },
-          400
-        );
-      }
-
-      const deviceValidation = await validateManualMembershipDevices({
-        deviceIds: requestedDeviceIds,
-        orgId: orgId,
-        siteId: payload.siteId ?? null
-      });
-
-      if (!deviceValidation.ok) {
-        const body = deviceValidation.invalidDevices
-          ? { error: deviceValidation.error, invalidDevices: deviceValidation.invalidDevices }
-          : { error: deviceValidation.error };
-        return c.json(body, deviceValidation.status);
-      }
-    }
-
-    const [group] = await db
-      .insert(deviceGroups)
-      .values({
-        orgId: orgId,
-        siteId: payload.siteId,
-        name: payload.name,
-        type: payload.type,
-        rules: payload.rules,
-        filterConditions: payload.filterConditions ?? null,
-        filterFieldsUsed,
-        parentId: payload.parentId
-      })
-      .returning();
-
-    if (!group || group.orgId === null) {
-      return c.json({ error: 'Failed to create group' }, 500);
-    }
+    // Shared with the assistant's manage_groups create (services/deviceGroupSave.ts):
+    // the rule, partner-group references, the site, initial members and the
+    // membership evaluation. The checks that depend on the caller run here.
+    const saved = await createOrgDeviceGroup({
+      orgId: groupOrgId,
+      siteId: payload.siteId,
+      name: payload.name,
+      description: payload.description,
+      createdBy: auth.user.id,
+      type: payload.type,
+      rules: payload.rules,
+      filterConditions: payload.filterConditions,
+      parentId: payload.parentId,
+      deviceIds: payload.deviceIds,
+    }, {
+      site: () => (perms?.allowedSiteIds && (!payload.siteId || !canAccessSite(perms, payload.siteId))
+        ? { status: 403, body: { error: 'Access to this site denied' } }
+        : null),
+      parent: async (parentId) => {
+        const parent = await getGroupWithAccess(parentId, auth);
+        if (!parent) return { status: 400, body: { error: 'Parent group not found' } };
+        if (parent.orgId !== groupOrgId) return { status: 400, body: { error: 'Parent group must belong to the same organization' } };
+        if (!groupSiteAllowed(parent, perms)) return { status: 403, body: { error: 'Access to parent group site denied' } };
+        return null;
+      },
+    });
+    if (!saved.ok) return refusalResponse(c, saved.refusal);
+    const { group, addedDeviceIds } = saved;
+    if (group.orgId === null) return c.json({ error: 'Failed to create group' }, 500);
 
     writeRouteAudit(c, {
       orgId: group.orgId,
@@ -804,23 +770,9 @@ groupRoutes.post(
       }
     });
 
-    // Membership is materialized before responding, so the 201 carries a device
-    // count the caller can trust for either group type.
-    let deviceCount = 0;
-
-    // Static groups: materialize the devices the caller selected, in the same
-    // request (and therefore the same transaction) as the group itself. Shares
-    // the exact validation + insert path as `POST /:id/devices`, so there is one
-    // implementation of the cross-tenant guard, not two.
-    if (group.type === 'static' && requestedDeviceIds.length > 0) {
-      const { added } = await addManualGroupMemberships({
-        groupId: group.id,
-        group,
-        orgId: group.orgId,
-        deviceIds: requestedDeviceIds
-      });
-      deviceCount = added.length;
-
+    // Static groups: the selected devices were added in this request, with the
+    // same validation and insert as `POST /:id/devices`.
+    if (group.type === 'static' && (payload.deviceIds?.length ?? 0) > 0) {
       writeRouteAudit(c, {
         orgId: group.orgId,
         action: 'device_group.device.add',
@@ -828,38 +780,17 @@ groupRoutes.post(
         resourceId: group.id,
         resourceName: group.name,
         details: {
-          addedCount: added.length,
+          addedCount: addedDeviceIds.length,
           skippedCount: 0,
-          deviceIds: added,
+          deviceIds: addedDeviceIds,
           viaGroupCreate: true
         }
       });
     }
 
-    // Dynamic groups: evaluate the filter before responding.
-    //
-    // This used to be fire-and-forget (`evaluateGroupMembership(id).catch(...)`),
-    // which never worked: the detached promise resumed AFTER the request's
-    // `withDbAccessContext` transaction had committed and released its pooled
-    // connection, so its next query was queued on a dead transaction handle and
-    // never executed. The promise never settled, the `.catch` never ran, and the
-    // group stayed permanently empty with nothing in the logs. Awaiting inside
-    // the request keeps the evaluation in the caller's own org-scoped RLS
-    // context — the correct tenant, enforced by Postgres — and lets the response
-    // carry the real device count. The evaluation is a handful of statements
-    // (bounded filter query + bulk insert), not a per-device loop.
-    if (group.type === 'dynamic' && group.filterConditions) {
-      try {
-        await evaluateGroupMembership(group.id);
-        deviceCount = await getDeviceCountForGroup(group.id);
-      } catch (err) {
-        // The group itself was created; failing the request would invite a
-        // duplicate on retry. Surface the failure instead of swallowing it.
-        console.error(`Failed to evaluate membership for new group ${group.id}:`, err);
-      }
-    }
-
-    return c.json({ data: mapGroupRow(group, deviceCount, redactPartnerGroup(group, auth)) }, 201);
+    // Membership was materialized before responding (dynamic groups are
+    // evaluated in this request), so the 201 carries a count the caller can trust.
+    return c.json({ data: mapGroupRow(group, auth, saved.deviceCount, redactPartnerGroup(group, auth)) }, 201);
   }
 );
 
@@ -888,145 +819,53 @@ groupRoutes.patch(
     if (group.orgId === null) {
       if (payload.siteId != null || payload.parentId != null || payload.type === 'static' || payload.filterConditions === null || payload.rules !== undefined)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have a site, parent or rules' }, 400);
-      const updates: Omit<Partial<typeof deviceGroups.$inferInsert>, 'filterRevision'> & { filterRevision?: SQL } = { updatedAt: new Date() };
-      if (payload.name !== undefined) updates.name = payload.name;
-      if (payload.filterConditions !== undefined) {
-        const validation = validateFilter(payload.filterConditions);
-        if (!validation.valid) return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
-        const refusal = partnerGroupFilterRefusal(payload.filterConditions);
-        if (refusal) return c.json(refusal, 400);
-        updates.filterConditions = payload.filterConditions;
-        updates.filterFieldsUsed = extractFieldsFromFilter(payload.filterConditions);
-        updates.filterRevision = sql`${deviceGroups.filterRevision} + 1`;
-      }
-      const [updated] = await db.update(deviceGroups).set(updates).where(eq(deviceGroups.id, id)).returning();
-      if (!updated) {
-        console.error('[groups] partner group update returned no row', {
-          groupId: id, scope: auth.scope, partnerId: auth.partnerId,
-        });
-        return c.json({ error: 'Group not found' }, 404);
-      }
+      const saved = await updatePartnerDeviceGroup(auth, group, {
+        name: payload.name,
+        description: payload.description,
+        filterConditions: payload.filterConditions ?? undefined,
+      }, { scope: auth.scope, partnerId: auth.partnerId });
+      if (!saved.ok) return refusalResponse(c, saved.refusal);
+      const updated = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.update', resourceType: 'device_group', resourceId: id, resourceName: updated.name, details: { changedFields: Object.keys(payload) } });
-      if (payload.filterConditions !== undefined) requestPartnerGroupEvaluationAfterCommit(id, 'filter_updated');
-      return c.json({ data: mapGroupRow(updated, await getDeviceCountForGroup(id, auth), false) });
+      return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false) });
     }
-    if (payload.filterConditions && (await findPartnerGroupRefs(payload.filterConditions)).length)
-      return c.json({ error: 'Organization group filters cannot reference partner-wide groups', code: ERROR_CODES.PARTNER_GROUP_FILTER_UNSUPPORTED }, 400);
 
     const perms = c.get('permissions') as UserPermissions | undefined;
-    if (!groupSiteAllowed(group, perms)) {
-      return c.json({ error: 'Access to this site denied' }, 403);
-    }
+    const orgGroup = { ...group, orgId: group.orgId };
 
-    // Validate parent group if provided
-    if (payload.parentId) {
-      if (payload.parentId === id) {
-        return c.json({ error: 'Group cannot be its own parent' }, 400);
-      }
-      const parent = await getGroupWithAccess(payload.parentId, auth);
-      if (!parent) {
-        return c.json({ error: 'Parent group not found' }, 400);
-      }
-      if (parent.orgId !== group.orgId) {
-        return c.json({ error: 'Parent group must belong to the same organization' }, 400);
-      }
-      if (!groupSiteAllowed(parent, perms)) {
-        return c.json({ error: 'Access to parent group site denied' }, 403);
-      }
-    }
-
-    if (payload.siteId !== undefined && perms?.allowedSiteIds
-      && (payload.siteId === null || !canAccessSite(perms, payload.siteId))) {
-      return c.json({ error: 'Access to this site denied' }, 403);
-    }
-
-    if (payload.siteId) {
-      const validSite = await siteBelongsToOrg(payload.siteId, group.orgId);
-      if (!validSite) {
-        return c.json({ error: 'Site not found or belongs to different organization' }, 400);
-      }
-    }
-
-    // Determine the effective type (updated or existing)
-    const effectiveType = payload.type ?? group.type;
-    const siteChanged = payload.siteId !== undefined && payload.siteId !== group.siteId;
-
-    // Validate filter conditions if provided
-    let filterFieldsUsed: string[] | undefined;
-    const filterChanged = payload.filterConditions !== undefined;
-
-    if (filterChanged && payload.filterConditions !== null && payload.filterConditions !== undefined) {
-      const validation = validateFilter(payload.filterConditions);
-      if (!validation.valid) {
-        return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
-      }
-      filterFieldsUsed = extractFieldsFromFilter(payload.filterConditions);
-    } else if (filterChanged && payload.filterConditions === null) {
-      // Clearing filter conditions
-      filterFieldsUsed = [];
-    }
-
-    // #9179: a dynamic group may not reference itself or form a membership
-    // cycle with other dynamic groups (group exclusion would oscillate). Also
-    // runs when only the type flips to dynamic, since a static group can hold a
-    // stored filter that then goes live. Check-then-write is not atomic: two
-    // concurrent edits can still close a cycle between them (accepted; narrow).
-    const typeBecameDynamic = effectiveType === 'dynamic' && group.type !== 'dynamic';
-    const filterToCheck = filterChanged ? payload.filterConditions : (typeBecameDynamic ? group.filterConditions : null);
-    if (effectiveType === 'dynamic' && filterToCheck) {
-      const cycle = await findCycleForSave(group.orgId, id, filterToCheck);
-      if (cycle) {
-        return c.json({
-          error: 'Invalid filter conditions',
-          details: [cycle.length === 2
-            ? 'A dynamic group cannot reference itself in its own filter'
-            : 'Filter creates a membership cycle between dynamic groups'],
-        }, 400);
-      }
-    }
-
-    const updates: Record<string, unknown> = { updatedAt: new Date() };
-    if (payload.name !== undefined) updates.name = payload.name;
-    if (payload.siteId !== undefined) updates.siteId = payload.siteId;
-    if (payload.type !== undefined) updates.type = payload.type;
-    if (payload.rules !== undefined) updates.rules = payload.rules;
-    if (payload.parentId !== undefined) updates.parentId = payload.parentId;
-    if (filterChanged) {
-      updates.filterConditions = payload.filterConditions ?? null;
-      updates.filterFieldsUsed = filterFieldsUsed;
-    }
-
-    let prunedDeviceIds: string[] = [];
-    const updated = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(deviceGroups)
-        .set(updates)
-        .where(eq(deviceGroups.id, id))
-        .returning();
-
-      if (siteChanged && row?.siteId && row.orgId !== null) {
-        const pruned = await pruneGroupMembershipsOutsideSite(
-          row.id,
-          row.siteId,
-          row.orgId,
-          tx,
-          { deferPeripheralReconciliation: true, group: row },
-        );
-        prunedDeviceIds = pruned.deviceIds ?? [];
-      }
-
-      return row;
+    // Shared with the assistant's manage_groups update (services/deviceGroupSave.ts):
+    // the rule, partner-group references, the new site, the cycle check, the
+    // stored field list and the membership that follows. The membership is
+    // brought in line before responding, so `deviceCount` reflects the saved
+    // definition. The checks that depend on the caller run here.
+    const saved = await updateOrgDeviceGroup(orgGroup, {
+      name: payload.name,
+      description: payload.description,
+      siteId: payload.siteId,
+      type: payload.type,
+      rules: payload.rules,
+      filterConditions: payload.filterConditions,
+      parentId: payload.parentId,
+    }, {
+      request: async () => {
+        if (!groupSiteAllowed(group, perms)) return { status: 403, body: { error: 'Access to this site denied' } };
+        if (payload.parentId) {
+          if (payload.parentId === id) return { status: 400, body: { error: 'Group cannot be its own parent' } };
+          const parent = await getGroupWithAccess(payload.parentId, auth);
+          if (!parent) return { status: 400, body: { error: 'Parent group not found' } };
+          if (parent.orgId !== group.orgId) return { status: 400, body: { error: 'Parent group must belong to the same organization' } };
+          if (!groupSiteAllowed(parent, perms)) return { status: 403, body: { error: 'Access to parent group site denied' } };
+        }
+        if (payload.siteId !== undefined && perms?.allowedSiteIds
+          && (payload.siteId === null || !canAccessSite(perms, payload.siteId))) {
+          return { status: 403, body: { error: 'Access to this site denied' } };
+        }
+        return null;
+      },
+      groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
     });
-
-    if (!updated) {
-      return c.json({ error: 'Failed to update group' }, 500);
-    }
-
-    await Promise.all(prunedDeviceIds.map((deviceId) =>
-      schedulePeripheralPolicyDevice(deviceId, 'dynamic_membership_changed').catch((error) => {
-        console.error(`[groups] failed to schedule peripheral reconciliation for ${deviceId}:`, error);
-      })
-    ));
+    if (!saved.ok) return refusalResponse(c, saved.refusal);
+    const updated = saved.group;
 
     writeRouteAudit(c, {
       orgId: updated.orgId,
@@ -1039,22 +878,53 @@ groupRoutes.patch(
       }
     });
 
-    // Always finish the re-evaluation before returning. Site changes are
-    // security-boundary changes and always had to be awaited; the filter-only
-    // branch used to be fire-and-forget, which silently did nothing at all —
-    // the detached promise resumed after this request's `withDbAccessContext`
-    // transaction had committed, so its queries were stranded on a closed
-    // transaction handle and never ran (no rows, no error, no log). Awaiting
-    // also means the `deviceCount` returned below reflects the new filter.
-    // A failure propagates (PATCH is idempotent, so a 500 is retryable) rather
-    // than leaving membership silently stale against the new filter or site.
-    if (effectiveType === 'dynamic' && (filterChanged || siteChanged) && updated.filterConditions) {
-      await evaluateGroupMembership(updated.id);
+    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth)) });
+  }
+);
+
+// POST /:id/evaluate - Refresh: queue an evaluation of the group's members
+// (#13184 C4). The same access, permission, site and MFA checks as PATCH on the
+// same group: the queued evaluation rewrites the group's membership. One request
+// per group per minute (services/groupEvaluationRequests.ts, `queueGroupRefresh`).
+groupRoutes.post(
+  '/:id/evaluate',
+  requireScope('organization', 'partner', 'system'),
+  zValidator('param', groupIdParamSchema),
+  requireReadableGroup,
+  requireGroupWrite,
+  requireMfa(),
+  async (c) => {
+    const auth = c.get('auth');
+    const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    if (group.orgId === null && !canManagePartnerWidePolicies(auth))
+      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+    if (!groupSiteAllowed(group, perms)) return c.json({ error: 'Access to this site denied' }, 403);
+    if (!hasEvaluableRule(group.type, group.filterConditions)) {
+      return c.json({ error: 'Only a dynamic group with a rule can be refreshed' }, 400);
     }
 
-    const deviceCount = await getDeviceCountForGroup(id);
+    const outcome = await queueGroupRefresh(group, { redis: getRedis() });
+    if (outcome.kind === 'unavailable') {
+      return c.json({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503);
+    }
+    if (outcome.kind === 'rate_limited') {
+      c.header('Retry-After', String(outcome.retryAfterSeconds));
+      return c.json({
+        error: 'This group was refreshed less than a minute ago.',
+        code: ERROR_CODES.GROUP_REFRESH_RATE_LIMITED,
+        retryAfterSeconds: outcome.retryAfterSeconds,
+      }, 429);
+    }
 
-    return c.json({ data: mapGroupRow(updated, deviceCount, redactPartnerGroup(updated, auth)) });
+    writeRouteAudit(c, {
+      orgId: group.orgId,
+      action: 'device_group.refresh',
+      resourceType: 'device_group',
+      resourceId: group.id,
+      resourceName: group.name,
+    });
+    return c.json({ data: { evaluation: { ...groupEvaluationState(group), state: 'pending' } } }, 202);
   }
 );
 
@@ -1131,7 +1001,7 @@ groupRoutes.delete(
       details: { peripheralReconciliationFailed },
     });
 
-    return c.json({ data: mapGroupRow(group, 0, redactPartnerGroup(group, auth)) });
+    return c.json({ data: mapGroupRow(group, auth, 0, redactPartnerGroup(group, auth)) });
   }
 );
 

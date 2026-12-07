@@ -67,7 +67,7 @@ export async function resolveHelperPermissionLevelForDevice(
   // self-selects into a group via an agent-reported filter field must not be
   // able to elevate its own helper permission level, so refused groups are
   // dropped before the assignment match, same as the other execution paths.
-  const { allowedGroupIds: groupIds, refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds);
+  const { allowedGroupIds: groupIds, refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'helper_permissions.execution_target_refused_agent_reported_fields', refusedGroups);
   }

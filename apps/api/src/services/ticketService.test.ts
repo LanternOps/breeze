@@ -129,6 +129,8 @@ vi.mock('./serviceManagement', async () => {
   return { ...actual, assertTicketCreationAllowed: assertTicketCreationAllowedMock };
 });
 
+vi.mock('./assistRequests/activity', () => ({ noteAssistStaffActivity: vi.fn() }));
+
 vi.mock('../db', () => ({
   // Context helpers behave as passthroughs but ARE spies: the service routes
   // some validation reads through a system-scope DB context (RLS concern) and
@@ -298,7 +300,7 @@ vi.mock('../db/schema', () => ({
   portalUsers: { id: 'id', orgId: 'orgId', name: 'name', email: 'email', status: 'status', contactId: 'contactId' },
   contacts: { id: 'id', orgId: 'orgId', name: 'name', email: 'email' },
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 
 import {
@@ -1832,6 +1834,15 @@ describe('listActiveTicketDrafts (P2-4, #4191, Task A10)', () => {
     const result = await listActiveTicketDrafts('t-1');
     expect(result).toEqual(rows);
     expect(orderByMock).toHaveBeenCalled();
+  });
+
+  it('projects the saved edit beside the original, so a card can show the text an offer pins (W07 #4176)', async () => {
+    dbMocks.selectResult.mockResolvedValueOnce([]);
+    const { db } = await import('../db');
+    await listActiveTicketDrafts('t-1');
+    // The schema is mocked; the projection's keys are what this pins.
+    const projection = vi.mocked(db.select).mock.lastCall?.[0] as Record<string, unknown>;
+    expect(Object.keys(projection)).toEqual(expect.arrayContaining(['content', 'editedBody']));
   });
 });
 
@@ -4334,7 +4345,7 @@ describe('portalCommentMutable', () => {
     expect(result).toEqual({ ok: false, reason: 'staff_replied' });
   });
 
-  it('returns ok:true when later comments are all portal type', async () => {
+  it.each(['portal', 'assist'])('keeps the portal edit window open after a %s requester reply', async (authorType) => {
     const portalComment = {
       ...BASE_COMMENT,
       userId: null,
@@ -4343,7 +4354,7 @@ describe('portalCommentMutable', () => {
       deletedAt: null,
       createdAt: new Date('2026-01-01T10:00:00Z')
     };
-    const laterPortalComment = { authorType: 'portal' };
+    const laterPortalComment = { authorType };
     dbMocks.selectResult
       .mockResolvedValueOnce([portalComment])
       .mockResolvedValueOnce([laterPortalComment]);
@@ -4505,7 +4516,7 @@ describe('moveTicketOrg', () => {
     expect(typeof handle.update).toBe('function');
   });
 
-  it('#4596/#5783: defers the three ticket/org composite FKs BY NAME as the first statement', async () => {
+  it('#4596/#5783: defers the ticket/org composite FKs by name as the first statement', async () => {
     // The tickets UPDATE below changes tickets.org_id while time_entries and
     // ticket_parts still point at the old org, so both composite FKs must be
     // deferred to COMMIT or the UPDATE 23503s the instant it completes.
@@ -4528,7 +4539,7 @@ describe('moveTicketOrg', () => {
 
     const texts = executedSqlTexts();
     expect(texts[0]).toBe(
-      'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED'
+      'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED'
     );
     // Never `SET CONSTRAINTS ALL DEFERRED` — that would also defer the three
     // constraints this path relies on failing fast.
@@ -4538,22 +4549,22 @@ describe('moveTicketOrg', () => {
     // statement, is visible here — executedTableNames() only counts
     // statements with a table identifier chunk and would not catch either.
     // 1 SET CONSTRAINTS + 1 ai_operator_task_targets ticket detach (#6167,
-    // recipe library E2) + 10 child-table rewrites (time_entries, ticket_parts,
-    // ticket_alert_links, ticket_outbox, ticket_attachments, ticket_email_links,
+    // recipe library E2) + 11 child-table rewrites (time_entries, ticket_parts,
+    // ticket_alert_links, ticket_outbox, assist_requests, ticket_attachments, ticket_email_links,
     // ticket_checklist_items, ticket_external_refs, partner_api_idempotency_keys,
-    // ticket_approval_requests — same 10 tables as the 'moves ticket to a
+    // ticket_approval_requests — same 11 tables as the 'moves ticket to a
     // same-partner org' test below) + 1 ticket_links delete on both legs
     // (#7900 W02, the TICKET_ORG_MOVE_DELETE_TABLES tail, after the rewrites).
     // + 1 shared ticket_links advisory lock right after SET CONSTRAINTS
     // (services/ticketLinkLock.ts), before any row lock.
-    expect(texts).toHaveLength(14);
+    expect(texts).toHaveLength(15);
     expect(texts[1]).toMatch(/^SELECT pg_advisory_xact_lock_shared\(hashtextextended\(/);
     const linkDelete = texts.findIndex((t) => /DELETE FROM ticket_links WHERE source_ticket_id = .* OR target_ticket_id = /.test(t));
     expect(linkDelete).toBe(texts.length - 1);
     // The Operator target detach severs the plain ticket_id FK and stamps the
     // detach in the same statement (one_pointer_chk).
     expect(texts.filter((t) => /UPDATE ai_operator_task_targets\s+SET ticket_id = NULL/.test(t))).toHaveLength(1);
-    expect(texts.filter((t) => t === 'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED')).toHaveLength(1);
+    expect(texts.filter((t) => t === 'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED')).toHaveLength(1);
   });
 
   it('#5573 W02: refuses to move a ticket pinned to a deliverable occurrence, before the ticket UPDATE', async () => {
@@ -4577,7 +4588,7 @@ describe('moveTicketOrg', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 
-  it('moves ticket to a same-partner org, detaches device, re-stamps child org_id on 6 tables including ticket_email_links', async () => {
+  it('moves ticket to a same-partner org, detaches device, re-stamps each ticket child’s org_id', async () => {
     // Ticket { id:'t1', orgId:'oA', partnerId:'p1', deviceId:'d1' }
     // Target org { id:'oB', partnerId:'p1', name:'Beta Corp' }
     dbMocks.selectResult
@@ -4843,7 +4854,7 @@ describe('moveTicketOrg', () => {
     const result = await moveTicketOrg('t1', 'oB', { kind: 'user' as const, userId: 'admin' }, { acceptCurrencyMismatch: true });
     expect(result.orgId).toBe('oB');
     expect(guardMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ acceptCurrencyMismatch: true }));
-    expect(executedTableNames()).toHaveLength(10); // W08 #3902 added ticket_attachments, #4643 added ticket_email_links, #5783 W01 added ticket_checklist_items, Partner API tickets added ticket_external_refs + partner_api_idempotency_keys, #4617 added ticket_approval_requests; #4596 SET CONSTRAINTS is not a rewrite
+    expect(executedTableNames()).toHaveLength(TICKET_ORG_DENORMALIZED_TABLES.length);
     expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({
       commentType: 'system',
       content: 'Moved to Beta Corp — 2 unbilled items stay in USD'
@@ -4882,7 +4893,7 @@ describe('moveTicketOrg', () => {
 
     await moveTicketOrg('t1', 'oB', { kind: 'user' as const, userId: 'admin' });
     expect(guardMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sourceCurrency: 'USD', targetCurrency: 'USD', acceptCurrencyMismatch: false }));
-    expect(executedTableNames()).toHaveLength(10); // W08 #3902 added ticket_attachments, #4643 added ticket_email_links, #5783 W01 added ticket_checklist_items, Partner API tickets added ticket_external_refs + partner_api_idempotency_keys, #4617 added ticket_approval_requests; #4596 SET CONSTRAINTS is not a rewrite
+    expect(executedTableNames()).toHaveLength(TICKET_ORG_DENORMALIZED_TABLES.length);
     expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ content: 'Moved to Beta Corp' }));
     const sourceAudit = auditMock.mock.calls.find((c) => c[0].action === 'ticket.move_org.source')![0];
     expect(sourceAudit.details).not.toHaveProperty('currencyMismatchAccepted');
@@ -6556,6 +6567,37 @@ describe('W06: AI reply authorisation in the comment writers', () => {
     expect(valuesMock.mock.calls[0]![0]).toMatchObject({
       replyIntentId: INTENT, agentRunId: 'run-1', isPublic: true, originPrincipalKind: 'ai_agent', originPrincipalId: 'agent-1', userId: null,
     });
+  });
+
+  // W07 (#4176, W00 C7/C8): the AI reply carries its source draft and the
+  // `reply` note purpose, and its event names the intent so the notify worker
+  // recognises it without reading ticket_comments.
+  it('W07: sourceDraftId and aiNotePurpose ride with the intent; the event carries aiReplyIntentId', async () => {
+    dbMocks.selectResult.mockResolvedValue([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'new', firstResponseAt: null }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic: true, originPrincipalKind: 'ai_agent', originPrincipalId: 'agent-1' }]);
+    const DRAFT = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    await addTicketComment('t-1', { content: 'Hi\n\nAI', isPublic: true, replyIntentId: INTENT, sourceDraftId: DRAFT, aiNotePurpose: 'reply' }, aiActor);
+    expect(valuesMock.mock.calls[0]![0]).toMatchObject({ replyIntentId: INTENT, sourceDraftId: DRAFT, aiNotePurpose: 'reply' });
+    expect(emitMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'ticket.commented',
+      payload: { commentId: 'c-1', isPublic: true, aiReplyIntentId: INTENT },
+    }));
+  });
+
+  it.each([
+    ['sourceDraftId', { sourceDraftId: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' }],
+    ['aiNotePurpose', { aiNotePurpose: 'reply' as const }],
+  ])('W07: %s without replyIntentId is 400 REPLY_INTENT_NOT_ALLOWED before any write', async (_n, extra) => {
+    const err = await addTicketComment('t-1', { content: 'On it', isPublic: true, ...extra }, userActor).catch((e) => e);
+    expect(err).toMatchObject({ status: 400, code: 'REPLY_INTENT_NOT_ALLOWED' });
+    expect(valuesMock).not.toHaveBeenCalled();
+  });
+
+  it('W07: a technician comment event carries no aiReplyIntentId', async () => {
+    dbMocks.selectResult.mockResolvedValue([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'new', firstResponseAt: null }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic: true, originPrincipalKind: 'user', originPrincipalId: null }]);
+    await addTicketComment('t-1', { content: 'On it', isPublic: true }, userActor);
+    expect(emitMock).toHaveBeenCalledWith(expect.objectContaining({ payload: { commentId: 'c-1', isPublic: true } }));
   });
 
   it('a technician comment carries no reply reference and still stamps first response', async () => {

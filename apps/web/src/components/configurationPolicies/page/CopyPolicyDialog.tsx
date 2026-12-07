@@ -4,6 +4,7 @@ import { Copy, Info, Loader2 } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
 import { ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { useFeatureAvailable } from '../../../lib/featureMaturity';
 import { Dialog } from '../../shared/Dialog';
 import { showToast } from '../../shared/Toast';
 import PolicyLinkSelector from '../featureTabs/PolicyLinkSelector';
@@ -69,6 +70,7 @@ type PreviewState = { status: 'idle' } | { status: 'loading' } | { status: 'done
 export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
   const { open, onClose, source, organizations, creator } = props;
   useTranslation(['policies', 'common']);
+  const { available: hpCollectionAvailable } = useFeatureAvailable('hp_warranty_collection');
   const titleId = useId();
   const [name, setName] = useState(() => i18n.t('policies:configurationPolicies.copyPolicy.defaultName', { name: source.name }));
   const [owner, setOwner] = useState<OwnerChoice>(() => initialOwnerFor(props));
@@ -137,7 +139,7 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
       // The same for a notice, in the dialog's own words.
       const noticed = new Set(shownPreview ? shownPreview.notices.map((n) => `${n.featureType}:${n.code}`) : []);
       for (const notice of notices.filter((n) => !noticed.has(`${n.featureType}:${n.code}`))) {
-        showToast({ type: 'warning', message: `${configFeatureLabel(notice.featureType)}: ${noticeText(notice)}` });
+        showToast({ type: 'warning', message: `${configFeatureLabel(notice.featureType)}: ${noticeText(notice, hpCollectionAvailable)}` });
       }
       onClose();
       void navigateTo(`/configuration-policies/${policyId}`);
@@ -224,7 +226,7 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
           )}
         </div>
 
-        <CopyPreviewPanel preview={preview} needsOrganization={!body && owner.kind === 'org'} />
+        <CopyPreviewPanel preview={preview} needsOrganization={!body && owner.kind === 'org'} hpCollectionAvailable={hpCollectionAvailable} />
 
         <div className="flex justify-end gap-2 pt-2">
           <button
@@ -250,7 +252,7 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
   );
 }
 
-function CopyPreviewPanel({ preview, needsOrganization }: { preview: PreviewState; needsOrganization: boolean }) {
+function CopyPreviewPanel({ preview, needsOrganization, hpCollectionAvailable }: { preview: PreviewState; needsOrganization: boolean; hpCollectionAvailable: boolean }) {
   if (needsOrganization) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="config-policy-copy-needs-org">
@@ -314,7 +316,7 @@ function CopyPreviewPanel({ preview, needsOrganization }: { preview: PreviewStat
               <li key={`${notice.featureType}:${notice.code}`}>
                 <span className="font-medium">{configFeatureLabel(notice.featureType)}</span>
                 {': '}
-                <span className="text-muted-foreground">{noticeText(notice)}</span>
+                <span className="text-muted-foreground">{noticeText(notice, hpCollectionAvailable)}</span>
               </li>
             ))}
           </ul>
@@ -324,7 +326,14 @@ function CopyPreviewPanel({ preview, needsOrganization }: { preview: PreviewStat
   );
 }
 
-/** One text per notice code, shown by the dry run and by the real copy alike. */
-function noticeText(notice: CopyNotice): string {
+/**
+ * One text per notice code, shown by the dry run and by the real copy alike.
+ * The licence notice tells the user to tick the HP switch in the copy; while that
+ * feature is not previewed the switch is not shown, so it says only that the copy is switched off.
+ */
+function noticeText(notice: CopyNotice, hpCollectionAvailable: boolean): string {
+  if (notice.code === 'consent_required' && !hpCollectionAvailable) {
+    return i18n.t('policies:configurationPolicies.copyPolicy.notices.consent_required_not_offered');
+  }
   return i18n.t(/* i18n-dynamic */ `policies:configurationPolicies.copyPolicy.notices.${notice.code}`);
 }

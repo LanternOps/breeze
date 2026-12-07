@@ -22,7 +22,7 @@ it('W16 PR A (#6786): both launch tools land in the lazy ai block; the always-on
   // `patching` stays about patches, not agents (plan Budget: the alternative was measured and rejected).
   expect(renderDomainBlock('patching', names)).not.toContain('run_patch_plan');
   // No vocabulary change: PR A adds tools to a domain that already has some, so B1 cannot move (W19-D1).
-  expect(B1).toBe(2551);
+  expect(B1).toBe(2528);
   expect(bytes(aiBlock)).toBeLessThan(2048);
   expect(largestBlock).toBeLessThan(2048);
   for (const turn of [alertTurn, orgTurn, deviceTurn]) expect(turn).toBeLessThan(7040);

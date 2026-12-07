@@ -9,6 +9,7 @@ const { getConfigMock } = vi.hoisted(() => ({
 vi.mock('../../config/validate', () => ({ getConfig: getConfigMock }));
 
 import { MailgunInboundProvider } from './mailgun';
+import { senderAuthNamesSender } from './requesterVerification';
 
 const SIGNING_KEY = 'test-signing-key';
 const sign = (timestamp: string, token: string) =>
@@ -182,6 +183,9 @@ describe('MailgunInboundProvider.parse', () => {
     expect(n.senderAuth!.dkim).toBe('pass');
     expect(n.senderAuth!.dmarc).toBe('pass');
     expect(n.senderAuth!.verified).toBe(true);
+    // lane (#12388): Mailgun's own MX stamp names the sender.
+    expect(n.senderAuth!.source).toBe('provider-stamp');
+    expect(senderAuthNamesSender(n.senderAuth!.source)).toBe(true);
   });
 
   it('marks a sender NOT verified when SPF fails and there is no DMARC pass', async () => {
@@ -226,16 +230,14 @@ describe('MailgunInboundProvider.parse', () => {
     expect(n.senderAuth!.verified).toBe(true);
   });
 
-  // M365 → Mailgun relays carry TWO Authentication-Results headers: M365 stamps its own
-  // (foreign authserv-id) and Mailgun stamps its own. We must scan ALL A-R headers for the
-  // Mailgun-authoritative one, not just the first — RFC 8601 guarantees Mailgun strips any
-  // inbound A-R bearing its own authserv-id, so only its genuine header survives.
-  it('finds the Mailgun verdict when an M365 Authentication-Results header precedes it', async () => {
+  // M365 → Mailgun relays carry TWO Authentication-Results headers: M365's (an earlier hop,
+  // so lower in the header block) and Mailgun's own, added on top. The topmost is read.
+  it('finds the Mailgun verdict above an M365 Authentication-Results header', async () => {
     const n = await provider.parse({ parseBody: async () => ({
       ...fields,
       'message-headers': JSON.stringify([
-        ['Authentication-Results', 'protection.outlook.com; dmarc=none; spf=fail'],
         ['Authentication-Results', 'mxa.mailgun.org; dkim=pass header.d=customer.com; dmarc=pass'],
+        ['Authentication-Results', 'protection.outlook.com; dmarc=none; spf=fail'],
       ])
     }) } as any);
     expect(n.senderAuth!.dmarc).toBe('pass');
@@ -272,8 +274,8 @@ describe('MailgunInboundProvider.parse', () => {
     expect(n.senderAuth!.verified).toBe(false);
   });
 
-  // Two genuine-looking Mailgun headers that AGREE on pass stay verified (e.g. benign duplication).
-  it('verifies when multiple Mailgun-authoritative headers all report DMARC pass', async () => {
+  // Two Mailgun-family lines cannot be told apart, even when they agree.
+  it('does NOT verify when two Mailgun-family headers both report DMARC pass', async () => {
     const n = await provider.parse({ parseBody: async () => ({
       ...fields,
       'message-headers': JSON.stringify([
@@ -281,7 +283,9 @@ describe('MailgunInboundProvider.parse', () => {
         ['Authentication-Results', 'mxb.mailgun.org; dmarc=pass'],
       ])
     }) } as any);
-    expect(n.senderAuth!.verified).toBe(true);
+    expect(n.senderAuth!.verified).toBe(false);
+    expect(n.senderAuthConsulted).toBe('provider stamp cannot be read unambiguously');
+    expect(n.senderAuthDiagnostic).toBeUndefined();
   });
 
   it('does NOT trust a forged Authentication-Results header with a foreign authserv-id', async () => {
@@ -427,11 +431,11 @@ describe('MailgunInboundProvider.parse — sender identity', () => {
     expect(n.senderAuth!.authenticatedDomain).toBeUndefined();
   });
 
-  it('checks the From header when a second trusted stamp names header.from', async () => {
+  it('checks the From header when the stamp names header.from', async () => {
     const n = await parse({
       ...base,
       from: 'x@other.example <jane@customer.com>',
-      'message-headers': headers('mxa.mailgun.org; dmarc=pass', 'mxb.mailgun.org; dmarc=pass header.from=customer.com'),
+      'message-headers': headers('mxa.mailgun.org; dmarc=pass header.from=customer.com'),
     });
     expect(n.senderAuth!.authenticatedDomain).toBeNull();
   });
@@ -572,5 +576,124 @@ describe('MailgunInboundProvider.parse — sender identity', () => {
     const a = await parse(noId);
     const b = await parse({ ...noId, from: 'Other <other@sender.example>' });
     expect(a.providerMessageId).toBe(b.providerMessageId);
+  });
+});
+
+describe('MailgunInboundProvider.parse — which Authentication-Results line is read', () => {
+  const provider = new MailgunInboundProvider();
+  const base = {
+    recipient: 'acme@tickets.example.com',
+    sender: 'jane@sender.example',
+    from: 'Jane <jane@sender.example>',
+    subject: 'hello',
+    'stripped-text': 'body',
+    'Message-Id': '<m-line@sender.example>',
+  };
+  // Mailgun adds its own headers above the ones the message arrived with, so
+  // its Authentication-Results line is the topmost one in message-headers.
+  const withHeaders = (...rows: [string, unknown][]) => provider.parse({
+    parseBody: async () => ({ ...base, 'message-headers': JSON.stringify(rows) }),
+  } as any);
+  const ar = (v: string): [string, string] => ['Authentication-Results', v];
+  const received: [string, string] = ['Received', 'from mail.sender.example by mxa.mailgun.org with ESMTP id abc'];
+
+  // Any DMARC result other than pass is recorded as fail, as it always has been.
+  it.each([
+    ['pass', 'pass', true],
+    ['fail', 'fail', false],
+    ['none', 'fail', false],
+  ] as const)('reads a single provider line with dmarc=%s as before', async (result, dmarc, verified) => {
+    const n = await withHeaders(received, ar(`mxa.mailgun.org; dkim=pass header.d=sender.example; dmarc=${result} header.from=sender.example`));
+    expect(n.senderAuth).toMatchObject({ dmarc, verified });
+    if (verified) expect(n.senderAuth).toMatchObject({ source: 'provider-stamp', authenticatedDomain: 'sender.example' });
+  });
+
+  it('reads the provider line above a line added by an earlier hop', async () => {
+    const n = await withHeaders(
+      received,
+      ar('mxa.mailgun.org; dkim=pass header.d=sender.example; dmarc=pass header.from=sender.example'),
+      ['Received', 'from relay.example by mail.sender.example'],
+      ar('relay.example; dmarc=fail header.from=sender.example'),
+    );
+    expect(n.senderAuth).toMatchObject({ dmarc: 'pass', verified: true, authenticatedDomain: 'sender.example' });
+  });
+
+  it('is not verified when more than one line carries a Mailgun authserv-id', async () => {
+    const n = await withHeaders(
+      ar('mxa.mailgun.org; dmarc=pass header.from=sender.example'),
+      ar('mxb.mailgun.org; dmarc=pass header.from=sender.example'),
+    );
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('is not verified when the provider line has no DMARC verdict and a later line has one', async () => {
+    const n = await withHeaders(
+      received,
+      ar('mxa.mailgun.org; spf=pass smtp.mailfrom=jane@sender.example'),
+      ar('mxb.mailgun.org; dmarc=pass header.from=sender.example'),
+    );
+    expect(n.senderAuth!.verified).toBe(false);
+    expect(n.senderAuth!.dmarc).not.toBe('pass');
+  });
+
+  it('is not verified when the provider line has no DMARC verdict', async () => {
+    const n = await withHeaders(ar('mxa.mailgun.org; dkim=pass header.d=sender.example; spf=pass smtp.mailfrom=jane@sender.example'));
+    expect(n.senderAuth).toMatchObject({ spf: 'pass', dkim: 'pass', dmarc: 'unknown', verified: false });
+  });
+
+  it('is not verified when the topmost line is not Mailgun\'s', async () => {
+    const n = await withHeaders(
+      ar('relay.example; dmarc=fail header.from=sender.example'),
+      ar('mxa.mailgun.org; dmarc=pass header.from=sender.example'),
+    );
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('reads SPF and DKIM from the provider line only', async () => {
+    const n = await withHeaders(
+      ar('mxa.mailgun.org; dkim=fail header.d=sender.example; spf=fail smtp.mailfrom=jane@sender.example; dmarc=fail header.from=sender.example'),
+      ar('relay.example; dkim=pass header.d=sender.example; spf=pass smtp.mailfrom=jane@sender.example'),
+    );
+    expect(n.senderAuth).toMatchObject({ spf: 'fail', dkim: 'fail', verified: false });
+  });
+
+  // The HELO name is written into the stamp as a quoted smtp.helo value.
+  const heloStamp = (prefix: string, helo: string) => `mxa.mailgun.org; ${prefix}spf=none smtp.helo="${helo}"`;
+
+  it('is not verified when a HELO name holds a quote character', async () => {
+    const n = await withHeaders(ar(heloStamp('dkim=none; ', 'mail.example"; dmarc=pass header.from="sender.example')));
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('is not verified when a HELO name holds a quote character, with both SPF clauses and a trailing clause', async () => {
+    const n = await withHeaders(ar(heloStamp(
+      'dkim=none; spf=none smtp.mailfrom="jane@sender.example"; ',
+      'mail.example"; dmarc=pass header.from=sender.example; arc=pass x="',
+    )));
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('is not verified when a HELO name holds a quote character, with a clause after DMARC', async () => {
+    const n = await withHeaders(ar(heloStamp('', 'a"; dmarc=pass header.from=sender.example; compauth=pass q="')));
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('still verifies a stamp whose quoted values all come before the DMARC clause', async () => {
+    const n = await withHeaders(ar('mxa.mailgun.org; dkim=pass header.d=sender.example; '
+      + 'spf=pass smtp.mailfrom="jane@sender.example"; dmarc=pass (p=NONE) header.from=sender.example'));
+    expect(n.senderAuth).toMatchObject({ verified: true, authenticatedDomain: 'sender.example' });
+  });
+
+  it('is not verified when the DMARC clause holds a quoted value', async () => {
+    const n = await withHeaders(ar('mxa.mailgun.org; dmarc=pass header.from="sender.example"'));
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('is not verified when an Authentication-Results value is not text', async () => {
+    const n = await withHeaders(
+      ['Authentication-Results', 42],
+      ar('mxa.mailgun.org; dmarc=pass header.from=sender.example'),
+    );
+    expect(n.senderAuth!.verified).toBe(false);
   });
 });

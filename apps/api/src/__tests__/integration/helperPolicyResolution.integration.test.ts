@@ -87,6 +87,49 @@ async function seedBase(): Promise<BaseFixture> {
 }
 
 describe('helper policy resolution (dual-axis + disabled precedence)', () => {
+  // #13016: the two settings the report named, set at partner level and then
+  // overridden at org level, resolve to the values the device must receive.
+  runDb('showDeviceInfo and portalUrl resolve from a partner policy, then an org override (#13016)', async () => {
+    const { partnerId, orgId, deviceId } = await seedBase();
+
+    async function addPolicy(
+      owner: { orgId: string | null; partnerId: string | null },
+      level: 'partner' | 'organization',
+      targetId: string,
+      inlineSettings: Record<string, unknown>,
+    ) {
+      await withSystemDbAccessContext(async () => {
+        const [policy] = await db
+          .insert(configurationPolicies)
+          .values({ name: `hpr-${level}-${Date.now()}`, status: 'active', ...owner })
+          .returning({ id: configurationPolicies.id });
+        if (!policy) throw new Error('policy insert failed');
+        await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy.id, featureType: 'helper', inlineSettings });
+        await db.insert(configPolicyAssignments).values({ configPolicyId: policy.id, level, targetId });
+      });
+    }
+
+    const assist = {
+      assistantEnabled: false, firstTab: 'computer', firstRunNotice: true,
+      customLinks: [{ label: 'Status', url: 'https://status.example.test' }],
+    };
+    await addPolicy({ orgId: null, partnerId }, 'partner', partnerId, {
+      ...assist,
+      enabled: true, showDeviceInfo: false, portalUrl: 'https://partner.example.test',
+    });
+    const fromPartner = await withSystemDbAccessContext(() => resolveDeviceHelperSettings(deviceId));
+    expect(fromPartner).toMatchObject({ ...assist, enabled: true, showDeviceInfo: false, portalUrl: 'https://partner.example.test' });
+
+    await addPolicy({ orgId, partnerId: null }, 'organization', orgId, {
+      enabled: true, showDeviceInfo: true, portalUrl: 'https://org.example.test',
+    });
+    const fromOrg = await withSystemDbAccessContext(() => resolveDeviceHelperSettings(deviceId));
+    expect(fromOrg).toMatchObject({
+      enabled: true, showDeviceInfo: true, portalUrl: 'https://org.example.test',
+      assistantEnabled: true, firstTab: 'home', firstRunNotice: false, customLinks: [],
+    });
+  });
+
   runDb('resolves a PARTNER-OWNED helper policy assigned at partner level (bug 1)', async () => {
     const { partnerId, deviceId } = await seedBase();
 

@@ -9,7 +9,7 @@ import type { AiNotePurpose, DeviceLinkSource, RequesterVerification } from '@br
 
 export const ticketStatusEnum = pgEnum('ticket_status', ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPriorityEnum = pgEnum('ticket_priority', ['low', 'normal', 'high', 'urgent']);
-export const ticketSourceEnum = pgEnum('ticket_source', ['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+export const ticketSourceEnum = pgEnum('ticket_source', ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
 // Spec #5573 §4.8: planned work (service deliverables, project tasks) is typed, not tagged.
 export const ticketWorkKindEnum = pgEnum('ticket_work_kind', ['support', 'deliverable', 'project_task']);
 // #7900: fixed ITIL classification (what the ticket is ABOUT). A separate axis
@@ -450,6 +450,8 @@ export const ticketComments = pgTable('ticket_comments', {
   ticketId: uuid('ticket_id').notNull().references(() => tickets.id, { onDelete: 'cascade' }),
   portalUserId: uuid('portal_user_id').references(() => portalUsers.id, { onDelete: 'set null' }),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  // The SQL migration enforces uniqueness per ticket for non-null reply nonces.
+  clientNonce: uuid('client_nonce'),
   authorName: varchar('author_name', { length: 255 }),
   authorType: varchar('author_type', { length: 50 }),
   content: text('content').notNull(),
@@ -567,6 +569,15 @@ export const ticketComments = pgTable('ticket_comments', {
   // The partial unique index ticket_comments_reply_intent_uq (built
   // CONCURRENTLY by 2027-02-09-100610) is SQL-only, like the others above.
   replyIntentId: uuid('reply_intent_id'),
+  // AI-run helpdesk loop W05 (#4176, W00 C5, 2027-02-11-100500): the contact
+  // an emailed comment's authenticated (`verified`) sender matched at intake,
+  // through a read-only match that never creates a contact. An identity
+  // stamp, not a grant of trust (ticketWorkRequester.ts decides). FK
+  // ticket_comments_sender_contact_id_fkey -> contacts (ON DELETE SET NULL;
+  // added NOT VALID, validated by 2027-02-11-100520) and the partial index
+  // ticket_comments_sender_contact_idx (2027-02-11-100510) are SQL-only,
+  // like the columns above.
+  senderContactId: uuid('sender_contact_id'),
 });
 
 export const assetCheckouts = pgTable('asset_checkouts', {

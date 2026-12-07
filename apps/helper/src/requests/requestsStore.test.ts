@@ -1,0 +1,531 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../lib/helperFetch', () => ({ helperRequest: vi.fn() }));
+vi.mock('./windowShowing', () => ({ windowShowing: vi.fn(async () => true), onWindowShown: vi.fn(() => () => {}) }));
+vi.mock('../stores/chatStore', () => {
+  const state = { agentConfig: { api_url: 'https://api.example.test/', agent_id: 'a1' } };
+  return { useChatStore: Object.assign(() => state, { getState: () => state }) };
+});
+
+import { helperRequest } from '../lib/helperFetch';
+import { windowShowing } from './windowShowing';
+import { summary, thread } from './testFixtures';
+import {
+  REPLY_DRAFTS_KEY,
+  REQUEST_DRAFT_KEY,
+  REQUEST_TIMEOUT_MS,
+  resetRequestsForTests,
+  useRequestsStore,
+} from './requestsStore';
+
+const API = 'https://api.example.test/api/v1/helper/requests';
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+
+type Call = { url: string; method: string; body: unknown };
+const calls = (): Call[] =>
+  vi.mocked(helperRequest).mock.calls.map(([, url, opts]) => ({
+    url,
+    method: opts.method ?? 'GET',
+    body: opts.body ? JSON.parse(opts.body) : undefined,
+  }));
+
+const reply = (status: number, body: unknown = {}) => ({ ok: status >= 200 && status < 300, status, body: JSON.stringify(body) });
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  resetRequestsForTests();
+  vi.mocked(helperRequest).mockReset();
+  vi.mocked(windowShowing).mockReset().mockResolvedValue(true);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** A response the test releases when it chooses. */
+function deferred() {
+  let release!: (v: unknown) => void;
+  const promise = new Promise((r) => (release = r));
+  return { promise, release };
+}
+const viewing = (id: string) => useRequestsStore.setState({ view: { kind: 'thread', id } });
+const replyErr = (id: string) => useRequestsStore.getState().replyState[id]?.error ?? null;
+
+describe('the request draft', () => {
+  it('lives in sessionStorage with a nonce until a send succeeds', () => {
+    useRequestsStore.getState().setDraft({ text: 'Printer', blocking: true, contactHint: 'ext. 214' });
+    const stored = JSON.parse(sessionStorage.getItem(REQUEST_DRAFT_KEY)!);
+    expect(stored).toMatchObject({ text: 'Printer', blocking: true, contactHint: 'ext. 214' });
+    expect(stored.clientNonce).toMatch(/^[0-9a-f-]{36}$/);
+    // A window reload reads it back.
+    resetRequestsForTests({ keepStorage: true });
+    expect(useRequestsStore.getState().draft).toEqual(stored);
+  });
+
+  it('the form sends text, blocking and contact hint with a nonce and lands in the new thread', async () => {
+    useRequestsStore.getState().show({ kind: 'form' });
+    useRequestsStore.getState().setDraft({ text: 'The printer is offline.', blocking: true, contactHint: ' ext. 214 ' });
+    const nonce = useRequestsStore.getState().draft.clientNonce;
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(201, summary()))
+      .mockResolvedValueOnce(reply(200, thread()));
+    await useRequestsStore.getState().send();
+    expect(calls()[0]).toEqual({
+      url: API,
+      method: 'POST',
+      body: { entryPoint: 'form', text: 'The printer is offline.', blocking: true, contactHint: 'ext. 214', clientNonce: nonce },
+    });
+    expect(calls()[1]).toMatchObject({ url: `${API}/${A}`, method: 'GET' });
+    const s = useRequestsStore.getState();
+    expect(s.view).toEqual({ kind: 'thread', id: A });
+    expect(s.thread?.request.id).toBe(A);
+    expect(s.requests?.[0]?.id).toBe(A);
+    expect(sessionStorage.getItem(REQUEST_DRAFT_KEY)).toBeNull();
+    expect(s.draft.text).toBe('');
+    expect(s.draft.clientNonce).not.toBe(nonce);
+  });
+
+  it('omits an empty contact hint', async () => {
+    useRequestsStore.getState().setDraft({ text: 'Help', blocking: false, contactHint: '   ' });
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(201, summary())).mockResolvedValueOnce(reply(200, thread()));
+    await useRequestsStore.getState().send();
+    expect(calls()[0]!.body).not.toHaveProperty('contactHint');
+    expect((calls()[0]!.body as { blocking: boolean }).blocking).toBe(false);
+  });
+
+  it('a failed send keeps the draft and the nonce', async () => {
+    useRequestsStore.getState().show({ kind: 'form' });
+    useRequestsStore.getState().setDraft({ text: 'The printer is offline.', blocking: false, contactHint: '' });
+    vi.mocked(helperRequest)
+      .mockRejectedValueOnce(new Error('connection reset'))
+      .mockResolvedValueOnce(reply(201, summary()))
+      .mockResolvedValueOnce(reply(200, thread()));
+    await useRequestsStore.getState().send();
+    let s = useRequestsStore.getState();
+    expect(s.sendError).toBe('network');
+    expect(s.draft.text).toBe('The printer is offline.');
+    expect(JSON.parse(sessionStorage.getItem(REQUEST_DRAFT_KEY)!).text).toBe('The printer is offline.');
+    await useRequestsStore.getState().send();
+    const posts = calls().filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]!.body).toEqual(posts[1]!.body);
+    s = useRequestsStore.getState();
+    expect(s.sendError).toBeNull();
+    expect(s.view).toEqual({ kind: 'thread', id: A });
+  });
+
+  it.each([
+    [reply(429, { error: 'Too many requests' }), 'rate_limited'],
+    [reply(403, { code: 'requests_unavailable' }), 'unavailable'],
+    [reply(409, { code: 'service_management_off' }), 'service_off'],
+    [reply(401, { code: 'principal_required' }), 'reconnecting'],
+    [reply(500, {}), 'failed'],
+  ] as const)('a %o answer sets a specific error and keeps the draft', async (res, kind) => {
+    useRequestsStore.getState().setDraft({ text: 'Help', blocking: true, contactHint: '' });
+    const nonce = useRequestsStore.getState().draft.clientNonce;
+    vi.mocked(helperRequest).mockResolvedValueOnce(res);
+    await useRequestsStore.getState().send();
+    const s = useRequestsStore.getState();
+    expect(s.sendError).toBe(kind);
+    expect(s.draft).toMatchObject({ text: 'Help', blocking: true, clientNonce: nonce });
+  });
+
+  it('a missing per-person credential (nothing sent) reads as reconnecting', async () => {
+    useRequestsStore.getState().setDraft({ text: 'Help', blocking: true, contactHint: '' });
+    vi.mocked(helperRequest).mockRejectedValueOnce('principal_unavailable');
+    await useRequestsStore.getState().send();
+    expect(useRequestsStore.getState().sendError).toBe('reconnecting');
+    expect(useRequestsStore.getState().draft.text).toBe('Help');
+  });
+
+  it('does not send without text and a Yes or No', async () => {
+    useRequestsStore.getState().setDraft({ text: 'Help', blocking: null, contactHint: '' });
+    await useRequestsStore.getState().send();
+    useRequestsStore.getState().setDraft({ text: '  ', blocking: true });
+    await useRequestsStore.getState().send();
+    expect(helperRequest).not.toHaveBeenCalled();
+  });
+
+  it('a second send while one is in flight sends nothing', async () => {
+    useRequestsStore.getState().setDraft({ text: 'Help', blocking: true, contactHint: '' });
+    let release!: (v: unknown) => void;
+    vi.mocked(helperRequest).mockImplementationOnce(() => new Promise((r) => (release = r as (v: unknown) => void)));
+    const first = useRequestsStore.getState().send();
+    await useRequestsStore.getState().send();
+    release(reply(500));
+    await first;
+    expect(helperRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('text typed while a send is in flight is kept with a new nonce', async () => {
+    useRequestsStore.getState().setDraft({ text: 'Printer', blocking: true, contactHint: '' });
+    const nonce = useRequestsStore.getState().draft.clientNonce;
+    const d = deferred();
+    vi.mocked(helperRequest).mockReturnValueOnce(d.promise as never).mockResolvedValueOnce(reply(200, thread()));
+    const sending = useRequestsStore.getState().send();
+    useRequestsStore.getState().setDraft({ text: 'Printer. Also the scanner.' });
+    d.release(reply(201, summary()));
+    await sending;
+    const s = useRequestsStore.getState();
+    expect(s.draft.text).toBe('Printer. Also the scanner.');
+    expect(s.draft.clientNonce).not.toBe(nonce);
+    expect(JSON.parse(sessionStorage.getItem(REQUEST_DRAFT_KEY)!).text).toBe('Printer. Also the scanner.');
+  });
+
+  it('a 200 replay of an earlier send lands in that thread like a 201', async () => {
+    useRequestsStore.getState().show({ kind: 'form' });
+    useRequestsStore.getState().setDraft({ text: 'Printer', blocking: true, contactHint: '' });
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(200, summary())).mockResolvedValueOnce(reply(200, thread()));
+    await useRequestsStore.getState().send();
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id: A });
+    expect(sessionStorage.getItem(REQUEST_DRAFT_KEY)).toBeNull();
+  });
+
+  it('discardDraft clears the stored draft and starts a new nonce', () => {
+    useRequestsStore.getState().setDraft({ text: 'Help', blocking: true });
+    const nonce = useRequestsStore.getState().draft.clientNonce;
+    useRequestsStore.getState().discardDraft();
+    expect(sessionStorage.getItem(REQUEST_DRAFT_KEY)).toBeNull();
+    expect(useRequestsStore.getState().draft).toMatchObject({ text: '', blocking: null, contactHint: '' });
+    expect(useRequestsStore.getState().draft.clientNonce).not.toBe(nonce);
+  });
+});
+
+describe('the list', () => {
+  it('loads the summaries', async () => {
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(200, { requests: [summary(), summary({ id: B, state: 'done' })] }));
+    await useRequestsStore.getState().load();
+    expect(calls()[0]).toMatchObject({ url: API, method: 'GET' });
+    expect(useRequestsStore.getState().requests?.map((r) => r.state)).toEqual(['open', 'done']);
+    expect(useRequestsStore.getState().listError).toBeNull();
+  });
+
+  it('keeps the last list when a refresh fails', async () => {
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(200, { requests: [summary()] })).mockRejectedValueOnce(new Error('down'));
+    await useRequestsStore.getState().load();
+    await useRequestsStore.getState().load();
+    expect(useRequestsStore.getState().requests).toHaveLength(1);
+    expect(useRequestsStore.getState().listError).toBe('network');
+  });
+});
+
+describe('replies', () => {
+  it('a reply keeps its draft and nonce per request until it is accepted', async () => {
+    useRequestsStore.getState().setReplyDraft(A, 'Yes, orange light');
+    const nonce = useRequestsStore.getState().replyDrafts[A]!.clientNonce;
+    expect(JSON.parse(sessionStorage.getItem(REPLY_DRAFTS_KEY)!)[A]).toEqual({ body: 'Yes, orange light', clientNonce: nonce });
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(429))
+      .mockResolvedValueOnce(reply(201, { comment: { id: 'c2' } }))
+      .mockResolvedValueOnce(reply(200, thread()));
+    await useRequestsStore.getState().reply(A);
+    expect(replyErr(A)).toBe('rate_limited');
+    expect(useRequestsStore.getState().replyDrafts[A]).toEqual({ body: 'Yes, orange light', clientNonce: nonce });
+    await useRequestsStore.getState().reply(A);
+    const posts = calls().filter((c) => c.method === 'POST');
+    expect(posts.map((p) => p.url)).toEqual([`${API}/${A}/replies`, `${API}/${A}/replies`]);
+    expect(posts[0]!.body).toEqual({ body: 'Yes, orange light', clientNonce: nonce });
+    expect(posts[1]!.body).toEqual(posts[0]!.body);
+    expect(useRequestsStore.getState().replyDrafts[A]).toBeUndefined();
+    expect(replyErr(A)).toBeNull();
+  });
+
+  it('a folded reply preserves the draft and retries the same body and nonce on the head', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'Still broken');
+    const nonce = useRequestsStore.getState().replyDrafts[A]!.clientNonce;
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: B }) }))
+      .mockResolvedValueOnce(reply(201, { comment: { id: 'c9' } }))
+      .mockResolvedValueOnce(reply(200, thread({ id: B })));
+    await useRequestsStore.getState().reply(A);
+    const posts = calls().filter((c) => c.method === 'POST');
+    expect(posts.map((p) => p.url)).toEqual([`${API}/${A}/replies`, `${API}/${B}/replies`]);
+    expect(posts[1]!.body).toEqual({ body: 'Still broken', clientNonce: nonce });
+    const s = useRequestsStore.getState();
+    expect(s.view).toEqual({ kind: 'thread', id: B });
+    expect(s.thread?.request.id).toBe(B);
+    expect(s.replyDrafts[A]).toBeUndefined();
+    expect(s.replyDrafts[B]).toBeUndefined();
+  });
+
+  it('a second move is not followed: the draft stays on the head and the person can retry', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'Still broken');
+    const nonce = useRequestsStore.getState().replyDrafts[A]!.clientNonce;
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: B }) }))
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: A }) }))
+      .mockResolvedValueOnce(reply(200, thread({ id: B })));
+    await useRequestsStore.getState().reply(A);
+    expect(calls().filter((c) => c.method === 'POST')).toHaveLength(2);
+    const s = useRequestsStore.getState();
+    expect(replyErr(B)).toBe('moved');
+    expect(s.replyDrafts[B]).toEqual({ body: 'Still broken', clientNonce: nonce });
+    // The head is on screen, so the kept draft is where the person sees it.
+    expect(s.view).toEqual({ kind: 'thread', id: B });
+  });
+
+  it('a reply on a closed request lands in the continuation thread', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'It broke again');
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(201, { request: summary({ id: B }) }))
+      .mockResolvedValueOnce(reply(200, thread({ id: B })));
+    await useRequestsStore.getState().reply(A);
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id: B });
+    expect(useRequestsStore.getState().replyDrafts[A]).toBeUndefined();
+  });
+
+  it('a nonce conflict keeps the text and the nonce, refetches the conversation and says it may already be sent', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'Hello');
+    const nonce = useRequestsStore.getState().replyDrafts[A]!.clientNonce;
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(409, { code: 'nonce_conflict' }))
+      .mockResolvedValueOnce(reply(200, thread()));
+    await useRequestsStore.getState().reply(A);
+    expect(useRequestsStore.getState().replyDrafts[A]).toEqual({ body: 'Hello', clientNonce: nonce });
+    expect(replyErr(A)).toBe('maybe_sent');
+    expect(calls()[1]).toMatchObject({ method: 'GET', url: `${API}/${A}` });
+  });
+
+  it('text typed while a reply is in flight is kept with a new nonce', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'First');
+    const nonce = useRequestsStore.getState().replyDrafts[A]!.clientNonce;
+    const d = deferred();
+    vi.mocked(helperRequest).mockReturnValueOnce(d.promise as never).mockResolvedValueOnce(reply(200, thread()));
+    const sending = useRequestsStore.getState().reply(A);
+    useRequestsStore.getState().setReplyDraft(A, 'First and more');
+    d.release(reply(201, { comment: { id: 'c2' } }));
+    await sending;
+    const kept = useRequestsStore.getState().replyDrafts[A]!;
+    expect(kept.body).toBe('First and more');
+    expect(kept.clientNonce).not.toBe(nonce);
+  });
+
+  it('leaving the thread during a reply keeps the new view', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'Hi');
+    const d = deferred();
+    vi.mocked(helperRequest).mockReturnValueOnce(d.promise as never).mockResolvedValue(reply(200, thread()));
+    const sending = useRequestsStore.getState().reply(A);
+    useRequestsStore.getState().show({ kind: 'form' });
+    d.release(reply(201, { comment: { id: 'c2' } }));
+    await sending;
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'form' });
+    expect(calls().filter((c) => c.method === 'GET')).toHaveLength(0);
+  });
+
+  it('a reply error on one request is not shown on another, and does not block it', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'Hi');
+    useRequestsStore.getState().setReplyDraft(B, 'Other');
+    const d = deferred();
+    vi.mocked(helperRequest).mockReturnValueOnce(d.promise as never);
+    const sending = useRequestsStore.getState().reply(A);
+    expect(useRequestsStore.getState().replyState[A]?.replying).toBe(true);
+    expect(useRequestsStore.getState().replyState[B]?.replying ?? false).toBe(false);
+    viewing(B);
+    d.release(reply(429));
+    await sending;
+    expect(replyErr(A)).toBe('rate_limited');
+    expect(replyErr(B)).toBeNull();
+  });
+
+  it('a moved reply draft is added to the head draft, not over it', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(B, 'Head text');
+    const headNonce = useRequestsStore.getState().replyDrafts[B]!.clientNonce;
+    useRequestsStore.getState().setReplyDraft(A, 'Moved text');
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: B }) }))
+      .mockResolvedValueOnce(reply(500))
+      .mockResolvedValueOnce(reply(200, thread({ id: B })));
+    await useRequestsStore.getState().reply(A);
+    expect(useRequestsStore.getState().replyDrafts[B]).toEqual({ body: 'Head text\n\nMoved text', clientNonce: headNonce });
+    expect(useRequestsStore.getState().replyDrafts[A]).toBeUndefined();
+  });
+
+  it('a moved reply that is delivered leaves the head draft as it was', async () => {
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(B, 'Head text');
+    useRequestsStore.getState().setReplyDraft(A, 'Moved text');
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: B }) }))
+      .mockResolvedValueOnce(reply(201, { comment: { id: 'c3' } }))
+      .mockResolvedValueOnce(reply(200, thread({ id: B })));
+    await useRequestsStore.getState().reply(A);
+    expect(useRequestsStore.getState().replyDrafts[B]?.body).toBe('Head text');
+    const posts = calls().filter((c) => c.method === 'POST');
+    expect((posts[1]!.body as { body: string }).body).toBe('Moved text');
+  });
+});
+
+describe('what the person is looking at', () => {
+  it('out-of-order thread answers show the request opened last', async () => {
+    const a = deferred();
+    vi.mocked(helperRequest).mockImplementation(async (_c, url) =>
+      url.endsWith(A) ? ((await a.promise) as never) : reply(200, thread({ id: B })),
+    );
+    const first = useRequestsStore.getState().open(A);
+    await useRequestsStore.getState().open(B);
+    a.release(reply(200, thread({ id: A })));
+    await first;
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id: B });
+    expect(useRequestsStore.getState().thread?.request.id).toBe(B);
+  });
+
+  it('a request that is gone (404) says so', async () => {
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(404, { error: 'Request not found' }));
+    await useRequestsStore.getState().open(A);
+    expect(useRequestsStore.getState().threadError).toBe('gone');
+  });
+});
+
+describe('timeouts', () => {
+  it('a send with no answer times out to a network error, keeps the draft and nonce, and ignores a late answer', async () => {
+    vi.useFakeTimers();
+    useRequestsStore.getState().setDraft({ text: 'Help', blocking: true, contactHint: '' });
+    const nonce = useRequestsStore.getState().draft.clientNonce;
+    const d = deferred();
+    vi.mocked(helperRequest).mockReturnValueOnce(d.promise as never);
+    const sending = useRequestsStore.getState().send();
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    await sending;
+    let s = useRequestsStore.getState();
+    expect(s.sending).toBe(false);
+    expect(s.sendError).toBe('network');
+    expect(s.draft).toMatchObject({ text: 'Help', clientNonce: nonce });
+    d.release(reply(201, summary()));
+    await vi.advanceTimersByTimeAsync(10);
+    s = useRequestsStore.getState();
+    expect(s.draft).toMatchObject({ text: 'Help', clientNonce: nonce });
+    expect(s.view).toEqual({ kind: 'list' });
+  });
+});
+
+describe('read state', () => {
+  beforeEach(() => useRequestsStore.getState().setThreadOnScreen(true));
+
+  it('marks read through the sequence given and clears the unread mark', async () => {
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(200, { requests: [summary({ unread: true })] }))
+      .mockResolvedValueOnce(reply(200, { readSeq: '3' }));
+    await useRequestsStore.getState().load();
+    await useRequestsStore.getState().markRead(A, '3');
+    expect(calls()[1]).toEqual({ url: `${API}/${A}/read`, method: 'POST', body: { throughSeq: '3' } });
+    expect(useRequestsStore.getState().requests?.[0]?.unread).toBe(false);
+  });
+
+  it('a hidden or minimized window acknowledges nothing', async () => {
+    useRequestsStore.getState().setThreadOnScreen(true);
+    vi.mocked(windowShowing).mockResolvedValue(false);
+    await useRequestsStore.getState().markRead(A, '3');
+    expect(helperRequest).not.toHaveBeenCalled();
+    vi.mocked(windowShowing).mockResolvedValue(true);
+    vi.mocked(helperRequest).mockResolvedValue(reply(200, { readSeq: '3' }));
+    await useRequestsStore.getState().markRead(A, '3');
+    expect(calls()).toEqual([{ url: `${API}/${A}/read`, method: 'POST', body: { throughSeq: '3' } }]);
+  });
+
+  it('does not acknowledge the same sequence twice', async () => {
+    vi.mocked(helperRequest).mockResolvedValue(reply(200, { readSeq: '3' }));
+    await useRequestsStore.getState().markRead(A, '3');
+    await useRequestsStore.getState().markRead(A, '3');
+    expect(helperRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('a folded read displays the head before marking its returned activity sequence read', async () => {
+    viewing(A);
+    useRequestsStore.getState().setThreadOnScreen(true);
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: B, unread: true }) }))
+      .mockResolvedValueOnce(reply(200, thread({ id: B, activitySeq: '7', unread: true })))
+      .mockResolvedValueOnce(reply(200, { readSeq: '7' }));
+    const order: string[] = [];
+    const stop = useRequestsStore.subscribe((s, prev) => {
+      if (s.thread?.request.id === B && prev.thread?.request.id !== B) order.push('displayed');
+    });
+    vi.mocked(helperRequest).mockImplementation(async () => reply(500));
+    await useRequestsStore.getState().markRead(A, '3');
+    stop();
+    const c = calls();
+    expect(c.map((x) => `${x.method} ${x.url}`)).toEqual([
+      `POST ${API}/${A}/read`,
+      `GET ${API}/${B}`,
+      `POST ${API}/${B}/read`,
+    ]);
+    expect(c[2]!.body).toEqual({ throughSeq: '7' });
+    expect(order).toEqual(['displayed']);
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id: B });
+  });
+
+  it('with no thread on screen nothing is acknowledged or displayed', async () => {
+    useRequestsStore.getState().setThreadOnScreen(false);
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: B }) }));
+    await useRequestsStore.getState().markRead(A, '3');
+    expect(helperRequest).not.toHaveBeenCalled();
+  });
+
+  it('a second move on read is not followed', async () => {
+    viewing(A);
+    useRequestsStore.getState().setThreadOnScreen(true);
+    vi.mocked(helperRequest)
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: B }) }))
+      .mockResolvedValueOnce(reply(200, thread({ id: B, activitySeq: '7' })))
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: summary({ id: A }) }));
+    await useRequestsStore.getState().markRead(A, '3');
+    expect(helperRequest).toHaveBeenCalledTimes(3);
+    expect(useRequestsStore.getState().threadError).toBe('moved');
+  });
+});
+
+describe('privacy', () => {
+  it('no request text, subject, number or id reaches a log line or localStorage, from any store action', async () => {
+    const logged: unknown[] = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void logged.push(...args));
+    }
+    const secretSummary = summary({ id: B, subject: 'SECRET-SUBJECT', number: 'T-SECRET' });
+    vi.mocked(helperRequest)
+      // send: refused, then a network failure
+      .mockResolvedValueOnce(reply(500, { error: 'SECRET-TEXT' }))
+      .mockRejectedValueOnce(new Error(`failed ${API}/${A} SECRET-TEXT`))
+      // load
+      .mockRejectedValueOnce(new Error(`failed ${API}`))
+      // open: not found, then refused
+      .mockResolvedValueOnce(reply(404, { error: 'Request not found' }))
+      .mockResolvedValueOnce(reply(500, { error: 'SECRET-SUBJECT' }))
+      // reply: moved, then refused on the head, then the head's thread
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: secretSummary }))
+      .mockResolvedValueOnce(reply(500))
+      .mockResolvedValueOnce(reply(500))
+      // markRead: moved, the head's thread refused
+      .mockResolvedValueOnce(reply(409, { code: 'request_moved', request: secretSummary }))
+      .mockResolvedValueOnce(reply(500))
+      // markRead: refused
+      .mockResolvedValueOnce(reply(500));
+    useRequestsStore.getState().setDraft({ text: 'SECRET-TEXT', blocking: true, contactHint: 'SECRET-HINT' });
+    await useRequestsStore.getState().send();
+    await useRequestsStore.getState().send();
+    await useRequestsStore.getState().load();
+    await useRequestsStore.getState().open(A);
+    await useRequestsStore.getState().open(A);
+    viewing(A);
+    useRequestsStore.getState().setReplyDraft(A, 'SECRET-REPLY');
+    await useRequestsStore.getState().reply(A);
+    viewing(A);
+    useRequestsStore.getState().setThreadOnScreen(true);
+    await useRequestsStore.getState().markRead(A, '3');
+    await useRequestsStore.getState().markRead(A, '4');
+    expect(helperRequest).toHaveBeenCalledTimes(11);
+    const text = JSON.stringify(logged.map((x) => (x instanceof Error ? x.message : x)));
+    for (const secret of ['SECRET', A, B, 'T-1042']) expect(text).not.toContain(secret);
+    expect(JSON.stringify({ ...localStorage })).not.toMatch(/SECRET|1111|2222/);
+  });
+});

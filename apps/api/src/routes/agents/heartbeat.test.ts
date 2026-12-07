@@ -475,8 +475,11 @@ vi.mock('../metrics', () => ({
 // evaluation itself never runs on the request path any more; the handler only
 // hands the device id to the coalescing BullMQ queue.
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
+const requestStatusTransitionReevaluationMock = vi.hoisted(() => vi.fn());
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
+  requestStatusTransitionReevaluation: requestStatusTransitionReevaluationMock,
+  previousDeviceStatus: vi.fn(() => ({ previousStatusSql: true })),
 }));
 
 vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));
@@ -5624,6 +5627,16 @@ describe('POST /agents/:id/heartbeat — retainState emission (#8616)', () => {
     }]));
   }
 
+  it('returns the resolved device info switch and portal URL in the heartbeat', async () => {
+    const helpers = await import('./helpers');
+    const settings = {
+      enabled: true, showOpenPortal: true, showDeviceInfo: false, showRequestSupport: true,
+      portalUrl: 'https://portal.example.test',
+    };
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce(settings);
+    expect((await beat(V1)).helperSettings).toMatchObject(settings);
+  });
+
   it('v1 beat + pam resolver throws: retainState has pam, no uacInterceptionEnabled key, Sentry still told', async () => {
     const helpers = await import('./helpers');
     const { captureException } = await import('../../services/sentry');
@@ -5787,7 +5800,23 @@ describe('POST /agents/:id/heartbeat — retainState emission (#8616)', () => {
     expect('retainState' in body).toBe(false);
   });
 
-  it('loaded hierarchy: builders may write their caches, and a helper cache hit counts as a decision', async () => {
+  it.each([true, false])('rechecks a cached disable with live issuances and revokes only with a loaded hierarchy (%s)', async loaded => {
+    const helpers = await import('./helpers');
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+    updateMock.mockReturnValue({ set: () => ({ where: () => whereResultWithReturning([{ id: 'device-1', hasAssistIssuances: true }]) }) });
+    vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ enabled: false } as never);
+    if (!loaded) {
+      const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+      vi.mocked(loadDeviceHierarchy).mockRejectedValueOnce(new Error('hierarchy unavailable'));
+    }
+    await beat(V1);
+    expect(helpers.buildHelperConfigUpdate).toHaveBeenCalledWith('device-1', 'org-1', expect.objectContaining({
+      skipCacheRead: true, revokeOnDisable: loaded,
+    }));
+  });
+
+  it('loaded hierarchy: a cached enable remains a decision with live Assist issuances', async () => {
+    updateMock.mockReturnValue({ set: () => ({ where: () => whereResultWithReturning([{ id: 'device-1', hasAssistIssuances: true }]) }) });
     const helpers = await import('./helpers');
     vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ enabled: true } as never);
     vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: true });
@@ -6259,6 +6288,49 @@ describe('POST /agents/:id/heartbeat — helper/watchdog upgrade gating', () => 
     expect(body.watchdogUpgradeTo).toBe('0.66.0'); // bootstrap → offered despite manual
   });
 
+  // #13141 — agents before the fix kept reporting a deleted helper's last
+  // version (read from status files that outlive the install) while also
+  // reporting helperInstallIssue 'awaiting_server_offer'. The issue code means
+  // no helper is installed, so it takes the ungated bootstrap branch, including
+  // when the stale version already equals the latest.
+  async function postStaleHelperVersion(helperInstallIssue?: string) {
+    const { compareAgentVersions, getOrgAgentUpdateConfig } = await import('./helpers');
+    vi.mocked(compareAgentVersions).mockReturnValue(0); // stale version == latest
+    vi.mocked(getOrgAgentUpdateConfig).mockResolvedValue({ settings: { policy: 'manual', maintenanceWindow: null }, pins: { agent: null, watchdog: null } });
+    selectMock.mockReturnValueOnce(selectChainResolving([deviceWithWatchdog]));
+    selectMock.mockReturnValue(selectChainResolving([{ version: '0.66.0' }]));
+    return buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        role: 'agent', agentVersion: '0.65.10', helperVersion: '0.66.0',
+        ...(helperInstallIssue ? { helperInstallIssue } : {}),
+        metrics: minimalHeartbeatBody.metrics,
+      }),
+    });
+  }
+
+  it('awaiting_server_offer with a stale helperVersion → bootstraps the helper under manual policy', async () => {
+    const resp = await postStaleHelperVersion('awaiting_server_offer');
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBe('0.66.0');
+  });
+
+  it('a reported helperVersion with no install issue → no helper offer at the same version', async () => {
+    const resp = await postStaleHelperVersion();
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBeFalsy();
+  });
+
+  it('a different install issue does not trigger the bootstrap offer', async () => {
+    const resp = await postStaleHelperVersion('crash_loop');
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBeFalsy();
+  });
+
   // #2125 — a policy lookup failure must fail closed on the helper and watchdog
   // version-to-version channels too, not just the main agent channel.
   it('policy lookup failure → withholds helper and watchdog version-to-version upgrades (fail closed)', async () => {
@@ -6416,11 +6488,11 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
     deviceRoleSource: 'auto', lastSeenAt: new Date(), mainAgentSilentSince: null,
   };
 
-  function arrange() {
+  function arrange(row: Record<string, unknown> = deviceRow) {
     vi.clearAllMocks();
     requestDeviceGroupReevaluationMock.mockResolvedValue('job-1');
     getActiveTrustKeysetMock.mockResolvedValue([]);
-    selectMock.mockReturnValueOnce(selectChainResolving([deviceRow]));
+    selectMock.mockReturnValueOnce(selectChainResolving([row]));
     selectMock.mockReturnValue(selectChainResolving([]));
     updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
     insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
@@ -6525,6 +6597,29 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
 
     expect(resp.status).toBe(200);
     expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
+  });
+
+  it('requests a status re-evaluation from the status read under the row lock', async () => {
+    arrange({ ...deviceRow, status: 'offline' });
+
+    const resp = await post({ agentVersion: '0.66.0' });
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledTimes(1);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-1', orgId: 'org-1', from: 'offline', to: 'online',
+    });
+  });
+
+  it('hands an online device\'s beat to the helper as online -> online (which requests nothing)', async () => {
+    arrange({ ...deviceRow, status: 'online' });
+
+    const resp = await post({ agentVersion: '0.66.0' });
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'online', to: 'online' }),
+    );
   });
 
   it('answers without waiting on the enqueue — a stalled Redis must not hold the transaction', async () => {
@@ -10005,6 +10100,23 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     expect(whereSpy.mock.calls[0]![0]).toEqual(
       and(and(eq(devices.id, 'device-1'), eq(devices.agentId, 'agent-1')), notInArray(devices.status, ['decommissioned', 'quarantined'])),
     );
+  });
+
+  it('agent: requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    whereSpy.mockImplementation(() => whereResultWithReturning([{ id: 'device-1', previousStatus: 'offline' }]));
+
+    const resp = await parkedBeat('agent');
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-1', orgId: 'pool-org-1', from: 'offline', to: 'online',
+    });
+  });
+
+  it('watchdog: a parked watchdog beat writes no status and requests no status re-evaluation', async () => {
+    await parkedBeat('watchdog');
+
+    expect(requestStatusTransitionReevaluationMock).not.toHaveBeenCalled();
   });
 
   it('watchdog: records watchdog liveness only and receives no rotation signal', async () => {

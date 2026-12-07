@@ -6,7 +6,7 @@ import { Hono } from 'hono';
 import { timingSafeEqual } from 'node:crypto';
 import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '../../lib/validation';
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { loadDeviceHierarchy, type DeviceHierarchy } from '../../services/deviceHierarchy';
 import { loadDevicePolicySet, withPolicySet, type DevicePolicySet } from '../../services/devicePolicySet';
 import { db, runAfterDbContextExit, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
@@ -42,6 +42,7 @@ import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
 import { notePromptHostReportDropped, recordPromptHostObservation } from '../../services/promptHostObservation';
 import { enabledPromptKinds } from '../../services/promptHostConfig';
+import { deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
 import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
 import { noteRebootUserActionDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
 import { callerVerificationEnabled } from '../../config/env';
@@ -91,7 +92,7 @@ import {
 import { agentCollectorAbsenceCache, agentCollectorAbsenceKey, deviceHasAgentCollectors } from '../../services/unifi/unifiCollectorService';
 import { orgHelperSettingsCache, orgPamFallbackCache, orgPolicyProbeCache } from '../../services/agentOrgSettingsCache';
 import { processDeviceIPHistoryUpdate } from '../../services/deviceIpHistory';
-import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
+import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
@@ -497,16 +498,6 @@ export function normalizeRetainStateProtocolVersion(value: unknown): 0 | 1 {
 }
 
 /**
- * Normalize the prompt identity protocol (#10190 W03): whether THIS beat's
- * agent caches the response's `promptIdentity` block. Exactly 1 only
- * (PROMPT_IDENTITY_PROTOCOL_VERSION); absent, malformed or a future version is
- * 0 and gets no block. Parse-only, never persisted.
- */
-export function normalizePromptIdentityProtocolVersion(value: unknown): 0 | 1 {
-  return value === 1 ? 1 : 0;
-}
-
-/**
  * Normalize the only workload-inventory protocol version implemented here
  * (#3834). Absent, malformed, or a future version this server does not speak
  * is 0; the device Workloads view then reports "agent too old" rather than
@@ -869,7 +860,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
 
   const scoped = await withDbAccessContext(
     dbContext,
-    async (): Promise<Response | typeof STALE_CALLER | { deviceOrgId: string; deviceSiteId: string; deviceOwnershipEpoch: number; deviceId: string; mainResponse: Record<string, unknown>; remoteManagement: RemoteManagementDecision }> => {
+    async (): Promise<Response | typeof STALE_CALLER | { deviceOrgId: string; deviceSiteId: string; deviceOwnershipEpoch: number; deviceId: string; checkAssistCredentials: boolean; mainResponse: Record<string, unknown>; remoteManagement: RemoteManagementDecision }> => {
 
   // #8318 §6.4: the beat's FIRST statement reads its own row bound to the
   // authenticated id + agent_id and locks it (FOR NO KEY UPDATE, see
@@ -1230,7 +1221,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     });
   }
 
+  const assistState = {
+    assistPrincipalProtocolVersion: data.securityCapabilities?.assistPrincipalProtocolVersion === 1 ? 1 : 0,
+    assistIdentityEnforcedAt: device.assistIdentityEnforcedAt,
+  };
+  const assistMintAllowed = deviceMayMint(assistState, agent.partnerId);
   const deviceUpdates: Record<string, unknown> = {
+    assistPrincipalProtocolVersion: assistState.assistPrincipalProtocolVersion,
+    ...(shouldEnforceAssistIdentity(assistState, agent.partnerId) ? { assistIdentityEnforcedAt: new Date() } : {}),
     lastSeenAt: new Date(),
     status: 'online',
     agentVersion: data.agentVersion,
@@ -1822,6 +1820,13 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // row, and records no phantom transition.
   const updatedRows = await updateOwnDeviceRow(db, agent, deviceUpdates, {
     where: notInArray(devices.status, ['decommissioned', 'quarantined']),
+    returning: {
+      id: devices.id,
+      // One indexed existence check on the already locked device's write. A
+      // legacy device without issuances needs no credential-cleanup transaction.
+      hasAssistIssuances: sql<boolean>`exists (select 1 from helper_principal_tokens
+        where device_id = ${device.id} and revoked_at is null and expires_at > now())`,
+    },
   });
 
   // #8318 §6.4: a 0-row write is either the terminal-status guard (the row
@@ -1979,6 +1984,17 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         reason: 'heartbeat_device_change',
       });
     }
+
+    // Groups whose rule uses `status`, after this transaction commits. The
+    // previous status is the one read at the top of the block under the row
+    // lock, so no other writer changed it in between; a beat from an online
+    // device requests nothing.
+    requestStatusTransitionReevaluation({
+      deviceId: device.id,
+      orgId: device.orgId,
+      from: device.status ?? null,
+      to: 'online',
+    });
   }
 
   // Publish event when agent version changes (for real-time UI updates)
@@ -2309,7 +2325,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         // If agent reports no helper version, always upgrade (bootstraps first install
         // or recovers from broken helper that never wrote its status file) — bootstrap
         // is NOT subject to the org update policy. Version-to-version upgrades are.
-        if (!data.helperVersion) {
+        //
+        // #13141: 'awaiting_server_offer' means Assist is enabled and NOT
+        // installed, so it is a bootstrap too. Agents before the fix reported a
+        // deleted helper's last version alongside it (read from status files
+        // that outlive the install), which kept the device out of this branch.
+        if (!data.helperVersion || data.helperInstallIssue === 'awaiting_server_offer') {
           helperUpgradeTo = latestHelperVersion;
         } else if (updateGateAllows && compareAgentVersions(latestHelperVersion, data.helperVersion) > 0) {
           helperUpgradeTo = latestHelperVersion;
@@ -2684,9 +2705,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     deviceOrgId: device.orgId,
     deviceSiteId: device.siteId,
     deviceOwnershipEpoch: device.ownershipEpoch,
+    checkAssistCredentials: assistMintAllowed || updatedRows[0]?.hasAssistIssuances === true,
     deviceId: device.id,
     remoteManagement,
     mainResponse: {
+      ...(assistState.assistPrincipalProtocolVersion === 1
+        ? { assistIdentity: { mint: assistMintAllowed } } : {}),
       containment,
       commands: deliverableCommands,
       configUpdate: mergedConfigUpdate,
@@ -3096,11 +3120,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       // so its SQL error must not abort the context.
       try {
         const cachedHelper = await readCachedHelperSettings(scoped.deviceId, scoped.deviceOrgId);
-        if (cachedHelper) {
+        if (cachedHelper && (cachedHelper.enabled || !scoped.checkAssistCredentials)) {
           helperSettings = cachedHelper;
         } else {
           const helperOpts = {
             ...policyOpts,
+            revokeOnDisable: scoped.checkAssistCredentials && hierarchyOutcome === 'loaded',
             skipCacheRead: true,
             // #8616 (decision 13, approved override of the plan's OD13): a
             // value read without this beat's own hierarchy is never cached.
@@ -3322,16 +3347,21 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // (#1105). A sibling of helperSettings, not inside it: native prompts need
   // the identity on a device with no helper policy.
   let promptIdentity: Awaited<ReturnType<typeof buildHeartbeatPromptIdentity>>;
-  if (
-    normalizePromptIdentityProtocolVersion(data.securityCapabilities?.promptIdentityProtocolVersion) === 1
-    && hierarchyOutcome === 'loaded'
-  ) {
+  if (data.securityCapabilities?.promptIdentityProtocolVersion && hierarchyOutcome === 'loaded') {
     try {
       promptIdentity = await buildHeartbeatPromptIdentity({
         deviceId: scoped.deviceId,
         orgId: scoped.deviceOrgId,
         partnerId: agent.partnerId,
       });
+      if (!data.securityCapabilities?.promptIdentitySupportVersion && promptIdentity?.state === 'set') {
+        const { support: _support, ...baseIdentity } = promptIdentity;
+        promptIdentity = baseIdentity;
+      }
+      if (data.securityCapabilities?.promptIdentityTrayIconVersion !== 1 && promptIdentity?.state === 'set') {
+        const { trayIcon: _trayIcon, ...baseIdentity } = promptIdentity;
+        promptIdentity = baseIdentity;
+      }
     } catch (err) {
       console.error(`[agents] failed to resolve the prompt identity for ${agentId}; block omitted:`, err);
       captureException(err);

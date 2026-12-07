@@ -46,6 +46,7 @@ vi.mock('bullmq', () => ({
 vi.mock('../db', () => ({
   db: { select: selectMock },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -66,6 +67,8 @@ vi.mock('../services/monitors/episodeService', () => ({
 }));
 
 vi.mock('../services/automationRuntime', () => ({
+  // The automation's own target is checked for unmanaged rows; every device is in it here.
+  automationTargetIncludesDevice: vi.fn(async () => ({ included: true, warnings: [], problems: [], targetNotes: [] })),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: executeAutomationRunMock,
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -236,7 +239,7 @@ describe('processTriggerEvent — monitor response pause (#5290)', () => {
   });
 
   it('does not consult the pause table for an ordinary customer automation', async () => {
-    mockSelects([PLAIN_AUTOMATION], [{ orgId: PLAIN_AUTOMATION.orgId, partnerId: null }]);
+    mockSelects([PLAIN_AUTOMATION], [{ id: 'dev-1', orgId: PLAIN_AUTOMATION.orgId, partnerId: null }]);
 
     await __testOnly.processTriggerEvent({
       ...BASE_EVENT,

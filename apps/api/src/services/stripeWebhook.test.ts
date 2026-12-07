@@ -120,7 +120,7 @@ describe('handleStripeEvent', () => {
 
   it('payment_intent.payment_failed → emits payment.failed, no record', async () => {
     // mapping lookup → a mapping row; partnerId lookup → an invoice row.
-    dbResults.push([{ id: 'map_1', invoiceId: 'inv_1', orgId: 'org_1', invoicePaymentId: null }]); // select mapping
+    dbResults.push([{ id: 'map_1', invoiceId: 'inv_1', orgId: 'org_1', invoicePaymentId: null, status: 'pending' }]); // select mapping
     dbResults.push([]); // update set where (result ignored)
     dbResults.push([{ partnerId: 'p_1' }]); // partnerId lookup
     await handleStripeEvent({ type: 'payment_intent.payment_failed', account: 'acct_1', livemode: true,
@@ -128,6 +128,17 @@ describe('handleStripeEvent', () => {
     expect(recordStripePayment).not.toHaveBeenCalled();
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'payment.failed' }));
   });
+
+  it.each(['refunded', 'succeeded', 'disputed'])(
+    'payment_intent.payment_failed never rewrites a %s mapping (#3792: a refunded one is final)', async (status) => {
+      dbResults.push([{ id: 'map_1', invoiceId: 'inv_1', orgId: 'org_1', invoicePaymentId: null, status }]); // select mapping
+      dbResults.push([]); // the status update, if it (wrongly) ran
+      dbResults.push([{ partnerId: 'p_1' }]); // the partnerId lookup, if it (wrongly) ran
+      await handleStripeEvent({ type: 'payment_intent.payment_failed', account: 'acct_1', livemode: true,
+        data: { object: { id: 'pi_2' } } } as any);
+      expect(dbResults).toHaveLength(2); // only the mapping select ran
+      expect(emit).not.toHaveBeenCalled();
+    });
 
   it('charge.refunded → durably ingests the normalized account-bound event', async () => {
     await handleStripeEvent({ id: 'evt_refund', created: 123, type: 'charge.refunded', account: 'acct_1', livemode: true,

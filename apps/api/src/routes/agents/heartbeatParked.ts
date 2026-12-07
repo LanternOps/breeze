@@ -8,6 +8,7 @@ import {
   type AgentAuthContext,
 } from '../../middleware/agentAuth';
 import { ownDeviceRowChangedHands, updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
+import { previousDeviceStatus, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { ERROR_CODES } from '@breeze/shared';
@@ -166,7 +167,18 @@ export async function respondParkedHeartbeat(
       // after a reattach confirm matches 0 rows), plus the terminal guard.
       const updated = await updateOwnDeviceRow(db, agent, liveness, {
         where: notInArray(devices.status, TERMINAL_DEVICE_STATUSES),
+        returning: { id: devices.id, previousStatus: previousDeviceStatus() },
       });
+      // The main agent's beat writes status 'online'; groups whose rule uses
+      // `status` are re-evaluated after commit when that changed it.
+      if (!isWatchdog && updated[0]) {
+        requestStatusTransitionReevaluation({
+          deviceId: agent.deviceId,
+          orgId: agent.orgId,
+          from: updated[0].previousStatus,
+          to: 'online',
+        });
+      }
       // A 0-row write whose row now carries another agent_id is a stale
       // caller (as on the full beat): no rotation, no claim — the
       // stale-credential 401. A terminal-status 0-row write carries on.

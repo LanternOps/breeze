@@ -49,6 +49,8 @@ const EXPECTED: Record<string, Classification> = {
   'POST /:id/rebind': 'allow',
 
   // --- agent-authenticated, refused for a parked device -------------------
+  'POST /:id/assist-credentials': 'deny',
+  'POST /:id/assist-credentials/revoke': 'deny',
   'GET /:id/config': 'deny',
   // #8318 T1: TPM EK collection. Wave T2 opens both to a parked device (§11).
   'POST /:id/attestation/challenge': 'allow',
@@ -90,6 +92,7 @@ const EXPECTED: Record<string, Classification> = {
   'POST /:id/boot-performance': 'deny',
   // #10190 W03: a parked device draws no prompts under an MSP identity.
   'GET /:id/prompt-identity/logo': 'deny',
+  'GET /:id/prompt-identity/tray-icon': 'deny',
   'POST /:id/reliability': 'deny',
   'PUT /:id/changes': 'deny',
   'PUT /:id/peripherals/events': 'deny',

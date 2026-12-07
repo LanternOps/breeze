@@ -6,7 +6,7 @@
 import './setup';
 
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { drExecutions, drPlanGroups, drPlans } from '../../db/schema';
 import { readDrPlanDefinition } from '../../services/drPlanDefinition';
@@ -35,6 +35,15 @@ async function settlesWithin<T>(promise: Promise<T>, ms: number): Promise<T | ty
     clearTimeout(timer);
   }
 }
+
+// The vm_restore_from_backup step type belongs to a hidden feature (backup_vm_restore_new) that
+// DR dispatch refuses unless previewed; these cases preview it so they keep testing reconcile.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('DR plan writes and execution start serialise on the plan row', () => {
   async function seedPlan() {

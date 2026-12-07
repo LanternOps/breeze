@@ -26,7 +26,8 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, AiNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
+import { noteAssistStaffActivity } from './assistRequests/activity';
+import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -133,7 +134,7 @@ export class TicketServiceError extends Error {
 }
 
 /** Where a `'system'` ticket write comes from — a pipeline, never a person. */
-export type TicketSystemSource = 'inbound_email' | 'caller_verification' | 'planned_work' | 'ai_operator' | 'scheduler' | 'trust_center';
+export type TicketSystemSource = 'inbound_email' | 'caller_verification' | 'planned_work' | 'ai_operator' | 'scheduler' | 'trust_center' | 'assist';
 
 /**
  * Who is behind a ticket write — a discriminated union, so every consumer
@@ -457,8 +458,8 @@ export function importRowStamp(mode: TicketWriteMode): { createdAt?: Date; migra
 
 /**
  * The `ticket.commented` outbox row for a customer's reply inserted outside
- * this file. Its caller is `announceCustomerComment` below (the email-authored
- * writer, #8326, and the portal comment route, #4176 W02). Same
+ * this file. Assist replies write this row before scheduling their inbound
+ * event. Email and portal replies use `announceCustomerComment` below. Same
  * payload as every comment writer here: ids only, with the origin read off the
  * stored row so the webhook says what the Partner API feed says. Same
  * transaction rule as `writeTicketOutbox`: call it on the ambient `db`, inside
@@ -1220,18 +1221,25 @@ export type CreateTicketInput =
   | (BaseCreateTicketInput & { source: 'email'; submitterEmail: string; submitterName?: string; submittedBy?: string })
   | (BaseCreateTicketInput & { source: Exclude<TicketSource, 'portal' | 'email'>; submittedBy?: string; submitterEmail?: string; submitterName?: string });
 
+/** Assist publishes this audit after the ticket, request and fold have committed together. */
+export interface PendingTicketCreateAudit {
+  publish?: () => Promise<void>;
+}
+
 // NOTE: createAuditLogAsync below is called while the surrounding request
 // transaction is still open. If the transaction later rolls back, a phantom
 // audit row survives — this is an accepted codebase pattern (see
 // auditService.ts). The `ticket.created` job is NOT queued here any more: it is
 // queued from the committed outbox row (see the note at writeTicketOutbox).
+// A caller that passes `pendingAudit` publishes the audit itself, after commit.
 //
 // Import mode (#8313 §4.2): created_at = updated_at = the source's time; null
 // SLA targets with both SLA fields' provenance 'service_principal', so the
 // restamp never gives them a clock (§4.3); the number takes the UTC year of
 // that time; the assignee check is the relaxed import one; the window id is
 // stamped; no outbox or audit row.
-export async function createTicket(input: CreateTicketInput, actor: TicketActor, mode: TicketWriteMode = LIVE_TICKET_WRITE) {
+export async function createTicket(input: CreateTicketInput, actor: TicketActor, mode: TicketWriteMode = LIVE_TICKET_WRITE,
+  pendingAudit?: PendingTicketCreateAudit) {
   const fx = ticketSideEffects(mode);
   const importMode = isImportWrite(mode) ? mode : null;
   const orgRows = await db
@@ -1339,7 +1347,8 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
   // Non-null only on the branch that already loaded it, so the contact
   // derivation below never issues a second read for the same row.
   let validatedPortalUser: Awaited<ReturnType<typeof assertRequesterInOrg>> | null = null;
-  if (isPortalOrEmail) {
+  // Assist carries the requester's own display copy. Its system actor identifies the pipeline.
+  if (isPortalOrEmail || (input.source === 'assist' && actor.kind === 'system' && actor.source === 'assist')) {
     resolvedSubmittedBy = input.submittedBy ?? null;
     resolvedSubmitterName = input.submitterName ?? null;
     resolvedSubmitterEmail = input.submitterEmail ?? null;
@@ -1570,7 +1579,7 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     ...actorEventIdentity(actor),
     partnerId: org.partnerId ?? null,
   });
-  await fx.createAuditLogAsync({
+  const publishAudit = () => fx.createAuditLogAsync({
     orgId: input.orgId,
     ...actorAuditIdentity(actor),
     action: 'ticket.create',
@@ -1584,6 +1593,8 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     },
     result: 'success'
   });
+  if (pendingAudit) pendingAudit.publish = publishAudit;
+  else await publishAudit();
   return ticket;
 }
 
@@ -2044,6 +2055,10 @@ export async function changeTicketStatus(
     newValue: toStatus,
     ...importRowStamp(mode)
   });
+
+  if (!importMode && !(actor.kind === 'system' && actor.source === 'assist')) {
+    await noteAssistStaffActivity(db, ticketId);
+  }
 
   await fx.emitTicketEvent({
     type: 'ticket.status_changed',
@@ -2788,6 +2803,13 @@ export interface AddCommentInput {
    * comment without one is refused here before the CHECK would refuse it.
    */
   replyIntentId?: string;
+  /**
+   * W07 (#4176, W00 C4/C7): the reply draft an AI reply was released from,
+   * and its note purpose (`reply`, so it never takes its run's triage slot).
+   * Accepted only together with `replyIntentId`.
+   */
+  sourceDraftId?: string;
+  aiNotePurpose?: 'reply';
 }
 
 /**
@@ -2871,6 +2893,15 @@ export async function addTicketComment(
   // The TicketActor discriminant (who authors the comment), not an
   // AuthContext principal branch.
   const aiAuthor = actor.kind === 'ai_agent' ? actor : null;
+  const sourceDraftId = input.sourceDraftId ?? null;
+  const aiNotePurpose = input.aiNotePurpose ?? null;
+  if (replyIntentId === null && (sourceDraftId !== null || aiNotePurpose !== null)) {
+    throw new TicketServiceError(
+      'A source draft or note purpose is accepted only on an AI reply with its reply intent',
+      400,
+      'REPLY_INTENT_NOT_ALLOWED'
+    );
+  }
   if (replyIntentId !== null) {
     if (!(aiAuthor?.runId && input.isPublic && !importMode && attachmentIds.length === 0)) {
       throw new TicketServiceError(
@@ -2924,11 +2955,16 @@ export async function addTicketComment(
       content: input.content,
       isPublic: input.isPublic,
       // W06: the guard binds this row to the intent's ticket, run and text.
-      // agent_run_id also falls under ticket_comments_one_ai_note_per_run_uq
-      // (one AI-origin row per run) until W04/W07's per-purpose index and
-      // ai_note_purpose = 'reply' (W00 C7) give a reply its own slot.
+      // agent_run_id falls under ticket_comments_one_ai_note_per_run_purpose_uq;
+      // W07's releaseTicketReply passes ai_note_purpose = 'reply' (W00 C7).
       ...(replyIntentId !== null && aiAuthor
-        ? { replyIntentId, agentRunId: aiAuthor.runId }
+        ? {
+            replyIntentId,
+            agentRunId: aiAuthor.runId,
+            // W07: the per-purpose index gives a reply its own slot on its run.
+            ...(sourceDraftId !== null ? { sourceDraftId } : {}),
+            ...(aiNotePurpose !== null ? { aiNotePurpose } : {}),
+          }
         : {}),
       ...(importMode && imported
         ? {
@@ -2977,6 +3013,8 @@ export async function addTicketComment(
         .where(eq(tickets.id, ticketId));
       stamped = true;
     }
+
+    if (input.isPublic && !importMode) await noteAssistStaffActivity(tx, ticketId);
 
     // The claim. Every predicate is load-bearing:
     //   ticket_id           — cannot attach another ticket's file
@@ -3070,7 +3108,10 @@ export async function addTicketComment(
     orgId: ticket.orgId,
     partnerId: ticket.partnerId ?? null,
     ...actorEventIdentity(actor),
-    payload: { commentId: comment.id, isPublic: input.isPublic }
+    // W07 (#4176, W00 C8): the notify worker recognises an AI reply by its
+    // intent and mails the intent's pinned recipient, without reading the
+    // comment.
+    payload: { commentId: comment.id, isPublic: input.isPublic, ...(replyIntentId !== null ? { aiReplyIntentId: replyIntentId } : {}) }
   });
   // originPrincipalKind + originPrincipalId let a mirroring consumer skip
   // exactly the comments it authored itself (loop guard for PSA/ITSM syncs,
@@ -3159,7 +3200,7 @@ export async function addAiTicketNote(input: {
   runId: string;
   orgId: string;
   content: string;
-  purpose: AiNotePurpose;
+  purpose: AiPrivateNotePurpose;
   agentName?: string;
   agentId?: string | null;
 }): Promise<{ comment: { id: string }; created: boolean }> {
@@ -3619,6 +3660,11 @@ export interface ActiveTicketDraftRow {
   id: string;
   kind: 'reply' | 'resolution_note';
   content: string;
+  /**
+   * W07 (#4176): the technician's saved edit, NULL when there is none. A
+   * pending AI reply offer pins `editedBody ?? content`, so a card shows that.
+   */
+  editedBody: string | null;
   createdAt: Date;
   runId: string | null;
   /** W01 (#4176): reply drafts written after W01; NULL otherwise. */
@@ -3636,6 +3682,7 @@ export async function listActiveTicketDrafts(ticketId: string): Promise<ActiveTi
       id: ticketDrafts.id,
       kind: ticketDrafts.kind,
       content: ticketDrafts.content,
+      editedBody: ticketDrafts.editedBody,
       createdAt: ticketDrafts.createdAt,
       runId: ticketDrafts.runId,
       replyClass: ticketDrafts.replyClass,
@@ -4384,7 +4431,7 @@ export async function moveTicketOrg(
     // Safe to precede the org lock below: SET CONSTRAINTS takes no table locks,
     // so it does not participate in the lock order this transaction documents.
     await tx.execute(
-      sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED`
+      sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED`
     );
     // #7900 W02: the per-org ticket_links lock, SHARED, before any row lock —
     // so this move and a link add/remove of the same org never interleave
@@ -4776,8 +4823,7 @@ export async function moveTicketOrg(
 
 /**
  * Checks whether a portal customer may still edit or delete their own comment.
- * The window closes once any later comment on the ticket has authorType !== 'portal'
- * (i.e. a staff member or system event has acted on the ticket after this comment).
+ * Portal and Assist replies keep the requester edit window open. A later staff action closes it.
  */
 export async function portalCommentMutable(
   commentId: string,
@@ -4792,8 +4838,6 @@ export async function portalCommentMutable(
   if (!comment || comment.deletedAt) return { ok: false, reason: 'not_found' };
   if (comment.portalUserId !== portalUserId) return { ok: false, reason: 'not_author' };
 
-  // Single query: select authorType for all later comments on this ticket.
-  // If any has authorType !== 'portal' the edit window is closed.
   // Deleted later comments still close the window — staff acted, then withdrew.
   const laterRows = await db
     .select({ authorType: ticketComments.authorType })
@@ -4803,7 +4847,7 @@ export async function portalCommentMutable(
       gt(ticketComments.createdAt, comment.createdAt)
     ))
     .limit(50);
-  if (laterRows.some((r) => r.authorType !== 'portal')) {
+  if (laterRows.some((r) => r.authorType !== 'portal' && r.authorType !== 'assist')) {
     return { ok: false, reason: 'staff_replied' };
   }
   return { ok: true };

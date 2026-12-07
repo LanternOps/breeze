@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { admissionReasonsSummary } from '../scripts/admissionReason';
 import { useEventStream } from '../../hooks/useEventStream';
 import { useAdvancedFilterIds } from '../../hooks/useAdvancedFilterIds';
 import { List, Grid, Plus, AlertCircle, ChevronDown, RefreshCw, Upload } from 'lucide-react';
@@ -40,7 +41,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
-import { useOrgScope } from '@/hooks/useOrgScope';
+import { orgScopeKey as orgScopeKeyOf, useOrgScope } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse } from '../../services/deviceActions';
@@ -303,13 +304,8 @@ export default function DevicesPage() {
   // zero orgs — is terminal and harmless: there is nothing to scope to, so it
   // fetches and settles instead of spinning.
   const orgContextFailed = orgScope.status === 'error';
-  // Prefixed so an org id can never collide with a status/fleet sentinel.
-  const orgScopeKey =
-    orgScope.status !== 'resolved'
-      ? `status:${orgScope.status}`
-      : orgScope.scope === 'all'
-        ? 'scope:all'
-        : `org:${orgScope.orgId}`;
+  // The same key keys the toolbar's Groups menu (useMenuGroups).
+  const orgScopeKey = orgScopeKeyOf(orgScope);
 
   const [devices, setDevices] = useState<Device[]>([]);
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -1172,16 +1168,21 @@ export default function DevicesPage() {
       const refused = result.targets.filter(target => target.admission !== 'admitted');
 
       if (admitted.length === 0) {
-        const reasons = [...new Set(refused.map(target => target.reasonCode ?? target.admission))].join(', ');
+        const reasons = admissionReasonsSummary(t, refused);
         showToast({ type: 'error', message: `${t('devicesPage.toasts.scriptQueueFailed')}: ${reasons}` });
         return;
       }
 
       if (refused.length > 0) {
-        const reasons = [...new Set(refused.map(target => target.reasonCode ?? target.admission))].join(', ');
+        const reasons = admissionReasonsSummary(t, refused);
         showToast({
           type: 'warning',
-          message: `${admitted.length} of ${result.targets.length} script targets queued; ${refused.length} not admitted (${reasons})`,
+          message: t('deviceGroupsPage.bulkScriptPartiallyQueued', {
+            admitted: admitted.length,
+            total: result.targets.length,
+            refused: refused.length,
+            reasons,
+          }),
         });
       } else if (devices.length === 1) {
         // #11553: an offline device only picks the script up on reconnect; say so.
@@ -2539,15 +2540,14 @@ export default function DevicesPage() {
           groups={deviceGroups}
           softwareOptions={softwareOptions}
           onSoftwareSearch={handleSoftwareSearch}
-          // One create path for groups (#9865): the Device Groups page flow
-          // has the org picker and static-member chooser this page lacked.
-          createGroupHref="/devices/groups#create"
+          // Save as group lists the device class as list state a group
+          // cannot hold (#13184 W3b).
+          deviceClass={effectiveDeviceClass}
         />
       ) : (
         <DeviceFilterBar
           value={advancedFilter}
           onChange={setAdvancedFilter}
-          showSavedFilters={true}
           collapsible={true}
         />
       )}

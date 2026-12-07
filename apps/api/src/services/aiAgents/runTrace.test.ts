@@ -7,6 +7,7 @@ import {
   mapWorkspaceSteps,
   projectAnalysisScope,
   projectRunChain,
+  projectRunTraceIntents,
   type RunTraceChainRowInput,
   type RunTraceRunInput,
 } from './runTrace';
@@ -564,8 +565,27 @@ describe('buildRunTrace — safe projection (#3828)', () => {
         decidedVia: null,
         actionLabel: null,
         approvalRequestId: null,
+        riskSummary: null,
       },
     ]);
+  });
+
+  it('carries the caller\'s own approval row: its id, label and impact text', () => {
+    const detail = buildRunTrace(baseRun(), AGENT, DEVICE, [], [{
+      id: INTENT_ID,
+      status: 'pending_approval',
+      actionName: 'manage_groups',
+      approvalScope: 'supervised',
+      decidedVia: null,
+      approvalRequestId: '99999999-9999-4999-8999-999999999999',
+      actionLabel: 'Create dynamic device group (see request for rule): "Web"',
+      riskSummary: 'Creates device group "Web" with the rule: Hostname starts with "web"',
+    }]);
+    expect(detail.intents[0]).toMatchObject({
+      approvalRequestId: '99999999-9999-4999-8999-999999999999',
+      actionLabel: 'Create dynamic device group (see request for rule): "Web"',
+      riskSummary: 'Creates device group "Web" with the rule: Hostname starts with "web"',
+    });
   });
 
   it('is null for deviceHostname when the run has no device', () => {
@@ -1276,5 +1296,23 @@ describe('mapTicketProposal across proposal versions (W01, #12384)', () => {
       deviceWork: { warranted: true, goal: 'Check spooler' },
     }, [], [], undefined);
     expect(dto).toMatchObject({ version: 2, draftReplyClass: 'status_update', deviceWork: { warranted: true, goal: 'Check spooler' } });
+  });
+});
+
+describe('projectRunTraceIntents (#4176 W05)', () => {
+  it('projects exactly the run page\'s intent fields, including the caller\'s approval row', () => {
+    const rows = [{
+      id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null,
+      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1', riskSummary: 'Restarts the Spooler service', arguments: { secret: 'x' },
+    }];
+    expect(projectRunTraceIntents(rows as never)).toEqual([{
+      id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null,
+      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1', riskSummary: 'Restarts the Spooler service',
+    }]);
+  });
+
+  it('missing label and approval row project as null', () => {
+    const [dto] = projectRunTraceIntents([{ id: 'i-2', status: 'completed', actionName: 'x', approvalScope: null, decidedVia: 'session_tap' }] as never);
+    expect(dto).toMatchObject({ actionLabel: null, approvalRequestId: null });
   });
 });

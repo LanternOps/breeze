@@ -143,7 +143,7 @@ async function decideInContext(params: ToolActionParams): Promise<ToolActionDeci
       flowType: 'ai_tool_action',
       subjectUserId: null,
       subjectUsername: params.subjectUsername,
-      reason: `Breeze Helper requested AI tool '${params.toolName}' (tier ${params.riskTier})`,
+      reason: `Breeze Assist requested AI tool '${params.toolName}' (tier ${params.riskTier})`,
       status: decision,
       requestedAt: now,
       approvedAt: decision === 'auto_approved' ? now : null,

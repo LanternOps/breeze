@@ -59,6 +59,7 @@ import {
 } from './orgMergeCustomExecutors';
 import { getOrgMergePolicies, type OrgMergePolicy } from './orgMergeRegistry';
 import { captureLoserContacts, finishBindingMerge } from './callerVerification/merge';
+import { detachLoserTicketScopedIntents } from './orgMergeIntentScope';
 import { applyTicketChildLockOrder } from './ticketOrgMoveLockOrder';
 import { acquirePartnerGroupRowLocks } from './deviceGroupOwnership';
 import { topologicalCascadeOrder } from './tenantCascade';
@@ -1543,6 +1544,12 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         const summary: Record<string, OrgMergeCounts> = {};
         const notes: string[] = [];
         const connectionDrops: Array<{ table: string; dropped: number }> = [];
+
+        // #13217: the loser's ticket-scoped intents stay with the loser while
+        // their tickets repoint, so clear their ticket pointer before any
+        // table moves. See orgMergeIntentScope.ts.
+        const intentScopes = await detachLoserTicketScopedIntents(loser.id);
+        notes.push(...intentScopes.notes);
 
         // Two passes, `resolve` before `move` — see MergePolicyPhase for why
         // one pass is not merely slower but wrong.

@@ -303,6 +303,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'agents/state.ts': { exempt: 'agent_transport' },
   'agents/storageSessions.ts': { exempt: 'agent_transport' },
   'agents/token.ts': { exempt: 'agent_transport' },
+  'agents/assistCredentials.ts': { exempt: 'agent_transport' },
   'agents/topologyAdjacency.ts': { exempt: 'agent_transport' },
   'agents/unifiTelemetry.ts': { exempt: 'agent_transport' },
   'agents/uninstallIntent.ts': { exempt: 'agent_transport' },
@@ -570,13 +571,15 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'extensionsAdmin.ts': { exempt: 'platform_admin', note: 'Extension runtime administration is platform-admin gated.' },
   'extensionsWeb.ts': { exempt: 'internal_plumbing', note: 'Extension frontend registry and signed static asset delivery.' },
   'externalServices.ts': { exempt: 'breeze_account', note: 'The partner\'s Breeze billing portal and support forward.' },
-  'filters.ts': { tools: ['manage_saved_filters'] },
+  'filters.ts': { tools: ['manage_groups'], note: 'saved filters are device groups (#13117); the CRUD shim retires in W6b' },
   'fixMemory.ts': { tools: ['find_proven_fixes'] },
   'fleetDesign.ts': { tools: ['list_fleet_designs', 'get_fleet_design', 'manage_fleet_designs'] }, // W10 (#6780) reads; W16 PR B (#6786): run, preview, applied, four-eyes apply and rollback, document. Left human: POST /designer/enable creates or enables an autonomous agent (manage_ai_agents territory), and GET /designer is its setup probe
   'fleetFindings.ts': { tools: ['get_fleet_findings', 'manage_fleet_findings'] }, // W12 (#6782): acknowledge / dismiss / reopen; remediate stays UI-only
   'google.ts': { exempt: 'vendor_console_admin' },
   'groups.ts': { tools: ['manage_groups'] },
+  'groupsUnconverted.ts': { exempt: 'internal_plumbing', note: 'Handler of GET /groups/unconverted-saved-filters, mounted by groups.ts: a list of saved filters the conversion leaves unconverted, for the web during the saved filter migration (#13184 C10); removed with saved_filters (W6b). Not a router.' },
   'helper/index.ts': { exempt: 'device_helper' },
+  'helper/requests.ts': { exempt: 'device_helper', note: 'Requests belong to the authenticated account on this install.' },
   'huntress.ts': { tools: ['get_huntress_status', 'get_huntress_incidents', 'get_huntress_agents', 'sync_huntress_data'] },
   'incidentActions.ts': { tools: ['execute_containment'] },
   'incidents.ts': { tools: ['list_incidents', 'create_incident', 'execute_containment', 'collect_evidence', 'get_incident_timeline', 'generate_incident_report'] },
@@ -816,7 +819,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'tickets/bulk.ts': { tools: ['manage_tickets'] }, // W06 (#6776): bulk_update (assign/status/priority); bulk delete deliberately not exposed
   'tickets/checklist.ts': { tools: ['manage_ticket_checklist', 'manage_tickets'] },
   'tickets/links.ts': { tools: ['manage_tickets'] },
-  'tickets/aiWork.ts': { exempt: 'human_only_verification', note: 'The Diagnose button (#4176 W04): an interactive session only, because a press is a technician\'s attestation of the linked device (it confirms the device, then starts a ticket_work run). No AI tool may start one; the run and its notes are readable through get_ai_agent_run and manage_tickets get.' },
+  'tickets/aiWork.ts': { exempt: 'human_only_verification', note: 'The Diagnose button (#4176 W04): an interactive session only, because a press is a technician\'s attestation of the linked device (it confirms the device, then starts a ticket_work run). No AI tool may start one; the run and its notes are readable through get_ai_agent_run and manage_tickets get. Its two reads (#4176 W05: the ticket\'s runs, one run in the run card\'s shape) serve the ticket page and return the same data get_ai_agent_run and list_ai_agent_runs do.' },
   'tickets/deviceLink.ts': { exempt: 'human_only_verification', note: 'A technician vouching for the device linked to a ticket (#4176 W03, W00 C5): an interactive session only; the confirmation is what lets an AI work run reach that device, so no AI tool may write it. The provenance itself is readable through manage_tickets get.' },
   'tickets/merge.ts': { tools: ['manage_tickets'] },
   'tickets/emailWebhook.ts': { exempt: 'inbound_integration', note: 'Inbound ticket email delivery callback.' },

@@ -38,6 +38,7 @@ import {
   hypervStagingDirSchema,
   HYPERV_STAGING_DIR_MAX_LENGTH,
 } from "@breeze/shared";
+import HypervMethodFields from "./HypervMethodFields";
 import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { useTranslation } from "react-i18next";
@@ -1788,31 +1789,11 @@ export default function BackupTab({
                   "policies:configurationPolicies.featureTabs.backupTab.backupsAreStoredInTheConfiguredStorage",
                 )}
               </p>
-              <div>
-                <label className="text-sm font-medium text-foreground">
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.backupTab.consistencyType",
-                  )}
-                </label>
-                <select
-                  value={(targets.consistencyType as string) ?? "application"}
-                  onChange={(e) =>
-                    setTargets({ ...targets, consistencyType: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="application">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.applicationConsistentVSS",
-                    )}
-                  </option>
-                  <option value="crash">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.crashConsistent",
-                    )}
-                  </option>
-                </select>
-              </div>
+              <HypervMethodFields
+                orgId={typeof orgId === "string" ? orgId : null}
+                targets={targets}
+                setTargets={setTargets}
+              />
               <div>
                 <label className="text-sm font-medium text-foreground">
                   {i18n.t(

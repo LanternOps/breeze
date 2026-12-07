@@ -49,7 +49,7 @@ describe('ticketWorkGoalSchema', () => {
 
 describe('ticket work constants', () => {
   it('note purposes and finding bases', () => {
-    expect([...AI_NOTE_PURPOSES]).toEqual(['triage', 'findings', 'result']);
+    expect([...AI_NOTE_PURPOSES]).toEqual(['triage', 'findings', 'result', 'reply']);
     expect([...TICKET_WORK_FINDING_BASES]).toEqual(['observed', 'inferred']);
   });
 });

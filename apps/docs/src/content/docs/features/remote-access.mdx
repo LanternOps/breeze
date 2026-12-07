@@ -4,6 +4,7 @@ description: Remote Desktop and Remote Terminal for managed devices over WebRTC,
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze provides two real-time access capabilities for managed devices: **Remote Desktop** (interactive screen viewing and control) and **Remote Terminal** (browser-based interactive shell). Each is a separate session type created through the same `/remote/sessions` API. File movement between the technician and the device is handled by the device Files tab (the system-tools file browser), not by a remote session.
 
@@ -11,7 +12,7 @@ Remote desktop sessions use WebRTC as the primary transport. The Breeze server a
 
 The Breeze stack includes a **coturn TURN server** that relays WebRTC traffic when a direct peer-to-peer connection is not possible (symmetric NAT, restrictive firewalls). The API generates short-lived TURN credentials via a shared secret and distributes them to both the viewer and agent during ICE negotiation. See [Environment Variables](/deploy/environment/#webrtc--turn) for configuration.
 
-If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, no multi-monitor switching, and no low-latency cursor streaming.
+If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, and no low-latency cursor streaming.
 
 <Aside>
   Multi-factor authentication (MFA) is required for all remote access sessions. Your role must also include the `remote:access` permission — see **Settings → Roles** if session creation returns "Access denied."
@@ -119,9 +120,11 @@ The `list_sessions` command returns available user sessions by merging the WTS s
 
 ### macOS and Linux Headless Support
 
+<BetaNote feature="remote_desktop_linux" detail="Linux remote desktop needs an X11 session." />
+
 The same session broker architecture extends to macOS and Linux. When the agent runs as a LaunchDaemon (macOS) or systemd service (Linux), it has no display access. The agent detects this via the `IsHeadless` flag (checked by `hasConsole()` on Unix).
 
-In headless mode, all desktop and screenshot commands are routed through IPC to the Breeze Helper process running in the user's desktop session, rather than attempting direct screen capture which would silently fail. The Helper handles screen capture using platform-native APIs (Core Graphics on macOS, X11 on Linux).
+In headless mode, all desktop and screenshot commands are routed through IPC to the Breeze Assist process running in the user's desktop session, rather than attempting direct screen capture which would silently fail. The Helper handles screen capture using platform-native APIs (Core Graphics on macOS, X11 on Linux).
 
 <Aside type="caution" title="Wayland sessions are not supported yet">
   Remote desktop and screenshots on Linux require an X11 session. Wayland-only sessions -- the default GNOME and KDE sessions on current Ubuntu and Fedora releases, and wlroots compositors such as Hyprland and Sway -- cannot be captured. When the device has no X11 display at all, the device page reports **Wayland Unsupported** and the **Connect Desktop** button is disabled. On compositors that run XWayland for legacy apps, the agent may attach to that XWayland display instead, so a session can connect but shows only X11 application windows rather than the desktop. Terminal, scripts, and monitoring are unaffected either way. Where the login screen offers an X11 session, selecting it restores remote desktop. See [Supported Linux Distributions](/agents/installation/#supported-linux-distributions).
@@ -131,13 +134,9 @@ In headless mode, all desktop and screenshot commands are routed through IPC to 
   If no Helper process is connected when a remote desktop session is requested in headless mode, the agent returns an error immediately rather than streaming zero frames.
 </Aside>
 
-### Multi-Display Support
+### Displays
 
-Breeze supports multi-monitor remote desktop. The viewer can switch between displays on the target device. Each display is captured independently using DXGI Desktop Duplication.
-
-<Aside type="caution">
-  DXGI Desktop Duplication is delta-based — a static display with no visual changes produces zero frames. Breeze forces a desktop repaint using `InvalidateRect` and `RedrawWindow` after a monitor switch to ensure the first frame is captured immediately.
-</Aside>
+The viewer shows one display of the target device per session.
 
 ### Adaptive Bitrate
 
@@ -150,6 +149,8 @@ The remote desktop pipeline uses adaptive bitrate control to maintain smooth str
 The bitrate ramps up when conditions are good and drops when congestion is detected. Sessions start at a conservative bitrate and ramp up over the first seconds after connect (a brief slow-start), so expect image quality to sharpen shortly after the session opens. Each increase requires a short run of stable measurements to prevent oscillation — the first step after congestion is deliberately gentle, then consecutive clean steps accelerate, so recovery after a network dip completes in seconds rather than a minute.
 
 ### Audio Streaming
+
+<BetaNote feature="remote_audio" />
 
 Remote desktop sessions can optionally stream system audio from the device to the viewer. Audio is captured from the device's default audio output and transmitted over a separate WebRTC audio track. Audio streaming is enabled by default on Windows.
 
@@ -210,10 +211,10 @@ The policy field is `allow_user_end_session` (default on) on the Remote Access f
 </Aside>
 
 <Aside type="note">
-  **Upgrade behavior:** Because the default prompt mode is **Notify**, devices with the Breeze Helper installed begin showing a start notice for remote sessions after upgrade. To restore silent behavior, set the **Remote Access** feature on a Configuration Policy to prompt mode **Off**.
+  **Upgrade behavior:** Because the default prompt mode is **Notify**, devices with Breeze Assist installed begin showing a start notice for remote sessions after upgrade. To restore silent behavior, set the **Remote Access** feature on a Configuration Policy to prompt mode **Off**.
 </Aside>
 
-Every consent outcome is audit logged — granted, denied, blocked, or bypassed — with the reason (for example `no_user_session` when nobody is signed in, or `helper_unreachable` when a signed-in user could not be asked) and, from current agents, whether the prompt was shown (`consentOutcome`) and whether anyone was signed in (`consentOccupancy`). Each consent audit entry also records `consentProtocol`: `2` for current agents, `1` for older agents that do not report these fields.
+Every consent outcome is audit logged — granted, denied, blocked, or bypassed — with the reason (for example `no_user_session` when nobody is signed in, or `helper_unreachable` when a signed-in user could not be asked) and, from current agents, whether the prompt was shown (`consentOutcome`) whether anyone was signed in (`consentOccupancy`), and which renderer was asked to show the prompt (`consentRenderer`: `assist` or `native`, recorded even when the prompt could not be shown). The renderer needs an agent and server that both include it; an older server never receives it. Each consent audit entry also records `consentProtocol`: `2` for current agents, `1` for older agents that do not report these fields.
 
 When a session is refused, the technician sees a message naming the specific cause: nobody is signed in, the prompt could not be shown, the user could not see it, or another consent request is already waiting on that device. If the device's answer to the session start cannot be read (typically an agent and server on mismatched releases), the session fails with a message saying so instead of waiting for a timeout.
 
@@ -230,6 +231,8 @@ If the hardware encoder stalls (for example, due to a driver issue), the agent a
 From the 0.128.0 agent, a Windows device with no hardware encoder where the OpenH264 software encoder cannot load starts the session on Windows' built-in H.264 encoder instead of refusing it, and the picture stays current on a static screen. Known issue: on this fallback the picture can stay blocky after a burst of change on an otherwise static screen until the screen changes again ([#11639](https://github.com/LanternOps/breeze/issues/11639)).
 
 ### VNC Fallback and In-Window Switcher (macOS)
+
+<BetaNote feature="remote_desktop_macos" detail="This applies to remote desktop on macOS devices." />
 
 Some macOS devices and scenarios — older releases, certain hardware configurations, or sessions started at the login screen — cannot use WebRTC remote desktop. Breeze auto-detects these situations and falls back to VNC via the built-in macOS Screen Sharing service.
 
@@ -326,6 +329,8 @@ On Windows the desktop session runs as SYSTEM, which cannot read the image forma
 
 ### Login Screen (macOS)
 
+<BetaNote feature="remote_prelogin" />
+
 WebRTC remote desktop cannot control a Mac at the login window. macOS blocks remote keyboard and mouse input there for third-party agents, so a session would show the login screen while ignoring every click and keystroke. The agent therefore refuses to start a WebRTC session while the Mac is at the login window:
 
 - If **VNC Relay** is enabled in the device's configuration policy, **Connect Desktop** opens VNC Relay instead. VNC Relay drives the login screen through macOS Screen Sharing, so you can sign in remotely.
@@ -414,6 +419,8 @@ If a wake cannot be sent, Breeze returns a specific reason rather than failing s
 - **Docked laptops are reachable.** A wake targets the MAC addresses the device reports now plus those it reported in the last 30 days (up to eight), so a laptop's dock or USB network adapter is still tried after it is unplugged. A historical MAC that another device in the organization reported more recently is left out.
 
 #### Wake-on-LAN policy and readiness (v0.130.0+)
+
+<BetaNote feature="wol_policy" detail="The policy is read-only: Breeze reports readiness but does not change BIOS, network adapter or Windows settings." />
 
 A **Wake on LAN** tab in [Configuration Policies](/features/configuration-policies/) decides when the Wake button shows for an offline device, and reports how ready each device is to wake. It is read-only: Breeze reads each device's Wake-on-LAN readiness but does not change BIOS, network adapter or Windows settings. Devices with no Wake-on-LAN policy behave exactly as before (the Wake button shows on every offline device).
 
@@ -598,22 +605,6 @@ Sessions that ended before this was recorded show no reason. Some stops the devi
 
 ---
 
-## Session Recording
-
-Breeze does not record sessions itself. What it provides is a place to attach a link to a recording produced elsewhere — for example, a screen-recording pipeline your organization runs alongside remote sessions — and a way for technicians to open that link later from the session's history entry.
-
-If the caller ending a session (`POST /remote/sessions/:id/end`) includes a `recordingUrl` in the request body, it is stored on the session. Only an absolute `http(s)` URL on an allow-listed origin (`RECORDING_URL_ALLOWED_ORIGINS`), or a same-origin path starting with `/`, is accepted — anything else is rejected.
-
-<Steps>
-
-1. Go to **Remote Access → Session History**.
-2. Click a row to open its details panel.
-3. If a recording link was attached when the session ended, a **Recording** section appears with a **View Recording** button that opens the link in a new tab. Sessions ended without a `recordingUrl` show no such section.
-
-</Steps>
-
----
-
 ## Rate Limits
 
 Breeze enforces per-organisation and per-user limits on concurrent remote access resources. When a limit is reached, the creation request returns `429 Too Many Requests`.
@@ -674,7 +665,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/remote/sessions/:id/offer` | Send SDP offer from browser to device |
 | POST | `/remote/sessions/:id/ice` | Exchange ICE candidates between browser and device |
 | POST | `/remote/sessions/:id/ws-ticket` | Mint a one-time WebSocket ticket (required for terminal and desktop) |
-| POST | `/remote/sessions/:id/end` | End a session (optional body: `bytesTransferred`, `recordingUrl` — see [Session Recording](#session-recording)) |
+| POST | `/remote/sessions/:id/end` | End a session (optional body: `bytesTransferred`) |
 
 ### Network Proxy Tunnels
 
@@ -790,9 +781,8 @@ The viewer handles both. The first is detected before connecting, so WebRTC is s
 |---|---|
 | Screen view, keyboard, mouse | Remote audio |
 | Paste as keystrokes | Clipboard sync |
-| Quality, scale and FPS limit | Multi-monitor switching |
-| Reconnect, session end | Bitrate control |
-| | Secure attention sequence (Ctrl+Alt+Del) |
+| Quality, scale and FPS limit | Bitrate control |
+| Reconnect, session end | Secure attention sequence (Ctrl+Alt+Del) |
 | | Switching between user sessions |
 | | Low-latency cursor streaming |
 

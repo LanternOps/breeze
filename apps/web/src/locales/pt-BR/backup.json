@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Carregando...",
     "loadingBackupOverview": "Carregando visão geral de backup...",
-    "alpha": "Alpha",
     "tryAgain": "Tentar novamente",
     "activeInstantBoots": "Instant boots ativos",
     "monitorInstantBootSessionsThatAreStillPending": "Monitore sessões de instant boot que ainda estão pendentes ou em execução."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Existe um host Hyper-V protegido, mas a descoberta exige que o host esteja online.",
     "hyperVBackup": "Backup Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gerencie VMs, checkpoints, restauração como VM e operações de instant boot.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Gerencie VMs, pontos de verificação e operações de restauração como VM.",
     "discoverHyperVHost": "Descobrir host Hyper-V",
     "selectProtectedHost": "Selecionar host protegido",
     "noProtectedHyperVHosts": "Nenhum host Hyper-V protegido",
@@ -389,7 +389,7 @@
     "selective": "Seletiva",
     "expiresInHours": "Expira em horas",
     "optionalTargetConfigJson": "JSON opcional de configuração do destino",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\":\"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"opcional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Armazenado no token para o agente de recuperação. Deixe em branco se não precisar de substituições.",
     "createToken": "Criar token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "O token em texto claro é retornado apenas uma vez, então copie o comando imediatamente após a criação.",
@@ -606,7 +606,8 @@
     "sendAlertWhenSlaIsBreached": "Enviar alerta quando o SLA for violado",
     "active": "Ativo",
     "enableSlaMonitoring": "Ativar monitoramento de SLA",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "scopeRequired": "Escolha pelo menos um dispositivo ou grupo de dispositivos."
   },
   "sLADashboard": {
     "loadingSlaData": "Carregando dados de SLA...",
@@ -630,7 +631,12 @@
     "device": "Dispositivo",
     "eventType": "Tipo de evento",
     "detected": "Detectado",
-    "resolved": "Resolvido"
+    "resolved": "Resolvido",
+    "notMeasured": "Não medido",
+    "noSlaConfiguredPrompt": "Nenhum SLA configurado. Adicione uma configuração de SLA para começar a medir a conformidade dos backups.",
+    "noTargetedConfigsPrompt": "Nenhuma configuração de SLA ativa tem como alvo um dispositivo ou grupo, portanto nada está sendo medido.",
+    "unscopedConfigsWarning": "{{count}} configuração(ões) de SLA não têm nenhum dispositivo ou grupo como alvo. Elas não são medidas e não contam para a conformidade. Edite-as para escolher um escopo.",
+    "noTargets": "Sem alvos"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Carregando snapshots...",
@@ -723,6 +729,7 @@
     "loadingVmRestoreOptions": "Carregando opções de restauração de VM...",
     "vmRestoreWizard": "Assistente de restauração de VM",
     "restoreABackupAsAHyperVVirtual": "Restaure um backup como uma máquina virtual Hyper-V ou instant boot.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restaure um backup como uma máquina virtual do Hyper-V.",
     "selectBackupSnapshot": "Selecionar snapshot de backup",
     "chooseTheSnapshotToRestoreAsAVirtual": "Escolha o snapshot a restaurar como uma máquina virtual.",
     "noSnapshotsAvailable": "Nenhum snapshot disponível.",
@@ -772,7 +779,8 @@
     "rebuildErrorSnapshotNotFound": "Este snapshot não existe mais. Atualize a página e escolha outro snapshot.",
     "rebuildErrorHostNotFound": "O host de reconstrução selecionado não existe mais. Escolha outro host.",
     "enterAVmNameToContinue": "Insira um nome de VM para continuar.",
-    "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração."
+    "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
+    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -848,7 +856,8 @@
     "executeErrorInvalidSourceReference": "Não é possível iniciar: um grupo de recuperação referencia uma origem de recuperação com identificador inválido. Edite o grupo e selecione a origem novamente.",
     "executeErrorInvalidStepConfig": "Não é possível iniciar: um grupo de recuperação tem configuração de etapa inválida. Edite o grupo e corrija as configurações.",
     "executeErrorResourceNotFound": "Não é possível iniciar: um snapshot referenciado por este plano não existe mais. Edite o grupo afetado e escolha um snapshot atual.",
-    "executeErrorBackupWriteRequired": "Não é possível iniciar: este plano contém um grupo de reconstrução bare-metal, que exige a permissão de gravação de backups."
+    "executeErrorBackupWriteRequired": "Não é possível iniciar: este plano contém um grupo de reconstrução bare-metal, que exige a permissão de gravação de backups.",
+    "executeErrorStepTypeUnavailable": "Não é possível iniciar: este plano tem um grupo cujo tipo de etapa não está disponível neste servidor. Altere o tipo de etapa desse grupo e inicie o plano novamente."
   },
   "dRExecutionView": {
     "executionDetails": "Detalhes da execução",
@@ -1034,6 +1043,13 @@
     "hypervConsistencyLabel": "Consistência",
     "hypervConsistencyApp": "Consistente com aplicações (VSS)",
     "hypervConsistencyCrash": "Consistente com falhas",
+    "hypervMethodLabel": "Método de backup",
+    "hypervMethodExport": "Exportação (copia a VM localmente primeiro)",
+    "hypervMethodCheckpoint": "Ponto de verificação (sem cópia local)",
+    "hypervMethodHelp": "O ponto de verificação cria um ponto de verificação de produção e envia os discos da VM de onde eles estão. Algumas VMs não podem usá-lo (discos pass-through ou compartilhados, Hyper-V Replica); esses backups falham informando o motivo.",
+    "hypervMethodOffNote": "O método de ponto de verificação está definido, mas o servidor o desativou para esta organização. A configuração é mantida, e os backups do Hyper-V usam o método de exportação até que ele seja ativado.",
+    "hypervMethodCheckFailedNote": "Não foi possível verificar se o método de ponto de verificação está disponível. A configuração salva é mantida; reabra esta página para verificar novamente.",
+    "hypervConsistencyCheckpointNote": "O método de ponto de verificação sempre tenta primeiro um ponto de verificação consistente com os aplicativos.",
     "hypervExcludeVmsLabel": "Excluir VMs",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Nenhuma VM excluída.",
@@ -1136,6 +1152,7 @@
       "history": "Últimos 28 dias",
       "errors": "Erros",
       "verifiedBootable": "Inicialização verificada",
+      "lastTestRestore": "Última restauração de teste",
       "agent": "Agente"
     },
     "verifiedBootable": {
@@ -1143,6 +1160,14 @@
       "failed": "Falhou",
       "never_run": "Nunca executado",
       "not_applicable": "n/d"
+    },
+    "testRestore": {
+      "passed": "Aprovada",
+      "failed": "Falhou",
+      "partial": "Parcial",
+      "pending": "Pendente",
+      "running": "Em execução",
+      "never": "Nunca"
     },
     "dataSource": {
       "files": "Arquivos e pastas",

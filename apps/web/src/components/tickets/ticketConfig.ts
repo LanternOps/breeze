@@ -53,6 +53,21 @@ export interface TicketSummary {
   mergedAt?: string | null;
   // #8313: the migration window that imported the ticket; null when live.
   migrationWindowId?: string | null;
+  // #13240 W05: set only for a ticket sent from Breeze Assist; absent on older APIs.
+  assist?: TicketAssistInfo | null;
+}
+
+/** The Breeze Assist request behind a ticket (#13240 W05). The account name,
+ *  the hostname and the contact hint are requester-supplied or device-attested
+ *  text: render them as text only. */
+export interface TicketAssistInfo {
+  entryPoint: 'form' | 'chat';
+  wantsPerson: boolean;
+  blocking: boolean;
+  ownerDisplayName: string | null;
+  deviceHostname: string | null;
+  contactHint: string | null;
+  hasConversation: boolean;
 }
 
 export interface TicketComment {
@@ -64,6 +79,8 @@ export interface TicketComment {
   /** Who wrote the row: 'user', 'ai_agent', 'service_principal', 'system', …
    *  'system' marks a note Breeze posted itself (#9960). Absent on older payloads. */
   originPrincipalKind?: string | null;
+  /** W07: name of the technician who approved a reviewed AI reply; null for every other comment. */
+  replyApprovedByName?: string | null;
   commentType: 'comment' | 'internal' | 'status_change' | 'assignment' | 'time_entry' | 'system';
   content: string;
   isPublic: boolean;
@@ -108,6 +125,9 @@ export interface TicketDetail extends TicketSummary {
   ticketNumber?: string | null;
   // #8972: who merged this tombstone (null once that user is deleted).
   mergedByUserId?: string | null;
+  // #13240 W05: on the old ticket of a continued or merged Assist request, the
+  // live ticket where the conversation carries on (null when this is it).
+  continuedAs?: { ticketId: string; ticketNumber: string | null } | null;
   comments: TicketComment[];
   alertLinks: Array<{ id: string; alertId: string; linkType: string; alertTitle: string | null; alertSeverity: string | null; alertStatus: string | null }>;
 }

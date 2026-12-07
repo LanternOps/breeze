@@ -1397,7 +1397,9 @@
     "managedByPartner": "Administrado por tu proveedor de servicios. Las reglas de membresía no se muestran; ves los dispositivos de tu organización.",
     "partnerDynamicType": "Dinámico · Todas las org.",
     "partnerDeleteWarning": "Esto elimina el grupo de todas las organizaciones y borra sus asignaciones de políticas.",
-    "policyRefusedForGroup": "No se aplicó nada. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "No se aplicó nada. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitorear este grupo",
+    "moreActionsFor": "Más acciones para {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "No se pudo recuperar el inventario de hardware",
@@ -1603,11 +1605,12 @@
     "vpnState": "Estado",
     "vpnConnected": "Conectado",
     "vpnDisconnected": "Desconectado",
+    "vpnClientRunning": "Cliente en ejecución",
     "detectionSource": "Fuente de detección",
     "agent": "Agente",
     "agentVersion": "Versión del agente",
     "watchdogVersion": "Versión de vigilancia",
-    "helperVersion": "Versión del asistente",
+    "helperVersion": "Versión de Assist",
     "status": "Estado",
     "lastSeen": "Visto por última vez",
     "enrolled": "Inscrito",
@@ -1832,6 +1835,7 @@
     "allVpn": "Todo VPN",
     "anyActiveVpn": "Cualquier VPN activo",
     "vpnDisconnected": "desconectado",
+    "vpnClientRunning": "cliente en ejecución",
     "off": "apagado",
     "on": "en",
     "multiBootMachinesTuckExpectedOffline": "Máquinas de arranque múltiple: coloque los perfiles de arranque fuera de línea esperados debajo de su hermano en línea como tiras delgadas. Desactivado = lista plana.",
@@ -2603,14 +2607,29 @@
     "toasts": {
       "actionQueued": "{{action}} en cola para \"{{name}}\"",
       "couldNotQueue": "{{action}} no se pudo poner en cola",
-      "updateVersionQueued": "Actualización de {{version}} en cola para \"{{name}}\""
+      "updateVersionQueued": "Actualización de {{version}} en cola para \"{{name}}\"",
+      "uninstallFailed": "Falló la desinstalación de \"{{name}}\"",
+      "uninstallSucceeded": "Se desinstaló \"{{name}}\""
     },
     "uninstallTitle": "Desinstalar este paquete",
     "unknownSoftware": "Software desconocido",
     "updateTitle": "Poner en cola una actualización para este paquete",
     "updatesAvailable": "{{count}} actualizaciones disponibles",
     "updatesAvailable_one": "Actualización {{count}} disponible",
-    "updatesAvailable_other": "{{count}} actualizaciones disponibles"
+    "updatesAvailable_other": "{{count}} actualizaciones disponibles",
+    "failureHints": {
+      "anotherInstall": "Ya hay otra instalación en curso en el dispositivo. Espere a que termine e inténtelo de nuevo.",
+      "cancelledOrInUse": "Se canceló el instalador o la aplicación estaba en uso. Ciérrela e inténtelo de nuevo.",
+      "noSilentMode": "Este desinstalador no tiene modo silencioso, por lo que no se ejecutó.",
+      "perUser": "No se encontró una entrada de desinstalación para todo el equipo. Es posible que la aplicación esté instalada solo para un usuario.",
+      "timeout": "La desinstalación superó el tiempo de espera antes de terminar."
+    },
+    "uninstallState": {
+      "failed": "Falló la desinstalación",
+      "noReason": "El dispositivo no informó un motivo.",
+      "running": "Desinstalando…",
+      "succeeded": "Desinstalado"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Activo",
@@ -3026,7 +3045,7 @@
       "networkIsolation": {
         "active": "Aislado"
       },
-      "helperVersion": "Versión del asistente",
+      "helperVersion": "Versión de Assist",
       "deviceFunction": "Función del dispositivo",
       "hostsWorkloads": "Aloja cargas de trabajo",
       "workloadRuntimes": "Entornos de ejecución de cargas de trabajo",
@@ -3859,27 +3878,6 @@
     },
     "label": "Filtros rápidos"
   },
-  "savedViewsMenu": {
-    "applyTitle": "Aplicar \"{{name}}\"",
-    "buildFilterFirst": "Construya un filtro primero",
-    "defaultAppliedTitle": "Vista predeterminada: aplicada al cargar",
-    "deleteTitle": "Eliminar \"{{name}}\"",
-    "empty": "Aún no hay vistas guardadas. Cree un filtro y luego guárdelo como una vista.",
-    "manageAll": "Administrar todas las vistas",
-    "ownerOrgHint": "Las vistas pertenecen a una sola organización. Elige cuál será la propietaria de esta vista.",
-    "saveCurrent": "Guardar actual como vista…",
-    "saveCurrentTitle": "Guardar el filtro actual como una vista",
-    "setDefaultTitle": "Establecer como vista predeterminada",
-    "title": "Vistas guardadas",
-    "toasts": {
-      "deleteFailed": "No se pudo eliminar la vista",
-      "deleted": "Vista eliminada \"{{name}}\"",
-      "saveFailed": "No se pudo guardar la vista",
-      "saved": "Vista guardada \"{{name}}\""
-    },
-    "viewNamePlaceholder": "Ver nombre…",
-    "views": "Vistas"
-  },
   "scriptPickerModal": {
     "allCategories": "Todas las categorías",
     "availableCount": "Scripts {{count}} disponibles",
@@ -4291,7 +4289,11 @@
   },
   "unassignedDevices": {
     "title": "Dispositivos sin asignar",
-    "description": "Los dispositivos inscritos con una clave de implementación del partner esperan aquí hasta que usted los asigne a una organización cliente.",
+    "description": "Esta es su área de espera. Los dispositivos inscritos con una clave de implementación del partner esperan aquí hasta que usted los asigne a una organización cliente.",
+    "tabs": {
+      "devices": "Dispositivos en espera",
+      "deployKeys": "Claves de implementación"
+    },
     "refresh": "Actualizar",
     "bulkAssign": "Asignar seleccionados ({{count}})",
     "reportedCaption": "El nombre de host, el sistema operativo, el número de serie, la dirección MAC y el modelo los informa cada dispositivo y no están verificados.",
@@ -4311,7 +4313,128 @@
       "parkedAt": "Esperando desde",
       "lastSeen": "Visto por última vez"
     },
-    "selectionCap": "Se pueden asignar como máximo {{max}} dispositivos por lote."
+    "selectionCap": "Se pueden asignar como máximo {{max}} dispositivos por lote.",
+    "partnerRequired": "El área de espera pertenece a un partner. Elija una organización de ese partner para ver sus dispositivos en espera y sus claves de implementación.",
+    "mfaRequired": {
+      "title": "Se requiere iniciar sesión con autenticación multifactor",
+      "setUp": "El área de espera requiere una sesión iniciada con autenticación multifactor. <link>Configure la MFA en su perfil</link> y vuelva a iniciar sesión.",
+      "signInAgain": "El área de espera requiere una sesión iniciada con autenticación multifactor. Cierre sesión y vuelva a iniciarla con su segundo factor.",
+      "sso": "El área de espera requiere una sesión iniciada con autenticación multifactor. Su organización inicia su sesión mediante un proveedor de identidad: pida a su administrador que habilite la confianza de MFA para él o registre un factor en la configuración de su perfil.",
+      "action": "Esta acción requiere una sesión iniciada con autenticación multifactor. Vuelva a iniciar sesión con su segundo factor e inténtelo de nuevo."
+    }
+  },
+  "deployKeys": {
+    "title": "Claves de implementación",
+    "description": "Esta es la configuración de claves de imagen del área de espera. Una clave de implementación va dentro de una imagen de equipo. Un equipo creado con ella se inscribe con <cmd>{{command}}</cmd> y espera aquí hasta que lo asignes. Trata toda clave como pública: quien tiene la imagen tiene la clave.",
+    "usage": "{{active}} de {{maxActive}} claves activas · {{parked}} de {{cap}} dispositivos en espera",
+    "loading": "Cargando claves de implementación…",
+    "loadFailed": "No se pudieron cargar las claves de implementación.",
+    "rotatedSuccessor": "Sucesora de rotación",
+    "neverUsed": "Nunca usada",
+    "anySource": "Cualquier red",
+    "state": {
+      "active": "Activa",
+      "expired": "Vencida",
+      "revoked": "Revocada"
+    },
+    "columns": {
+      "name": "Nombre",
+      "imageLabel": "Etiqueta de imagen",
+      "status": "Estado",
+      "expires": "Vence",
+      "uses": "Inscripciones",
+      "parked": "En espera",
+      "lastUsed": "Último uso",
+      "sources": "Redes de origen",
+      "actions": "Acciones"
+    },
+    "actions": {
+      "mint": "Nueva clave de implementación",
+      "rotate": "Rotar",
+      "rotateDescription": "Emite una sucesora para una imagen reconstruida; esta clave sigue funcionando hasta que la revoques.",
+      "revoke": "Revocar",
+      "expireRemaining": "Vencer los dispositivos restantes",
+      "menu": "Acciones de {{name}}"
+    },
+    "empty": {
+      "title": "Todavía no hay claves de implementación",
+      "description": "Crea una clave de implementación, ponla en la imagen del equipo y los equipos nuevos esperarán aquí su asignación."
+    },
+    "switch": {
+      "title": "Inscripción con clave de implementación",
+      "description": "Mientras esté apagada, ninguna clave de implementación inscribe equipos y no se pueden crear claves nuevas. Encenderla requiere un segundo factor; apagarla surte efecto de inmediato.",
+      "on": "Encendida",
+      "off": "Apagada",
+      "turnOn": "Encender",
+      "turnOff": "Apagar",
+      "turnedOn": "La inscripción con clave de implementación está encendida.",
+      "turnedOff": "La inscripción con clave de implementación está apagada. Ninguna clave de implementación inscribe equipos.",
+      "failed": "No se pudo cambiar la inscripción con clave de implementación."
+    },
+    "revoke": {
+      "title": "¿Revocar {{name}}?",
+      "retryTitle": "¿Vencer los dispositivos que {{name}} aún retiene?",
+      "messageNone": "La clave deja de funcionar de inmediato. Ningún dispositivo que estacionó está en espera ahora. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
+      "message_one": "La clave deja de funcionar de inmediato, y el dispositivo que estacionó y sigue en espera se vence y recibe la orden de desinstalar el agente. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
+      "message_other": "La clave deja de funcionar de inmediato, y los {{count}} dispositivos que estacionó y siguen en espera se vencen y reciben la orden de desinstalar el agente. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
+      "done_one": "{{name}} revocada; {{count}} dispositivo en espera vencido.",
+      "done_other": "{{name}} revocada; {{count}} dispositivos en espera vencidos.",
+      "partial_one": "{{count}} dispositivo no se pudo vencer. Revoca la clave otra vez para reintentar.",
+      "partial_other": "{{count}} dispositivos no se pudieron vencer. Revoca la clave otra vez para reintentar.",
+      "failed": "No se pudo revocar la clave de implementación. Inténtalo de nuevo para terminar de vencer sus dispositivos."
+    },
+    "issue": {
+      "mintTitle": "Nueva clave de implementación",
+      "rotateTitle": "Rotar {{name}}",
+      "mintDescription": "Elige los límites con los que esta clave inscribe equipos. Crearla requiere un segundo factor.",
+      "rotateDescription": "La sucesora conserva la etiqueta de imagen. Ponla en la imagen reconstruida; la clave anterior sigue funcionando hasta que la revoques.",
+      "revealTitle": "Copia la clave de implementación ahora",
+      "revealWarning": "Esta es la única vez que se muestra la clave. Guárdala en la imagen ahora; no se podrá mostrar de nuevo. Si la pierdes, rota la clave.",
+      "copied": "Copiada",
+      "copyFailed": "No se pudo copiar automáticamente. Selecciona la clave y cópiala a mano.",
+      "revealUsage": "La imagen se inscribe con:",
+      "imageLabelHelp": "La imagen en la que va esta clave. Una imagen tiene como máximo {{max}} claves activas: la actual y su sucesora de rotación.",
+      "lifetime": "Vigencia (días)",
+      "maxUsage": "Inscripciones permitidas",
+      "maxParked": "Dispositivos en espera a la vez",
+      "atMost": "Como máximo {{max}}",
+      "sourceCidrs": "Redes de origen (opcional)",
+      "sourceCidrsHelp": "Direcciones o rangos CIDR, uno por línea. Si se completan, solo se aceptan equipos que se inscriban desde ellos. Déjalo vacío para cualquier red.",
+      "rotateNote": "La vigencia vuelve a empezar hoy. Los demás límites parten de los de la clave actual.",
+      "mintSubmit": "Crear clave",
+      "rotateSubmit": "Rotar clave",
+      "mintFailed": "No se pudo crear la clave de implementación.",
+      "rotateFailed": "No se pudo rotar la clave de implementación.",
+      "minted": "Clave de implementación {{name}} creada.",
+      "rotated": "Sucesora de {{name}} creada."
+    },
+    "ineligible": {
+      "platformDisabled": "La inscripción con clave de implementación no está habilitada en esta instancia de Breeze.",
+      "partnerNotTrusted": "Las claves de implementación requieren una cuenta de partner en regla.",
+      "enrollmentSwitchOff": "Enciende la inscripción con clave de implementación para crear o rotar claves.",
+      "paymentMethodMissing": "Las claves de implementación requieren un método de pago registrado.",
+      "billingStatus": "Las claves de implementación no están disponibles mientras la suscripción no esté en regla.",
+      "unknown": "Las claves de implementación no están disponibles para este partner por ahora."
+    },
+    "errors": {
+      "activeKeyLimit": "Esta imagen ya tiene sus dos claves activas: la actual y su sucesora de rotación. Revoca una antes de crear o rotar otra.",
+      "partnerActiveKeyLimit": "Tu partner alcanzó su límite de claves de implementación activas. Revoca las claves que ninguna imagen usa antes de crear otra.",
+      "keyRevoked": "Una clave revocada no se puede rotar. Crea una nueva.",
+      "keyNotFound": "Esta clave de implementación ya no existe. Actualiza la lista.",
+      "platformDisabled": "La inscripción con clave de implementación no está habilitada en esta instancia de Breeze, así que no se puede encender."
+    },
+    "stepUp": {
+      "heading": "Confirma que eres tú",
+      "intro": "Esto abre una vía para que los equipos se inscriban, así que requiere tu segundo factor.",
+      "code": "Código del autenticador",
+      "passkey": "Usa tu llave de acceso para continuar.",
+      "noFactor": "Configura una llave de acceso o una app autenticadora para hacer esto.",
+      "confirm": "Verificar y continuar",
+      "failed": "La verificación falló.",
+      "retry": "La verificación venció. Verifica de nuevo.",
+      "unavailable": "No se pudo iniciar la verificación. Inténtalo de nuevo.",
+      "twoFactorUnavailable": "La autenticación de dos factores está apagada en este servidor, así que esta acción no se puede verificar."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "Asignar {{hostname}}",
@@ -5342,5 +5465,93 @@
       "device_not_found": "No se encontró el dispositivo o no puedes revisar su clave del TPM."
     },
     "reviewNeedsAccess": "Un usuario del socio con permiso para editar y eliminar dispositivos puede revisarlo."
+  },
+  "deviceGroupForm": {
+    "description": "Descripción (opcional)",
+    "partnerRefusedReason": "No disponible: la regla usa una condición por organización o grupo de dispositivos, que no se puede usar en un grupo de todo el socio.",
+    "lagHint": "La ventana de tiempo de esta regla es inferior a {{minutes}} minutos. Las reglas que dependen del tiempo se vuelven a evaluar cada {{minutes}} minutos, por lo que la actualización de la membresía puede demorarse hasta {{minutes}} minutos.",
+    "notSavedTitle": "No se guardó con el grupo",
+    "nameRequired": "El nombre del grupo es obligatorio.",
+    "conditionRequired": "Agrega al menos una condición de filtro a un grupo dinámico."
+  },
+  "groupEvaluation": {
+    "evaluated": "Se evaluó {{time}}",
+    "pending": "Aún no se ha evaluado · hay una evaluación en cola",
+    "pendingSince": "Evaluación en cola · última evaluación: {{time}}",
+    "evaluating": "Evaluando…",
+    "refresh": "Actualizar",
+    "refreshFailed": "No se pudo actualizar el grupo",
+    "stillQueued": "Todavía en cola. Vuelve a revisar en breve.",
+    "retryAfter_one": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundo.",
+    "retryAfter_other": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundos."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtro guardado no se convirtió en un grupo de dispositivos",
+    "title_other": "{{count}} filtros guardados no se convirtieron en grupos de dispositivos",
+    "intro": "Los filtros guardados se están convirtiendo en grupos de dispositivos. No se pudieron convertir estos filtros. Abre uno en el editor para corregir su regla y guardarlo como grupo, o descárgalo.",
+    "openInEditor": "Abrir en el editor",
+    "download": "Descargar JSON",
+    "loadFailed": "No se pudieron cargar los filtros guardados que no se convirtieron.",
+    "retry": "Reintentar",
+    "truncated": "Hay más filtros guardados sin convertir de los que se muestran aquí. Elige una organización para acotar la lista.",
+    "retryStateUnavailable": "Es posible que algunos filtros guardados cuya conversión falló no aparezcan en este momento.",
+    "reasons": {
+      "invalid_json": "No se pudo leer la regla almacenada.",
+      "invalid_filter": "La regla usa un campo, un operador o un valor que los grupos de dispositivos no aceptan.",
+      "partner_group_reference": "La regla hace referencia a un grupo de todo el socio, que un grupo de la organización no puede usar.",
+      "cycle": "La regla hace referencia a grupos que, a su vez, hacen referencia al filtro.",
+      "id_conflict": "Ya existe un grupo de dispositivos con el mismo ID.",
+      "evaluation_failed": "Todavía no se ha podido evaluar la regla. Se volverá a intentar automáticamente.",
+      "classification_failed": "No se pudo comprobar este filtro guardado. Ábrelo en el editor y guárdalo de nuevo; si sigue apareciendo aquí, comunícate con soporte.",
+      "unknown": "No se pudo convertir el filtro."
+    }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Grupos",
+    "title": "Grupos de dispositivos",
+    "showing": "Mostrando",
+    "searchPlaceholder": "Buscar grupos",
+    "createdByMe": "Creados por mí",
+    "all": "Todos",
+    "savedFilters": "Filtros guardados",
+    "empty": "Aún no hay grupos de dispositivos. Crea un filtro y guárdalo como grupo.",
+    "noMatches": "Ningún grupo coincide con tu búsqueda.",
+    "loadFailed": "No se pudieron cargar los grupos de dispositivos.",
+    "retry": "Reintentar",
+    "applyTitle": "Mostrar los dispositivos de «{{name}}»",
+    "applySavedFilterTitle": "Aplicar el filtro guardado «{{name}}»",
+    "editRuleTitle": "Editar la regla de «{{name}}» como filtro",
+    "setDefaultTitle": "Mostrar este grupo al abrir la lista de dispositivos",
+    "defaultSetTitle": "Se muestra al abrir la lista de dispositivos. Selecciona para desactivar esta opción.",
+    "manage": "Administrar grupos de dispositivos",
+    "saveAsGroup": "Guardar como grupo…",
+    "saveAsGroupTitle": "Guardar el filtro actual como grupo de dispositivos",
+    "buildFilterFirst": "Primero crea un filtro",
+    "listShowsGroup": "La lista muestra un grupo. Para crear un grupo nuevo a partir de él, primero edita la regla del grupo.",
+    "notSaved": {
+      "search": "Texto de búsqueda",
+      "vpn": "Filtro de VPN",
+      "deviceClass": "Clase de dispositivo",
+      "sort": "Orden de clasificación",
+      "columns": "Selección de columnas",
+      "pageSize": "Tamaño de página"
+    },
+    "makePartnerWide": "Crear grupo de todo el socio…",
+    "makePartnerWideTitle": "Crear un grupo para todas las organizaciones con la misma regla",
+    "makePartnerWideConfirmTitle": "¿Crear un grupo de todo el socio a partir de «{{name}}»?",
+    "makePartnerWideMessage": "Esto crea un nuevo grupo para todas las organizaciones con la misma regla. El grupo de la organización «{{name}}» se mantiene tal como está y todo lo que lo usa seguirá usándolo.",
+    "makePartnerWideConfirm": "Crear grupo de todo el socio",
+    "partnerWideCreated": "Se creó el grupo de todo el socio «{{name}}»",
+    "partnerWideFailed": "No se pudo crear el grupo de todo el socio",
+    "editingRule": "Editando la regla de «{{name}}»",
+    "ruleChanged": "El filtro ya no coincide con la regla del grupo.",
+    "saveAsNewGroup": "Guardar como grupo nuevo…",
+    "updateGroup": "Actualizar grupo…",
+    "updateConfirmTitle": "¿Actualizar la regla de «{{name}}»?",
+    "updateConfirmMessage": "La nueva regla se aplica en todos los lugares donde se usa este grupo. Todas las políticas, automatizaciones y destinos que hacen referencia al grupo actuarán sobre los dispositivos que coincidan con la nueva regla.",
+    "updateConfirmStale": "Alguien cambió la regla de este grupo después de que empezaste a editarla. Al actualizar, tu filtro reemplaza ese cambio.",
+    "updateConfirm": "Actualizar grupo",
+    "updated": "Se actualizó la regla de «{{name}}»",
+    "updateFailed": "No se pudo actualizar el grupo"
   }
 }

@@ -60,7 +60,7 @@ vi.mock('../db/schema', () => ({
   ticketApprovalRequests: { id: 'id' },
   portalBranding: { orgId: 'org_id', enableTickets: 'enable_tickets' },
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 // M365 mailbox routing: default to "no connected mailbox" so these existing tests
 // exercise the unchanged EmailService path (and don't consume a selectMock read).

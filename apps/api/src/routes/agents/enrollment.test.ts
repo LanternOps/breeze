@@ -6,6 +6,9 @@ const { admitPartnerDeviceCapacityMock } = vi.hoisted(() => ({
   admitPartnerDeviceCapacityMock: vi.fn(),
 }));
 
+const revokePrincipalTokens = vi.hoisted(() => vi.fn());
+vi.mock('../../services/helperPrincipalTokens', () => ({ revokePrincipalTokens }));
+
 vi.mock('../../services/topology/identityDirty', () => ({ markTopologyIdentityDirty: vi.fn() }));
 // The enroll route fires the partner-wide reinstall search after commit (#8318).
 // It has its own suite; here the mocked db would make it report to Sentry and
@@ -1442,6 +1445,9 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
     expect(resp.status).toBe(201);
     const body = (await resp.json()) as Record<string, unknown>;
     expect(body.deviceId).toBe('device-inplace');
+    expect(revokePrincipalTokens).toHaveBeenCalledWith('device-inplace', { reason: 'reenrolled' }, expect.anything());
+    expect(tx.deviceUpdateValues[0]).toMatchObject({ assistPrincipalProtocolVersion: 0 });
+    expect(tx.deviceUpdateValues[0]).not.toHaveProperty('assistIdentityEnforcedAt');
     // In-place re-enroll: the devices UPDATE is the known, allowed write.
     expect(tx.updatedTables).toContain(devicesTable);
     expect(tx.deviceInsertValues).toHaveLength(0);

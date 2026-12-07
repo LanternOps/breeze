@@ -339,6 +339,10 @@ type Broker struct {
 	// multi-user code path on a darwin host.
 	goos string
 
+	// ownerKeys is what OwnerKeyForSession needs beyond the session: the
+	// Linux account-epoch store and the test seam for platform lookups.
+	ownerKeys ownerKeyState
+
 	// helperKeyRetention holds bounded post-kill ownership retention windows.
 	// When TerminateHelperKey fails to kill a helper, the logical session/role
 	// key is retained here so the next reconcile cannot proactively respawn it
@@ -3284,6 +3288,7 @@ func applyAuthAdvertisements(session *Session, role ipc.HelperRole, authReq ipc.
 	session.SupportsPamDialogClose = pamDialogCloseFromAuth(role, authReq)
 	applyPromptGrant(session, promptGrantFromAuth(role, authReq))
 	session.uiLocale = uiLocaleFromAuth(authReq)
+	session.PrincipalTokenProtocolVersion = principalTokenProtocolFromAuth(role, authReq)
 }
 
 // targetedPamDismissFromAuth reports whether the agent may send this helper a

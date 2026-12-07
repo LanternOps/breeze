@@ -125,6 +125,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/groups` | List groups; `ownerScope=organization` (default), `partner`, or `all` |
+| `GET` | `/groups/unconverted-saved-filters` | List saved filters with conversion blockers or evaluation failures in the caller's accessible organizations; optional `orgId` narrows to one of them (the web client sends the pinned organization). Requires `devices:read` |
 | `GET` | `/groups/:id` | Get group details |
 | `POST` | `/groups` | Create group; body `ownerScope=organization` (default) or `partner` (dynamic only) |
 | `PATCH` | `/groups/:id` | Update group |
@@ -137,6 +138,8 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `POST` | `/groups/:id/devices/:deviceId/pin` | Pin device to dynamic group |
 | `DELETE` | `/groups/:id/devices/:deviceId/pin` | Unpin device |
 | `GET` | `/groups/:id/membership-log` | Group membership change log |
+
+`GET /groups/unconverted-saved-filters` returns `{ data: Array<{ id, orgId, name, description, conditions, reason, details }>, truncated, nextCursor, retryStateAvailable }`. The `reason` is `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, `evaluation_failed`, or `classification_failed` (the check itself failed; `details` holds the error). `id_conflict` includes an ID already used by a device group in another organization. The `details` field is an array of strings. At most 500 unconverted filters are examined per request, ordered by organization and ID; `truncated` is `true` when more exist, and `nextCursor` is then an opaque string to pass as `cursor` for the next page (`null` otherwise). A malformed `cursor` returns `400`; a cursor only sets a position and never widens the organizations listed. A check that fails for a transient reason (a lock, a timeout or a lost database connection) fails the request instead of returning a partial list. For a partner caller, `orgId` lists only that organization, and an organization outside the caller's access returns `403`; an organization-scoped caller always gets its own organization. An `orgId` that is not a UUID returns `400`. `retryStateAvailable` is `false` when the job's retry state (Redis) cannot be read; filters whose last conversion attempt failed may then be missing from `data`.
 
 ## Tags
 
@@ -258,7 +261,7 @@ Each route requires the listed scope on the principal.
 | `GET` | `/partner-api/alerts/:id/external-tickets` | `alerts:read` | Read all principals' references and PSA mappings from connections owned by the viewing partner or alert's org. Returns `{ schemaVersion: "1", data: [...] }`. |
 | `GET` | `/partner-api/tickets` | `tickets:read` | Latest-state ticket feed with signed cursor and checkpoint; soft-deletes arrive as tombstones. Filters: `orgId`, `status`, `priority`, `assigneeId`, `externalId` (this principal's ref). |
 | `GET` | `/partner-api/tickets/ids` | `tickets:read` | Reconciliation list of live ticket ids + `changeVersion` in the accessible set, keyset-paged. |
-| `GET` | `/partner-api/tickets/:id` | `tickets:read` | Read one ticket (404 outside the principal's partner/organizations, or when soft-deleted). Every ticket record, here and in the feed, carries `mergedIntoTicketId` and `mergedAt`: both are set when this ticket was merged into another, and the record is then read-only; both are `null` otherwise. |
+| `GET` | `/partner-api/tickets/:id` | `tickets:read` | Read one ticket (404 outside the principal's partner/organizations, or when soft-deleted). Here and in the feed, `source` can be `portal`, `email`, `alert`, `manual`, `api`, `ai` or `assist` (Breeze Assist). Every ticket record carries `mergedIntoTicketId` and `mergedAt`: both are set when this ticket was merged into another, and the record is then read-only; both are `null` otherwise. |
 | `GET` | `/partner-api/tickets/:id/comments` | `tickets:read` | The ticket's comments and feed entries in creation order, keyset-paged; edits change `revision`, deletes are tombstones. Includes every internal note on the ticket (`isPublic: false`), whoever wrote it; forward only `isPublic: true` comments to end customers. |
 | `GET` | `/partner-api/device-status` | `device-status:read` | Live device status, last-seen time and agent version, keyset-paged with a signed cursor. No `updatedSince` or checkpoint; poll the full list |
 | `POST` | `/partner-api/organizations` | `organizations:write` | Create an organization under the principal's partner. Enforces the partner's `maxOrganizations` cap (409 when reached). Body: `name`, `slug`, `type?`, `status?` (`active`/`trial`). |
@@ -456,22 +459,24 @@ See [Running on device groups](/features/scripts/#running-on-device-groups) for 
 
 ## Script Library
 
+**Deprecated.** These endpoints will be removed; use the Scripts API under `/scripts`. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/script-library/categories` | List categories |
-| `POST` | `/script-library/categories` | Create category |
-| `GET` | `/script-library/categories/:id` | Get category |
-| `PATCH` | `/script-library/categories/:id` | Update category |
-| `DELETE` | `/script-library/categories/:id` | Delete category |
-| `GET` | `/script-library/tags` | List script tags |
-| `POST` | `/script-library/tags` | Create tag |
-| `DELETE` | `/script-library/tags/:id` | Delete tag |
-| `GET` | `/script-library/scripts/:id/versions` | List script versions |
-| `POST` | `/script-library/scripts/:id/versions` | Create new version |
-| `POST` | `/script-library/scripts/:id/rollback/:versionId` | Rollback to version |
-| `GET` | `/script-library/templates` | List templates |
-| `POST` | `/script-library/from-template/:templateId` | Create script from template |
-| `GET` | `/script-library/scripts/:id/usage-stats` | Script usage statistics |
+| `GET` | `/script-library/categories` | List categories (deprecated) |
+| `POST` | `/script-library/categories` | Create category (deprecated) |
+| `GET` | `/script-library/categories/:id` | Get category (deprecated) |
+| `PATCH` | `/script-library/categories/:id` | Update category (deprecated) |
+| `DELETE` | `/script-library/categories/:id` | Delete category (deprecated) |
+| `GET` | `/script-library/tags` | List script tags (deprecated) |
+| `POST` | `/script-library/tags` | Create tag (deprecated) |
+| `DELETE` | `/script-library/tags/:id` | Delete tag (deprecated) |
+| `GET` | `/script-library/scripts/:id/versions` | List script versions (deprecated) |
+| `POST` | `/script-library/scripts/:id/versions` | Create new version (deprecated) |
+| `POST` | `/script-library/scripts/:id/rollback/:versionId` | Rollback to version (deprecated) |
+| `GET` | `/script-library/templates` | List templates (deprecated) |
+| `POST` | `/script-library/from-template/:templateId` | Create script from template (deprecated) |
+| `GET` | `/script-library/scripts/:id/usage-stats` | Script usage statistics (deprecated) |
 
 ## Automations
 
@@ -551,13 +556,12 @@ Platform-admin scope. Backs the third-party application patching catalog and AI 
 
 ### Patch Policies
 
+**Deprecated.** Read-only. Use patch settings on configuration policies and Update Rings (`/update-rings`). See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/patch-policies` | List patch policies |
-| `POST` | `/patch-policies` | Create policy |
-| `GET` | `/patch-policies/:id` | Get policy |
-| `PATCH` | `/patch-policies/:id` | Update policy |
-| `DELETE` | `/patch-policies/:id` | Delete policy |
+| `GET` | `/patch-policies` | List patch policies (deprecated) |
+| `GET` | `/patch-policies/:id` | Get policy (deprecated) |
 
 ## Security
 
@@ -910,10 +914,6 @@ Device-scoped management commands exposed as REST endpoints.
 | `GET` | `/policies/compliance/summary` | Compliance summary |
 | `GET` | `/policies/compliance/device/:deviceId` | Per-device compliance across every assigned policy |
 | `GET` | `/policies/:id` | Get policy |
-| `POST` | `/policies` | Create policy |
-| `PUT` | `/policies/:id` | Replace policy |
-| `PATCH` | `/policies/:id` | Update policy |
-| `DELETE` | `/policies/:id` | Delete policy |
 | `POST` | `/policies/:id/deactivate` | Deactivate policy |
 | `GET` | `/policies/:id/compliance` | Policy compliance details |
 
@@ -1030,18 +1030,20 @@ Reading webhooks and their delivery log requires `webhooks:read`; creating, upda
 
 ## Plugins
 
+**Deprecated.** See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/plugins/catalog` | List available plugins |
-| `GET` | `/plugins/catalog/:slug` | Get plugin details |
-| `GET` | `/plugins/installations` | List installations |
-| `POST` | `/plugins/installations` | Install plugin |
-| `GET` | `/plugins/installations/:id` | Get installation |
-| `PATCH` | `/plugins/installations/:id` | Update config |
-| `DELETE` | `/plugins/installations/:id` | Uninstall |
-| `POST` | `/plugins/installations/:id/enable` | Enable |
-| `POST` | `/plugins/installations/:id/disable` | Disable |
-| `GET` | `/plugins/installations/:id/logs` | Plugin logs |
+| `GET` | `/plugins/catalog` | List available plugins (deprecated) |
+| `GET` | `/plugins/catalog/:slug` | Get plugin details (deprecated) |
+| `GET` | `/plugins/installations` | List installations (deprecated) |
+| `POST` | `/plugins/installations` | Install plugin (deprecated) |
+| `GET` | `/plugins/installations/:id` | Get installation (deprecated) |
+| `PATCH` | `/plugins/installations/:id` | Update config (deprecated) |
+| `DELETE` | `/plugins/installations/:id` | Uninstall (deprecated) |
+| `POST` | `/plugins/installations/:id/enable` | Enable (deprecated) |
+| `POST` | `/plugins/installations/:id/disable` | Disable (deprecated) |
+| `GET` | `/plugins/installations/:id/logs` | Plugin logs (deprecated) |
 
 ## Custom Fields
 
@@ -1055,15 +1057,21 @@ Reading webhooks and their delivery log requires `webhooks:read`; creating, upda
 
 ## Saved Filters
 
+The saved filter CRUD endpoints and saved filter preview are **deprecated** and retained for one release. Each returns `Deprecation: true`. A `Sunset` date will be announced later. Ad-hoc preview is exempt from deprecation and keeps its existing behavior. See [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups).
+
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/filters/preview` | Preview filter results |
-| `GET` | `/filters` | List saved filters |
-| `POST` | `/filters` | Create filter |
-| `GET` | `/filters/:id` | Get filter |
-| `PATCH` | `/filters/:id` | Update filter |
-| `DELETE` | `/filters/:id` | Delete filter |
-| `POST` | `/filters/:id/preview` | Preview saved filter |
+| `POST` | `/filters/preview` | Preview ad-hoc filter results |
+| `GET` | `/filters` | List saved filters (deprecated) |
+| `POST` | `/filters` | Create filter (deprecated). An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details` |
+| `GET` | `/filters/:id` | Get filter (deprecated) |
+| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated). An invalid rule in `conditions` returns `400`, as `POST` does |
+| `DELETE` | `/filters/:id` | Delete unconverted filter (deprecated) |
+| `POST` | `/filters/:id/preview` | Preview saved filter (deprecated). For converted filters, preview the group's current rule |
+
+Both `GET /filters` and `GET /filters/:id` include the boolean `converted`. For a converted filter, the response uses the group's current name, description and rule. If the group was deleted or the caller cannot see it, the list omits the filter and the single-filter request returns `404`. Site-restricted users cannot see organization-wide groups.
+
+`PATCH /filters/:id` and `DELETE /filters/:id` return `410` for a converted filter, with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Use `/groups/:id` to update or delete the group. If the group was deleted or the caller cannot see it, they return `404`, as `GET /filters/:id` does. Updates and deletes still work for unconverted filters.
 
 ## Catalog & Billing
 
@@ -1389,8 +1397,8 @@ Customer approval of ticket work is off by default (`enabled: false`). From v0.1
 | `PATCH` | `/psa/connections/:id` | Update connection |
 | `DELETE` | `/psa/connections/:id` | Delete connection |
 | `POST` | `/psa/connections/:id/test` | Test connection |
-| `POST` | `/psa/connections/:id/sync` | Trigger sync |
-| `GET` | `/psa/connections/:id/status` | Sync status |
+| `POST` | `/psa/connections/:id/sync` | Trigger sync (deprecated; returns `501`) |
+| `POST` | `/psa/connections/:id/status` | Update connection status |
 | `GET` | `/psa/tickets` | List tickets |
 | `GET` | `/psa/connections/:id/tickets` | Tickets for connection |
 
@@ -1549,6 +1557,8 @@ A few mounted route groups are documented on their feature pages rather than rep
 | `/s1`, `/huntress` | SentinelOne and Huntress EDR integration endpoints (credentials, mappings, webhooks, sync). See [EDR Integrations](/features/edr-integrations/). |
 | `/edr` | Provider-framework EDR integrations (Bitdefender GravityZone first): connections, company-to-organization mappings, and synced endpoints with their device links and open detection counts. API only in v0.122.1. See [EDR Integrations](/features/edr-integrations/). |
 | `/m365`, `/onedrive`, `/office-addin` | Microsoft 365 tenant connection, Graph sync, OneDrive helper, and Office add-in endpoints. See [Cloud Tenant Integrations (M365)](/features/identity-integrations/) and [OneDrive Helper](/features/onedrive-helper/). |
+| `/browser-security` | **Deprecated.** Browser extension inventory and policies. See [Browser Security](/features/browser-security/). |
+| `/integrations` | **Deprecated.** Communication, monitoring, ticketing, and legacy PSA settings. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). |
 | `/trust`, `/trust/access`, `/trust/attestation` | Public Trust Center endpoints: the published page payload, document access requests, and the signed attestation (`/trust/attestation/jwks.json`, `/trust/attestation/:partnerSlug[/:orgSlug]`). Unauthenticated. See [Trust Center](/security/trust-center/) and [Trust Center attestation](/security/trust-center-attestation/). |
 
 ## Search

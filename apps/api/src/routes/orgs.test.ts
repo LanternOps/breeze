@@ -1,3 +1,4 @@
+import { png } from '../__tests__/helpers/syntheticLogos';
 import { findPartnerOwnedGroupIds } from '../services/deviceGroupOwnership';
 vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/deviceGroupOwnership')>()),
@@ -1783,6 +1784,30 @@ describe('org routes', () => {
       );
     });
 
+    describe('contact.supportPhone and contact.supportEmail limits', () => {
+      async function patchContact(contact: Record<string, string>) {
+        setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+        const setSpy = vi.fn();
+        vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+        const res = await app.request('/orgs/partners/me', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ settings: { contact } })
+        });
+        return { res, setSpy };
+      }
+
+      it.each([
+        ['a support phone over 50 characters', { supportPhone: '1'.repeat(51) }],
+        ['a support email that is not an email', { supportEmail: 'not-an-email' }],
+        ['a support email over 255 characters', { supportEmail: `${'a'.repeat(250)}@example.test` }],
+      ])('rejects %s with 400 and never writes it', async (_label, contact) => {
+        const { res, setSpy } = await patchContact(contact);
+        expect(res.status).toBe(400);
+        expect(setSpy).not.toHaveBeenCalled();
+      });
+    });
+
     // The three sibling URL fields share the same helper as contact.website but
     // had NO coverage of their own — the suite stayed 213/213 green with all
     // three guards deleted (#3430 review). They are defense-in-depth (egress is
@@ -1897,6 +1922,15 @@ describe('org routes', () => {
       });
     }
 
+    it('preserves support details omitted by an older Company tab and accepts an explicit clear', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ contact: { supportPhone: '123', supportEmail: 'support@example.test' } });
+      const getCaptured = mockUpdateCapture();
+      const res = await patchMe({ settings: { contact: { phone: '456', supportPhone: '' } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.contact).toEqual({ phone: '456', supportPhone: '', supportEmail: 'support@example.test' });
+    });
+
     it('preserves a pre-existing settings.ticketing.inbound.address override (blocker #1)', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({
@@ -1916,6 +1950,53 @@ describe('org routes', () => {
       expect(getCaptured().settings.ticketing.inbound.address).toBe('support@tickets.acme.com');
       expect(getCaptured().settings.ticketing.inbound.enabled).toBe(true);
       expect(getCaptured().settings.ticketing.inbound.autoresponderEnabled).toBe(false);
+    });
+
+    // W07 (#4176): the AI reply disclosure is a sibling of `inbound`.
+    it('aiReplies: an inbound save preserves ticketing.aiReplies', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({
+        ticketing: { inbound: { enabled: true }, aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } },
+      });
+      const getCaptured = mockUpdateCapture();
+      const res = await patchMe({ settings: { ticketing: { inbound: { enabled: false } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Thanks for writing in to the team!', revision: 2 });
+    });
+
+    it('aiReplies: a line change bumps revision server-side; an unchanged line keeps it', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      let getCaptured = mockUpdateCapture();
+      let res = await patchMe({ settings: { ticketing: { aiReplies: { line: 'Our assistant drafts routine answers for us.' } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Our assistant drafts routine answers for us.', revision: 3 });
+
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      getCaptured = mockUpdateCapture();
+      res = await patchMe({ settings: { ticketing: { aiReplies: { line: '  Thanks for writing in to the team!  ' } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Thanks for writing in to the team!', revision: 2 });
+
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      getCaptured = mockUpdateCapture();
+      res = await patchMe({ settings: { ticketing: { aiReplies: { line: null } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: null, revision: 3 });
+    });
+
+    it('aiReplies: the client cannot send revision, a URL or a newline', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      mockUpdateCapture();
+      for (const aiReplies of [
+        { line: 'Thanks for writing in to the team!', revision: 9 },
+        { line: 'see https://example.com for help today' },
+        { line: 'two\nlines of disclosure text here' },
+      ]) {
+        const res = await patchMe({ settings: { ticketing: { aiReplies } } });
+        expect(res.status).toBe(400);
+      }
     });
 
     it('preserves settings.security.ipAllowlist when only ticketing.inbound is patched (R8)', async () => {
@@ -2641,6 +2722,60 @@ describe('org routes', () => {
       });
     }
 
+    it.each([
+      ['POST', '/orgs/partners', { name: 'Example', slug: 'example' }],
+      ['PATCH', '/orgs/partners/partner-123', {}],
+    ] as const)('validates the tray icon on system partner writes through %s %s', async (method, path, fields) => {
+      setAuthContext({ scope: 'system' });
+      const res = await app.request(path, {
+        method, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...fields, settings: { branding: { trayIconUrl: 'https://example.test/icon.png' } } }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'not_png' });
+    });
+
+    it('returns 400 and a validation code when saving a bad tray icon', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const res = await patchMe({ settings: { branding: { trayIconUrl: 'data:image/png;base64,/9j/' } } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'not_png' });
+      expect(captured()).toBeUndefined();
+    });
+
+    it.each([null, '', undefined])('clears the saved tray icon with %j', async (trayIconUrl) => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      const previous = 'data:image/png;base64,' + Buffer.from(png(64, 64)).toString('base64');
+      mockCurrentPartnerSelect({ branding: { trayIconUrl: previous, primaryColor: '#112233' } });
+      const captured = mockUpdateCapture();
+      const res = await patchMe({ settings: { branding: { trayIconUrl, primaryColor: '#112233' } } });
+      expect(res.status).toBe(200);
+      expect(captured().settings.branding).toEqual({ primaryColor: '#112233' });
+    });
+
+    it('refuses an oversized tray icon on partner save', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const trayIconUrl = 'data:image/png;base64,' + Buffer.from(png(4096, 4096)).toString('base64');
+      const res = await patchMe({ settings: { branding: { trayIconUrl } } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'too_large' });
+      expect(captured()).toBeUndefined();
+    });
+
+    it('stores the validated tray icon in partner branding', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const trayIconUrl = 'data:image/png;base64,' + Buffer.from(png(64, 64)).toString('base64');
+      const res = await patchMe({ settings: { branding: { trayIconUrl } } });
+      expect(res.status).toBe(200);
+      expect(captured().settings.branding.trayIconUrl).toBe(trayIconUrl);
+    });
+
     it('stores safe Custom CSS', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({});
@@ -2677,6 +2812,58 @@ describe('org routes', () => {
 
       expect(res.status).toBe(400);
       expect(getCaptured()).toBeUndefined();
+    });
+
+    // #11823: the colour and logo were `z.string()`, so a bad value saved "successfully".
+    it.each([
+      ['primaryColor', 'notacolor'],
+      ['primaryColor', 'red'],
+      ['primaryColor', '#12345'],
+      ['primaryColor', 'url(javascript:alert(1))'],
+      ['secondaryColor', '#gggggg'],
+      ['logoUrl', 'javascript:alert(1)'],
+      ['logoUrl', 'http://insecure.example/logo.png'],
+      ['logoUrl', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='],
+    ])('rejects an invalid branding %s (%s) with 400, a field message and no write (#11823)', async (field, value) => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: { [field]: value } } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json() as { error: string; details: Array<{ path: string[] }> };
+      expect(body.details[0]!.path).toEqual(['settings', 'branding', field]);
+      expect(body.error).toBeTruthy();
+      expect(getCaptured()).toBeUndefined();
+    });
+
+    it('does not reject a legacy stored value that is re-sent unchanged, but still rejects a changed bad one (#11823)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } });
+      const getCaptured = mockUpdateCapture();
+
+      const same = await patchMe({ settings: { branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } } });
+      expect(same.status).toBe(200);
+      expect(getCaptured().settings.branding).toEqual({ primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' });
+
+      const changed = await patchMe({ settings: { branding: { primaryColor: 'blue', logoUrl: 'http://old.example/l.jpg' } } });
+      expect(changed.status).toBe(400);
+      const body = await changed.json() as { details: Array<{ path: string[] }> };
+      expect(body.details.map((d) => d.path.join('.'))).toEqual(['settings.branding.primaryColor']);
+    });
+
+    it('accepts #rgb / #rrggbb colours and an https or PNG data-URI logo (#11823)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: {
+        primaryColor: '#abc', secondaryColor: '#0F766E', logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      } } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.branding).toMatchObject({ primaryColor: '#abc', secondaryColor: '#0F766E' });
     });
 
     it('rejects Custom CSS over the portal size cap with 400', async () => {

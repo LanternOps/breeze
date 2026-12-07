@@ -47,6 +47,7 @@
 
 export const TICKET_CHILD_TABLES = [
   'ticket_comments',
+  'assist_requests',
   'ticket_attachments',
   'time_entries',
   'ticket_parts',
@@ -65,6 +66,8 @@ export type TicketChildWriterClass = 'ticket-first' | 'pre-ticket-child' | 'move
 export interface TicketChildWriter {
   tables: readonly TicketChildTable[];
   lock: TicketChildWriterClass;
+  /** For comment writers, whether the writer can advance an Assist request's staff cursor. */
+  assistActivity?: 'bump' | 'none';
   tombstoneGuard: boolean;
   /** `ticket-first` only: the ticket lock is taken by every caller, not by this helper. */
   lockHeldByCaller?: true;
@@ -78,8 +81,8 @@ export interface TicketChildWriter {
   tombstoneExempt?: string;
 }
 
-/** The tombstone guards (services/ticketMerge/errors.ts). */
-export const TICKET_TOMBSTONE_GUARDS = ['assertTicketNotMerged', 'assertTicketsNotMerged', 'isMergedTombstone'] as const;
+/** Ticket tombstone guards, including merge eligibility for a locked source and survivor. */
+export const TICKET_TOMBSTONE_GUARDS = ['assertTicketNotMerged', 'assertTicketsNotMerged', 'isMergedTombstone', 'assertMergeEligible'] as const;
 
 /** The functions that take the ticket row lock. */
 export const TICKET_LOCK_PRIMITIVES = ['lockTicketForWrite', 'lockTicketsForWrite'] as const;
@@ -90,6 +93,8 @@ export const TICKET_LOCK_PRIMITIVES = ['lockTicketForWrite', 'lockTicketsForWrit
  * wrapper here can never stand in for a lock.
  */
 export const TICKET_LOCK_WRAPPERS: Record<string, string> = {
+  'services/assistRequests/reply.ts::lockOwnedRequest':
+    'locks the ticket before checking the request owner and locking its row',
   'services/ticketApproval/decisions.ts::lockRequestScope':
     '#4617 approval decision order: org SHARE, the ticket via lockTicketForWrite (SKIP LOCKED for the sweep), then the request',
   'services/ticketChecklistService.ts::lockItemTicket':
@@ -130,6 +135,8 @@ export const TICKET_LOCK_WRAPPERS: Record<string, string> = {
  * lock. The contract checks every call site, exactly as for the writers.
  */
 export const TICKET_LOCK_HELD_FUNCTIONS: Record<string, string> = {
+  'services/ticketMerge/repoint.ts::repointTicketChildren':
+    'mergeInTx locks both tickets and validates merge eligibility before moving comments and advancing staff activity',
   'services/ticketApproval/writerGate.ts::settleGatedWrite':
     'the approval gate\'s post-write step; every time-entry writer calls it after resolveAndLockTicketLink / lockEntryForWrite',
   'services/ticketApproval/writerGate.ts::settleRemovedEntry':
@@ -186,30 +193,38 @@ const PRE = (tables: readonly TicketChildTable[], extra: Partial<TicketChildWrit
 });
 
 export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
+  'services/assistRequests/create.ts::insertAssistRequest': TF(['assist_requests']),
+  'services/assistRequests/activity.ts::noteAssistStaffActivity': TF(['assist_requests'], { lockHeldByCaller: true }),
+  'services/assistRequests/reply.ts::writeReply': TF(['assist_requests', 'ticket_comments'], { assistActivity: 'none' }),
+  'services/assistRequests/reply.ts::readAssistRequest': {
+    tables: ['assist_requests'], lock: 'maintenance', tombstoneGuard: false,
+    reason: 'Updates only the owned, active request cursor. Its ticket visibility check is a plain read, and the transaction then ends.',
+  },
   // ── Comments (services/ticketService.ts) ────────────────────────────────
-  'services/ticketService.ts::addTicketComment': TF(['ticket_comments', 'ticket_attachments']),
-  'services/ticketService.ts::editTicketComment': TF(['ticket_comments']),
-  'services/ticketService.ts::deleteTicketComment': TF(['ticket_comments']),
-  'services/ticketService.ts::addAiTicketNote': TF(['ticket_comments']),
-  'services/ticketService.ts::postProposalNote': TF(['ticket_comments']),
+  'services/ticketService.ts::addTicketComment': TF(['ticket_comments', 'ticket_attachments'], { assistActivity: 'bump' }),
+  'services/ticketService.ts::editTicketComment': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketService.ts::deleteTicketComment': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketService.ts::addAiTicketNote': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketService.ts::postProposalNote': TF(['ticket_comments'], { assistActivity: 'none' }),
   'services/ticketService.ts::addCallerVerificationSystemComment': TF(['ticket_comments'], {
+    assistActivity: 'none',
     tombstoneGuard: false,
     tombstoneExempt:
       'Gate B6: a verification effect after a merge redirects its note to the SURVIVOR (lockCallerVerificationTarget '
       + 'locks only that one row) and never throws TICKET_MERGED: a merge must never roll back a security decision.',
   }),
   // Ticket-row writers that also write a feed comment.
-  'services/ticketService.ts::changeTicketStatus': TF(['ticket_comments']),
-  'services/ticketService.ts::updateTicketFields': TF(['ticket_comments']),
+  'services/ticketService.ts::changeTicketStatus': TF(['ticket_comments'], { assistActivity: 'bump' }),
+  'services/ticketService.ts::updateTicketFields': TF(['ticket_comments'], { assistActivity: 'none' }),
   // #4176 W03: confirming the device writes an internal feed line.
-  'services/ticketDeviceConfirm.ts::confirmTicketDevice': TF(['ticket_comments']),
-  'services/ticketService.ts::assignTicket': TF(['ticket_comments']),
-  'services/ticketService.ts::revalidateTicketAssignee': TF(['ticket_comments']),
-  'services/ticketService.ts::linkAlertToTicket': TF(['ticket_alert_links', 'ticket_comments']),
-  'services/ticketService.ts::unlinkAlertFromTicket': TF(['ticket_alert_links', 'ticket_comments']),
+  'services/ticketDeviceConfirm.ts::confirmTicketDevice': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketService.ts::assignTicket': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketService.ts::revalidateTicketAssignee': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketService.ts::linkAlertToTicket': TF(['ticket_alert_links', 'ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketService.ts::unlinkAlertFromTicket': TF(['ticket_alert_links', 'ticket_comments'], { assistActivity: 'none' }),
   // Direct comment / attachment writers outside ticketService.
-  'routes/portal/tickets.ts::POST /tickets/:id/comments': TF(['ticket_comments']),
-  'services/inboundEmail/emailComments.ts::insertEmailAuthoredComment': TF(['ticket_comments']),
+  'routes/portal/tickets.ts::POST /tickets/:id/comments': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/inboundEmail/emailComments.ts::insertEmailAuthoredComment': TF(['ticket_comments'], { assistActivity: 'bump' }),
   'services/inboundEmail/inboundAttachments.ts::persistInboundAttachments': TF(['ticket_attachments']),
   // Ticket import (#8313 W1): the reservation and the skip-delete run inside
   // importTicket's transactions after lockImportedTicket; each re-takes the
@@ -228,13 +243,13 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   // W06 (#6776): the AI twin of the two routes above. attach_from_artifact locks the ticket and refuses a
   // tombstone on the locked row (isMergedTombstone); delete refuses a tombstone before the object delete, like the route.
   'services/aiToolsTicketAttachments.ts::handler': TF(['ticket_attachments']),
-  'services/ticketLinkMoveNotes.ts::noteTicketLinksRemovedByOrgMove': TF(['ticket_comments']),
-  'services/deliverableAutoEvidence.ts::recordRefusal': TF(['ticket_comments']),
-  'services/deliverableAutoEvidence.ts::finishRun': TF(['ticket_comments']),
-  'services/aiOperator/humanWorkService.ts::sendHumanWorkReminders': TF(['ticket_comments']),
-  'services/aiOperator/completionRecord.ts::postCompletionRecord': TF(['ticket_comments']),
-  'services/serviceDeliverableService.ts::applyTicketStatusChange': TF(['ticket_comments']),
-  'services/serviceDeliverableService.ts::openOneOccurrence': TF(['ticket_checklist_items', 'ticket_comments']),
+  'services/ticketLinkMoveNotes.ts::noteTicketLinksRemovedByOrgMove': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/deliverableAutoEvidence.ts::recordRefusal': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/deliverableAutoEvidence.ts::finishRun': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/aiOperator/humanWorkService.ts::sendHumanWorkReminders': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/aiOperator/completionRecord.ts::postCompletionRecord': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/serviceDeliverableService.ts::applyTicketStatusChange': TF(['ticket_comments'], { assistActivity: 'none' }),
+  'services/serviceDeliverableService.ts::openOneOccurrence': TF(['ticket_checklist_items', 'ticket_comments'], { assistActivity: 'none' }),
 
   // ── Checklist ───────────────────────────────────────────────────────────
   'services/ticketChecklistService.ts::addChecklistItem': TF(['ticket_checklist_items']),
@@ -247,8 +262,8 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/aiOperator/manualWork.ts::attachHumanWorkStep': TF(['ticket_checklist_items'], { lockHeldByCaller: true }),
 
   // ── Links, external refs, email links ───────────────────────────────────
-  'services/ticketLinkService.ts::addTicketLink': TF(['ticket_links', 'ticket_comments']),
-  'services/ticketLinkService.ts::removeTicketLink': TF(['ticket_links', 'ticket_comments']),
+  'services/ticketLinkService.ts::addTicketLink': TF(['ticket_links', 'ticket_comments'], { assistActivity: 'none' }),
+  'services/ticketLinkService.ts::removeTicketLink': TF(['ticket_links', 'ticket_comments'], { assistActivity: 'none' }),
   'services/ticketExternalRefs.ts::upsertTicketExternalRef': TF(['ticket_external_refs']),
   'services/ticketExternalRefs.ts::clearTicketExternalRef': TF(['ticket_external_refs']),
   'services/ticketEmailLinks.ts::claimMessageLink': TF(['ticket_email_links']),
@@ -263,7 +278,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/timeEntryService.ts::deleteTicketPart': TF(['ticket_parts']),
   'services/timeEntryService.ts::attempt': TF(['time_entries'], { lockHeldByCaller: true }),
   'services/timeEntryService.ts::stopLockedTicketEntry': TF(['time_entries'], { lockHeldByCaller: true }),
-  'services/timeEntryService.ts::insertTimeEntryFeedComment': TF(['ticket_comments'], { lockHeldByCaller: true }),
+  'services/timeEntryService.ts::insertTimeEntryFeedComment': TF(['ticket_comments'], { assistActivity: 'none', lockHeldByCaller: true }),
   'services/timeEntryService.ts::stopUnlinkedEntry': {
     tables: ['time_entries'],
     lock: 'maintenance',
@@ -280,7 +295,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/ticketApproval/decisions.ts::writeOffHeldEntry': TF(['time_entries']),
   'services/ticketApproval/decisions.ts::regateHeldEntries': TF(['time_entries'], { lockHeldByCaller: true }),
   'services/ticketApproval/requests.ts::holdEntryOnRequest': TF(['time_entries'], { lockHeldByCaller: true }),
-  'services/ticketApproval/requests.ts::insertApprovalComment': TF(['ticket_comments'], { lockHeldByCaller: true }),
+  'services/ticketApproval/requests.ts::insertApprovalComment': TF(['ticket_comments'], { assistActivity: 'none', lockHeldByCaller: true }),
 
   // ── Billing stampers: several tickets per write, ascending, after the contract rows ──
   // #8972 W1: exempt from the tombstone guard (BILLING_TOMBSTONE_EXEMPT).
@@ -289,15 +304,21 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/contractHourBlockClose.ts::closeOne': TF(['time_entries'], { lockHeldByCaller: true, tombstoneGuard: false, tombstoneExempt: BILLING_TOMBSTONE_EXEMPT }),
 
   // ── Drafts: pre-ticket children (#3778 order: ticket_drafts before tickets) ──
-  'services/ticketService.ts::sendTicketDraft': PRE(['ticket_drafts', 'ticket_comments']),
+  'services/ticketService.ts::sendTicketDraft': PRE(['ticket_drafts', 'ticket_comments'], { assistActivity: 'none' }),
   'services/ticketService.ts::discardTicketDraft': PRE(['ticket_drafts']),
   'services/ticketService.ts::consumeResolutionDraft': PRE(['ticket_drafts'], { guardHeldByCaller: true }),
-  'services/aiToolsTicketing.ts::insertDraft': PRE(['ticket_drafts']),
+  'services/ticketDraftInsert.ts::insertTicketDraftOnce': PRE(['ticket_drafts']),
+  // W07 (#4176): the AI reply release locks the draft, then the ticket, then
+  // consumes the draft; the comment itself goes through addTicketComment.
+  'services/ticketReply/releaseReply.ts::releaseInTransaction': PRE(['ticket_drafts']),
+  'services/ticketReply/offerReviewReply.ts::offerReviewReply': PRE(['ticket_drafts']),
+  'services/ticketReply/sendAsAi.ts::saveEdit': PRE(['ticket_drafts']),
 
   // ── Movers ──────────────────────────────────────────────────────────────
   'services/ticketService.ts::moveTicketOrg': {
+    assistActivity: 'none',
     tables: ['ticket_drafts', 'ticket_comments', 'ticket_links', 'time_entries', 'ticket_parts', 'ticket_alert_links',
-      'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
+      'assist_requests', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
     lock: 'mover',
     tombstoneGuard: false,
     dynamicTables: true,
@@ -307,8 +328,9 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'ticket lock and precedes every child write except the pre-ticket ticket_drafts delete.',
   },
   'services/deviceOrgMove/moveDeviceOrgInTransaction.ts::moveDeviceOrgInTransaction': {
+    assistActivity: 'none',
     tables: ['ticket_comments', 'ticket_external_refs', 'ticket_links', 'time_entries', 'ticket_parts',
-      'ticket_alert_links', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items'],
+      'ticket_alert_links', 'assist_requests', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items'],
     lock: 'mover',
     tombstoneGuard: false,
     reason:
@@ -316,7 +338,8 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'TICKET_CHILD_ORG_REWRITE_LOCK_ORDER (ticketOrgMoveLockOrder.ts, pinned by moveOrg.test.ts).',
   },
   'services/orgMerge.ts::runPolicy': {
-    tables: ['ticket_comments', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
+    assistActivity: 'none',
+    tables: ['ticket_comments', 'assist_requests', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
       'ticket_alert_links', 'ticket_email_links', 'ticket_external_refs', 'ticket_links', 'ticket_drafts'],
     lock: 'mover',
     tombstoneGuard: false,
@@ -337,6 +360,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
 
   // ── Ticket merge (#8972 W1, spec §3.5) ──────────────────────────────────
   'services/ticketMerge/execute.ts::mergeInTx': {
+    assistActivity: 'none',
     tables: ['ticket_comments', 'ticket_drafts'],
     lock: 'mover',
     tombstoneGuard: false,
@@ -347,7 +371,8 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'already-merged) is re-checked on the locked rows.',
   },
   'services/ticketMerge/repoint.ts::repointTicketChildren': {
-    tables: ['ticket_comments', 'time_entries', 'ticket_parts', 'ticket_alert_links', 'ticket_attachments',
+    assistActivity: 'bump',
+    tables: ['ticket_comments', 'time_entries', 'ticket_parts', 'ticket_alert_links', 'assist_requests', 'ticket_attachments',
       'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs', 'ticket_drafts'],
     lock: 'mover',
     tombstoneGuard: false,
@@ -356,8 +381,9 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'ticket_comments → TICKET_CHILD_ORG_REWRITE_LOCK_ORDER; same-org, ticket_id only (billing fields untouched).',
   },
   'services/ticketMerge/movers.ts::carryMergedTombstonesInTx': {
+    assistActivity: 'none',
     tables: ['ticket_drafts', 'ticket_comments', 'ticket_links', 'time_entries', 'ticket_parts', 'ticket_alert_links',
-      'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
+      'assist_requests', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
     lock: 'mover',
     tombstoneGuard: false,
     dynamicTables: true,
@@ -378,7 +404,8 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
 
   // ── Cascades (erasure) ──────────────────────────────────────────────────
   'services/tenantCascade.ts::deleteOrgRows': {
-    tables: ['ticket_comments', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
+    assistActivity: 'none',
+    tables: ['ticket_comments', 'assist_requests', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
       'ticket_alert_links', 'ticket_email_links', 'ticket_external_refs', 'ticket_links', 'ticket_drafts'],
     lock: 'cascade',
     tombstoneGuard: false,
@@ -388,7 +415,8 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'two of these locks at once and cannot form a cycle (ticketOrgMoveLockOrder.ts SCOPE note).',
   },
   'services/tenantCascade.ts::cascadeDeletePartner': {
-    tables: ['ticket_comments', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
+    assistActivity: 'none',
+    tables: ['ticket_comments', 'assist_requests', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
       'ticket_alert_links', 'ticket_email_links', 'ticket_external_refs', 'ticket_links', 'ticket_drafts'],
     lock: 'cascade',
     tombstoneGuard: false,
@@ -400,6 +428,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
 
   // ── Maintenance ─────────────────────────────────────────────────────────
   'services/ticketService.ts::writeRoutingNote': {
+    assistActivity: 'none',
     tables: ['ticket_comments'],
     lock: 'maintenance',
     tombstoneGuard: false,

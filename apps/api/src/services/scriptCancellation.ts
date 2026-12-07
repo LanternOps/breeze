@@ -428,8 +428,16 @@ export async function cancelScriptExecution(input: {
 
     // Transient `cancelling`; `completedAt` stays NULL so no batch counter and
     // no automation action result closes on an unproven stop.
+    // #13159 — a command that is no longer `pending` was delivered, but the
+    // execution row can still read `pending`/`queued` (the heartbeat/poll path
+    // that sends it never flips it to `running`). Record `running`, the truth,
+    // so a confirmed stop is never presented as "cancelled before delivery".
+    // Reverting to `running` on a failed cancel stays inside the reaper predicate.
     await tx.update(scriptExecutions).set({
       ...cancelMeta,
+      cancelPrevStatus: execution.status === 'pending' || execution.status === 'queued'
+        ? 'running'
+        : execution.status,
       status: 'cancelling',
       cancelState: 'requested',
       cancelCommandId,

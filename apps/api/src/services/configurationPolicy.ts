@@ -2024,6 +2024,12 @@ export type FeatureLinkWriteOptions = {
    * the AI tool and any future job can narrow a link but never arm one.
    */
   oemUpdatesArmAuthorized?: boolean;
+  /**
+   * `backup` links only (#13261): do NOT attach the partner's built-in backup
+   * continuity monitors alongside the new link. Policy copy sets it so a copy
+   * reproduces its source (including a detach the MSP made there).
+   */
+  skipBuiltInBackupMonitors?: boolean;
 };
 
 /**
@@ -2250,6 +2256,15 @@ export async function addFeatureLink(
         featureType === 'backup' ? (effectiveInlineSettings ?? {}) : effectiveInlineSettings,
         tx
       );
+    }
+
+    // #13261: backup alerting is on by default. A policy that gains backup
+    // gains the partner's built-in backup continuity monitors in the same
+    // transaction (owner decision 2026-12-04; the one exception to built-ins
+    // starting unattached). Lazy import: the helper imports this module.
+    if (featureType === 'backup' && !options.skipBuiltInBackupMonitors) {
+      const { attachBuiltInBackupMonitorsToPolicy } = await import('./monitors/builtInBackupMonitorAttach');
+      await attachBuiltInBackupMonitorsToPolicy(tx, configPolicyId);
     }
 
     // #6960: generate the software policy this link enforces, in the same
@@ -3291,7 +3306,7 @@ async function resolveEffectiveConfigWithExecutor(
   // only the execution-gated rows sourced from a refused group are dropped,
   // after the query, once each row's own featureType is known (see the
   // filter after `sorted` is computed).
-  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds);
+  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
   const refusedGroupFieldsById = new Map(refusedGroups.map((g) => [g.id, g.refusedFields]));
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'config_policy.execution_target_refused_agent_reported_fields', refusedGroups);

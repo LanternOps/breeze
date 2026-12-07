@@ -76,6 +76,7 @@ import {
   publishAgentCredentialRevocation,
   type AgentCredentialRevocationCloseCode,
 } from '../../routes/agentWs';
+import { revokePrincipalTokens } from '../helperPrincipalTokens';
 import { CLEARED_AGENT_CREDENTIALS, collectAgentCredentialHashes, sha256Hex } from '../agentCredentialHashes';
 import {
   enforceRebindConfirmCertificateBinding,
@@ -83,6 +84,7 @@ import {
 } from '../agentCertificateBinding';
 import { invalidateOrgDeviceCount } from '../agentOrgRateLimit';
 import { decommissionDeviceInTransaction } from '../deviceDecommission';
+import { requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { queueCertificateRevocationCore } from '../deviceMtlsCertificateLifecycle';
 import { runInstallIncarnationBoundary, type InstallBoundaryResult } from '../deviceInstallBoundary';
 import { publishEvent } from '../eventBus';
@@ -380,6 +382,15 @@ async function confirmUnderLocks(
     .where(and(eq(devices.id, target.id), eq(devices.agentId, intent.targetAgentId)))
     .returning({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, agentId: devices.agentId });
   if (!reattached) throw new Error(`reattach target ${target.id} identity was not written`);
+  // `target` was read under this transaction's FOR UPDATE lock, so its status
+  // is the one this write replaced. Groups whose rule uses `status` are
+  // re-evaluated after the confirm commits.
+  requestStatusTransitionReevaluation({
+    deviceId: reattached.id,
+    orgId: reattached.orgId,
+    from: target.status,
+    to: 'pending',
+  });
 
   // (4) The source: retired in place.
   await decommissionDeviceInTransaction(tx, {
@@ -393,6 +404,7 @@ async function confirmUnderLocks(
     .set({ ...CLEARED_AGENT_CREDENTIALS, updatedAt: now })
     .where(and(eq(devices.id, source.id), eq(devices.agentId, intent.sourceAgentId)))
     .returning({ id: devices.id });
+  await revokePrincipalTokens(source.id, { reason: 'reenrolled' }, tx);
   if (sourceCleared.length !== 1) throw new Error(`reattach source ${source.id} credentials were not cleared`);
   await tx
     .update(deviceMtlsCertificates)

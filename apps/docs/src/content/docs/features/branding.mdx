@@ -167,6 +167,7 @@ Partners (MSPs) set the logo, colors and custom CSS that apply by default to org
 The partner-level editor provides:
 
 - **Logo** -- upload an image (stored inline, capped at roughly 400 KB) or paste a hosted image URL
+- **Assist tray icon** -- the icon Breeze Assist shows in the notification area on customer computers (see [Assist tray icon](#assist-tray-icon))
 - **Primary and secondary colors**
 - **Theme** -- `light`, `dark`, or `system`
 - **Custom CSS** -- added to the end-user portal of every organization under the partner (see [Custom CSS](#custom-css))
@@ -174,6 +175,12 @@ The partner-level editor provides:
 <Aside type="caution">
   The partner **logo** and **colors** apply to every organization that has not set its own, in the portal and on customer documents (see the caution near the top of this page). The partner **theme** is not used anywhere yet. A hosted logo URL must use `https://` to appear on customer documents.
 </Aside>
+
+### Assist tray icon
+
+Upload the icon in the **Assist tray icon** section, beside the logo. It must be a **PNG**, **square**, **64 to 1,024 px** per side, and at most **64 KB**. The upload is stored exactly as uploaded, with no resizing, so prepare the file at the size you want. The editor checks these rules before saving and names the one a file breaks; the server checks them again on save. **Remove tray icon** goes back to the Breeze icon.
+
+The tray icon is the partner's only: there is no organization-level tray icon, and an organization's portal logo never becomes one. See [Breeze Assist: Tray icon](/agents/helper/#tray-icon) for how it reaches customer computers.
 
 ---
 
@@ -197,6 +204,7 @@ Custom portal domains (e.g., `support.acmecorp.com`) are not configurable yet --
 | Asset | Minimum | Recommended | Maximum |
 |-------|---------|-------------|---------|
 | Logo | 64 x 64 px | 512 x 512 px | Uploaded images are scaled down client-side to 800 px on the long side (smaller if needed to stay under 400 KB after encoding) |
+| Assist tray icon | 64 x 64 px | 256 x 256 px | 1,024 x 1,024 px and 64 KB; PNG and square only, stored as uploaded |
 
 ### Custom CSS
 

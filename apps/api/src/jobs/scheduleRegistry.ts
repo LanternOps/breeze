@@ -97,7 +97,9 @@ export const JOB_SCHEDULES = {
   'metric-rollup-maintenance': '13 3 * * *',
   'audit-policy-collection': '18 3 * * *',
   'audit-retention': '28 3 * * *',
-  'backup-weekly-test-restore': '38 3 * * 0',
+  // #13262: daily per-organization test restore pass (was weekly, one
+  // platform-wide sample). Plans only; dispatches are spread over ~20h.
+  'backup-test-restore-sampler': '38 3 * * *',
   'stripe-account-cache-refresh': '48 3 * * *',
   'enrollment-key-cleanup': '8 4 * * *',
   // Partner API ticket-write idempotency claims (design doc §4.4). Daily
@@ -201,6 +203,10 @@ export const JOB_SCHEDULES = {
   // expired more than 30 days ago (the general purge above skips orgs without
   // a lifecycle policy). Hour 9 in the daily (≡3 mod 5) lane: :23 was free.
   'parked-device-purge': '23 9 * * *',
+  // #8318 wave D-2 — daily warning before a holding-area deploy key expires
+  // (spec 2026-10-12 §10.5). A cheap indexed read of active keys; hour 9 in
+  // the daily (≡3 mod 5) lane beside the parked purge: :43 was free.
+  'deploy-key-expiry-warning': '43 9 * * *',
   // #5329 (M365 tenant sync, spec §3.7) — daily prune of stale M365 snapshot
   // rows (30 days past stale_since) and of Secure Score control_scores past
   // 90 days, both via partial indexes so the sweep never rescans pruned
@@ -253,6 +259,7 @@ export const JOB_SCHEDULES = {
   // Closed wake-attempt history expires daily; the outcome sweep uses a
   // sub-hourly repeat interval and does not need a registry slot.
   'wake-attempt-retention': '23 22 * * *',
+  'helper-principal-token-retention': '28 22 * * *',
   // High-volume table retention W5 (#4342, #11592) — run and access history,
   // twelve targets in one worker, each report-only until its own
   // _RETENTION_ENFORCE=true. Daily tier lane (≡ 3 mod 5), slot pre-allocated
@@ -337,6 +344,16 @@ export const JOB_SCHEDULES = {
   // each enqueued group head adds up to 15 min of its own jitter. :24 on
   // hours 5,11,17,23 is unused in this lane and outside the ≡0 (mod 5) ticks.
   'partner-group-evaluation-sweep': '24 5,11,17,23 * * *',
+  // Device groups absorb saved filters W1a (#13184 C5): queues an evaluation
+  // of every dynamic group with a time-relative rule, four times an hour, so
+  // those rules lag the clock by at most 15 minutes. Sub-hourly, so it is not
+  // in the coarse collision check; the ≡ 2 (mod 5) lane minutes with the
+  // fewest coarse neighbours.
+  'device-group-time-relative-sweep': '12,27,42,57 * * * *',
+  // Device groups absorb saved filters W2a (#13184 C7): hourly saved filter
+  // conversion run (report by default; SAVED_FILTER_CONVERSION_MODE). :22 is
+  // the free hourly minute in the ≡ 2 (mod 5) lane.
+  'saved-filter-conversion': '22 * * * *',
   // Portal registration W5 (#11382) — hourly re-check of verified customer
   // domains; each row is only re-checked once ~23 h old, so the tick bounds how
   // late a daily re-check runs. :39 is free in every hour.

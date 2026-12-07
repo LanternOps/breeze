@@ -438,6 +438,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'api_keys',
   'asset_checkouts',
   'asset_physical_placements',
+  'assist_requests',
   'audit_baseline_apply_approvals',
   'audit_baseline_results',
   'audit_baselines',
@@ -759,6 +760,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // W03 Task 12 (#6859): org-scoped, no device_id — the retirement recovery
   // outbox survives device-delete cascades by design; see hardwareHealth/retirementOutbox.ts.
   'hardware_alert_retirement_outbox',
+  'helper_principal_tokens',
   'huntress_agents',
   'huntress_incidents',
   'huntress_integrations',
@@ -778,6 +780,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'invoice_line_devices',
   'invoice_lines',
   'invoice_payments',
+  // #3792: refund history; FK child of invoices and invoice_stripe_payments.
+  'invoice_refunds',
   'invoice_stripe_payments',
   'invoices',
   // Learned networks (#12369 W01a): children cascade from learned_networks; discovery_profiles' NO ACTION

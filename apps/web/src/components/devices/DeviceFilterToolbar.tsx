@@ -24,10 +24,15 @@ import { FilterAddDropdown } from "./FilterAddDropdown";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { QUICK_ADD_CHIPS } from "./QuickAddChips";
-import { SavedViewsMenu } from "./SavedViewsMenu";
+import { DeviceGroupMenu } from "./DeviceGroupMenu";
+import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
+import { groupReference, referencedGroupId } from "./deviceGroupMenuData";
+import { activeListStateNotSaved, notSavedLabel } from "./listStateNotSaved";
+import type { DeviceClassFilter } from "./deviceClassFilter";
 import type { ListFilters } from "./deviceListFilters";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { usePermissions } from "../../lib/permissions";
 
 type Org = { id: string; name: string };
 type Site = { id: string; name: string };
@@ -51,10 +56,14 @@ export interface DeviceFilterToolbarProps {
   groups?: Group[];
   softwareOptions?: string[];
   onSoftwareSearch?: (q: string) => void;
-  // Link to the Device Groups page create flow; surfaced as a "+ New group…"
-  // shortcut in the Add-filter picker (#9865).
-  createGroupHref?: string;
+  // The list's device class segment, for Save as group's "not saved" list.
+  deviceClass?: DeviceClassFilter;
 }
+
+type GroupDialogState = {
+  initialFilter: FilterConditionGroup | null;
+  notSaved: string[];
+};
 
 const EMPTY_GROUP: FilterConditionGroup = { operator: "AND", conditions: [] };
 
@@ -206,9 +215,16 @@ export function DeviceFilterToolbar({
   groups = [],
   softwareOptions,
   onSoftwareSearch,
-  createGroupHref,
+  deviceClass,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation("devices");
+  // Save as group and New group (#13184 W3b): the shared group dialog, opened
+  // in place with the list's filter. Mounted only while open, so each opening
+  // starts from the list as it is then.
+  const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
+  const [groupsReloadKey, setGroupsReloadKey] = useState(0);
+  // Creating a group needs devices.write, as the group routes check.
+  const canCreateGroup = usePermissions().can("devices", "write");
   // #6594 — this toolbar, not <FilterChipBar>, is the surface actually
   // mounted on /devices (it composes Chip/FilterSentenceBuilder/
   // FilterAddDropdown directly). The sync must run here for custom.<key>
@@ -335,6 +351,24 @@ export function DeviceFilterToolbar({
     onChange(null);
   };
 
+  // A list that shows a group by reference starts New group empty: its filter
+  // as a rule would be "in that group", a copy of the group that drifts from it.
+  // (Save as group is unavailable in that state.)
+  const openGroupDialog = () =>
+    setGroupDialog({
+      initialFilter: value && value.conditions.length > 0 && referencedGroupId(value) === null ? value : null,
+      notSaved: activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash })
+        .map((key) => notSavedLabel(t, key)),
+    });
+
+  // The list switches to the new group by reference, the same set every
+  // feature that targets the group sees.
+  const handleGroupSaved = (group: { id: string }) => {
+    setGroupDialog(null);
+    setGroupsReloadKey((key) => key + 1);
+    rawOnChange(groupReference(group.id));
+  };
+
   return (
     <div data-testid="device-filter-toolbar" className="flex flex-col gap-2">
       {/* Unified filter bar — one surface holding the live device search, the
@@ -439,7 +473,7 @@ export function DeviceFilterToolbar({
         <div className="flex shrink-0 items-center gap-2">
           <FilterAddDropdown
             align="right"
-            createGroupHref={createGroupHref}
+            onCreateGroup={canCreateGroup ? openGroupDialog : undefined}
             onSelect={(field) => addCondition(defaultConditionForField(field))}
             renderTrigger={({ open, toggle }) => (
               <button
@@ -460,9 +494,18 @@ export function DeviceFilterToolbar({
             )}
           />
 
-          {/* Views — save/recall named filter templates (its own ghost menu so
-              recall stays separate from building chips). */}
-          <SavedViewsMenu value={value} onApply={onChange} />
+          {/* Groups — choose a device group (by reference), edit its rule, or
+              save the filter as a group (#13184 W3b). Its own ghost menu so
+              recall stays separate from building chips. */}
+          <DeviceGroupMenu
+            value={value}
+            // Raw, not `onChange`: the menu applies stored objects (a group
+            // reference, a group's rule, a saved filter) and the chip merge in
+            // `normalizeGroup` would change what a stored rule matches.
+            onApply={rawOnChange}
+            onSaveAsGroup={canCreateGroup ? openGroupDialog : undefined}
+            reloadKey={groupsReloadKey}
+          />
 
           {/* Advanced — de-emphasized ghost toggle; opens the boolean sentence
               builder for power users. */}
@@ -542,6 +585,18 @@ export function DeviceFilterToolbar({
             onSoftwareSearch={onSoftwareSearch}
           />
         </div>
+      )}
+
+      {groupDialog && (
+        <DeviceGroupFormDialog
+          open
+          mode="create"
+          initialFilter={groupDialog.initialFilter}
+          notSaved={groupDialog.notSaved}
+          sites={sites}
+          onClose={() => setGroupDialog(null)}
+          onSaved={handleGroupSaved}
+        />
       )}
     </div>
   );

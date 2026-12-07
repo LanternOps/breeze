@@ -280,7 +280,11 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // one device. The device-move trigger restamps grant rows with the device, so
   // live ones are fenced first (orgMergeCustomExecutors.fenceDiagnosticAccessGrants).
   diagnostic_access_grants: { kind: 'custom', note: 'pending requests expire and active grants are revoked in the resolve phase (the device trigger then restamps the dead rows with their device) — a source-org approval never authorizes reads in the survivor org' },
-  action_intents: { kind: 'leave-for-erasure', note: 'org_id is trigger-immutable (action_intents_block_content_update, since 2026-07-18) — a repoint raises and aborts the merge; durable approval records die with the loser shell' },
+  // Ticket-scoped intents: `tickets` repoints while these rows stay, so the
+  // merge clears `scope_ticket_id` before the walk (#13217,
+  // orgMergeIntentScope.ts). Without that, action_intents_scope_ticket_org_fk
+  // can never match again and the merge aborts with 23503 at COMMIT.
+  action_intents: { kind: 'leave-for-erasure', note: 'org_id is trigger-immutable (action_intents_block_content_update, since 2026-07-18) — a repoint raises and aborts the merge; durable approval records die with the loser shell. Ticket-scoped rows have scope_ticket_id cleared before the walk (detachLoserTicketScopedIntents, #13217), because their tickets move' },
   // ai_agent_runs: org_id joined the immutable set in
   // migrations/2026-09-06-a-agent-runs-org-immutable.sql, which also encodes
   // the owner decision it exists for (2026-08-23): agent-run history stays
@@ -896,6 +900,7 @@ const REPOINT_TABLES: readonly string[] = [
   "analytics_dashboards",
   "asset_checkouts",
   "asset_physical_placements",
+  "assist_requests",
   "audit_baseline_apply_approvals",
   "audit_baseline_results",
   "audit_policy_states",
@@ -1161,6 +1166,9 @@ const REPOINT_TABLES: readonly string[] = [
   "flow_versions",
   "group_membership_log",
   "hardware_alert_retirement_outbox",
+  // Breeze Assist credentials (#13240 W04): token_hash is globally unique, so a repoint cannot collide. The merge
+  // advances the device ownership epoch, so a repointed credential is no longer live.
+  "helper_principal_tokens",
   "huntress_agents",
   "huntress_incidents",
   "huntress_integrations",
@@ -1173,6 +1181,7 @@ const REPOINT_TABLES: readonly string[] = [
   "invoice_line_devices",
   "invoice_lines",
   "invoice_payments",
+  "invoice_refunds",
   "invoice_stripe_payments",
   "invoices",
   // Learned networks (#12369 W01a): colliding fingerprints are already gone after the learned_networks resolve

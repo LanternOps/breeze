@@ -875,8 +875,6 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'manage_billing_catalog', action: 'set_org_price', routeFile: 'catalog/pricing.ts', method: 'put', path: '/:id/pricing/:orgId' },
   { tool: 'manage_billing_catalog', action: 'remove_org_price', routeFile: 'catalog/pricing.ts', method: 'delete', path: '/:id/pricing/:orgId' },
   { tool: 'manage_billing_catalog', action: 'set_bundle_components', routeFile: 'catalog/bundles.ts', method: 'put', path: '/:id/components' },
-  { tool: 'manage_saved_filters', action: 'create', routeFile: 'filters.ts', method: 'post', path: '/' },
-  { tool: 'manage_saved_filters', action: 'delete', routeFile: 'filters.ts', method: 'delete', path: '/:id' },
   { tool: 'manage_tags', action: 'add', routeFile: 'devices/core.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_tags', action: 'remove', routeFile: 'devices/core.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_notification_channels', action: 'create', routeFile: 'alerts/channels.ts', method: 'post', path: '/channels' },

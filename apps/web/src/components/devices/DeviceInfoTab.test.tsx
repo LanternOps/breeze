@@ -704,7 +704,7 @@ describe('DeviceInfoTab — helper version display (#6751)', () => {
 
     render(<DeviceInfoTab deviceId={deviceId} />);
 
-    const label = await screen.findByText('Helper Version');
+    const label = await screen.findByText('Assist version');
     expect(label.parentElement).toHaveTextContent('0.69.4');
   });
 
@@ -715,7 +715,7 @@ describe('DeviceInfoTab — helper version display (#6751)', () => {
 
     render(<DeviceInfoTab deviceId={deviceId} />);
 
-    const label = await screen.findByText('Helper Version');
+    const label = await screen.findByText('Assist version');
     expect(label.parentElement).toHaveTextContent('—');
     expect(label.parentElement).not.toHaveTextContent('Not Installed');
   });

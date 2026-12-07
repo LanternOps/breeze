@@ -396,7 +396,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // FIRST-send path (/send), which the server now refuses on 'paid' — there is
   // no sensible "Send invoice" for a settled document that was never emailed.
   // A paid invoice that WAS emailed keeps Re-send ("copy for our records").
-  const canResend = can('invoices', 'send') && !isDraft && invoice.status !== 'void'
+  const canResend = can('invoices', 'send') && !isDraft && invoice.status !== 'void' && invoice.status !== 'refunded'
     && !(invoice.status === 'paid' && invoice.sentAt == null);
   // The payment link is only meaningful while money is still owed, and only
   // exists when the partner's Stripe is connected. Mirrors the gate the

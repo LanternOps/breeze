@@ -767,7 +767,9 @@ export function analyzeRouteSource(
       DEVICE_PARAM_IN_URL.test(cur.urlPattern) || SITE_PARAM_IN_URL.test(cur.urlPattern);
     const touchesDeviceData =
       (tableColPattern !== null && tableColPattern.test(region)) ||
-      JOIN_DEVICES_PATTERN.test(region);
+      JOIN_DEVICES_PATTERN.test(region) ||
+      // Assist creation re-reads the authenticated devices row in its service.
+      /\bcreateAssistRequest\s*\(/.test(region);
 
     // Dead permissions-sourced site gate: the handler gates on the
     // `permissions` context (directly or via a perms-context helper) but the

@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Über das Portal",
+    "email": "Per E-Mail",
+    "alert": "Durch einen Alarm",
+    "manual": "Manuell erstellt",
+    "api": "Über die API",
+    "ai": "Durch KI",
+    "assist": "Aus Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Arbeitsart"
   },
@@ -161,6 +170,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "KI-Assistent",
+    "aiReplyApprovedBy": "freigegeben von {{name}}",
     "empty": "Noch keine Aktivität.",
     "commentDeleted": "{{author}} – gelöscht",
     "commentFallback": "Ein Kommentar",
@@ -551,6 +562,8 @@
         "MERGE_IMPORT_WINDOW": "Ein Ticket in einem offenen Importfenster kann nicht zusammengeführt werden.",
         "MERGE_APPROVAL_STATE": "Tickets mit Genehmigungsanfragen oder einem Budget können nicht zusammengeführt werden.",
         "MERGE_WORK_KIND_MISMATCH": "Support- und Projektarbeit können nicht zusammengeführt werden.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Eine über Breeze Assist gesendete Anfrage kann nur mit einer anderen Anfrage derselben Person auf demselben Computer zusammengeführt werden.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Diese beiden Anfragen können nicht zusammengeführt werden, weil dieselbe Antwort an beide gesendet wurde. Bitten Sie die anfragende Person, sie erneut zu senden, oder lassen Sie die Anfragen getrennt.",
         "MERGE_PENDING_INTENTS": "Für dieses Ticket stehen KI-Aktionen aus. Warten Sie, bis sie abgeschlossen sind, oder brechen Sie sie ab.",
         "ORG_MERGING": "Diese Organisation wird gerade zusammengeführt. Versuchen Sie es später erneut.",
         "MERGE_SCOPE_DENIED": "Sie haben keinen Zugriff auf ein Gerät oder einen Standort eines dieser Tickets."
@@ -634,6 +647,30 @@
       "sent": "Entwurf gesendet",
       "discardFailed": "KI-Entwurf konnte nicht verworfen werden.",
       "discarded": "Entwurf verworfen",
+      "sendAsAi": "Als KI-Assistent senden",
+      "sendingAsAi": "Wird gesendet…",
+      "reviewHint": "Wird als KI-Assistent gesendet, von dir freigegeben",
+      "recipient": "An: {{recipient}}",
+      "notApprover": "Du kannst diese Antwort nicht freigeben. Nutze „Als ich senden“.",
+      "heldTitle": "Nicht als KI-Assistent gesendet",
+      "stepUpHint": "Bestätige auf deinem Freigabegerät, um zu senden.",
+      "stepUpNeedsDevice": "Richte ein Freigabegerät ein, um als KI-Assistent zu senden, oder nutze „Als ich senden“.",
+      "pendingSent": "Freigegeben. Die Antwort erscheint gleich.",
+      "hold": {
+        "reply_requester_unverified": "Die Identität des Anfragenden ist nicht bestätigt, daher sollte ein Techniker antworten.",
+        "reply_sensitive_topic": "Das Ticket erwähnt ein sensibles Thema, daher sollte ein Techniker antworten.",
+        "reply_class_not_allowed": "Diese Art von Antwort darf der KI-Assistent nicht senden.",
+        "reply_recipient_mismatch": "Die Antwort würde nicht an den Anfragenden des Tickets gehen und wurde nicht gesendet.",
+        "reply_consecutive_limit": "Der KI-Assistent hat in diesem Ticket bereits mehrere Antworten hintereinander gesendet.",
+        "reply_daily_cap": "Das heutige Limit für Antworten des KI-Assistenten ist erreicht.",
+        "reply_loop_suspected": "Die Unterhaltung sieht nach einer automatischen Schleife aus, daher sollte ein Techniker antworten.",
+        "reply_multi_requester_ticket": "Dieses Ticket hat mehrere Anfragende, daher sollte ein Techniker antworten.",
+        "reply_claim_unsupported": "Der Entwurf enthält eine Aussage, die das Ticket nicht belegt.",
+        "reply_intent_invalid": "Die Freigabe passt nicht mehr zu dieser Antwort. Prüfe sie und versuche es erneut.",
+        "reply_mode_inactive": "Antworten des KI-Assistenten sind für diese Organisation nicht mehr im Prüfmodus.",
+        "reply_channel_unpinned": "Der E-Mail-Kanal dieses Tickets ist nicht für Antworten des KI-Assistenten eingerichtet.",
+        "reply_content_disallowed": "Die Antwort enthält einen Link oder Inhalt, der nicht erlaubt ist."
+      },
       "replyClass": {
         "info_request": "Fragt nach Informationen",
         "status_update": "Statusmeldung",
@@ -701,7 +738,11 @@
       "message": "Dadurch wird das Ticket aus allen Warteschlangen ausgeblendet. Ein Administrator kann es aus der Warteschlange „Archiviert“ wiederherstellen.",
       "confirm": "Ticket löschen"
     },
-    "typeLabel": "Ticket-Typ"
+    "typeLabel": "Ticket-Typ",
+    "continuedNotice": {
+      "text": "Diese Unterhaltung wird in Ticket {{number}} fortgesetzt.",
+      "open": "{{number}} öffnen"
+    }
   },
   "billingOutcome": {
     "included": "Inklusive",
@@ -834,7 +875,7 @@
     "incident": "Störung",
     "service_request": "Serviceanfrage",
     "problem": "Problem",
-    "change": "Änderung"
+    "change": "Änderungsanfrage"
   },
   "ticketLinks": {
     "title": "Verknüpfte Tickets",
@@ -921,6 +962,16 @@
         "hint": "Gilt für neue Tickets dieses Kontakts.",
         "confirmed": "Kontakt bestätigt",
         "failed": "Der Kontakt konnte nicht bestätigt werden."
+      },
+      "assist": {
+        "account": "Betriebssystemkonto {{name}} auf {{host}}, vom Breeze-Agent bestätigt.",
+        "accountNoHost": "Betriebssystemkonto {{name}}, vom Breeze-Agent bestätigt.",
+        "accountNoName": "Ein Betriebssystemkonto auf {{host}}, vom Breeze-Agent bestätigt.",
+        "accountUnknown": "Ein Betriebssystemkonto, vom Breeze-Agent bestätigt.",
+        "notLinked": "Mit keinem Kontakt verknüpft.",
+        "contactHint": "Am besten erreichbar über: {{hint}}",
+        "blocking": "Kann nicht weiterarbeiten",
+        "wantsPerson": "Möchte eine Person sprechen"
       }
     },
     "endpoint": {
@@ -945,6 +996,7 @@
         "confirmedBy": "Bestätigt von {{name}} {{ago}}",
         "confirmedBySomeone": "Bestätigt {{ago}}",
         "fromAlert": "Aus dem Alarm",
+        "fromAssist": "Von Breeze Assist auf diesem Computer verknüpft.",
         "unconfirmedAi": "Von der KI gewählt. Nicht bestätigt.",
         "unconfirmedApi": "Von einer Integration gesetzt. Nicht bestätigt.",
         "unconfirmedOther": "Nicht bestätigt.",
@@ -967,6 +1019,24 @@
       "linkCount_one": "{{count}} verknüpft",
       "linkCount_other": "{{count}} verknüpft",
       "approvals": "Genehmigungen"
+    }
+  },
+  "ticketWork": {
+    "title": "KI-Diagnose",
+    "diagnose": "Diagnostizieren",
+    "tryAgain": "Erneut versuchen",
+    "limitReached": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+    "refused": {
+      "device_link_untrusted": "Bestätigen Sie zuerst das Gerät in diesem Ticket.",
+      "no_device": "Verknüpfen Sie zuerst ein Gerät mit diesem Ticket.",
+      "stage_disabled": "Die KI-Diagnose ist für diese Organisation nicht aktiviert.",
+      "agent_off": "Der Helpdesk-Agent ist für diese Organisation ausgeschaltet.",
+      "run_active": "Eine Diagnose läuft bereits.",
+      "ticket_run_ceiling": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+      "ticket_closed": "Dieses Ticket ist gelöst oder geschlossen.",
+      "ticket_work_run_active": "Eine Diagnose läuft bereits.",
+      "ticket_work_ceiling": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",
+      "other": "Die KI-Diagnose konnte nicht gestartet werden."
     }
   }
 }

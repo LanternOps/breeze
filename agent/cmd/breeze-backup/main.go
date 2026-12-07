@@ -302,6 +302,10 @@ func runBackupHelper() {
 	// perhaps the VM's checkpoint type) behind; the journal proves which.
 	// Windows only, in the background (it can wait out a merge).
 	startHypervCheckpointRecoveryAtStartup(log)
+	// #13228: a helper killed mid checkpoint restore left a pinned VM folder
+	// and staging folder; the restore journal says which, and whether the
+	// imported VM verifies.
+	startHypervRestoreRecoveryAtStartup(log)
 	log.Info("breeze-backup starting",
 		"version", version,
 		"pid", os.Getpid(),
@@ -602,7 +606,7 @@ func initVaultState(cfg *config.Config, mgr *backup.BackupManager) *vaultManager
 func detectCapabilities() backupipc.BackupCapabilities {
 	caps := backupipc.BackupCapabilities{
 		SupportsSystemState: true,
-		Providers:           []string{"local", "s3", "azure", "gcs", "b2"},
+		Providers:           []string{"local", "s3"},
 	}
 	if runtime.GOOS == "windows" {
 		caps.SupportsVSS = true

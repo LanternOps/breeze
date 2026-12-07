@@ -303,6 +303,8 @@ type AuthRequest struct {
 	// helpers omit it and are never sent the verb.
 	SupportsPamDialogClose bool `json:"supportsPamDialogClose,omitempty"`
 
+	// Branding sync includes support at version 2 and the tray icon at version 3.
+	PromptIdentityProtocolVersion int `json:"promptIdentityProtocolVersion,omitempty"`
 	// PromptProtocolVersion advertises the prompt host contract this
 	// renderer speaks (ipc.PromptProtocolVersion; absent = 0 = none). The
 	// broker clamps it to its own. Additive (#10190).
@@ -331,6 +333,12 @@ type AuthRequest struct {
 	// root's own record. Any other helper presenting either is refused.
 	LogindSessionID string `json:"logindSessionId,omitempty"`
 	SpawnTicket     string `json:"spawnTicket,omitempty"`
+
+	// PrincipalTokenProtocolVersion is the per-person credential exchange an
+	// Assist build speaks (TypeHelperPrincipalToken); 0 or absent = none. The
+	// agent sends a per-person credential only to a session advertising 1 or
+	// more, and only the Assist role can claim it.
+	PrincipalTokenProtocolVersion int `json:"principalTokenProtocolVersion,omitempty"`
 }
 
 // AuthResponse is sent by the root daemon back to the user helper.
@@ -808,6 +816,21 @@ type TokenUpdate struct {
 type HelperTokenUpdate struct {
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expiresAt,omitempty"` // RFC3339, optional
+}
+
+// TypeHelperPrincipalToken carries the signed-in person's own Assist
+// credential (HelperPrincipalToken), sent only to that person's Assist
+// session and only when it advertised PrincipalTokenProtocolVersion >= 1.
+const TypeHelperPrincipalToken = "helper_principal_token"
+
+// HelperPrincipalToken is the per-person Assist credential for the account
+// signed in to the receiving session. An empty Token means the session has no
+// credential now. ExpiresAt is RFC3339. DisplayName is the agent-resolved
+// account name.
+type HelperPrincipalToken struct {
+	Token       string `json:"token"`
+	ExpiresAt   string `json:"expiresAt"`
+	DisplayName string `json:"displayName"`
 }
 
 // WatchdogCommand is a command forwarded from the watchdog to the agent.

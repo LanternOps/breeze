@@ -700,10 +700,10 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
 
   // #10190 W03 — the prompt logo route may fetch the MSP's https logo on a
   // cache miss; that must never run inside the request-long org transaction.
-  it('skips the request-long org wrap for the self-managed prompt-identity/logo route', async () => {
+  it.each(['logo', 'tray-icon'])('uses the self-managed DB context for prompt-identity/%s', async (asset) => {
     buildSelectMock([makeDevice()]);
     vi.mocked(getAgentTenantState).mockResolvedValue('active');
-    const c = createContext({ token: VALID_TOKEN, path: '/api/v1/agents/agent-1/prompt-identity/logo' });
+    const c = createContext({ token: VALID_TOKEN, path: `/api/v1/agents/agent-1/prompt-identity/${asset}` });
     const next = vi.fn().mockResolvedValue(undefined);
     await agentAuthMiddleware(c, next);
     expect(next).toHaveBeenCalledTimes(1);

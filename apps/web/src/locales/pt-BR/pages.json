@@ -29,7 +29,7 @@
     "aiAgentsRunsDetail": "Detalhes da execução",
     "aiAgentsRuns": "Execuções de agentes",
     "aiForOffice": "Breeze AI for Office",
-    "aiRisk": "Motor de risco de IA",
+    "aiRisk": "Governança de IA",
     "alertsDelivery": "Alertas – Entrega",
     "alertsCorrelations": "Correlações de alertas",
     "alertsDetail": "Detalhes do alerta",
@@ -37,7 +37,7 @@
     "alertsMonitorDetail": "Alertas – Monitor",
     "alerts": "Alertas",
     "analytics": "Análises",
-    "approvals": "Aprovações",
+    "approvals": "Aprovações de ações",
     "auditBaselinesDetail": "Linha de base de auditoria",
     "auditBaselines": "Linhas de base de auditoria",
     "audit": "Trilha de auditoria",
@@ -76,7 +76,7 @@
     "fleet": "Descobertas",
     "forgotPassword": "Esqueci minha senha",
     "incidentsDetail": "Detalhes do incidente",
-    "incidents": "Incidentes de segurança",
+    "incidents": "Resposta de segurança",
     "dashboard": "Painel",
     "integrations": "Integrações",
     "integrationsPsa": "Integrações PSA",
@@ -94,10 +94,6 @@
     "partner": "Portal do parceiro",
     "patches": "Correções",
     "peripherals": "Controle de periféricos",
-    "policiesCompliance": "Painel de conformidade",
-    "policiesDetail": "Editar política",
-    "policies": "Políticas",
-    "policiesNew": "Nova política",
     "quick": "Suporte rápido",
     "verify": "Confira uma solicitação de suporte",
     "registerPartner": "Cadastre sua empresa",
@@ -112,6 +108,7 @@
     "remoteTools": "Ferramentas remotas",
     "remoteVncTunnel": "Área de trabalho remota VNC",
     "reportsBuilder": "Construtor de relatórios",
+    "reportsAdhoc": "Relatório avulso",
     "reportsDetailEdit": "Editar relatório",
     "reports": "Relatórios",
     "reportsNew": "Criar relatório",
@@ -133,7 +130,7 @@
     "securityScore": "Pontuação de segurança",
     "securityTrends": "Tendências de segurança",
     "securityUserRisk": "Risco do usuário",
-    "securityVulnerabilities": "Vulnerabilidades",
+    "securityVulnerabilities": "Ameaças",
     "sensitiveData": "Dados confidenciais",
     "settingsAccessReviews": "Revisões de acesso",
     "settingsAiAgents": "Agentes de IA",
@@ -147,7 +144,6 @@
     "settingsDeliverableTemplates": "Modelos de entregáveis",
     "settingsCustomFields": "Campos personalizados",
     "settingsEnrollmentKeys": "Chaves de registro",
-    "settingsFilters": "Filtros salvos",
     "settings": "Configurações",
     "settingsOfficeAddinBindings": "Vínculos do suplemento do Outlook",
     "settingsOrganizationsDetail": "Configurações da organização",
@@ -302,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Entidades de serviço"
       },
-      "alertTemplates": {
-        "title": "Modelos de alerta"
-      },
       "plan": {
         "title": "Plano e recursos",
         "description": "Seu plano, quais recursos ele inclui e de onde vem cada um."
@@ -355,6 +348,10 @@
     "heading": "Construtor de relatórios",
     "description": "Crie, agende e distribua relatórios com pré-visualizações em tempo real."
   },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Relatórios",
+    "breadcrumbAdhoc": "Avulso"
+  },
   "reportsNewPage": {
     "breadcrumbReports": "Relatórios",
     "breadcrumbNew": "Novo relatório",
@@ -375,5 +372,9 @@
   "authPage": {
     "description": "Breeze RMM - Entre ou crie sua conta",
     "tagline": "Entre ou crie sua conta para começar."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "Este recurso está em beta. Ele funciona, mas pode mudar e não foi testado em todas as configurações."
   }
 }

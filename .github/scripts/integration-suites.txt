@@ -199,6 +199,9 @@ suite device sources apps/api/src/services/agentPresence.ts
 suite device sources apps/api/src/services/aiAgents/alertVerdictSubscriber.ts
 suite device sources apps/api/src/services/aiAgents/runService.ts
 suite device sources apps/api/src/services/aiAgents/skipVisibility.ts
+suite device sources apps/api/src/services/aiTools.ts
+suite device sources apps/api/src/jobs/partnerGroupEvaluationJobs.ts
+suite device sources apps/api/src/services/partnerGroupEvaluation.ts
 suite device sources apps/api/src/services/alertService.ts
 suite device sources apps/api/src/services/contractCoverage.ts
 suite device sources apps/api/src/services/contractQuantities.ts
@@ -435,9 +438,13 @@ suite ticket sources apps/api/src/routes/portal/portalDbContext.ts
 suite ticket sources apps/api/src/routes/portal/tickets.ts
 suite ticket sources apps/api/src/services/aiAgents/agentAuthContext.ts
 suite ticket sources apps/api/src/services/aiAgents/runService.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketHelpdeskSubscriber.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketReplyMode.ts
 suite ticket sources apps/api/src/services/aiAgents/ticketWorkAdmission.ts
 suite ticket sources apps/api/src/services/aiAgents/ticketWorkLauncher.ts
 suite ticket sources apps/api/src/services/aiAgents/ticketWorkNotes.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketWorkCards.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketWorkReads.ts
 suite ticket sources apps/api/src/services/aiTools.ts
 suite ticket sources apps/api/src/services/aiToolsTicketing.ts
 suite ticket sources apps/api/src/services/contractHourBlockClose.ts

@@ -84,9 +84,14 @@ const {
   };
 });
 
-const { requestReevaluationMock } = vi.hoisted(() => ({ requestReevaluationMock: vi.fn() }));
+const { requestReevaluationMock, requestStatusTransitionMock } = vi.hoisted(() => ({
+  requestReevaluationMock: vi.fn(),
+  requestStatusTransitionMock: vi.fn(),
+}));
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluationAfterCommit: requestReevaluationMock,
+  requestStatusTransitionReevaluation: requestStatusTransitionMock,
+  previousDeviceStatus: vi.fn(() => ({ previousStatusSql: true })),
 }));
 
 vi.mock('../../db', () => ({
@@ -821,6 +826,10 @@ describe('remote-session teardown wiring on quarantine / deny', () => {
     expect(terminateDeviceRemoteSessions).toHaveBeenCalledWith(DEVICE_ID);
     // Finding #3: the agent command WebSocket is also severed (code 4041).
     expect(disconnectAgentMock).toHaveBeenCalledWith(AGENT_ID, 4041, expect.any(String));
+    // Groups whose rule uses `status` follow the device into quarantine.
+    expect(requestStatusTransitionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: DEVICE_ID, orgId: deviceRow.orgId, to: 'quarantined' }),
+    );
   });
 
   it('POST /:id/deny tears down live remote sessions for the denied device', async () => {
@@ -958,6 +967,10 @@ describe('quarantine administration site boundary', () => {
       expect(res.status).toBe(200);
       expect(dbUpdateMock).toHaveBeenCalled();
       if (action === 'approve') {
+        // The write's WHERE admits only a quarantined row.
+        expect(requestStatusTransitionMock).toHaveBeenCalledWith({
+          deviceId: DEVICE_ID, orgId: ORG_ID, from: 'quarantined', to: 'online',
+        });
         expect(issueMtlsCertForDeviceMock).toHaveBeenCalledWith(DEVICE_ID, ORG_ID);
         expect(await res.json()).toMatchObject({
           success: true,
