@@ -28,16 +28,20 @@ export function HomeTab() {
   const showRequests = useRequestsStore((s) => s.show);
   const active = requests?.filter((r) => r.state !== 'done').length ?? 0;
   const latest: RequestSummary | undefined = requests?.[0];
-  const latestLine = latest
-    ? `${latest.subject} · ${
-        latest.unread && latest.lastReplyBy
-          ? t('home.tile.requestReplied', {
-              name: latest.lastReplyBy,
-              time: formatRelativeTime(latest.lastActivityAt, locale),
-            })
-          : t(stateLabelKey(latest.state))
-      }`
-    : undefined;
+  // The latest line names a person only for a reply from the provider's
+  // side (`lastReplyBy`); an unread change with no such reply shows the
+  // state and the unread mark.
+  const latestLine = latest ? `${latest.subject} · ${latestStatus(latest)}` : undefined;
+  function latestStatus(r: RequestSummary): string {
+    if (r.unread && r.lastReplyBy) {
+      return t('home.tile.requestReplied', {
+        name: r.lastReplyBy,
+        time: formatRelativeTime(r.lastReplyAt || r.lastActivityAt, locale),
+      });
+    }
+    const state = t(stateLabelKey(r.state));
+    return r.unread ? `${state} · ${t('requests.list.unread')}` : state;
+  }
 
   return (
     <div className="ws-home" data-testid="home-tab">

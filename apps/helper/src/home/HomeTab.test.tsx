@@ -293,6 +293,27 @@ describe('Home with requests on', () => {
     expect(screen.getByRole('button', { name: /My requests/ })).toHaveTextContent('New monitor · Waiting on you');
   });
 
+  it('a new reply with no staff name shows the state and the unread mark, never a name', async () => {
+    resetRequestsForTests();
+    useRequestsStore.setState({ requests: [summary({ subject: 'Printer offline', state: 'waiting', unread: true, lastReplyBy: null })] });
+    render(wrap(<HomeTab />, NORTHWIND, ON));
+    await act(async () => {});
+    const mine = screen.getByRole('button', { name: /My requests/ });
+    expect(mine).toHaveTextContent('Printer offline · Waiting on you · New reply');
+    expect(mine).not.toHaveTextContent('replied');
+  });
+
+  it('the replied time comes from lastReplyAt when the API sends it', async () => {
+    resetRequestsForTests();
+    const fiveHoursAgo = new Date(Date.now() - 5 * 60 * 60 * 1000 - 60_000).toISOString();
+    useRequestsStore.setState({
+      requests: [summary({ subject: 'Printer offline', unread: true, lastReplyBy: 'Sam Rivera', lastReplyAt: fiveHoursAgo, lastActivityAt: new Date().toISOString() })],
+    });
+    render(wrap(<HomeTab />, NORTHWIND, ON));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: /My requests/ })).toHaveTextContent('Sam Rivera replied 5 hours ago');
+  });
+
   it('with no requests yet, My requests has no count and no latest line', async () => {
     resetRequestsForTests();
     useRequestsStore.setState({ requests: [] });
