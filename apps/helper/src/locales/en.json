@@ -203,6 +203,7 @@
   "requests.error.maybe_sent": "This may already have been sent. Check the conversation before sending again.",
   "requests.thread.gone": "This request is no longer available.",
   "requests.thread.backToList": "Back to your requests",
+  "requests.thread.newMessage": "New message",
   "requests.live.here": "{name} is here now. Replies are live.",
   "requests.live.left": "{name} has left. This request is still open.",
   "requests.live.leftClosed": "{name} has left.",

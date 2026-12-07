@@ -203,6 +203,7 @@
   "requests.error.maybe_sent": "Es posible que ya se haya enviado. Revisa la conversación antes de volver a enviarlo.",
   "requests.thread.gone": "Esta solicitud ya no está disponible.",
   "requests.thread.backToList": "Volver a tus solicitudes",
+  "requests.thread.newMessage": "Mensaje nuevo",
   "requests.live.here": "{name} está aquí ahora. Las respuestas son en vivo.",
   "requests.live.left": "{name} ya no está aquí. Esta solicitud sigue abierta.",
   "requests.live.leftClosed": "{name} ya no está aquí.",

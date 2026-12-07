@@ -203,6 +203,7 @@
   "requests.error.maybe_sent": "Isso pode já ter sido enviado. Confira a conversa antes de enviar novamente.",
   "requests.thread.gone": "Esta solicitação não está mais disponível.",
   "requests.thread.backToList": "Voltar às suas solicitações",
+  "requests.thread.newMessage": "Nova mensagem",
   "requests.live.here": "{name} está aqui agora. As respostas são em tempo real.",
   "requests.live.left": "{name} não está mais aqui. Esta solicitação continua aberta.",
   "requests.live.leftClosed": "{name} não está mais aqui.",

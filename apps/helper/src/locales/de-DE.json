@@ -203,6 +203,7 @@
   "requests.error.maybe_sent": "Das wurde möglicherweise schon gesendet. Prüfen Sie die Unterhaltung, bevor Sie es erneut senden.",
   "requests.thread.gone": "Diese Anfrage ist nicht mehr verfügbar.",
   "requests.thread.backToList": "Zurück zu Ihren Anfragen",
+  "requests.thread.newMessage": "Neue Nachricht",
   "requests.live.here": "{name} ist jetzt hier. Antworten kommen sofort an.",
   "requests.live.left": "{name} ist nicht mehr hier. Diese Anfrage ist weiterhin offen.",
   "requests.live.leftClosed": "{name} ist nicht mehr hier.",
