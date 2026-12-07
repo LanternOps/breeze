@@ -25,7 +25,7 @@ import { useClickOutside } from '../../hooks/useClickOutside';
 import { AllOrgsBadge } from './PartnerGroupDetails';
 import { GroupEvaluationStatus, useGroupRefresh } from './GroupEvaluationStatus';
 import { partnerGroupFilterHasRefusedField, usePartnerGroupCapabilities } from './partnerGroups';
-import { useOrgScope } from '../../hooks/useOrgScope';
+import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { DeviceGroupMenuConfirm, type GroupMenuConfirmation } from './DeviceGroupMenuConfirm';
 import { groupReference, referencedGroupId, sameFilter, type MenuGroup } from './deviceGroupMenuData';
 import { useMenuGroups } from './useMenuGroups';
@@ -72,7 +72,9 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   const orgScope = useOrgScope();
   const [confirmation, setConfirmation] = useState<GroupMenuConfirmation | null>(null);
-  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey);
+  // Keyed on the organization switcher, as the Devices list is: the menu re-reads
+  // its groups when the list does.
+  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey, orgScopeKey(orgScope));
   const { refresh, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reload(true));
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');

@@ -4,7 +4,7 @@
  * legacy saved filters the conversion left, and Edit rule.
  */
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { DeviceGroupMenu } from './DeviceGroupMenu';
@@ -239,6 +239,35 @@ describe('DeviceGroupMenu', () => {
       expect(writes).toHaveLength(0);
       expect(within(screen.getByTestId('device-group-menu-section-saved-filters')).getAllByRole('button')).toHaveLength(1);
     });
+  });
+
+  it('re-reads the groups when the organization switcher changes, with no old group to pick while they load', async () => {
+    const otherOrgGroup = { ...mine, id: 'g-org2', orgId: 'org-2', name: 'Org two laptops' };
+    let releaseOrgTwo: (() => void) | null = null;
+    mockFetch.mockImplementation(async (url) => {
+      const path = String(url);
+      if (path.startsWith('/device-groups')) {
+        if (useOrgStore.getState().currentOrgId !== 'org-2') return response({ data: groups, total: groups.length });
+        await new Promise<void>((resolve) => { releaseOrgTwo = resolve; });
+        return response({ data: [otherOrgGroup], total: 1 });
+      }
+      return response({ data: [] });
+    });
+    await openMenu();
+    expect(screen.getByTestId('device-group-menu-item-g-mine')).toBeInTheDocument();
+    const groupReads = () => mockFetch.mock.calls.filter(([url]) => String(url).startsWith('/device-groups')).length;
+    const readsBefore = groupReads();
+
+    act(() => {
+      useOrgStore.setState({ currentOrgId: 'org-2', organizations: [{ id: 'org-1', partnerId: 'p-1', name: 'Customer One' } as never, { id: 'org-2', partnerId: 'p-1', name: 'Customer Two' } as never] });
+    });
+    await waitFor(() => expect(groupReads()).toBe(readsBefore + 1));
+    expect(screen.queryByTestId('device-group-menu-item-g-mine')).not.toBeInTheDocument();
+    expect(screen.getByTestId('device-group-menu-loading')).toBeInTheDocument();
+
+    act(() => releaseOrgTwo!());
+    expect(await screen.findByTestId('device-group-menu-item-g-org2')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-group-menu-item-g-mine')).not.toBeInTheDocument();
   });
 
   it('says the groups could not be loaded and retries', async () => {

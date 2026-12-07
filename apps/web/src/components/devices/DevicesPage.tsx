@@ -41,7 +41,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
-import { useOrgScope } from '@/hooks/useOrgScope';
+import { orgScopeKey as orgScopeKeyOf, useOrgScope } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse } from '../../services/deviceActions';
@@ -304,13 +304,8 @@ export default function DevicesPage() {
   // zero orgs — is terminal and harmless: there is nothing to scope to, so it
   // fetches and settles instead of spinning.
   const orgContextFailed = orgScope.status === 'error';
-  // Prefixed so an org id can never collide with a status/fleet sentinel.
-  const orgScopeKey =
-    orgScope.status !== 'resolved'
-      ? `status:${orgScope.status}`
-      : orgScope.scope === 'all'
-        ? 'scope:all'
-        : `org:${orgScope.orgId}`;
+  // The same key keys the toolbar's Groups menu (useMenuGroups).
+  const orgScopeKey = orgScopeKeyOf(orgScope);
 
   const [devices, setDevices] = useState<Device[]>([]);
   const [orgs, setOrgs] = useState<Org[]>([]);

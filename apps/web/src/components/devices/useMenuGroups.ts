@@ -1,6 +1,11 @@
 // Data for the Devices list Groups menu (#13184 W3b): every group the caller
 // may see (`ownerScope=all`), and the saved filters the conversion to device
 // groups left unconverted (the /filters shim, contract C8).
+//
+// Both lists belong to the organization scope the requests run in
+// (fetchWithAuth adds the selected organization). `scopeKey` is the page's
+// organization scope key: when it changes, both lists are cleared and read
+// again, so a group of the previous organization cannot be picked meanwhile.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '@/stores/auth';
 import {
@@ -12,12 +17,14 @@ import {
 
 export type MenuGroupsStatus = 'loading' | 'ready' | 'error';
 
-export function useMenuGroups(reloadKey = 0) {
+export function useMenuGroups(reloadKey = 0, scopeKey = '') {
   const [groups, setGroups] = useState<MenuGroup[]>([]);
   const [status, setStatus] = useState<MenuGroupsStatus>('loading');
   const [legacyFilters, setLegacyFilters] = useState<LegacySavedFilter[]>([]);
   const mounted = useRef(true);
   const loadSeq = useRef(0);
+  const legacySeq = useRef(0);
+  const loadedScopeKey = useRef(scopeKey);
 
   useEffect(() => {
     mounted.current = true;
@@ -45,29 +52,36 @@ export function useMenuGroups(reloadKey = 0) {
   }, []);
 
   const loadLegacyFilters = useCallback(async () => {
+    const seq = ++legacySeq.current;
+    const current = () => mounted.current && seq === legacySeq.current;
     try {
       const response = await fetchWithAuth('/filters');
       // 403 (no access) and 404 (the shim is gone) both mean "nothing to list".
       // The section is a leftover of the conversion, so any failure hides it
       // rather than raising an error the user cannot act on.
       if (!response.ok) {
-        if (mounted.current) setLegacyFilters([]);
+        if (current()) setLegacyFilters([]);
         return;
       }
       const body = await response.json().catch(() => null);
-      if (mounted.current) setLegacyFilters(parseLegacySavedFilters(body));
+      if (current()) setLegacyFilters(parseLegacySavedFilters(body));
     } catch {
-      if (mounted.current) setLegacyFilters([]);
+      if (current()) setLegacyFilters([]);
     }
   }, []);
 
   useEffect(() => {
-    void loadGroups(reloadKey > 0);
-  }, [loadGroups, reloadKey]);
+    const scopeChanged = loadedScopeKey.current !== scopeKey;
+    loadedScopeKey.current = scopeKey;
+    if (scopeChanged) setGroups([]);
+    // A new scope is a new list: show loading, not the old organization's groups.
+    void loadGroups(reloadKey > 0 && !scopeChanged);
+  }, [loadGroups, reloadKey, scopeKey]);
 
   useEffect(() => {
+    setLegacyFilters([]);
     void loadLegacyFilters();
-  }, [loadLegacyFilters]);
+  }, [loadLegacyFilters, scopeKey]);
 
   return { groups, status, legacyFilters, reload: loadGroups };
 }
