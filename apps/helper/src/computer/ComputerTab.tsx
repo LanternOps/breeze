@@ -85,7 +85,10 @@ export function ComputerTab() {
         </div>
       )}
       <div className="ws-computer-grid">
-        <section className="ws-card" aria-labelledby="computer-name">
+        <section
+          className="ws-card"
+          {...(facts.name ? { 'aria-labelledby': 'computer-name' } : { 'aria-label': t('shell.tab.computer') })}
+        >
           {facts.name && (
             <>
               <h2 id="computer-name" className="ws-computer-name ws-computer-name-large">
@@ -101,6 +104,10 @@ export function ComputerTab() {
               </div>
             </>
           )}
+          {/* The copy confirmation is announced here, not by the button's changing name. */}
+          <span className="ws-sr-only" role="status" aria-live="polite" data-testid="computer-copy-status">
+            {copied ? t('computer.copied') : ''}
+          </span>
           <dl className="ws-kv" data-testid="computer-facts">
             {signedIn && <Fact label={t('computer.signedIn')}>{signedIn}</Fact>}
             {local && local.ipAddresses.length > 0 && (

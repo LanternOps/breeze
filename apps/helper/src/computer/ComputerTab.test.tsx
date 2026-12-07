@@ -112,6 +112,35 @@ describe('This computer', () => {
     expect(copied).not.toMatch(/agent-1|example\.test|brz_/);
   });
 
+  it('announces Copied in a polite live region', async () => {
+    render(wrap(<ComputerTab />));
+    await screen.findByRole('heading', { name: 'DANA-LT-042' });
+    const status = screen.getByTestId('computer-copy-status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveTextContent('');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy name' }));
+    });
+    expect(status).toHaveTextContent('Copied');
+  });
+
+  it('labels the facts section by the name only when the name is known', async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_this_computer') throw new Error('unavailable');
+      throw new Error('network down');
+    });
+    const { container } = render(wrap(<ComputerTab />));
+    await screen.findByTestId('computer-facts');
+    await act(async () => {});
+    expect(screen.queryByRole('heading', { name: 'DANA-LT-042' })).toBeNull();
+    for (const el of container.querySelectorAll('[aria-labelledby]')) {
+      for (const id of el.getAttribute('aria-labelledby')!.split(/\s+/)) {
+        expect(document.getElementById(id), `#${id} referenced by aria-labelledby`).not.toBeNull();
+      }
+    }
+    expect(container.querySelector('section.ws-card')).toHaveAccessibleName('This computer');
+  });
+
   it('This computer lists the account, IP addresses, serial, model, system, last restart, storage and memory, and the footer shows connection state, last check-in and the Assist version', async () => {
     render(wrap(<ComputerTab />));
     const facts = await screen.findByTestId('computer-facts');
