@@ -103,8 +103,19 @@ describe('manage_groups approval impact shows the whole rule', () => {
     expect(text).toContain(RULE_TEXT);
   });
 
-  it('an update that sets a rule carries the new rule', () => {
-    expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: RULE })).toContain(RULE_TEXT);
+  it('an update that sets a rule says groups that refer to it are evaluated again, and ends with the new rule', () => {
+    expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: RULE })).toBe(
+      'Replaces the group rule. Device groups whose rules refer to this group are evaluated again, so their members can change. '
+      + `Its members become the devices that match this rule, plus pinned devices: ${RULE_TEXT}.`,
+    );
+  });
+
+  it('a rename-only update and a create say nothing about groups that refer to the group', () => {
+    for (const input of [
+      { action: 'update', groupId: GROUP_ID, name: 'Renamed' },
+      { action: 'create', name: 'W', type: 'dynamic', filterConditions: RULE },
+      { action: 'create', name: 'S', type: 'static' },
+    ]) expect(impact(input)).not.toMatch(/refer to this group/);
   });
 
   it('a rename-only update says the rule is unchanged', () => {
@@ -116,7 +127,8 @@ describe('manage_groups approval impact shows the whole rule', () => {
 
   // True whether or not the group already has a rule: the text is built from the request only.
   it('an update with no rule says the devices a rule added leave and which members stay', () => {
-    const text = 'Saves the group with no rule; the devices a rule added leave the group, and pinned and hand-added devices stay.';
+    const text = 'Saves the group with no rule; the devices a rule added leave the group, and pinned and hand-added devices stay. '
+      + 'Device groups whose rules refer to this group are evaluated again, so their members can change.';
     expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: null })).toBe(text);
     expect(impact({ action: 'update', groupId: GROUP_ID, filterConditions: null, name: 'R' })).toBe(`Renames the group to "R". ${text}`);
   });

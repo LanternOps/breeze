@@ -150,12 +150,19 @@ export function describeGroupSaveHeadline(action: 'create' | 'update', input: Re
 }
 
 /**
+ * An update that sends filterConditions (null or a rule) re-evaluates the
+ * groups whose rules reference the saved group (`deviceGroupSave.ts`).
+ */
+const REFERENCING_GROUPS = 'Device groups whose rules refer to this group are evaluated again, so their members can change.';
+
+/**
  * Approval impact text for the assistant's group create or update: the
  * group name and the whole rule, nothing cut. The text is built from the
  * request alone, so each sentence holds for every stored group the tool
  * saves: an update without a rule is refused for a dynamic group that has no
- * rule (`manage_groups` in `aiToolsFleet.ts`), and `filterConditions: null`
- * reads the same whether or not the group had a rule.
+ * rule, and any filterConditions for a static group (`manage_groups` in
+ * `aiToolsFleet.ts`); `filterConditions: null` reads the same whether or not
+ * the group had a rule. The rule text is always last.
  */
 export function describeGroupSaveImpact(action: 'create' | 'update', input: Record<string, unknown>): string {
   const filter = input.filterConditions;
@@ -167,6 +174,6 @@ export function describeGroupSaveImpact(action: 'create' | 'update', input: Reco
   }
   const rename = present(input.name) ? `Renames the group to ${groupNameText(input.name)}. ` : '';
   if (filter === undefined) return `${rename}Updates the group; its rule is unchanged, so its members stay the same.`;
-  if (filter === null) return `${rename}Saves the group with no rule; the devices a rule added leave the group, and pinned and hand-added devices stay.`;
-  return `${rename}Replaces the group rule. Its members become the devices that match this rule, plus pinned devices: ${ruleClause(filter)}.`;
+  if (filter === null) return `${rename}Saves the group with no rule; the devices a rule added leave the group, and pinned and hand-added devices stay. ${REFERENCING_GROUPS}`;
+  return `${rename}Replaces the group rule. ${REFERENCING_GROUPS} Its members become the devices that match this rule, plus pinned devices: ${ruleClause(filter)}.`;
 }
