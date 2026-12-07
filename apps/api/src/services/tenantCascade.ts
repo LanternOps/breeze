@@ -438,6 +438,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'api_keys',
   'asset_checkouts',
   'asset_physical_placements',
+  'assist_requests',
   'audit_baseline_apply_approvals',
   'audit_baseline_results',
   'audit_baselines',

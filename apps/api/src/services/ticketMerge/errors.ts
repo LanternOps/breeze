@@ -85,6 +85,7 @@ export type MergeRefusalCode =
   | 'MERGE_IMPORT_WINDOW'
   | 'MERGE_APPROVAL_STATE'
   | 'MERGE_WORK_KIND_MISMATCH'
+  | 'assist_owner_mismatch'
   | 'MERGE_PENDING_INTENTS'
   | 'ORG_MERGING'
   | 'MERGE_SCOPE_DENIED';

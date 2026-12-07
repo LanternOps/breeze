@@ -233,6 +233,13 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   "api_keys": tablePolicy("org_id", {"included":["id","org_id","name","key_prefix","expires_at","last_used_at","usage_count","rate_limit","created_by","created_at","updated_at","status","source","principal_type","principal_id","creator_auth_epoch","mcp_tool_list_mode"],"reviewedIncluded":["creator_mfa_epoch","creator_credential_epoch"],"excludedSensitive":["key_hash"],"excludedOpen":["scopes","mcp_domains"]}),
   "asset_checkouts": tablePolicy("org_id", {"included":["id","org_id","device_id","checked_out_to","checked_out_to_name","checked_out_at","expected_return_at","checked_in_at","checked_in_by","checkout_notes","checkin_notes","condition","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "asset_physical_placements": tablePolicy("org_id", {"included":["id","org_id","device_id","discovered_asset_id","room","rack","rack_unit","height_u","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  "assist_requests": tablePolicy("org_id", {
+    included: ["id", "org_id", "ticket_id", "origin_device_id", "origin_agent_id", "origin_ownership_epoch",
+      "owner_kind", "owner_display_name", "entry_point", "ai_session_id", "wants_person", "blocking",
+      "folded_into_request_id", "staff_activity_seq", "read_seq", "created_at"],
+    excludedSensitive: ["owner_key", "client_nonce", "contact_hint"],
+    reviewedIncluded: [], excludedOpen: [],
+  }),
   "audit_baseline_apply_approvals": tablePolicy("org_id", {"included":["id","org_id","baseline_id","requested_by","approved_by","status","expires_at","approved_at","consumed_at","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["request_payload"]}),
   "audit_baseline_results": tablePolicy("org_id", {"included":["id","org_id","device_id","baseline_id","compliant","score","checked_at","remediated_at","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["deviations"]}),
   "audit_baselines": tablePolicy("org_id", {"included":["id","org_id","name","os_type","profile","is_active","created_by","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["settings"]}),

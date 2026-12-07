@@ -748,20 +748,20 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 **Interfaces:**
 - **Table `assist_requests`** (a ticket child with a denormalized `org_id`; forced RLS):
   - `id`, `org_id`, `ticket_id uuid not null unique` (composite FK `(ticket_id, org_id)` → `tickets(id, org_id)`, `ON DELETE CASCADE`, `DEFERRABLE INITIALLY IMMEDIATE`, with a fixed constraint name both movers defer)
-  - `origin_device_id uuid` (FK `devices(id) ON DELETE SET NULL`), `origin_agent_id varchar(64) not null` (the install it was sent from)
+  - `origin_device_id uuid` (FK `devices(id) ON DELETE SET NULL`), `origin_agent_id varchar(64) not null`, `origin_ownership_epoch integer not null` (the device ownership epoch when sent)
   - `owner_key varchar(200) not null`, `owner_kind varchar(20) not null`, `owner_display_name varchar(256)`
   - `entry_point varchar(10) not null` CHECK in `form | chat`, `ai_session_id uuid` (FK `ai_sessions(id) ON DELETE SET NULL`)
   - `wants_person boolean not null default false`, `blocking boolean not null default false`, `contact_hint varchar(200)`
-  - `client_nonce uuid not null`, unique on `(origin_agent_id, owner_key, client_nonce)`
+  - `client_nonce uuid not null`, unique on `(origin_agent_id, origin_ownership_epoch, owner_key, client_nonce)`
   - `folded_into_request_id uuid` (self FK, `ON DELETE SET NULL`)
   - `staff_activity_seq bigint not null default 0`, `read_seq bigint not null default 0`
   - `created_at timestamptz not null default now()`
-  - Index on `(origin_device_id, owner_key)`. Sequence `assist_request_activity_seq`.
+  - Index on `(origin_device_id, origin_agent_id, origin_ownership_epoch, owner_key)`. Sequence `assist_request_activity_seq`.
 - *Plan call: the column is `origin_device_id`, not `device_id`.* It records where the request was sent from and never changes. The row's org follows its ticket, so the table is a ticket child (`TICKET_ORG_DENORMALIZED_TABLES`, `TICKET_CHILD_ORG_REWRITE_LOCK_ORDER` and `CUSTOM_ORG_REWRITE_TABLES`, same relative order, **before** `ticket_attachments`, which Task 28 points at it). The device-delete coverage test scans column names, so `ON DELETE SET NULL` is what detaches the row.
-- *Plan call: the install marker is the agent id*, not `install_enrolled_at` (§5.2 named that column; it is nullable and does not change on reattachment).
+- *Plan call: requests bind to the agent id and ownership epoch at creation.* Device moves, ticket moves and org merges update only the request’s `org_id`.
 - **Dispositions:** org cascade delete; org merge `repoint` (a `follows-parent` row would keep the old `org_id` and fail its composite FK); export `included` for the scalar columns and `excludedSensitive` for `owner_key`, `client_nonce` and `contact_hint`; a device org move rewrites `org_id` through `ticket_id IN (SELECT id FROM tickets WHERE device_id = …)`; a ticket org move rewrites it in the ticket-child loop; device delete nulls `origin_device_id` and keeps the row.
 - **Ticket merge.** `ticket_id` is unique, so the row is not repointed. When ticket S merges into D:
-  - `MergeRefusalCode` gains `'assist_owner_mismatch'`. `evaluateMergeEligibility` refuses unless neither ticket has a request row, or both have one with equal, non-null `origin_device_id`, equal `origin_agent_id` and equal `owner_key`. `execute.ts` re-checks it under both ticket locks.
+  - `MergeRefusalCode` gains `'assist_owner_mismatch'`. `evaluateMergeEligibility` refuses unless neither ticket has a request row, or both have one with equal, non-null `origin_device_id`, equal `origin_agent_id`, equal `origin_ownership_epoch` and equal `owner_key`. `execute.ts` re-checks it under both ticket locks.
   - S's row gets `folded_into_request_id = D's row`, and every row already folded into S is re-pointed to D, so a chain is never more than one step. `MERGED_TABLES` gains the table with that statement.
   - Folding and the refusal ship together in this task.
 
@@ -799,7 +799,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   ```
 - `subjectFromText(text: string): string` (shared, so Assist's Task 31 uses the same rule): the first non-empty line; when it is longer than 80 code points, cut at the last space at or before 80 and append `…`.
 - `assistRequestsAvailability(device, partnerId, settings, principal): 'on' | 'off'` is `on` only when all hold: a principal is present, `assistRequestsStage(partnerId)`, `settings.showRequestSupport`, and service management is not off for the partner (`assertTicketCreationAllowed`, `apps/api/src/services/serviceManagement.ts:82`). `/helper/config` reports it in `requests.state`.
-- `ownedRequestConditions(device, principal)`: `origin_device_id = device.id AND origin_agent_id = device.agentId AND org_id = device.orgId AND owner_key = principal.principalKey`. Every read and write in Tasks 24–36 goes through it.
+- `ownedRequestConditions(device, principal)`: `origin_device_id = device.id AND origin_agent_id = device.agentId AND origin_ownership_epoch = device.ownershipEpoch AND org_id = device.orgId AND owner_key = principal.principalKey`. Every read and write in Tasks 24–36 goes through it.
 - **Database context.** Reads run in the helper's own context, with RLS as the floor. Writes (the ticket, the request row, replies, the reopen) run in one short system-context transaction, entered with `runOutsideDbContext`, after the owner check and re-checking it under the row lock. The `ticket_comments` INSERT policy admits a comment with no user only in system scope (`apps/api/migrations/2026-06-13-b-fk-child-rls-backstop.sql:233`), which is how the inbound-email writer already works.
 - `POST /helper/requests` → `201 AssistRequestSummary` (or `200` with the first request on a repeated nonce).
   - Ticket: `createTicket({ source: 'assist', orgId, deviceId, subject, description: text, priority: blocking ? 'high' : 'normal', submitterName: principal.displayUsername, deviceLinkSource: 'assist' }, { kind: 'system', source: 'assist', name: principal.displayUsername })`. `requesterContactId`, `submittedBy` and `submitterEmail` stay unset.
@@ -1208,6 +1208,12 @@ These replace the text of the tasks named. Each came from the wave's independent
 7. **Capability claim source (Task 18).** The agent claims the capability only from a protected record of an Assist build it installed itself, with a matching executable digest, on every OS.
 8. **Credential lifetime uses server time (Task 18).** Lifetime is `expiresAt` minus the response `Date`, capped at the TTL; refresh at 80 % on the local monotonic clock.
 9. **Linux account epoch (Task 18, plan call 7).** The stored facts gain the home directory's birth time where the filesystem reports it, so a re-created home gets a new epoch even when its inode number is reused. An account re-created onto the same home directory keeps its key, as before.
+
+### Plan calls made during W05a (2026-12-06)
+
+1. Each request stores the ownership epoch it was sent under (Task 23). The epoch is part of nonce uniqueness and ticket merge eligibility. Task 24’s `ownedRequestConditions` requires `origin_ownership_epoch = device.ownershipEpoch`.
+
+*Open for Todd:* Should a person’s request list carry across a device org move or an org merge? Today a new ownership epoch starts a new list. The tickets move with the device and stay visible to technicians.
 
 ## Plan calls (differences from the spec, for review)
 

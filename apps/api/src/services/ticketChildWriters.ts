@@ -47,6 +47,7 @@
 
 export const TICKET_CHILD_TABLES = [
   'ticket_comments',
+  'assist_requests',
   'ticket_attachments',
   'time_entries',
   'ticket_parts',
@@ -302,7 +303,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   // ── Movers ──────────────────────────────────────────────────────────────
   'services/ticketService.ts::moveTicketOrg': {
     tables: ['ticket_drafts', 'ticket_comments', 'ticket_links', 'time_entries', 'ticket_parts', 'ticket_alert_links',
-      'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
+      'assist_requests', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
     lock: 'mover',
     tombstoneGuard: false,
     dynamicTables: true,
@@ -313,7 +314,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   },
   'services/deviceOrgMove/moveDeviceOrgInTransaction.ts::moveDeviceOrgInTransaction': {
     tables: ['ticket_comments', 'ticket_external_refs', 'ticket_links', 'time_entries', 'ticket_parts',
-      'ticket_alert_links', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items'],
+      'ticket_alert_links', 'assist_requests', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items'],
     lock: 'mover',
     tombstoneGuard: false,
     reason:
@@ -321,7 +322,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'TICKET_CHILD_ORG_REWRITE_LOCK_ORDER (ticketOrgMoveLockOrder.ts, pinned by moveOrg.test.ts).',
   },
   'services/orgMerge.ts::runPolicy': {
-    tables: ['ticket_comments', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
+    tables: ['ticket_comments', 'assist_requests', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
       'ticket_alert_links', 'ticket_email_links', 'ticket_external_refs', 'ticket_links', 'ticket_drafts'],
     lock: 'mover',
     tombstoneGuard: false,
@@ -352,7 +353,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'already-merged) is re-checked on the locked rows.',
   },
   'services/ticketMerge/repoint.ts::repointTicketChildren': {
-    tables: ['ticket_comments', 'time_entries', 'ticket_parts', 'ticket_alert_links', 'ticket_attachments',
+    tables: ['ticket_comments', 'time_entries', 'ticket_parts', 'ticket_alert_links', 'assist_requests', 'ticket_attachments',
       'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs', 'ticket_drafts'],
     lock: 'mover',
     tombstoneGuard: false,
@@ -362,7 +363,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   },
   'services/ticketMerge/movers.ts::carryMergedTombstonesInTx': {
     tables: ['ticket_drafts', 'ticket_comments', 'ticket_links', 'time_entries', 'ticket_parts', 'ticket_alert_links',
-      'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
+      'assist_requests', 'ticket_attachments', 'ticket_email_links', 'ticket_checklist_items', 'ticket_external_refs'],
     lock: 'mover',
     tombstoneGuard: false,
     dynamicTables: true,
@@ -383,7 +384,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
 
   // ── Cascades (erasure) ──────────────────────────────────────────────────
   'services/tenantCascade.ts::deleteOrgRows': {
-    tables: ['ticket_comments', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
+    tables: ['ticket_comments', 'assist_requests', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
       'ticket_alert_links', 'ticket_email_links', 'ticket_external_refs', 'ticket_links', 'ticket_drafts'],
     lock: 'cascade',
     tombstoneGuard: false,
@@ -393,7 +394,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
       + 'two of these locks at once and cannot form a cycle (ticketOrgMoveLockOrder.ts SCOPE note).',
   },
   'services/tenantCascade.ts::cascadeDeletePartner': {
-    tables: ['ticket_comments', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
+    tables: ['ticket_comments', 'assist_requests', 'ticket_attachments', 'time_entries', 'ticket_parts', 'ticket_checklist_items',
       'ticket_alert_links', 'ticket_email_links', 'ticket_external_refs', 'ticket_links', 'ticket_drafts'],
     lock: 'cascade',
     tombstoneGuard: false,

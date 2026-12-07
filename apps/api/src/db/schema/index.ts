@@ -141,6 +141,7 @@ export * from './tickets';
 export * from './officeAddin';
 export * from './ticketConfig';
 export * from './businessCalendars';
+export * from './assistRequests';
 export * from './ticketAttachments';
 export * from './ticketEmailLinks';
 export * from './ticketExternalRefs';

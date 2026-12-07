@@ -499,6 +499,7 @@ export const CUSTOM_ORG_REWRITE_TABLES = [
   'ticket_parts',
   'ticket_alert_links',
   'ticket_outbox',
+  'assist_requests',
   'ticket_attachments',
   'ticket_email_links',
   // ticket_checklist_items (#5783 W01): rewritten through the tickets join,
