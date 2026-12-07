@@ -24,6 +24,8 @@ import { resetOsAccountForTests } from './osAccount';
 import { resetThisComputerForTests } from '../computer/useThisComputer';
 import { HomeBand } from './BrandBand';
 import { HomeTab } from './HomeTab';
+import { resetRequestsForTests, useRequestsStore } from '../requests/requestsStore';
+import { summary } from '../requests/testFixtures';
 
 const NORTHWIND: ShellIdentity = {
   identity: { partnerName: 'Northwind IT', primaryColor: '#1D4ED8', logo: null, support: null },
@@ -252,5 +254,50 @@ describe('Home with This computer and the contact card', () => {
     expect(await screen.findByText('DANA-LT-042')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Ask the assistant/ })).toBeNull();
     expect(screen.getByTestId('contact-card')).toBeInTheDocument();
+  });
+});
+
+describe('Home with requests on', () => {
+  const ON: AssistCapabilities = { ...CAPS, requests: 'on' };
+  afterEach(() => resetRequestsForTests());
+
+  it('Home shows the request tiles and My requests with the latest line when requests are on', async () => {
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000 - 60_000).toISOString();
+    resetRequestsForTests();
+    useRequestsStore.setState({
+      requests: [
+        summary({ id: 'a', subject: 'Printer offline', unread: true, lastReplyBy: 'Sam Rivera', lastActivityAt: twoHoursAgo }),
+        summary({ id: 'b', subject: 'Old one', state: 'done' }),
+      ],
+    });
+    render(wrap(<HomeTab />, NORTHWIND, ON));
+    await act(async () => {});
+    const send = screen.getByRole('button', { name: /Send a request to Northwind IT/ });
+    const mine = screen.getByRole('button', { name: /My requests \(1\)/ });
+    expect(mine).toHaveTextContent('Printer offline · Sam Rivera replied 2 hours ago');
+    // The MSP's contact card gives way to the request tiles (§5.6).
+    expect(screen.queryByTestId('contact-card')).toBeNull();
+
+    fireEvent.click(send);
+    expect(go).toHaveBeenLastCalledWith('requests');
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'form' });
+    fireEvent.click(mine);
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'list' });
+  });
+
+  it('a request with no new reply shows its state on the My requests line', async () => {
+    resetRequestsForTests();
+    useRequestsStore.setState({ requests: [summary({ subject: 'New monitor', state: 'waiting' })] });
+    render(wrap(<HomeTab />, NORTHWIND, ON));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: /My requests/ })).toHaveTextContent('New monitor · Waiting on you');
+  });
+
+  it('with no requests yet, My requests has no count and no latest line', async () => {
+    resetRequestsForTests();
+    useRequestsStore.setState({ requests: [] });
+    render(wrap(<HomeTab />, NORTHWIND, ON));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'My requests' })).toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@ import { useShellNav } from '../shell/nav';
 import { usePartnerName } from '../shell/identity';
 import { Reconnecting } from '../shell/Reconnecting';
 import { usePrincipal } from '../shell/usePrincipal';
+import { useRequestsStore } from '../requests/requestsStore';
 import { useChatStore } from '../stores/chatStore';
 import { useChatDraft } from './draft';
 import { SessionHistory } from './SessionHistory';
@@ -37,7 +38,14 @@ function AssistantUnavailable() {
     <div className="ws-assistant ws-assistant-unavailable" data-testid="assistant-tab">
       <p role="status">{t('assistant.unavailable')}</p>
       {caps.requests === 'on' && (
-        <button type="button" className="ws-button-primary" onClick={() => go('requests')}>
+        <button
+          type="button"
+          className="ws-button-primary"
+          onClick={() => {
+            useRequestsStore.getState().show({ kind: 'form' });
+            go('requests');
+          }}
+        >
           {t('assistant.sendRequest')}
         </button>
       )}

@@ -59,6 +59,8 @@ import AppShell from './AppShell';
 import { resetCapabilitiesForTests } from '../../shell/capabilitiesStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { resetRequestsForTests, useRequestsStore } from '../../requests/requestsStore';
+import { summary } from '../../requests/testFixtures';
 
 function setChatState(overrides: Record<string, unknown> = {}) {
   const state = {
@@ -149,7 +151,7 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const tab = (name: string) => screen.getByRole('tab', { name });
+const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
 const header = () => screen.getByTestId('shell-header');
 
 it('renders exactly one shell header, even with the Files panel embedded', () => {
@@ -228,7 +230,7 @@ describe('tray events', () => {
     expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
   });
 
-  it('show-assistant (tray "Send a request") opens the assistant tab', async () => {
+  it('show-assistant opens the assistant tab', async () => {
     render(<AppShell />);
     await act(async () => {});
     act(() => handlers.get('show-assistant')!());
@@ -242,6 +244,24 @@ describe('tray events', () => {
     act(() => handlers.get('show-welcome')!());
     expect(screen.getByTestId('welcome')).toBeInTheDocument();
     resetWelcomeForTests();
+  });
+
+  it('show-send-request (tray "Send a request") opens the form when requests are on and the assistant when off', async () => {
+    const { unmount } = render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-send-request')!());
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+    unmount();
+
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-send-request')!());
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('request-form')).toBeInTheDocument();
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
   });
 
   it('show-notifications opens the notifications list', async () => {
@@ -394,6 +414,22 @@ describe('Request Support from the session pill', () => {
     expect(window.location.hash).toBe('');
   });
 
+  it('the request-support hash opens the form when requests are on and the assistant when off', async () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
+    window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
+    render(<AppShell />);
+    await act(async () => {});
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem mit der Remotesitzung ${SESSION}: `);
+    expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+    resetRequestsForTests();
+  });
+
   it("pre-fills the draft in the session prompt's locale", () => {
     window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
     render(<AppShell />);
@@ -462,6 +498,33 @@ describe('server capabilities', () => {
     expect(screen.getByTestId('home-computer')).toBeInTheDocument();
     fireEvent.click(tab('This computer'));
     expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  });
+
+  it('the Requests tab appears when requests are on, with Home tiles in place of the contact card', () => {
+    seed({ assistant: 'on', requests: 'on', firstTab: 'home' });
+    render(<AppShell />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Home', 'Assistant', 'Requests', 'This computer']);
+    expect(screen.getByRole('button', { name: /My requests/ })).toBeInTheDocument();
+  });
+
+  it('the Requests tab badge counts requests with unread replies', async () => {
+    seed({ assistant: 'on', requests: 'on', firstTab: 'home' });
+    resetRequestsForTests();
+    useRequestsStore.setState({
+      requests: [
+        summary({ id: 'a', unread: true }),
+        summary({ id: 'b', unread: true, state: 'waiting' }),
+        summary({ id: 'c', unread: false }),
+      ],
+    });
+    render(<AppShell />);
+    await act(async () => {});
+    const requests = tab(/^Requests/);
+    expect(within(requests).getByTestId('tab-badge')).toHaveTextContent('2');
+    expect(requests).toHaveAccessibleName('Requests 2 with new replies');
+    act(() => useRequestsStore.setState({ requests: [summary({ id: 'a', unread: false })] }));
+    expect(within(tab(/^Requests/)).queryByTestId('tab-badge')).toBeNull();
+    resetRequestsForTests();
   });
 
   it('paused keeps the tab and shows the unavailable line', () => {

@@ -4,6 +4,7 @@ import type { MessageKey } from '../i18n';
 import { AssistantTab } from '../assistant/AssistantTab';
 import { ComputerTab } from '../computer/ComputerTab';
 import { HomeTab } from '../home/HomeTab';
+import { RequestsTab } from '../requests/RequestsTab';
 import { FilesTab } from './FilesTab';
 
 /*
@@ -26,13 +27,9 @@ export interface TabDef {
   id: TabId;
   labelKey: MessageKey;
   available: (caps: AssistCapabilities) => boolean;
-  badge?: (state: { openRequests: number }) => number;
+  /** A count shown on the tab (0 shows none). */
+  badge?: (state: { unreadRequests: number }) => number;
   Component: ComponentType;
-}
-
-/** Requests arrive in #13240 W05; until then the tab is never available. */
-function RequestsUnavailable() {
-  return null;
 }
 
 export const TABS: readonly TabDef[] = [
@@ -48,8 +45,8 @@ export const TABS: readonly TabDef[] = [
     id: 'requests',
     labelKey: 'shell.tab.requests',
     available: (caps) => caps.requests === 'on',
-    badge: (state) => state.openRequests,
-    Component: RequestsUnavailable,
+    badge: (state) => state.unreadRequests,
+    Component: RequestsTab,
   },
   { id: 'computer', labelKey: 'shell.tab.computer', available: (caps) => caps.computer, Component: ComputerTab },
   { id: 'files', labelKey: 'shell.tab.files', available: (caps) => caps.files, Component: FilesTab },
