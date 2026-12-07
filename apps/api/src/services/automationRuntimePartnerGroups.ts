@@ -36,6 +36,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
 import { groupOwnerMatchesMembershipOrg } from './deviceGroupOwnership';
+import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import {
   auditRefusedExecutionGroups,
   createExecutionTargetScan,
@@ -120,6 +121,8 @@ export async function resolvePartnerAutomationGroupTargets(input: {
         eq(deviceGroupMemberships.orgId, orgId),
         isNull(deviceGroups.orgId),
         eq(deviceGroups.partnerId, partnerId),
+        // The owner orgs already leave the holding org out; kept explicit per selector.
+        notParkedDeviceCondition(),
         onlyDeviceId === undefined ? undefined : eq(devices.id, onlyDeviceId),
       ));
     for (const member of members) merged.add(member.deviceId);
