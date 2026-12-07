@@ -1714,7 +1714,29 @@
     "thisDevice": "(este dispositivo)",
     "fillSuccess": "fill-success",
     "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online"
+    "online": "Online",
+    "addMember": {
+      "addGuest": "Adicionar VM convidada",
+      "addProfile": "Adicionar perfil de inicialização",
+      "titleGuest": "Adicionar VMs convidadas a este host",
+      "titleProfile": "Adicionar perfis de inicialização a esta máquina",
+      "descriptionGuest": "Escolha dispositivos desta organização que ainda não estão vinculados. Cada um se torna uma VM convidada aninhada sob o servidor host.",
+      "descriptionProfile": "Escolha dispositivos desta organização que ainda não estão vinculados. Cada um se torna outro perfil de inicialização desta máquina.",
+      "remaining_one": "Você pode adicionar mais {{count}} dispositivo.",
+      "remaining_other": "Você pode adicionar até mais {{count}} dispositivos.",
+      "search": "Pesquisar dispositivos",
+      "loading": "Carregando dispositivos…",
+      "loadFailed": "Não foi possível carregar os dispositivos.",
+      "empty": "Nenhum dispositivo não vinculado encontrado nesta organização.",
+      "truncated": "Mostrando as primeiras {{max}} correspondências. Pesquise para refinar a lista.",
+      "cancel": "Cancelar",
+      "confirm_one": "Adicionar {{count}} dispositivo",
+      "confirm_other": "Adicionar {{count}} dispositivos",
+      "groupFull": "Este grupo já tem o máximo de {{max}} dispositivos.",
+      "added_one": "{{count}} dispositivo adicionado ao grupo.",
+      "added_other": "{{count}} dispositivos adicionados ao grupo.",
+      "addFailed": "Não foi possível adicionar dispositivos a este grupo"
+    }
   },
   "deviceList": {
     "diskUsage": "Uso dos discos",
@@ -2963,6 +2985,19 @@
       "invalidRelay": "com seleção de relay inválida",
       "policyNotReady": "bloqueados pela política de Wake-on-LAN (não prontos)",
       "policyLookupFailed": "cuja política de Wake-on-LAN não pôde ser verificada — tente novamente"
+    },
+    "linkGroup": {
+      "spansGroups": "Estes dispositivos já estão em grupos de vínculo diferentes: {{names}}. Selecione dispositivos de no máximo um grupo ou desvincule um primeiro.",
+      "alreadyMultiboot": "Já vinculados como perfis de multi-boot: {{names}}. Desvincule-os primeiro para usá-los em um grupo de host de VM + convidadas.",
+      "alreadyVmHost": "Já estão em um grupo de host de VM + convidadas: {{names}}. Desvincule-os primeiro para vinculá-los como perfis de multi-boot.",
+      "nothingToAdd": "Todos os dispositivos selecionados já estão neste grupo de vínculo.",
+      "tooMany": "Adicione no máximo {{max}} dispositivos a um grupo de vínculo por vez.",
+      "addFailed": "Não foi possível adicionar os dispositivos ao grupo de vínculo",
+      "theHost": "o servidor host",
+      "guestsAdded_one": "{{count}} VM convidada adicionada sob {{host}}.",
+      "guestsAdded_other": "{{count}} VMs convidadas adicionadas sob {{host}}.",
+      "profilesAdded_one": "{{count}} perfil de inicialização adicionado ao grupo vinculado.",
+      "profilesAdded_other": "{{count}} perfis de inicialização adicionados ao grupo vinculado."
     }
   },
   "filterAddDropdown": {

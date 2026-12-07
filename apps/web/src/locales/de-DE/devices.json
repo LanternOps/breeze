@@ -1714,6 +1714,28 @@
       "title": "Diese Verknüpfung entfernen?",
       "message": "Dadurch wird die Gruppierung aller {{count}} verknüpften Geräte aufgehoben. Jedes bleibt ein vollständig verwalteter Endpunkt mit eigenem Bestand und Verlauf – nur die Gruppierung wird entfernt. Sie können sie später über die Geräteliste erneut verknüpfen.",
       "confirm": "Verknüpfung entfernen"
+    },
+    "addMember": {
+      "addGuest": "Gast-VM hinzufügen",
+      "addProfile": "Boot-Profil hinzufügen",
+      "titleGuest": "Gast-VMs zu diesem Host hinzufügen",
+      "titleProfile": "Boot-Profile zu diesem Rechner hinzufügen",
+      "descriptionGuest": "Wählen Sie noch nicht verknüpfte Geräte dieser Organisation. Jedes wird zu einer Gast-VM unter dem Host-Server.",
+      "descriptionProfile": "Wählen Sie noch nicht verknüpfte Geräte dieser Organisation. Jedes wird zu einem weiteren Boot-Profil dieses Rechners.",
+      "remaining_one": "Sie können noch {{count}} Gerät hinzufügen.",
+      "remaining_other": "Sie können noch bis zu {{count}} Geräte hinzufügen.",
+      "search": "Geräte suchen",
+      "loading": "Geräte werden geladen…",
+      "loadFailed": "Geräte konnten nicht geladen werden.",
+      "empty": "Keine unverknüpften Geräte in dieser Organisation gefunden.",
+      "truncated": "Die ersten {{max}} Treffer werden angezeigt. Suchen Sie, um die Liste einzugrenzen.",
+      "cancel": "Abbrechen",
+      "confirm_one": "{{count}} Gerät hinzufügen",
+      "confirm_other": "{{count}} Geräte hinzufügen",
+      "groupFull": "Diese Gruppe hat bereits die Höchstzahl von {{max}} Geräten.",
+      "added_one": "{{count}} Gerät zur Gruppe hinzugefügt.",
+      "added_other": "{{count}} Geräte zur Gruppe hinzugefügt.",
+      "addFailed": "Geräte konnten dieser Gruppe nicht hinzugefügt werden"
     }
   },
   "deviceList": {
@@ -2963,6 +2985,19 @@
       "invalidRelay": "mit ungültiger Relay-Auswahl",
       "policyNotReady": "durch ihre Wake-on-LAN-Richtlinie blockiert (nicht bereit)",
       "policyLookupFailed": "deren Wake-on-LAN-Richtlinie nicht geprüft werden konnte — erneut versuchen"
+    },
+    "linkGroup": {
+      "spansGroups": "Diese Geräte gehören bereits zu verschiedenen Verknüpfungsgruppen: {{names}}. Wählen Sie Geräte aus höchstens einer Gruppe oder heben Sie zuerst eine Verknüpfung auf.",
+      "alreadyMultiboot": "Bereits als Multi-Boot-Profile verknüpft: {{names}}. Heben Sie die Verknüpfung zuerst auf, um sie in einer Gruppe aus VM-Host und Gästen zu verwenden.",
+      "alreadyVmHost": "Bereits in einer Gruppe aus VM-Host und Gästen: {{names}}. Heben Sie die Verknüpfung zuerst auf, um sie als Multi-Boot-Profile zu verknüpfen.",
+      "nothingToAdd": "Alle ausgewählten Geräte gehören bereits zu dieser Verknüpfungsgruppe.",
+      "tooMany": "Fügen Sie einer Verknüpfungsgruppe höchstens {{max}} Geräte auf einmal hinzu.",
+      "addFailed": "Die Geräte konnten der Verknüpfungsgruppe nicht hinzugefügt werden",
+      "theHost": "den Host-Server",
+      "guestsAdded_one": "{{count}} Gast-VM unter {{host}} hinzugefügt.",
+      "guestsAdded_other": "{{count}} Gast-VMs unter {{host}} hinzugefügt.",
+      "profilesAdded_one": "{{count}} Boot-Profil zur verknüpften Gruppe hinzugefügt.",
+      "profilesAdded_other": "{{count}} Boot-Profile zur verknüpften Gruppe hinzugefügt."
     }
   },
   "filterAddDropdown": {

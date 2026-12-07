@@ -23,6 +23,7 @@ import ManualAssetModal from './ManualAssetModal';
 import AddNetworkAssetModal from './AddNetworkAssetModal';
 import RmmCustomFieldImport from './RmmCustomFieldImport';
 import LinkVmHostModal from './LinkVmHostModal';
+import { addToLinkGroupInit, deviceLabel, MAX_LINK_GROUP_ADD_PER_REQUEST, planLinkSelection, type LinkGroupKind, type LinkSelectionPlan } from './linkGroupSelection';
 import { DeviceFilterBar } from '../filters/DeviceFilterBar';
 import { DeviceFilterToolbar } from './DeviceFilterToolbar';
 import { type ListFilters, DEFAULT_LIST_FILTERS } from './deviceListFilters';
@@ -1539,6 +1540,59 @@ export default function DevicesPage() {
     }
   };
 
+  // #13493: a link action over a selection that already touches a link group.
+  // The plan is decided client-side from the rows' linkGroupId/linkGroupRole:
+  // one group + unlinked devices extends that group, anything else is refused
+  // here by device NAME (the API's 409 names only ids).
+  const linkSelectionErrorMessage = (
+    plan: Extract<LinkSelectionPlan, { action: 'error' }>,
+    kind: LinkGroupKind,
+  ): string => {
+    const names = plan.names.join(', ');
+    switch (plan.code) {
+      case 'spans_groups':
+        return t('devicesPage.linkGroup.spansGroups', { names });
+      case 'kind_mismatch':
+        return kind === 'vm_host'
+          ? t('devicesPage.linkGroup.alreadyMultiboot', { names })
+          : t('devicesPage.linkGroup.alreadyVmHost', { names });
+      case 'nothing_to_add':
+        return t('devicesPage.linkGroup.nothingToAdd');
+      case 'too_many':
+        return t('devicesPage.linkGroup.tooMany', { max: MAX_LINK_GROUP_ADD_PER_REQUEST });
+    }
+  };
+
+  // PATCH addDeviceIds onto the existing group. The API makes every added
+  // member of a vm_host group a guest, so the group's host stays the host.
+  // The caller owns actionInProgress.
+  const addSelectionToLinkGroup = async (
+    plan: Extract<LinkSelectionPlan, { action: 'add' }>,
+    kind: LinkGroupKind,
+  ) => {
+    const count = plan.addDeviceIds.length;
+    const host = devices.find(d => d.linkGroupId === plan.groupId && d.linkGroupRole === 'host');
+    const errorFallback = t('devicesPage.linkGroup.addFailed');
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/devices/link-groups/${plan.groupId}`, addToLinkGroupInit(plan.addDeviceIds)),
+        errorFallback,
+        onUnauthorized: handleSessionExpired,
+        successMessage: kind === 'vm_host'
+          ? t('devicesPage.linkGroup.guestsAdded', { count, host: host ? deviceLabel(host) : t('devicesPage.linkGroup.theHost') })
+          : t('devicesPage.linkGroup.profilesAdded', { count }),
+      });
+    } catch (err) {
+      // runAction already toasted an ActionError (or redirected on 401).
+      if (!(err instanceof ActionError)) {
+        console.error('Adding devices to link group failed:', err);
+        showToast({ type: 'error', message: errorFallback });
+      }
+      return;
+    }
+    await refreshDevices();
+  };
+
   /**
    * Report the outcome of a maintenance ENTRY (RMM-QA-176 D2/D10).
    *
@@ -1846,6 +1900,22 @@ export default function DevicesPage() {
         showToast({ type: 'error', message: 'Select at least two devices — one host server and its guest VMs.' });
         return;
       }
+      // #13493: when the selection extends an existing group, its host is
+      // already fixed — add the rest as guests without offering a host choice.
+      const plan = planLinkSelection(selectedDevices, 'vm_host');
+      if (plan.action === 'error') {
+        showToast({ type: 'error', message: linkSelectionErrorMessage(plan, 'vm_host') });
+        return;
+      }
+      if (plan.action === 'add') {
+        setActionInProgress(true);
+        try {
+          await addSelectionToLinkGroup(plan, 'vm_host');
+        } finally {
+          setActionInProgress(false);
+        }
+        return;
+      }
       setVmHostPickerDevices(selectedDevices);
       return;
     }
@@ -1857,6 +1927,17 @@ export default function DevicesPage() {
         case 'link-multiboot': {
           if (deviceIds.length < 2) {
             showToast({ type: 'error', message: t('devicesPage.toasts.selectTwoForMultiboot') });
+            break;
+          }
+          // #13493: extend an existing multiboot group instead of a create
+          // the API would refuse with 409.
+          const plan = planLinkSelection(selectedDevices, 'multiboot');
+          if (plan.action === 'error') {
+            showToast({ type: 'error', message: linkSelectionErrorMessage(plan, 'multiboot') });
+            break;
+          }
+          if (plan.action === 'add') {
+            await addSelectionToLinkGroup(plan, 'multiboot');
             break;
           }
           await linkDevicesMultiboot(deviceIds);

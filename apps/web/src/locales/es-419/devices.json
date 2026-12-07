@@ -1714,6 +1714,28 @@
       "title": "¿Quitar este vínculo?",
       "message": "Esto desagrupa los {{count}} dispositivos vinculados. Cada uno sigue siendo un endpoint totalmente gestionado, con su propio inventario e historial; solo se quita la agrupación. Puedes volver a vincularlos más adelante desde la lista de dispositivos.",
       "confirm": "Quitar vínculo"
+    },
+    "addMember": {
+      "addGuest": "Agregar VM invitada",
+      "addProfile": "Agregar perfil de arranque",
+      "titleGuest": "Agregar VM invitadas a este host",
+      "titleProfile": "Agregar perfiles de arranque a este equipo",
+      "descriptionGuest": "Elige dispositivos de esta organización que aún no estén vinculados. Cada uno se convierte en una VM invitada anidada bajo el servidor host.",
+      "descriptionProfile": "Elige dispositivos de esta organización que aún no estén vinculados. Cada uno se convierte en otro perfil de arranque de este equipo.",
+      "remaining_one": "Puedes agregar {{count}} dispositivo más.",
+      "remaining_other": "Puedes agregar hasta {{count}} dispositivos más.",
+      "search": "Buscar dispositivos",
+      "loading": "Cargando dispositivos…",
+      "loadFailed": "No se pudieron cargar los dispositivos.",
+      "empty": "No se encontraron dispositivos sin vincular en esta organización.",
+      "truncated": "Se muestran las primeras {{max}} coincidencias. Busca para acotar la lista.",
+      "cancel": "Cancelar",
+      "confirm_one": "Agregar {{count}} dispositivo",
+      "confirm_other": "Agregar {{count}} dispositivos",
+      "groupFull": "Este grupo ya tiene el máximo de {{max}} dispositivos.",
+      "added_one": "Se agregó {{count}} dispositivo al grupo.",
+      "added_other": "Se agregaron {{count}} dispositivos al grupo.",
+      "addFailed": "No se pudieron agregar dispositivos a este grupo"
     }
   },
   "deviceList": {
@@ -2963,6 +2985,19 @@
       "invalidRelay": "con selección de agente de retransmisión no válida",
       "policyNotReady": "bloqueados por su política de Wake-on-LAN (no listos)",
       "policyLookupFailed": "cuya política de Wake-on-LAN no se pudo verificar — reintentar"
+    },
+    "linkGroup": {
+      "spansGroups": "Estos dispositivos ya están en grupos de vinculación distintos: {{names}}. Selecciona dispositivos de un solo grupo como máximo o desvincula uno primero.",
+      "alreadyMultiboot": "Ya vinculados como perfiles de arranque múltiple: {{names}}. Desvincúlalos primero para usarlos en un grupo de host de VM e invitados.",
+      "alreadyVmHost": "Ya están en un grupo de host de VM e invitados: {{names}}. Desvincúlalos primero para vincularlos como perfiles de arranque múltiple.",
+      "nothingToAdd": "Todos los dispositivos seleccionados ya están en este grupo de vinculación.",
+      "tooMany": "Agrega como máximo {{max}} dispositivos a un grupo de vinculación a la vez.",
+      "addFailed": "No se pudieron agregar los dispositivos al grupo de vinculación",
+      "theHost": "el servidor host",
+      "guestsAdded_one": "Se agregó {{count}} VM invitada bajo {{host}}.",
+      "guestsAdded_other": "Se agregaron {{count}} VM invitadas bajo {{host}}.",
+      "profilesAdded_one": "Se agregó {{count}} perfil de arranque al grupo vinculado.",
+      "profilesAdded_other": "Se agregaron {{count}} perfiles de arranque al grupo vinculado."
     }
   },
   "filterAddDropdown": {
