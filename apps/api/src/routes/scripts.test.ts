@@ -2518,6 +2518,7 @@ describe('scripts routes', () => {
         runAs: 'system',
         ignoredParameters: [],
         auditOrgId: ORG_ID,
+        deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
       });
 
       await app.request(`/scripts/${SCRIPT_ID_1}/execute`, executeBody(['11111111-1111-1111-1111-111111111111']));
@@ -2546,6 +2547,7 @@ describe('scripts routes', () => {
         runAs: 'system',
         ignoredParameters: [],
         auditOrgId: ORG_ID,
+        deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
       });
 
       const res = await app.request(
@@ -2589,6 +2591,7 @@ describe('scripts routes', () => {
         triggerType: 'manual',
         runAs: 'system',
         auditOrgId: ORG_ID,
+        deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
       });
 
       const res = await app.request(
@@ -2647,6 +2650,7 @@ describe('scripts routes', () => {
       triggerType: 'manual' as const,
       runAs: 'system',
       auditOrgId: ORG_ID,
+      deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
     });
 
     it('keeps ignored bound keys out of the exact admission response', async () => {

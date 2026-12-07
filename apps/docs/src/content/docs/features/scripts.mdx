@@ -422,11 +422,7 @@ Unreleased. A partner-wide group has no owning organization. Only a partner user
 - The 500-device cap applies across all organizations together; a larger run is refused with `TOO_MANY_TARGETS` and never truncated.
 - Every per-device check still applies: organization access, OS compatibility, decommissioned devices and maintenance-window suppression. An organization-owned script runs only on devices in its own organization; the others are denied with `script_org_mismatch`.
 - A partner group that the execution-target checks skip is left out with a warning, as an organization group is (see [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets)).
-- **Audit.** All entries of a run share the request's `requestId`. An organization's entry names only that organization's devices and groups (its own groups plus the partner's groups, with member counts for that organization). A device is recorded under the organization it was admitted in; a device that admission did not find stays under the organization it was resolved in.
-  - `script.execute_group_target` is written once for each organization with resolved devices.
-  - `script.execute` is written once for each organization where at least one device was admitted.
-  - For an organization-owned script, only that organization gets entries. Its devices in other organizations are denied (`script_org_mismatch`) and recorded together in one `script.execute_group_target` entry against no organization, attributed to the partner, with their status and count. No entry naming the script is written under another organization.
-  - A rejected request that names a partner-wide group is recorded once, against no organization, and attributed to the partner.
+- **Audit.** A run that names a partner-wide group is always recorded per organization, as described in [Audit](#audit) below, even when its devices sit in one organization. A rejected request that names a partner-wide group is recorded once, against no organization, and attributed to the partner.
 - **Not supported elsewhere.** The AI assistant and MCP `run_script` with `groupId` still refuse partner groups, because an approved run covers one organization.
 
 In the Run Script dialog, the device-group picker offers the partner's groups, marked **All orgs**, only in the **All organizations** view and only to a partner user with access to all organizations. With an organization selected, or a picker pinned to one organization, it lists only that organization's groups.
@@ -448,6 +444,17 @@ A successful group run returns `201` with the usual response plus a `warnings` a
 A group run writes the normal `script.execute` audit entry with two extra details, `target` and `resolvedGroups` (each group's id, organization, member count in this run, and whether it was refused). The resolved device ids are recorded in the entry's targets.
 
 A separate `script.execute_group_target` entry is written for every group-target request, whether it was admitted, had no devices admitted, or was rejected. It records the devices the groups resolved to at that moment, so the record stays accurate after group membership changes.
+
+#### Runs across organizations
+
+Unreleased. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
+
+- A device is recorded under the organization it was admitted in. In a group run, a device that admission did not find stays under the organization it was resolved in.
+- Each organization's group entries name only its own groups and the partner's groups, with member counts among that organization's devices.
+- `script.execute_group_target` (group runs) is written once for each organization with resolved devices. `script.execute` is written once for each organization where at least one device was admitted. For a `deviceIds` run that admitted at least one device, every organization of the run gets its `script.execute` entry, including one whose devices were all excluded or denied.
+- For an organization-owned script, only that organization gets entries. Its devices in other organizations are denied (`script_org_mismatch`) and recorded together in one entry against no organization, attributed to the partner, with their status and count: `script.execute_group_target` for a group run, `script.execute` for a `deviceIds` run. No entry naming the script is written under another organization.
+- That entry against no organization also carries, on a run across organizations, the device ids admission did not find, and any requested organization group that has no entry of its own (for example a group with no members in the run).
+- A rejected request whose groups span organizations is recorded once, against no organization.
 
 ### AI assistant
 

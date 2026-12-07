@@ -255,6 +255,7 @@ const admitted = (deviceIds: string[]) => ({
   runAs: 'system',
   ignoredParameters: [],
   auditOrgId: ORG_ID,
+  deviceOrgIds: Object.fromEntries(deviceIds.map((id) => [id, ORG_ID])) as Record<string, string>,
 });
 
 const resolvedOk = (deviceIds: string[], warnings: string[] = []) => ({
