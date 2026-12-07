@@ -66,6 +66,10 @@ export function Drawer({
       // detail view always put keyboard focus on "exit" instead of the task.
       // Falls back to the panel itself (not the close button) when the body
       // has nothing focusable.
+      // Runs once per open, and only if nothing has moved focus into the
+      // panel yet: a frame can land after the caller (or the person) already
+      // put focus somewhere deliberate, and must not take it back.
+      if (panelRef.current?.contains(document.activeElement)) return;
       const [first] = tabbableNodes(bodyRef.current);
       (first ?? panelRef.current)?.focus();
     });

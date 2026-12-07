@@ -154,9 +154,28 @@ function routeFetch(routes: Record<string, () => Promise<Response> | Response>) 
   });
 }
 
+/**
+ * Holds animation frames until the test flushes them, so focus tests decide
+ * exactly when the Drawer's open-time focus step runs instead of racing it.
+ */
+function holdFrames() {
+  const queue = new Map<number, FrameRequestCallback>();
+  let next = 1;
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queue.set(next, cb); return next++; });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { queue.delete(id); });
+  return {
+    flush: () => act(() => {
+      const cbs = [...queue.values()];
+      queue.clear();
+      cbs.forEach((cb) => cb(performance.now()));
+    }),
+  };
+}
+
 describe('TicketAssistConversation: source and related conversations (#13496)', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    vi.restoreAllMocks();
   });
 
   it('without source or related (today\'s API) renders exactly as before', async () => {
@@ -217,10 +236,12 @@ describe('TicketAssistConversation: source and related conversations (#13496)', 
       'tk-1': () => res({ messages: MESSAGES, truncated: false, source: null, related: RELATED }),
       'tk-3': () => res({ messages: OTHER, truncated: false, source: null, related: [] }),
     });
+    const frames = holdFrames();
     openDrawer();
     await screen.findAllByTestId('ticket-assist-conversation-message');
-    // Let the drawer's own open-time focus land first, as a person would.
-    await waitFor(() => expect(screen.getByTestId('ticket-assist-conversation').contains(document.activeElement)).toBe(true));
+    // The drawer's open-time focus lands first, as for a person.
+    await frames.flush();
+    expect(document.activeElement).toBe(screen.getAllByTestId('ticket-assist-conversation-related-row')[0]);
     fireEvent.click(screen.getAllByTestId('ticket-assist-conversation-related-row')[0]!);
 
     await waitFor(() => expect(screen.getByText('Earlier printer trouble')).toBeTruthy());
@@ -239,8 +260,10 @@ describe('TicketAssistConversation: source and related conversations (#13496)', 
       'tk-1': () => res({ messages: MESSAGES, truncated: false, source: null, related: RELATED }),
       'tk-2': () => res({ messages: OTHER, truncated: false, source: null, related: [] }),
     });
+    const frames = holdFrames();
     openDrawer();
     await screen.findAllByTestId('ticket-assist-conversation-message');
+    await frames.flush();
     fireEvent.click(screen.getAllByTestId('ticket-assist-conversation-related-row')[1]!);
     await waitFor(() => expect(screen.getByText('Earlier printer trouble')).toBeTruthy());
     expect(screen.getByTestId('ticket-assist-conversation-announce')).toHaveTextContent('Showing the conversation on an earlier ticket.');
@@ -254,6 +277,27 @@ describe('TicketAssistConversation: source and related conversations (#13496)', 
     expect(screen.getAllByTestId('ticket-assist-conversation-related-row').some((r) => r.hasAttribute('aria-current'))).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2 }));
     expect(screen.getByTestId('ticket-assist-conversation-announce')).toHaveTextContent('Showing this ticket\'s conversation.');
+  });
+
+  it('a switch made before the drawer\'s first frame keeps focus on the heading when that frame lands', async () => {
+    routeFetch({
+      'tk-1': () => res({ messages: MESSAGES, truncated: false, source: null, related: RELATED }),
+      'tk-3': () => res({ messages: OTHER, truncated: false, source: null, related: [] }),
+    });
+    const frames = holdFrames();
+    openDrawer();
+    await screen.findAllByTestId('ticket-assist-conversation-message');
+    fireEvent.click(screen.getAllByTestId('ticket-assist-conversation-related-row')[0]!);
+    await waitFor(() => expect(screen.getByText('Earlier printer trouble')).toBeTruthy());
+    const heading = screen.getByRole('heading', { level: 2 });
+    expect(document.activeElement).toBe(heading);
+
+    await frames.flush();
+    expect(document.activeElement).toBe(heading);
+
+    fireEvent.click(screen.getByTestId('ticket-assist-conversation-back'));
+    await frames.flush();
+    expect(document.activeElement).toBe(heading);
   });
 
   it('a failed fetch of a related conversation shows the error state and keeps the list', async () => {
