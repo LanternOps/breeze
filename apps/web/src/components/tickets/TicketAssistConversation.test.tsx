@@ -219,6 +219,8 @@ describe('TicketAssistConversation: source and related conversations (#13496)', 
     });
     openDrawer();
     await screen.findAllByTestId('ticket-assist-conversation-message');
+    // Let the drawer's own open-time focus land first, as a person would.
+    await waitFor(() => expect(screen.getByTestId('ticket-assist-conversation').contains(document.activeElement)).toBe(true));
     fireEvent.click(screen.getAllByTestId('ticket-assist-conversation-related-row')[0]!);
 
     await waitFor(() => expect(screen.getByText('Earlier printer trouble')).toBeTruthy());
