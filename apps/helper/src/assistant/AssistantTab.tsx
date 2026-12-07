@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import ChatView from '../components/shell/ChatView';
+import { useSupportContact } from '../computer/ContactCard';
 import { useT } from '../i18n/uiContext';
 import { useCapabilities } from '../shell/capabilities';
 import { useShellNav } from '../shell/nav';
@@ -52,6 +53,8 @@ function AssistantChat() {
   const principal = usePrincipal();
   const principalBlocked = useChatStore((s) => s.principalBlocked);
   const partnerName = usePartnerName();
+  // The partner's support phone (the last-known one when there is no connection).
+  const contact = useSupportContact();
 
   // The store resumes the step that waited once the credential is ready.
   useEffect(() => {
@@ -67,10 +70,9 @@ function AssistantChat() {
   }, [principalBlocked, principal.status]);
 
   if (principal.status === 'unavailable' || principalBlocked) {
-    // TODO(#13240 W02): pass the support phone number once the contact card has it.
     return (
       <div className="ws-assistant" data-testid="assistant-tab">
-        <Reconnecting partnerName={partnerName} phone={null} />
+        <Reconnecting partnerName={partnerName} phone={contact?.support.phone ?? null} />
       </div>
     );
   }
