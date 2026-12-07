@@ -20,6 +20,7 @@ import type {
 import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { isTrayIconErrorCode } from '@/lib/logoDataUrl';
 import { i18n } from '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { normalizeLocale } from '@/lib/appearance';
@@ -339,7 +340,11 @@ export async function runPartnerSave(
     errorFallback: i18n.t('settings:partnerSettingsPage.saveFailed'),
     // A 400 whose every problem is shown on its field gets a plain toast; the
     // field and the status line say what to fix (#10081).
-    friendly: (_code, _message, body) => (deps.shownOnFields?.(body) ? i18n.t('settings:partnerSettingsPage.fieldRejected') : undefined),
+    // A refused tray icon (#13240) names its reason.
+    friendly: (code, _message, body) => {
+      if (isTrayIconErrorCode(code)) return i18n.t(/* i18n-dynamic */ `settings:partnerBranding.trayIconErrors.${code}`);
+      return deps.shownOnFields?.(body) ? i18n.t('settings:partnerSettingsPage.fieldRejected') : undefined;
+    },
     onUnauthorized: deps.onUnauthorized,
   });
 }

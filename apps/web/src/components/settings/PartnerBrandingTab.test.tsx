@@ -335,3 +335,94 @@ describe('PartnerBrandingTab — low-resolution logo warning (#12041)', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+// #13240 W03: the partner's Assist tray icon. The bytes are saved as they
+// were uploaded (no canvas re-encode), so the checks read the PNG header.
+function pngFile(width: number, height: number, opts: { size?: number; type?: string; name?: string } = {}): File {
+  const size = opts.size ?? 200;
+  const bytes = new Uint8Array(size);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  bytes.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  bytes.set([8, 6, 0, 0, 0], 24);
+  return new File([bytes], opts.name ?? 'icon.png', { type: opts.type ?? 'image/png' });
+}
+
+const trayInput = () => document.getElementById('tray-icon-file-input') as HTMLInputElement;
+
+async function base64Of(file: File): Promise<string> {
+  const bytes = await new Promise<Uint8Array>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.readAsArrayBuffer(file);
+  });
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
+describe('PartnerBrandingTab — tray icon (#13240)', () => {
+  it('uploads a tray icon beside the logo and shows the size rule', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    expect(screen.getByText('Assist tray icon')).toBeInTheDocument();
+    expect(screen.getByTestId('tray-icon-rule')).toHaveTextContent('PNG, square, 64 to 1,024 px per side, at most 64 KB.');
+    // The tray icon sits directly after the logo, in the same grid.
+    const logo = screen.getByText('Logo');
+    const tray = screen.getByText('Assist tray icon');
+    expect(logo.compareDocumentPosition(tray) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(trayInput()).toHaveAttribute('accept', 'image/png');
+
+    const file = pngFile(64, 64);
+    fireEvent.change(trayInput(), { target: { files: [file] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(onChange).toHaveBeenCalledWith({ trayIconUrl: `data:image/png;base64,${await base64Of(file)}` });
+  });
+
+  it('accepts the largest allowed icon', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(1024, 1024, { size: 65_536 })] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  });
+
+  it('rejects a non-square image before saving', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(128, 64)] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent('The tray icon must be square: the same width and height.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_png', () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(60).fill(0)])], 'a.jpg', { type: 'image/jpeg' }), 'The tray icon must be a PNG file.'],
+    ['not_png', () => new File([new Uint8Array(64)], 'renamed.png', { type: 'image/png' }), 'The tray icon must be a PNG file.'],
+    ['too_small', () => pngFile(32, 32), 'The tray icon must be at least 64 × 64 px.'],
+    ['too_large', () => pngFile(2048, 2048), 'The tray icon must be at most 1,024 × 1,024 px and 64 KB.'],
+    ['too_large', () => pngFile(64, 64, { size: 65_537 }), 'The tray icon must be at most 1,024 × 1,024 px and 64 KB.'],
+  ])('refuses %s before saving', async (_code, make, message) => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [make()] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent(message);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('remove saves null', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const trayIconUrl = `data:image/png;base64,${await base64Of(pngFile(64, 64))}`;
+    render(<PartnerBrandingTab data={{ trayIconUrl }} onChange={onChange} />);
+    expect(screen.getByRole('img', { name: 'Tray icon preview' })).toHaveAttribute('src', trayIconUrl);
+    await user.click(screen.getByRole('button', { name: 'Remove tray icon' }));
+    expect(onChange).toHaveBeenCalledWith({ trayIconUrl: null });
+  });
+
+  it('shows the Breeze icon note and no Remove when there is no tray icon', () => {
+    render(<PartnerBrandingTab data={{ trayIconUrl: null }} onChange={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Remove tray icon' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('tray-icon-help')).toHaveTextContent(/portal logo never becomes the tray icon/);
+  });
+});

@@ -1011,6 +1011,18 @@
   },
   "partnerBranding": {
     "trayIcon": "Assist tray icon",
+    "trayIconPreview": "Tray icon preview",
+    "trayIconDefault": "Breeze icon",
+    "uploadTrayIcon": "Upload tray icon",
+    "removeTrayIcon": "Remove tray icon",
+    "trayIconRule": "PNG, square, 64 to 1,024 px per side, at most 64 KB.",
+    "trayIconHelp": "Assist shows this icon in the notification area on your customers' computers. It is set here for the partner only: a customer's portal logo never becomes the tray icon.",
+    "trayIconErrors": {
+      "not_png": "The tray icon must be a PNG file.",
+      "not_square": "The tray icon must be square: the same width and height.",
+      "too_small": "The tray icon must be at least 64 × 64 px.",
+      "too_large": "The tray icon must be at most 1,024 × 1,024 px and 64 KB."
+    },
     "notSet": "Not set — orgs configure individually",
     "imageTooLarge": "Image too large after encoding (max 400 KB). Try a smaller or simpler image.",
     "readError": "Could not read image. Please try a different file.",
