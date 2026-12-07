@@ -535,9 +535,9 @@ export function setupHeartbeatHarness() {
   insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
 }
 
-export function resetSelects() {
+export function resetSelects(deviceOverrides: Record<string, unknown> = {}) {
   selectMock.mockReset();
-  selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+  selectMock.mockReturnValueOnce(selectChainResolving([{ ...pendingDevice, ...deviceOverrides }]));
   selectMock.mockReturnValue(selectChainResolving([]));
 }
 
