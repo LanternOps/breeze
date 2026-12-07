@@ -56,6 +56,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ status: 50
 import { listen } from '@tauri-apps/api/event';
 import { resetWelcomeForTests } from '../../welcome/Welcome';
 import AppShell from './AppShell';
+import { installDropGuard } from '../../shell/dropGuard';
 import { CAPABILITIES_WAIT_MS, resetCapabilitiesForTests, useCapabilitiesStore } from '../../shell/capabilitiesStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
@@ -582,7 +583,12 @@ describe('server capabilities', () => {
 });
 
 describe('drops never navigate the window', () => {
+  let removeGuard: () => void = () => {};
+  beforeEach(() => {
+    removeGuard = installDropGuard();
+  });
   afterEach(() => {
+    removeGuard();
     localStorage.removeItem('breeze-assist-capabilities');
     resetCapabilitiesForTests();
   });
@@ -627,6 +633,28 @@ describe('drops never navigate the window', () => {
     expect(screen.getByTestId('requests-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('screenshot-picker')).toBeNull();
     expect(dropOn(screen.getByTestId('requests-tab'), types, files)).toEqual({ over: true, drop: true });
+  });
+
+  it('text dragged into the chat composer is left to the browser; a file is cancelled', () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    const composer = within(screen.getByRole('main')).getByRole('textbox');
+    expect(dropOn(composer, ['text/plain'])).toEqual({ over: false, drop: false });
+    expect(dropOn(composer, ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })])).toEqual({ over: true, drop: true });
+  });
+
+  it('text dragged into the request text box is left to the browser; a file is cancelled', () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'requests' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
+    useRequestsStore.setState({ view: { kind: 'form' } });
+    render(<AppShell />);
+    const text = within(screen.getByTestId('request-form')).getAllByRole('textbox')[0]!;
+    expect(text.tagName).toBe('TEXTAREA');
+    expect(dropOn(text, ['text/plain'])).toEqual({ over: false, drop: false });
+    expect(dropOn(text, ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })])).toEqual({ over: true, drop: true });
   });
 
   it('a drop on the header is cancelled too', () => {
