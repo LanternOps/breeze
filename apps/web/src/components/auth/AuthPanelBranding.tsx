@@ -10,17 +10,31 @@ import '../../lib/i18n';
 /**
  * The entire left branded panel of the auth shell, as a React island.
  *
- * Initial render is byte-for-byte the stock Breeze marketing panel (copied from
- * AuthShellBranded.astro), so hosted/multi-partner deployments see no visual
- * regression. On mount it fetches the (memoized) login context; when a partner
- * branding payload is present it swaps in the partner logo/accent/headline and
- * DROPS the Breeze marketing copy.
+ * When a partner branding payload is present it shows the partner
+ * logo/accent/headline and DROPS the Breeze marketing copy; otherwise it is the
+ * stock Breeze marketing panel.
+ *
+ * `ssrBranding` is the branding AuthShellBranded.astro resolved on the server
+ * (#13209), so the first paint already carries it and nothing is fetched:
+ * `null` = resolved, no branding (stock panel). `undefined` = the server could
+ * not resolve it (timeout, API down, rate limited, no internal API URL); the
+ * island then starts stock and looks the context up in the browser, as before.
  */
-export default function AuthPanelBranding({ tagline, partnerSlug }: { tagline: string; partnerSlug?: string }) {
+export default function AuthPanelBranding({
+  tagline,
+  partnerSlug,
+  ssrBranding,
+}: {
+  tagline: string;
+  partnerSlug?: string;
+  ssrBranding?: LoginContextBranding | null;
+}) {
   const { t } = useTranslation('auth');
-  const [branding, setBranding] = useState<LoginContextBranding | null>(null);
+  const serverResolved = ssrBranding !== undefined;
+  const [branding, setBranding] = useState<LoginContextBranding | null>(ssrBranding ?? null);
 
   useEffect(() => {
+    if (serverResolved) return;
     let cancelled = false;
     getLoginContext(partnerSlug).then((ctx) => {
       if (!cancelled && ctx.branding) setBranding(ctx.branding);
@@ -28,7 +42,7 @@ export default function AuthPanelBranding({ tagline, partnerSlug }: { tagline: s
     return () => {
       cancelled = true;
     };
-  }, [partnerSlug]);
+  }, [partnerSlug, serverResolved]);
 
   const panelStyle = branding?.accentColor ? { backgroundColor: branding.accentColor } : undefined;
   const safeLogo = branding?.logoUrl ? sanitizeImageSrc(branding.logoUrl) : null;
