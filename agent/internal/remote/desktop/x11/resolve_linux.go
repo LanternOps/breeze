@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/procspawn"
@@ -17,10 +18,11 @@ import (
 // ResolveDisplayTargets enumerates X sockets under /tmp/.X11-unix and Wayland
 // sockets under /run/user/<uid>, resolving each X display to its owner and
 // Xauthority. A display served by Xwayland is reported as wayland (see
-// xDisplaySessionType). Results are ranked: active x11 first, then any x11,
-// then wayland.
+// xDisplaySessionType), and only a display a logind session owns is marked
+// InSession (see newXDisplayTarget). Results are ranked: active x11 in a
+// session first, then any x11 in a session, then everything else.
 func ResolveDisplayTargets() ([]DisplayTarget, error) {
-	sessions := loginctlDetails() // keyed by display, best-effort
+	sessions := loginctlDetails() // best-effort
 	var targets []DisplayTarget
 
 	// X11 displays from /tmp/.X11-unix/X<N>
@@ -35,14 +37,20 @@ func ResolveDisplayTargets() ([]DisplayTarget, error) {
 				continue
 			}
 			display := ":" + num
-			// Not found: serverArgv nil, serverUID 0.
-			pid, serverArgv, serverUID, found := findXServerProc(num)
-			var session *loginctlDisplaySession
-			if s, ok := sessions[display]; ok {
-				session = &s
+			// The socket file's owner, -1 when unknown. Only its creator or
+			// root can own a file in the sticky /tmp/.X11-unix.
+			socketUID := -1
+			if fi, err := os.Lstat(filepath.Join("/tmp/.X11-unix", name)); err == nil && fi.Mode()&fs.ModeSocket != 0 {
+				if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+					socketUID = int(st.Uid)
+				}
 			}
-			t := newXDisplayTarget(display, serverArgv, serverUID, session)
-			if found {
+			// Not found: serverArgv nil, serverUID 0.
+			pid, serverArgv, serverUID, found := findXServerProc(num, socketUID)
+			t := newXDisplayTarget(display, serverArgv, serverUID, socketUID, sessions)
+			// The server's -auth argument and environment are read only from a
+			// process that can be the one serving the socket.
+			if serverOwnsSocket(found, serverUID, socketUID) {
 				t.XauthPath = resolveXauthPath(parseAuthArg(serverArgv), serverUID, pid)
 			}
 			if t.OwnerName == "" && t.OwnerUID > 0 {
@@ -101,11 +109,16 @@ func SelectX11Target() (DisplayTarget, error) {
 // findXServerProc scans /proc for the Xorg/X/Xwayland process owning display :N,
 // returning its pid, argv, and uid. Xwayland must stay in the match set:
 // xDisplaySessionType reads the returned argv to refuse an Xwayland display.
-func findXServerProc(displayNum string) (pid int, argv []string, uid int, ok bool) {
-	return findXServerProcAt("/proc", displayNum)
+// socketUID is the owner of the display's socket file (-1 when unknown): a
+// process that names the display in its argv is taken at its word only when
+// it runs as that owner; otherwise it must be found holding the socket like
+// any other candidate, so a process that merely names the display cannot
+// hide the real server.
+func findXServerProc(displayNum string, socketUID int) (pid int, argv []string, uid int, ok bool) {
+	return findXServerProcAt("/proc", displayNum, socketUID)
 }
 
-func findXServerProcAt(procRoot, displayNum string) (pid int, argv []string, uid int, ok bool) {
+func findXServerProcAt(procRoot, displayNum string, socketUID int) (pid int, argv []string, uid int, ok bool) {
 	procs, err := os.ReadDir(procRoot)
 	if err != nil {
 		return 0, nil, 0, false
@@ -145,7 +158,7 @@ func findXServerProcAt(procRoot, displayNum string) (pid int, argv []string, uid
 		if fi, err := os.Stat(filepath.Join(procRoot, p.Name())); err == nil {
 			st.uid = statUID(fi)
 		}
-		if hasDisplay {
+		if hasDisplay && (socketUID < 0 || st.uid == socketUID) {
 			return pidN, args, st.uid, true
 		}
 		candidates = append(candidates, xServerProc{pidN, args, st.uid})
@@ -260,24 +273,25 @@ func defaultXauthGuess(uid int, name string) string {
 	return ""
 }
 
-// loginctlDetails returns per-display session info keyed by ":N". Best-effort.
-func loginctlDetails() map[string]loginctlDisplaySession {
-	result := map[string]loginctlDisplaySession{}
+// loginctlDetails returns every logind session with the properties
+// newXDisplayTarget needs to decide which X displays a session owns.
+// Best-effort: a session whose properties cannot be read is left out, so it
+// owns no display.
+func loginctlDetails() []logindSession {
 	out, err := procspawn.Command("loginctl", "list-sessions", "--no-legend", "--no-pager").Output()
 	if err != nil {
-		return result
+		return nil
 	}
+	var result []logindSession
 	for _, s := range parseLoginctlSessions(string(out)) {
 		det, err := procspawn.Command("loginctl", "show-session", s.id,
-			"-p", "Display", "-p", "Type", "-p", "Active", "-p", "State").Output()
+			"-p", "Display", "-p", "Type", "-p", "Class", "-p", "Seat", "-p", "State", "-p", "Active").Output()
 		if err != nil {
 			continue
 		}
-		display, sessionType, active := parseLoginctlShowSession(string(det))
-		if display == "" {
-			continue
-		}
-		result[display] = loginctlDisplaySession{user: s.user, uid: s.uid, active: active, sessionType: sessionType}
+		ls := parseLoginctlShowSession(string(det))
+		ls.user, ls.uid = s.user, s.uid
+		result = append(result, ls)
 	}
 	return result
 }
