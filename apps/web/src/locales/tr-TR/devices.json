@@ -1714,7 +1714,29 @@
     "thisDevice": "(bu cihaz)",
     "fillSuccess": "doldurma başarısı",
     "fillMutedForeground": "dolgu-sessiz-ön plan",
-    "online": "Çevrimiçi"
+    "online": "Çevrimiçi",
+    "addMember": {
+      "addGuest": "Konuk VM ekle",
+      "addProfile": "Önyükleme profili ekle",
+      "titleGuest": "Bu ana bilgisayara konuk VM ekle",
+      "titleProfile": "Bu makineye önyükleme profili ekle",
+      "descriptionGuest": "Bu kuruluşta henüz bağlı olmayan cihazları seçin. Her biri ana sunucunun altında konuk VM olur.",
+      "descriptionProfile": "Bu kuruluşta henüz bağlı olmayan cihazları seçin. Her biri bu makinenin başka bir önyükleme profili olur.",
+      "remaining_one": "{{count}} cihaz daha ekleyebilirsiniz.",
+      "remaining_other": "En fazla {{count}} cihaz daha ekleyebilirsiniz.",
+      "search": "Cihaz ara",
+      "loading": "Cihazlar yükleniyor…",
+      "loadFailed": "Cihazlar yüklenemedi.",
+      "empty": "Bu kuruluşta bağlı olmayan cihaz bulunamadı.",
+      "truncated": "İlk {{max}} sonuç gösteriliyor. Listeyi daraltmak için arama yapın.",
+      "cancel": "İptal",
+      "confirm_one": "{{count}} cihaz ekle",
+      "confirm_other": "{{count}} cihaz ekle",
+      "groupFull": "Bu grup zaten en fazla {{max}} cihaza sahip.",
+      "added_one": "Gruba {{count}} cihaz eklendi.",
+      "added_other": "Gruba {{count}} cihaz eklendi.",
+      "addFailed": "Bu gruba cihaz eklenemedi"
+    }
   },
   "deviceList": {
     "diskUsage": "Disk kullanımı",
@@ -2963,6 +2985,19 @@
       "invalidRelay": "aktarıcı seçimi geçersiz",
       "policyNotReady": "Wake-on-LAN ilkesi tarafından engellendi (hazır değil)",
       "policyLookupFailed": "Wake-on-LAN ilkesi denetlenemedi — yeniden deneyin"
+    },
+    "linkGroup": {
+      "spansGroups": "Bu cihazlar zaten farklı bağlantı gruplarında: {{names}}. En fazla bir gruptan cihaz seçin veya önce birinin bağlantısını kaldırın.",
+      "alreadyMultiboot": "Zaten çoklu önyükleme profilleri olarak bağlı: {{names}}. VM ana bilgisayarı + konuklar grubunda kullanmak için önce bağlantılarını kaldırın.",
+      "alreadyVmHost": "Zaten bir VM ana bilgisayarı + konuklar grubunda: {{names}}. Çoklu önyükleme profilleri olarak bağlamak için önce bağlantılarını kaldırın.",
+      "nothingToAdd": "Seçilen tüm cihazlar zaten bu bağlantı grubunda.",
+      "tooMany": "Bir bağlantı grubuna tek seferde en fazla {{max}} cihaz ekleyin.",
+      "addFailed": "Cihazlar bağlantı grubuna eklenemedi",
+      "theHost": "ana sunucu",
+      "guestsAdded_one": "{{host}} altına {{count}} konuk VM eklendi.",
+      "guestsAdded_other": "{{host}} altına {{count}} konuk VM eklendi.",
+      "profilesAdded_one": "Bağlı gruba {{count}} önyükleme profili eklendi.",
+      "profilesAdded_other": "Bağlı gruba {{count}} önyükleme profili eklendi."
     }
   },
   "filterAddDropdown": {

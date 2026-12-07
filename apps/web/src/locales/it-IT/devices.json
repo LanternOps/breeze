@@ -1714,7 +1714,29 @@
     "thisDevice": "(questo dispositivo)",
     "fillSuccess": "fill-success",
     "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online"
+    "online": "Online",
+    "addMember": {
+      "addGuest": "Aggiungi VM guest",
+      "addProfile": "Aggiungi profilo di avvio",
+      "titleGuest": "Aggiungi VM guest a questo host",
+      "titleProfile": "Aggiungi profili di avvio a questa macchina",
+      "descriptionGuest": "Scegli dispositivi di questa organizzazione non ancora collegati. Ognuno diventa una VM guest annidata sotto il server host.",
+      "descriptionProfile": "Scegli dispositivi di questa organizzazione non ancora collegati. Ognuno diventa un altro profilo di avvio di questa macchina.",
+      "remaining_one": "Puoi aggiungere ancora {{count}} dispositivo.",
+      "remaining_other": "Puoi aggiungere ancora fino a {{count}} dispositivi.",
+      "search": "Cerca dispositivi",
+      "loading": "Caricamento dispositivi…",
+      "loadFailed": "Impossibile caricare i dispositivi.",
+      "empty": "Nessun dispositivo non collegato trovato in questa organizzazione.",
+      "truncated": "Vengono mostrati i primi {{max}} risultati. Cerca per restringere l’elenco.",
+      "cancel": "Annulla",
+      "confirm_one": "Aggiungi {{count}} dispositivo",
+      "confirm_other": "Aggiungi {{count}} dispositivi",
+      "groupFull": "Questo gruppo ha già il massimo di {{max}} dispositivi.",
+      "added_one": "{{count}} dispositivo aggiunto al gruppo.",
+      "added_other": "{{count}} dispositivi aggiunti al gruppo.",
+      "addFailed": "Impossibile aggiungere dispositivi a questo gruppo"
+    }
   },
   "deviceList": {
     "diskUsage": "Utilizzo dei dischi",
@@ -2963,6 +2985,19 @@
       "invalidRelay": "con selezione del relay non valida",
       "policyNotReady": "bloccati dalla loro policy Wake-on-LAN (non pronti)",
       "policyLookupFailed": "la cui policy Wake-on-LAN non è stato possibile verificare — riprovare"
+    },
+    "linkGroup": {
+      "spansGroups": "Questi dispositivi fanno già parte di gruppi di collegamento diversi: {{names}}. Seleziona dispositivi di un solo gruppo al massimo, oppure scollegane prima uno.",
+      "alreadyMultiboot": "Già collegati come profili multi-boot: {{names}}. Scollegali prima per usarli in un gruppo host VM + guest.",
+      "alreadyVmHost": "Già in un gruppo host VM + guest: {{names}}. Scollegali prima per collegarli come profili multi-boot.",
+      "nothingToAdd": "Tutti i dispositivi selezionati fanno già parte di questo gruppo di collegamento.",
+      "tooMany": "Aggiungi al massimo {{max}} dispositivi alla volta a un gruppo di collegamento.",
+      "addFailed": "Impossibile aggiungere i dispositivi al gruppo di collegamento",
+      "theHost": "il server host",
+      "guestsAdded_one": "{{count}} VM guest aggiunta sotto {{host}}.",
+      "guestsAdded_other": "{{count}} VM guest aggiunte sotto {{host}}.",
+      "profilesAdded_one": "{{count}} profilo di avvio aggiunto al gruppo collegato.",
+      "profilesAdded_other": "{{count}} profili di avvio aggiunti al gruppo collegato."
     }
   },
   "filterAddDropdown": {

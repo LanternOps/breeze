@@ -1714,6 +1714,28 @@
       "title": "Supprimer ce lien ?",
       "message": "Cela dégroupe les {{count}} appareils liés. Chacun reste un endpoint entièrement géré, avec son propre inventaire et son historique — seul le regroupement est supprimé. Vous pourrez les relier ultérieurement depuis la liste des appareils.",
       "confirm": "Supprimer le lien"
+    },
+    "addMember": {
+      "addGuest": "Ajouter une VM invitée",
+      "addProfile": "Ajouter un profil de démarrage",
+      "titleGuest": "Ajouter des VM invitées à cet hôte",
+      "titleProfile": "Ajouter des profils de démarrage à cette machine",
+      "descriptionGuest": "Choisissez des appareils de cette organisation qui ne sont pas encore liés. Chacun devient une VM invitée imbriquée sous le serveur hôte.",
+      "descriptionProfile": "Choisissez des appareils de cette organisation qui ne sont pas encore liés. Chacun devient un autre profil de démarrage de cette machine.",
+      "remaining_one": "Vous pouvez encore ajouter {{count}} appareil.",
+      "remaining_other": "Vous pouvez encore ajouter jusqu’à {{count}} appareils.",
+      "search": "Rechercher des appareils",
+      "loading": "Chargement des appareils…",
+      "loadFailed": "Impossible de charger les appareils.",
+      "empty": "Aucun appareil non lié trouvé dans cette organisation.",
+      "truncated": "Affichage des {{max}} premiers résultats. Lancez une recherche pour affiner la liste.",
+      "cancel": "Annuler",
+      "confirm_one": "Ajouter {{count}} appareil",
+      "confirm_other": "Ajouter {{count}} appareils",
+      "groupFull": "Ce groupe compte déjà le maximum de {{max}} appareils.",
+      "added_one": "{{count}} appareil ajouté au groupe.",
+      "added_other": "{{count}} appareils ajoutés au groupe.",
+      "addFailed": "Impossible d’ajouter des appareils à ce groupe"
     }
   },
   "deviceList": {
@@ -2963,6 +2985,19 @@
       "invalidRelay": "avec une sélection de relais non valide",
       "policyNotReady": "bloqués par leur politique Wake-on-LAN (non prêts)",
       "policyLookupFailed": "dont la politique Wake-on-LAN n’a pas pu être vérifiée — réessayer"
+    },
+    "linkGroup": {
+      "spansGroups": "Ces appareils font déjà partie de groupes de liaison différents : {{names}}. Sélectionnez des appareils d’un seul groupe au plus, ou dissociez-en un d’abord.",
+      "alreadyMultiboot": "Déjà liés comme profils à démarrage multiple : {{names}}. Dissociez-les d’abord pour les utiliser dans un groupe hôte de VM + invités.",
+      "alreadyVmHost": "Déjà dans un groupe hôte de VM + invités : {{names}}. Dissociez-les d’abord pour les lier comme profils à démarrage multiple.",
+      "nothingToAdd": "Tous les appareils sélectionnés font déjà partie de ce groupe de liaison.",
+      "tooMany": "Ajoutez au plus {{max}} appareils à la fois à un groupe de liaison.",
+      "addFailed": "Impossible d’ajouter les appareils au groupe de liaison",
+      "theHost": "le serveur hôte",
+      "guestsAdded_one": "{{count}} VM invitée ajoutée sous {{host}}.",
+      "guestsAdded_other": "{{count}} VM invitées ajoutées sous {{host}}.",
+      "profilesAdded_one": "{{count}} profil de démarrage ajouté au groupe lié.",
+      "profilesAdded_other": "{{count}} profils de démarrage ajoutés au groupe lié."
     }
   },
   "filterAddDropdown": {
