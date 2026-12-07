@@ -385,6 +385,8 @@
     "title": "Desplegar monitor",
     "monitor": "Monitor a desplegar",
     "selectMonitor": "Seleccione un monitor",
+    "noMonitorsForPartnerGroup": "Ningún monitor puede vigilar este grupo. Un grupo de todo el socio solo acepta monitores de todo el socio, y no hay ninguno.",
+    "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
     "existingPolicy": "Adjuntar a una política de configuración existente",
     "newPolicy": "Crear una política para",
     "levels": {

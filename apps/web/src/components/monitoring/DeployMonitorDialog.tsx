@@ -35,17 +35,26 @@ export interface DeployMonitorDialogProps {
    * group, with this group chosen.
    */
   preselectedGroupId?: string;
+  /**
+   * Who owns the preselected group. The server refuses an organization-owned
+   * monitor on a partner-wide group, and a monitor of one organization on
+   * another organization's group (`validateAssignmentTarget`); a partner-wide
+   * monitor is accepted on any group of its partner. The picker offers only
+   * the monitors it accepts.
+   */
+  preselectedGroupOwner?: { ownerScope: 'organization' | 'partner'; orgId: string | null };
   open: boolean;
   onClose: () => void;
   onDeployed: () => void;
 }
 
-export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroupId, open, onClose, onDeployed }: DeployMonitorDialogProps) {
+export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroupId, preselectedGroupOwner, open, onClose, onDeployed }: DeployMonitorDialogProps) {
   const { t } = useTranslation('monitoring');
   // Without a monitor (opened from a group) the user picks one; its org then
   // stands where the `orgId` prop would.
   const [monitors, setMonitors] = useState<MonitorOption[]>([]);
   const [monitorsError, setMonitorsError] = useState<string>();
+  const [monitorsLoaded, setMonitorsLoaded] = useState(false);
   const [pickedMonitorId, setPickedMonitorId] = useState('');
   const effectiveMonitorId = monitorId ?? pickedMonitorId;
   const monitorOrgId = monitorId ? orgId : monitors.find((monitor) => monitor.id === pickedMonitorId)?.orgId;
@@ -88,12 +97,16 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   useEffect(() => {
     if (!open || monitorId) return;
     setMonitorsError(undefined);
+    setMonitorsLoaded(false);
     void fetchWithAuth('/monitor-definitions')
       .then((res) => {
         if (!res.ok) throw new Error(t('deploy.errors.loadMonitors'));
         return res.json();
       })
-      .then((data) => setMonitors(Array.isArray(data?.data) ? data.data : []))
+      .then((data) => {
+        setMonitors(Array.isArray(data?.data) ? data.data : []);
+        setMonitorsLoaded(true);
+      })
       .catch(() => setMonitorsError(t('deploy.errors.loadMonitors')));
   }, [open, monitorId, t]);
 
@@ -153,6 +166,14 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
 
   if (!open) return null;
 
+  // Opened from a group: only the monitors the server accepts on that group.
+  const offeredMonitors = !preselectedGroupOwner
+    ? monitors
+    : preselectedGroupOwner.ownerScope === 'partner'
+      ? monitors.filter((monitor) => monitor.orgId === null)
+      : monitors.filter((monitor) => monitor.orgId === null || monitor.orgId === preselectedGroupOwner.orgId);
+  const noMonitorsOffered = Boolean(preselectedGroupOwner) && monitorsLoaded && !monitorsError && offeredMonitors.length === 0;
+
   const canSubmit = Boolean(effectiveMonitorId) && (
     mode === 'existing'
       ? !!selectedPolicyId
@@ -177,10 +198,17 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
               onChange={(e) => setPickedMonitorId(e.target.value)}
             >
               <option value="">{t('deploy.selectMonitor')}</option>
-              {monitors.map((monitor) => (
+              {offeredMonitors.map((monitor) => (
                 <option key={monitor.id} value={monitor.id}>{monitor.name}</option>
               ))}
             </select>
+            {noMonitorsOffered && (
+              <p className="text-sm text-muted-foreground" data-testid="deploy-monitor-no-monitors">
+                {preselectedGroupOwner?.ownerScope === 'partner'
+                  ? t('deploy.noMonitorsForPartnerGroup')
+                  : t('deploy.noMonitorsForOrganizationGroup')}
+              </p>
+            )}
             {monitorsError && (
               <p className="text-sm text-destructive" data-testid="deploy-monitor-monitors-error">{monitorsError}</p>
             )}

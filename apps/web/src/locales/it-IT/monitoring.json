@@ -385,6 +385,8 @@
     "title": "Distribuisci monitor",
     "monitor": "Monitor da distribuire",
     "selectMonitor": "Seleziona un monitor",
+    "noMonitorsForPartnerGroup": "Nessun monitor può controllare questo gruppo. Un gruppo a livello di partner accetta solo monitor a livello di partner, e non ce ne sono.",
+    "noMonitorsForOrganizationGroup": "Nessun monitor può controllare questo gruppo. Un gruppo dell’organizzazione accetta solo i monitor di quell’organizzazione e i monitor a livello di partner, e non ce ne sono.",
     "existingPolicy": "Collega a un criterio di configurazione esistente",
     "newPolicy": "Crea un criterio per",
     "levels": {

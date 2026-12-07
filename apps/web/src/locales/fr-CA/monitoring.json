@@ -385,6 +385,8 @@
     "title": "Déployer le moniteur",
     "monitor": "Moniteur à déployer",
     "selectMonitor": "Sélectionnez un moniteur",
+    "noMonitorsForPartnerGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe à l’échelle du partenaire n’accepte que des moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
+    "noMonitorsForOrganizationGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe d’organisation n’accepte que les moniteurs de cette organisation et les moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
     "existingPolicy": "Joindre à une politique de configuration existante",
     "newPolicy": "Créer une politique pour",
     "levels": {

@@ -1018,7 +1018,9 @@ export default function DeviceGroupsPage() {
                         {t("deviceGroupsPage.delete")}{" "}
                       </button>
                       </>}
-                      {!isRedacted && (
+                      {/* Deploying a monitor to a partner-wide group creates a
+                          partner-wide policy, which takes partner-wide write. */}
+                      {!isRedacted && (!isPartner || canWritePartnerGroups) && (
                         <ActionMenu
                           label={t("deviceGroupsPage.moreActionsFor", { name: group.name })}
                           testId={`group-actions-${group.id}`}
@@ -1142,6 +1144,10 @@ export default function DeviceGroupsPage() {
       {modalMode === "monitor" && selectedGroup && (
         <DeployMonitorDialog
           preselectedGroupId={selectedGroup.id}
+          preselectedGroupOwner={{
+            ownerScope: selectedGroup.ownerScope === "partner" ? "partner" : "organization",
+            orgId: selectedGroup.orgId ?? null,
+          }}
           open
           onClose={handleCloseModal}
           onDeployed={() => {
