@@ -23,6 +23,13 @@ export type DeploymentTargetConfig = SharedDeploymentTargetConfig;
 export interface ResolveTargetOptions {
   orgId: string;
   targetConfig: DeploymentTargetConfig;
+  /**
+   * Resolve for this one device only: every statement that selects devices
+   * also requires `devices.id = onlyDeviceId`, and everything that decides
+   * whether the target can be used (group judgement, refusals, warnings) runs
+   * as without it. The result is the full result restricted to the device.
+   */
+  onlyDeviceId?: string;
 }
 
 export interface ResolvedDeploymentTargets {
@@ -55,7 +62,8 @@ const NONE_REFUSED: RefusedExecutionGroup[] = [];
 export async function resolveDeploymentTargetsWithWarnings(
   options: ResolveTargetOptions,
 ): Promise<ResolvedDeploymentTargets> {
-  const { orgId, targetConfig } = options;
+  const { orgId, targetConfig, onlyDeviceId } = options;
+  const onlyDevice = onlyDeviceId === undefined ? undefined : eq(devices.id, onlyDeviceId);
 
   switch (targetConfig.type) {
     case 'devices': {
@@ -69,6 +77,7 @@ export async function resolveDeploymentTargetsWithWarnings(
           and(
             eq(devices.orgId, orgId),
             inArray(devices.id, requestedIds),
+            onlyDevice,
           ),
         );
 
@@ -98,6 +107,7 @@ export async function resolveDeploymentTargetsWithWarnings(
             inArray(deviceGroupMemberships.groupId, allowedGroupIds),
             eq(deviceGroups.orgId, orgId),
             eq(devices.orgId, orgId),
+            onlyDevice,
           ),
         );
 
@@ -152,7 +162,10 @@ export async function resolveDeploymentTargetsWithWarnings(
         }
       }
 
-      const result = await evaluateFilter(filter, { orgId });
+      const result = await evaluateFilter(filter, {
+        orgId,
+        ...(onlyDeviceId === undefined ? {} : { allowedDeviceIds: [onlyDeviceId] }),
+      });
       return { deviceIds: [...new Set(result.deviceIds)], warnings: [], refusedGroups: NONE_REFUSED };
     }
 
@@ -160,7 +173,7 @@ export async function resolveDeploymentTargetsWithWarnings(
       const orgDevices = await db
         .select({ id: devices.id })
         .from(devices)
-        .where(eq(devices.orgId, orgId));
+        .where(and(eq(devices.orgId, orgId), onlyDevice));
 
       return { deviceIds: orgDevices.map((device) => device.id), warnings: [], refusedGroups: NONE_REFUSED };
     }
