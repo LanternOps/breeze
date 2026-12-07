@@ -54,6 +54,8 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
         return;
       }
       set({ logoUrl: dataUrl });
+      // The same file can be chosen again later (after Remove, for example).
+      e.target.value = '';
     } catch (err) {
       console.error('[PartnerBrandingTab] Logo file processing failed:', err);
       setLogoError(t('partnerBranding.readError'));
@@ -74,6 +76,8 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
         return;
       }
       set({ trayIconUrl: result.dataUrl });
+      // The same file can be chosen again later (after Remove, for example).
+      input.value = '';
     } catch (err) {
       console.error('[PartnerBrandingTab] Tray icon file read failed:', err);
       setTrayIconError('read');
@@ -203,12 +207,12 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
                 )}
               </div>
               <div className="flex flex-col gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
                   <input
                     id="logo-file-input"
                     type="file"
                     accept={LOGO_ACCEPT}
-                    className="hidden"
+                    className="sr-only"
                     onChange={handleLogoFile}
                   />
                   {t('partnerBranding.uploadImage')}
@@ -272,12 +276,12 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
                 )}
               </div>
               <div className="flex flex-col gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
                   <input
                     id="tray-icon-file-input"
                     type="file"
                     accept={TRAY_ICON_ACCEPT}
-                    className="hidden"
+                    className="sr-only"
                     aria-describedby="tray-icon-rule tray-icon-help"
                     onChange={handleTrayIconFile}
                   />

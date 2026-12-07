@@ -1013,7 +1013,7 @@
     "trayIcon": "Icône Assist dans la zone de notification",
     "trayIconPreview": "Aperçu de l’icône de la zone de notification",
     "trayIconDefault": "Icône Breeze",
-    "uploadTrayIcon": "Télécharger l’icône",
+    "uploadTrayIcon": "Téléverser l’icône",
     "removeTrayIcon": "Supprimer l’icône de la zone de notification",
     "trayIconRule": "PNG, carré, de 64 à 1 024 px de côté, 64 Ko au maximum.",
     "trayIconHelp": "Assist affiche cette icône dans la zone de notification des ordinateurs de vos clients. Elle se définit ici, pour le partenaire uniquement : le logo du portail d’un client ne devient jamais l’icône de la zone de notification.",

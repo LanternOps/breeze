@@ -1016,7 +1016,7 @@
     "uploadTrayIcon": "Subir ícono",
     "removeTrayIcon": "Quitar ícono del área de notificación",
     "trayIconRule": "PNG, cuadrado, de 64 a 1024 px por lado, máximo 64 KB.",
-    "trayIconHelp": "Assist muestra este ícono en el área de notificación de las computadoras de sus clientes. Se configura aquí solo para el partner: el logotipo del portal de un cliente nunca se convierte en el ícono del área de notificación.",
+    "trayIconHelp": "Assist muestra este ícono en el área de notificación de las computadoras de sus clientes. Se configura aquí solo para el socio: el logotipo del portal de un cliente nunca se convierte en el ícono del área de notificación.",
     "trayIconErrors": {
       "not_png": "El ícono del área de notificación debe ser un archivo PNG.",
       "not_square": "El ícono del área de notificación debe ser cuadrado: el mismo ancho y alto.",

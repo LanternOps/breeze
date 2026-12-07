@@ -426,3 +426,92 @@ describe('PartnerBrandingTab — tray icon (#13240)', () => {
     expect(screen.getByTestId('tray-icon-help')).toHaveTextContent(/portal logo never becomes the tray icon/);
   });
 });
+
+describe('PartnerBrandingTab — upload controls (#13240)', () => {
+  const logoInput = () => document.getElementById('logo-file-input') as HTMLInputElement;
+
+  async function tabTo(user: ReturnType<typeof userEvent.setup>, target: HTMLElement): Promise<boolean> {
+    for (let i = 0; i < 40; i++) {
+      await user.tab();
+      if (document.activeElement === target) return true;
+    }
+    return false;
+  }
+
+  it('the tray icon and logo uploads are reachable from the keyboard with a visible focus ring', async () => {
+    const user = userEvent.setup();
+    render(<PartnerBrandingTab data={defaultData} onChange={vi.fn()} />);
+    for (const input of [logoInput(), trayInput()]) {
+      // Visually hidden, still in the tab order (`hidden` is display:none).
+      expect(input).not.toHaveClass('hidden');
+      expect(input).toHaveClass('sr-only');
+      expect(input.closest('label')).toHaveClass('focus-within:ring-2');
+    }
+    expect(await tabTo(user, logoInput())).toBe(true);
+    expect(await tabTo(user, trayInput())).toBe(true);
+  });
+
+  it('accepts a real PNG whose file type is empty', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(64, 64, { type: '', name: 'icon' })] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(onChange.mock.calls[0][0].trayIconUrl).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
+  });
+
+  it('reports a 200 KB JPEG as too large, as the API does', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(200_000).fill(0)])], 'big.jpg', { type: 'image/jpeg' });
+    fireEvent.change(trayInput(), { target: { files: [jpeg] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent('The tray icon must be at most 1,024 × 1,024 px and 64 KB.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the read message when the file cannot be read', async () => {
+    class FailingReader {
+      result: ArrayBuffer | null = null;
+      error = new Error('unreadable');
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsArrayBuffer() {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    }
+    vi.stubGlobal('FileReader', FailingReader);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(64, 64)] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent('Could not read image. Please try a different file.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('the same tray icon file can be chosen again after Remove', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const file = pngFile(64, 64);
+    const { rerender } = render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    await user.upload(trayInput(), file);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(trayInput().value).toBe('');
+    const saved = onChange.mock.calls[0][0];
+    rerender(<PartnerBrandingTab data={saved} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Remove tray icon' }));
+    rerender(<PartnerBrandingTab data={{ trayIconUrl: null }} onChange={onChange} />);
+    await user.upload(trayInput(), file);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
+    expect(onChange.mock.calls[2][0]).toEqual(saved);
+  });
+
+  it('the same logo file can be chosen again after a successful upload', async () => {
+    const user = userEvent.setup();
+    mockCanvas('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    mockImageLoad('load');
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    await user.upload(logoInput(), makeFile());
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(logoInput().value).toBe('');
+  });
+});

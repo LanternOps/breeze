@@ -135,7 +135,7 @@ function readBytes(file: File): Promise<Uint8Array> {
 export async function readTrayIconFile(
   file: File,
 ): Promise<{ ok: true; dataUrl: string } | { ok: false; code: TrayIconErrorCode }> {
-  if (file.type !== TRAY_ICON_ACCEPT) return { ok: false, code: 'not_png' };
+  // The bytes decide, as on the API: the file's type may be empty or wrong.
   // Refused before reading: no need to load a large file to say it is large.
   if (file.size > TRAY_ICON_MAX_BYTES) return { ok: false, code: 'too_large' };
   const bytes = await readBytes(file);
