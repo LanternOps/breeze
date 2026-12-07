@@ -74,5 +74,6 @@ export async function finishInstructionCapture(captureId: string, status: WispIn
 export async function readInstructionCapture(captureId: string): Promise<InstructionCaptureRecord | null> {
   const redis = getRedis();
   if (!redis) return null;
-  return decode(await redis.get(instructionCaptureStatusKey(captureId)));
+  const raw = await redis.get(instructionCaptureStatusKey(captureId)).catch(() => null);
+  return decode(raw);
 }

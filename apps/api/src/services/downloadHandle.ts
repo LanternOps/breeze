@@ -24,5 +24,5 @@ export async function consumeDownloadHandle(handle: string): Promise<string | nu
   // Atomic get-and-delete (Redis 6.2+). Prevents the race where two
   // concurrent consumes both observe the value before either deletes it.
   const key = `download-handle:${handle}`;
-  return await redis.getdel(key);
+  return redis.getdel(key).catch(() => null);
 }

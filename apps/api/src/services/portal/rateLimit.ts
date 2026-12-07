@@ -100,33 +100,35 @@ export async function checkRateLimit(
 ): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
-    if (!redis) {
-      if (process.env.NODE_ENV === 'production') {
-        return { allowed: false, retryAfterSeconds: 60 };
+    if (redis) {
+      try {
+        const blockKey = PORTAL_RATE_LIMIT_REDIS_KEYS.block(key);
+        const blockTtl = await redis.ttl(blockKey);
+        if (blockTtl > 0) {
+          return { allowed: false, retryAfterSeconds: blockTtl };
+        }
+
+        const attemptsKey = PORTAL_RATE_LIMIT_REDIS_KEYS.attempts(key);
+        const windowSeconds = Math.ceil(config.windowMs / 1000);
+        const count = await redis.incr(attemptsKey);
+        if (count === 1) {
+          await redis.expire(attemptsKey, windowSeconds);
+        }
+
+        if (count > config.maxAttempts) {
+          const blockSeconds = Math.ceil(config.blockMs / 1000);
+          await redis.setex(blockKey, blockSeconds, '1');
+          return { allowed: false, retryAfterSeconds: blockSeconds };
+        }
+
+        return { allowed: true, retryAfterSeconds: 0 };
+      } catch {
+        // Use the same store-unavailable policy for each Redis command.
       }
-      return { allowed: true, retryAfterSeconds: 0 };
     }
-
-    const blockKey = PORTAL_RATE_LIMIT_REDIS_KEYS.block(key);
-    const blockTtl = await redis.ttl(blockKey);
-    if (blockTtl > 0) {
-      return { allowed: false, retryAfterSeconds: blockTtl };
-    }
-
-    const attemptsKey = PORTAL_RATE_LIMIT_REDIS_KEYS.attempts(key);
-    const windowSeconds = Math.ceil(config.windowMs / 1000);
-    const count = await redis.incr(attemptsKey);
-    if (count === 1) {
-      await redis.expire(attemptsKey, windowSeconds);
-    }
-
-    if (count > config.maxAttempts) {
-      const blockSeconds = Math.ceil(config.blockMs / 1000);
-      await redis.setex(blockKey, blockSeconds, '1');
-      return { allowed: false, retryAfterSeconds: blockSeconds };
-    }
-
-    return { allowed: true, retryAfterSeconds: 0 };
+    return process.env.NODE_ENV === 'production'
+      ? { allowed: false, retryAfterSeconds: 60 }
+      : { allowed: true, retryAfterSeconds: 0 };
   }
 
   sweepRateLimitBuckets(nowMs);

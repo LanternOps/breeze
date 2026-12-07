@@ -217,9 +217,8 @@ function bindingMatches(bindingHash: string, bindingCookieValue: string | undefi
 }
 
 /**
- * GET+DEL by sha256(state); then constant-time compare of sha256(cookie) with
- * bindingHash. Any miss → null (state is gone either way). Also null, with
- * nothing consumed, when Redis is required but unavailable.
+ * Atomically consume the state, then verify its browser binding.
+ * A missing record or an unavailable store returns null.
  */
 export async function consumePortalOidcState(
   rawState: string,
@@ -232,7 +231,7 @@ export async function consumePortalOidcState(
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
     if (!redis) return null;
-    raw = await luaGetDel(redis, PORTAL_REDIS_KEYS.oidcState(stateHash));
+    raw = await luaGetDel(redis, PORTAL_REDIS_KEYS.oidcState(stateHash)).catch(() => null);
   } else {
     // get + delete in one synchronous tick: no await between them.
     const entry = portalOidcStates.get(stateHash);

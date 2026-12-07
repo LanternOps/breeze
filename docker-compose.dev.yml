@@ -92,6 +92,7 @@ services:
       # BREEZE_DEV_REDIS_PASSWORD cannot truncate or corrupt it.
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS-5000}
       REDIS_PASSWORD: ${BREEZE_DEV_REDIS_PASSWORD:-breeze}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required - set in .env.dev}
       API_PORT: 3001

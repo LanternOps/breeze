@@ -508,6 +508,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // RECOVERY_*
   RECOVERY_MEDIA_WORK_DIR: 'filesystem path',
   RECOVERY_MINISIGN_BIN: 'filesystem path',
+  REDIS_COMMAND_TIMEOUT_MS: 'shared Redis command timeout',
   // REDIS_MEMORY_*
   REDIS_MEMORY_CAPTURE_THROTTLE_MS: 'timing knob',
   REDIS_MEMORY_MONITOR_DISABLED: 'worker job kill switch',

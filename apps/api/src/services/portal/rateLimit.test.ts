@@ -1,5 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { portalAccountRateLimitKey } from './rateLimit';
+
+const redis = vi.hoisted(() => ({
+  ttl: vi.fn<(key: string) => Promise<number>>(),
+  incr: vi.fn<(key: string) => Promise<number>>(),
+}));
+vi.mock('../redis', () => ({ getRedis: () => redis }));
 
 describe('portalAccountRateLimitKey', () => {
   it('is keyed on the normalized email alone, independent of any org axis', () => {
@@ -24,5 +30,25 @@ describe('portalAccountRateLimitKey', () => {
   it('distinguishes different email addresses', () => {
     expect(portalAccountRateLimitKey('login', 'a@example.com'))
       .not.toBe(portalAccountRateLimitKey('login', 'b@example.com'));
+  });
+});
+
+describe('portal rate-limit store availability', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    { environment: 'production', allowed: false, retryAfterSeconds: 60 },
+    { environment: 'development', allowed: true, retryAfterSeconds: 0 },
+  ])('applies the $environment fallback when a bucket command times out', async ({
+    environment, allowed, retryAfterSeconds,
+  }) => {
+    vi.stubEnv('NODE_ENV', environment);
+    vi.stubEnv('PORTAL_STATE_BACKEND', 'redis');
+    vi.resetModules();
+    const { checkRateLimit } = await import('./rateLimit');
+    redis.ttl.mockResolvedValueOnce(-2);
+    redis.incr.mockRejectedValueOnce(new Error('Command timed out'));
+    await expect(checkRateLimit('test', { windowMs: 60_000, maxAttempts: 5, blockMs: 60_000 }))
+      .resolves.toEqual({ allowed, retryAfterSeconds });
   });
 });
