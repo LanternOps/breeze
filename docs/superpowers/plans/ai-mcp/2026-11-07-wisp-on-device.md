@@ -103,7 +103,13 @@ tracking_issue: LanternOps/breeze#11314
 > - Mint and revoke are agent-authenticated HTTPS routes (`POST /agents/:id/assist-credentials`), not WebSocket frames.
 > - Every helper chat route is bound to the owner on any device that can mint, in every assistant mode, through `requireAssistPrincipal`.
 >
-> What stays with this feature:
+> Names settled when that plan's W04 was built (#13244):
+> - Revoke is `POST /agents/:id/assist-credentials/revoke`, beside mint.
+> - The personal routes are everything under `/api/v1/helper/chat` plus `/api/v1/helper/screenshots` (requests join in that plan's W05). They opt in with `allowAssistPrincipal` before `helperAuth` and are gated by `requireAssistPrincipal`, which answers a device credential on an enforced device with `401 { code: 'principal_required' }`.
+> - Assist advertises `principalTokenProtocolVersion: 1` in its IPC `AuthRequest`; the agent sends `helper_principal_token` (`token`, `expiresAt`, `displayName`, an empty `token` clears it) only to a session that does.
+> - In Assist the credential is `PrincipalToken` (`ipc/token.rs`) and `helper_fetch` picks it with `credential_for_path`. The window sees only `principal_state` / `principal-updated` (`ready | unavailable | not_supported`) and the `usePrincipal` hook.
+>
+> What stays with this feature (unchanged by that build):
 > - `portal_user_id` and `portal_auth_epoch` on the token row (Task 17), and the `generation` column if it is still wanted.
 > - `requireHelperPrincipalWhenWisp` (the Wisp-mode check) and `revalidateDeviceDoorAuthority` (Task 5).
 > - Task 19's Tickets tab becomes an upgrade of the Requests tab that plan builds; Task 18's `device_door_tickets` link is replaced by `assist_requests`. Re-plan both against the code when W03 starts.

@@ -9,6 +9,9 @@ mod ui_context;
 mod workspace_open;
 
 use crate::ipc::token::HelperToken;
+use crate::ipc::token::{
+    credential_for_path, select_credential, CredentialKind, PrincipalState, PrincipalToken,
+};
 use futures_util::StreamExt;
 use reqwest::{header::HeaderMap, Client, Identity, Method};
 use serde::{Deserialize, Serialize};
@@ -572,6 +575,14 @@ fn helper_token() -> &'static HelperToken {
     HELPER_TOKEN.get_or_init(HelperToken::new)
 }
 
+/// The signed-in person's own credential (W04 #13240). In memory only; read
+/// only by `helper_fetch` through `select_credential`.
+static PRINCIPAL_TOKEN: OnceLock<PrincipalToken> = OnceLock::new();
+
+fn principal_token() -> &'static PrincipalToken {
+    PRINCIPAL_TOKEN.get_or_init(PrincipalToken::new)
+}
+
 /// Admits at most one IPC client driver at a time. The driver exits for good
 /// on a permanent broker reject (e.g. on Windows, Assist started outside the
 /// active console session); the slot lets Retry start a fresh one without ever
@@ -623,7 +634,7 @@ fn start_ipc_driver() -> bool {
     let desktop_ctx = ctx.desktop_ctx.clone();
     tauri::async_runtime::spawn(async move {
         let _guard = guard;
-        crate::ipc::client::run(token, stop, desktop_ctx).await;
+        crate::ipc::client::run(token, principal_token().clone(), stop, desktop_ctx).await;
     });
     true
 }
@@ -1571,6 +1582,66 @@ fn validate_portal_open_url(portal_url: &str, api_url: Option<&str>) -> Result<S
     Err("Portal URL must target an approved Breeze portal origin".to_string())
 }
 
+enum HelperSendError {
+    Url(String),
+    NoToken(String),
+    Request { error: reqwest::Error, url: String },
+}
+
+/// Send one API request with the credential `kind` calls for (see
+/// `select_credential`). When no credential may be used, nothing is sent.
+#[allow(clippy::too_many_arguments)]
+async fn send_helper_request(
+    client: Client,
+    method: Method,
+    url: reqwest::Url,
+    header_map: HeaderMap,
+    body: Option<String>,
+    kind: CredentialKind,
+    principal: &PrincipalToken,
+    device_token: impl FnOnce() -> Result<String, String>,
+) -> Result<reqwest::Response, HelperSendError> {
+    let request_url = url.to_string();
+    let token = select_credential(kind, principal, device_token).map_err(HelperSendError::NoToken)?;
+
+    let mut req_builder = client.request(method, url).headers(header_map);
+
+    // Set Authorization header last so it cannot be overridden.
+    req_builder = req_builder.header("Authorization", format!("Bearer {}", token));
+    drop(token);
+
+    if let Some(body) = body {
+        req_builder = req_builder.body(body);
+    }
+
+    req_builder
+        .send()
+        .await
+        .map_err(|error| HelperSendError::Request {
+            error,
+            url: request_url,
+        })
+}
+
+/// The server asked for the per-person credential on a personal route
+/// (`401 { code: 'principal_required' }`).
+fn is_principal_required(kind: CredentialKind, status: u16, body: &str) -> bool {
+    kind == CredentialKind::Principal
+        && status == 401
+        && serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(|c| c == "principal_required"))
+            .unwrap_or(false)
+}
+
+/// The per-person credential's state for the main window: status and the
+/// account name, never the value. Changes arrive as `principal-updated`.
+#[tauri::command]
+async fn principal_state(window: tauri::WebviewWindow) -> Result<PrincipalState, String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    Ok(principal_token().state())
+}
+
 #[tauri::command]
 async fn helper_fetch(
     app: AppHandle,
@@ -1641,11 +1712,13 @@ async fn helper_fetch(
         }
     }
 
-    enum SendError {
-        Url(String),
-        NoToken(String),
-        Request { error: reqwest::Error, url: String },
-    }
+    use HelperSendError as SendError;
+
+    // The credential is chosen by the path alone (W04 #13240): personal
+    // routes carry only the per-person credential, every other route only
+    // the device credential. The retry below re-reads the per-person
+    // credential, so one dropped in between is never sent.
+    let credential_kind = credential_for_path(&relative_path);
 
     // Construct the URL and request from the supplied state snapshot on every
     // call. The retry supplies a snapshot loaded after invalidation, so both
@@ -1666,24 +1739,17 @@ async fn helper_fetch(
             url.set_query(request_query.as_deref());
             let request_url = url.to_string();
             request_url_allowed(&api_url, &request_url).map_err(SendError::Url)?;
-            let token = select_bearer_token(ipc_token, file_token).map_err(SendError::NoToken)?;
-
-            let mut req_builder = client.request(method, url).headers(header_map);
-
-            // Set Authorization header last so it cannot be overridden.
-            req_builder = req_builder.header("Authorization", format!("Bearer {}", token));
-
-            if let Some(body) = body {
-                req_builder = req_builder.body(body);
-            }
-
-            req_builder
-                .send()
-                .await
-                .map_err(|error| SendError::Request {
-                    error,
-                    url: request_url,
-                })
+            send_helper_request(
+                client,
+                method,
+                url,
+                header_map,
+                body,
+                credential_kind,
+                principal_token(),
+                || select_bearer_token(ipc_token, file_token),
+            )
+            .await
         }
     };
 
@@ -1811,6 +1877,12 @@ async fn helper_fetch(
             .text()
             .await
             .map_err(|e| format!("Failed to read response body: {}", e))?;
+
+        if is_principal_required(credential_kind, status, &body) {
+            // From now on personal routes wait for the per-person credential.
+            principal_token().note_principal_required();
+            let _ = app.emit("principal-updated", principal_token().state());
+        }
 
         Ok(HelperFetchResponse {
             status,
@@ -2062,6 +2134,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_agent_config,
             helper_fetch,
+            principal_state,
             hide_window,
             minimize_window,
             get_os_username,
@@ -2357,6 +2430,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            // The per-person credential is dropped (and zeroed) on exit.
+            if matches!(_event, tauri::RunEvent::Exit) {
+                principal_token().clear();
+            }
             #[cfg(target_os = "macos")]
             match _event {
                 // Re-opening the app from Finder while it runs hidden in the
@@ -2379,6 +2456,156 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- W04 (#13240): the per-person credential in helper_fetch ---
+
+    /// A one-request-per-connection HTTP server that records each request's
+    /// Authorization header and answers `status` with `body`.
+    async fn fake_server(
+        status: u16,
+        body: &'static str,
+    ) -> (std::net::SocketAddr, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf).to_string();
+                let auth = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("authorization: ").or_else(|| l.strip_prefix("Authorization: ")))
+                    .unwrap_or("")
+                    .to_string();
+                log.lock().unwrap().push(auth);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        (addr, seen)
+    }
+
+    async fn fetch(
+        addr: std::net::SocketAddr,
+        path: &str,
+        principal: &PrincipalToken,
+    ) -> Result<reqwest::Response, String> {
+        let url = reqwest::Url::parse(&format!("http://{addr}{path}")).unwrap();
+        send_helper_request(
+            Client::new(),
+            Method::GET,
+            url,
+            HeaderMap::new(),
+            None,
+            credential_for_path(path),
+            principal,
+            || Ok("brz_device".to_string()),
+        )
+        .await
+        .map_err(|e| match e {
+            HelperSendError::Url(m) | HelperSendError::NoToken(m) => m,
+            HelperSendError::Request { error, .. } => error.to_string(),
+        })
+    }
+
+    const PERSONAL: [&str; 3] = [
+        "/api/v1/helper/chat/sessions",
+        "/api/v1/helper/chat/sessions/s1/messages",
+        "/api/v1/helper/screenshots",
+    ];
+
+    #[tokio::test]
+    async fn personal_route_without_principal_token_sends_no_request() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        // Delivered then cleared (clear frame / disconnect), and refused by
+        // the server: neither may fall back to the device credential.
+        let cleared = PrincipalToken::new();
+        cleared.set("brz_p_x".into(), "2999-01-01T00:00:00Z", "Dana".into());
+        cleared.clear();
+        let required = PrincipalToken::new();
+        required.note_principal_required();
+        let expired = PrincipalToken::new();
+        expired.set("brz_p_x".into(), "2001-01-01T00:00:00Z", "Dana".into());
+        for principal in [&cleared, &required, &expired] {
+            for path in PERSONAL {
+                let r = fetch(addr, path, principal).await;
+                assert_eq!(r.err().as_deref(), Some(crate::ipc::token::PRINCIPAL_UNAVAILABLE), "{path}");
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(seen.lock().unwrap().is_empty(), "requests reached the server: {:?}", seen.lock().unwrap());
+    }
+
+    #[tokio::test]
+    async fn each_route_carries_only_its_own_credential() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        let principal = PrincipalToken::new();
+        principal.set("brz_p_live".into(), "2999-01-01T00:00:00Z", "Dana".into());
+        for path in PERSONAL {
+            fetch(addr, path, &principal).await.unwrap();
+        }
+        for path in ["/api/v1/helper/config", "/api/v1/helper/device-info"] {
+            fetch(addr, path, &principal).await.unwrap();
+        }
+        let got = seen.lock().unwrap().clone();
+        assert_eq!(
+            got,
+            vec![
+                "Bearer brz_p_live", "Bearer brz_p_live", "Bearer brz_p_live",
+                "Bearer brz_device", "Bearer brz_device",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn not_supported_keeps_the_device_credential_on_personal_routes() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        let principal = PrincipalToken::new();
+        fetch(addr, "/api/v1/helper/chat/sessions", &principal).await.unwrap();
+        assert_eq!(seen.lock().unwrap().clone(), vec!["Bearer brz_device"]);
+    }
+
+    #[test]
+    fn principal_required_is_read_only_from_a_401_on_a_personal_route() {
+        let body = r#"{"code":"principal_required"}"#;
+        assert!(is_principal_required(CredentialKind::Principal, 401, body));
+        assert!(!is_principal_required(CredentialKind::Principal, 403, body));
+        assert!(!is_principal_required(CredentialKind::Device, 401, body));
+        assert!(!is_principal_required(CredentialKind::Principal, 401, r#"{"error":"Invalid agent credentials"}"#));
+        assert!(!is_principal_required(CredentialKind::Principal, 401, "not json"));
+    }
+
+    /// The per-person credential is read in exactly one place, and no command
+    /// or event can carry it: the value is never handed to the webview.
+    #[test]
+    fn principal_value_is_read_only_by_send_helper_request() {
+        let lib = include_str!("lib.rs");
+        let prod = &lib[..lib.find("\nmod tests {").expect("tests")];
+        assert_eq!(prod.matches("select_credential(").count(), 1, "one reader");
+        let send = &prod[prod.find("async fn send_helper_request").expect("send fn")..];
+        let send = &send[..send.find("\n}\n").unwrap()];
+        assert!(send.contains("select_credential("), "the reader is send_helper_request");
+        // principal_state returns status and name only.
+        let cmd = &prod[prod.find("async fn principal_state").expect("command")..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        assert!(cmd.contains("-> Result<PrincipalState, String>"), "{cmd}");
+        // Dropped on exit.
+        let run = &prod[prod.find(".run(|_app, _event|").expect("run loop")..];
+        let exit = run.find("RunEvent::Exit)").expect("exit arm");
+        assert!(run[exit..exit + 120].contains("principal_token().clear()"), "the exit path clears the credential");
+    }
 
     // #7550: Assist must trust the OS certificate store (self-hosted servers
     // on a private CA installed in LocalMachine\Root / keychain / system

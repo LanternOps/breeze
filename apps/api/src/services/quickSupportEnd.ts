@@ -3,6 +3,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices, supportSessions } from '../db/schema';
 import { dispatchCommandToAgent, dispatchDisposition } from './agentCommandRelay';
 import { evictAgentSockets, type EvictOutcome } from './agentCommandRelayEvict';
+import { revokePrincipalTokens } from './helperPrincipalTokens';
 
 export type SupportSessionEndReason = 'tech' | 'end_user' | 'expired' | 'error';
 
@@ -109,6 +110,7 @@ export async function endSupportSession(
         // retention policy rather than living forever.
         decommissionedAt: new Date(),
       }).where(eq(devices.id, won.deviceId));
+      await revokePrincipalTokens(won.deviceId, { reason: 'session_ended' });
       if (won.deviceId === target.deviceId) return { agentId: target.agentId };
       const [enrolled] = await db
         .select({ agentId: devices.agentId })

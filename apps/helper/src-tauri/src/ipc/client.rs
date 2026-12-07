@@ -30,7 +30,7 @@ use super::prompt::{
     self as prompt, Addressed, ClosedReason, CloseOutcome, Decoded, PromptBridge, PromptClose, PromptRef, PromptShow,
     PromptUpdate, ShowOutcome, UpdateOutcome, ADVERTISED_PROMPT_KINDS, PROMPT_PROTOCOL_VERSION,
 };
-use super::token::HelperToken;
+use super::token::{HelperToken, PrincipalToken};
 use super::transport::{
     self_binary_hash, PeerIdentity,
 };
@@ -122,6 +122,12 @@ struct AuthRequest {
     /// grants the `chat` scope only to an assist helper that says so.
     #[serde(rename = "supportsChat")]
     supports_chat: bool,
+    /// The per-person credential exchange this helper speaks
+    /// (`helper_principal_token`, W04 #13240). The agent delivers a
+    /// per-person credential only to an Assist session that sends 1 or more;
+    /// absent means none.
+    #[serde(rename = "principalTokenProtocolVersion", skip_serializing_if = "is_zero_i32")]
+    principal_token_protocol_version: i32,
     /// The prompt host envelope version this helper speaks (#10190). The
     /// broker clamps it to its own; absent (an older helper) means 0.
     #[serde(rename = "promptProtocolVersion")]
@@ -149,6 +155,47 @@ const PROMPT_IDENTITY_PROTOCOL_VERSION: u32 = 2;
 
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+/// The per-person credential exchange this build speaks (W04 #13240).
+pub const PRINCIPAL_TOKEN_PROTOCOL_VERSION: i32 = 1;
+
+/// The Go `HelperPrincipalToken` payload. An empty `token` means the session
+/// holds no per-person credential now. No `Debug`: it carries the value.
+#[derive(Deserialize)]
+struct HelperPrincipalTokenFrame {
+    token: String,
+    #[serde(rename = "expiresAt", default)]
+    expires_at: String,
+    #[serde(rename = "displayName", default)]
+    display_name: String,
+}
+
+/// Tell the main window the per-person credential state changed (status and
+/// account name only, never the value).
+fn publish_principal_state(app: Option<&AppHandle>, principal: &PrincipalToken) {
+    if let Some(app) = app {
+        use tauri::Emitter;
+        let _ = app.emit("principal-updated", principal.state());
+    }
+}
+
+/// Drops the per-person credential when the IPC session ends, however it ends
+/// (disconnect, transport error, panic, stop).
+struct PrincipalClearGuard {
+    principal: PrincipalToken,
+    app: Option<AppHandle>,
+}
+
+impl Drop for PrincipalClearGuard {
+    fn drop(&mut self) {
+        self.principal.clear();
+        publish_principal_state(self.app.as_ref(), &self.principal);
+    }
 }
 
 /// Subset of the Go `AuthResponse` we care about.
@@ -200,6 +247,7 @@ fn build_auth_request(id: &PeerIdentity) -> AuthRequest {
         consent_protocol_version: CONSENT_PROTOCOL_VERSION,
         supports_messaging: true,
         supports_chat: true,
+        principal_token_protocol_version: PRINCIPAL_TOKEN_PROTOCOL_VERSION,
         prompt_protocol_version: PROMPT_PROTOCOL_VERSION,
         prompt_kinds: ADVERTISED_PROMPT_KINDS.iter().map(|k| k.to_string()).collect(),
         renderer_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -270,7 +318,9 @@ where
 /// and the previous connection's loss, reported to the agent once this one is
 /// authenticated. `drop_report` is cleared only once that report is written,
 /// so a session that dies before it (a reject, a handshake EOF) leaves it for
-/// the next one.
+/// the next one. Holds a session-local per-person credential; the driver uses
+/// [`run_session_inner`] with the app's.
+#[cfg_attr(not(test), allow(dead_code))]
 async fn run_session<S>(
     stream: S,
     token: &HelperToken,
@@ -282,6 +332,28 @@ async fn run_session<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let principal = PrincipalToken::new();
+    run_session_inner(stream, token, &principal, identity, desktop_ctx, prompt_override, drop_report).await
+}
+
+/// [`run_session`] holding the per-person credential in `principal`. It is
+/// dropped when this session ends, however it ends.
+async fn run_session_inner<S>(
+    stream: S,
+    token: &HelperToken,
+    principal: &PrincipalToken,
+    identity: &PeerIdentity,
+    desktop_ctx: Option<&DesktopCtx>,
+    prompt_override: Option<std::sync::Arc<PromptBridge>>,
+    drop_report: &mut Option<ConnectionLoss>,
+) -> Result<(), SessionError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let _principal_guard = PrincipalClearGuard {
+        principal: principal.clone(),
+        app: desktop_ctx.map(|c| c.app.clone()),
+    };
     let mut stream = stream;
     let mut send_seq = 0u64;
     let mut recv_seq = 0u64;
@@ -549,6 +621,17 @@ where
                 token.set(upd.token).await;
                 // NEVER log the token value.
                 eprintln!("[helper] helper token received via IPC");
+            }
+            "helper_principal_token" => {
+                // NEVER log the value. A malformed frame holds nothing.
+                match parse_payload::<HelperPrincipalTokenFrame>(&env.payload) {
+                    Ok(frame) => principal.set(frame.token, &frame.expires_at, frame.display_name),
+                    Err(_) => {
+                        principal.set(String::new(), "", String::new());
+                        eprintln!("[helper] malformed per-person credential frame ignored");
+                    }
+                }
+                publish_principal_state(desktop_ctx.map(|c| &c.app), principal);
             }
             "consent_request" => match parse_payload::<ConsentRequest>(&env.payload) {
                 Ok(req) => match consent.on_request(&env.id, &req) {
@@ -1252,6 +1335,7 @@ impl Drop for BridgeClearGuard {
 /// and reconnect) rather than killing the reconnect task.
 pub async fn run(
     token: HelperToken,
+    principal: PrincipalToken,
     mut stop: tokio::sync::watch::Receiver<bool>,
     desktop_ctx: DesktopCtx,
 ) {
@@ -1332,9 +1416,10 @@ pub async fn run(
         // The future is still `select!`ed against `stop.changed()` so a stop
         // request mid-session is honored promptly.
         use futures_util::FutureExt;
-        let session_fut = std::panic::AssertUnwindSafe(run_session(
+        let session_fut = std::panic::AssertUnwindSafe(run_session_inner(
             stream,
             &token,
+            &principal,
             &identity,
             Some(&desktop_ctx),
             None,
@@ -1867,6 +1952,110 @@ mod tests {
         let (res, loss) = session.await.unwrap();
         assert!(matches!(res, Err(SessionError::Transient(_))), "{res:?}");
         assert_eq!(loss.as_ref().map(|l| l.reason()), Some("panic"), "the undelivered report was dropped");
+    }
+
+    /// W04 (#13240): Assist advertises the per-person credential exchange.
+    #[test]
+    fn auth_request_advertises_principal_token_protocol() {
+        let req = build_auth_request(&test_identity());
+        let v = serde_json::to_value(&req).unwrap();
+        assert_eq!(v["principalTokenProtocolVersion"], 1);
+    }
+
+    /// Authenticate a test session and return its key.
+    async fn accept_session(broker: &mut tokio::io::DuplexStream, send: &mut u64, recv: &mut u64) -> [u8; 32] {
+        let env = read_frame(broker, &ZERO_KEY, recv).await.expect("auth_request");
+        let key = [5u8; 32];
+        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(key));
+        write_frame(broker, &ZERO_KEY, send, &env.id, "auth_response", Some(raw(&resp))).await.unwrap();
+        key
+    }
+
+    /// Wait until the session has handled every frame written before this.
+    async fn round_trip(broker: &mut tokio::io::DuplexStream, key: &[u8; 32], send: &mut u64, recv: &mut u64) {
+        write_frame(broker, key, send, "sync", "ping", None).await.unwrap();
+        let pong = read_frame(broker, key, recv).await.expect("pong");
+        assert_eq!(pong.typ, "pong");
+    }
+
+    #[tokio::test]
+    async fn principal_frame_is_held_and_an_empty_frame_clears_it() {
+        use crate::ipc::token::{select_credential, CredentialKind, PrincipalStatus, PrincipalToken};
+        let (client_half, mut broker) = tokio::io::duplex(8192);
+        let (token, principal, id) = (HelperToken::new(), PrincipalToken::new(), test_identity());
+        let p = principal.clone();
+        let session = tokio::spawn(async move {
+            run_session_inner(client_half, &token, &p, &id, None, None, &mut None).await
+        });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let key = accept_session(&mut broker, &mut send, &mut recv).await;
+
+        let frame = r#"{"token":"brz_p_live","expiresAt":"2999-01-01T00:00:00Z","displayName":"Dana"}"#;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(frame))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        assert_eq!(principal.state().status, PrincipalStatus::Ready);
+        assert_eq!(principal.state().display_name.as_deref(), Some("Dana"));
+        let sent = select_credential(CredentialKind::Principal, &principal, || Ok("brz_device".into()));
+        assert_eq!(sent.as_deref(), Ok("brz_p_live"));
+
+        let clear = r#"{"token":"","expiresAt":"","displayName":""}"#;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(clear))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        assert_eq!(principal.state().status, PrincipalStatus::Unavailable);
+        let sent = select_credential(CredentialKind::Principal, &principal, || Ok("brz_device".into()));
+        assert!(sent.is_err(), "no credential, and never the device one: {sent:?}");
+
+        write_frame(&mut broker, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+        assert!(matches!(session.await.unwrap(), Ok(())));
+    }
+
+    #[tokio::test]
+    async fn principal_is_dropped_when_the_ipc_connection_ends() {
+        use crate::ipc::token::{select_credential, CredentialKind, PrincipalStatus, PrincipalToken};
+        for clean in [true, false] {
+            let (client_half, mut broker) = tokio::io::duplex(8192);
+            let (token, principal, id) = (HelperToken::new(), PrincipalToken::new(), test_identity());
+            let p = principal.clone();
+            let session = tokio::spawn(async move {
+                run_session_inner(client_half, &token, &p, &id, None, None, &mut None).await
+            });
+            let (mut send, mut recv) = (0u64, 0u64);
+            let key = accept_session(&mut broker, &mut send, &mut recv).await;
+            let frame = r#"{"token":"brz_p_live","expiresAt":"2999-01-01T00:00:00Z","displayName":"Dana"}"#;
+            write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(frame))).await.unwrap();
+            round_trip(&mut broker, &key, &mut send, &mut recv).await;
+            assert_eq!(principal.state().status, PrincipalStatus::Ready);
+            if clean {
+                write_frame(&mut broker, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+            } else {
+                drop(broker);
+            }
+            let _ = session.await.unwrap();
+            assert_eq!(principal.state().status, PrincipalStatus::Unavailable, "clean={clean}");
+            let sent = select_credential(CredentialKind::Principal, &principal, || Ok("brz_device".into()));
+            assert!(sent.is_err(), "clean={clean}: {sent:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_malformed_principal_frame_leaves_nothing_held() {
+        use crate::ipc::token::{PrincipalStatus, PrincipalToken};
+        let (client_half, mut broker) = tokio::io::duplex(8192);
+        let (token, principal, id) = (HelperToken::new(), PrincipalToken::new(), test_identity());
+        let p = principal.clone();
+        let session = tokio::spawn(async move {
+            run_session_inner(client_half, &token, &p, &id, None, None, &mut None).await
+        });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let key = accept_session(&mut broker, &mut send, &mut recv).await;
+        let frame = r#"{"token":"brz_p_live","expiresAt":"2999-01-01T00:00:00Z","displayName":"Dana"}"#;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(frame))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(r#"{"token":7}"#))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        assert_eq!(principal.state().status, PrincipalStatus::Unavailable);
+        write_frame(&mut broker, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+        let _ = session.await.unwrap();
     }
 
     /// How the agent's end of a test session goes away.
@@ -2692,6 +2881,7 @@ mod prompt_auth_tests {
             consent_protocol_version: CONSENT_PROTOCOL_VERSION,
             supports_messaging: true,
             supports_chat: true,
+            principal_token_protocol_version: 0,
             prompt_protocol_version: super::super::prompt::PROMPT_PROTOCOL_VERSION,
             prompt_kinds: kinds,
             renderer_version: renderer_version.into(),

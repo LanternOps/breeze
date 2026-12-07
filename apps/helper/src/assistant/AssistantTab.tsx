@@ -1,12 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import ChatView from '../components/shell/ChatView';
 import { useT } from '../i18n/uiContext';
 import { useCapabilities } from '../shell/capabilities';
 import { useShellNav } from '../shell/nav';
+import { usePartnerName } from '../shell/identity';
+import { Reconnecting } from '../shell/Reconnecting';
+import { usePrincipal } from '../shell/usePrincipal';
 import { useChatStore } from '../stores/chatStore';
 import { useChatDraft } from './draft';
 import { SessionHistory } from './SessionHistory';
+
+const RECONNECT_RETRY_MS = 30_000;
 
 /**
  * The Assistant tab: a slim bar (past conversations, flag, new) over the
@@ -44,6 +49,31 @@ function AssistantChat() {
   const { draft, setDraft } = useChatDraft();
   const { sessionId, error, isFlagged, clearMessages, flagSession } = useChatStore();
   const [showHistory, setShowHistory] = useState(false);
+  const principal = usePrincipal();
+  const principalBlocked = useChatStore((s) => s.principalBlocked);
+  const partnerName = usePartnerName();
+
+  // The store resumes the step that waited once the credential is ready.
+  useEffect(() => {
+    useChatStore.getState().principalChanged(principal.status);
+  }, [principal.status]);
+
+  // A credential the server refused is replaced by the agent; until a new
+  // one arrives, try the waiting step again now and then.
+  useEffect(() => {
+    if (!principalBlocked || principal.status !== 'ready') return;
+    const timer = setInterval(() => useChatStore.getState().retryPersonal(), RECONNECT_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [principalBlocked, principal.status]);
+
+  if (principal.status === 'unavailable' || principalBlocked) {
+    // TODO(#13240 W02): pass the support phone number once the contact card has it.
+    return (
+      <div className="ws-assistant" data-testid="assistant-tab">
+        <Reconnecting partnerName={partnerName} phone={null} />
+      </div>
+    );
+  }
 
   if (showHistory) {
     return (

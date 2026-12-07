@@ -326,10 +326,15 @@ describe('helperAuth middleware', () => {
       vi.mocked(buildHelperConfigUpdate).mockResolvedValue({ enabled: false } as never);
     });
 
-    it('resolves the effective setting for the authenticated device and org', async () => {
-      mockDeviceRow();
-      await disabledApp.request('/api/v1/helper/chat/sessions', { headers: TOKEN });
-      expect(buildHelperConfigUpdate).toHaveBeenCalledWith('dev-1', 'org-1');
+    it('resolves a disabled device credential without credential writes when rollout is off', async () => {
+      vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+      try {
+        mockDeviceRow();
+        expect((await disabledApp.request('/api/v1/helper/chat/sessions', { headers: TOKEN })).status).toBe(403);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(buildHelperConfigUpdate).toHaveBeenCalledWith('dev-1', 'org-1', { revokeOnDisable: false });
     });
 
     it('refuses an ordinary helper route with 403 helper_disabled', async () => {

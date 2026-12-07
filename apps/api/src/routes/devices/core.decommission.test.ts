@@ -60,6 +60,8 @@ vi.mock('../../middleware/auth', () => ({
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
 }));
 
+vi.mock('../../services/helperPrincipalTokens', () => ({ revokePrincipalTokens: vi.fn() }));
+
 vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
@@ -151,6 +153,7 @@ vi.mock('../../services/partnerDeviceCapacity', async (importOriginal) => {
   };
 });
 
+import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { coreRoutes } from './core';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { admitPartnerDeviceCapacity } from '../../services/partnerDeviceCapacity';
@@ -635,7 +638,7 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
     });
   });
 
-  it('also re-keys (nulls) the live watchdog and helper credentials, and includes their hashes in the revocation', async () => {
+  it('ends the device’s per-person, watchdog and helper credentials on reset', async () => {
     const device = {
       ...ONLINE_DEVICE,
       agentId: 'agent-abc-123',
@@ -666,6 +669,7 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
     });
 
     expect(res.status).toBe(200);
+    expect(revokePrincipalTokens).toHaveBeenCalledWith(DEVICE_ID, { reason: 'rotated' });
     expect(setSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         watchdogTokenHash: null,

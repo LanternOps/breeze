@@ -752,6 +752,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    name: 'helperPrincipalTokenRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/helperPrincipalTokenRetention');
+      return { init: m.initializeHelperPrincipalTokenRetention, shutdown: m.shutdownHelperPrincipalTokenRetention };
+    },
+  },
+  {
     // #9128 — daily prune of terminal webhook_deliveries rows.
     name: 'webhookDeliveryRetention',
     placement: 'global',

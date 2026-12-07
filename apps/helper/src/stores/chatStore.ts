@@ -63,13 +63,60 @@ interface ChatState {
    *  assistant off. The tab says it isn't available, and the capabilities
    *  store refreshes at once (and clears this when the assistant is on). */
   assistantOff: boolean;
+  /** The per-person credential's state, as `usePrincipal` last reported it (#13240 W04). */
+  principalStatus: PrincipalStatus;
+  /** A personal route could not carry the per-person credential: the
+   *  assistant shows its reconnecting state instead of an error. */
+  principalBlocked: boolean;
+  /** The step that hit `principalBlocked`, run once when the credential is ready. */
+  pendingRetry: (() => Promise<void>) | null;
 
   initialize: () => Promise<void>;
+  /** Record the credential's state; on becoming ready, run the waiting step. */
+  principalChanged: (status: PrincipalStatus) => void;
+  /** Run the step that waited for the credential, if any (once). */
+  retryPersonal: () => void;
   sendMessage: (content: string) => Promise<void>;
   clearMessages: () => Promise<void>;
   loadSessions: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
   flagSession: (reason?: string) => Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Per-person credential (#13240 W04)
+// ---------------------------------------------------------------------------
+
+export type PrincipalStatus = 'ready' | 'unavailable' | 'not_supported';
+
+/** What `helper_fetch` answers for a personal route it sent nothing on. */
+export const PRINCIPAL_UNAVAILABLE = 'principal_unavailable';
+
+/** A personal route was refused for want of the per-person credential. */
+class PrincipalNeeded extends Error {
+  constructor() {
+    super(PRINCIPAL_UNAVAILABLE);
+  }
+}
+
+function isPrincipalUnavailable(err: unknown): boolean {
+  if (err instanceof PrincipalNeeded) return true;
+  return (err instanceof Error ? err.message : String(err)) === PRINCIPAL_UNAVAILABLE;
+}
+
+/**
+ * A personal route's 401 means "reconnecting" when the server asked for the
+ * per-person credential, or refused the one Assist sent. Any other 401 keeps
+ * today's error handling.
+ */
+function needsPrincipal(status: number, body: string, principalStatus: PrincipalStatus): boolean {
+  if (status !== 401) return false;
+  if (principalStatus === 'ready') return true;
+  try {
+    return (JSON.parse(body) as { code?: unknown } | null)?.code === 'principal_required';
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -164,16 +211,23 @@ async function helperStreamRequest(
       }
     }) as unknown as () => void;
 
-    // Now make the request — listener is already active
-    const resp = (await invoke('helper_fetch', {
-      request: {
-        url,
-        method: options.method ?? 'GET',
-        headers: options.headers ?? {},
-        body: options.body,
-        stream: true,
-      },
-    })) as HelperFetchResponse;
+    // Now make the request — listener is already active. A refused request
+    // (for example principal_unavailable) drops the listener before rethrowing.
+    let resp: HelperFetchResponse;
+    try {
+      resp = (await invoke('helper_fetch', {
+        request: {
+          url,
+          method: options.method ?? 'GET',
+          headers: options.headers ?? {},
+          body: options.body,
+          stream: true,
+        },
+      })) as HelperFetchResponse;
+    } catch (err) {
+      if (unlisten) { unlisten(); unlisten = null; }
+      throw err;
+    }
 
     const isOk = resp.status >= 200 && resp.status < 300;
     streamId = resp.stream_id;
@@ -584,6 +638,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
   approvalNeeded: false,
   assistantOff: false,
   isFlagged: false,
+  principalStatus: 'not_supported',
+  principalBlocked: false,
+  pendingRetry: null,
+
+  principalChanged: (status: PrincipalStatus) => {
+    const previous = get().principalStatus;
+    set({ principalStatus: status });
+    if (status === 'ready' && previous !== 'ready') get().retryPersonal();
+  },
+
+  retryPersonal: () => {
+    const { principalBlocked, pendingRetry } = get();
+    if (!principalBlocked) return;
+    set({ principalBlocked: false, pendingRetry: null });
+    if (pendingRetry) {
+      pendingRetry().catch((err) => console.error('[Helper] Retry after reconnecting failed:', err));
+    }
+  },
 
   initialize: async () => {
     // Avoid stacking concurrent inits (e.g. Retry pressed while a token poll is still running).
@@ -699,11 +771,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (res.ok) {
         const sessions = JSON.parse(res.body) as SessionSummary[];
         set({ sessions });
+      } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
+        throw new PrincipalNeeded();
       } else {
         console.error('[Helper] Failed to load sessions:', res.status);
       }
     } catch (err) {
-      console.error('[Helper] Failed to load sessions:', err);
+      if (isPrincipalUnavailable(err)) {
+        set({ principalBlocked: true, pendingRetry: () => get().loadSessions(), error: null });
+      } else {
+        console.error('[Helper] Failed to load sessions:', err);
+      }
     } finally {
       set({ sessionsLoading: false });
     }
@@ -721,6 +799,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       );
 
       if (!res.ok) {
+        if (needsPrincipal(res.status, res.body, get().principalStatus)) throw new PrincipalNeeded();
         const data = (() => {
           try { return JSON.parse(res.body); } catch { return { error: 'Failed to load session' }; }
         })();
@@ -750,6 +829,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       set({ sessionId: id, messages, error: null, approvalNeeded: false });
     } catch (err) {
+      if (isPrincipalUnavailable(err)) {
+        set({ principalBlocked: true, pendingRetry: () => get().loadSession(id), error: null });
+        return;
+      }
       set({ error: err instanceof Error ? err.message : 'Failed to load session' });
     }
   },
@@ -809,6 +892,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         );
 
         if (!createRes.ok) {
+          if (needsPrincipal(createRes.status, createRes.body, get().principalStatus)) throw new PrincipalNeeded();
           const data = (() => {
             try {
               return JSON.parse(createRes.body);
@@ -867,6 +951,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // so the body is available in `buffer` from the onChunk callback.
         // For browser path: the error body was also passed through onChunk.
         const errorText = buffer.trim();
+        if (needsPrincipal(streamResult.status, errorText, get().principalStatus)) throw new PrincipalNeeded();
         const data = (() => {
           try {
             return JSON.parse(errorText);
@@ -891,6 +976,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         throw new Error(data.error || 'Failed to send message');
       }
     } catch (err) {
+      if (isPrincipalUnavailable(err)) {
+        // Nothing reached the assistant. Keep the message on screen and send
+        // it once the credential is back (the copy shown now is replaced).
+        set({
+          principalBlocked: true,
+          isStreaming: false,
+          error: null,
+          pendingRetry: async () => {
+            set((s) => ({ messages: s.messages.filter((m) => m.id !== userMsgId) }));
+            await get().sendMessage(trimmed);
+          },
+        });
+        getTauriInvoke().then((inv) => { if (inv) inv('update_chat_active', { active: false }).catch(() => {}); }).catch(() => {});
+        return;
+      }
       set({
         error: err instanceof Error ? err.message : String(err),
         isStreaming: false,
@@ -951,6 +1051,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       if (res.ok) {
         set({ isFlagged: true });
+      } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
+        throw new PrincipalNeeded();
       } else {
         const data = (() => {
           try { return JSON.parse(res.body); } catch { return { error: 'Failed to flag session' }; }
@@ -958,6 +1060,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set({ error: data.error || 'Failed to flag session' });
       }
     } catch (err) {
+      if (isPrincipalUnavailable(err)) {
+        set({ principalBlocked: true, pendingRetry: () => get().flagSession(reason), error: null });
+        return;
+      }
       set({ error: err instanceof Error ? err.message : 'Failed to flag session' });
     }
   },

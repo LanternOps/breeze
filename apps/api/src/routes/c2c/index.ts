@@ -11,11 +11,12 @@ export { m365CallbackRoute } from './m365Auth';
 
 export const c2cRoutes = new Hono();
 
-c2cRoutes.use('*', authMiddleware);
 // Cloud Backup is a hidden feature (feature maturity registry): every /c2c route answers like a
-// missing path unless BREEZE_PREVIEW_FEATURES lists c2c_backup. After authentication, so a caller
-// without a session still gets 401. This router owns the /c2c prefix alone (index.ts).
+// path no router owns unless BREEZE_PREVIEW_FEATURES lists c2c_backup. Before authentication, so a
+// caller without credentials gets that same 404; once previewed, the normal 401. This router owns
+// the /c2c prefix alone (index.ts), so use('*') reaches nothing else.
 c2cRoutes.use('*', requireFeature('c2c_backup'));
+c2cRoutes.use('*', authMiddleware);
 
 c2cRoutes.route('/', connectionsRoutes);
 c2cRoutes.route('/', c2cConfigsRoutes);

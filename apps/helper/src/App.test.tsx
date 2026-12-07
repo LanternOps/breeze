@@ -63,6 +63,7 @@ function setChatState(overrides: Record<string, unknown> = {}) {
     sendMessage: vi.fn(),
     clearMessages: vi.fn(),
     flagSession: vi.fn(),
+    principalChanged: vi.fn(),
     ...overrides,
   };
   (useChatStore as unknown as { setState: (s: unknown) => void }).setState(state);

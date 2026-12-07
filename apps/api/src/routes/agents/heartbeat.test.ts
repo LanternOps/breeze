@@ -5797,7 +5797,23 @@ describe('POST /agents/:id/heartbeat — retainState emission (#8616)', () => {
     expect('retainState' in body).toBe(false);
   });
 
-  it('loaded hierarchy: builders may write their caches, and a helper cache hit counts as a decision', async () => {
+  it.each([true, false])('rechecks a cached disable with live issuances and revokes only with a loaded hierarchy (%s)', async loaded => {
+    const helpers = await import('./helpers');
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+    updateMock.mockReturnValue({ set: () => ({ where: () => whereResultWithReturning([{ id: 'device-1', hasAssistIssuances: true }]) }) });
+    vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ enabled: false } as never);
+    if (!loaded) {
+      const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+      vi.mocked(loadDeviceHierarchy).mockRejectedValueOnce(new Error('hierarchy unavailable'));
+    }
+    await beat(V1);
+    expect(helpers.buildHelperConfigUpdate).toHaveBeenCalledWith('device-1', 'org-1', expect.objectContaining({
+      skipCacheRead: true, revokeOnDisable: loaded,
+    }));
+  });
+
+  it('loaded hierarchy: a cached enable remains a decision with live Assist issuances', async () => {
+    updateMock.mockReturnValue({ set: () => ({ where: () => whereResultWithReturning([{ id: 'device-1', hasAssistIssuances: true }]) }) });
     const helpers = await import('./helpers');
     vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ enabled: true } as never);
     vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: true });

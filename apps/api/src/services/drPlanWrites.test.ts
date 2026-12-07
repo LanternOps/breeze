@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
@@ -111,5 +111,122 @@ describe('drPlanWrites — group dependencies are checked under the plan lock', 
     const result = await deleteDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID });
     expect(result.status).toBe('written');
     expect(db.delete).toHaveBeenCalled();
+  });
+});
+
+// Two DR step types belong to features the feature maturity registry hides by default
+// (vm_restore_from_backup → backup_vm_restore_new, vm_instant_boot → backup_instant_boot).
+// A write that would leave a group on one of them while it is not previewed is refused with
+// the same code execution start uses; a group that already stores one stays editable.
+describe('drPlanWrites — step types of features hidden by default', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    vi.mocked(db.insert).mockImplementation((() => chain([{ id: GROUP_ID }])) as any);
+    vi.mocked(db.update).mockImplementation((() => chain([{ id: GROUP_ID }])) as any);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['vm_instant_boot', 'VM_INSTANT_BOOT', 'vm_restore_from_backup'])(
+    'refuses to add a group with step type %s while its feature is not previewed, writing nothing',
+    async (commandType) => {
+      queueReads(LOCKED, NO_EXECUTION);
+      const result = await addDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, values: { name: 'g', restoreConfig: { commandType } } });
+      expect(result).toEqual({ status: 'step_type_unavailable' });
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('adds the group when its feature is previewed', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_instant_boot');
+    queueReads(LOCKED, NO_EXECUTION);
+    const result = await addDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, values: { name: 'g', restoreConfig: { commandType: 'vm_instant_boot' } } });
+    expect(result.status).toBe('written');
+    expect(db.insert).toHaveBeenCalled();
+  });
+
+  it('adds a group with a visible step type', async () => {
+    queueReads(LOCKED, NO_EXECUTION);
+    const result = await addDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, values: { name: 'g', restoreConfig: { commandType: 'hyperv_restore' } } });
+    expect(result.status).toBe('written');
+  });
+
+  it('refuses an update that moves a group to a hidden step type, writing nothing', async () => {
+    const chains = queueReads(LOCKED, NO_EXECUTION, [{ restoreConfig: { commandType: 'hyperv_restore' } }]);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_restore_from_backup' } },
+    });
+    expect(result).toEqual({ status: 'step_type_unavailable' });
+    expect(chains[2].from).toHaveBeenCalledWith(drPlanGroups);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('allows an update that keeps the hidden step type the group already stores (any spelling)', async () => {
+    queueReads(LOCKED, NO_EXECUTION, [{ restoreConfig: { commandType: 'VM_INSTANT_BOOT', payload: { a: 1 } } }]);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_instant_boot', payload: { a: 2 } } },
+    });
+    expect(result.status).toBe('written');
+  });
+
+  it('refuses an update that moves a group with no stored step type to a hidden one', async () => {
+    queueReads(LOCKED, NO_EXECUTION, [{ restoreConfig: {} }]);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_instant_boot' } },
+    });
+    expect(result).toEqual({ status: 'step_type_unavailable' });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('reports group_not_found when the stored group is not in this plan and org', async () => {
+    queueReads(LOCKED, NO_EXECUTION, []);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_instant_boot' } },
+    });
+    expect(result).toEqual({ status: 'group_not_found' });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses an update that swaps one hidden step type for another', async () => {
+    queueReads(LOCKED, NO_EXECUTION, [{ restoreConfig: { commandType: 'vm_instant_boot' } }]);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_restore_from_backup' } },
+    });
+    expect(result).toEqual({ status: 'step_type_unavailable' });
+  });
+
+  it('allows an update that does not touch restoreConfig without reading the stored step type', async () => {
+    const chains = queueReads(LOCKED, NO_EXECUTION);
+    const result = await updateDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID, changes: { name: 'renamed' } });
+    expect(result.status).toBe('written');
+    expect(chains).toHaveLength(2);
+  });
+
+  it('allows an update that moves a group to a visible step type', async () => {
+    const chains = queueReads(LOCKED, NO_EXECUTION);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'mssql_restore' } },
+    });
+    expect(result.status).toBe('written');
+    expect(chains).toHaveLength(2);
+  });
+
+  it('allows an update to a hidden step type when its feature is previewed', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+    queueReads(LOCKED, NO_EXECUTION, [{ restoreConfig: { commandType: 'hyperv_restore' } }]);
+    const result = await updateDrPlanGroup({
+      planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID,
+      changes: { restoreConfig: { commandType: 'vm_restore_from_backup' } },
+    });
+    expect(result.status).toBe('written');
   });
 });

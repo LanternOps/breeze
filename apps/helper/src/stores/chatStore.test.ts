@@ -496,3 +496,102 @@ describe('sendMessage — assistant turned off by policy (403 assistant_off)', (
     expect(useChatStore.getState().error).toBe('Forbidden');
   });
 });
+
+// ---------------------------------------------------------------------------
+// #13240 W04: the per-person credential. A personal route that cannot carry it
+// puts the assistant in its reconnecting state (no error banner), and the
+// failed step runs again by itself once the credential is back.
+// ---------------------------------------------------------------------------
+
+describe('per-person credential — reconnecting', () => {
+  beforeEach(() => {
+    useChatStore.setState({ principalBlocked: false, principalStatus: 'not_supported', pendingRetry: null });
+  });
+
+  it('principal_unavailable from helper_fetch blocks instead of showing an error', async () => {
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().loadSessions();
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(useChatStore.getState().error).toBeNull();
+  });
+
+  it('401 principal_required blocks', async () => {
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: JSON.stringify({ code: 'principal_required' }) });
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(useChatStore.getState().error).toBeNull();
+  });
+
+  it('a refused per-person credential blocks; a 401 with no credential in play stays an error', async () => {
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: JSON.stringify({ error: 'Invalid agent credentials' }) });
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+    expect(useChatStore.getState().error).toBe('Invalid agent credentials');
+
+    useChatStore.setState({ error: null, principalStatus: 'ready' });
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: JSON.stringify({ error: 'Invalid agent credentials' }) });
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(useChatStore.getState().error).toBeNull();
+  });
+
+  it('the failed step runs again once, when the credential is ready', async () => {
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+
+    helperRequestMock.mockResolvedValue(ok([]));
+    useChatStore.getState().principalChanged('unavailable');
+    expect(helperRequestMock).toHaveBeenCalledTimes(1);
+
+    useChatStore.getState().principalChanged('ready');
+    await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));
+    expect(helperRequestMock.mock.calls[1][1]).toBe('http://localhost:3001/api/v1/helper/chat/sessions/s1/messages');
+    await vi.waitFor(() => expect(useChatStore.getState().sessionId).toBe('s1'));
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+
+    useChatStore.getState().principalChanged('ready');
+    await Promise.resolve();
+    expect(helperRequestMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a message that could not be sent is sent once the credential is back', async () => {
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().sendMessage('my printer is offline');
+    const state = useChatStore.getState();
+    expect(state.principalBlocked).toBe(true);
+    expect(state.error).toBeNull();
+    expect(state.isStreaming).toBe(false);
+    expect(state.messages.map((m) => m.content)).toEqual(['my printer is offline']);
+
+    helperRequestMock.mockResolvedValueOnce(ok({ id: 'sess-2' }));
+    useChatStore.getState().principalChanged('ready');
+    await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));
+    expect(helperRequestMock.mock.calls[1][1]).toBe('http://localhost:3001/api/v1/helper/chat/sessions');
+    // Sent once: the optimistic copy is replaced, not duplicated.
+    await vi.waitFor(() => expect(useChatStore.getState().sessionId).toBe('sess-2'));
+    expect(useChatStore.getState().messages.filter((m) => m.content === 'my printer is offline')).toHaveLength(1);
+  });
+
+  it('retryPersonal runs the waiting step while the credential stays ready (a refused one)', async () => {
+    useChatStore.setState({ principalStatus: 'ready' });
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: '{"error":"Invalid agent credentials"}' });
+    await useChatStore.getState().loadSessions();
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    // Already ready: no transition, so principalChanged alone does not retry.
+    useChatStore.getState().principalChanged('ready');
+    expect(helperRequestMock).toHaveBeenCalledTimes(1);
+    helperRequestMock.mockResolvedValueOnce(ok([]));
+    useChatStore.getState().retryPersonal();
+    await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(useChatStore.getState().sessionsLoading).toBe(false));
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+  });
+
+  it('not_supported keeps today’s behaviour: other errors still show', async () => {
+    helperRequestMock.mockRejectedValueOnce(new Error('network down'));
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+    expect(useChatStore.getState().error).toBe('network down');
+  });
+});

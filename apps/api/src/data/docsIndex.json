@@ -1838,7 +1838,8 @@
         "anchor": "restoring-c2c-data",
         "text": "Restore execution is not yet implemented. Triggering a restore creates a job that immediately fails with `c2c_restore_not_implemented`. There is currently no way to recover C2C data through Breeze."
       }
-    ]
+    ],
+    "feature": "c2c_backup"
   },
   {
     "path": "/backup/disaster-recovery/",
