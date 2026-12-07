@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { admissionReasonsSummary } from '../scripts/admissionReason';
 import { useEventStream } from '../../hooks/useEventStream';
 import { useAdvancedFilterIds } from '../../hooks/useAdvancedFilterIds';
 import { List, Grid, Plus, AlertCircle, ChevronDown, RefreshCw, Upload } from 'lucide-react';
@@ -1172,16 +1173,21 @@ export default function DevicesPage() {
       const refused = result.targets.filter(target => target.admission !== 'admitted');
 
       if (admitted.length === 0) {
-        const reasons = [...new Set(refused.map(target => target.reasonCode ?? target.admission))].join(', ');
+        const reasons = admissionReasonsSummary(t, refused);
         showToast({ type: 'error', message: `${t('devicesPage.toasts.scriptQueueFailed')}: ${reasons}` });
         return;
       }
 
       if (refused.length > 0) {
-        const reasons = [...new Set(refused.map(target => target.reasonCode ?? target.admission))].join(', ');
+        const reasons = admissionReasonsSummary(t, refused);
         showToast({
           type: 'warning',
-          message: `${admitted.length} of ${result.targets.length} script targets queued; ${refused.length} not admitted (${reasons})`,
+          message: t('deviceGroupsPage.bulkScriptPartiallyQueued', {
+            admitted: admitted.length,
+            total: result.targets.length,
+            refused: refused.length,
+            reasons,
+          }),
         });
       } else if (devices.length === 1) {
         // #11553: an offline device only picks the script up on reconnect; say so.

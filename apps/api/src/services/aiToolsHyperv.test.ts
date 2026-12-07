@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const actorGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<unknown> => null) }));
 vi.mock('./backupRestoreActorGate', () => ({
@@ -37,6 +37,8 @@ vi.mock('./aiDispatch', () => ({
 
 const resolveBackupConfigForDeviceMock = vi.fn();
 vi.mock('./featureConfigResolver', () => ({
+  // Pass-through of the real helper (unit-tested in featureConfigResolver.backupSelectionSpecs.test.ts).
+  hypervStagingDirFromSettings: (s: { targets?: { stagingDir?: string } } | null | undefined) => s?.targets?.stagingDir,
   resolveBackupConfigForDevice: (...args: unknown[]) =>
     resolveBackupConfigForDeviceMock(...(args as [])),
 }));
@@ -47,6 +49,7 @@ import type { AiTool } from './aiTools';
 import { validateToolInput } from './aiToolSchemas';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { registerHypervTools } from './aiToolsHyperv';
+import { HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const DEVICE_ID = '22222222-2222-2222-2222-222222222222';
@@ -336,6 +339,8 @@ describe('aiToolsHyperv handlers', () => {
       DEVICE_ID,
       'hyperv_backup',
       {
+        // #13229: the agent attests only a payload carrying jobId.
+        jobId: 'backup-job-1',
         backupJobId: 'backup-job-1',
         // D20b follow-up: same provider/providerConfig/storageEncryption
         // shape the REST /hyperv/backup route now attaches — the helper only
@@ -423,6 +428,219 @@ describe('aiToolsHyperv handlers', () => {
       },
       expect.objectContaining({ userId: 'user-1' })
     );
+  });
+
+  describe('trigger_hyperv_backup backup method and job id (#13229)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('trigger_hyperv_backup sends jobId', async () => {
+      prepareHandlerMocks('trigger_hyperv_backup');
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      const sent = vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4] as Record<string, unknown>;
+      // The agent attests the snapshot only when the payload carries jobId;
+      // backupJobId stays for the stale-command reaper.
+      expect(sent.jobId).toBe('backup-job-1');
+      expect(sent.backupJobId).toBe('backup-job-1');
+    });
+
+    it("trigger_hyperv_backup uses the profile hyperv selection's method", async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', backupProfileId: 'profile-1', targets: {} },
+        selectionSpecs: [
+          { backupMode: 'hyperv', targets: { consistencyType: 'application', method: 'checkpoint', crashConsistentFallback: true } },
+        ],
+      });
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({
+        jobId: 'backup-job-1',
+        backupMethod: 'checkpoint',
+        allowCrashConsistent: true,
+      });
+    });
+
+    it('trigger_hyperv_backup sends the export method for a checkpoint policy while the flag is off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', backupProfileId: null, targets: { method: 'checkpoint' } },
+        selectionSpecs: null,
+      });
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      const sent = vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4];
+      expect(sent).not.toHaveProperty('backupMethod');
+      expect(sent).not.toHaveProperty('allowCrashConsistent');
+    });
+
+    it('trigger_hyperv_backup sends the export method for an org outside the canary list', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '99999999-9999-4999-8999-999999999999');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', backupProfileId: 'profile-1', targets: {} },
+        selectionSpecs: [{ backupMode: 'hyperv', targets: { method: 'checkpoint', crashConsistentFallback: true } }],
+      });
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      const sent = vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4];
+      expect(sent).toMatchObject({ jobId: 'backup-job-1' });
+      expect(sent).not.toHaveProperty('backupMethod');
+      expect(sent).not.toHaveProperty('allowCrashConsistent');
+    });
+
+    it('trigger_hyperv_backup ignores a method in the tool input', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID, method: 'checkpoint' }, makeAuth());
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).not.toHaveProperty('backupMethod');
+    });
+
+    it('returns the update-the-agent message when the gate refuses', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', targets: { method: 'checkpoint' } },
+        selectionSpecs: null,
+      });
+      vi.mocked(aiQueueCommandForExecution).mockResolvedValueOnce({
+        command: null,
+        error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+      } as never);
+      const update = createUpdateChain();
+      vi.mocked(db.update).mockReset().mockImplementation(() => update as any);
+
+      const result = await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+
+      expect(JSON.parse(result)).toEqual({ error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE });
+      expect(update.set).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'failed',
+        errorLog: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+      }));
+    });
+  });
+
+  describe('Hyper-V staging location (#13128)', () => {
+    function withPolicyStagingDir(stagingDir: string) {
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', targets: { stagingDir } },
+      });
+    }
+
+    it('trigger_hyperv_backup forwards stagingDir', async () => {
+      prepareHandlerMocks('trigger_hyperv_backup');
+      withPolicyStagingDir('D:\\S');
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({ stagingDir: 'D:\\S' });
+    });
+
+    it('restore_hyperv_vm forwards the target device stagingDir', async () => {
+      prepareHandlerMocks('restore_hyperv_vm');
+      withPolicyStagingDir('E:\\Stage');
+      await toolMap.get('restore_hyperv_vm')!.handler(
+        { deviceId: DEVICE_ID, snapshotId: '66666666-6666-4666-8666-666666666666' },
+        makeAuth()
+      );
+      expect(resolveBackupConfigForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({ stagingDir: 'E:\\Stage' });
+    });
+
+    it('restore_hyperv_vm sends none for a device with no backup policy', async () => {
+      prepareHandlerMocks('restore_hyperv_vm');
+      resolveBackupConfigForDeviceMock.mockResolvedValue(null);
+      await toolMap.get('restore_hyperv_vm')!.handler(
+        { deviceId: DEVICE_ID, snapshotId: '66666666-6666-4666-8666-666666666666' },
+        makeAuth()
+      );
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).not.toHaveProperty('stagingDir');
+    });
+  });
+
+  describe('restore_hyperv_vm routing by kind (#13229)', () => {
+    const SNAPSHOT_ID = '66666666-6666-4666-8666-666666666666';
+    const SOURCE_DEVICE_ID = '77777777-7777-4777-8777-777777777777';
+    function withSnapshot(metadata: Record<string, unknown>, deviceId: string | null = DEVICE_ID) {
+      mockSelectSequence([
+        [{ id: DEVICE_ID }],
+        [{ id: SNAPSHOT_ID, orgId: ORG_ID, providerSnapshotId: 'hyperv-accounting-1', deviceId, configId: CONFIG_ID, metadata }],
+        [DESTINATION_CONFIG_ROW],
+      ]);
+      vi.mocked(aiQueueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-1', status: 'pending' }, error: undefined } as never);
+    }
+    async function restore() {
+      return JSON.parse(
+        await toolMap.get('restore_hyperv_vm')!.handler({ deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID }, makeAuth()),
+      );
+    }
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('restores a hyperv_checkpoint snapshot with backupKind in the payload, with the flag off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' });
+      const result = await restore();
+      expect(result.success).toBe(true);
+      expect(result).not.toHaveProperty('warnings');
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({ backupKind: 'hyperv_checkpoint' });
+    });
+
+    it('still restores hyperv_export with no backupKind in the payload', async () => {
+      withSnapshot({ backupKind: 'hyperv_export', vmName: 'APP01' });
+      expect((await restore()).success).toBe(true);
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).not.toHaveProperty('backupKind');
+    });
+
+    it('rejects an mssql snapshot', async () => {
+      withSnapshot({ backupKind: 'mssql_database' });
+      expect(await restore()).toEqual({ error: 'Snapshot is not a Hyper-V backup' });
+      expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+    });
+
+    it('returns the update-the-agent message for a checkpoint restore to a helper without the capability', async () => {
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' });
+      vi.mocked(aiQueueCommandForExecution).mockResolvedValueOnce({
+        command: null,
+        error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+      } as never);
+      expect(await restore()).toEqual({ error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE });
+    });
+
+    it('warns when a vTPM checkpoint snapshot is restored to another device', async () => {
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true }, SOURCE_DEVICE_ID);
+      const result = await restore();
+      expect(result.success).toBe(true);
+      expect(result.warnings).toEqual([
+        "This VM has a virtual TPM and is being restored to a different Hyper-V host. It starts only if that host trusts the source host's guardian key; this is not yet certified.",
+      ]);
+    });
+
+    it('warns for a vTPM snapshot adopted by reconciliation', async () => {
+      withSnapshot({
+        backupKind: 'hyperv_checkpoint',
+        vmName: 'APP01',
+        vtpm: true,
+        checkpointSchemaVersion: 1,
+        reconciledFromStorage: true,
+      }, null);
+      expect((await restore()).warnings).toHaveLength(1);
+    });
+
+    it('does not warn for a vTPM checkpoint snapshot restored to its own host', async () => {
+      withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true });
+      expect(await restore()).not.toHaveProperty('warnings');
+    });
   });
 
   it('refuses an AI Hyper-V restore of a snapshot without an integrity attestation, before queueing anything', async () => {

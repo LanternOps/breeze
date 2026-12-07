@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Chargement...",
     "loadingBackupOverview": "Chargement de la sauvegarde générale...",
-    "alpha": "Alpha",
     "tryAgain": "Réessayer",
     "activeInstantBoots": "Démarrages instantanés actifs",
     "monitorInstantBootSessionsThatAreStillPending": "Surveillez les sessions de démarrage instantané qui sont encore en attente ou en cours."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Un hôte protégé Hyper-V existe, mais la découverte exige que l’hôte soit en ligne.",
     "hyperVBackup": "Hyper-V Soutien",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gérer les VM, les points de contrôle, la restauration en tant que VM et les opérations de démarrage instantané.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Gérez les VM, les points de contrôle et les opérations de restauration en tant que VM.",
     "discoverHyperVHost": "Découvrez Hyper-V hôte",
     "selectProtectedHost": "Sélectionner l’hôte protégé",
     "noProtectedHyperVHosts": "Pas d’hôtes protégés Hyper-V",
@@ -389,7 +389,7 @@
     "selective": "Sélectif",
     "expiresInHours": "Expire dans quelques heures",
     "optionalTargetConfigJson": "Configuration optionnelle de la cible JSON",
-    "targetpathsNotesOptional": "{\"targetPaths » :[...],\"notes » :\"optionnels\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"facultatif\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Stocké sur le jeton pour l’agent de récupération. Laissez le vide si vous n’avez pas besoin de dérogations.",
     "createToken": "Créer un jeton",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Le jeton en clair n’est retourné qu’une seule fois, donc copiez la commande immédiatement après la création.",
@@ -606,7 +606,8 @@
     "sendAlertWhenSlaIsBreached": "Envoyez une alerte lorsque SLA est violé",
     "active": "Active",
     "enableSlaMonitoring": "Activez la surveillance SLA",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils."
   },
   "sLADashboard": {
     "loadingSlaData": "Chargement des données SLA...",
@@ -630,7 +631,12 @@
     "device": "Appareil",
     "eventType": "Type d’événement",
     "detected": "Détecté",
-    "resolved": "Résolu"
+    "resolved": "Résolu",
+    "notMeasured": "Non mesuré",
+    "noSlaConfiguredPrompt": "Aucun SLA configuré. Ajoutez une configuration SLA pour commencer à mesurer la conformité des sauvegardes.",
+    "noTargetedConfigsPrompt": "Aucune configuration SLA active ne cible un appareil ou un groupe : rien n'est mesuré.",
+    "unscopedConfigsWarning": "{{count}} configuration(s) SLA ne ciblent aucun appareil ni groupe. Elles ne sont pas mesurées et ne comptent pas dans la conformité. Modifiez-les pour choisir une portée.",
+    "noTargets": "Aucune cible"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Chargement des instantanés...",
@@ -723,6 +729,7 @@
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
     "vmRestoreWizard": "Assistant de restauration VM",
     "restoreABackupAsAHyperVVirtual": "Restaurez une sauvegarde sous forme de machine virtuelle Hyper-V ou par démarrage instantané.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restaurez une sauvegarde sous forme de machine virtuelle Hyper-V.",
     "selectBackupSnapshot": "Sélectionner l’instantané de sauvegarde",
     "chooseTheSnapshotToRestoreAsAVirtual": "Choisissez l’instantané à restaurer en tant que machine virtuelle.",
     "noSnapshotsAvailable": "Aucune capture d’écran disponible.",
@@ -772,7 +779,8 @@
     "rebuildErrorSnapshotNotFound": "Cet instantané n’existe plus. Actualisez la page et choisissez un autre instantané.",
     "rebuildErrorHostNotFound": "L’hôte de reconstruction sélectionné n’existe plus. Choisissez un autre hôte.",
     "enterAVmNameToContinue": "Saisissez un nom de VM pour continuer.",
-    "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration."
+    "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration.",
+    "noRestoreModeAvailable": "Cet instantané ne peut pas être restauré en tant que VM. Seul le moteur de reconstruction est disponible, et il exige un instantané de machine complète marqué comme restaurable en bare metal. Choisissez un tel instantané."
   },
   "vaultConfigDialog": {
     "device": "Appareil",
@@ -848,7 +856,8 @@
     "executeErrorInvalidSourceReference": "Démarrage impossible : un groupe de récupération référence une source de récupération dont l'identifiant est invalide. Modifiez le groupe et sélectionnez de nouveau sa source.",
     "executeErrorInvalidStepConfig": "Démarrage impossible : un groupe de récupération a une configuration d'étape invalide. Modifiez le groupe et corrigez ses paramètres.",
     "executeErrorResourceNotFound": "Démarrage impossible : un instantané référencé par ce plan n'existe plus. Modifiez le groupe concerné et choisissez un instantané actuel.",
-    "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes."
+    "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes.",
+    "executeErrorStepTypeUnavailable": "Démarrage impossible : ce plan contient un groupe dont le type d'étape n'est pas disponible sur ce serveur. Changez le type d'étape de ce groupe, puis relancez le plan."
   },
   "dRExecutionView": {
     "executionDetails": "Détails de l’exécution",
@@ -1034,6 +1043,13 @@
     "hypervConsistencyLabel": "Cohérence",
     "hypervConsistencyApp": "Cohérent au niveau applicatif (VSS)",
     "hypervConsistencyCrash": "Cohérent après incident",
+    "hypervMethodLabel": "Méthode de sauvegarde",
+    "hypervMethodExport": "Exportation (copie d'abord la VM en local)",
+    "hypervMethodCheckpoint": "Point de contrôle (aucune copie locale)",
+    "hypervMethodHelp": "Le point de contrôle crée un point de contrôle de production et envoie les disques de la VM depuis leur emplacement actuel. Certaines VM ne peuvent pas l'utiliser (disques directs ou partagés, Hyper-V Replica) ; ces sauvegardes échouent en indiquant la raison.",
+    "hypervMethodOffNote": "La méthode du point de contrôle est sélectionnée, mais le serveur l'a désactivée pour cette organisation. Le paramètre est conservé, et les sauvegardes Hyper-V utilisent la méthode d'exportation tant qu'elle n'est pas activée.",
+    "hypervMethodCheckFailedNote": "Impossible de vérifier si la méthode du point de contrôle est disponible. Le paramètre enregistré est conservé ; rouvrez cette page pour vérifier à nouveau.",
+    "hypervConsistencyCheckpointNote": "La méthode du point de contrôle essaie toujours d'abord un point de contrôle cohérent avec les applications.",
     "hypervExcludeVmsLabel": "Exclure des VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Aucune VM exclue.",
@@ -1136,6 +1152,7 @@
       "history": "28 derniers jours",
       "errors": "Erreurs",
       "verifiedBootable": "Démarrage vérifié",
+      "lastTestRestore": "Dernier test de restauration",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1143,6 +1160,14 @@
       "failed": "Échec",
       "never_run": "Jamais exécuté",
       "not_applicable": "s.o."
+    },
+    "testRestore": {
+      "passed": "Réussi",
+      "failed": "Échoué",
+      "partial": "Partiel",
+      "pending": "En attente",
+      "running": "En cours",
+      "never": "Jamais"
     },
     "dataSource": {
       "files": "Fichiers et dossiers",

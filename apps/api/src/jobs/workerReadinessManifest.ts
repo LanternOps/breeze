@@ -102,6 +102,8 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('endpointMessageRetention'),
   consumers('ipHistoryRetention'),
   consumers('deviceVolumeUsageRetention'),
+  // A plain Redis-required consumer, no flag gate (disk space over time W03a).
+  consumers('volumeForecast'),
   consumers('reliabilityRetention'),
   consumers('processSampleRetention'),
   consumers('deviceMetricsRetention'),
@@ -115,6 +117,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('restorePointAttemptRetention'),
   consumers('wakeAttemptSweep'),
   consumers('wakeAttemptRetention'),
+  consumers('helperPrincipalTokenRetention'),
   // #9128. Plain Redis-required consumer, no feature flag.
   consumers('webhookDeliveryRetention'),
   // #10019/#10020. Plain Redis-required consumer, no feature flag.
@@ -357,11 +360,18 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // under its registry name.
   consumers('parkedDeviceExpiry'),
   consumers('parkedDevicePurge'),
+  // #8318 wave D-2 — the daily deploy-key expiry warning. One Worker,
+  // unconditional (it skips its own work while the platform flag is off),
+  // attached under its registry name.
+  consumers('deployKeyExpiryWarning'),
   // #8318 wave 1b — reinstall reattach: the per-minute intent expiry sweep.
   // One Worker, unconditional, attached under its registry name.
   consumers('deviceReattachIntentSweep'),
   consumers('deviceGroupJobs', ['deviceGroupReevaluationWorker']),
   consumers('partnerGroupEvaluationJobs', ['partnerGroupEvaluationWorker', 'partnerGroupSweepWorker']),
+  consumers('orgGroupEvaluationJobs', ['orgGroupEvaluationWorker']),
+  consumers('timeRelativeGroupSweep', ['timeRelativeGroupSweepWorker']),
+  consumers('savedFilterConversion', ['savedFilterConversionWorker']),
   // Started outside WORKER_REGISTRY, role-gated in index.ts / worker.ts.
   // D3a: the dispatch consumer is constructed only when EVENT_DISPATCH_MODE is
   // on (or an off-mode backlog remains — that drain then attaches as

@@ -79,10 +79,53 @@ export const fileTargetsSchema = z.object({
   excludes: backupExcludePatternsSchema.optional(),
 });
 
+// Hyper-V backup method (#13125 W07a). `export` is today's Export-VM path and
+// the default; `checkpoint` takes a production checkpoint and uploads the
+// disks in place. The server dispatches `checkpoint` only when the
+// BACKUP_HYPERV_CHECKPOINT rollout flag allows the device's organization and
+// the helper reports the checkpoint capability; otherwise `export` runs.
+export const HYPERV_BACKUP_METHODS = ['export', 'checkpoint'] as const;
+export type HypervBackupMethod = (typeof HYPERV_BACKUP_METHODS)[number];
+
 export const hypervTargetsSchema = z.object({
   consistencyType: z.enum(['application', 'crash']).default('application'),
   excludeVms: z.array(z.string()).default([]),
+  method: z.enum(HYPERV_BACKUP_METHODS).default('export'),
+  // Checkpoint method only: permit a crash-consistent (Standard) checkpoint
+  // when the guest refuses a production one. Ignored by the export method.
+  crashConsistentFallback: z.boolean().default(false),
 });
+
+// Hyper-V staging location set on a backup policy (#13125 W03): where the
+// Hyper-V host keeps its temporary copy of a VM before upload. A local Windows
+// path only: the export is written by the Virtual Machine Management Service,
+// which cannot be relied on to reach a share. The agent re-checks the same
+// rules (validateWindowsStagingDir in agent/cmd/breeze-backup).
+export const HYPERV_STAGING_DIR_MAX_LENGTH = 260;
+
+const HYPERV_STAGING_DIR_MESSAGE =
+  'Staging location must be a local Windows path such as D:\\BackupStaging (no network or UNC paths, at most 260 characters)';
+
+// eslint-disable-next-line no-control-regex
+const HYPERV_STAGING_DIR_FORBIDDEN = /[\u0000-\u001f\u007f<>"|?*/]/;
+
+export function isValidHypervStagingDir(value: string): boolean {
+  if (Array.from(value).length > HYPERV_STAGING_DIR_MAX_LENGTH) return false;
+  if (!/^[A-Za-z]:\\/.test(value)) return false;
+  if (HYPERV_STAGING_DIR_FORBIDDEN.test(value)) return false;
+  if (value.indexOf(':', 2) !== -1) return false;
+  return value
+    .slice(3)
+    .split('\\')
+    .every((segment) => segment !== '.' && segment !== '..');
+}
+
+// Trimmed; empty or whitespace means "unset" (undefined).
+export const hypervStagingDirSchema = z
+  .string()
+  .trim()
+  .refine((value) => value === '' || isValidHypervStagingDir(value), { message: HYPERV_STAGING_DIR_MESSAGE })
+  .transform((value) => (value === '' ? undefined : value));
 
 export const mssqlTargetsSchema = z.object({
   backupType: z.enum(['full', 'differential', 'log']).default('full'),
@@ -172,6 +215,9 @@ export const backupInlineSettingsSchema = z
     // falls back to the link's featurePolicyId destination first, then the
     // device org's default (see the destination chain in featureConfigResolver).
     destinationConfigId: z.string().nullish(),
+    // Hyper-V staging location (#13125 W03). Top-level, not in targets: the
+    // API stores it as targets.stagingDir and drops any raw targets.stagingDir.
+    stagingDir: hypervStagingDirSchema.optional(),
   })
   .superRefine((data, ctx) => {
     const schema = targetsMap[data.backupMode];
@@ -198,6 +244,9 @@ export const backupProfileLinkedInlineSettingsSchema = z.object({
   schedule: backupScheduleSchema.optional(),
   retention: backupRetentionSchema.optional(),
   destinationConfigId: z.string().nullish(),
+  // Hyper-V staging location (#13125 W03), used when the profile backs up
+  // Hyper-V. Declared so this stripping object keeps it.
+  stagingDir: hypervStagingDirSchema.optional(),
 });
 
 // ── Backup profiles (docs/superpowers/specs/backup/2026-07-13-backup-profiles-design.md)
@@ -232,6 +281,8 @@ export const backupProfileSelectionsSchema = z
         enabled: z.boolean().default(false),
         consistencyType: z.enum(['application', 'crash']).default('application'),
         excludeVms: z.array(z.string()).default([]),
+        method: z.enum(HYPERV_BACKUP_METHODS).default('export'),
+        crashConsistentFallback: z.boolean().default(false),
       })
       .optional(),
     mssql: z

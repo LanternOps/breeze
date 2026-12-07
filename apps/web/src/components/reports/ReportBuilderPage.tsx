@@ -24,8 +24,10 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   const [previewData, setPreviewData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  const [lastValues, setLastValues] = useState<ReportBuilderFormValues | null>(null);
 
   const handlePreview = useCallback(async (values: ReportBuilderFormValues) => {
+    setLastValues(values);
     setLoading(true);
     setError(undefined);
     try {
@@ -54,10 +56,13 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
     }
   }, [t]);
 
-  const handleSubmit = useCallback(async (values: ReportBuilderFormValues) => {
-    // For ad-hoc mode, generate and show the result
-    await handlePreview(values);
-  }, [handlePreview]);
+  // The builder already generated the report (with its org and full config);
+  // show that result instead of requesting it a second time.
+  const handleSubmit = useCallback((values: ReportBuilderFormValues, generated?: unknown) => {
+    setLastValues(values);
+    setError(undefined);
+    if (generated) setPreviewData(generated as ReportData);
+  }, []);
 
   const handleExport = useCallback(async (format: 'csv' | 'pdf' | 'excel') => {
     if (!previewData) return;
@@ -110,16 +115,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
             loading={loading}
             error={error}
             onRefresh={() => {
-              if (previewData) {
-                // Re-fetch with same parameters
-                handlePreview({
-                  type: previewData.type,
-                  dateRange: { preset: 'last_30_days' },
-                  filters: {},
-                  schedule: 'one_time',
-                  format: previewData.format as 'csv' | 'pdf' | 'excel'
-                });
-              }
+              // Re-run the last request the user made, not a default one.
+              if (lastValues) void handlePreview(lastValues);
             }}
             onExport={handleExport}
             timezone={effectiveTimezone}

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
-import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES } from '@breeze/shared';
-import type { Concern, ConcernProposal, ConcernSeverity, ConcernStatus } from '@breeze/shared';
+import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES, foldedUnderRollup } from '@breeze/shared';
+import type { Concern, ConcernProposal, ConcernSeverity, ConcernStatus, WispNeedsYouCount } from '@breeze/shared';
 import {
   dismissWispConcern,
   feedbackWispConcern,
-  listWispConcerns,
+  loadWispConcerns,
   resolveWispConcern,
   snoozeWispConcern,
 } from '../../lib/wispConcernsApi';
@@ -86,8 +86,12 @@ export function WispConcernsPanel({
   crossOrg?: boolean;
   /** Replaces the panel's own title (the Wisp home heads the section itself). */
   title?: string;
-  /** Every committed load, so a host can keep its own counts in step (W08 home "needs you"). */
-  onLoaded?: (concerns: Concern[]) => void;
+  /**
+   * Every committed load, so a host can keep its own counts in step (W08 home
+   * "needs you"): the rows and the server's count (#12946), null when the
+   * response had no readable one.
+   */
+  onLoaded?: (concerns: Concern[], needsYouCount: WispNeedsYouCount | null) => void;
   /** Bumped by the host to reload (the thread page, when the grant's status changes — #10104). */
   refreshKey?: number;
   /**
@@ -123,11 +127,13 @@ export function WispConcernsPanel({
     const token = ++loadToken.current;
     try {
       const statuses = showAll ? ALL : LIVE;
-      const next = crossOrg ? await listWispConcerns(grantId, statuses, { crossOrg: true }) : await listWispConcerns(grantId, statuses);
+      const { concerns: next, needsYouCount } = crossOrg
+        ? await loadWispConcerns(grantId, statuses, { crossOrg: true })
+        : await loadWispConcerns(grantId, statuses);
       if (token !== loadToken.current) return;
       setConcerns(next);
       setLoadFailed(false);
-      onLoadedRef.current?.(next);
+      onLoadedRef.current?.(next, needsYouCount);
     } catch (err) {
       console.error('[WispConcernsPanel] loading concerns failed', err);
       if (token === loadToken.current) setLoadFailed(true);
@@ -309,14 +315,33 @@ export function WispConcernsPanel({
     return reviewKey.split(',').flatMap((id) => byId.get(id) ?? []);
   }, [concerns, reviewKey]);
 
+  // #12946: the children of an open rollup parent are listed under it, not
+  // beside it: the same rule (@breeze/shared foldedUnderRollup) the brief and
+  // the server's count use. A reviewed child stays in the review list.
+  const { folded, childrenOf } = useMemo(() => {
+    const reviewedIds = new Set(reviewed.map((c) => c.id));
+    const foldedIds = foldedUnderRollup(concerns);
+    const byId = new Map(concerns.map((c) => [c.id, c]));
+    const kids = new Map<string, Concern[]>();
+    for (const c of concerns) {
+      if (c.childConcernIds.length === 0) continue;
+      const shown = c.childConcernIds.flatMap((id) => {
+        const child = byId.get(id);
+        return child && foldedIds.has(id) && !reviewedIds.has(id) ? [child] : [];
+      });
+      if (shown.length > 0) kids.set(c.id, shown);
+    }
+    return { folded: foldedIds, childrenOf: kids };
+  }, [concerns, reviewed]);
+
   const grouped = useMemo(() => {
     const reviewedIds = new Set(reviewed.map((c) => c.id));
-    const rest = concerns.filter((c) => !reviewedIds.has(c.id));
+    const rest = concerns.filter((c) => !reviewedIds.has(c.id) && !folded.has(c.id));
     return SEVERITY_ORDER
       // Within a severity, approvals first: they block work (W08 needsYouOrder).
       .map((severity) => ({ severity, items: needsYouOrder(rest.filter((c) => c.severity === severity)) }))
       .filter((g) => g.items.length > 0);
-  }, [concerns, reviewed]);
+  }, [concerns, reviewed, folded]);
 
   const renderRow = (c: Concern) => {
     const expanded = selectedId === c.id;
@@ -514,6 +539,11 @@ export function WispConcernsPanel({
               {t('wispConcerns.resolveSubmit')}
             </button>
           </div>
+        )}
+        {childrenOf.has(c.id) && (
+          <ul className="mt-1.5 space-y-1 border-l pl-2" data-testid={`wisp-concern-children-${c.id}`}>
+            {childrenOf.get(c.id)!.map(renderRow)}
+          </ul>
         )}
       </li>
     );

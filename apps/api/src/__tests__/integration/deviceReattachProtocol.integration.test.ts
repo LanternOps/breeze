@@ -227,6 +227,21 @@ beforeEach(() => {
 });
 
 describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
+  it('reattachment revokes every Assist issuance on source and target', async () => {
+    const { source, target, set } = await arrangeStaged();
+    const ids = [source.id, target.id];
+    await getTestDb().execute(sql`
+      INSERT INTO helper_principal_tokens (device_id, org_id, agent_id, ownership_epoch,
+        principal_key, principal_kind, token_hash, expires_at)
+      SELECT id, org_id, agent_id, ownership_epoch, 'win:S-1-5-21-1001', 'windows_sid',
+        encode(sha256(convert_to(agent_id, 'UTF8')), 'hex'), now() + interval '1 hour'
+      FROM devices WHERE id IN (${source.id}, ${target.id})`);
+    expect((await confirm(source.agentId, set.tokens.confirmationToken)).status).toBe(200);
+    const rows = await getTestDb().execute(sql`SELECT device_id FROM helper_principal_tokens
+      WHERE revoked_at IS NOT NULL AND device_id IN (${source.id}, ${target.id})`);
+    expect(rows.map(row => row.device_id).sort()).toEqual(ids.sort());
+  });
+
   it('directive → phase 1 → confirm → the target answers as incarnation n+1, the old install\'s work is cancelled', async () => {
     const { tenant, source, target, intent } = await arrange();
     const signingKey = await ensureActiveSigningKey();

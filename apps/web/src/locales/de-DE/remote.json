@@ -642,7 +642,9 @@
     "agentRestartConfirm": "Beim Neustart des Breeze-Agenten wird dieses Gerät kurz von Breeze getrennt. Fortfahren?",
     "agentStopBlocked": "Der Breeze-Agent kann von hier aus nicht gestoppt werden – das würde die Fernverwaltung dieses Geräts unterbrechen.",
     "allStatus": "Alle Status",
+    "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
     "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
+    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
@@ -669,8 +671,6 @@
     "stopService": "Stoppen Sie den Dienst",
     "summary": "{{shown}} von {{total}} Leistungen auf {{device}}",
     "title": "Dienste",
-    "windowsOnlyDescription": "Der Dienstemanager ist nur für Windows-Geräte verfügbar. {{device}} läuft {{os}}.",
-    "windowsOnlyTitle": "Nur Windows",
     "monitorThis": "Überwachen"
   },
   "sessionHistory": {

@@ -154,16 +154,20 @@ export interface DiscoveryRegistryView {
  * CLI's tests nor the AI route's unit tests should load on import.
  */
 export async function loadDiscoveryRegistry(): Promise<DiscoveryRegistryView> {
-  const [{ aiTools }, { isEscalatedCall }, { TOOL_ACTION_INPUT_KEYS }] = await Promise.all([
+  const [{ aiTools }, { isEscalatedCall }, { TOOL_ACTION_INPUT_KEYS }, { isToolMaturityHidden }] = await Promise.all([
     import('./aiToolNames'),
     import('./aiToolDiscoveryEscalation'),
     import('./aiGuardrails'),
+    import('./aiToolEnvGates'),
   ]);
+  // A maturity-hidden feature's tools are left out (so never listed as `neverDiscovered`): the
+  // report must not reveal that they exist (no existence oracle).
+  const visible = [...aiTools].filter(([name]) => !isToolMaturityHidden(name));
   return {
     registry: {
-      allToolNames: [...aiTools.keys()],
-      searchHints: new Map([...aiTools].map(([name, tool]) => [name, tool.searchHint])),
-      alwaysLoad: new Set([...aiTools].filter(([, tool]) => tool.alwaysLoad === true).map(([name]) => name)),
+      allToolNames: visible.map(([name]) => name),
+      searchHints: new Map(visible.map(([name, tool]) => [name, tool.searchHint])),
+      alwaysLoad: new Set(visible.filter(([, tool]) => tool.alwaysLoad === true).map(([name]) => name)),
     },
     isEscalatedCall,
     actionInputKey: (tool) => TOOL_ACTION_INPUT_KEYS[tool] ?? 'action',

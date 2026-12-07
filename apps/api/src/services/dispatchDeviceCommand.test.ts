@@ -530,6 +530,54 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(claimMock).not.toHaveBeenCalled();
   });
 
+  it('refuses a Hyper-V backup with a staging location to a protocol-1 helper, writing no row (#13128)', async () => {
+    selectReturning({ ...deviceRow('online'), backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1, backupIntegrityProtocolVersion: 2 });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_backup',
+      payload: { jobId: 'job-1', provider: 's3', providerConfigRef: { configId: 'c', orgId: ORG }, vmName: 'vm', stagingDir: 'D:\\S' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This device's backup policy sets a Hyper-V staging location/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a checkpoint-method Hyper-V backup to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+    selectReturning({
+      ...deviceRow('online'),
+      backupReadProtocolVersion: 1,
+      backupWriteProtocolVersion: 2,
+      backupIntegrityProtocolVersion: 2,
+      backupHypervCheckpointProtocolVersion: 0,
+    });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_backup',
+      payload: { jobId: 'job-1', provider: 's3', providerConfigRef: { configId: 'c', orgId: ORG }, vmName: 'vm', backupMethod: 'checkpoint' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a restore of a hyperv_checkpoint snapshot to a helper reporting capability 0 (#13125 W05a)', async () => {
+    selectReturning({
+      ...deviceRow('online'),
+      backupReadProtocolVersion: 1,
+      backupWriteProtocolVersion: 2,
+      backupIntegrityProtocolVersion: 2,
+      backupHypervCheckpointProtocolVersion: 0,
+    });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_restore',
+      payload: { snapshotId: 'snap-1', backupKind: 'hyperv_checkpoint', vmName: 'vm' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
   it('queues a backup to S3 storage for a device that has not reported its helper yet', async () => {
     selectReturning({ ...deviceRow('online'), backupReadProtocolVersion: null, backupWriteProtocolVersion: null });
     claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() });

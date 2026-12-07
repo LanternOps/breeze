@@ -126,7 +126,7 @@ func newStagedManager(t *testing.T) (*backup.BackupManager, string, string) {
 	return mgr, storeDir, stagingBase
 }
 
-func hypervBackupPayload(t *testing.T) json.RawMessage {
+func hypervBackupPayloadJSON(t *testing.T) json.RawMessage {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{"vmName": "Accounting VM", "consistencyType": "application"})
 	if err != nil {
@@ -157,7 +157,7 @@ func TestExecHypervBackup_FailsFastWhenStagingVolumeTooSmall(t *testing.T) {
 		fakeExport(false),
 	)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success {
 		t.Fatal("expected the backup to fail its free-space preflight")
@@ -182,7 +182,7 @@ func TestExecHypervBackup_HeadroomIsRequiredOnTopOfTheEstimate(t *testing.T) {
 		nil,
 		fakeExport(false),
 	)
-	if result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr); result.Success {
+	if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); result.Success {
 		t.Fatal("expected refusal when free space equals the estimate with no headroom")
 	}
 	if rec.exportCalls != 0 {
@@ -199,7 +199,7 @@ func TestExecHypervBackup_SucceedsAndRemovesStagingWhenSpaceSuffices(t *testing.
 		fakeExport(false),
 	)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected success, got: %s", result.Stderr)
@@ -234,7 +234,7 @@ func TestExecHypervBackup_CleanRunOmitsWarning(t *testing.T) {
 		fakeExport(false),
 	)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected success, got: %s", result.Stderr)
@@ -257,7 +257,7 @@ func TestExecHypervBackup_RemovesPartialExportOnFailure(t *testing.T) {
 		fakeExport(true),
 	)
 
-	if result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr); result.Success {
+	if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); result.Success {
 		t.Fatal("expected the export failure to fail the backup")
 	}
 	assertNoHypervStagingLeft(t, stagingBase)
@@ -286,7 +286,7 @@ func TestExecHypervBackup_PreflightInputFailureFailsOpenWithWarning(t *testing.T
 			mgr, _, _ := newStagedManager(t)
 			rec := stubHypervSeams(t, tc.estimate, tc.free, nil, fakeExport(false))
 
-			result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+			result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 			if !result.Success {
 				t.Fatalf("expected the backup to proceed, got: %s", result.Stderr)
@@ -541,7 +541,7 @@ func TestExecHypervBackup_StagingDirCarriesAliveMarkerDuringExport(t *testing.T)
 			return fakeExport(false)(ctx, vmName, exportPath, consistencyType)
 		},
 	)
-	if result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr); !result.Success {
+	if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
 	}
 	if !sawMarker {
@@ -558,7 +558,7 @@ func TestExecHypervBackup_AliveMarkerIsNotUploaded(t *testing.T) {
 		nil,
 		fakeExport(false),
 	)
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 	if !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
 	}
@@ -673,7 +673,7 @@ func TestExecHypervBackup_SystemVolumeUsesLargerHeadroom(t *testing.T) {
 		mgr, _, _ := newStagedManager(t)
 		rec := stubHypervSeams(t, func(string) (int64, error) { return 10 * gib, nil }, constFree(25*gib), nil, fakeExport(false))
 		stubVolume(t, 100*gib, false)
-		if result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr); !result.Success {
+		if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); !result.Success {
 			t.Fatalf("expected success on a data volume, got: %s", result.Stderr)
 		}
 		if rec.exportCalls != 1 {
@@ -684,7 +684,7 @@ func TestExecHypervBackup_SystemVolumeUsesLargerHeadroom(t *testing.T) {
 		mgr, _, stagingBase := newStagedManager(t)
 		rec := stubHypervSeams(t, func(string) (int64, error) { return 10 * gib, nil }, constFree(25*gib), nil, fakeExport(false))
 		stubVolume(t, 100*gib, true)
-		result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+		result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 		if result.Success {
 			t.Fatal("expected refusal on the system volume")
 		}
@@ -705,7 +705,7 @@ func TestExecHypervBackup_UnknownEstimateRefusedOnSystemVolume(t *testing.T) {
 		constFree(100*gib), nil, fakeExport(false))
 	stubVolume(t, 0, true)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success {
 		t.Fatal("expected refusal: size unknown and staging on the system volume")
@@ -729,7 +729,7 @@ func TestExecHypervBackup_UnreadableFreeSpaceRefusedOnSystemVolume(t *testing.T)
 		nil, fakeExport(false))
 	stubVolume(t, 0, true)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success {
 		t.Fatal("expected refusal: free space unreadable on the system volume")
@@ -761,7 +761,7 @@ func TestExecHypervBackup_MountedVolumeIsMeasuredNotTheDriveRoot(t *testing.T) {
 		return strings.HasPrefix(strings.ToUpper(root), "C:")
 	}
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success {
 		t.Fatal("expected refusal: 5 GiB free cannot hold a 12 GiB export")
@@ -783,7 +783,7 @@ func TestExecHypervBackup_RefusalCarriesStagingVolumeLowToken(t *testing.T) {
 	mgr, _, _ := newStagedManager(t)
 	stubHypervSeams(t, func(string) (int64, error) { return 12 * gib, nil }, constFree(5*gib), nil, fakeExport(false))
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success {
 		t.Fatal("expected the backup to fail its free-space preflight")

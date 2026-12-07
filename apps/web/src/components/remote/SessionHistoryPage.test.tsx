@@ -58,6 +58,7 @@ vi.mock('@/lib/navigation', () => ({
 
 import SessionHistoryPage from './SessionHistoryPage';
 import { fetchWithAuth } from '@/stores/auth';
+import { useFeaturesStore } from '@/stores/featuresStore';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -73,6 +74,18 @@ describe('SessionHistoryPage', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/remote/sessions');
     sessionState.recordingUrl = 'javascript:alert(1)';
+    // The Recording section is a hidden feature; these cases cover it once previewed.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['session_recording'] });
+  });
+
+  it('shows no Recording section while session_recording is hidden, even for a safe URL', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    sessionState.recordingUrl = '/recording.mp4';
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+
+    expect(screen.queryByRole('link', { name: 'View Recording' })).toBeNull();
+    expect(screen.queryByText('Recording')).toBeNull();
   });
 
   it('does not render unsafe recording URLs as links', () => {

@@ -424,6 +424,7 @@ vi.mock('../metrics', async (importOriginal) => ({
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
+  requestStatusTransitionReevaluation: vi.fn(),
 }));
 
 vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));

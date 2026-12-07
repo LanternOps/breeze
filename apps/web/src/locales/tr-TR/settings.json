@@ -295,9 +295,9 @@
       "off": "Her kuruluş için kapalı"
     },
     "aiAccessHelp": "Bu, müşterilerinizin yapay zeka açma/kapama anahtarıdır, bir bütçe ayarı değildir. Ayarlandığında her kuruluşun kendi yapay zeka anahtarının yerine geçer. Aşağıdaki bütçe alanları her durumda geçerlidir.",
-    "offWarning": "Bu iş ortağının altındaki her kuruluş için yapay zeka kapalı. Sohbet, helper, Office eklentileri, yapay zeka ajanları ve zenginleştirme siz bunu değiştirene kadar reddedilir.",
+    "offWarning": "Bu iş ortağının altındaki her kuruluş için yapay zeka kapalı. Sohbet, Breeze Assist, Office eklentileri, yapay zeka ajanları ve zenginleştirme siz bunu değiştirene kadar reddedilir.",
     "offConfirmTitle": "Yapay zeka her kuruluş için kapatılsın mı?",
-    "offConfirmMessage": "Bu iş ortağının altındaki her kuruluş yapay zekayı kaybeder: sohbet, helper, Office eklentileri, yapay zeka ajanları ve zenginleştirme reddedilir ve kuruluşlar onu kendileri yeniden açamaz. Kaydedene kadar hiçbir şey değişmez.",
+    "offConfirmMessage": "Bu iş ortağının altındaki her kuruluş yapay zekayı kaybeder: sohbet, Breeze Assist, Office eklentileri, yapay zeka ajanları ve zenginleştirme reddedilir ve kuruluşlar onu kendileri yeniden açamaz. Kaydedene kadar hiçbir şey değişmez.",
     "offConfirmAction": "Yapay zekayı kapat",
     "monthlyBudget": "Aylık Bütçe ($)",
     "dailyBudget": "Günlük Bütçe ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Sohbet",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Betik oluşturucu",
       "script_reviewer": "Betik gözden geçirici",
       "office_chat": "Office eklentisi sohbeti",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze, modelin bilinen bağlam penceresine sığan en büyük profili seçer. Pencere bilinmediği sürece tüm araçlar kullanılabilir kalır.",
           "full": "Her özelliğin bugün sunduğu tüm araçlar.",
-          "standard": "Günlük yardım masası araçları ve daha kısa bir istem (sohbette yaklaşık 40 araç; Helper’da, betik oluşturucuda ve Office'te daha az).",
+          "standard": "Günlük yardım masası araçları ve daha kısa bir istem (sohbette yaklaşık 40 araç; Breeze Assist’te, betik oluşturucuda ve Office'te daha az).",
           "minimal": "Yaklaşık bir düzine salt okunur araç ve kısa bir prompt, küçük yerel modeller için.",
           "custom": "Bu modeli kullanan her özellikte yalnızca listelediğiniz araç alanları ve araçlar."
         },
@@ -954,6 +954,7 @@
     "country": "Ülke",
     "contact": "İletişim",
     "contactDescription": "MSP için birincil iletişim kişisi.",
+    "supportFallback": "Son kullanıcılar destek telefon numarasını ve e-posta adresini cihazlarında ve müşteri portalında görür. Bir destek alanı boş bırakıldığında cihazlarda o alan için şirketin telefon numarası veya e-posta adresi gösterilir.",
     "contactName": "Kişi Adı",
     "email": "E-posta",
     "phone": "Telefon",
@@ -1009,11 +1010,25 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Bildirim alanındaki Assist simgesi",
+    "trayIconPreview": "Bildirim alanı simgesi önizlemesi",
+    "trayIconDefault": "Breeze simgesi",
+    "uploadTrayIcon": "Simge yükle",
+    "removeTrayIcon": "Bildirim alanı simgesini kaldır",
+    "trayIconRule": "PNG, kare, kenar başına 64 ile 1.024 piksel arası, en fazla 64 KB.",
+    "trayIconHelp": "Assist bu simgeyi müşterilerinizin bilgisayarlarında bildirim alanında gösterir. Yalnızca iş ortağı için burada ayarlanır: bir müşterinin portal logosu hiçbir zaman bildirim alanı simgesi olmaz.",
+    "trayIconErrors": {
+      "not_png": "Bildirim alanı simgesi bir PNG dosyası olmalıdır.",
+      "not_square": "Bildirim alanı simgesi kare olmalıdır: genişliği ve yüksekliği aynı.",
+      "too_small": "Bildirim alanı simgesi en az 64 × 64 piksel olmalıdır.",
+      "too_large": "Bildirim alanı simgesi en fazla 1.024 × 1.024 piksel ve 64 KB olmalıdır."
+    },
     "notSet": "Ayarlanmadı — kuruluşlar ayrı ayrı yapılandırılır",
     "imageTooLarge": "Kodlamadan sonra resim çok büyük (maks. 400 KB). Daha küçük veya daha basit bir resim deneyin.",
     "readError": "Resim okunamadı. Lütfen farklı bir dosya deneyin.",
     "blobError": "Blob URL'leri geçicidir ve kaydedilemez. Bunun yerine dosyayı yükleyin.",
     "urlError": "URL desteklenmiyor. Bir https:// URL'si kullanın veya bir dosya yükleyin.",
+    "colorError": "#2563eb gibi bir onaltılık renk girin (3 veya 6 hane) ya da alanı boşaltın.",
     "primaryColor": "Ana Renk",
     "secondaryColor": "İkincil Renk",
     "theme": "Tema",
@@ -2408,6 +2423,8 @@
       "email": "Destek e-postası",
       "phone": "Destek telefonu",
       "welcomeMessage": "Hoş geldiniz mesajı",
+      "deviceContact": "Cihazlarda {{partnerName}} için iş ortağı ayarlarında tanımlanan destek iletişim bilgileri gösterilir.",
+      "deviceContactGeneric": "Cihazlarda iş ortağı ayarlarında tanımlanan destek iletişim bilgileri gösterilir.",
       "welcomeMessageHelp": "Portalda müşterinin ana sayfasının üstünde ve kuruluş doğrulanmış bir özel alan adı kullandığında portal oturum açma sayfasında gösterilir. Düz metin; satır sonları korunur.",
       "footerText": "Altbilgi metni",
       "footerTextHelp": "Müşteri portalının altında gösterilir ve bu kuruluşun fiyat tekliflerine ve faturalarına iş ortağı belge altbilgisi yerine basılır. İş ortağı altbilgisini basmak için boş bırakın.",
@@ -2956,6 +2973,7 @@
       "noPatchAgent": "Bu kuruluş için geçerli bir yama aracısı yok.",
       "actRecipientsUnreachable": "Seçilen bildirim rollerinin etkin üyesi yok, bu nedenle kimseye sorulamaz. Uygula modunu etkinleştirmeden önce üyesi olan bir rol seçin.",
       "invalidScriptIds": "Bir veya daha fazla betik bu aracı için yetkilendirilemiyor.",
+      "toolAllowlistTooLong": "Bu aracı en fazla {{max}} araç iznine sahip olabilir. {{selected}} tane seçtiniz. Bu aracının ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "scriptRejected": "Betik {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "bu aracının sahibinin görebildiği bir betik değil",
@@ -3081,6 +3099,12 @@
       "supervisedActionKeysFailed": "Politikayla karar verilebilecek işlem listesi yüklenemedi, bu nedenle gözetimsiz yetkilendirme şu anda değiştirilemiyor.",
       "ticketAutonomousWrites": "Otonom talep yazmaları",
       "ticketAutonomousWritesHint": "Yalnızca organizasyon geçersiz kılması — otonom talep yazmaları eylem modunu ve bu organizasyon düzeyindeki katılımı gerektirir",
+      "ticketWorkRuns": "Talep cihazlarını teşhis et",
+      "ticketWorkRunsHint": "Yalnızca organizasyon geçersiz kılması. Bir talebin cihazı doğrulandığında yardım masası aracısı bu cihazı okur ve bulgularını içeren özel bir not ekler. Onay olmadan hiçbir şeyi değiştirmez. Notları, talebin özel notlarını okuyabilen herkes tarafından görülebilir.",
+      "ticketReplyMode": "Müşteri yanıtları",
+      "ticketReplyModeDraft": "Bir teknisyenin göndereceği taslak",
+      "ticketReplyModeReview": "Bir teknisyen onayladıktan sonra yapay zekâ asistanı olarak gönder",
+      "ticketReplyModeHint": "Yalnızca organizasyon. Her yanıtı bir teknisyen onaylar. Müşteriye yanıtı bir yapay zekâ asistanının yazdığı bildirilir.",
       "alertCategories": "Uyarı kategorileri",
       "alertCategoriesHint": "Yalnızca şablon kategorisi burada listelenen uyarılar bu aracıyı uyandırır. Herhangi bir kategori için boş bırakın. Yama uyarıları \"patching\" taşır.",
       "alertCategoriesPlaceholder": "örn. patching, monitor",
@@ -3152,6 +3176,7 @@
         "needs_attention": "Dikkat gerektiriyor",
         "partial": "Kısmi",
         "no_action": "Eylem gerekmiyor",
+        "none": "Karar yok",
         "pending": "Bekliyor"
       },
       "triggers": {
@@ -4271,7 +4296,6 @@
         "manage_processes": "Süreçleri yönet",
         "manage_quotes": "Teklifleri yönet",
         "manage_recovery_keys": "Kurtarma anahtarlarını yönet",
-        "manage_saved_filters": "Kayıtlı filtreleri yönet",
         "manage_scheduled_tasks": "Zamanlanmış görevleri yönet",
         "manage_security_policies": "Güvenlik politikalarını yönet",
         "manage_security_recommendations": "Güvenlik önerilerini yönet",
@@ -4849,12 +4873,6 @@
           "list": "Kurtarma anahtarlarını listele",
           "rotate": "Bir kurtarma anahtarını döndür"
         },
-        "manage_saved_filters": {
-          "create": "Bir kayıtlı filtre oluştur",
-          "delete": "Bir kayıtlı filtreyi sil",
-          "get": "Kayıtlı filtre ayrıntıları",
-          "list": "Kayıtlı filtreleri listele"
-        },
         "manage_scheduled_tasks": {
           "disable": "Bir zamanlanmış görevi devre dışı bırak",
           "enable": "Bir zamanlanmış görevi etkinleştir",
@@ -5167,6 +5185,14 @@
       "operationsCount_other": "{{total}} işlemden {{selected}} tanesi",
       "capabilityCount_one": "{{count}} yetenek",
       "capabilityCount_other": "{{count}} yetenek",
+      "allowlistCapRefused_one": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
+      "allowlistCapRefused_other": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
+      "highImpactConfirm": {
+        "title": "“{{capability}}” yeteneğindeki işlemlere izin verilsin mi?",
+        "message_one": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
+        "message_other": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
+        "confirm": "İzin ver"
+      },
       "summary": {
         "shadow_one": "Cihaz, uyarı ve filo verilerini okur; {{capabilityPhrase}} kapsamında {{operations}} işlem önerebilir ({{breakdown}}); hiçbir şeyi gözetimsiz çalıştırmaz.",
         "shadow_other": "Cihaz, uyarı ve filo verilerini okur; {{capabilityPhrase}} kapsamında {{operations}} işlem önerebilir ({{breakdown}}); hiçbir şeyi gözetimsiz çalıştırmaz.",
@@ -5211,7 +5237,8 @@
         "patch": "Eksik yamaları incelemek için bir zamanlamaya göre veya manuel olarak tetiklendiğinde çalışır.",
         "helpdesk": "Bir talep oluşturulduğunda, ilk yanıtını aldığında veya çözüldü olarak işaretlendiğinde çalışır.",
         "maintenanceWindows": "Bakım pencerelerinin bitmesini bekler.",
-        "ticketWrites": "Bir teknisyeni beklemeden talep güncellemeleri yazar."
+        "ticketWrites": "Bir teknisyeni beklemeden talep güncellemeleri yazar.",
+        "ticketReplyReview": "Müşteri yanıtları, bir teknisyen onayladıktan sonra yapay zekâ asistanı olarak gönderilir"
       },
       "canRead": "{{scope}} için cihaz, uyarı ve filo verileri: envanter, metrikler, günlükler, yamalar, yedekler, talepler ve denetim geçmişi ({{count}} salt okunur araç, her zaman etkin).",
       "mayProposeNone": "Bu aracı henüz herhangi bir işlem önermiyor.",
@@ -8166,6 +8193,14 @@
         "invite": "Portal erişimi verilemedi.",
         "bulkInvite": "Seçilen kişilere portal erişimi verilemedi."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Onaylanmadı",
+      "confirm": "Onayla",
+      "confirmSelected": "Seçilen {{count}} kişiyi onayla",
+      "confirmed": "Kişi onaylandı",
+      "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
+      "failed": "Kişi onaylanamadı."
     }
   },
   "bulkContactImport": {
@@ -8694,7 +8729,8 @@
       "alert": "Uyarı",
       "manual": "Manuel",
       "api": "API",
-      "ai": "Yapay zeka"
+      "ai": "Yapay zeka",
+      "assist": "Breeze Assist üzerinden"
     },
     "priorities": {
       "low": "Düşük",
@@ -9289,6 +9325,21 @@
       "tenantNotProven": "Sağlama token'ı oluşturmadan önce bu kuruluşun Microsoft kiracısını kanıtlayın.",
       "limit": "Bu kuruluşta zaten iki etkin sağlama token'ı var. Önce birini iptal edin.",
       "notFound": "Bu sağlama token'ı artık yok."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Yapay zekâ yanıtı bildirimi",
+      "description": "Yapay zekâ asistanı olarak gönderilen her yanıt bu satırla biter. Önek sabittir; böylece müşteriler yanıtı bir yapay zekâ asistanının yazdığını her zaman bilir.",
+      "label": "Bildirim cümlesi",
+      "placeholder": "Şirketiniz rutin talepleri yanıtlamak için bir yapay zekâ asistanı kullanır. Ekibimize ulaşmak için bu iletiyi yanıtlayın.",
+      "orgNote": "Her organizasyon için geçerlidir",
+      "save": "Kaydet",
+      "lockedPrefix": "Yapay zekâ asistanı ·",
+      "invalid": "Bağlantı veya çift süslü parantez içermeyen, 20 ile 250 karakter arasında tek bir düz cümle girin.",
+      "saved": "Bildirim kaydedildi",
+      "saveError": "Bildirim kaydedilemedi",
+      "loadFailed": "Bildirim yüklenemedi"
     }
   }
 }

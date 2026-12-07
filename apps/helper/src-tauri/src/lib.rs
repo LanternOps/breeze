@@ -1,13 +1,20 @@
 mod app_shell;
 mod chrome;
 mod ipc;
+mod notify;
 mod requirements;
 mod single_instance;
+mod this_computer;
 mod timestamp;
+mod tray_icon;
+mod tray_menu;
 mod ui_context;
 mod workspace_open;
 
 use crate::ipc::token::HelperToken;
+use crate::ipc::token::{
+    credential_for_path, select_credential, CredentialKind, PrincipalState, PrincipalToken,
+};
 use futures_util::StreamExt;
 use reqwest::{header::HeaderMap, Client, Identity, Method};
 use serde::{Deserialize, Serialize};
@@ -285,10 +292,40 @@ struct HelperConfig {
     /// Runtime branding (BRZ-7567); absent = Breeze defaults. Validated on load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     branding: Option<ui_context::HelperBranding>,
+    /// Breeze Assist policy fields (#13240 W02), written by the agent
+    /// (agent/internal/helper/manager.go `Config`). Absent keys keep today's
+    /// behaviour: the assistant on, Home first, no notice, no links.
+    /// `assistant_enabled: false` turns off the assistant inside Assist only.
+    #[serde(default = "default_true")]
+    assistant_enabled: bool,
+    /// The tab the window opens on; anything Assist does not know reads as `home`.
+    #[serde(default = "default_first_tab")]
+    first_tab: String,
+    #[serde(default)]
+    first_run_notice: bool,
+    #[serde(default)]
+    custom_links: Vec<CustomLink>,
 }
+
+/// One extra tray link from the policy (https only; shown by #13240 W03).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CustomLink {
+    label: String,
+    url: String,
+}
+
+/// Tabs the window may open on (`packages/shared` `ASSIST_FIRST_TABS`).
+const ASSIST_FIRST_TABS: [&str; 4] = ["home", "assistant", "requests", "computer"];
+pub(crate) const MAX_CUSTOM_LINKS: usize = 8;
+pub(crate) const MAX_CUSTOM_LINK_LABEL: usize = 40;
+pub(crate) const MAX_CUSTOM_LINK_URL: usize = 500;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_first_tab() -> String {
+    "home".to_string()
 }
 
 impl Default for HelperConfig {
@@ -303,6 +340,10 @@ impl Default for HelperConfig {
             last_checkin: None,
             locale: None,
             branding: None,
+            assistant_enabled: true,
+            first_tab: default_first_tab(),
+            first_run_notice: false,
+            custom_links: Vec::new(),
         }
     }
 }
@@ -312,6 +353,11 @@ impl HelperConfig {
     fn sanitized(mut self) -> Self {
         self.branding = self.branding.take().and_then(ui_context::HelperBranding::sanitized);
         self.locale = self.locale.take().map(|l| chrome::sanitize_locale_tag(&l)).filter(|l| !l.is_empty());
+        if !ASSIST_FIRST_TABS.contains(&self.first_tab.as_str()) {
+            self.first_tab = default_first_tab();
+        }
+        self.custom_links.retain(CustomLink::valid);
+        self.custom_links.truncate(MAX_CUSTOM_LINKS);
         self
     }
 
@@ -519,6 +565,14 @@ fn helper_token() -> &'static HelperToken {
     HELPER_TOKEN.get_or_init(HelperToken::new)
 }
 
+/// The signed-in person's own credential (W04 #13240). In memory only; read
+/// only by `helper_fetch` through `select_credential`.
+static PRINCIPAL_TOKEN: OnceLock<PrincipalToken> = OnceLock::new();
+
+fn principal_token() -> &'static PrincipalToken {
+    PRINCIPAL_TOKEN.get_or_init(PrincipalToken::new)
+}
+
 /// Admits at most one IPC client driver at a time. The driver exits for good
 /// on a permanent broker reject (e.g. on Windows, Assist started outside the
 /// active console session); the slot lets Retry start a fresh one without ever
@@ -570,7 +624,7 @@ fn start_ipc_driver() -> bool {
     let desktop_ctx = ctx.desktop_ctx.clone();
     tauri::async_runtime::spawn(async move {
         let _guard = guard;
-        crate::ipc::client::run(token, stop, desktop_ctx).await;
+        crate::ipc::client::run(token, principal_token().clone(), stop, desktop_ctx).await;
     });
     true
 }
@@ -1275,6 +1329,51 @@ fn os_username() -> String {
     name
 }
 
+/// The signed-in OS account as Home and Welcome greet it (#13240 W01). Display
+/// text only: nothing on the server is keyed on it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OsAccount {
+    username: String,
+    real_name: Option<String>,
+}
+
+/// Longest real name kept (code points); longer ones are dropped, not cut.
+const MAX_REAL_NAME: usize = 120;
+
+/// The account with its real name, or `None` when the name is empty, equals
+/// the username, or is not plain single-line text.
+fn os_account_from(username: String, real_name: Option<String>) -> OsAccount {
+    let real_name = real_name
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty() && r.chars().count() <= MAX_REAL_NAME)
+        .filter(|r| !r.eq_ignore_ascii_case(&username))
+        .filter(|r| {
+            !r.chars().any(|c| {
+                c.is_control()
+                    || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+            })
+        });
+    OsAccount { username, real_name }
+}
+
+#[tauri::command]
+fn get_os_account(window: tauri::WebviewWindow) -> Result<OsAccount, String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    Ok(current_os_account())
+}
+
+/// The signed-in account (shared by Home's greeting and This computer).
+pub(crate) fn current_os_account() -> OsAccount {
+    let username = os_username();
+    // The real name is read only for the account whoami itself reports: when
+    // Assist runs as SYSTEM and the name came from the environment, the
+    // process's own real name is not that person's.
+    let own = whoami::username().map(|u| u == username).unwrap_or(false);
+    let real_name = if own { whoami::realname().ok() } else { None };
+    os_account_from(username, real_name)
+}
+
 #[tauri::command]
 fn get_helper_config(window: tauri::WebviewWindow) -> Result<HelperConfig, String> {
     crate::ipc::message::deny_message_window(window.label())?;
@@ -1473,6 +1572,66 @@ fn validate_portal_open_url(portal_url: &str, api_url: Option<&str>) -> Result<S
     Err("Portal URL must target an approved Breeze portal origin".to_string())
 }
 
+enum HelperSendError {
+    Url(String),
+    NoToken(String),
+    Request { error: reqwest::Error, url: String },
+}
+
+/// Send one API request with the credential `kind` calls for (see
+/// `select_credential`). When no credential may be used, nothing is sent.
+#[allow(clippy::too_many_arguments)]
+async fn send_helper_request(
+    client: Client,
+    method: Method,
+    url: reqwest::Url,
+    header_map: HeaderMap,
+    body: Option<String>,
+    kind: CredentialKind,
+    principal: &PrincipalToken,
+    device_token: impl FnOnce() -> Result<String, String>,
+) -> Result<reqwest::Response, HelperSendError> {
+    let request_url = url.to_string();
+    let token = select_credential(kind, principal, device_token).map_err(HelperSendError::NoToken)?;
+
+    let mut req_builder = client.request(method, url).headers(header_map);
+
+    // Set Authorization header last so it cannot be overridden.
+    req_builder = req_builder.header("Authorization", format!("Bearer {}", token));
+    drop(token);
+
+    if let Some(body) = body {
+        req_builder = req_builder.body(body);
+    }
+
+    req_builder
+        .send()
+        .await
+        .map_err(|error| HelperSendError::Request {
+            error,
+            url: request_url,
+        })
+}
+
+/// The server asked for the per-person credential on a personal route
+/// (`401 { code: 'principal_required' }`).
+fn is_principal_required(kind: CredentialKind, status: u16, body: &str) -> bool {
+    kind == CredentialKind::Principal
+        && status == 401
+        && serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(|c| c == "principal_required"))
+            .unwrap_or(false)
+}
+
+/// The per-person credential's state for the main window: status and the
+/// account name, never the value. Changes arrive as `principal-updated`.
+#[tauri::command]
+async fn principal_state(window: tauri::WebviewWindow) -> Result<PrincipalState, String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    Ok(principal_token().state())
+}
+
 #[tauri::command]
 async fn helper_fetch(
     app: AppHandle,
@@ -1543,11 +1702,13 @@ async fn helper_fetch(
         }
     }
 
-    enum SendError {
-        Url(String),
-        NoToken(String),
-        Request { error: reqwest::Error, url: String },
-    }
+    use HelperSendError as SendError;
+
+    // The credential is chosen by the path alone (W04 #13240): personal
+    // routes carry only the per-person credential, every other route only
+    // the device credential. The retry below re-reads the per-person
+    // credential, so one dropped in between is never sent.
+    let credential_kind = credential_for_path(&relative_path);
 
     // Construct the URL and request from the supplied state snapshot on every
     // call. The retry supplies a snapshot loaded after invalidation, so both
@@ -1568,24 +1729,17 @@ async fn helper_fetch(
             url.set_query(request_query.as_deref());
             let request_url = url.to_string();
             request_url_allowed(&api_url, &request_url).map_err(SendError::Url)?;
-            let token = select_bearer_token(ipc_token, file_token).map_err(SendError::NoToken)?;
-
-            let mut req_builder = client.request(method, url).headers(header_map);
-
-            // Set Authorization header last so it cannot be overridden.
-            req_builder = req_builder.header("Authorization", format!("Bearer {}", token));
-
-            if let Some(body) = body {
-                req_builder = req_builder.body(body);
-            }
-
-            req_builder
-                .send()
-                .await
-                .map_err(|error| SendError::Request {
-                    error,
-                    url: request_url,
-                })
+            send_helper_request(
+                client,
+                method,
+                url,
+                header_map,
+                body,
+                credential_kind,
+                principal_token(),
+                || select_bearer_token(ipc_token, file_token),
+            )
+            .await
         }
     };
 
@@ -1714,6 +1868,12 @@ async fn helper_fetch(
             .await
             .map_err(|e| format!("Failed to read response body: {}", e))?;
 
+        if is_principal_required(credential_kind, status, &body) {
+            // From now on personal routes wait for the per-person credential.
+            principal_token().note_principal_required();
+            let _ = app.emit("principal-updated", principal_token().state());
+        }
+
         Ok(HelperFetchResponse {
             status,
             headers: resp_headers,
@@ -1748,23 +1908,8 @@ fn uuid_v4() -> String {
 // Tray menu builder
 // ---------------------------------------------------------------------------
 
-/// Tray menu item ids, in display order. The tray icon itself is always drawn
-/// (#8138) — it is the only way back to a window that starts hidden, and on
-/// Linux (appindicator) left-click does not fire, so "Open Breeze Assist" is
-/// unconditional. There is deliberately no "Exit": the agent's session watcher
-/// respawns an exited helper within ~30s, so Exit only made the window return.
-fn tray_menu_item_ids(config: &HelperConfig) -> Vec<&'static str> {
-    let mut ids = vec!["open_assist"];
-    if config.show_request_support {
-        ids.push("request_support");
-    }
-    if config.show_open_portal {
-        ids.push("open_portal");
-    }
-    if config.show_device_info {
-        ids.push("device_info");
-    }
-    ids
+fn tray_reload_baseline(rendered: &HelperConfig) -> String {
+    serde_norway::to_string(rendered).unwrap_or_default()
 }
 
 /// Native title of the main window: the branded product name, else the
@@ -1774,29 +1919,6 @@ fn main_window_title() -> String {
     match cfg.branding.as_ref().and_then(|b| b.display_name.clone()) {
         Some(name) => name,
         None => ui_context::catalog_string("native.main.title", cfg.ui_locale()),
-    }
-}
-
-/// A tray entry's text: the session-locale catalog string, with the approved
-/// identity slots (product, support and portal labels) taken from branding.
-/// Entry meaning never changes: only the name on it does.
-fn tray_menu_label(id: &str, config: &HelperConfig) -> String {
-    let locale = config.ui_locale();
-    let branding = config.branding.as_ref();
-    let text = |key: &str| ui_context::catalog_string(key, locale);
-    match id {
-        "open_assist" => match branding.and_then(|b| b.display_name.as_deref()) {
-            Some(name) => ui_context::catalog_string("tray.openAssistNamed", locale).replace("{name}", name),
-            None => text("tray.openAssist"),
-        },
-        "request_support" => branding
-            .and_then(|b| b.support_label.clone())
-            .unwrap_or_else(|| text("tray.requestSupport")),
-        "open_portal" => branding
-            .and_then(|b| b.portal_label.clone())
-            .unwrap_or_else(|| text("tray.openPortal")),
-        "device_info" => text("tray.deviceInfo"),
-        _ => String::new(),
     }
 }
 
@@ -1812,15 +1934,6 @@ fn chat_menu_label(summary: &crate::ipc::chat::TraySummary) -> Option<String> {
     })
 }
 
-fn chat_tooltip(summary: &crate::ipc::chat::TraySummary) -> String {
-    let base = format!("Breeze Assist v{}", env!("CARGO_PKG_VERSION"));
-    match summary.total_unread {
-        0 => base,
-        1 => format!("{base} - 1 unread chat message"),
-        n => format!("{base} - {n} unread chat messages"),
-    }
-}
-
 fn chat_summary(app: &AppHandle) -> crate::ipc::chat::TraySummary {
     app.try_state::<std::sync::Arc<crate::ipc::chat::ChatBridge>>()
         .map(|b| b.tracker().summary())
@@ -1832,16 +1945,9 @@ fn chat_summary(app: &AppHandle) -> crate::ipc::chat::TraySummary {
 pub(crate) fn refresh_chat_tray(app: &AppHandle) {
     let summary = chat_summary(app);
     let Some(tray) = app.tray_by_id("main") else { return };
-    let _ = tray.set_tooltip(Some(&chat_tooltip(&summary)));
+    let tooltip = tray_menu::tray_tooltip(&load_helper_config(), summary.total_unread);
+    let _ = tray.set_tooltip(Some(&tooltip));
     refresh_tray_menu(app);
-}
-
-/// The tray's Notifications entry (#10190): hidden while the list is empty;
-/// "(N)" is the number of entries. Windows 11 hides most tray icons in the
-/// overflow, so the on-screen card, not this entry, is what people rely on.
-/// The label is the shared catalog's `chrome.notificationsCount` (W03).
-fn notifications_menu_label(count: usize, locale: &str) -> Option<String> {
-    (count > 0).then(|| chrome::chrome_string("chrome.notificationsCount", locale, &[("count", &count.to_string())]))
 }
 
 /// The tray's language: the last branding sync's locale, else the OS UI
@@ -1899,24 +2005,64 @@ fn open_chat_from_tray(app: &AppHandle) {
     }
 }
 
+/// What the tray shows beside the config: the chat entry (#8743), the
+/// notification list (#10190; hidden while empty, "(N)" entries; Windows 11
+/// hides most tray icons in the overflow, so the on-screen card is what
+/// people rely on) and the open request count (W08 Task 35 counts them).
+fn tray_extras(app: &AppHandle) -> tray_menu::TrayExtras {
+    tray_menu::TrayExtras {
+        chat_label: chat_menu_label(&chat_summary(app)),
+        notifications: notification_list_len(app),
+        open_requests: 0,
+        notifications_locale: tray_locale(app),
+    }
+}
+
+/// The custom links of the tray menu as it was last built, so a click opens
+/// the link its item was labelled with (`tray_menu::custom_link_target`).
+#[derive(Default)]
+struct TrayLinks(std::sync::Mutex<Vec<tray_menu::LinkSnapshot>>);
+
 fn build_tray_menu(
     app: &AppHandle,
     config: &HelperConfig,
 ) -> Result<tauri::menu::Menu<tauri::Wry>, tauri::Error> {
     let mut builder = MenuBuilder::new(app);
-    if let Some(label) = chat_menu_label(&chat_summary(app)) {
-        let item = MenuItemBuilder::with_id("open_chat", label).build(app)?;
+    for (id, label) in tray_menu::tray_menu_entries(config, &tray_extras(app)) {
+        let item = MenuItemBuilder::with_id(id, tray_menu::menu_label(&label)).build(app)?;
         builder = builder.item(&item);
     }
-    if let Some(label) = notifications_menu_label(notification_list_len(app), tray_locale(app)) {
-        let item = MenuItemBuilder::with_id("notifications", label).build(app)?;
-        builder = builder.item(&item);
+    let menu = builder.build()?;
+    if app.try_state::<TrayLinks>().is_none() {
+        app.manage(TrayLinks::default());
     }
-    for id in tray_menu_item_ids(config) {
-        let item = MenuItemBuilder::with_id(id, tray_menu_label(id, config)).build(app)?;
-        builder = builder.item(&item);
+    if let Some(links) = app.try_state::<TrayLinks>() {
+        *links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = tray_menu::custom_link_snapshot(config);
     }
-    builder.build()
+    Ok(menu)
+}
+
+/// A custom tray link (#9849): the user's own click. It opens only when the
+/// link its item was labelled with is still a valid link of the config as it
+/// is now (the agent may have rewritten it since the menu was built), and
+/// only through the shell `open` call. Otherwise nothing opens and the menu
+/// is rebuilt from the current config.
+fn open_custom_link(app: &AppHandle, id: &str) {
+    let snapshot = app
+        .try_state::<TrayLinks>()
+        .map(|links| links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
+        .unwrap_or_default();
+    match tray_menu::custom_link_target(&snapshot, &load_helper_config(), id) {
+        Some(url) => {
+            if let Err(e) = tauri_plugin_shell::ShellExt::shell(app).open(&url, None::<open::Program>) {
+                log_helper_error(&format!("[helper] Custom link could not be opened: {}", e));
+            }
+        }
+        None => {
+            log_helper_error(&format!("[helper] Custom link {} is not in the current config; menu rebuilt", id));
+            refresh_tray_menu(app);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1945,6 +2091,9 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // The first-run notice (#13240 W03), raised from Rust only: the
+        // capabilities grant the webviews no notification permission.
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
@@ -1960,9 +2109,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_agent_config,
             helper_fetch,
+            principal_state,
             hide_window,
             minimize_window,
             get_os_username,
+            get_os_account,
+            this_computer::get_this_computer,
             get_helper_config,
             get_ui_context,
             update_chat_active,
@@ -2084,11 +2236,8 @@ pub fn run() {
             // Load initial config and build tray context menu
             let config = load_helper_config();
             if let Some(tray) = app.tray_by_id("main") {
-                // Set tray tooltip with version
-                let _ = tray.set_tooltip(Some(&format!(
-                    "Breeze Assist v{}",
-                    env!("CARGO_PKG_VERSION")
-                )));
+                // "{display name} Support", else "Breeze Assist" (spec §7).
+                let _ = tray.set_tooltip(Some(&tray_menu::tray_tooltip(&config, 0)));
 
                 // Build and set the context menu (shown on right-click)
                 match build_tray_menu(&handle, &config) {
@@ -2122,7 +2271,15 @@ pub fn run() {
             // Handle menu item clicks
             let menu_handle = handle.clone();
             app.on_menu_event(move |app_handle, event| match event.id().as_ref() {
-                "open_assist" | "request_support" => {
+                "open_assist" | "my_requests" => {
+                    show_window(&menu_handle);
+                }
+                // Until the Requests tab exists (W05 Task 26), "Send a
+                // request" opens the assistant.
+                "send_request" => {
+                    if let Err(e) = menu_handle.emit("show-assistant", ()) {
+                        eprintln!("[helper] Failed to emit show-assistant: {}", e);
+                    }
                     show_window(&menu_handle);
                 }
                 // Endpoint live chat (#8743): the user asked for the chat window.
@@ -2161,27 +2318,42 @@ pub fn run() {
                         }
                     }
                 }
-                "device_info" => {
+                "this_computer" => {
                     if let Err(e) = menu_handle.emit("show-device-info", ()) {
                         eprintln!("[helper] Failed to emit show-device-info: {}", e);
                     }
                     show_window(&menu_handle);
                 }
+                id if id.starts_with("link_") => open_custom_link(app_handle, id),
                 _ => {}
             });
 
             // Periodic config reload — rebuild tray menu every 60s on config change
             let reload_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                let mut last_config =
-                    serde_norway::to_string(&load_helper_config()).unwrap_or_default();
+                // Start from the snapshot used to build the menu above.
+                let mut last_config = tray_reload_baseline(&config);
+                let mut last_first_run_notice = config.first_run_notice;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    // The partner's tray icon gives way to the Breeze icon once
+                    // the agent connection has been away for five minutes.
+                    if let Some(prompts) = reload_handle.try_state::<std::sync::Arc<crate::ipc::prompt::PromptBridge>>() {
+                        prompts.lapse_tray_icon(std::time::Instant::now());
+                    }
                     let new_config = load_helper_config();
+                    // The first-run notice follows the setting: turned on while
+                    // Assist runs, it is raised now (still once per account).
+                    if notify::first_run_notice_turned_on(last_first_run_notice, new_config.first_run_notice) {
+                        notify::spawn_first_run_notice(&reload_handle, true);
+                    }
+                    last_first_run_notice = new_config.first_run_notice;
                     let new_yaml = serde_norway::to_string(&new_config).unwrap_or_default();
                     if new_yaml != last_config {
                         eprintln!("[helper] Config changed, rebuilding tray menu");
                         if let Some(tray) = reload_handle.tray_by_id("main") {
+                            let unread = chat_summary(&reload_handle).total_unread;
+                            let _ = tray.set_tooltip(Some(&tray_menu::tray_tooltip(&new_config, unread)));
                             match build_tray_menu(&reload_handle, &new_config) {
                                 Ok(menu) => {
                                     if let Err(e) = tray.set_menu(Some(menu)) {
@@ -2233,7 +2405,19 @@ pub fn run() {
             // relabels the tray (#10190 W03).
             let identity_app = app.handle().clone();
             prompts.set_identity_notifier(move || crate::ipc::desktop::publish_prompt_identity(&identity_app));
+            // Every applied branding sync sets the tray icon: the partner's,
+            // or the Breeze icon (#13240 W03). Assist keeps no branding across
+            // a restart, so the tray starts on the Breeze icon from
+            // tauri.conf.json until the agent's first sync of the session.
+            let tray_icon_app = app.handle().clone();
+            prompts.set_tray_icon_notifier(move |png| tray_icon::apply_tray_icon(&tray_icon_app, png));
             app.manage(prompts.clone());
+            // A click on a notice shows the main window on Welcome. Registered
+            // before any notice is raised, or the click is not reported.
+            notify::register_notice_click(app.handle());
+            // Once per OS account, when the policy turns it on; it waits for
+            // the MSP's name and never opens a window (#13240 W03).
+            notify::spawn_first_run_notice(app.handle(), load_helper_config().first_run_notice);
             let desktop_ctx = crate::ipc::client::DesktopCtx {
                 app: app.handle().clone(),
                 bridge,
@@ -2253,6 +2437,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            // The per-person credential is dropped (and zeroed) on exit.
+            if matches!(_event, tauri::RunEvent::Exit) {
+                principal_token().clear();
+            }
             #[cfg(target_os = "macos")]
             match _event {
                 // Re-opening the app from Finder while it runs hidden in the
@@ -2275,6 +2463,180 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tray entry's label from the menu builder's pure half.
+    fn tray_label(id: &str, cfg: &HelperConfig) -> String {
+        tray_menu::tray_menu_entries(cfg, &tray_menu::TrayExtras::default())
+            .into_iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, l)| l)
+            .unwrap_or_default()
+    }
+
+    fn tray_ids(cfg: &HelperConfig) -> Vec<&'static str> {
+        tray_menu::tray_menu_entries(cfg, &tray_menu::TrayExtras::default())
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn notifications_label(count: usize, locale: &'static str) -> Option<String> {
+        let extras = tray_menu::TrayExtras { notifications: count, notifications_locale: locale, ..Default::default() };
+        tray_menu::tray_menu_entries(&HelperConfig::default(), &extras)
+            .into_iter()
+            .find(|(id, _)| *id == "notifications")
+            .map(|(_, l)| l)
+    }
+
+    // --- W04 (#13240): the per-person credential in helper_fetch ---
+
+    /// A one-request-per-connection HTTP server that records each request's
+    /// Authorization header and answers `status` with `body`.
+    async fn fake_server(
+        status: u16,
+        body: &'static str,
+    ) -> (std::net::SocketAddr, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf).to_string();
+                let auth = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("authorization: ").or_else(|| l.strip_prefix("Authorization: ")))
+                    .unwrap_or("")
+                    .to_string();
+                log.lock().unwrap().push(auth);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        (addr, seen)
+    }
+
+    async fn fetch(
+        addr: std::net::SocketAddr,
+        path: &str,
+        principal: &PrincipalToken,
+    ) -> Result<reqwest::Response, String> {
+        let url = reqwest::Url::parse(&format!("http://{addr}{path}")).unwrap();
+        send_helper_request(
+            Client::new(),
+            Method::GET,
+            url,
+            HeaderMap::new(),
+            None,
+            credential_for_path(path),
+            principal,
+            || Ok("brz_device".to_string()),
+        )
+        .await
+        .map_err(|e| match e {
+            HelperSendError::Url(m) | HelperSendError::NoToken(m) => m,
+            HelperSendError::Request { error, .. } => error.to_string(),
+        })
+    }
+
+    const PERSONAL: [&str; 3] = [
+        "/api/v1/helper/chat/sessions",
+        "/api/v1/helper/chat/sessions/s1/messages",
+        "/api/v1/helper/screenshots",
+    ];
+
+    #[tokio::test]
+    async fn personal_route_without_principal_token_sends_no_request() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        // Delivered then cleared (clear frame / disconnect), and refused by
+        // the server: neither may fall back to the device credential.
+        let cleared = PrincipalToken::new();
+        cleared.set("brz_p_x".into(), "2999-01-01T00:00:00Z", "Dana".into());
+        cleared.clear();
+        let required = PrincipalToken::new();
+        required.note_principal_required();
+        let expired = PrincipalToken::new();
+        expired.set("brz_p_x".into(), "2001-01-01T00:00:00Z", "Dana".into());
+        for principal in [&cleared, &required, &expired] {
+            for path in PERSONAL {
+                let r = fetch(addr, path, principal).await;
+                assert_eq!(r.err().as_deref(), Some(crate::ipc::token::PRINCIPAL_UNAVAILABLE), "{path}");
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(seen.lock().unwrap().is_empty(), "requests reached the server: {:?}", seen.lock().unwrap());
+    }
+
+    #[tokio::test]
+    async fn each_route_carries_only_its_own_credential() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        let principal = PrincipalToken::new();
+        principal.set("brz_p_live".into(), "2999-01-01T00:00:00Z", "Dana".into());
+        for path in PERSONAL {
+            fetch(addr, path, &principal).await.unwrap();
+        }
+        for path in ["/api/v1/helper/config", "/api/v1/helper/device-info"] {
+            fetch(addr, path, &principal).await.unwrap();
+        }
+        let got = seen.lock().unwrap().clone();
+        assert_eq!(
+            got,
+            vec![
+                "Bearer brz_p_live", "Bearer brz_p_live", "Bearer brz_p_live",
+                "Bearer brz_device", "Bearer brz_device",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn not_supported_keeps_the_device_credential_on_personal_routes() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        let principal = PrincipalToken::new();
+        fetch(addr, "/api/v1/helper/chat/sessions", &principal).await.unwrap();
+        assert_eq!(seen.lock().unwrap().clone(), vec!["Bearer brz_device"]);
+    }
+
+    #[test]
+    fn principal_required_is_read_only_from_a_401_on_a_personal_route() {
+        let body = r#"{"code":"principal_required"}"#;
+        assert!(is_principal_required(CredentialKind::Principal, 401, body));
+        assert!(!is_principal_required(CredentialKind::Principal, 403, body));
+        assert!(!is_principal_required(CredentialKind::Device, 401, body));
+        assert!(!is_principal_required(CredentialKind::Principal, 401, r#"{"error":"Invalid agent credentials"}"#));
+        assert!(!is_principal_required(CredentialKind::Principal, 401, "not json"));
+    }
+
+    /// The per-person credential is read in exactly one place, and no command
+    /// or event can carry it: the value is never handed to the webview.
+    #[test]
+    fn principal_value_is_read_only_by_send_helper_request() {
+        let lib = include_str!("lib.rs");
+        let prod = &lib[..lib.find("\nmod tests {").expect("tests")];
+        assert_eq!(prod.matches("select_credential(").count(), 1, "one reader");
+        let send = &prod[prod.find("async fn send_helper_request").expect("send fn")..];
+        let send = &send[..send.find("\n}\n").unwrap()];
+        assert!(send.contains("select_credential("), "the reader is send_helper_request");
+        // principal_state returns status and name only.
+        let cmd = &prod[prod.find("async fn principal_state").expect("command")..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        assert!(cmd.contains("-> Result<PrincipalState, String>"), "{cmd}");
+        // Dropped on exit.
+        let run = &prod[prod.find(".run(|_app, _event|").expect("run loop")..];
+        let exit = run.find("RunEvent::Exit)").expect("exit arm");
+        assert!(run[exit..exit + 120].contains("principal_token().clear()"), "the exit path clears the credential");
+    }
 
     // #7550: Assist must trust the OS certificate store (self-hosted servers
     // on a private CA installed in LocalMachine\Root / keychain / system
@@ -2421,6 +2783,57 @@ mod tests {
         assert!(cfg.show_request_support);
     }
 
+    // #13240 W02: the Assist policy fields the agent writes
+    // (agent/internal/helper/manager.go `Config`). A config without them
+    // (an older agent or server) keeps today's behaviour.
+    #[test]
+    fn helper_config_defaults_new_fields() {
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>("portal_url: https://p.example\n")
+            .expect("parse a config without the Assist fields")
+            .sanitized();
+        assert!(cfg.assistant_enabled, "the assistant is on by default");
+        assert_eq!(cfg.first_tab, "home");
+        assert!(!cfg.first_run_notice, "the first-run notice is off by default");
+        assert!(cfg.custom_links.is_empty());
+        assert_eq!(HelperConfig::default().first_tab, "home");
+        assert!(HelperConfig::default().assistant_enabled);
+
+        let yaml = "assistant_enabled: false\nfirst_tab: computer\nfirst_run_notice: true\ncustom_links:\n  - label: Portal\n    url: https://portal.example.test\n";
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>(yaml).unwrap().sanitized();
+        assert!(!cfg.assistant_enabled);
+        assert_eq!(cfg.first_tab, "computer");
+        assert!(cfg.first_run_notice);
+        assert_eq!(cfg.custom_links.len(), 1);
+        assert_eq!(cfg.custom_links[0].label, "Portal");
+
+        // A value Assist does not know falls back to its default; a bad link is dropped.
+        let yaml = "first_tab: files\ncustom_links:\n  - label: Bad\n    url: http://plain.example.test\n  - label: ''\n    url: https://x.example.test\n";
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>(yaml).unwrap().sanitized();
+        assert_eq!(cfg.first_tab, "home");
+        assert!(cfg.custom_links.is_empty());
+
+        // The webview reads these keys from get_helper_config.
+        let json = serde_json::to_value(HelperConfig::default()).unwrap();
+        assert_eq!(json["assistant_enabled"], true);
+        assert_eq!(json["first_tab"], "home");
+    }
+
+    #[test]
+    fn tray_reload_uses_the_config_rendered_at_startup() {
+        let mut rendered = HelperConfig {
+            show_device_info: false,
+            portal_url: Some("https://before.example.test".into()),
+            ..HelperConfig::default()
+        };
+        let baseline = tray_reload_baseline(&rendered);
+        let snapshot: HelperConfig = serde_norway::from_str(&baseline).unwrap();
+        assert!(!snapshot.show_device_info);
+        assert_eq!(snapshot.portal_url, rendered.portal_url);
+
+        rendered.portal_url = Some("https://after.example.test".into());
+        assert_ne!(tray_reload_baseline(&rendered), baseline);
+    }
+
     // #8487: the YAML crate was swapped (serde_yaml -> serde_norway). Pin the
     // on-disk format the helper writes (status file) and the config it
     // re-serialises for change detection, so a future swap can't silently
@@ -2478,9 +2891,10 @@ mod tests {
         assert!(!out.contains("locale") && !out.contains("branding"), "unset fields are not written: {out}");
         // An unbranded session is Breeze: default title and tray labels.
         let cfg = cfg.sanitized();
-        assert_eq!(tray_menu_label("request_support", &cfg), "Request Support");
-        assert_eq!(tray_menu_label("open_portal", &cfg), "Open Breeze Portal");
-        assert_eq!(tray_menu_label("open_assist", &cfg), "Open Breeze Assist");
+        let cfg = HelperConfig { locale: Some("en".into()), ..cfg };
+        assert_eq!(tray_label("send_request", &cfg), "Send a request");
+        assert_eq!(tray_label("open_portal", &cfg), "Open Breeze Portal");
+        assert_eq!(tray_label("open_assist", &cfg), "Open Breeze Assist");
     }
 
     #[test]
@@ -2498,11 +2912,31 @@ mod tests {
     fn branding_fills_only_identity_slots_in_the_tray() {
         let cfg: HelperConfig = serde_norway::from_str(BRANDED_YAML).unwrap();
         let cfg = cfg.sanitized();
-        assert_eq!(tray_menu_label("request_support", &cfg), "Get help");
-        assert_eq!(tray_menu_label("open_assist", &cfg), "Abrir Example Assist");
+        assert_eq!(tray_label("send_request", &cfg), "Get help");
+        assert_eq!(tray_label("open_assist", &cfg), "Abrir Example Assist");
         // No portal_label set: localized default, not the Breeze English one.
-        assert_eq!(tray_menu_label("open_portal", &cfg), "Abrir o portal do Breeze");
-        assert_eq!(tray_menu_label("device_info", &cfg), "Informações do dispositivo");
+        assert_eq!(tray_label("open_portal", &cfg), "Abrir o portal do Breeze");
+        assert_eq!(tray_label("this_computer", &cfg), "Este computador");
+    }
+
+    #[test]
+    fn os_account_drops_real_name_equal_to_username() {
+        let a = os_account_from("dana".into(), Some("Dana".into()));
+        assert_eq!(a.username, "dana");
+        assert_eq!(a.real_name, None, "case-insensitive match is the same name");
+        let b = os_account_from("dlopez".into(), Some("  Dana Lopez ".into()));
+        assert_eq!(b.real_name.as_deref(), Some("Dana Lopez"));
+        assert_eq!(os_account_from("dana".into(), Some("   ".into())).real_name, None);
+        assert_eq!(os_account_from("dana".into(), None).real_name, None);
+    }
+
+    #[test]
+    fn os_account_drops_a_real_name_that_is_not_plain_text() {
+        for bad in ["Dana\nLopez", "Dana\u{202E}Lopez", "Dana\u{0}", "Dana\u{061C}Lopez", "Dana\u{00AD}", "Dana\u{180E}", &"x".repeat(121)] {
+            assert_eq!(os_account_from("dana".into(), Some(bad.into())).real_name, None, "{bad:?}");
+        }
+        let json = serde_json::to_value(os_account_from("dlopez".into(), Some("Dana Lopez".into()))).unwrap();
+        assert_eq!(json, serde_json::json!({ "username": "dlopez", "realName": "Dana Lopez" }));
     }
 
     #[test]
@@ -2835,15 +3269,15 @@ mod tests {
 
     #[test]
     fn tray_notifications_entry_hidden_while_the_list_is_empty() {
-        assert_eq!(notifications_menu_label(0, "en"), None);
-        assert_eq!(notifications_menu_label(1, "en").as_deref(), Some("Notifications (1)"));
-        assert_eq!(notifications_menu_label(12, "en").as_deref(), Some("Notifications (12)"));
-        // The static ids are untouched: the entry is added dynamically.
-        assert!(!tray_menu_item_ids(&HelperConfig::default()).contains(&"notifications"));
+        assert_eq!(notifications_label(0, "en"), None);
+        assert_eq!(notifications_label(1, "en").as_deref(), Some("Notifications (1)"));
+        assert_eq!(notifications_label(12, "en").as_deref(), Some("Notifications (12)"));
+        assert!(!tray_ids(&HelperConfig::default()).contains(&"notifications"));
         let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
-        let start = lib.find("fn build_tray_menu(").unwrap();
+        let start = lib.find("fn tray_extras(").unwrap();
         let end = lib[start..].find("\n}\n").map(|i| i + start).unwrap();
-        assert!(lib[start..end].contains("notifications_menu_label(notification_list_len(app), tray_locale(app))"));
+        assert!(lib[start..end].contains("notifications: notification_list_len(app)"));
+        assert!(lib[start..end].contains("notifications_locale: tray_locale(app)"));
         // W04: the count is the one list, prompts and message cards together.
         let start = lib.find("fn notification_list_len(").unwrap();
         let end = lib[start..].find("\n}\n").map(|i| i + start).unwrap();
@@ -2867,9 +3301,13 @@ mod tests {
             ("chrome.rs", prod_of(include_str!("chrome.rs"))),
             ("requirements.rs", prod_of(include_str!("requirements.rs"))),
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
+            ("this_computer.rs", prod_of(include_str!("this_computer.rs"))),
             ("timestamp.rs", prod_of(include_str!("timestamp.rs"))),
+            ("tray_icon.rs", prod_of(include_str!("tray_icon.rs"))),
+            ("tray_menu.rs", prod_of(include_str!("tray_menu.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
+            ("notify.rs", prod_of(include_str!("notify.rs"))),
             ("ipc/mod.rs", prod_of(include_str!("ipc/mod.rs"))),
             ("ipc/caller_verify.rs", prod_of(include_str!("ipc/caller_verify.rs"))),
             ("ipc/chat.rs", prod_of(include_str!("ipc/chat.rs"))),
@@ -3039,10 +3477,10 @@ mod tests {
     // of the last branding sync, else the OS UI language, else en.
     #[test]
     fn tray_notifications_label_is_localized() {
-        assert_eq!(notifications_menu_label(3, "de-DE").as_deref(), Some("Benachrichtigungen (3)"));
-        assert_eq!(notifications_menu_label(2, "pt-BR").as_deref(), Some("Notificações (2)"));
-        assert_eq!(notifications_menu_label(1, "xx").as_deref(), Some("Notifications (1)"));
-        assert_eq!(notifications_menu_label(0, "de-DE"), None);
+        assert_eq!(notifications_label(3, "de-DE").as_deref(), Some("Benachrichtigungen (3)"));
+        assert_eq!(notifications_label(2, "pt-BR").as_deref(), Some("Notificações (2)"));
+        assert_eq!(notifications_label(1, "en").as_deref(), Some("Notifications (1)"));
+        assert_eq!(notifications_label(0, "de-DE"), None);
         // A synced locale wins; without one the OS language is negotiated.
         assert_eq!(tray_locale_from(Some("tr-TR"), "de-AT"), "tr-TR");
         assert_eq!(tray_locale_from(None, "de-AT"), "de-DE");
@@ -3089,7 +3527,11 @@ mod tests {
         let lib = prod_of(include_str!("lib.rs"));
         let setup = &lib[lib.find("let prompts = std::sync::Arc::new(crate::ipc::prompt::PromptBridge::default());").unwrap()..];
         let setup = &setup[..setup.find("app.manage(prompts.clone());").unwrap()];
+        // Code only: a name in a comment does not count as wiring.
+        let setup: String = setup.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n");
         assert!(setup.contains("set_identity_notifier(") && setup.contains("publish_prompt_identity("));
+        // ... and its tray-icon notifier to the tray (#13240 W03).
+        assert!(setup.contains("set_tray_icon_notifier(") && setup.contains("tray_icon::apply_tray_icon("));
         // The card capability text names the identity command and notice.
         let cap = include_str!("../capabilities/prompt-card.json");
         assert!(cap.contains("get_prompt_identity") && cap.contains("prompt-identity-updated"));
@@ -3259,6 +3701,7 @@ mod tests {
                 Some(("workspace_open", name)) => {
                     (prod_of(include_str!("workspace_open.rs")), name)
                 }
+                Some(("this_computer", name)) => (prod_of(include_str!("this_computer.rs")), name),
                 Some((module, _)) => panic!(
                     "{cmd}: command module `{module}` is unknown to this test; add its source here"
                 ),
@@ -3390,13 +3833,13 @@ mod tests {
         assert_eq!(chat_menu_label(&one).as_deref(), Some("Open chat"));
         let three = TraySummary { total_unread: 3, target: Some("a".into()), has_open: true };
         assert_eq!(chat_menu_label(&three).as_deref(), Some("Open chat (3)"));
-        assert!(chat_tooltip(&three).contains("3 unread chat messages"));
-        assert!(chat_tooltip(&TraySummary { total_unread: 1, ..TraySummary::default() }).contains("1 unread chat message"));
-        assert!(!chat_tooltip(&TraySummary::default()).contains("unread"));
+        let cfg = HelperConfig::default();
+        assert!(tray_menu::tray_tooltip(&cfg, three.total_unread).contains("3 unread chat messages"));
+        assert!(tray_menu::tray_tooltip(&cfg, 1).contains("1 unread chat message"));
+        assert!(!tray_menu::tray_tooltip(&cfg, 0).contains("unread"));
         // #11718: the tooltip names the product "Breeze Assist" (install identity stays "Breeze Helper").
-        assert!(chat_tooltip(&TraySummary::default()).starts_with("Breeze Assist v"));
-        // The static menu ids are untouched: the chat entry is added dynamically.
-        assert!(!tray_menu_item_ids(&HelperConfig::default()).contains(&"open_chat"));
+        assert_eq!(tray_menu::tray_tooltip(&cfg, 0), "Breeze Assist");
+        assert!(!tray_ids(&cfg).contains(&"open_chat"));
     }
 
     // #8743: a chat never raises the main Assist window, and the only chat
@@ -3455,16 +3898,8 @@ mod tests {
     #[test]
     fn tray_menu_has_no_exit_item() {
         let all_on = HelperConfig::default();
-        let ids = tray_menu_item_ids(&all_on);
-        assert_eq!(
-            ids,
-            vec![
-                "open_assist",
-                "request_support",
-                "open_portal",
-                "device_info"
-            ]
-        );
+        let ids = tray_ids(&all_on);
+        assert_eq!(ids, vec!["open_assist", "send_request", "this_computer", "open_portal"]);
 
         let all_off = HelperConfig {
             show_open_portal: false,
@@ -3474,7 +3909,7 @@ mod tests {
         };
         // The window starts hidden, and on Linux (appindicator) the menu is the
         // only way in — so "Open" survives even with every policy item off.
-        assert_eq!(tray_menu_item_ids(&all_off), vec!["open_assist"]);
+        assert_eq!(tray_ids(&all_off), vec!["open_assist"]);
     }
 
     #[test]

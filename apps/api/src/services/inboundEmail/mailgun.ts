@@ -1,7 +1,14 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { HonoRequest } from 'hono';
 import { parseMailboxes, parseSingleMailbox } from './addressParse';
-import { dmarcAuthenticatedDomain, isHeloSpfClause, leadingAuthservId, parseAuthClausesOrNull, stampsUnreadableReason } from './authenticationResults';
+import {
+  dmarcAuthenticatedDomain,
+  leadingAuthservId,
+  parseAuthClausesOrNull,
+  splitAuthClauses,
+  stampsUnreadableReason,
+  type AuthClause,
+} from './authenticationResults';
 import { getConfig } from '../../config/validate';
 import { BREEZE_OUTBOUND_HEADER } from '../emailDomains/outboundMarker';
 import type {
@@ -82,6 +89,8 @@ export function normalizeMailgunForm(b: Record<string, string>): NormalizedInbou
     envelopeRequired: true,
     dkimSignatures: parseHeaderAll(b['message-headers'], 'DKIM-Signature'),
   });
+  const stamp = providerStamp(b['message-headers']);
+  const consulted = unreadable ?? (stamp.kind === 'unreadable' ? PROVIDER_STAMP_UNREADABLE : null);
   const envelopeNull = b.sender !== undefined && ['', '<>'].includes(b.sender.trim());
   const returnPath = returnPathHeader ?? (envelopeNull ? '<>' : undefined);
   return {
@@ -111,10 +120,10 @@ export function normalizeMailgunForm(b: Record<string, string>): NormalizedInbou
     // field and any From in message-headers), not against `from` above, so it
     // refuses a header that could name a mailbox on another domain.
     senderAuth: unreadable === null
-      ? extractSenderAuth(b)
+      ? extractSenderAuth(b, stamp)
       : { spf: 'unknown', dkim: 'unknown', dmarc: 'unknown', verified: false },
-    ...(unreadable === null ? {} : { senderAuthConsulted: unreadable }),
-    senderAuthDiagnostic: senderAuthGap(b['message-headers']),
+    ...(consulted === null ? {} : { senderAuthConsulted: consulted }),
+    senderAuthDiagnostic: senderAuthGap(b['message-headers'], stamp),
     attachments: [],
     raw: b
   };
@@ -130,15 +139,14 @@ export function normalizeMailgunForm(b: Record<string, string>): NormalizedInbou
 // on a LABEL boundary (apex, or `.mailgun.org` suffix) so lookalikes like `evilmailgun.org`
 // or `mailgun.org.attacker.com` are rejected.
 //
-// Forgery model: RFC 8601 §5 has the receiving ADMD strip inbound Authentication-Results
-// headers bearing the RECEIVING INSTANCE's own authserv-id before stamping its genuine one.
-// That guarantee is per-exact-authserv-id, NOT fleet-wide — a message relayed through
-// `mxa.mailgun.org` is only guaranteed to have forged `mxa.mailgun.org` headers stripped, so
-// an attacker could embed a sibling-host `mxb.mailgun.org; dmarc=pass` header that survives.
-// Because we trust the whole `*.mailgun.org` family, we therefore do NOT trust the first
-// matching header blindly: `extractSenderAuth` requires every trusted header's DMARC verdict
-// to agree on pass and fails closed on any disagreement (see mechanismVerdict).
+// Which line is Mailgun's: a receiving server adds its headers above the ones the message
+// arrived with, and message-headers lists them top to bottom, so the line Mailgun wrote is
+// the topmost Authentication-Results. Every line below it came with the message, whatever
+// authserv-id it names. One line is read, the provider's: see providerStamp.
 const MAILGUN_AUTHSERV_DOMAIN = 'mailgun.org';
+
+/** Why no stamp was read when a Mailgun-family line is present but the provider's line cannot be told apart or read. */
+export const PROVIDER_STAMP_UNREADABLE = 'provider stamp cannot be read unambiguously';
 
 function isMailgunAuthservId(authservId: string): boolean {
   const host = authservId.toLowerCase();
@@ -149,8 +157,8 @@ function isMailgunAuthservId(authservId: string): boolean {
 // evaluates SPF/DKIM/DMARC at its MX boundary and surfaces them via:
 //   - X-Mailgun-Spf               top-level form field ('Pass'/'Neutral'/'Fail'/...)
 //   - X-Mailgun-Dkim-Check-Result top-level form field (Mailgun's own DKIM verdict)
-//   - Authentication-Results      header carrying dkim= / dmarc=, ONLY trusted when its
-//                                 authserv-id is Mailgun's own MX host
+//   - Authentication-Results      header carrying dkim= / dmarc=, read ONLY from the line
+//                                 Mailgun wrote (providerStamp)
 // We do NOT re-run DNS auth here; we only normalize what the provider authoritatively
 // reported. Prefer Mailgun's own namespaced fields over the generic header. DMARC is the
 // only true From-domain alignment signal we have, and it has no Mailgun-namespaced field,
@@ -161,20 +169,16 @@ function isMailgunAuthservId(authservId: string): boolean {
 // NOT a pass (fail closed). `authenticatedDomain` names the From domain that pass is
 // for: the single From mailbox's domain, unless a trusted DMARC clause names another
 // `header.from` (see dmarcAuthenticatedDomain).
-function extractSenderAuth(b: Record<string, string>): SenderAuth {
-  // Every Authentication-Results header stamped with a Mailgun-family authserv-id. Normally
-  // exactly one (the receiving instance's); more than one means either benign duplication or a
-  // surviving forged sibling-host header — mechanismVerdict resolves that by requiring agreement.
-  const trusted = mailgunAuthResults(b['message-headers']);
-  if (trusted === null) {
+function extractSenderAuth(b: Record<string, string>, stamp: ProviderStamp): SenderAuth {
+  if (stamp.kind !== 'stamp') {
     return { spf: normalizeVerdict(b['X-Mailgun-Spf']), dkim: normalizeVerdict(b['X-Mailgun-Dkim-Check-Result']), dmarc: 'unknown', verified: false };
   }
   // Mailgun's own namespaced fields are authoritative and take precedence; fall back to the
-  // trusted header(s) only when the field is absent (`?? undefined` preserves the prior
+  // provider's line only when the field is absent (`?? undefined` preserves the prior
   // "present-but-empty stays as-is" semantics).
-  const spf = normalizeVerdict(b['X-Mailgun-Spf'] ?? mechanismVerdict(trusted, 'spf'));
-  const dkim = normalizeVerdict(b['X-Mailgun-Dkim-Check-Result'] ?? mechanismVerdict(trusted, 'dkim'));
-  const dmarc = normalizeVerdict(mechanismVerdict(trusted, 'dmarc'));
+  const spf = normalizeVerdict(b['X-Mailgun-Spf'] ?? stampResult(stamp.clauses, 'spf'));
+  const dkim = normalizeVerdict(b['X-Mailgun-Dkim-Check-Result'] ?? stampResult(stamp.clauses, 'dkim'));
+  const dmarc = normalizeVerdict(stampResult(stamp.clauses, 'dmarc'));
   // DMARC pass (asserted via Mailgun's authserv-id) is the only From-domain-aligned
   // trust signal; a standalone SPF+DKIM pass is NOT treated as verified.
   const verified = dmarc === 'pass';
@@ -183,34 +187,59 @@ function extractSenderAuth(b: Record<string, string>): SenderAuth {
   // header too. More than one From there names no single sender.
   const headerFroms = parseHeaderAll(b['message-headers'], 'From');
   const fromAddress = headerFroms.length <= 1 ? parseSingleMailbox(b.from)?.address ?? null : null;
-  return { spf, dkim, dmarc, verified, authenticatedDomain: dmarcAuthenticatedDomain(trusted, fromAddress, [b.from, ...headerFroms]) };
+  return {
+    spf, dkim, dmarc, verified, source: 'provider-stamp',
+    authenticatedDomain: dmarcAuthenticatedDomain([stamp.value], fromAddress, [b.from, ...headerFroms]),
+  };
 }
 
-// Return EVERY Authentication-Results header value carrying a Mailgun-family authserv-id (the
-// token before the first ';'). A relay chain (e.g. M365 → Mailgun) carries multiple
-// Authentication-Results headers — M365's own plus Mailgun's — so we scan ALL of them rather
-// than only the first, which may be the foreign-authserv-id one. authserv-id comparison is
-// case-insensitive and tolerant of an optional trailing version digit (e.g. "mxa.mailgun.org 1").
-function mailgunAuthResults(headersJson: string | undefined): string[] | null {
-  const trusted: string[] = [];
-  for (const raw of parseHeaderAll(headersJson, 'Authentication-Results')) {
-    if (typeof raw !== 'string') continue; // not a header value Mailgun writes
-    // Selection reads the authserv-id through the same splitter as every other path.
-    // A header that does not split could be a trusted stamp we cannot read, so the
-    // whole message is then unverified (null) rather than read from its siblings.
-    const authservId = leadingAuthservId(raw);
-    if (authservId === null) return null;
-    if (isMailgunAuthservId(authservId)) trusted.push(raw);
+type ProviderStamp =
+  /** No Authentication-Results line carries a Mailgun-family authserv-id. */
+  | { kind: 'absent' }
+  /** One does, but the provider's line cannot be told apart from the others, or cannot be read. */
+  | { kind: 'unreadable' }
+  | { kind: 'stamp'; value: string; clauses: AuthClause[] };
+
+/**
+ * The Authentication-Results line Mailgun wrote, read only when it can be told apart:
+ *  - every line is text and splits (a line that does not could be a stamp we cannot read);
+ *  - the topmost line carries a Mailgun-family authserv-id, and no other line does;
+ *  - it parses with the shared quote- and comment-aware parser;
+ *  - from its DMARC clause to its end there is no quoted-string: Mailgun writes the DMARC
+ *    clause and what follows it as plain tokens, and its quoted values (smtp.mailfrom,
+ *    smtp.helo) before it.
+ * A line that passes and has no DMARC clause is a stamp with no DMARC verdict: not verified.
+ * authserv-id comparison is case-insensitive and allows a trailing version ("mxa.mailgun.org 1").
+ */
+function providerStamp(headersJson: string | undefined): ProviderStamp {
+  const lines: readonly unknown[] = parseHeaderAll(headersJson, 'Authentication-Results');
+  let mailgunLines = 0;
+  let unreadable = false;
+  for (const raw of lines) {
+    const authservId = typeof raw === 'string' ? leadingAuthservId(raw) : null;
+    if (authservId === null) unreadable = true;
+    else if (isMailgunAuthservId(authservId)) mailgunLines++;
   }
-  return trusted;
+  if (mailgunLines === 0) return unreadable ? { kind: 'unreadable' } : { kind: 'absent' };
+  const top = lines[0];
+  if (unreadable || mailgunLines > 1 || typeof top !== 'string' || !isMailgunAuthservId(leadingAuthservId(top) ?? '')) {
+    return { kind: 'unreadable' };
+  }
+  const clauses = parseAuthClausesOrNull(top);
+  const parts = splitAuthClauses(top);
+  if (clauses === null || parts === null) return { kind: 'unreadable' };
+  const dmarcAt = parts.findIndex((p, i) => i > 0 && /^\s*dmarc\s*=/i.test(p));
+  if (dmarcAt > 0 && parts.slice(dmarcAt).some((p) => p.includes('"'))) return { kind: 'unreadable' };
+  return { kind: 'stamp', value: top, clauses };
 }
 
 // Diagnose WHY no usable Mailgun verdict could be read, for observability (see
-// SenderAuthDiagnostic). Returns undefined when at least one Mailgun-authoritative A-R header
-// is present — that's a real verdict (pass OR fail), not a gap. A present-but-non-JSON-array
-// payload is flagged distinctly from an outright-missing Mailgun header so a payload-format
-// regression is greppable apart from a host-format one.
-function senderAuthGap(headersJson: string | undefined): SenderAuthDiagnostic | undefined {
+// SenderAuthDiagnostic). Returns undefined when a Mailgun-family A-R line is present — a
+// verdict (pass OR fail) or a stamp that could not be read (PROVIDER_STAMP_UNREADABLE), not a
+// missing one. A present-but-non-JSON-array payload is flagged distinctly from an
+// outright-missing Mailgun header so a payload-format regression is greppable apart from a
+// host-format one.
+function senderAuthGap(headersJson: string | undefined, stamp: ProviderStamp): SenderAuthDiagnostic | undefined {
   if (headersJson) {
     try {
       if (!Array.isArray(JSON.parse(headersJson))) return 'headers-unparseable';
@@ -218,28 +247,18 @@ function senderAuthGap(headersJson: string | undefined): SenderAuthDiagnostic | 
       return 'headers-unparseable';
     }
   }
-  const trusted = mailgunAuthResults(headersJson);
-  return trusted !== null && trusted.length === 0 ? 'no-mailgun-authserv' : undefined;
+  return stamp.kind === 'absent' ? 'no-mailgun-authserv' : undefined;
 }
 
-// Collapse a mechanism's verdict across all trusted Mailgun A-R headers into a single raw
-// token, failing closed on disagreement. Clauses are read with the shared quote- and
-// comment-aware parser, so text inside a quoted property or a comment is never a verdict.
-// For DMARC every clause in every trusted header counts; for SPF/DKIM the first clause of
-// each header does. Returns 'pass' ONLY when at least one is present and all say pass;
-// 'fail' when any does not (so another trusted host's pass cannot override a fail)
-// or when a trusted header cannot be read; undefined when no trusted header mentions it.
-function mechanismVerdict(trusted: string[], mechanism: string): string | undefined {
-  const verdicts: string[] = [];
-  for (const header of trusted) {
-    const clauses = parseAuthClausesOrNull(header);
-    if (clauses === null) return 'fail';
-    // A HELO-only SPF clause (Mailgun always adds one) is not the MAIL FROM verdict.
-    const results = clauses.filter((c) => c.method === mechanism && !isHeloSpfClause(c)).map((c) => c.result.toLowerCase());
-    verdicts.push(...(mechanism === 'dmarc' ? results : results.slice(0, 1)));
-  }
-  if (verdicts.length === 0) return undefined;
-  return verdicts.every((v) => v === 'pass') ? 'pass' : 'fail';
+// A mechanism's result on the provider's line, as a raw token: 'pass' when it passed, 'fail'
+// for any other result, undefined when the line has no clause for it. SPF is the MAIL FROM
+// check: a clause for the HELO identity alone (smtp.helo, no smtp.mailfrom) is not read as it.
+// The parser allows one DMARC clause per line, so the first clause is the only one.
+function stampResult(clauses: readonly AuthClause[], mechanism: string): string | undefined {
+  const clause = clauses.find((c) => c.method === mechanism
+    && !(mechanism === 'spf' && c.props.has('smtp.helo') && !c.props.has('smtp.mailfrom')));
+  if (clause === undefined) return undefined;
+  return clause.result.toLowerCase() === 'pass' ? 'pass' : 'fail';
 }
 
 // Normalize a raw verdict token to the SenderAuthVerdict union. Anything we don't

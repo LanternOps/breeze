@@ -11,7 +11,9 @@
  *  2. Membership is read per owning org through
  *     `resolveDeploymentTargetsWithWarnings`, which keeps
  *     `eq(devices.orgId, orgId)` on every query and refuses + audits groups
- *     keyed on execution-refused agent-reported fields. Dynamic groups use the
+ *     the shared judge refuses (`deviceGroupTargetJudge.ts`): rules, or rules of
+ *     a referenced group, keyed on execution-refused agent-reported fields, and
+ *     members the current definition does not explain. Dynamic groups use the
  *     MATERIALIZED `device_group_memberships` — never a live filter evaluation.
  *  3. A site-restricted caller's allowlist is applied to the merged set.
  *  4. Dedupe, then: empty => `NO_TARGETS`; above `MAX_SCRIPT_RUN_TARGETS` =>
@@ -28,7 +30,6 @@ import { db } from '../db';
 import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
-import { resolveExecutionSafeGroupIds } from './executionTargetGating';
 import { canAccessSite, type UserPermissions } from './permissions';
 import type { ScriptExecutionAuth } from './scriptExecution';
 
@@ -109,22 +110,23 @@ export async function resolveScriptRunTargets(input: {
   }
 
   const groups = requestedIds.map((groupId) => groupsById.get(groupId)!);
-  const { refusedGroups } = await resolveExecutionSafeGroupIds(requestedIds);
-  const refusedIds = new Set(refusedGroups.map((group) => group.id));
 
-  // Per owning org, so the shared resolver's org predicate always applies.
+  // Per owning org, so the shared resolver's org predicate always applies. Its
+  // verdicts (one per requested group) also decide the summary below.
   const idsByOrg = new Map<string, string[]>();
   for (const group of groups) {
     idsByOrg.set(group.orgId, [...(idsByOrg.get(group.orgId) ?? []), group.id]);
   }
   const resolved = new Set<string>();
   const warnings: string[] = [];
+  const refusedIds = new Set<string>();
   for (const [orgId, groupIds] of idsByOrg) {
     const result = await resolveDeploymentTargetsWithWarnings({
       orgId,
       targetConfig: { type: 'groups', groupIds },
     });
     for (const deviceId of result.deviceIds) resolved.add(deviceId);
+    for (const group of result.refusedGroups) refusedIds.add(group.id);
     warnings.push(...result.warnings);
   }
 

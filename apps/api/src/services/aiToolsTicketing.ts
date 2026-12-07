@@ -9,7 +9,7 @@
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { and, desc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { deviceHardware, devices, organizations, ticketDrafts, tickets } from '../db/schema';
+import { deviceHardware, devices, organizations, tickets } from '../db/schema';
 import { getTicketApprovalSummary } from './ticketApproval/summary';
 import type { AuthContext } from '../middleware/auth';
 import { isAiAgentPrincipal } from '../middleware/auth';
@@ -83,6 +83,7 @@ import { bulkUpdateTickets } from './aiToolsTicketBulk';
 import { listWorkTypes } from './workTypeService';
 import { lockTicketForWrite } from './ticketRowLock';
 import { assertTicketNotMerged, MergeRefusedError, TicketMergedError } from './ticketMerge/errors';
+import { insertTicketDraft } from './ticketDraftInsert';
 import { mergeTickets } from './ticketMerge/execute';
 import { previewMerge } from './ticketMerge/preview';
 import { loadMergeTicketRows, type MergeEligibilityContext, type MergeTicketRow } from './ticketMerge/eligibility';
@@ -191,14 +192,6 @@ const FLOW_TICKET_READ_ACTIONS: ReadonlySet<string> = new Set([
  */
 function refuseFlowPrincipal(action: string): string {
   return JSON.stringify({ error: 'flow_principal_unsupported_action', action });
-}
-
-/** Postgres unique-violation, however the driver happens to wrap it (mirrors ticketService.ts's isUniqueViolation). */
-function isUniqueViolation(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const code = (err as { code?: unknown }).code;
-  if (code === '23505') return true;
-  return isUniqueViolation((err as { cause?: unknown }).cause);
 }
 
 function serviceErrorToJson(err: unknown): string | null {
@@ -999,6 +992,9 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
               subject: String(input.subject),
               description: input.description ? String(input.description) : undefined,
               deviceId: input.deviceId ? String(input.deviceId) : undefined,
+              // W03: the AI chose the device, even in an attended chat whose
+              // actor is the user (W00 C5).
+              deviceLinkSource: 'ai',
               priority: input.priority as 'low' | 'normal' | 'high' | 'urgent' | undefined,
               // Omitted, not undefined-valued: the service picks the source default.
               ...(createType.value !== undefined ? { ticketType: createType.value } : {}),
@@ -1177,7 +1173,11 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
           }
         }
         try {
-          const ticket = await updateTicketFields(String(input.ticketId), parsedFields.value, actor);
+          // W03: an attended chat writes as the user, but the AI chose any
+          // device it sets (W00 C5).
+          const ticket = await updateTicketFields(String(input.ticketId), parsedFields.value, actor, undefined, {
+            deviceLinkSource: 'ai',
+          });
           return JSON.stringify({ ticket });
         } catch (err) {
           const json = serviceErrorToJson(err);
@@ -1486,6 +1486,9 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
           .update(tickets)
           .set({
             deviceId,
+            // W03 (W00 C5): the AI chose this device; unconfirmed until a
+            // technician confirms it.
+            deviceLinkSource: 'ai',
             fieldProvenance: sql`${tickets.fieldProvenance} || '{"deviceId":"ai_agent"}'::jsonb`,
             updatedAt: new Date()
           })
@@ -1517,71 +1520,18 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
           ? (isTicketReplyClass(input.replyClass) ? input.replyClass : 'other')
           : null;
 
-        // One transaction: SELECT ... FOR UPDATE the current active draft of
-        // this kind (serializes concurrent writers on the SAME ticket+kind —
-        // ticket_drafts_active_uq is a plain, non-deferrable partial unique on
-        // (ticket_id, kind) WHERE state='active'), SUPERSEDE it first, THEN
-        // insert the new active row — never the reverse. Superseding first is
-        // load-bearing: inserting the new active row before flipping the old
-        // one off 'active' collides with ticket_drafts_active_uq on every
-        // normal supersession (there would be TWO 'active' rows for an
-        // instant), not just the genuine concurrent race below. The new
-        // row's id is minted client-side (crypto.randomUUID(), matching the
-        // house pattern — see clientAiTools.ts/streamingSessionManager.ts)
-        // so the UPDATE can stamp `supersededBy` before the row exists.
-        const insertDraft = async (): Promise<{ id: string }> =>
-          db.transaction(async (tx) => {
-            const [existingActive] = await tx
-              .select({ id: ticketDrafts.id })
-              .from(ticketDrafts)
-              .where(and(
-                eq(ticketDrafts.ticketId, ticketId),
-                eq(ticketDrafts.kind, kind),
-                eq(ticketDrafts.state, 'active')
-              ))
-              .limit(1)
-              .for('update');
-            // #8972 W1: the ticket row after the draft (#3778 order: drafts
-            // are pre-ticket children), so no draft lands on a merged tombstone.
-            assertTicketNotMerged(await lockTicketForWrite(tx, ticketId));
-
-            const newDraftId = crypto.randomUUID();
-
-            if (existingActive) {
-              await tx.update(ticketDrafts)
-                // No outcomeBy: no person decided a supersede.
-                .set({ state: 'superseded', supersededBy: newDraftId, outcome: 'superseded', outcomeAt: new Date() })
-                .where(eq(ticketDrafts.id, existingActive.id));
-            }
-
-            const [inserted] = await tx.insert(ticketDrafts).values({
-              id: newDraftId,
-              orgId: found.orgId,
-              ticketId,
-              runId,
-              content,
-              kind,
-              replyClass,
-            }).returning({ id: ticketDrafts.id });
-            if (!inserted) throw new TicketServiceError('Failed to store draft', 500);
-
-            return inserted;
-          });
-
-        try {
-          const draft = await insertDraft();
-          return JSON.stringify({ draft });
-        } catch (err) {
-          // Two concurrent writers both read "no active row" under FOR UPDATE
-          // serialization and both tried to insert — the partial unique index
-          // (ticket_drafts_active_uq) catches the loser; retry once so it
-          // supersedes the winner instead of erroring out.
-          if (isUniqueViolation(err)) {
-            const draft = await insertDraft();
-            return JSON.stringify({ draft });
-          }
-          throw err;
+        // The supersede-first insert and its one 23505 retry live in
+        // insertTicketDraft (W07 #4176 extracted it; the triage run's
+        // review-mode slot writes through it too).
+        const draft = await insertTicketDraft({ orgId: found.orgId, ticketId, runId, kind, content, replyClass });
+        // W07: a superseded draft's offered AI reply card is withdrawn. Best
+        // effort, outside this context: a stale intent can never publish
+        // anyway (the release gate refuses a draft that is not active).
+        if (draft.superseded?.intentId) {
+          const { cancelOfferedReplyIntent } = await import('./ticketReply/cancelOfferedReply');
+          await cancelOfferedReplyIntent(draft.superseded.intentId);
         }
+        return JSON.stringify({ draft: { id: draft.id } });
       }
 
       if (action === 'list_work_types' ||

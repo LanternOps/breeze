@@ -423,6 +423,7 @@ async function linkContact(request: LockedRequest, deciderUserId: string): Promi
     email: request.email,
     name: request.name,
     actor: { userId: deciderUserId },
+    createdVia: 'portal',
     roles: ['portal'],
     unionRoles: ['portal'],
   });

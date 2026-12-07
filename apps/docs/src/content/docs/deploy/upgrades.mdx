@@ -377,6 +377,8 @@ This only reads. It does not run migrations or record a version. It exits 0. Add
 
 The report never blocks the API from starting. If the deployment has no recorded version history (the first upgrade to a version with this check, or a database the check could not read), the report lists every retirement in effect for the new image and marks it as possibly crossed. It does not report "no issues" in that case.
 
+An endpoint that is announced for removal but still served answers authenticated requests with a `Deprecation` header (the deprecation date as `@<unix-seconds>`, RFC 9745), a `Sunset` header carrying the earliest removal date, and a `Link` to this section.
+
 ### In the web UI
 
 Platform administrators can see the same information at **Administration → System** (`/admin/system`, v0.117.0+). The **Deprecations** tab lists every retirement the running image knows about with its status for this deployment (crossed, possibly crossed, in effect, or upcoming), along with the running version, the last version recorded, the applied and pending migration counts, and the deployment's version history. The **Connections** tab shows each integration the API container is configured for, grouped by area, as enabled, disabled, misconfigured, or required but missing. It reads the API container's environment only, never shows secret values, and does not contact the services themselves, so "enabled" means configured, not reachable. The **Health** tab shows the connection-health reconciler and digest, each per-kind heartbeat, and the queue counts for connection health, alerts and event dispatch. It reads Redis only, so it works without the monitoring overlay. Queue counts are not a health verdict. All three tabs are read-only.
@@ -406,6 +408,24 @@ docker compose config --quiet
 ```
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
+
+### Unreleased — device groups as execution targets judged on referenced groups
+
+| Change | Required action |
+|---|---|
+| A device group used as an execution target (scripts, automations, software policies, update rings, the execution-gated policy features, flows) is now also judged on its current rules, on every group its rules reference through **Device Group**, and, for a static group or a dynamic group with no rules, on whether its members were added by hand. A group that fails one of these checks is skipped as a target, audited with a `reason` and a `causeGroupId`, and named in a warning that says what to do. An automation or flow step whose target conditions name a group is checked the same way: when a named group is skipped, no longer exists or belongs to another organization, the run or step runs on no devices, even where the condition excludes the group, and a partner-wide automation whose target conditions name a group runs on no devices. No migration, setting or new audit action. | After upgrading, search the audit log for actions ending in `refused_agent_reported_fields`, and for `device.isolation.policy_group_refused`, and fix the groups they name; also review automations and flow steps whose target conditions name a group, and partner-wide automations with a group condition, as described in [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets). |
+
+### Unreleased — request statement limit mapped
+
+| Change | Required action |
+|---|---|
+| New `api` mapping `DB_REQUEST_STATEMENT_TIMEOUT_MS` (`${VAR:-}`, unset = `60000`) in both Compose files. A database statement in a user-facing API request (web app sessions, API keys, OAuth and MCP connections, partner service principals, the partner API (reads and writes), the client AI, the Office add-ins and the customer portal, including routes and MCP tool calls that open their own database transactions) that runs longer than this is cancelled, and the request is answered `503` with code `DB_STATEMENT_TIMEOUT`. Not affected: device and helper check-ins, background jobs, background work a request queues or defers to run after it (after-commit and after-exit tasks, detached background processing), system-scope transactions a request opens beside its own transaction, and AI chat turn tool calls. A streamed response body and anything else the handler itself starts are part of the request and are limited, and the request's own transaction is limited whatever its scope. | Nothing. If you rely on a request that legitimately runs a single statement for more than 60 s, raise it, or set `0` to turn the limit off. See [Environment Variables](/deploy/environment/). |
+
+### Unreleased — device group saves
+
+| Change | Required action |
+|---|---|
+| Device group create and update (`/api/v1/groups`, `PATCH /api/v1/devices/groups/:id`, and the AI assistant's `manage_groups`) share one save path. A save that changes a group's members re-evaluates the groups whose rules reference it in the same request, and answers `409` with code `GROUP_REFERENCE_LIMIT` when more than 50 groups reference it, or `GROUP_REFERENCE_EVALUATION_FAILED` when one of them cannot be evaluated, or `GROUP_SAVE_RETRY` (nothing saved; send the same save again) when another change to the same groups' members ran at the same time; a filter that runs out of time answers `422` (`filter_query_timeout`). Clearing a rule, or changing a dynamic group to static, removes the devices the rule added and keeps pinned and hand-added devices. The assistant's approval shows the whole rule as the filter runs it; the assistant refuses a rule over its size limits, a rule with a condition the approval cannot show as the filter runs it (for example an empty list, a date with a time zone offset, a fraction on a whole-number field, or "is not" on a network address, which the filter checks interface by interface), and a rule on a static group create. When an approved `manage_groups` update runs, it is refused and nothing is written if it sends `filterConditions` (`null` included) for a static group, or leaves `filterConditions` out for a dynamic group that has no rule. No migration, no new environment variable. | MCP clients and scripts that call `manage_groups`: an update of a dynamic group that has no rule must send `filterConditions`: `null` to save it with no rule, or a rule; a name-only update is refused. An update of a static group must leave `filterConditions` out. A dynamic group with no rule that still lists devices a former rule added keeps them until it is saved again; saving it removes them. See [Device groups](/features/device-groups/#saving-a-group). |
 
 ### v0.131.0 — MCP tool list default, learned networks and groundwork switches mapped
 
@@ -673,6 +693,27 @@ Changing an existing network's IPAM/subnet requires recreating that network duri
 Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify that `TRUSTED_PROXY_CIDRS` matches the proxy that directly connects to the API. That release's TRANSPORT-001 enforcement only honors forwarded HTTPS headers from trusted peers; a stale address can cause repeated `308` redirects for the UI and agents while `/health` still returns `200`. After restarting, check public sign-in and agent check-ins as well as API logs for `[proxy-trust]` or `[force-https]` warnings (available from v0.104.0).
 
 ## Version-specific notes
+
+### Unreleased — four retention jobs delete by default
+
+**This release deletes data on upgrade, and deletion cannot be undone.** Four operational-telemetry retention jobs that shipped report-only now delete by default. Their `_ENFORCE` variables are already mapped in the Compose files since v0.130.0; unset or empty now means **enforce**.
+
+| Job (variable) | Runs | Deletes | Always kept |
+|---|---|---|---|
+| Agent health observations (`AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Heartbeat self-health rows received more than 30 days ago | The row each device's health view currently shows |
+| Software inventory observations (`SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Software inventory reports received more than 90 days ago | Any report the device's current inventory, its software list or a resolved vulnerability still points at |
+| Filesystem snapshots (`FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE`) | Nightly at 11:18 UTC | Disk-usage scans older than 7 days that have a newer scan of the same device and path | The newest scan of each device and path, whatever its age |
+| Read notifications (`USER_NOTIFICATION_READ_RETENTION_ENFORCE`) | Nightly at 16:08 UTC | In-app notifications read more than 90 days ago | Every unread notification |
+
+- **To keep a job's data, set its variable to `false` (or `0`) in `.env` before you upgrade.** The two observation jobs first run within an hour of the new API starting, so setting the flag after the upgrade is too late for them. With `false`, the job only counts what it would delete, logs a `REPORT-ONLY` line and deletes nothing.
+- Any value other than `true`/`1`/`false`/`0` logs a warning and runs report-only. While a variable is unset, the API logs a `RETENTION_ENFORCE_DEFAULTS` warning at boot naming it.
+- Each run deletes in capped batches, so a large backlog drains over several runs. The windows are unchanged and still set by each job's `_DAYS` variable. Every other retention job stays report-only. See [Environment Variables](/deploy/environment/#report-only-retention-jobs).
+
+### Unreleased — event-triggered automations run only for devices in their target
+
+An event-triggered automation runs only for a device that is in its device target, as a scheduled run of the same automation would resolve it. An event from a device outside the target creates no run and logs `event_device_outside_automation_target`; a group target that cannot be resolved (a deleted, foreign or refused group) creates no run for any device and logs `event_automation_target_unresolvable`. A skipped target is recorded in the audit log at most once per target, cause and action every 6 hours per API process, for every kind of run; this now includes a skipped inline filter target (`deployment_target.filter_refused_agent_reported_fields`), which used to be recorded on every resolution. No migration, setting or new audit action.
+
+- **After upgrading, review event-triggered automations that have a target**, including policy workflows you added a target to: an event from a device outside the target does not start a run. To run for every device that raises the event, set the target to **All Devices**. See [Event triggers and device targeting](/features/automations/#event-triggers-and-device-targeting).
 
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 

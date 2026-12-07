@@ -148,7 +148,7 @@ describe('POST /tickets/:id/merge (#8972 W1)', () => {
 
   it.each([
     'MERGE_SAME_TICKET', 'MERGE_CROSS_ORG', 'MERGE_SOURCE_INELIGIBLE', 'MERGE_SURVIVOR_INELIGIBLE', 'MERGE_DELIVERABLE_PINNED',
-    'MERGE_IMPORT_WINDOW', 'MERGE_APPROVAL_STATE', 'MERGE_WORK_KIND_MISMATCH', 'MERGE_PENDING_INTENTS', 'ORG_MERGING', 'MERGE_SCOPE_DENIED',
+    'MERGE_IMPORT_WINDOW', 'MERGE_APPROVAL_STATE', 'MERGE_WORK_KIND_MISMATCH', 'MERGE_PENDING_INTENTS', 'MERGE_ASSIST_OWNER_MISMATCH', 'MERGE_ASSIST_REPLY_NONCE_CONFLICT', 'ORG_MERGING', 'MERGE_SCOPE_DENIED',
   ] as const)('409 { error, code: %s, details } for a refusal', async (code) => {
     mergeTicketsMock.mockRejectedValue(new MergeRefusedError(code, 'survivor', 'nope'));
     const res = await post({ intoTicketId: DST });

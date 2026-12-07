@@ -55,6 +55,7 @@ vi.mock('../services/helperSettings', () => ({
 import { helperAuth, helperDbAccessContext } from './helperAuth';
 import { buildHelperConfigUpdate } from '../services/helperSettings';
 import { db, withDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { matchAgentTokenHash } from './agentAuth';
 import { getAgentTenantState } from '../services/tenantStatus';
 
@@ -278,6 +279,32 @@ describe('helperAuth middleware', () => {
       expect(withDbAccessContext).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['the request-long wrap', 'GET'],
+      ['the self-managed message send', 'POST'],
+    ])('never enters the request statement budget (device client): %s', async (_label, method) => {
+      const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+      try {
+        mockDeviceRow();
+        const budgetApp = new Hono();
+        budgetApp.use('*', helperAuth);
+        budgetApp.on(method, '/api/v1/helper/chat/sessions/:id/messages', (c) =>
+          c.json({ budget: getRequestStatementBudgetMs() ?? null }));
+
+        const res = await budgetApp.request(`/api/v1/helper/chat/sessions/${SID}/messages`, {
+          method,
+          headers: { Authorization: 'Bearer brz_' + 'a'.repeat(64) },
+        });
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ budget: null });
+      } finally {
+        if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+        else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+      }
+    });
+
     it('helperDbAccessContext is exactly the context the middleware opens', async () => {
       mockDeviceRow();
 
@@ -299,10 +326,15 @@ describe('helperAuth middleware', () => {
       vi.mocked(buildHelperConfigUpdate).mockResolvedValue({ enabled: false } as never);
     });
 
-    it('resolves the effective setting for the authenticated device and org', async () => {
-      mockDeviceRow();
-      await disabledApp.request('/api/v1/helper/chat/sessions', { headers: TOKEN });
-      expect(buildHelperConfigUpdate).toHaveBeenCalledWith('dev-1', 'org-1');
+    it('resolves a disabled device credential without credential writes when rollout is off', async () => {
+      vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+      try {
+        mockDeviceRow();
+        expect((await disabledApp.request('/api/v1/helper/chat/sessions', { headers: TOKEN })).status).toBe(403);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(buildHelperConfigUpdate).toHaveBeenCalledWith('dev-1', 'org-1', { revokeOnDisable: false });
     });
 
     it('refuses an ordinary helper route with 403 helper_disabled', async () => {

@@ -52,6 +52,8 @@ scriptsRoutes.get(
         // outcome ("your stop request arrived too late" / "stop failed").
         // Already exposed at this permission level by GET /scripts/executions/:id.
         cancelState: scriptExecutions.cancelState,
+        // #13159 — pending/queued here + status cancelled = never reached the device.
+        cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         // #4885 — the "Run again" action needs the runtime values the
         // execution was submitted with. Already exposed at the same
         // SCRIPTS_READ permission level by GET /scripts/:id/executions and

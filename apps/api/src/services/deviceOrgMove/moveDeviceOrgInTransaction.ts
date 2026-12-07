@@ -219,7 +219,7 @@ export async function moveDeviceOrgInTransaction(
   // Safe to precede the org lock below: SET CONSTRAINTS takes no table
   // locks, so it does not participate in this transaction's lock order.
   await tx.execute(
-    sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED`,
+    sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED`,
   );
   // #7900 W02: the source org's ticket_links lock, SHARED, before any row
   // lock (an advisory lock, so the step-up row lock below is still the first
@@ -1187,14 +1187,12 @@ export async function moveDeviceOrgInTransaction(
     sql`UPDATE ${sql.identifier('ticket_outbox')} SET org_id = ${targetOrgId}::uuid WHERE ticket_id IN (SELECT id FROM tickets WHERE device_id = ${deviceId}::uuid)`,
   );
 
-  // ticket_attachments (W08 #3902) denormalizes org_id from its ticket and
-  // has no device_id; tickets bound to this device move org, so their
-  // attachment rows follow via the tickets join. Placed LAST to extend —
-  // not reorder — the documented global lock order (tickets ->
-  // time_entries -> ticket_parts -> ticket_alert_links -> ticket_outbox ->
-  // ticket_attachments); the moveTicketOrg loop appends it last for the
-  // same reason. S3 objects are keyed by attachment id only (spec D8) and
-  // are not touched.
+  // Request ownership stays bound to the original install as the ticket moves.
+  await tx.execute(
+    sql`UPDATE ${sql.identifier('assist_requests')} SET org_id = ${targetOrgId}::uuid WHERE ticket_id IN (SELECT id FROM tickets WHERE device_id = ${deviceId}::uuid)`,
+  );
+
+  // Attachments follow their ticket. The attachment id remains the S3 object key.
   await tx.execute(
     sql`UPDATE ${sql.identifier('ticket_attachments')} SET org_id = ${targetOrgId}::uuid WHERE ticket_id IN (SELECT id FROM tickets WHERE device_id = ${deviceId}::uuid)`,
   );

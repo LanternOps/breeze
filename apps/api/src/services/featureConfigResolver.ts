@@ -45,6 +45,7 @@ import {
   type ContainmentInlineSettings,
   type SystemProtectionInlineSettings,
   type ConfigFeatureType,
+  hypervStagingDirSchema,
 } from '@breeze/shared';
 import {
   MAINTENANCE_DATETIME_TIME_PATTERN,
@@ -63,8 +64,9 @@ import type { TokenPayload } from './jwt';
 import type { DbExecutor } from './monitors/monitorCompiler';
 import type { AutomationAssignmentLevel } from '../jobs/queueSchemas';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
-import { resolveExecutionSafeGroupIds, type RefusedExecutionGroup } from './executionTargetGating';
+import { createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { hypervMethodFromTargets } from './hypervBackupMethod';
 
 // ============================================
 // Types
@@ -1065,7 +1067,10 @@ export async function resolveBackupConfigForDevice(
   const winner = sorted[0]!;
   const profileId = winner.backupSettings?.backupProfileId ?? null;
   const selectionSpecs = profileId
-    ? backupSelectionSpecs(winner.profileSelections, { profileId })
+    ? backupSelectionSpecs(winner.profileSelections, {
+        profileId,
+        hypervStagingDir: hypervStagingDirFromSettings(winner.backupSettings),
+      })
     : null;
   // A profile link whose profile yields no usable selection is BROKEN, not
   // legacy — surface it instead of falling through to the settings row (which
@@ -1463,7 +1468,7 @@ export async function resolveSecurityAgentsLinkForDevice(
 ): Promise<ResolvedSecurityAgentsLink | null> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return null;
-  const { allowedGroupIds } = await resolveExecutionSafeGroupIds(loaded.groupIds);
+  const { allowedGroupIds } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
   const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
 
   const targetConditions = buildTargetConditions(hierarchy);
@@ -1554,9 +1559,10 @@ export async function resolveSecurityAgentsLinksForDevices(
   const winners = new Map<string, string | null>();
   const unique = Array.from(new Set(deviceIds));
   const CHUNK = 500;
+  const scan = createExecutionTargetScan();
   for (let i = 0; i < unique.length; i += CHUNK) {
     const chunk = unique.slice(i, i + CHUNK);
-    const chunkWinners = await resolveFeatureLinkWinnerChunk('security_agents', chunk, { groups: 'executionSafe' });
+    const chunkWinners = await resolveFeatureLinkWinnerChunk('security_agents', chunk, { groups: 'executionSafe', scan });
     for (const [deviceId, winner] of chunkWinners) winners.set(deviceId, winner?.linkId ?? null);
   }
   return winners;
@@ -1581,7 +1587,8 @@ type FeatureLinkWinner = {
 async function resolveFeatureLinkWinnerChunk(
   featureType: ConfigFeatureType,
   deviceIds: string[],
-  opts: { groups: 'executionSafe' | 'all' },
+  // executionSafe: a group's member check runs once for the whole scan (`scan`), not per chunk.
+  opts: { groups: 'all' } | { groups: 'executionSafe'; scan: ExecutionTargetScan },
 ): Promise<Map<string, FeatureLinkWinner | null>> {
   const result = new Map<string, FeatureLinkWinner | null>(deviceIds.map((id) => [id, null] as const));
   if (deviceIds.length === 0) return result;
@@ -1609,7 +1616,7 @@ async function resolveFeatureLinkWinnerChunk(
   const safeGroups = new Set(
     opts.groups === 'all'
       ? allGroupIds
-      : allGroupIds.length > 0 ? (await resolveExecutionSafeGroupIds(allGroupIds)).allowedGroupIds : [],
+      : allGroupIds.length > 0 ? (await resolveExecutionSafeGroupIds(allGroupIds, { members: { scope: 'group', scan: opts.scan } })).allowedGroupIds : [],
   );
   const groupsByDevice = new Map<string, string[]>();
   for (const m of membershipRows) {
@@ -2335,7 +2342,7 @@ export type BackupSelectionSpec = {
  */
 export function backupSelectionSpecs(
   selections: unknown,
-  context?: { profileId?: string | null }
+  context?: { profileId?: string | null; hypervStagingDir?: string }
 ): BackupSelectionSpec[] | null {
   if (!selections || typeof selections !== 'object' || Array.isArray(selections)) return null;
   const s = selections as Record<string, Record<string, unknown> | undefined>;
@@ -2392,10 +2399,40 @@ export function backupSelectionSpecs(
         consistencyType:
           typeof s.hyperv.consistencyType === 'string' ? s.hyperv.consistencyType : 'application',
         excludeVms: Array.isArray(s.hyperv.excludeVms) ? s.hyperv.excludeVms : [],
+        // Backup method (#13125 W07a): read through hypervMethodFromResolvedConfig
+        // and dispatched only where the rollout flag allows the device's org.
+        ...hypervMethodFromTargets(s.hyperv),
+        // The staging location is set on the policy link, not the profile
+        // (#13125 W03): the caller passes the winning link's value.
+        ...(context?.hypervStagingDir ? { stagingDir: context.hypervStagingDir } : {}),
       },
     });
   }
   return specs.length > 0 ? specs : null;
+}
+
+/**
+ * The Hyper-V staging location a resolved backup settings row sets (#13125
+ * W03), stored as `targets.stagingDir`. Re-validated on the way out so a value
+ * written before validation existed, or by hand, never reaches an agent: an
+ * invalid one is dropped with a warning naming the feature link, and the agent
+ * then stages where agent.yaml or its default says.
+ */
+export function hypervStagingDirFromSettings(
+  settings: { targets: unknown; featureLinkId?: string | null } | null | undefined
+): string | undefined {
+  const targets = settings?.targets;
+  if (!targets || typeof targets !== 'object' || Array.isArray(targets)) return undefined;
+  const raw = (targets as Record<string, unknown>).stagingDir;
+  if (raw === undefined || raw === null) return undefined;
+  const parsed = hypervStagingDirSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.warn(
+      `[BackupResolver] Feature link ${settings?.featureLinkId ?? '(unknown)'} stores an invalid Hyper-V staging location; ignoring it`
+    );
+    return undefined;
+  }
+  return parsed.data;
 }
 
 /**
@@ -2694,7 +2731,10 @@ export async function resolveAllBackupAssignedDevices(
     // First assignment wins per device (sorted is already highest-priority-first)
     const profileId = row.backupSettings?.backupProfileId ?? null;
     const selectionSpecs = profileId
-      ? backupSelectionSpecs(row.profileSelections, { profileId })
+      ? backupSelectionSpecs(row.profileSelections, {
+          profileId,
+          hypervStagingDir: hypervStagingDirFromSettings(row.backupSettings),
+        })
       : null;
     // Broken profile link: keep the device in `seen` (the winning policy still
     // governs it — a lower-priority policy must not silently take over) but
@@ -3567,7 +3607,7 @@ export async function resolveContainmentPolicy(
 ): Promise<ContainmentPolicy & { revision: string }> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return containmentPlatformDefault();
-  const { allowedGroupIds, refusedGroups: refusedMemberships } = await resolveExecutionSafeGroupIds(loaded.groupIds);
+  const { allowedGroupIds, refusedGroups: refusedMemberships } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
   const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);

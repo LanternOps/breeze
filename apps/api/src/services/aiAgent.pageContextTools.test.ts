@@ -25,7 +25,7 @@ vi.mock('./aiToolIndex', () => ({
   resolveToolIndexMode: () => resolveToolIndexMode(),
 }));
 vi.mock('./aiAgentSdkTools', () => ({ listChatSurfaceToolNames: () => ['query_devices', 'run_script'] }));
-vi.mock('./brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn(async () => []) }));
+vi.mock('./brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn(async () => ({ entries: [], olderCount: 0 })) }));
 vi.mock('./aiModels/candidateLoader', () => ({ readOrgPartnerId: vi.fn(async () => 'partner-1') }));
 vi.mock('./aiModels/sessionModel', () => ({
   chooseSessionModel: vi.fn(async () => ({

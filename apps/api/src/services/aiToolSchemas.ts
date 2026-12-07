@@ -61,6 +61,7 @@ import {
   SYSTEM_CLEANUP_ACTION_IDS,
 } from '@breeze/shared/validators';
 import { aiRunContextInputShape } from './scriptRunRequest';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
 import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
@@ -158,7 +159,7 @@ export const deliveryToolShape = {
   severity: z.enum(['critical','high','medium','low','info']).optional(), kind: monitorKindSchema.optional(),
   siteId: uuid.optional(), monitorId: uuid.optional(), data: z.record(z.string(), z.unknown()).optional(),
 };
-const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
 const routingPriority = z.enum(['low', 'normal', 'high', 'urgent']);
 /**
  * ioc_hunt (#6263 W05, #6268): one flat shape over seven actions; the
@@ -555,11 +556,16 @@ export const wispSpecialistRequestSchema = z.strictObject({
   pinnedDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 
+// AI-run helpdesk loop W06 (#4176): the ticket_ai_reply carrier's arguments.
+export { ticketReplyIntentSchema };
+
 // Tool schemas
 export const toolInputSchemas: Record<string, z.ZodType> = {
   // Wisp W07 specialists.
   launch_specialist: launchSpecialistInputSchema,
   wisp_specialist_request: wispSpecialistRequestSchema,
+  // AI-run helpdesk loop W06: the human-only reply approval carrier.
+  ticket_ai_reply: ticketReplyIntentSchema,
   // Wisp W03 memory (services/wisp/memoryTools.ts).
   recall: z.object(recallShape),
   remember: rememberInputSchema,
@@ -2205,7 +2211,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   list_ticket_routing_rules: z.object({ orgId: uuid.optional(), limit: z.number().int().min(0).max(200).optional() }),
   test_ticket_routing_rule: z.object({
     orgId: uuid,
-    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']),
+    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']),
     subject: z.string().min(1).max(255),
     requesterEmail: z.string().max(320).nullable(),
     categoryId: uuid.optional(),
@@ -2570,20 +2576,6 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   ).refine(
     (d) => d.action !== 'create' || (!!d.name && !!d.type && !!d.config),
     { message: 'name, type, and config are required for create' },
-  ),
-
-  manage_saved_filters: z.object({
-    action: z.enum(['list', 'get', 'create', 'delete']),
-    filterId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
-    description: z.string().max(2000).optional(),
-    conditions: z.record(z.string(), z.unknown()).optional(),
-  }).refine(
-    (d) => !['get', 'delete'].includes(d.action) || !!d.filterId,
-    { message: 'filterId is required for get/delete actions' },
-  ).refine(
-    (d) => d.action !== 'create' || (!!d.name && !!d.conditions),
-    { message: 'name and conditions are required for create' },
   ),
 
   query_custom_fields: z.object({

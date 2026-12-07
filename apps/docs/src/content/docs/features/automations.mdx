@@ -63,7 +63,7 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
    - **Webhook** -- runs when an external system sends an HTTP POST to the automation's generated URL. After saving, the webhook URL appears and can be copied with one click. Optionally set a webhook secret for authentication.
    - **Manual** -- runs only when you trigger it from the UI or API.
 
-5. **Configure device targeting (optional).** Expand the **Device Targeting** section to filter which devices the automation applies to. Use **Simple** mode to add conditions (Site is, Group is not, OS contains, Tag is) or switch to **Advanced** mode for the full filter builder with live device preview.
+5. **Configure device targeting (optional).** Expand the **Device Targeting** section to filter which devices the automation applies to. Use **Simple** mode to add conditions (Site is, Group is not, OS contains, Tag is) or switch to **Advanced** mode for the full filter builder with live device preview. The target applies to every trigger type; for event triggers, see [Event triggers and device targeting](#event-triggers-and-device-targeting).
 
 6. **Add actions.** Under **Actions**, click **Add Action** and choose the action type:
    - **Run Script** -- select a script from the library.
@@ -96,13 +96,27 @@ Instead of recreating the same automation in every customer organization, a part
 
 ---
 
+## Event triggers and device targeting
+
+An event-triggered automation whose event names a device (for example **Device Offline** or **Alert Triggered** on a device) runs on that one device, and only when the device is in the automation's device target at the time of the event, the same devices a scheduled run of the automation would resolve then.
+
+- **No target, or All Devices:** every device in the automation's scope can trigger it.
+- **A device outside the target:** no run is created and nothing is queued. The worker logs `event_device_outside_automation_target`.
+- **A group target that cannot be resolved** (a target group, or a group named in the target conditions, that was deleted, belongs to another organization, or is refused as an execution target): no run is created for any device. The worker logs `event_automation_target_unresolvable` with the reason.
+- **A refused filter** (an advanced filter that matches on a field the device reports about itself, or that references a refused or missing group): the device is outside the target. The worker logs `event_device_outside_automation_target` with the reason the filter was refused.
+- **Skipped targets in the audit log:** a skipped group or filter target is recorded at most once per target, cause and action every 6 hours per API process, for every kind of run (event, scheduled and manual) and for saves, so a target that stays skipped is not recorded again on every event. An edit that changes the cause is recorded as a new entry. See [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets).
+- Target warnings, such as a group that was excluded from the target, appear in the run log of each run that is created.
+- Policy workflows follow the same rule. As created they have no target, so any device the policy applies to triggers them; a target added to one is respected.
+
+---
+
 ## Targeting Device Groups
 
 An automation can target saved [device groups](/features/device-groups/). In **Device Targeting**, choose **Device Groups** and select one or more groups from the automation's organization. The stored target is `{ "type": "groups", "groupIds": [...] }`.
 
 - **Validation on save.** Targets are checked when you create or update an automation. An unknown target type, an empty group or device list, or an id that does not exist or belongs to another organization is rejected with `400` and code `INVALID_TARGET`.
 - **Partner-wide automations cannot use `groups` or `devices` targets.** A group or device belongs to a single organization. Use **All Devices** or an **Advanced Filter**, which fan out per organization. If a partner-wide automation somehow holds a groups target, its runs fail with the reason in the run log rather than doing nothing.
-- **Groups are resolved when the run starts**, not when you save. Dynamic groups use their stored membership as of the last evaluation. Groups whose rules match on fields a device reports about itself are refused as execution targets.
+- **Groups are resolved when the run starts**, not when you save. For an event-triggered automation, the event's device is checked against the groups when the event arrives (see [Event triggers and device targeting](#event-triggers-and-device-targeting)). Dynamic groups use their stored membership as of the last evaluation. Groups whose rules match on fields a device reports about itself are refused as execution targets.
 - **Failed and empty targets.** If a group has been deleted, is no longer accessible, or every group was refused, the run fails and the run log states why. A valid group that currently has no members completes with a warning instead of failing, so a quiet scheduled run does not raise an alert.
 - **Site-restricted users** cannot create or edit an automation that targets a dynamic group, or a group outside their allowed sites.
 

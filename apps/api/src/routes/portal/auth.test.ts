@@ -51,19 +51,22 @@ vi.mock('../../services/portal/sessionRevocation', async (importOriginal) => ({
   revokePortalSessionDurably,
 }));
 
-vi.mock('../../db', () => ({
-  db: {
-    update: () => ({ set: () => ({ where: () => Promise.resolve([]) }) }),
-    select: (columns: Record<string, unknown>) => ({
-      from: () => ({
-        where: (w: unknown) => { whereSpy(w); return { limit: (n: number) => { limitSpy(n); return Promise.resolve(project(columns)); } }; },
+vi.mock('../../db', () => {
+  const dbMock = {
+    db: {
+      update: () => ({ set: () => ({ where: () => Promise.resolve([]) }) }),
+      select: (columns: Record<string, unknown>) => ({
+        from: () => ({
+          where: (w: unknown) => { whereSpy(w); return { limit: (n: number) => { limitSpy(n); return Promise.resolve(project(columns)); } }; },
+        }),
       }),
-    }),
-  },
-  withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  runOutsideDbContext: <T,>(fn: () => T) => fn(),
-}));
+    },
+    withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    runOutsideDbContext: <T,>(fn: () => T) => fn(),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 vi.mock('../../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: [] },
   portalUsers: {
@@ -118,6 +121,7 @@ import { PortalAccessPolicyOrgNotFoundError, pickEffectivePortalAccessPolicy } f
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { verifyPassword } from '../../services/password';
 import { PORTAL_LOGIN_CANDIDATE_CAP } from './loginCandidates';
+import { getRequestStatementBudgetMs } from '../../db/requestStatementBudget';
 import {
   PORTAL_SESSION_COOKIE_NAME,
   PORTAL_CSRF_COOKIE_NAME,
@@ -206,6 +210,55 @@ describe('portalAuthMiddleware partner context', () => {
       orgId: ORG_ID,
       partnerId: 'partner-network-visibility',
     });
+  });
+});
+
+describe('portalAuthMiddleware request statement budget', () => {
+  it.each([
+    ['the request-long wrap', '/protected'],
+    ['a self-managed route (no wrap)', '/api/v1/portal/payment-methods'],
+  ])('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, path) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      seedSession();
+      const app = new Hono();
+      app.use('*', portalAuthMiddleware);
+      app.get(path, (c) => c.json({ budget: getRequestStatementBudgetMs() ?? null }));
+
+      const res = await app.request(path, { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ budget: 4321 });
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
+  });
+
+  it('runs the inactive-account sign-out continuation with the same budget', async () => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      seedSession();
+      portalUserRow.current = { ...portalUserRow.current!, status: 'disabled' };
+      const app = new Hono();
+      app.use('*', portalAuthMiddleware);
+      app.post('/auth/logout', (c) => c.json({ budget: getRequestStatementBudgetMs() ?? null }));
+
+      const res = await app.request('/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ budget: 4321 });
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 });
 

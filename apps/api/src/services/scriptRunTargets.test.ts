@@ -13,14 +13,9 @@ vi.mock('./deploymentTargetResolver', () => ({
   resolveDeploymentTargetsWithWarnings: vi.fn(),
 }));
 
-vi.mock('./executionTargetGating', () => ({
-  resolveExecutionSafeGroupIds: vi.fn(),
-}));
-
 import { db } from '../db';
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
-import { resolveExecutionSafeGroupIds } from './executionTargetGating';
 import { MAX_SCRIPT_RUN_TARGETS, resolveScriptRunTargets } from './scriptRunTargets';
 
 const G1 = '11111111-1111-4111-8111-111111111111';
@@ -51,17 +46,19 @@ function queueSelects(...results: unknown[][]) {
   }
 }
 
-function mockRefused(refusedIds: string[] = []) {
-  vi.mocked(resolveExecutionSafeGroupIds).mockImplementation(async (ids: string[]) => ({
-    allowedGroupIds: ids.filter((g) => !refusedIds.includes(g)),
-    refusedGroups: ids.filter((g) => refusedIds.includes(g)).map((g) => ({ id: g, refusedFields: ['hostname'] })),
-  }));
+/** Groups the per-org resolver refuses; its verdicts also decide the summary's `refused`. */
+let refusedIds: string[] = [];
+function mockRefused(ids: string[] = []) {
+  refusedIds = ids;
 }
 
 function mockResolvePerOrg(byOrg: Record<string, { deviceIds: string[]; warnings?: string[] }>) {
-  vi.mocked(resolveDeploymentTargetsWithWarnings).mockImplementation(async ({ orgId }) => ({
+  vi.mocked(resolveDeploymentTargetsWithWarnings).mockImplementation(async ({ orgId, targetConfig }) => ({
     deviceIds: byOrg[orgId]?.deviceIds ?? [],
     warnings: byOrg[orgId]?.warnings ?? [],
+    refusedGroups: (targetConfig.type === 'groups' ? targetConfig.groupIds ?? [] : [])
+      .filter((g) => refusedIds.includes(g))
+      .map((g) => ({ id: g, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: g })),
   }));
 }
 
@@ -74,7 +71,6 @@ beforeEach(() => {
   vi.mocked(findPartnerOwnedGroupIds).mockReset().mockResolvedValue([]);
   vi.mocked(db.select).mockReset();
   vi.mocked(resolveDeploymentTargetsWithWarnings).mockReset();
-  vi.mocked(resolveExecutionSafeGroupIds).mockReset();
   mockRefused();
 });
 
@@ -88,7 +84,6 @@ describe('resolveScriptRunTargets', () => {
     expect(db.select).not.toHaveBeenCalled();
     expect(canAccessOrg).not.toHaveBeenCalled();
     expect(resolveDeploymentTargetsWithWarnings).not.toHaveBeenCalled();
-    expect(resolveExecutionSafeGroupIds).not.toHaveBeenCalled();
   });
 
   it('refuses partner groups with 400 PARTNER_GROUP_TARGET_UNSUPPORTED before access checks or dispatch', async () => {
@@ -98,7 +93,6 @@ describe('resolveScriptRunTargets', () => {
     expect(result).toMatchObject({ ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [G1] });
     expect(canAccessOrg).not.toHaveBeenCalled();
     expect(resolveDeploymentTargetsWithWarnings).not.toHaveBeenCalled();
-    expect(resolveExecutionSafeGroupIds).not.toHaveBeenCalled();
   });
 
   it('resolves a group to its members and reports per-group counts', async () => {

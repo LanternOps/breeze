@@ -249,15 +249,28 @@ func execHypervDiscover() backupipc.BackupCommandResult {
 	return marshalResult(vms, err)
 }
 
+// hypervBackupPayload is the hyperv_backup command's payload.
+type hypervBackupPayload struct {
+	JobID           string `json:"jobId"`
+	VMName          string `json:"vmName"`
+	ConsistencyType string `json:"consistencyType"`
+	// The device policy's staging location (#13125 W03); wins over
+	// agent.yaml and the default. The checkpoint method ignores it.
+	StagingDir string `json:"stagingDir"`
+	// BackupMethod selects the engine: "checkpoint" runs
+	// execHypervCheckpointBackup; "" or "export" runs the export below.
+	BackupMethod string `json:"backupMethod"`
+	// AllowCrashConsistent permits the checkpoint method's Standard
+	// checkpoint fallback, which also needs checkpointCrashConsistentRestorable.
+	AllowCrashConsistent bool `json:"allowCrashConsistent"`
+}
+
 // execHypervBackup exports a VM into staging and uploads it. Cancelling ctx
 // stops the run (backup_stop); a staging volume that runs low while it
-// exports or uploads stops it too (watchStagingSpace).
+// exports or uploads stops it too (watchStagingSpace). backupMethod
+// "checkpoint" runs the checkpoint engine instead.
 func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) (res backupipc.BackupCommandResult) {
-	var p struct {
-		JobID           string `json:"jobId"`
-		VMName          string `json:"vmName"`
-		ConsistencyType string `json:"consistencyType"`
-	}
+	var p hypervBackupPayload
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return fail("invalid Hyper-V backup payload: " + err.Error())
 	}
@@ -271,6 +284,13 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	if err := applyCommandStorageEncryption(provider, payload); err != nil {
 		return fail(err.Error())
 	}
+	switch p.BackupMethod {
+	case "checkpoint":
+		return execHypervCheckpointBackup(ctx, p, payload, mgr, provider)
+	case "", "export":
+	default:
+		return fail(fmt.Sprintf("unknown Hyper-V backup method %q", p.BackupMethod))
+	}
 
 	// #5460: Export-VM writes the whole VM into staging before a byte is
 	// uploaded. Refuse up front when the staging volume cannot hold it,
@@ -283,10 +303,13 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		}
 		return fail(fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled before it started", p.VMName))
 	}
-	preflightWarnings, err := preflightHypervExport(p.VMName, est.Bytes, estErr, hypervStagingBase(mgr))
+	// #13127: with no backup_staging_dir, a volume is chosen for this VM.
+	// W03: a policy staging location wins over both.
+	staging, err := resolveHypervExportStaging(p.StagingDir, mgr, p.VMName, est, estErr)
 	if err != nil {
 		return fail(err.Error())
 	}
+	stagingBase, preflightWarnings := staging.Base, staging.Warnings
 	if w := hypervPassThroughWarning(p.VMName, est.PassThroughDisks); w != "" {
 		slog.Warn("hyperv: " + w)
 		preflightWarnings = append(preflightWarnings, w)
@@ -296,14 +319,15 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	// and success — removes the staged export (#5460). A helper killed
 	// mid-export is covered by sweepOrphanedHypervStaging at startup.
 	// Staged upload copies an interrupted command left behind.
-	backup.SweepStaleStagedCopies(mgr.GetStagingDir())
-	stagingDir, err := os.MkdirTemp(mgr.GetStagingDir(), "breeze-hyperv-*")
+	backup.SweepStaleStagedCopies(stagingBase)
+	stagingDir, err := os.MkdirTemp(stagingBase, "breeze-hyperv-*")
 	if err != nil {
 		return fail("failed to create staging dir: " + err.Error())
 	}
 	stopHeartbeat := startHypervStagingHeartbeat(stagingDir, hypervStagingHeartbeatInterval)
 	operation := fmt.Sprintf("the Hyper-V export of VM %q", p.VMName)
-	guardCtx, stopGuard := watchStagingSpace(ctx, stagingDir, operation, est.Bytes, hypervStagingRemedyAgentYAML)
+	remedy := staging.Source.remedy()
+	guardCtx, stopGuard := watchStagingSpace(ctx, stagingDir, operation, est.Bytes, remedy.space)
 	defer func() { finishHypervStaging(&res, stagingDir, stopGuard, stopHeartbeat) }()
 	// stopped maps a failure after the guard or the caller cancelled the run
 	// to the message that names why, keeping what the export left behind on
@@ -330,7 +354,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		}
 		if hypervExportRanOutOfSpace(err) {
 			slog.Error("hyperv: export ran out of space on the staging volume", "vm", p.VMName, "dir", stagingDir, "error", err.Error())
-			return fail(appendHypervNotice(hypervExportOutOfSpaceMessage(operation, stagingDir, err), hypervLeftBehindNotice(err)))
+			return fail(appendHypervNotice(hypervExportOutOfSpaceMessage(operation, stagingDir, err, remedy.space), hypervLeftBehindNotice(err)))
 		}
 		return fail(appendHypervNotice(err.Error(), hypervLeftBehindNotice(err)))
 	}
@@ -363,7 +387,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 			modTime = info.ModTime().UTC()
 		}
 		// Size and checksum are the digest of the bytes the upload stored.
-		uploaded, uploadErr := backup.UploadImmutableWithDigest(guardCtx, provider, mgr.GetStagingDir(), localPath, remotePath)
+		uploaded, uploadErr := backup.UploadImmutableWithDigest(guardCtx, provider, stagingBase, localPath, remotePath)
 		if uploadErr != nil {
 			return uploadErr
 		}
@@ -394,7 +418,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		Files:           manifestFiles,
 		Size:            totalSize,
 	}
-	manifestObj, err := uploadHypervSnapshotManifest(provider, mgr.GetStagingDir(), manifest)
+	manifestObj, err := uploadHypervSnapshotManifest(provider, stagingBase, manifest)
 	if err != nil {
 		cleanupHypervSnapshot(provider, snapshotID)
 		return fail(appendHypervNotice("failed to upload Hyper-V manifest: "+err.Error(), result.LeftBehind.Notice()))
@@ -418,6 +442,10 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 			"storagePrefix":    path.Join("snapshots", snapshotID),
 			"exportArtifactId": snapshotID,
 			"exportRoot":       manifest.ExportRoot,
+			// Where the export was staged, and what chose it (policy,
+			// agent_yaml or default).
+			"stagingDir":    stagingBase,
+			"stagingSource": string(staging.Source),
 		},
 		"snapshot": map[string]any{
 			"id":        snapshotID,
@@ -437,12 +465,21 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	return marshalResult(out, nil)
 }
 
-func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) (res backupipc.BackupCommandResult) {
-	var p struct {
-		SnapshotID    string `json:"snapshotId"`
-		VMName        string `json:"vmName"`
-		GenerateNewID bool   `json:"generateNewId"`
-	}
+// hypervRestoreParams is the hyperv_restore payload.
+type hypervRestoreParams struct {
+	SnapshotID    string `json:"snapshotId"`
+	VMName        string `json:"vmName"`
+	GenerateNewID bool   `json:"generateNewId"`
+	// The target device policy's staging location (#13125 W03).
+	StagingDir string `json:"stagingDir"`
+	// BackupKind is the kind the server selected ("hyperv_export" or
+	// "hyperv_checkpoint"). The manifest decides the reader; this is a
+	// cross-check (#13125 W06). Older servers do not send it.
+	BackupKind string `json:"backupKind"`
+}
+
+func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) backupipc.BackupCommandResult {
+	var p hypervRestoreParams
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return fail("invalid Hyper-V restore payload: " + err.Error())
 	}
@@ -456,19 +493,45 @@ func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup
 	}
 
 	provider := mgr.GetProvider()
-	manifest, integrityWarnings, err := downloadHypervSnapshotManifestChecked(p.SnapshotID, provider, expect)
+	// The manifest's bytes are read once (checked against the attestation
+	// when there is one), and its own kind chooses the reader.
+	data, integrityWarnings, err := readHypervSnapshotManifestBytes(p.SnapshotID, provider, expect)
 	if err != nil {
 		return fail("failed to download Hyper-V snapshot manifest: " + err.Error())
 	}
+	kind, err := hypervManifestKind(data)
+	if err != nil {
+		return fail("Hyper-V restore: " + err.Error())
+	}
+	if p.BackupKind != "" && p.BackupKind != kind {
+		return fail(fmt.Sprintf("Hyper-V restore: the snapshot is a %s backup but the restore asked for %s; nothing was restored", kind, p.BackupKind))
+	}
+	if kind == hyperv.BackupKindCheckpoint {
+		var m hyperv.CheckpointManifest
+		if err := json.Unmarshal(data, &m); err != nil {
+			return fail(checkpointManifestRefusal(err))
+		}
+		return execHypervCheckpointRestore(ctx, p, &m, provider, mgr, expect, integrityWarnings)
+	}
+	manifest, err := parseHypervExportManifest(data, p.SnapshotID)
+	if err != nil {
+		return fail("failed to download Hyper-V snapshot manifest: " + err.Error())
+	}
+	return execHypervExportRestore(ctx, p, manifest, provider, mgr, expect, integrityWarnings)
+}
 
+// execHypervExportRestore restores a hyperv_export snapshot (today's path).
+func execHypervExportRestore(ctx context.Context, p hypervRestoreParams, manifest *hypervSnapshotManifest, provider providers.BackupProvider, mgr *backup.BackupManager, expect *integrity.Expectation, integrityWarnings []string) (res backupipc.BackupCommandResult) {
 	// #5460: the download stages a full copy of the export, and Import-VM
 	// -Copy then writes a second one into the host's virtual hard disk path.
-	preflightWarnings, err := preflightHypervRestore(manifest, hypervStagingBase(mgr))
+	// #13127: with no backup_staging_dir, a volume is chosen for this restore.
+	staging, err := resolveHypervRestoreStaging(p.StagingDir, mgr, manifest)
 	if err != nil {
 		return fail(err.Error())
 	}
+	preflightWarnings := staging.Warnings
 
-	restoreDir, err := os.MkdirTemp(mgr.GetStagingDir(), "breeze-hyperv-restore-*")
+	restoreDir, err := os.MkdirTemp(staging.Base, "breeze-hyperv-restore-*")
 	if err != nil {
 		return fail("failed to create Hyper-V restore staging dir: " + err.Error())
 	}
@@ -477,7 +540,7 @@ func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup
 	// Import-VM -Copy writes to the host's virtual hard disk path, not staging,
 	// and is never interrupted once started.
 	operation := fmt.Sprintf("the Hyper-V restore of snapshot %q", manifest.ID)
-	guardCtx, stopGuard := watchStagingSpace(ctx, restoreDir, operation, hypervManifestSize(manifest), hypervStagingRemedyAgentYAML)
+	guardCtx, stopGuard := watchStagingSpace(ctx, restoreDir, operation, hypervManifestSize(manifest), staging.Source.remedy().space)
 	defer func() { finishHypervStaging(&res, restoreDir, stopGuard, stopHeartbeat) }()
 
 	fileWarnings, err := restoreHypervSnapshotFiles(guardCtx, provider, manifest, restoreDir, expect)
@@ -578,6 +641,13 @@ type hypervSnapshotManifestFile struct {
 // uploadHypervSnapshotManifest publishes manifest as the snapshot's
 // manifest.json and returns it with the digest of the uploaded bytes.
 func uploadHypervSnapshotManifest(provider providers.BackupProvider, stagingDir string, manifest hypervSnapshotManifest) (backup.PublishedObject, error) {
+	return publishHypervManifestJSON(context.Background(), provider, stagingDir, manifest.ID, manifest)
+}
+
+// publishHypervManifestJSON publishes manifest, JSON-encoded, as snapshot
+// snapshotID's manifest.json (the key attestation and restore read) and
+// returns it with the digest of the uploaded bytes.
+func publishHypervManifestJSON(ctx context.Context, provider providers.BackupProvider, stagingDir, snapshotID string, manifest any) (backup.PublishedObject, error) {
 	tempFile, err := os.CreateTemp("", "hyperv-manifest-*.json")
 	if err != nil {
 		return backup.PublishedObject{}, err
@@ -595,7 +665,7 @@ func uploadHypervSnapshotManifest(provider providers.BackupProvider, stagingDir 
 	}
 	defer os.Remove(tempPath)
 
-	return backup.PublishControlObject(context.Background(), provider, stagingDir, backup.AttestationRoleManifest, manifest.ID, tempPath)
+	return backup.PublishControlObject(ctx, provider, stagingDir, backup.AttestationRoleManifest, snapshotID, tempPath)
 }
 
 func downloadHypervSnapshotManifest(snapshotID string, provider providers.BackupProvider) (*hypervSnapshotManifest, error) {
@@ -603,26 +673,41 @@ func downloadHypervSnapshotManifest(snapshotID string, provider providers.Backup
 	return manifest, err
 }
 
-// downloadHypervSnapshotManifestChecked reads the snapshot's manifest; with
-// an attested expectation its bytes are checked against the attestation
-// before they are parsed.
+// downloadHypervSnapshotManifestChecked reads the snapshot's export
+// manifest; with an attested expectation its bytes are checked against the
+// attestation before they are parsed.
 func downloadHypervSnapshotManifestChecked(snapshotID string, provider providers.BackupProvider, expect *integrity.Expectation) (*hypervSnapshotManifest, []string, error) {
-	if snapshotID == "" {
-		return nil, nil, fmt.Errorf("snapshotId is required")
-	}
-	data, warnings, err := readAppSnapshotManifest(context.Background(), provider, snapshotID, "hyperv-manifest-*.json", expect)
+	data, warnings, err := readHypervSnapshotManifestBytes(snapshotID, provider, expect)
 	if err != nil {
 		return nil, nil, err
 	}
+	manifest, err := parseHypervExportManifest(data, snapshotID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return manifest, warnings, nil
+}
 
+// readHypervSnapshotManifestBytes returns the bytes of the snapshot's
+// manifest.json, checked against the attestation when expect is attested.
+func readHypervSnapshotManifestBytes(snapshotID string, provider providers.BackupProvider, expect *integrity.Expectation) ([]byte, []string, error) {
+	if snapshotID == "" {
+		return nil, nil, fmt.Errorf("snapshotId is required")
+	}
+	return readAppSnapshotManifest(context.Background(), provider, snapshotID, "hyperv-manifest-*.json", expect)
+}
+
+// parseHypervExportManifest decodes a hyperv_export manifest; one without an
+// id takes the requested snapshot id.
+func parseHypervExportManifest(data []byte, snapshotID string) (*hypervSnapshotManifest, error) {
 	var manifest hypervSnapshotManifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if manifest.ID == "" {
 		manifest.ID = snapshotID
 	}
-	return &manifest, warnings, nil
+	return &manifest, nil
 }
 
 // restoreHypervSnapshotFiles places every export file under restoreDir. With
@@ -716,16 +801,33 @@ func hypervImportRoot(manifest *hypervSnapshotManifest, restoreDir string) (stri
 }
 
 func cleanupHypervSnapshot(provider providers.BackupProvider, snapshotID string) {
+	_ = removeHypervSnapshotObjects(provider, snapshotID)
+}
+
+// removeHypervSnapshotObjects is cleanupHypervSnapshot (the same calls and
+// log lines) returning an error when the listing or any delete failed, so a
+// caller can say whether the uploaded objects are gone.
+func removeHypervSnapshotObjects(provider providers.BackupProvider, snapshotID string) error {
 	items, err := provider.List(path.Join("snapshots", snapshotID))
 	if err != nil {
 		slog.Warn("failed to list Hyper-V snapshot for cleanup", "snapshotId", snapshotID, "error", err.Error())
-		return
+		return fmt.Errorf("could not list the uploaded objects: %w", err)
 	}
+	failed := 0
+	var first error
 	for _, item := range items {
 		if err := provider.Delete(item); err != nil {
 			slog.Warn("failed to delete Hyper-V snapshot item", "item", item, "error", err.Error())
+			failed++
+			if first == nil {
+				first = err
+			}
 		}
 	}
+	if failed > 0 {
+		return fmt.Errorf("could not delete %d of %d uploaded objects: %w", failed, len(items), first)
+	}
+	return nil
 }
 
 // uploadMssqlSnapshotManifest publishes snapshot as its manifest.json and

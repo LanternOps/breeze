@@ -605,6 +605,9 @@ const specialistResultMock = vi.hoisted(() => ({ postSpecialistStepOutcome: vi.f
 vi.mock('../services/wisp/specialistResult', () => specialistResultMock);
 const settlementMock = vi.hoisted(() => ({ settleApprovalParkedRunForIntent: vi.fn(async () => false) }));
 vi.mock('../services/aiAgents/runApprovalSettlement', () => settlementMock);
+// #4176 W04: the ticket_work result note after a final step.
+const ticketWorkNotesMock = vi.hoisted(() => ({ postTicketWorkResultNote: vi.fn(async () => ({ posted: false, reason: 'not_ticket_work' })), logTicketWorkNoteSkip: vi.fn() }));
+vi.mock('../services/aiAgents/ticketWorkNotes', () => ticketWorkNotesMock);
 vi.mock('../services/wisp/releaseCeiling', () => ({
   checkWispCeilingForRelease: wispReleaseMock.checkWispCeilingForRelease,
 }));
@@ -1773,6 +1776,33 @@ describe('releaseApprovedIntent', () => {
         }),
       );
       expect(metricsMock.recordActionIntentMetric).toHaveBeenCalledWith(intent.source, intent.actionName, 'executed');
+    });
+
+    // Feature maturity registry: an approved intent for a hidden feature's tool (the feature was
+    // hidden after approval) fails terminally before any dispatch, and the server log says why.
+    // Fixture index: no hidden feature owns a tool yet.
+    it('tool_unavailable: a hidden feature\'s tool is refused terminally, never executed', async () => {
+      const { _setAiToolFeatureIndexForTest } = await import('../services/aiToolEnvGates');
+      const intent = baseIntent();
+      _setAiToolFeatureIndexForTest(new Map([[intent.actionName, 'asset_circuits']]));
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        primeThroughRevalidation(intent);
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true); // executing -> failed
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
+        expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+          intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_unavailable' }),
+        );
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`[featureMaturity] refused released intent ${intent.id}`));
+      } finally {
+        _setAiToolFeatureIndexForTest(null);
+        vi.unstubAllEnvs();
+        warn.mockRestore();
+      }
     });
 
     // Topology M4-D3 (#6000): a tool whose pin is MANDATORY never inherits the
@@ -4607,6 +4637,38 @@ describe('releaseApprovedIntent', () => {
   });
 });
 
+// AI-run helpdesk loop W07 (#4176, W00 C9): a held AI reply records its hold
+// code as the intent's error_code; any other tool keeps tool_returned_error.
+describe('ticket_ai_reply hold codes (W07 #4176)', () => {
+  it('a ticket_ai_reply hold prefix becomes error_code', async () => {
+    const intent = baseIntent({ actionName: 'ticket_ai_reply' });
+    primeThroughRevalidation(intent);
+    aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error: 'reply_daily_cap: org cap 200' }));
+    intentServiceMock.transitionIntent.mockResolvedValue(true);
+
+    await releaseApprovedIntent(intent.id);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+      intent.id, 'executing', 'failed',
+      expect.objectContaining({ errorCode: 'reply_daily_cap', result: { error: 'reply_daily_cap: org cap 200' } }),
+    );
+  });
+
+  it('a non-hold error from ticket_ai_reply, and the same prefix from another tool, stay tool_returned_error', async () => {
+    for (const [actionName, error] of [['ticket_ai_reply', 'boom: nope'], ['manage_tickets', 'reply_daily_cap: x']] as const) {
+      vi.clearAllMocks();
+      const intent = baseIntent({ actionName });
+      primeThroughRevalidation(intent);
+      aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error }));
+      intentServiceMock.transitionIntent.mockResolvedValue(true);
+      await releaseApprovedIntent(intent.id);
+      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+        intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_returned_error' }),
+      );
+    }
+  });
+});
+
 describe('MCP-origin release lifecycle (B-W04 #6158)', () => {
   const mcpIntent = (o: Partial<ActionIntent> = {}) => baseIntent({
     source: 'mcp_api', originPrincipalKind: 'api_key', originPrincipalId: 'key-1', ...o,
@@ -5367,6 +5429,31 @@ describe('processIntentReleaseJob', () => {
     await processIntentReleaseJob({ intentId: 'intent-1', eventType });
     dbState.selectActionIntentsResults.length = 0;
     expect(settlementMock.settleApprovalParkedRunForIntent).not.toHaveBeenCalled();
+  });
+
+  it.each(['intent_completed', 'intent_failed', 'intent_rejected', 'intent_expired', 'intent_cancelled'])(
+    '#4176 W04: %s hands the intent to the ticket_work result note',
+    async (eventType) => {
+      dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType });
+      dbState.selectActionIntentsResults.length = 0;
+      expect(ticketWorkNotesMock.postTicketWorkResultNote).toHaveBeenCalledWith('intent-1');
+    },
+  );
+
+  it('#4176 W04: a non-final event writes no result note', async () => {
+    dbState.selectActionIntentsResults.push([FOUR_EYES_INTENT]);
+    await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+    dbState.selectActionIntentsResults.length = 0;
+    expect(ticketWorkNotesMock.postTicketWorkResultNote).not.toHaveBeenCalled();
+  });
+
+  it('#4176 W04: a failing result note is reported and never fails the job', async () => {
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+    ticketWorkNotesMock.postTicketWorkResultNote.mockRejectedValueOnce(new Error('note boom'));
+    await expect(processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_rejected' })).resolves.toEqual({ released: false });
+    expect(sentryMock.captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'note boom' }), undefined,
+      expect.objectContaining({ op: 'aiAgents.ticketWorkNotes.result', intentId: 'intent-1' }));
   });
 
   it('#11965: a failing settlement is reported and never fails the job or skips the requester notification', async () => {

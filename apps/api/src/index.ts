@@ -19,6 +19,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { securityMiddleware } from './middleware/security';
 import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
+import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
@@ -371,6 +372,7 @@ import { startTurnPreflight } from './services/system/connections/turnPreflight'
 import { initializeDatabaseForStartup } from './db/databaseStartup';
 import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
+import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorageMetrics';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
@@ -402,6 +404,7 @@ import {
 } from './services/readiness';
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
+import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
 
@@ -1264,10 +1267,8 @@ mountExtensionGateway(
 
 app.route('/api/v1', api);
 
-// 404 handler
-app.notFound((c) => {
-  return c.json({ error: 'Not Found', path: c.req.path }, 404);
-});
+// 404 handler (requireFeature answers with the same response for a hidden feature)
+app.notFound(notFoundResponse);
 
 // Error handler
 app.onError((err, c) => {
@@ -1282,6 +1283,12 @@ app.onError((err, c) => {
   // of Sentry (see middleware/dbSaturationResponse.ts).
   const saturated = dbSaturationResponse(err, c);
   if (saturated) return saturated;
+
+  // A statement in a request transaction ran past DB_REQUEST_STATEMENT_TIMEOUT_MS
+  // and Postgres cancelled it: answer 503 DB_STATEMENT_TIMEOUT instead of a
+  // bare 500, and keep it out of Sentry (see middleware/dbStatementTimeoutResponse.ts).
+  const statementTimedOut = dbStatementTimeoutResponse(err, c);
+  if (statementTimedOut) return statementTimedOut;
 
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT
@@ -1534,6 +1541,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopDbPoolHealthMonitor();
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
+  stopDbStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
   // must not retry against a pool that is draining.
   stopDeferredWrites();
@@ -1878,6 +1886,9 @@ async function bootstrap(): Promise<void> {
   // default after it becomes writable; recycle them instead of waiting out
   // max_lifetime. One pooled `select` per interval while all is well.
   startReadOnlySessionRecovery();
+  // #11732: database size + DB_STORAGE_LIMIT_GB for the storage headroom
+  // alerts. One pg_database_size() per 5 minutes.
+  startDbStorageSampler();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes

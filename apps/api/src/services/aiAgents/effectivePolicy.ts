@@ -226,6 +226,9 @@ export function mergeAgentPolicies(
       // must never blanket-enable unattended ticket writes for every org
       // under it. See AiAgentTriggers.ticketAutonomousWrites's docstring.
       //
+      // W03/W07 (#4176, W00 C7) — `ticketWorkRuns` and `ticketReplyMode`
+      // join it: with no org row the stage is off and replies are `draft`.
+      //
       // C3 (P2-5, release-blocking) — `actAssets.supervisedActionKeys` joins
       // that list: it resolves to `[]` here, not the partner's own list.
       // Partner `supervisedActionKeys` is a CEILING (what an org MAY be
@@ -252,7 +255,7 @@ export function mergeAgentPolicies(
       // inherited (mergeWispActFields). Absent on the partner stays absent.
       effective: {
         ...partner,
-        triggers: { ...partner.triggers, anomalyEnabled: undefined, ticketAutonomousWrites: undefined },
+        triggers: { ...partner.triggers, anomalyEnabled: undefined, ticketAutonomousWrites: undefined, ticketWorkRuns: undefined, ticketReplyMode: undefined },
         actAssets: partner.actAssets.supervisedActionKeys !== undefined
           || partner.actAssets.wispActAllowed !== undefined
           || partner.actAssets.wispRestartServiceNames !== undefined
@@ -351,6 +354,13 @@ export function mergeAgentPolicies(
       // either direction. See AiAgentTriggers.ticketAutonomousWrites's
       // docstring (packages/shared) for the full rationale.
       ticketAutonomousWrites: org.triggers.ticketAutonomousWrites === true ? true : undefined,
+      // W03 (#4176, W00 C7) — the ticket work-run stage gate, same org-row-only
+      // rule. See AiAgentTriggers.ticketWorkRuns's docstring.
+      ticketWorkRuns: org.triggers.ticketWorkRuns === true ? true : undefined,
+      // W07 (#4176, W00 C7) — the reply mode, same org-row-only rule: only the
+      // org's own `review` turns it on; absent reads as `draft`. See
+      // AiAgentTriggers.ticketReplyMode's docstring.
+      ticketReplyMode: org.triggers.ticketReplyMode === 'review' ? 'review' : undefined,
     }, 'merged'),
     recipients: pick('recipients', {
       userIds: union(partner.recipients.userIds, org.recipients.userIds),

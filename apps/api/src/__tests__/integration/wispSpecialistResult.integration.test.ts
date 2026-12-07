@@ -9,7 +9,9 @@
  *   - a run stopped by a paused grant still posts and says why (Review Focus 2);
  *     a revoked grant, or an org out of the ceiling, posts nothing;
  *   - a continuation's seed reads the prior run's real intents and labels, and
- *     a second continuation replays the first.
+ *     a second continuation replays the first;
+ *   - the run read returns a pending step's approval row only to a caller who
+ *     can still decide it.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +25,7 @@ vi.mock('../../services/eventBus', async (importOriginal) => {
 
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
-  actionIntents, aiAgentRuns, aiAgents, approvalRequests, devices, partnerUsers, userNotifications, wispGrantRevisions, wispGrants, wispThreadPosts,
+  actionIntents, aiAgentRuns, aiAgents, approvalRequests, devices, partnerUsers, userNotifications, users, wispGrantRevisions, wispGrants, wispThreadPosts,
 } from '../../db/schema';
 import type { WispCeilingSnapshot } from '../../db/schema/wisp';
 import { createActionIntent } from '../../services/actionIntents/intentService';
@@ -50,6 +52,10 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
+import { clearPermissionCache } from '../../services/permissions';
+import { Hono } from 'hono';
+import { approvalRoutes } from '../../routes/approvals';
+import { createAccessToken, type TokenPayload } from '../../services/jwt';
 
 usePlatformAiKeyPlaceholder();
 
@@ -411,5 +417,80 @@ describe('run-detail intents for the caller (real Postgres, user RLS)', () => {
       const [mine] = await sysRead(row.userId);
       expect(mine).toMatchObject({ approvalRequestId: row.id });
     }
+  });
+
+  it('each approver row carries its own impact text; a user with no pending row gets null', async () => {
+    const t = await seedTenant();
+    const { runId, auth } = await admit(t);
+    const intent = await propose(t, auth, 'Profile looks corrupt');
+    const rows = await sys(() => db.select({ id: approvalRequests.id, userId: approvalRequests.userId, status: approvalRequests.status,
+      riskSummary: approvalRequests.riskSummary }).from(approvalRequests).where(eq(approvalRequests.intentId, intent.id)));
+    const pending = rows.filter((r) => r.status === 'pending');
+    expect(pending.length).toBeGreaterThanOrEqual(1);
+    const outsider = await createUser({ partnerId: t.partner.id, email: `wisp-post-out-${randomUUID()}@wisp.test` });
+
+    const readAs = (userId: string) => withDbAccessContext({
+      scope: 'partner', orgId: null, accessibleOrgIds: [t.org.id], accessiblePartnerIds: [t.partner.id], userId,
+    } as DbAccessContext, () => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId, orgCondition: undefined }));
+
+    for (const row of pending) {
+      const [mine] = await readAs(row.userId);
+      expect(row.riskSummary.length).toBeGreaterThan(0);
+      expect(mine).toMatchObject({ id: intent.id, approvalRequestId: row.id, riskSummary: row.riskSummary });
+    }
+    const [theirs] = await readAs(outsider.id);
+    expect(theirs).toMatchObject({ id: intent.id, approvalRequestId: null, riskSummary: null });
+    const [outsiderNoRls] = await sys(() => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId: outsider.id, orgCondition: undefined }));
+    expect(outsiderNoRls).toMatchObject({ approvalRequestId: null, riskSummary: null });
+  });
+
+  it('an approver who can no longer decide the step gets nulls; the intent is still listed', async () => {
+    const t = await seedTenant();
+    const { runId, auth } = await admit(t);
+    const intent = await propose(t, auth, 'Profile looks corrupt');
+    const [row] = await sys(() => db.select({ id: approvalRequests.id, actionLabel: approvalRequests.actionLabel, riskSummary: approvalRequests.riskSummary })
+      .from(approvalRequests).where(and(
+        eq(approvalRequests.intentId, intent.id), eq(approvalRequests.userId, t.admin.id), eq(approvalRequests.status, 'pending'),
+      )));
+    expect(row).toBeDefined();
+
+    const readAs = (userId: string) => withDbAccessContext({
+      scope: 'partner', orgId: null, accessibleOrgIds: [t.org.id], accessiblePartnerIds: [t.partner.id], userId,
+    } as DbAccessContext, () => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId, orgCondition: undefined }));
+
+    // The approvals route, as the approver calls it.
+    await sys(() => db.update(users).set({ mfaEnabled: true }).where(eq(users.id, t.admin.id)));
+    const approvalApp = new Hono();
+    approvalApp.route('/approvals', approvalRoutes);
+    const getApproval = async () => approvalApp.request(`/approvals/${row!.id}`, {
+      headers: {
+        Authorization: `Bearer ${await createAccessToken({
+          sub: t.admin.id, email: t.admin.email, roleId: null, orgId: null, partnerId: t.partner.id, scope: 'partner',
+          mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+        } as Omit<TokenPayload, 'type'>)}`,
+      },
+    });
+
+    const [before] = await readAs(t.admin.id);
+    expect(before).toMatchObject({ id: intent.id, approvalRequestId: row!.id, actionLabel: row!.actionLabel, riskSummary: row!.riskSummary });
+    expect((await getApproval()).status).toBe(200);
+
+    // The approver keeps their partner membership and can still read devices
+    // and agent runs, but no longer holds what deciding this step takes.
+    const readOnly = await createRole({ scope: 'partner', partnerId: t.partner.id });
+    await grantRolePermissions(readOnly.id, [
+      { resource: 'ai_sessions', action: 'use' },
+      { resource: 'ai_agents', action: 'read' },
+      { resource: 'devices', action: 'read' },
+    ]);
+    await sys(() => db.update(partnerUsers).set({ roleId: readOnly.id })
+      .where(and(eq(partnerUsers.userId, t.admin.id), eq(partnerUsers.partnerId, t.partner.id))));
+    await clearPermissionCache(t.admin.id);
+    const [stillPending] = await sys(() => db.select({ status: approvalRequests.status }).from(approvalRequests).where(eq(approvalRequests.id, row!.id)));
+    expect(stillPending!.status).toBe('pending');
+
+    expect((await getApproval()).status).toBe(404);
+    const [after] = await readAs(t.admin.id);
+    expect(after).toMatchObject({ id: intent.id, status: 'pending_approval', approvalRequestId: null, actionLabel: null, riskSummary: null });
   });
 });

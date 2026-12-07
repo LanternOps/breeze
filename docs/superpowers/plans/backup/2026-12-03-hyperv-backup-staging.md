@@ -19,7 +19,7 @@ tracking_issue: LanternOps/breeze#13125
 | W02 | Part 2 | Default staging location per VM (VM's disk volume, then the non-system volume with most free, then the system volume), private `Breeze\backup-staging` directories, cross-volume orphan sweep, result records where staging went | agent, docs | [`2026-12-03-hyperv-backup-staging-w02-default-location.md`](2026-12-03-hyperv-backup-staging-w02-default-location.md) |
 | W03 | Part 3 | "Staging location" on the backup policy: shared schema, persistence, resolver and every Hyper-V payload builder, old-helper gate (write protocol 2), agent precedence, web field in 8 locales, docs. No migration | shared, API, web, agent, docs | [`2026-12-03-hyperv-backup-staging-w03-console-setting.md`](2026-12-03-hyperv-backup-staging-w03-console-setting.md) |
 | W04 | Part 4 | Spike on the lab Hyper-V host: the four open questions, measured; written result and go/no-go | none shipped | [`2026-12-03-hyperv-backup-staging-w04-spike.md`](2026-12-03-hyperv-backup-staging-w04-spike.md) |
-| W05+ | Part 4 | Checkpoint-based backup with no full local copy, new `backupKind` | agent, API | Planned after W04 reports; manifest design goes to the advisor quorum first |
+| W05+ | Part 4 | Checkpoint-based backup with no full local copy, new `backupKind` `hyperv_checkpoint` (W05a #13226, W05b #13227, W06 #13228, W07a #13229, W07b #13230, W08 #13231) | shared, API, web, agent | [`2026-12-04-hyperv-checkpoint-backup-overview.md`](2026-12-04-hyperv-checkpoint-backup-overview.md) (approved; revised after review) |
 
 ## Dependency order
 

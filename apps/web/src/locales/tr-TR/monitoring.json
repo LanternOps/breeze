@@ -260,7 +260,8 @@
     "network_check": "Ağ denetimi",
     "hardware_health": "Donanım sağlığı",
     "time_sync": "Saat eşitleme",
-    "container_image_currency": "Kapsayıcı imajı güncelliği"
+    "container_image_currency": "Kapsayıcı imajı güncelliği",
+    "disk_runway": "Diskin dolması öngörülüyor"
   },
   "fields": {
     "operator": "Karşılaştırma",
@@ -722,6 +723,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "En az gecikme günü"
+      },
+      "disk_runway": {
+        "withinDays": "Şu süre içinde dolması öngörülüyor (gün)",
+        "withinDaysHint": "Gece çalışan depolama tahmininden sonra günde bir kez kontrol edilir. Yalnızca yaklaşık üç haftalık kayıtlı geçmişi ve istikrarlı bir eğilimi olan birimler uyarı oluşturabilir."
       }
     }
   },
@@ -801,6 +806,7 @@
     "runsOut": {
       "days_one": "~{{count}} gün",
       "days_other": "~{{count}} gün",
+      "days_many": "~{{count}} gün",
       "capped": "180+ gün",
       "basis": "{{days}} günde %{{from}} seviyesinden %{{to}} seviyesine",
       "learning": "En az 7 günlük okuma gerekiyor"
@@ -817,6 +823,12 @@
     },
     "truncated": "İlk {{count}} yazıcı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
     "error": "Yazıcılar yüklenemedi",
+    "errors": {
+      "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
+    },
+    "export": {
+      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın."
+    },
     "usage": {
       "period": {
         "label": "Dönem",
@@ -829,6 +841,7 @@
       "from": "Başlangıç",
       "to": "Bitiş",
       "pickRange": "Başlangıcı bitişten sonra olmayacak şekilde bir başlangıç ve bitiş tarihi seçin.",
+      "utcHint": "Günler UTC olarak sayılır.",
       "columns": {
         "serial": "Seri numarası",
         "startCount": "Başlangıç sayacı",
@@ -841,10 +854,13 @@
       "orgTotal": {
         "pages_one": "{{formatted}} sayfa",
         "pages_other": "{{formatted}} sayfa",
+        "pages_many": "{{formatted}} sayfa",
         "printers_one": "{{formatted}} yazıcı",
         "printers_other": "{{formatted}} yazıcı",
+        "printers_many": "{{formatted}} yazıcı",
         "replaced_one": "{{formatted}} sarf malzemesi değiştirildi",
-        "replaced_other": "{{formatted}} sarf malzemesi değiştirildi"
+        "replaced_other": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_many": "{{formatted}} sarf malzemesi değiştirildi"
       },
       "coverage": "{{days}} günün {{covered}} günü",
       "partial": "Okumalar {{date}} tarihinde başlıyor",

@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Portal üzerinden",
+    "email": "E-posta ile",
+    "alert": "Uyarıdan",
+    "manual": "Elle oluşturuldu",
+    "api": "API üzerinden",
+    "ai": "Yapay zeka ile",
+    "assist": "Breeze Assist üzerinden"
+  },
   "timesheet": {
     "workTypeColumn": "İş türü"
   },
@@ -161,6 +170,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "Yapay zeka asistanı",
+    "aiReplyApprovedBy": "{{name}} tarafından onaylandı",
     "empty": "Henüz etkinlik yok.",
     "commentDeleted": "{{author}} — silindi",
     "commentFallback": "Bir yorum",
@@ -634,6 +645,30 @@
       "sent": "Taslak gönderildi",
       "discardFailed": "Yapay zeka taslağı silinemedi.",
       "discarded": "Taslak silindi",
+      "sendAsAi": "Yapay zeka asistanı olarak gönder",
+      "sendingAsAi": "Gönderiliyor…",
+      "reviewHint": "Yapay zeka asistanı olarak gönderilir, sizin onayınızla",
+      "recipient": "Alıcı: {{recipient}}",
+      "notApprover": "Bu yanıtı onaylayamazsınız. Benim adıma gönder seçeneğini kullanın.",
+      "heldTitle": "Yapay zeka asistanı olarak gönderilmedi",
+      "stepUpHint": "Göndermek için onaylayıcı cihazınızda onaylayın.",
+      "stepUpNeedsDevice": "Yapay zeka asistanı olarak göndermek için bir onaylayıcı cihaz kurun veya Benim adıma gönder seçeneğini kullanın.",
+      "pendingSent": "Onaylandı. Yanıt birazdan görünecek.",
+      "hold": {
+        "reply_requester_unverified": "Talep sahibinin kimliği doğrulanmadı, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_sensitive_topic": "Talep hassas bir konudan söz ediyor, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_class_not_allowed": "Bu tür bir yanıtı yapay zeka asistanı gönderemez.",
+        "reply_recipient_mismatch": "Yanıt talep sahibine gitmeyeceği için gönderilmedi.",
+        "reply_consecutive_limit": "Yapay zeka asistanı bu talepte art arda birkaç yanıt gönderdi.",
+        "reply_daily_cap": "Yapay zeka asistanının bugünkü yanıt sınırına ulaşıldı.",
+        "reply_loop_suspected": "Konuşma otomatik bir döngüye benziyor, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_multi_requester_ticket": "Bu talebin birden fazla talep sahibi var, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_claim_unsupported": "Taslak, talebin desteklemediği bir iddia içeriyor.",
+        "reply_intent_invalid": "Onay artık bu yanıtla eşleşmiyor. Gözden geçirip yeniden deneyin.",
+        "reply_mode_inactive": "Yapay zeka asistanı yanıtları bu kuruluş için artık inceleme modunda değil.",
+        "reply_channel_unpinned": "Bu talebin e-posta kanalı yapay zeka asistanı yanıtları için ayarlanmamış.",
+        "reply_content_disallowed": "Yanıt, izin verilmeyen bir bağlantı veya içerik barındırıyor."
+      },
       "replyClass": {
         "info_request": "Bilgi ister",
         "status_update": "Durum güncellemesi",
@@ -834,7 +869,7 @@
     "incident": "Olay",
     "service_request": "Hizmet talebi",
     "problem": "Sorun",
-    "change": "Değişiklik"
+    "change": "Değişiklik Talebi"
   },
   "ticketLinks": {
     "title": "İlişkili biletler",
@@ -914,7 +949,14 @@
       "noSla": "SLA yok"
     },
     "requester": {
-      "noEmail": "Kayıtlı e-posta yok"
+      "noEmail": "Kayıtlı e-posta yok",
+      "contactConfirm": {
+        "badge": "Onaylanmamış kişi",
+        "confirm": "Kişiyi onayla",
+        "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
+        "confirmed": "Kişi onaylandı",
+        "failed": "Kişi onaylanamadı."
+      }
     },
     "endpoint": {
       "noDevice": "Bağlı cihaz yok",
@@ -933,7 +975,20 @@
       "alertCount": "{{count}} uyarı",
       "alertCount_one": "{{count}} uyarı",
       "alertCount_other": "{{count}} uyarı",
-      "openDetails": "{{device}}: cihaz ayrıntılarını aç"
+      "openDetails": "{{device}}: cihaz ayrıntılarını aç",
+      "link": {
+        "confirmedBy": "{{name}} tarafından onaylandı {{ago}}",
+        "confirmedBySomeone": "Onaylandı {{ago}}",
+        "fromAlert": "Uyarıdan",
+        "fromAssist": "Bu bilgisayarda Breeze Assist tarafından bağlandı.",
+        "unconfirmedAi": "Yapay zekâ seçti. Onaylanmadı.",
+        "unconfirmedApi": "Bir entegrasyon belirledi. Onaylanmadı.",
+        "unconfirmedOther": "Onaylanmadı.",
+        "confirm": "Cihazı onayla",
+        "confirmedToast": "Cihaz onaylandı",
+        "confirmFailed": "Cihaz onaylanamadı.",
+        "changed": "Cihaz değişti. Onaylamadan önce yeniden kontrol edin."
+      }
     },
     "details": {
       "properties": "Özellikler",
@@ -948,6 +1003,24 @@
       "linkCount_one": "{{count}} bağlı",
       "linkCount_other": "{{count}} bağlı",
       "approvals": "Onaylar"
+    }
+  },
+  "ticketWork": {
+    "title": "Yapay zekâ tanılaması",
+    "diagnose": "Tanıla",
+    "tryAgain": "Yeniden dene",
+    "limitReached": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+    "refused": {
+      "device_link_untrusted": "Önce bu talepteki cihazı doğrulayın.",
+      "no_device": "Önce bu talebe bir cihaz bağlayın.",
+      "stage_disabled": "Yapay zekâ tanılaması bu organizasyon için açık değil.",
+      "agent_off": "Yardım masası aracısı bu organizasyon için kapalı.",
+      "run_active": "Bir tanılama zaten çalışıyor.",
+      "ticket_run_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+      "ticket_closed": "Bu talep çözüldü veya kapatıldı.",
+      "ticket_work_run_active": "Bir tanılama zaten çalışıyor.",
+      "ticket_work_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+      "other": "Yapay zekâ tanılaması başlatılamadı."
     }
   }
 }

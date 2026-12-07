@@ -59,7 +59,7 @@ func TestExecHypervBackup_VMFactsAreNotStagingRefusals(t *testing.T) {
 				stubVolume(t, 0, system)
 				stubEstimate(t, hyperv.ExportEstimate{}, tc.err, nil)
 
-				result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+				result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 				if result.Success {
 					t.Fatal("expected the backup to fail")
@@ -92,7 +92,7 @@ func TestExecHypervBackup_StopDuringEstimateReportsBackupStopped(t *testing.T) {
 	stubEstimate(t, hyperv.ExportEstimate{}, fmt.Errorf(`estimate export size of VM "Accounting VM": powershell.exe canceled: %w`, context.Canceled),
 		func(context.Context) { cancel() })
 
-	result := execHypervBackup(ctx, hypervBackupPayload(t), mgr)
+	result := execHypervBackup(ctx, hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success || !strings.HasPrefix(result.Stderr, "backup stopped:") {
 		t.Fatalf("success=%v stderr=%q, want a 'backup stopped:' failure", result.Success, result.Stderr)
@@ -118,7 +118,7 @@ func TestExecHypervBackup_UnmeasurableSizeQuotesOneLineOfTheError(t *testing.T) 
 		"    + CategoryInfo          : ObjectNotFound: (:) [Get-VHD], VirtualizationException\r\n"
 	stubEstimate(t, hyperv.ExportEstimate{}, errors.New(psErr), nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success || !strings.HasPrefix(result.Stderr, "staging_volume_low: ") {
 		t.Fatalf("success=%v stderr=%q, want a staging_volume_low refusal", result.Success, result.Stderr)
@@ -140,7 +140,7 @@ func TestExecHypervBackup_WarnsAboutPassThroughDisksItCannotCopy(t *testing.T) {
 	stubHypervSeams(t, func(string) (int64, error) { return 0, nil }, constFree(100*gib), nil, fakeExport(false))
 	stubEstimate(t, hyperv.ExportEstimate{Bytes: 1 * gib, PassThroughDisks: 1}, nil, nil)
 
-	result := execHypervBackup(context.Background(), hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)

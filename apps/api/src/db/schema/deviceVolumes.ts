@@ -1,9 +1,12 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
   date,
+  doublePrecision,
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   timestamp,
@@ -39,6 +42,24 @@ export const deviceVolumes = pgTable('device_volumes', {
   lastRecordedOn: date('last_recorded_on', { mode: 'string' }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  // Stored forecast (W03a, C4), written nightly by the volumeForecast worker
+  // (services/volumeForecastRun.ts). A null forecastState means not eligible
+  // (spec 8.4) or not computed. Forecast writes do not move updatedAt.
+  /** A `VolumeForecastState`. */
+  forecastState: varchar('forecast_state', { length: 32 }),
+  /** Set for growing, variable and stable. */
+  paceBytesPerDay: doublePrecision('pace_bytes_per_day'),
+  /** UTC day; set only for growing. */
+  projectedFullOn: date('projected_full_on', { mode: 'string' }),
+  /** UTC day; the fast-pace date. */
+  earliestFullOn: date('earliest_full_on', { mode: 'string' }),
+  forecastBasisDays: integer('forecast_basis_days'),
+  forecastUsesEstimated: boolean('forecast_uses_estimated'),
+  /** The UTC day the forecast was computed for. */
+  forecastComputedFor: date('forecast_computed_for', { mode: 'string' }),
+  /** The current size the forecast used. */
+  forecastTotalBytes: bigint('forecast_total_bytes', { mode: 'number' }),
+  forecastFreeBytes: bigint('forecast_free_bytes', { mode: 'number' }),
 }, (table) => [
   foreignKey({
     columns: [table.deviceId, table.orgId],
@@ -49,6 +70,13 @@ export const deviceVolumes = pgTable('device_volumes', {
   index('device_volumes_org_idx').on(table.orgId),
   // Target of device_volume_usage_daily_volume_device_fk.
   uniqueIndex('device_volumes_id_device_uq').on(table.id, table.deviceId),
+  index('device_volumes_org_projected_full_idx')
+    .on(table.orgId, table.projectedFullOn)
+    .where(sql`forecast_state = 'growing'`),
+  // Serves the runway's "still gathering history" count (services/storageRunway.ts).
+  index('device_volumes_org_gathering_idx')
+    .on(table.orgId)
+    .where(sql`forecast_state = 'insufficient_history'`),
 ]);
 
 /**

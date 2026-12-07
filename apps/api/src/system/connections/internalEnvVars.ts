@@ -85,6 +85,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   APP_VERSION: 'shown as report.version',
   // APPROVER_*
   APPROVER_ASSURANCE_DEFAULT_ENFORCE_FROM: 'approval security rollout date',
+  // ASSIST_*
+  ASSIST_IDENTITY_PARTNER_IDS: 'comma-separated partner UUIDs for ASSIST_IDENTITY_ROLLOUT=canary',
+  ASSIST_IDENTITY_ROLLOUT: 'Breeze Assist per-person credential rollout switch: off (default) | canary | on',
+  ASSIST_REQUESTS_PARTNER_IDS: 'comma-separated partner UUIDs for ASSIST_REQUESTS_ROLLOUT=canary',
+  ASSIST_REQUESTS_ROLLOUT: 'Breeze Assist requests rollout switch: off (default) | canary | on',
   // AUDIT_*
   AUDIT_CHAIN_ANCHOR_ENABLED: 'audit job kill switch',
   AUDIT_CHAIN_VERIFY_ENABLED: 'audit job toggle',
@@ -118,6 +123,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: 'timing knob',
   BACKUP_INDEX_DELTA_PUBLISH: 'snapshot file index format rollout switch: off (default) | canary | on',
   BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: 'comma-separated org UUIDs that publish the delta index format when BACKUP_INDEX_DELTA_PUBLISH=canary',
+  BACKUP_HYPERV_CHECKPOINT: 'Hyper-V checkpoint backup method rollout switch: off (default) | canary | on',
+  BACKUP_HYPERV_CHECKPOINT_ORG_IDS: 'comma-separated org UUIDs allowed the Hyper-V checkpoint backup method when BACKUP_HYPERV_CHECKPOINT=canary',
   BACKUP_LOCAL_ROOT: 'filesystem path (operator root for API-side local backup storage)',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
@@ -149,6 +156,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BREEZE_INTEGRATION_ALLOW_LEDGER_DRIFT: 'test harness (testUtils)',
   BREEZE_INTEGRATION_LOCK_NOWAIT: 'test harness (testUtils)',
   BREEZE_LEGACY_ALERTING_SWEEP: 'boot sweep opt-out (legacy alerting retirement)',
+  BREEZE_PREVIEW_FEATURES: 'unsupported preview of hidden features (feature maturity registry)',
   BREEZE_BROWSER_DESKTOP_ENABLED: 'browser remote desktop rollout flag (#9557, removed after the lab leg)',
   BREEZE_OEM_UPDATES_DISABLED_LANES: 'vendor update per-lane kill switch (#11065)',
   BREEZE_OEM_UPDATES_ENABLED: 'vendor update rollout flag (#11065, dark by default)',
@@ -203,7 +211,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DB_POOL_HEALTH_MIN_TIMEOUTS: 'database pool/watchdog tuning',
   DB_POOL_HEALTH_PROBE_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_HEALTH_WINDOW_MS: 'database pool/watchdog tuning',
+  DB_REQUEST_STATEMENT_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_MAX: 'database pool/watchdog tuning',
+  DB_STORAGE_LIMIT_GB: 'database storage headroom alert threshold',
   DB_TIMER_LAG_GRACE_MS: 'database pool/watchdog tuning',
   DB_WEDGED_BACKEND_CONFIRM_DELAY_MS: 'database pool/watchdog tuning',
   DB_WEDGED_BACKEND_MIN_AGE_MS: 'database pool/watchdog tuning',
@@ -243,7 +253,6 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // ENABLE_*
   ENABLE_2FA: 'auth policy flag',
   ENABLE_AAD_V3: 'crypto format rollout flag',
-  ENABLE_AI_PATCH_TESTING: 'feature flag',
   ENABLE_API_DOCS_UI: 'feature flag',
   ENABLE_REGISTRATION: 'signup policy flag',
   ENABLE_TOOL_SEARCH: 'SDK child env, written per session by aiToolSearchPolicy',
@@ -596,6 +605,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   S1_SYNC_MAX_PAGES: 'sync paging limit',
   // S3_*
   S3_PRESIGN_TTL: 'timing knob',
+  // SAVED_FILTER_*
+  SAVED_FILTER_CONVERSION_MODE: 'saved filter conversion job mode (off | report | enforce)',
   // SCREENSHOT_*
   SCREENSHOT_MAX_BYTES: 'screenshot size cap',
   SCREENSHOT_MAX_BYTES_PER_DEVICE: 'screenshot storage quota knob',

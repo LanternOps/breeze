@@ -81,6 +81,13 @@ describe('OrgPortalSettingsEditor', () => {
     vi.clearAllMocks();
   });
 
+  it('shows the partner contact source beside the portal overrides', async () => {
+    mockApi({ ...SETTINGS, supportEmail: null, partnerName: 'Acme IT', partnerSupportEmail: 'help@example.test' });
+    render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    expect(await screen.findByText(/devices show.*Acme IT/i)).toBeVisible();
+    expect(screen.getByTestId('org-portal-support-email')).toHaveAttribute('placeholder', 'help@example.test');
+  });
+
   it('loads and renders the fetched settings', async () => {
     mockApi();
     render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);

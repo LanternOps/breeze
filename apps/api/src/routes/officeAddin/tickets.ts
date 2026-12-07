@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { db, runOutsideDbContext } from '../../db';
+import { runDetachedFromRequest } from '../../db/requestStatementBudget';
 import { partners, tickets } from '../../db/schema';
 import { zValidator } from '../../lib/validation';
 import { officeAddinTechAuthMiddleware, requireAddinCapability } from '../../middleware/officeAddinTechAuth';
@@ -545,9 +546,11 @@ officeAddinTicketRoutes.post(
         // callback must not inherit the request's transaction: it runs after
         // that transaction has closed, so accounting opens a fresh context.
         // W09: the reservation held is the hop IN FLIGHT; the late result
-        // settles on the hop that actually served (or failed) it.
+        // settles on the hop that actually served (or failed) it. Nor does it
+        // carry the request's statement budget: it settles after the response
+        // (requestStatementBudget.ts).
         await markDraftReservationIndeterminate(input.orgId, reservationId);
-        void runOutsideDbContext(() => draftPromise.then(
+        void runDetachedFromRequest(() => runOutsideDbContext(() => draftPromise.then(
           ({ value: lateDraft, hop: lateServed }) => settleOn(lateServed, lateDraft.attempts),
           (lateErr) => {
             if (lateErr instanceof EmailDraftFailedError && lateErr.attempts.length > 0) {
@@ -559,7 +562,7 @@ officeAddinTicketRoutes.post(
             }
             return undefined;
           },
-        )).catch((meterErr) => {
+        ))).catch((meterErr) => {
           const message = safeErrorMessage(meterErr);
           console.error('[office-addin] late draft usage accounting failed', { reservationId, error: message });
           captureException(new Error(`office draft late usage settlement failed: ${message}`), undefined, {
@@ -857,7 +860,6 @@ officeAddinTicketRoutes.post(
           const authorName = sender?.name ?? input.from.name?.trim() ?? input.from.email;
           const inserted = await insertEmailAuthoredComment({
             ticketId: ticket.id,
-            orgId: ticket.orgId,
             senderPortalUserId: sender?.id ?? null,
             authorName,
             content,

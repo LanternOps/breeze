@@ -12,6 +12,12 @@ const BASE = {
 };
 
 describe('buildHelperSystemPrompt — device capabilities vs client tools', () => {
+  it('introduces the assistant as Breeze Assist', () => {
+    const prompt = buildHelperSystemPrompt({ ...BASE, hasClientTools: false });
+    expect(prompt).toContain('You are Breeze Assist, an AI assistant');
+    expect(prompt).not.toContain('Breeze Helper');
+  });
+
   it('advertises the device-capability section for a normal (no client-tools) session', () => {
     const prompt = buildHelperSystemPrompt({ ...BASE, hasClientTools: false });
     expect(prompt).toContain('## Your Capabilities');

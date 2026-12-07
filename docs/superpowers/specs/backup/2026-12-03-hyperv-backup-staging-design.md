@@ -100,6 +100,33 @@ The orphan sweep at helper startup (`sweepOrphanedHypervStaging`) is extended to
 
 **Deliverable of the spike.** A written result against the four questions, run on the lab Hyper-V host, and a go or no-go recommendation.
 
+#### Decisions after the spike (2026-12-04)
+
+The spike ([result](2026-12-04-hyperv-checkpoint-backup-spike-result.md)) recommends go with conditions. Plans: [overview](../../plans/backup/2026-12-04-hyperv-checkpoint-backup-overview.md).
+
+**Conditions (binding):**
+
+1. Checkpoint type `ProductionOnly`, never `Production`; confirm `IsSaved = False`. On refusal, fail naming the cause (guest VSS requestor, or `hv_vss_daemon` on Linux), or take an explicit `Standard` crash-consistent backup, recorded as such and without its memory `.VMRS`, only when the policy allows it.
+2. Upload set from the checkpoint object (`Get-VMSnapshot | Get-VMHardDiskDrive`), the full parent chain, and the checkpoint's own `.vmcx`, `.vmgs`, `.VMRS`; never the live configuration. Wait until the named checkpoint is listed and the disks have switched.
+3. The "unchanged during the read" baseline is taken after that point.
+4. The Part 1 guard watches the volume of the parent disks (the differencing disk sits beside its parent); abort = stop the upload and delete the checkpoint by exact name; failure `staging_volume_low` naming that volume; a write-rate preflight; a start-up sweep of leftover backup checkpoints; a failed delete near the floor is reported and left to the sweep.
+5. Restore downloads an export-shaped tree, verifies hashes, re-parents chains, imports with `Import-VM -Copy -GenerateNewId -VhdSourcePath`, and verifies every chain resolves under the destination before staging is deleted. `hyperv_export` snapshots keep today's path.
+6. Refused up front: pass-through disks, shared VHDX and VHD Sets, Hyper-V Replica (Primary or Replica).
+7. Behind a server flag and a per-policy opt-in; old helpers and old servers handled like Part 3's protocol gate.
+
+**Manifest (advisor quorum, decided):** new `backupKind` `hyperv_checkpoint` with an attested, versioned manifest recording a disk graph (node, parent node, content hash, format, type, restore path), each attachment's controller slot and leaf node, and each file's role (`disk`, `vmcx`, `vmgs`, `vmrs`), size and checksum. Every ancestor disk is listed in the snapshot's own `files[]` under the snapshot's own storage keys, because retention marks objects by `files[].backupPath`; no reuse across snapshots yet. The export-shaped tree is built at restore time. Listing, reconciliation, the REST routes, the AI tool and the assurance script carry the kind and the VM identity.
+
+**Corrections from reading the code:**
+
+- Uploads do not always read in place: a destination that cannot report a digest gets a full private copy in the staging directory (`agent/internal/backup/upload_digest.go`), and only the S3 immutable path checks size and time after the read. The checkpoint method uses its own in-place upload with its own unchanged check, and refuses a destination that cannot read in place.
+- Checkpoint create and delete today select the VM by exact name, not identity; the new scripts resolve the name once and then address the VM by id.
+- The kind lives only in snapshot metadata, reconciliation drops it, and both restore paths accept only `hyperv_export`; W05a and W07a fix that without a migration.
+- There is no Hyper-V restore screen in the web app; restores stay on the REST route and the AI tool.
+
+**Release order (revised after review, 2026-12-04):** the write protocol stays 2, because an older server reads an unknown write protocol as 0 and refuses every S3 backup. The checkpoint capability is a separate heartbeat field and a nullable `devices` column (one migration, W05a); a `null` report never keeps a positive value, and delivery is decided by the report that carries the command. Agent and server can therefore ship in either order. The agent advertises the capability only in W06, after it can restore what it backs up.
+
+**Also revised after review:** ownership of a backup checkpoint is proven by a journaled create intent and the checkpoint's GUID under a per-VM file lock, never by a name; the restore places ancestor disks directly in the new VM's folder, binds every drive to its manifest leaf and checks each chain against the graph, and journals staging so no registered VM ever depends on a folder a cleaner can delete; manifest paths pass canonical rules before any I/O. Full record: the overview's "Review record".
+
 ## Docs
 
 `apps/docs/src/content/docs/backup/hyperv.mdx` is corrected in Part 1 (it currently says no staging setting exists) and extended in Parts 2 and 3: where staging goes, how much space is needed, the console setting, `backup_staging_dir`, and what the new refusal and abort messages mean.
@@ -151,4 +178,9 @@ Reading the code for the wave plans showed the design above is wrong or incomple
 | W02 | Part 2: default staging location, cross-volume sweep | agent |
 | W03 | Part 3: console setting, payload threading, old-helper gate, docs | shared, API, web, agent |
 | W04 | Part 4 spike on the lab host, written result | none shipped |
-| W05+ | Part 4 build, planned after the spike | agent, API |
+| W05a | Part 4: manifest contract, checkpoint capability column (migration) and its gates, kind through listing and reconcile | shared, API |
+| W05b | Part 4: checkpoint backup engine, dark | agent |
+| W06 | Part 4: checkpoint restore; helper advertises the checkpoint capability (write protocol stays 2) | agent |
+| W07a | Part 4: rollout flag, policy method, dispatch, restore routing, docs | shared, API, docs |
+| W07b | Part 4: method and fallback fields in the policy and profile editors | web |
+| W08 | Part 4: certification on non-nested hardware (owner and hardware gate) | none shipped |

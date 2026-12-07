@@ -650,6 +650,19 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
       return { init: m.initializeDeviceVolumeUsageRetention, shutdown: m.shutdownDeviceVolumeUsageRetention };
     },
   },
+  // Disk space over time W03a: nightly per-volume forecasts. The disk_runway
+  // alert pass (#13090) is enqueued from the forecast hook, so the hook is
+  // registered in the process that runs the forecast job.
+  {
+    name: 'volumeForecast',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/volumeForecast');
+      const hook = await import('./monitors/diskRunway/forecastHook');
+      hook.registerDiskRunwayForecastHook();
+      return { init: m.initializeVolumeForecastWorker, shutdown: m.shutdownVolumeForecastWorker };
+    },
+  },
   {
     name: 'reliabilityRetention',
     placement: 'global',
@@ -736,6 +749,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/wakeAttemptRetention');
       return { init: m.initializeWakeAttemptRetention, shutdown: m.shutdownWakeAttemptRetention };
+    },
+  },
+  {
+    name: 'helperPrincipalTokenRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/helperPrincipalTokenRetention');
+      return { init: m.initializeHelperPrincipalTokenRetention, shutdown: m.shutdownHelperPrincipalTokenRetention };
     },
   },
   {
@@ -1005,6 +1026,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/parkedDevicePurge');
       return { init: m.initializeParkedDevicePurge, shutdown: m.shutdownParkedDevicePurge };
+    },
+  },
+  {
+    // #8318 wave D-2: daily in-app warning to full partner admins 30 days
+    // before a holding-area deploy key expires. `global`: its closure is db,
+    // Redis and the notification service, never routes/agentWs.ts.
+    name: 'deployKeyExpiryWarning',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/deployKeyExpiryWarning');
+      return { init: m.initializeDeployKeyExpiryWarning, shutdown: m.shutdownDeployKeyExpiryWarning };
     },
   },
   {
@@ -1381,6 +1413,37 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/partnerGroupEvaluationJobs');
       return { init: m.initializePartnerGroupEvaluationJobs, shutdown: m.shutdownPartnerGroupEvaluationJobs };
+    },
+  },
+  {
+    // global: the org-group evaluation queue (#13184 W1a). groupMembership
+    // reaches peripheralJobs, and neither reaches socket-local dispatch
+    // (closure verified by workerEntrypointClosure.contract.test.ts).
+    name: 'orgGroupEvaluationJobs',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/orgGroupEvaluationJobs');
+      return { init: m.initializeOrgGroupEvaluationJobs, shutdown: m.shutdownOrgGroupEvaluationJobs };
+    },
+  },
+  {
+    // global: four times an hour, queues an evaluation of every dynamic group
+    // with a time-relative rule (#13184 C5). It evaluates nothing itself.
+    name: 'timeRelativeGroupSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/timeRelativeGroupSweep');
+      return { init: m.initializeTimeRelativeGroupSweep, shutdown: m.shutdownTimeRelativeGroupSweep };
+    },
+  },
+  {
+    // global: hourly, converts saved filters into dynamic org groups (#13184 C7).
+    // SAVED_FILTER_CONVERSION_MODE: off | report (default, writes nothing) | enforce.
+    name: 'savedFilterConversion',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/savedFilterConversion');
+      return { init: m.initializeSavedFilterConversion, shutdown: m.shutdownSavedFilterConversion };
     },
   },
   {

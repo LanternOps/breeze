@@ -215,6 +215,18 @@ describe('TicketDetails — who wrote it', () => {
     expect(byAuthor.portal).not.toContain('Your IT team');
   });
 
+  it("shows an Assist comment as the requester's", () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'assist', authorName: 'Maya', authorType: 'assist', content: 'From this computer',
+        createdAt: '2026-08-03T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment');
+    expect(comment.textContent).toContain('Maya');
+    expect(comment.textContent).not.toContain('Your IT team');
+  });
+
   it('labels an email-authored reply from a resolved portal sender as customer email', () => {
     render(<TicketDetails ticket={ticket({
       comments: [{
@@ -313,6 +325,31 @@ describe('TicketDetails — who wrote it', () => {
     const item = screen.getByTestId('ticket-comment').textContent ?? '';
     expect(item).toContain('Your IT team');
     expect(screen.queryByTestId('ticket-comment-imported-customer')).toBeNull();
+  });
+});
+
+describe('TicketDetails — AI replies', () => {
+  const aiTicket = () => ticket({
+    comments: [{
+      id: 'c-ai', authorName: 'Breeze', authorType: 'ai_agent', isAiReply: true,
+      content: 'Try restarting the spooler.', createdAt: '2026-08-02T00:00:00Z',
+    }],
+  });
+
+  it('portal labels an AI reply and drops "Your IT team"', () => {
+    render(<TicketDetails ticket={aiTicket()} />);
+    const item = screen.getByTestId('ticket-comment').textContent ?? '';
+    expect(item).toContain('AI assistant');
+    expect(screen.getByTestId('ticket-comment-ai-badge').textContent).toBe('Replies reach your IT team');
+    expect(item).not.toContain('Your IT team');
+  });
+
+  it('a technician comment keeps "Your IT team"', () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{ id: 'c-t', authorName: 'Tech', authorType: 'user', isAiReply: false, content: 'On it', createdAt: '2026-08-02T00:00:00Z' }],
+    })} />);
+    expect(screen.getByTestId('ticket-comment').textContent).toContain('Your IT team');
+    expect(screen.queryByTestId('ticket-comment-ai-badge')).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze includes a built-in ticketing system designed for MSP technician workflows. Tickets arrive from the customer portal, from alerts, from technicians creating them by hand, and through the API -- and they all land in one queue. Open **Tickets** from the left sidebar to start working.
 
@@ -30,10 +31,10 @@ Below the tabs, a filter bar narrows any view by **organization**, **priority**,
 
 ### Ticket types
 
-Every ticket has a **type**: **Incident**, **Service request**, **Problem**, or **Change**. The type tells your team what kind of work a ticket is, separately from its category.
+Every ticket has a **type**: **Incident**, **Service request**, **Problem**, or **Change request**. The type tells your team what kind of work a ticket is, separately from its category.
 
 - **Defaults.** New tickets are Incidents, whether they come from an alert, the portal, email, the API, the AI assistant, or a technician. Planned work -- tickets created for a service deliverable occurrence or a project task -- starts as a Service request. The **Create ticket** form defaults to Incident and lets you pick another type.
-- **In the queue.** Each row shows a type chip, and the filter bar has a **Filter by type** control. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Changes** -- next to **Tickets**, which shows every type. The type filter is kept in the page URL, so a filtered view can be bookmarked.
+- **In the queue.** Each row shows a type chip, and the filter bar has a **Filter by type** control. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Change Requests** -- next to **Tickets**, which shows every type. The type filter is kept in the page URL, so a filtered view can be bookmarked.
 - **On a ticket.** Users with ticket edit permission change the type from the **Ticket type** selector in the workbench; read-only users see the chip. Changing the type is recorded in the ticket's activity as an internal note. It does not recalculate the SLA or re-run category rules.
 - **In the portal.** Customers see the type as a label next to the ticket number, but cannot choose it: tickets they submit get the default type.
 
@@ -147,6 +148,18 @@ A public technician reply emails the requester a laid-out transactional notice (
 Partners edit this notice, the ticket-received acknowledgement, and the resolved-ticket mail under **Settings → Partner → Email templates**. The same tab also holds quote, invoice, and portal-invite mail. The **View ticket** button always goes to `/portal/tickets/:id` on your portal origin; partners cannot point it somewhere else. Self-hosted: set [`PUBLIC_PORTAL_URL`](/deploy/environment/#server) (or `PUBLIC_APP_URL`) so that button is reachable.
 
 Which path sends the mail is unchanged. A connected Microsoft 365 support mailbox still sends via Graph from that mailbox; otherwise the platform email service (EmailService) sends. `EMAIL_PROVIDER=auto` with no SMTP, Resend, or Mailgun host is a no-op on the EmailService path -- nothing is sent that way. Graph still sends if a mailbox is connected.
+
+### AI reply disclosure
+
+When a technician approves a reply drafted by the helpdesk agent (see [Customer replies](/features/ai-agents/#customer-replies)), the email to the requester is different from a normal reply notice: it ends with a disclosure line so the customer knows an AI assistant wrote it. The line is a fixed prefix, `AI assistant ·`, followed by a sentence your MSP words.
+
+Set the sentence under **Settings → Ticketing → Email → AI reply disclosure**. It is a partner-level setting and applies to every organization you manage.
+
+- 20 to 250 characters.
+- One plain sentence, with no links.
+- Default: "*Your MSP name* uses an AI assistant to answer routine requests. Reply to this message to reach our team."
+
+Replying to the message reaches your technicians, not the assistant. Staff see "AI assistant · approved by *name*" in the ticket feed, and the portal shows the reply as "AI assistant" with "Replies reach your IT team". An AI reply does not count as the first response for SLA purposes.
 
 ### Attachments
 
@@ -267,6 +280,8 @@ Use **Test a ticket** on the Routing tab to see which rule a ticket would match,
 Partner-wide rules can be created and changed only by staff with access to all of your organizations. Staff with access to some organizations manage those organizations' own rules. Organization users can see the rules that apply to them but can't change them.
 
 ## Email-to-Ticket
+
+<BetaNote feature="email_to_ticket" />
 
 Breeze can turn customer emails into tickets automatically, so your help desk works entirely over email like a full PSA. Configure it under **Settings → Ticketing → Inbound email**.
 

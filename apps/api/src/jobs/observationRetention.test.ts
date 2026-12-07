@@ -96,7 +96,7 @@ describe('observation retention (#11737)', () => {
     });
   });
 
-  it('defaults: 30 days for health, 90 for software (cap 365), sized per table, report-only, hourly', async () => {
+  it('defaults: 30 days for health, 90 for software (cap 365), sized per table, ENFORCING by default, hourly', async () => {
     const { __testOnly } = await load();
     expect(__testOnly.QUEUE_NAME).toBe('observation-retention');
     expect(__testOnly.ENTRIES.map((e) => ({
@@ -109,13 +109,13 @@ describe('observation retention (#11737)', () => {
         table: 'agent_health_observations',
         enforceVar: 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
         maxRetentionDays: 365,
-        knobs: { retentionDays: 30, batchSize: 5000, maxBatches: 200, enforce: false },
+        knobs: { retentionDays: 30, batchSize: 5000, maxBatches: 200, enforce: true },
       },
       {
         table: 'software_inventory_observations',
         enforceVar: 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
         maxRetentionDays: 365,
-        knobs: { retentionDays: 90, batchSize: 500, maxBatches: 100, enforce: false },
+        knobs: { retentionDays: 90, batchSize: 500, maxBatches: 100, enforce: true },
       },
     ]);
   });
@@ -148,20 +148,34 @@ describe('observation retention (#11737)', () => {
     expect(results.map((r) => r.table)).toEqual(['agent_health_observations', 'software_inventory_observations']);
   });
 
-  it('enforces a target only when its own flag is set, and forceReport turns every target back off', async () => {
-    vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', 'true');
+  it('enforces both targets by default, an explicit false opts one out, and forceReport turns every target off', async () => {
     const { runObservationRetention } = await load();
     await runObservationRetention();
+    const byDefault = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs.enforce);
+    expect(byDefault).toEqual([true, true]);
+
+    vi.resetModules();
+    runTargetsMock.mockClear();
+    vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', 'false');
+    const optedOut = await load();
+    await optedOut.runObservationRetention();
     const enforced = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs.enforce);
-    expect(enforced).toEqual([false, true]);
+    expect(enforced).toEqual([true, false]);
 
     runTargetsMock.mockClear();
-    await runObservationRetention({ forceReport: true });
+    await optedOut.runObservationRetention({ forceReport: true });
     const forced = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs.enforce);
     expect(forced).toEqual([false, false]);
   });
 
-  it('a malformed enforce value stays report-only', async () => {
+  it('false or 0 on both flags turns every deletion off', async () => {
+    vi.stubEnv('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', 'false');
+    vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', '0');
+    const { __testOnly } = await load();
+    expect(__testOnly.ENTRIES.map((e) => e.knobs.enforce)).toEqual([false, false]);
+  });
+
+  it('a malformed enforce value runs report-only even though the default is to enforce', async () => {
     vi.stubEnv('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', 'yes');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { __testOnly } = await load();
@@ -170,6 +184,8 @@ describe('observation retention (#11737)', () => {
   });
 
   it('a payload can reshape batches but never set a window or turn enforcement on', async () => {
+    vi.stubEnv('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', 'false');
+    vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', 'false');
     const { runObservationRetention } = await load();
     await runObservationRetention({ batchSize: 7, maxBatches: 3, retentionDays: 1, enforce: true } as never);
     const knobs = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs);

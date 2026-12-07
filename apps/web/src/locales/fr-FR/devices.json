@@ -1277,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidats · {{size}} récupérables",
     "historyReclaimable": "{{size}} récupérables",
-    "filesystemScanFinished": "Analyse du système de fichiers terminée"
+    "filesystemScanFinished": "Analyse du système de fichiers terminée",
+    "storageHistoryLink": "Historique de stockage"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils",
@@ -1439,7 +1440,8 @@
     "partNumber": "Référence",
     "serialNumber": "N° de série",
     "emptySlot": "Vide",
-    "ratedSpeed": "nominale {{speed}}"
+    "ratedSpeed": "nominale {{speed}}",
+    "storageHistoryLink": "Historique de stockage"
   },
   "deviceInfoTab": {
     "updateStuck": "La mise à jour de l'agent vers {{target}} semble bloquée : {{attempts}} tentatives depuis {{since}} et l'appareil est toujours sur son ancienne version. Le programme de mise à jour réessaie à chaque heartbeat ; vérifiez les journaux de l'agent, ou l'appareil lui-même s'il n'en envoie aucun.",
@@ -1601,11 +1603,12 @@
     "vpnState": "État",
     "vpnConnected": "Connecté",
     "vpnDisconnected": "Déconnecté",
+    "vpnClientRunning": "Client en cours d’exécution",
     "detectionSource": "Source de détection",
     "agent": "Agent",
     "agentVersion": "Version de l’agent",
     "watchdogVersion": "Version du watchdog",
-    "helperVersion": "Version de l'assistant",
+    "helperVersion": "Version d'Assist",
     "status": "Statut",
     "lastSeen": "Dernière apparition",
     "enrolled": "Inscrit",
@@ -1830,6 +1833,7 @@
     "allVpn": "Tous VPN",
     "anyActiveVpn": "Des VPN actifs",
     "vpnDisconnected": "déconnecté",
+    "vpnClientRunning": "client en cours d’exécution",
     "off": "désactivé",
     "on": "activé",
     "multiBootMachinesTuckExpectedOffline": "Machines multi-boot : cacher les profils de démarrage attendus hors ligne sous leur homologue en ligne sous forme de fines bandes. Off = liste de plats.",
@@ -2258,6 +2262,38 @@
     "noSamples": "Aucun échantillon sur les dernières {{range}}",
     "offlineSince": "Appareil hors ligne · vu pour la dernière fois {{ago}}"
   },
+  "deviceStorageCard": {
+    "title": "Stockage",
+    "rangeAll": "Tout",
+    "rangeAria": "Plage de l’historique de stockage",
+    "usedFree": "{{used}} utilisés · {{free}} libres",
+    "usedFreeAsOf": "{{used}} utilisés · {{free}} libres · au {{date}}",
+    "growing": "Se remplit de {{pace}} par mois · plein vers {{date}}",
+    "growingRange": "Se remplit de {{pace}} par mois · plein vers {{date}} ({{earliest}} à {{latest}})",
+    "growingEarliest": "Se remplit de {{pace}} par mois · plein vers {{date}} (dès {{earliest}})",
+    "fullNow": "Plein actuellement · se remplit de {{pace}} par mois",
+    "variable": "Aucune tendance régulière",
+    "variableEarliest": "Aucune tendance régulière · pourrait être plein dès {{earliest}}",
+    "stable": "Stable · {{pace}} par mois",
+    "stableNoChange": "Stable · aucun changement mesurable",
+    "stale": "Aucune mesure d’utilisation depuis le {{date}}",
+    "insufficientDays_one": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} jour",
+    "insufficientDays_other": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} jours",
+    "insufficientWeeks_one": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} semaine",
+    "insufficientWeeks_other": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} semaines",
+    "sharesCapacity": "Partage l’espace avec {{mountPoint}}, dont la prévision couvre les deux",
+    "sharesCapacityUnknown": "Partage l’espace avec un autre volume de ce disque",
+    "estimatedForecast": "Estimation : utilise les métriques du lecteur système antérieures au début de l’enregistrement",
+    "need": "À ce rythme : {{need1y}} nécessaires dans 1 an, {{need3y}} dans 3 ans",
+    "estimatedNote": "Estimé d’après les métriques du lecteur système avant le {{date}}",
+    "legendUsed": "Utilisé",
+    "legendCapacity": "Capacité",
+    "legendEstimated": "Estimé",
+    "legendProjection": "Prévision",
+    "empty": "Aucun historique de volume pour l’instant. Il commence avec le prochain rapport de disque de l’appareil.",
+    "noDataInRange": "Aucun historique dans cette plage.",
+    "loadError": "Impossible de charger l’historique de stockage."
+  },
   "devicePeripheralsTab": {
     "actions": {
       "alert": "Alerte",
@@ -2569,14 +2605,29 @@
     "toasts": {
       "actionQueued": "{{action}} en file d’attente pour « {{name}} »",
       "couldNotQueue": "{{action}} n’a pas pu être mis en file d’attente",
-      "updateVersionQueued": "Mise à jour de {{version}} mise en file pour « {{name}} »"
+      "updateVersionQueued": "Mise à jour de {{version}} mise en file pour « {{name}} »",
+      "uninstallFailed": "Échec de la désinstallation de « {{name}} »",
+      "uninstallSucceeded": "« {{name}} » désinstallé"
     },
     "uninstallTitle": "Désinstaller ce paquet",
     "unknownSoftware": "Logiciel inconnu",
     "updateTitle": "Mettre en file d'attente une mise à jour pour ce paquet",
     "updatesAvailable": "{{count}} mises à jour disponibles",
     "updatesAvailable_one": "mise à jour {{count}} disponible",
-    "updatesAvailable_other": "{{count}} mises à jour disponibles"
+    "updatesAvailable_other": "{{count}} mises à jour disponibles",
+    "failureHints": {
+      "anotherInstall": "Une autre installation est déjà en cours sur l'appareil. Attendez qu'elle se termine, puis réessayez.",
+      "cancelledOrInUse": "Le programme d'installation a été annulé ou l'application était en cours d'utilisation. Fermez-la et réessayez.",
+      "noSilentMode": "Ce programme de désinstallation n'a pas de mode silencieux ; il n'a pas été exécuté.",
+      "perUser": "Aucune entrée de désinstallation pour tout l'ordinateur n'a été trouvée. L'application est peut-être installée pour un seul utilisateur.",
+      "timeout": "La désinstallation a expiré avant d'aboutir."
+    },
+    "uninstallState": {
+      "failed": "Échec de la désinstallation",
+      "noReason": "L'appareil n'a signalé aucun motif.",
+      "running": "Désinstallation en cours…",
+      "succeeded": "Désinstallé"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Actif",
@@ -2992,7 +3043,7 @@
       "networkIsolation": {
         "active": "Isolé"
       },
-      "helperVersion": "Version de l'assistant",
+      "helperVersion": "Version d'Assist",
       "deviceFunction": "Fonction de l'appareil",
       "hostsWorkloads": "Héberge des charges de travail",
       "workloadRuntimes": "Environnements d'exécution des charges de travail",
@@ -3860,14 +3911,9 @@
     "generalCategory": "Généralités",
     "paramCount": "{{count}} paramètre(s)",
     "boundParamCount": "{{count}} automatique(s)",
-    "runAs": {
-      "system": "Exécuter sous : Système",
-      "user": "Exécuter en tant que : utilisateur connecté"
-    },
     "runOnDevice": "Exécutez un script sur {{hostname}}",
     "runScript": "Exécuter un script",
     "searchPlaceholder": "Rechercher des scripts...",
-    "sessionAny": "Toute session (console)",
     "title": "Sélectionner un script",
     "unnamedScript": "Script sans nom"
   },
@@ -4262,7 +4308,11 @@
   },
   "unassignedDevices": {
     "title": "Appareils non attribués",
-    "description": "Les appareils inscrits avec une clé de déploiement du partenaire attendent ici jusqu'à ce que vous les attribuiez à une organisation cliente.",
+    "description": "Ceci est votre zone d'attente. Les appareils inscrits avec une clé de déploiement du partenaire attendent ici jusqu'à ce que vous les attribuiez à une organisation cliente.",
+    "tabs": {
+      "devices": "Appareils en attente",
+      "deployKeys": "Clés de déploiement"
+    },
     "refresh": "Actualiser",
     "bulkAssign": "Attribuer la sélection ({{count}})",
     "reportedCaption": "Le nom d'hôte, le système d'exploitation, le numéro de série, l'adresse MAC et le modèle sont déclarés par chaque appareil et ne sont pas vérifiés.",
@@ -4283,6 +4333,119 @@
       "lastSeen": "Vu pour la dernière fois"
     },
     "selectionCap": "Au plus {{max}} appareils peuvent être attribués par lot."
+  },
+  "deployKeys": {
+    "title": "Clés de déploiement",
+    "description": "Voici les paramètres des clés d'image de la zone d'attente. Une clé de déploiement est intégrée à une image de machine. Une machine installée avec elle s'inscrit avec <cmd>{{command}}</cmd> et attend ici que vous l'attribuiez. Considérez chaque clé comme publique : quiconque a l'image a la clé.",
+    "usage": "{{active}} clés actives sur {{maxActive}} · {{parked}} appareils en attente sur {{cap}}",
+    "loading": "Chargement des clés de déploiement…",
+    "loadFailed": "Impossible de charger les clés de déploiement.",
+    "rotatedSuccessor": "Successeur de rotation",
+    "neverUsed": "Jamais utilisée",
+    "anySource": "Tout réseau",
+    "state": {
+      "active": "En vigueur",
+      "expired": "Expirée",
+      "revoked": "Révoquée"
+    },
+    "columns": {
+      "name": "Nom",
+      "imageLabel": "Libellé d'image",
+      "status": "Statut",
+      "expires": "Expire le",
+      "uses": "Inscriptions",
+      "parked": "En attente",
+      "lastUsed": "Dernière utilisation",
+      "sources": "Réseaux d'origine",
+      "actions": "Actions disponibles"
+    },
+    "actions": {
+      "mint": "Nouvelle clé de déploiement",
+      "rotate": "Renouveler",
+      "rotateDescription": "Émet une clé successeur pour une image reconstruite ; cette clé reste valable jusqu'à sa révocation.",
+      "revoke": "Révoquer",
+      "expireRemaining": "Faire expirer les appareils restants",
+      "menu": "Actions pour {{name}}"
+    },
+    "empty": {
+      "title": "Aucune clé de déploiement pour l'instant",
+      "description": "Créez une clé de déploiement, placez-la dans l'image de vos machines, et les nouvelles machines attendront ici leur attribution."
+    },
+    "switch": {
+      "title": "Inscription par clé de déploiement",
+      "description": "Tant qu'elle est désactivée, aucune clé de déploiement n'inscrit de machine et aucune nouvelle clé ne peut être créée. L'activer demande un second facteur ; la désactiver prend effet immédiatement.",
+      "on": "Activée",
+      "off": "Désactivée",
+      "turnOn": "Activer",
+      "turnOff": "Désactiver",
+      "turnedOn": "L'inscription par clé de déploiement est activée.",
+      "turnedOff": "L'inscription par clé de déploiement est désactivée. Aucune clé de déploiement n'inscrit de machine.",
+      "failed": "Impossible de modifier l'inscription par clé de déploiement."
+    },
+    "revoke": {
+      "title": "Révoquer {{name}} ?",
+      "retryTitle": "Faire expirer les appareils que {{name}} retient encore ?",
+      "messageNone": "La clé cesse de fonctionner immédiatement. Aucun appareil qu'elle a mis en attente n'attend actuellement. Les machines installées avec cette image ne pourront plus s'inscrire. Cette action est irréversible.",
+      "message_one": "La clé cesse de fonctionner immédiatement, et l'appareil qu'elle a mis en attente expire et reçoit l'ordre de désinstaller l'agent. Les machines installées avec cette image ne pourront plus s'inscrire. Cette action est irréversible.",
+      "message_other": "La clé cesse de fonctionner immédiatement, et les {{count}} appareils qu'elle a mis en attente expirent et reçoivent l'ordre de désinstaller l'agent. Les machines installées avec cette image ne pourront plus s'inscrire. Cette action est irréversible.",
+      "done_one": "{{name}} révoquée ; {{count}} appareil en attente a expiré.",
+      "done_other": "{{name}} révoquée ; {{count}} appareils en attente ont expiré.",
+      "partial_one": "{{count}} appareil n'a pas pu expirer. Révoquez à nouveau la clé pour réessayer.",
+      "partial_other": "{{count}} appareils n'ont pas pu expirer. Révoquez à nouveau la clé pour réessayer.",
+      "failed": "Impossible de révoquer la clé de déploiement. Réessayez pour terminer l'expiration de ses appareils."
+    },
+    "issue": {
+      "mintTitle": "Nouvelle clé de déploiement",
+      "rotateTitle": "Renouveler {{name}}",
+      "mintDescription": "Choisissez les limites dans lesquelles cette clé inscrit des machines. Sa création demande un second facteur.",
+      "rotateDescription": "La clé successeur garde le libellé d'image. Placez-la dans l'image reconstruite ; l'ancienne clé reste valable jusqu'à sa révocation.",
+      "revealTitle": "Copiez la clé de déploiement maintenant",
+      "revealWarning": "C'est la seule fois que la clé est affichée. Placez-la dans l'image dès maintenant ; elle ne pourra plus être affichée. Si vous la perdez, renouvelez la clé.",
+      "copied": "Copiée",
+      "copyFailed": "Copie automatique impossible. Sélectionnez la clé et copiez-la à la main.",
+      "revealUsage": "L'image s'inscrit avec :",
+      "imageLabelHelp": "L'image qui contiendra cette clé. Une image a au plus {{max}} clés actives : la clé courante et son successeur de rotation.",
+      "lifetime": "Durée de validité (jours)",
+      "maxUsage": "Inscriptions autorisées",
+      "maxParked": "Appareils en attente simultanés",
+      "atMost": "Au plus {{max}}",
+      "sourceCidrs": "Réseaux d'origine (facultatif)",
+      "sourceCidrsHelp": "Adresses ou plages CIDR, une par ligne. Si renseigné, seules les machines qui s'inscrivent depuis ces réseaux sont acceptées. Laissez vide pour tout réseau.",
+      "rotateNote": "La durée de validité repart d'aujourd'hui. Les autres limites reprennent celles de la clé actuelle.",
+      "mintSubmit": "Créer la clé",
+      "rotateSubmit": "Renouveler la clé",
+      "mintFailed": "Impossible de créer la clé de déploiement.",
+      "rotateFailed": "Impossible de renouveler la clé de déploiement.",
+      "minted": "Clé de déploiement {{name}} créée.",
+      "rotated": "Successeur de {{name}} créé."
+    },
+    "ineligible": {
+      "platformDisabled": "L'inscription par clé de déploiement n'est pas activée sur cette instance Breeze.",
+      "partnerNotTrusted": "Les clés de déploiement exigent un compte partenaire en règle.",
+      "enrollmentSwitchOff": "Activez l'inscription par clé de déploiement pour créer ou renouveler des clés.",
+      "paymentMethodMissing": "Les clés de déploiement exigent un moyen de paiement enregistré.",
+      "billingStatus": "Les clés de déploiement sont indisponibles tant que l'abonnement n'est pas en règle.",
+      "unknown": "Les clés de déploiement ne sont pas disponibles pour ce partenaire pour le moment."
+    },
+    "errors": {
+      "activeKeyLimit": "Cette image a déjà ses deux clés actives : la clé courante et son successeur de rotation. Révoquez-en une avant d'en créer ou d'en renouveler une autre.",
+      "partnerActiveKeyLimit": "Votre partenaire a atteint sa limite de clés de déploiement actives. Révoquez les clés qu'aucune image n'utilise avant d'en créer une autre.",
+      "keyRevoked": "Une clé révoquée ne peut pas être renouvelée. Créez-en une nouvelle.",
+      "keyNotFound": "Cette clé de déploiement n'existe plus. Actualisez la liste.",
+      "platformDisabled": "L'inscription par clé de déploiement n'est pas activée sur cette instance Breeze ; elle ne peut donc pas être activée."
+    },
+    "stepUp": {
+      "heading": "Confirmez votre identité",
+      "intro": "Cette action ouvre une voie d'inscription pour des machines ; elle demande donc votre second facteur.",
+      "code": "Code de l'authentificateur",
+      "passkey": "Utilisez votre clé d'accès pour continuer.",
+      "noFactor": "Configurez une clé d'accès ou une application d'authentification pour effectuer cette action.",
+      "confirm": "Vérifier et continuer",
+      "failed": "La vérification a échoué.",
+      "retry": "La vérification a expiré. Vérifiez de nouveau.",
+      "unavailable": "Impossible de démarrer la vérification. Réessayez.",
+      "twoFactorUnavailable": "L'authentification à deux facteurs est désactivée sur ce serveur ; cette action ne peut donc pas être vérifiée."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "Attribuer {{hostname}}",

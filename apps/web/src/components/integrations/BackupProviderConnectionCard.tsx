@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
+import MaturityBadge from "../shared/MaturityBadge";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import { formatRelativeTime } from "@/lib/dateTimeFormat";
 import { getBackupProviderForm, rotationCredentials, valuesAfterRotation, type BackupCredentialField } from "./backupProviderForms";
@@ -246,7 +247,7 @@ export default function BackupProviderConnectionCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-foreground">{connection.name}</h3>
-          <p data-testid="backup-connection-provider" className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `backupProviders.${connection.provider}`, { defaultValue: connection.provider })}</p>
+          <p data-testid="backup-connection-provider" className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `backupProviders.${connection.provider}`, { defaultValue: connection.provider })}{form.maturityFeature && <MaturityBadge feature={form.maturityFeature} className="ml-2 align-middle" />}</p>
           <p className="mt-1 text-xs text-muted-foreground">
             {connection.lastSyncAt
               ? t("backupProviders.lastSync", { relative: formatRelativeTime(connection.lastSyncAt) })

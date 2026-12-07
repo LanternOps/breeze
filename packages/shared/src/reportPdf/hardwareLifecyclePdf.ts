@@ -37,6 +37,8 @@ import {
   rowMention,
   rowSecondary,
 } from '../utils/hardwareLifecycle';
+import { storageReportDay } from '../utils/hardwareLifecycleStorage';
+import { drawStorageSection } from './hardwareLifecycleStoragePdf';
 
 type RGB = [number, number, number];
 
@@ -603,6 +605,16 @@ export function renderHardwareLifecycleReport(
       y + 1,
       9,
     );
+  }
+
+  // --- Storage -------------------------------------------------------------------
+  // Only a run that carries the block: a run stored before the section existed
+  // checked nothing, so it shows nothing (never "nothing will fill"). Relative
+  // labels count from the run's own UTC day.
+  if (summary.storage && typeof summary.storage === 'object') {
+    const storageToday = storageReportDay(summary.generatedAt) ?? today;
+    y = drawStorageSection(doc, chrome, summary.storage, storageToday, y + 2, { ensureSpace, drawProse });
+    y += 6;
   }
 
   // --- What we recommend -------------------------------------------------------

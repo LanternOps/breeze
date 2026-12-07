@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { onedriveHelperInlineSettingsSchema } from '@breeze/shared/validators';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -74,6 +74,7 @@ vi.mock('../../middleware/auth', () => ({
 
 import { featureLinkRoutes } from './featureLinks';
 
+
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const POLICY_ID = '22222222-2222-2222-2222-222222222222';
 const LINK_ID = '33333333-3333-3333-3333-333333333333';
@@ -123,6 +124,15 @@ const STUB_POLICY_WITH_PAM_LINK = {
 };
 
 describe('featureLinks routes', () => {
+  // Most cases here exercise the permission/MFA rules of enabling collection, which the hidden feature
+  // would refuse first; the hidden-feature cases below switch preview off themselves.
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'hp_warranty_collection');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   describe('reader per route (W03a)', () => {
     it('GET /:id/features reads with the read predicate; the link writes keep the write-side reader', async () => {
       vi.clearAllMocks();
@@ -911,6 +921,63 @@ describe('featureLinks routes', () => {
       expect(res.status).toBe(400);
       const body = (await res.json()) as Record<string, unknown>;
       expect(body.error).toBe('Invalid onedrive_helper settings');
+      expect(updateFeatureLinkMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('helper inline settings validation (#13240 W02)', () => {
+    beforeEach(() => {
+      getConfigPolicyMock.mockResolvedValue(STUB_POLICY);
+      validateFeaturePolicyExistsMock.mockResolvedValue({ valid: true });
+      addFeatureLinkMock.mockResolvedValue({ id: LINK_ID, featureType: 'helper' });
+    });
+
+    const post = (inlineSettings: unknown) => app.request(`/${POLICY_ID}/features`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ featureType: 'helper', inlineSettings }),
+    });
+
+    it('featureLinks rejects helper inline settings with a javascript: link', async () => {
+      const res = await post({ enabled: true, customLinks: [{ label: 'Bad', url: 'javascript:alert(1)' }] });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as Record<string, unknown>).error).toBe('Invalid helper settings');
+      expect(addFeatureLinkMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown first tab', async () => {
+      const res = await post({ enabled: true, firstTab: 'files' });
+      expect(res.status).toBe(400);
+      expect(addFeatureLinkMock).not.toHaveBeenCalled();
+    });
+
+    it('accepts today\'s settings and the Assist fields, storing them as sent', async () => {
+      const inlineSettings = {
+        enabled: true,
+        showDeviceInfo: false,
+        portalUrl: 'https://portal.example.test',
+        assistantEnabled: false,
+        firstTab: 'requests',
+        firstRunNotice: true,
+        customLinks: [{ label: 'Status', url: 'https://status.example.test' }],
+      };
+      const res = await post(inlineSettings);
+      expect(res.status).toBe(201);
+      const [, , , inlineSettingsArg] = addFeatureLinkMock.mock.calls[0]!;
+      expect(inlineSettingsArg).toEqual(inlineSettings);
+    });
+
+    it('PATCH rejects an http custom link with 400', async () => {
+      getConfigPolicyMock.mockResolvedValue({
+        ...STUB_POLICY,
+        featureLinks: [{ id: LINK_ID, featureType: 'helper' }],
+      });
+      const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inlineSettings: { enabled: true, customLinks: [{ label: 'Old', url: 'http://example.test' }] } }),
+      });
+      expect(res.status).toBe(400);
       expect(updateFeatureLinkMock).not.toHaveBeenCalled();
     });
   });
@@ -1810,6 +1877,190 @@ describe('featureLinks routes', () => {
 
       expect(res.status).toBe(200);
       expect(updateFeatureLinkMock).toHaveBeenCalled();
+    });
+
+    describe('while hp_warranty_collection is hidden', () => {
+      beforeEach(() => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      });
+      it('POST enabling collection is refused 403 FEATURE_HIDDEN even with devices.execute + MFA', async () => {
+        permState.permissions = EXECUTE;
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(addFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('POST override under a collecting parent keeps collection on: a threshold edit saves (devices.execute + MFA rules unchanged)', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          parentPolicyId: PARENT_POLICY_ID,
+          parentPolicy: { id: PARENT_POLICY_ID, featureLinks: [collectingLink('parent-link')] },
+          featureLinks: [],
+        });
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { enabled: true, warnDays: 60, hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(201);
+        expect(addFeatureLinkMock).toHaveBeenCalled();
+      });
+
+      it('POST override under a collecting parent is still refused without devices.execute', async () => {
+        permState.permissions = WRITE_ONLY;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          parentPolicyId: PARENT_POLICY_ID,
+          parentPolicy: { id: PARENT_POLICY_ID, featureLinks: [collectingLink('parent-link')] },
+          featureLinks: [],
+        });
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'HP_CMSL_EXECUTE_REQUIRED' });
+      });
+
+      it('POST override that switches ON under a parent that does not collect is refused FEATURE_HIDDEN', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          parentPolicyId: PARENT_POLICY_ID,
+          parentPolicy: { id: PARENT_POLICY_ID, featureLinks: [] },
+          featureLinks: [],
+        });
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(addFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('PATCH of another field on a link that already collects saves', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [collectingLink(LINK_ID)] });
+        const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inlineSettings: { enabled: true, warnDays: 45, hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(200);
+        expect(updateFeatureLinkMock).toHaveBeenCalled();
+      });
+
+      it('PATCH turning collection ON from off is refused FEATURE_HIDDEN', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          featureLinks: [{ id: LINK_ID, featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: false } } }],
+        });
+        const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(updateFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('DELETE that reverts to a collecting parent is allowed with devices.execute, refused without it', async () => {
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          parentPolicyId: PARENT_POLICY_ID,
+          parentPolicy: { id: PARENT_POLICY_ID, featureLinks: [collectingLink('parent-link')] },
+          featureLinks: [{ id: LINK_ID, featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: false } } }],
+        });
+        permState.permissions = EXECUTE;
+        const ok = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, { method: 'DELETE' });
+        expect(ok.status).toBe(200);
+        expect(removeFeatureLinkMock).toHaveBeenCalled();
+
+        removeFeatureLinkMock.mockClear();
+        permState.permissions = WRITE_ONLY;
+        const denied = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, { method: 'DELETE' });
+        expect(denied.status).toBe(403);
+        expect(await denied.json()).toMatchObject({ code: 'HP_CMSL_EXECUTE_REQUIRED' });
+        expect(removeFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('POST enabling collection under a parent that cannot be resolved counts as newly enabling: 403 FEATURE_HIDDEN', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          parentPolicyId: PARENT_POLICY_ID,
+          parentPolicy: null,
+          featureLinks: [],
+        });
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(addFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('PATCH enabling collection on a link consented against an older EULA counts as newly enabling: 403 FEATURE_HIDDEN', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({
+          ...STUB_POLICY,
+          featureLinks: [{
+            id: LINK_ID,
+            featureType: 'warranty',
+            inlineSettings: { hpCmsl: { enabled: true, consent: { ...CONSENT, eulaId: 'hp-cmsl-eula-2020-01-01' } } },
+          }],
+        });
+        const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FEATURE_HIDDEN' });
+        expect(updateFeatureLinkMock).not.toHaveBeenCalled();
+      });
+
+      it('POST of a second own warranty link while the first already collects passes the hidden-feature check and is refused 409 as a duplicate', async () => {
+        permState.permissions = EXECUTE;
+        getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [collectingLink(LINK_ID)] });
+        addFeatureLinkMock.mockResolvedValueOnce(null);
+        const res = await app.request(`/${POLICY_ID}/features`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: true } } }),
+        });
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBeUndefined();
+        expect(addFeatureLinkMock).toHaveBeenCalled();
+      });
+
+      it('PATCH turning collection OFF still succeeds (an existing policy can be switched off)', async () => {
+        permState.permissions = WRITE_ONLY;
+        getConfigPolicyMock.mockResolvedValue({ ...STUB_POLICY, featureLinks: [collectingLink(LINK_ID)] });
+
+        const res = await app.request(`/${POLICY_ID}/features/${LINK_ID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inlineSettings: { hpCmsl: { enabled: false } } }),
+        });
+
+        expect(res.status).toBe(200);
+        expect(updateFeatureLinkMock).toHaveBeenCalled();
+      });
     });
 
     it('PATCH turning collection ON is gated', async () => {

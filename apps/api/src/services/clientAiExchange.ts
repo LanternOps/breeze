@@ -302,6 +302,7 @@ async function resolveSessionContactLink(
         // No acting Breeze user exists: the login provisions ITSELF from a
         // verified token, so `contacts.created_by` is genuinely null.
         actor: { userId: null },
+        createdVia: 'portal',
         // An Entra login IS portal access, so it claims the role the invite does
         // (unlike the add-in's ticket requester, which grants nothing).
         roles: ['portal'],

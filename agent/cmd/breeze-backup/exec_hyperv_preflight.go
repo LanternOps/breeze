@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/hyperv"
 	"github.com/breeze-rmm/agent/internal/volinfo"
 )
@@ -19,13 +18,23 @@ import (
 // Seams over the Hyper-V PowerShell calls and the disk query, so the command
 // handlers are testable off Windows.
 var (
-	exportHypervVM        = hyperv.ExportVM
-	importHypervVM        = hyperv.ImportVM
-	estimateHypervExport  = hyperv.EstimateExport
-	hypervImportTargetDir = hyperv.DefaultVirtualHardDiskPath
+	exportHypervVM       = hyperv.ExportVM
+	importHypervVM       = hyperv.ImportVM
+	estimateHypervExport = hyperv.EstimateExport
+	// hypervImportTargetDir is the host's virtual machine path: a restore's
+	// folder is created there and Import-VM -Copy writes the disks under it
+	// (#13125 W06; it was the virtual hard disk path, which the import never
+	// writes to).
+	hypervImportTargetDir = hyperv.DefaultVirtualMachinePath
 	hypervVolumeSpace     = volinfo.Space
 	hypervIsSystemVolume  = volinfo.IsSystemVolume
 	hypervVolumeKey       = stagingVolumeKey
+
+	// The checkpoint restore's import runners (#13125 W06).
+	importCheckpointTree   = hyperv.ImportCheckpointTree
+	finishCheckpointImport = hyperv.FinishCheckpointImport
+	removeImportedVM       = hyperv.RemoveImportedVM
+	findVMsUnder           = hyperv.FindVMsUnder
 )
 
 // Headroom required on top of every estimate: the export's configuration
@@ -43,25 +52,9 @@ const (
 // server classifies them as one failure category.
 const hypervStagingLowToken = "staging_volume_low"
 
-// hypervStagingRemedyAgentYAML is the fix named in a staging space failure;
-// %s is the volume.
-const hypervStagingRemedyAgentYAML = "Free up space on %s, or set backup_staging_dir in agent.yaml to a directory on a volume with more room"
-
 // hypervStagingDirPrefix is shared by the export ("breeze-hyperv-*") and
 // restore ("breeze-hyperv-restore-*") staging dirs.
 const hypervStagingDirPrefix = "breeze-hyperv-"
-
-// hypervStagingBase is the directory the Hyper-V staging dirs are created in:
-// agent.yaml's backup_staging_dir when set, else the OS temp dir (what
-// os.MkdirTemp does with an empty dir).
-func hypervStagingBase(mgr *backup.BackupManager) string {
-	if mgr != nil {
-		if dir := strings.TrimSpace(mgr.GetStagingDir()); dir != "" {
-			return dir
-		}
-	}
-	return os.TempDir()
-}
 
 // hypervSpaceNeed is one write the operation will make: bytes into dir.
 // staging marks the helper's own staging dir (as opposed to Import-VM's
@@ -193,15 +186,15 @@ func checkHypervSpace(operation, remedy string, needs []hypervSpaceNeed) (warnin
 
 // refuseUnknownSizeOnSystemVolume is the error for an operation whose size
 // cannot be read when stagingBase is on the system volume, or nil (with the
-// skipped-preflight warning logged by the caller) elsewhere.
-func refuseUnknownSizeOnSystemVolume(operation, stagingBase string, sizeErr error) error {
+// skipped-preflight warning logged by the caller) elsewhere. remedy names the
+// fix for the source that chose stagingBase.
+func refuseUnknownSizeOnSystemVolume(operation, stagingBase string, sizeErr error, remedy hypervRemedy) error {
 	v := evaluateHypervSpace([]hypervSpaceNeed{{dir: stagingBase, staging: true}})[0]
 	if !v.System {
 		return nil
 	}
-	return fmt.Errorf("%s: refusing %s: its size cannot be read (%v) and staging is on the system volume %s. "+
-		"Set backup_staging_dir in agent.yaml to a directory on another volume",
-		hypervStagingLowToken, operation, sizeErr, v.Root)
+	return fmt.Errorf("%s: refusing %s: its size cannot be read (%v) and staging is on the system volume %s. %s",
+		hypervStagingLowToken, operation, sizeErr, v.Root, remedy.otherVolume)
 }
 
 // preflightHypervExport refuses an export of estimate bytes that cannot fit in
@@ -211,27 +204,32 @@ func refuseUnknownSizeOnSystemVolume(operation, stagingBase string, sizeErr erro
 // A VM the estimate could not use — none or several with that name, or no
 // virtual hard disk files — fails with its own message on every volume: it is
 // a fact about the VM, not a space problem, and no staging setting fixes it.
-func preflightHypervExport(vmName string, estimate int64, estimateErr error, stagingBase string) ([]string, error) {
+func preflightHypervExport(vmName string, estimate int64, estimateErr error, stagingBase string, remedy hypervRemedy) ([]string, error) {
 	operation := fmt.Sprintf("the Hyper-V export of VM %q", vmName)
 	if estimateErr != nil {
 		if isHypervVMFact(estimateErr) {
-			return nil, fmt.Errorf("cannot back up VM %q: %s", vmName, firstMeaningfulLine(estimateErr.Error()))
+			return nil, hypervVMFactError(vmName, estimateErr)
 		}
 		slog.Warn("hyperv: cannot estimate export size", "vm", vmName, "error", estimateErr.Error())
 		estimateErr = errors.New(firstMeaningfulLine(estimateErr.Error()))
-		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, estimateErr); err != nil {
+		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, estimateErr, remedy); err != nil {
 			return nil, err
 		}
 		msg := fmt.Sprintf("free-space preflight skipped: cannot estimate the size of VM %q: %v", vmName, estimateErr)
 		slog.Warn("hyperv: " + msg)
 		return []string{msg}, nil
 	}
-	return checkHypervSpace(operation, hypervStagingRemedyAgentYAML, []hypervSpaceNeed{{
+	return checkHypervSpace(operation, remedy.space, []hypervSpaceNeed{{
 		dir:     stagingBase,
 		bytes:   estimate,
 		what:    fmt.Sprintf("%s VM export", formatGiB(estimate)),
 		staging: true,
 	}})
+}
+
+// hypervVMFactError is the failure for a VM the estimate could not use.
+func hypervVMFactError(vmName string, err error) error {
+	return fmt.Errorf("cannot back up VM %q: %s", vmName, firstMeaningfulLine(err.Error()))
 }
 
 // isHypervVMFact reports whether an estimate failure is a fact about the VM
@@ -278,14 +276,14 @@ func hypervPassThroughWarning(vmName string, n int) string {
 // and Import-VM -Copy (into the host's virtual hard disk path) cannot both fit.
 // When they share a volume, that volume needs two copies. Off the system
 // volume it fails open, returning a warning for each check it could not make.
-func preflightHypervRestore(manifest *hypervSnapshotManifest, stagingBase string) ([]string, error) {
+func preflightHypervRestore(manifest *hypervSnapshotManifest, stagingBase string, remedy hypervRemedy) ([]string, error) {
 	if manifest == nil {
 		return nil, nil
 	}
 	size := hypervManifestSize(manifest)
 	operation := fmt.Sprintf("the Hyper-V restore of snapshot %q", manifest.ID)
 	if size <= 0 {
-		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, errors.New("the snapshot records no size")); err != nil {
+		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, errors.New("the snapshot records no size"), remedy); err != nil {
 			return nil, err
 		}
 		msg := fmt.Sprintf("free-space preflight skipped: snapshot %q records no size", manifest.ID)
@@ -311,7 +309,7 @@ func preflightHypervRestore(manifest *hypervSnapshotManifest, stagingBase string
 			what:  fmt.Sprintf("%s Import-VM copy", formatGiB(size)),
 		})
 	}
-	spaceWarnings, err := checkHypervSpace(operation, hypervStagingRemedyAgentYAML, needs)
+	spaceWarnings, err := checkHypervSpace(operation, remedy.space, needs)
 	return append(warnings, spaceWarnings...), err
 }
 
@@ -403,6 +401,11 @@ func sweepOrphanedHypervStaging(bases []string, minAge, legacyMinAge time.Durati
 				continue
 			}
 			dir := filepath.Join(base, entry.Name())
+			// A checkpoint restore's staging stays while the restore
+			// journal pins it: a registered VM may still use its files.
+			if hypervStagingDirPinned(dir) {
+				continue
+			}
 			var lastAlive time.Time
 			maxAge := minAge
 			if info, err := os.Stat(filepath.Join(dir, hypervStagingAliveMarker)); err == nil {

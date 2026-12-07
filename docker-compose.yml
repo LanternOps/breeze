@@ -46,8 +46,12 @@ x-api-env: &api-env
   DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS: ${DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS:-}
   # #8229 — bound on waiting for a pooled connection, separate from the prologue.
   DB_POOL_ACQUIRE_TIMEOUT_MS: ${DB_POOL_ACQUIRE_TIMEOUT_MS:-}
+  # Per-statement limit for user-facing API requests (0 = off).
+  DB_REQUEST_STATEMENT_TIMEOUT_MS: ${DB_REQUEST_STATEMENT_TIMEOUT_MS:-}
   # #8143 — one grace period for a DB budget timer that fired >= 1 s late.
   DB_TIMER_LAG_GRACE_MS: ${DB_TIMER_LAG_GRACE_MS:-}
+  # #11732 — database storage limit in GB (or "host") for the storage alerts.
+  DB_STORAGE_LIMIT_GB: ${DB_STORAGE_LIMIT_GB:-}
   # #8839 — agent request bodies are received before the org DB context opens.
   AGENT_BODY_RECEIVE_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TIMEOUT_MS:-}
   AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS:-}
@@ -217,6 +221,14 @@ x-api-env: &api-env
   # Snapshot file index format for new hydrations: off (default) | canary | on (api + worker).
   BACKUP_INDEX_DELTA_PUBLISH: ${BACKUP_INDEX_DELTA_PUBLISH:-off}
   BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: ${BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS:-}
+  # Breeze Assist per-person credentials and requests: off (default) | canary | on.
+  ASSIST_IDENTITY_ROLLOUT: ${ASSIST_IDENTITY_ROLLOUT:-off}
+  ASSIST_IDENTITY_PARTNER_IDS: ${ASSIST_IDENTITY_PARTNER_IDS:-}
+  ASSIST_REQUESTS_ROLLOUT: ${ASSIST_REQUESTS_ROLLOUT:-off}
+  ASSIST_REQUESTS_PARTNER_IDS: ${ASSIST_REQUESTS_PARTNER_IDS:-}
+  # Hyper-V checkpoint backup method: off (default) | canary | on (api + worker).
+  BACKUP_HYPERV_CHECKPOINT: ${BACKUP_HYPERV_CHECKPOINT:-off}
+  BACKUP_HYPERV_CHECKPOINT_ORG_IDS: ${BACKUP_HYPERV_CHECKPOINT_ORG_IDS:-}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   LOG_JSON: ${LOG_JSON:-true}
   # Agent diagnostic log retention (worker role; all optional, see .env.example).
@@ -443,6 +455,8 @@ x-api-env: &api-env
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}
   # Browser remote desktop rollout flag (#9557). Off by default; temporary.
   BREEZE_BROWSER_DESKTOP_ENABLED: ${BREEZE_BROWSER_DESKTOP_ENABLED:-false}
+  # Unsupported preview of hidden features (feature maturity registry). Empty by default.
+  BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
   BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST: ${BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST:-}
   BREEZE_OEM_UPDATES_DISABLED_LANES: ${BREEZE_OEM_UPDATES_DISABLED_LANES:-}
   # Scheduled runs and overnight reboots started per 10-minute tick. Empty keeps the default.
@@ -573,6 +587,7 @@ x-api-env: &api-env
   NVD_API_KEY: ${NVD_API_KEY:-}
   PARTNER_MEETING_URL: ${PARTNER_MEETING_URL:-}
   PARTNER_TRUST_MODE: ${PARTNER_TRUST_MODE:-}
+  SAVED_FILTER_CONVERSION_MODE: ${SAVED_FILTER_CONVERSION_MODE:-}
   PARTNER_TRUST_FRAUD_FLAGS_ENABLED: ${PARTNER_TRUST_FRAUD_FLAGS_ENABLED:-}
   SENTRY_PROFILES_SAMPLE_RATE: ${SENTRY_PROFILES_SAMPLE_RATE:-}
   STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED: ${STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED:-}
@@ -1187,6 +1202,10 @@ services:
       # Network Proxy host mode (#11300): the dashboard CSP frame-src must allow
       # the tunnel origin, and the image is built without it.
       TUNNEL_ORIGIN_TEMPLATE: ${TUNNEL_ORIGIN_TEMPLATE:-}
+      # Unsupported preview of hidden features (feature maturity registry). The same
+      # value the API gets: a hidden feature's pages answer "not found" unless the
+      # web server lists it too. Empty by default.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
     depends_on:
       api:
         condition: service_healthy
@@ -1318,7 +1337,7 @@ services:
       fi;
       umask 077;
       printf "%s\n" "appendonly yes" "maxmemory ${REDIS_MAXMEMORY:-256mb}" "maxmemory-policy noeviction" "maxclients 10000" "requirepass $$password" > /tmp/redis.conf;
-      exec redis-server /tmp/redis.conf'
+      chown root:redis /tmp/redis.conf; chmod 0640 /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf'
     secrets:
       - redis_password
     volumes:
@@ -1368,7 +1387,7 @@ services:
     secrets:
       - turn_secret
     volumes:
-      # #6163 — TURN over TLS is opt-in. coturn skips the 5349 listener SILENTLY
+      # #6163 — TURN over TLS is opt-in. coturn skips the TLS listener SILENTLY
       # when it has no --cert/--pkey, so the flags were advertised but dead. A
       # static `command:` list cannot make a flag conditional, so the pair is
       # mounted here and the entrypoint wrapper below appends the flags only
@@ -1394,7 +1413,7 @@ services:
         umask 077
         printf 'static-auth-secret=%s\n' "$$(cat /run/secrets/turn_secret)" > /tmp/turn-secret.conf
         if [ -r /etc/coturn/tls/cert.pem ] && [ -r /etc/coturn/tls/privkey.pem ]; then
-          echo 'coturn: TLS certificate found — TURNS will listen on 5349.' >&2
+          echo "coturn: TLS certificate found — TURNS will listen on ${TURN_TLS_PORT:-5349}." >&2
           # Readability is checked as the uid this shell runs as, which is the
           # uid the server process inherits — so `-r` is exactly the right test.
           # Expiry is not fatal (coturn still binds), but it must not pass
@@ -1406,13 +1425,17 @@ services:
           fi
           set -- "$$@" --cert=/etc/coturn/tls/cert.pem --pkey=/etc/coturn/tls/privkey.pem
         else
-          echo 'coturn: no readable certificate at /etc/coturn/tls — TURNS (5349) is disabled; only 3478 will listen.' >&2
+          echo "coturn: no readable certificate at /etc/coturn/tls — TURNS (${TURN_TLS_PORT:-5349}) is disabled; only 3478 will listen." >&2
           echo 'Set TURN_TLS_DIR to a directory holding cert.pem + privkey.pem readable by uid 65534 (nobody). See /deploy/turn-server/.' >&2
         fi
         exec turnserver -c /tmp/turn-secret.conf "$$@"
       - turnserver
       - --listening-port=3478
-      - --tls-listening-port=5349
+      # Follows TURN_TLS_PORT, the port the API advertises in `turns:` URLs.
+      # 443 is the value for clients on networks that allow only 80/443
+      # (#11838); it needs this host's 443 free (no web server on the same IP).
+      # coturn also opens TURN_TLS_PORT+1 as its alternate TLS port.
+      - --tls-listening-port=${TURN_TLS_PORT:-5349}
       - --fingerprint
       - --use-auth-secret
       - --relay-threads=4

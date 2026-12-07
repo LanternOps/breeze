@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, real, bigint, date, primaryKey, index, unique, uniqueIndex, foreignKey, check } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, smallint, real, bigint, date, primaryKey, index, unique, uniqueIndex, foreignKey, check } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { ipClassEnum, organizations, partners, sites } from './orgs';
 import { users } from './users';
@@ -306,6 +306,14 @@ export const devices = pgTable('devices', {
   // every main and parked heartbeat. Not reset at the install boundary: the
   // new install reports its own at enroll.
   rebindProtocolVersion: integer('rebind_protocol_version').notNull().default(0),
+  // Breeze Assist per-person credentials (#13240 W04): 1 = the agent mints a
+  // per-person credential for each verified Assist session. Non-sticky,
+  // rewritten every beat. Reset to 0 at the install boundary.
+  assistPrincipalProtocolVersion: smallint('assist_principal_protocol_version').notNull().default(0),
+  // Set once, by the first heartbeat that reports protocol 1 inside an enabled
+  // rollout (services/assistRollout.ts). Never cleared: from then on the
+  // personal Assist routes require a per-person credential on this device.
+  assistIdentityEnforcedAt: timestamp('assist_identity_enforced_at', { withTimezone: true }),
   // Revocation-lease capability. 1 = this agent build renews a per-session
   // revocation lease over the command WebSocket and stops the desktop stream
   // when the lease is revoked or expires past its grace window. 0 (default,
@@ -360,6 +368,11 @@ export const devices = pgTable('devices', {
   // through brokered storage sessions; 0 = it writes with the configured
   // storage destination.
   backupWriteProtocolVersion: integer('backup_write_protocol_version'),
+  // Hyper-V checkpoint backup capability of the same installed helper (#13125
+  // W05a), its own field so the write protocol stays at 2. 1 = supported, 0 =
+  // not supported (absent from the beat = 0). NULL = not reported yet or the
+  // last probe got no answer: a null beat never keeps a stored positive value.
+  backupHypervCheckpointProtocolVersion: integer('backup_hyperv_checkpoint_protocol_version'),
   rollbackComponentVersions: jsonb('rollback_component_versions').$type<Record<string, string> | null>(),
   // Agent-reported build edition + migration-needed flag (heartbeat telemetry).
   // Non-sensitive; drives the self-hosted migration banner. Written unconditionally
@@ -769,6 +782,7 @@ export const deviceGroups = pgTable('device_groups', {
   partnerId: uuid('partner_id').references(() => partners.id),
   siteId: uuid('site_id').references(() => sites.id),
   name: varchar('name', { length: 255 }).notNull(),
+  description: text('description'),
   type: deviceGroupTypeEnum('type').notNull().default('static'),
   rules: jsonb('rules'),
   filterConditions: jsonb('filter_conditions'),
@@ -778,6 +792,7 @@ export const deviceGroups = pgTable('device_groups', {
   evaluatedAt: timestamp('evaluated_at'),
   evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
   parentId: uuid('parent_id'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({

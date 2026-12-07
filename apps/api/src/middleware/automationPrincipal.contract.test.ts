@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { aiTools } from '../services/aiTools';
@@ -85,7 +86,6 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   "services/aiToolsDiagnosticAccess.ts:if (isAutomationPrincipal(auth)) return refuseAgentPrincipal('revoke_diagnostic_access');": 'automation',
   "services/aiToolsMessaging.ts:if (isAutomationPrincipal(auth)) return jsonError('send_endpoint_message is not available to autonomous agents or flows');": 'automation',
   'services/aiToolsNetwork.ts:return isAutomationPrincipal(auth);': 'automation',
-  'services/aiToolsUI.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsDns.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsPam.ts:return isAutomationPrincipal(auth);': 'automation',
   'services/aiToolsFleet.ts:return isAutomationPrincipal(auth);': 'automation',
@@ -259,6 +259,8 @@ const OUT_OF_SCOPE_SITES: Record<string, string> = {
   "services/ticketService.ts:case 'ai_agent': return actor.runId ? { agentRunId: actor.runId } : {};": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent':": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent': return 'ai_agent';": 'TicketActor discriminant',
+  // AI-run helpdesk loop W06 (#4176): addTicketComment's reply-intent gate.
+  "services/ticketService.ts:const aiAuthor = actor.kind === 'ai_agent' ? actor : null;": 'TicketActor discriminant',
 };
 
 /** Value shapes tagged ai_agent — records, not principal branches. */
@@ -316,6 +318,16 @@ function isOutOfScope(hit: Hit): boolean {
   if (hit.key in REVIEWED_AI_AGENT_SITES) return false;
   return OUT_OF_SCOPE_SHAPES.some(({ re }) => re.test(hit.text));
 }
+
+// This classification covers every registered tool. Tools owned by a hidden feature (feature
+// maturity registry) leave the catalog until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+beforeAll(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('automation principal sweep (tool catalog W04, #5219)', () => {
   it('scans a real inventory (an empty walk can never read green)', () => {

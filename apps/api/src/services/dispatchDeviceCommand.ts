@@ -13,7 +13,11 @@ import { deliverByFor, resolveOfflinePolicy, type OfflinePolicy } from './comman
 import { queueCommand, type CommandPayload, type QueuedCommand } from './commandQueue';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
-import { backupWriteHelperRefusal } from './backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from './backupWriteHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
 import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from './restartSuspendFence';
 import { captureException } from './sentry';
@@ -256,7 +260,9 @@ async function prepareDeviceCommand(
   // snapshot attestation (services/backupRestoreGate.ts); delivery re-checks.
   const helperRefusal = backupReadHelperRefusal(input.type, payload, device.backupReadProtocolVersion)
     ?? backupWriteHelperRefusal(input.type, payload, device.backupWriteProtocolVersion)
-    ?? restoreIntegrityHelperRefusal(input.type, device.backupIntegrityProtocolVersion);
+    ?? restoreIntegrityHelperRefusal(input.type, device.backupIntegrityProtocolVersion)
+    ?? hypervStagingHelperRefusal(input.type, payload, device.backupWriteProtocolVersion)
+    ?? hypervCheckpointHelperRefusal(input.type, payload, device.backupHypervCheckpointProtocolVersion);
   if (helperRefusal) {
     return { ok: false, code: 'backup_helper_update_required', error: helperRefusal };
   }

@@ -112,6 +112,7 @@ describe('MssqlDashboard', () => {
 
     await screen.findByText('SQL Server Backup');
     expect(screen.getByText(/SQL Server backup is in early access/i)).toBeTruthy();
+    expect(screen.getByTestId('maturity-badge-backup_mssql').dataset.variant).toBe('banner');
   });
 
   it('sends the provider-backed MSSQL backup payload expected by the API', async () => {
