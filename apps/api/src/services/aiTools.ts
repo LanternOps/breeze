@@ -111,7 +111,6 @@ import { registerAgentMgmtTools } from './aiToolsAgentMgmt';
 // which manages the Go endpoint agent. See that module's header.
 import { registerAiAgentGovernanceTools } from './aiToolsAiAgentGovernance';
 import { registerAiOperatorTools } from './aiToolsAiOperator';
-import { registerUITools } from './aiToolsUI';
 import { registerTicketingTools } from './aiToolsTicketing';
 import { registerAlertCorrelationTools } from './aiToolsAlertCorrelations';
 import { registerAnomalyTools } from './aiToolsAnomalies';
@@ -571,7 +570,6 @@ registerRemoteTools(aiTools);
 registerAgentMgmtTools(aiTools);
 registerAiAgentGovernanceTools(aiTools);
 registerAiOperatorTools(aiTools);
-registerUITools(aiTools);
 registerPamTools(aiTools);
 registerDiagnosticAccessTools(aiTools);
 registerVulnerabilityTools(aiTools);

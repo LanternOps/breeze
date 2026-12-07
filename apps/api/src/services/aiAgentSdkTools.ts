@@ -851,7 +851,6 @@ export const TOOL_TIERS = {
   manage_tickets: 1,
   manage_quotes: 2,
   manage_billing_catalog: 2,
-  manage_saved_filters: 1,
   manage_tags: 2,
   manage_notification_channels: 1,
   test_webhook: 3,
@@ -3049,13 +3048,6 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       registryDescription('manage_notification_channels'),
       inputShape('manage_notification_channels'),
       makeHandler('manage_notification_channels')
-    ),
-
-    tool(
-      'manage_saved_filters',
-      registryDescription('manage_saved_filters'),
-      inputShape('manage_saved_filters'),
-      makeHandler('manage_saved_filters')
     ),
 
     tool(

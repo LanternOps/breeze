@@ -439,7 +439,6 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   generate_report: 'automations_reports',
   manage_groups: 'automations_reports',
   manage_tags: 'automations_reports',
-  manage_saved_filters: 'automations_reports',
   query_custom_fields: 'automations_reports',
   query_devices: 'automations_reports',
   get_device_details: 'automations_reports',

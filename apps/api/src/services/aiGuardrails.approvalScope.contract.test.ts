@@ -817,8 +817,6 @@ describe('W02 static classes (#6756)', () => {
     ['manage_notification_channels', 'delete', 3, 'four_eyes'],
     ['manage_notification_channels', 'test', 2, undefined],
     ['manage_notification_channels', 'list', 1, undefined],
-    ['manage_saved_filters', 'create', 2, undefined],
-    ['manage_saved_filters', 'delete', 2, undefined],
     ['manage_tags', 'add', 2, undefined],
     ['manage_tags', 'remove', 2, undefined],
     ['manage_tags', 'list', 1, undefined],
@@ -1054,7 +1052,6 @@ const W02_EXPECTED: Record<string, Record<string, W02Class>> = {
     update_item: 'supervised', archive_item: 'supervised', set_price: 'supervised', remove_price: 'supervised',
     set_org_price: 'supervised', remove_org_price: 'supervised', set_bundle_components: 'supervised',
   },
-  manage_saved_filters: { list: 't1', get: 't1', create: 't2', delete: 't2' },
   manage_tags: { list: 't1', add: 't2', remove: 't2' },
   manage_notification_channels: { list: 't1', test: 't2', create: 'supervised', update: 'supervised', delete: 'four_eyes' },
 };

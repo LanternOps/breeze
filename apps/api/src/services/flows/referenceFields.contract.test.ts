@@ -92,7 +92,7 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
 
   // Full-control W02 (#6756) added the PSA/billing write tools' ids
   // (manage_tickets, manage_quotes, manage_billing_catalog,
-  // manage_notification_channels, manage_saved_filters, test_webhook): each
+  // manage_notification_channels, test_webhook): each
   // handler re-checks org/partner/site reach at run time (see the
   // aiTools*WritesScope integration suites). Save-time owner checks for them
   // need new FLOW_OWNED_REFERENCE_FIELDS kinds — a follow-up, flows are flag-off.
@@ -402,7 +402,6 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "manage_quotes.lineId",
         "manage_quotes.lineIds",
         "manage_quotes.quoteId",
-        "manage_saved_filters.filterId",
         "manage_security_policies.orgId",
         "manage_security_policies.policyId",
         "manage_security_recommendations.orgId",

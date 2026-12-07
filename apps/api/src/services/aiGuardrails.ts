@@ -290,13 +290,11 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
   // create stays here as the base class and escalates through
   // isInputAwareTier3 when ownerScope === 'partner'.
   manage_backup_profiles: ['create'],
-  // Notification channel & saved filter tools — Tier 2 actions.
   // manage_notification_channels `test` stays tier 2 ONLY because the AI
   // handler is a lookup stub that sends nothing (W02-D9, pinned by
   // aiToolsAlerts.channelSecrets.test.ts); create/update/delete are tier 3
   // below (W02, #6756).
   manage_notification_channels: ['test'],
-  manage_saved_filters: ['create', 'delete'],
 };
 
 // #3130: Tier-2 entries that are strictly READ-ONLY. Tier 2 as a whole means
@@ -500,7 +498,6 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   // manage_processes:list and manage_scheduled_tasks:list are NOT here: they
   // run a live command on the device, so they sit in TIER2_ACTIONS (+ the
   // read-only allowlist) with file_operations:list / manage_services:list.
-  manage_saved_filters: ['list', 'get'],
   manage_service_monitors: ['list'],
   manage_software_policies: ['list', 'get'],
   manage_ticket_checklist: ['list', 'list_templates', 'get_template'],
@@ -2494,13 +2491,6 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     create: { resource: 'alerts', action: 'write' },
     update: { resource: 'alerts', action: 'write' },
     delete: { resource: 'alerts', action: 'write' },
-  },
-  // Saved filter tools
-  manage_saved_filters: {
-    list: { resource: 'devices', action: 'read' },
-    get: { resource: 'devices', action: 'read' },
-    create: { resource: 'devices', action: 'write' },
-    delete: { resource: 'devices', action: 'write' },
   },
   // CIS hardening tools
   get_cis_compliance: { resource: 'devices', action: 'read' },

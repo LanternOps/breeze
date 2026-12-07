@@ -732,6 +732,8 @@ Every write, and every live event-log read, needs a session that has completed M
 
 AI agents can read these tools. Their link-group and manual-asset writes need an allowlist entry; a manual-asset delete and a warranty refresh become proposals that a person approves. Agents are never offered `manage_tenant_variables` writes (an agent that runs scripts must not also choose their inputs) or `manage_device_function` (set): a device's function decides dynamic-group membership, which can widen what an agent may act on. A session bound to specific devices cannot change link groups or use manual assets, and its reads only show the devices it may see.
 
+A saved device filter is a device group. To save one, use `manage_groups` with the `create` action; creating a group is Tier 3, so it is approved before it runs.
+
 ---
 
 ## Context-Aware Help Panel
@@ -799,8 +801,6 @@ The ticket, quote, billing-catalog, and PSA admin write tools are tiered per act
 | `manage_quotes (send)` | 3 | Send a quote to the customer (four-eyes) |
 | `manage_billing_catalog (create_item)` | 2 | Add a billing catalog item (inert until a quote, invoice, or contract uses it) |
 | `manage_billing_catalog (update_item/archive_item/set_price/remove_price/set_org_price/remove_org_price/set_bundle_components)` | 3 | Change items, price-book prices, organization price overrides, and bundles — contract renewals bill the live price |
-| `manage_saved_filters (list/get)` | 1 | List and view saved device filters |
-| `manage_saved_filters (create/delete)` | 2 | Create or delete a saved device filter |
 | `manage_tags (list)` | 1 | List device tags |
 | `manage_tags (add/remove)` | 2 | Add or remove device tags. AI agents can never change tags, because tags can change which devices an agent is scoped to |
 | `manage_notification_channels (list)` | 1 | List notification channels |

@@ -312,7 +312,6 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       // Other
       { name: 'query_custom_fields', description: 'Custom field definitions and values', category: 'Other' },
       { name: 'manage_tags (list)', description: 'List all device tags', category: 'Other' },
-      { name: 'manage_saved_filters (list/get)', description: 'List and view saved filters', category: 'Other' },
       // Endpoint messaging (#8742 W02)
       { name: 'send_endpoint_message (list/get)', description: 'List sent end-user messages and their delivery status', category: 'Ticketing' },
       // Full-control W18 (#6789): organization, user and role reads. User and role writes are deliberately not AI tools.
@@ -391,7 +390,6 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_configuration_policy (activate/deactivate)', description: 'Toggle policy status', category: 'Configuration Policies' },
       // Other
       { name: 'manage_tags (add/remove)', description: 'Add or remove device tags', category: 'Other' },
-      { name: 'manage_saved_filters (create/delete)', description: 'Create or delete saved filters', category: 'Other' },
       // Fleet Operations
       { name: 'manage_deployments (pause/resume)', description: 'Pause or resume deployments', category: 'Fleet Operations' },
       { name: 'manage_patches (approve/decline/defer)', description: 'Patch approval decisions', category: 'Fleet Operations' },
@@ -750,7 +748,6 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'trigger_agent_upgrade', tier: 3, permission: 'devices.execute', category: 'Integrations' },
   { toolName: 'trigger_agent_restart', tier: 3, permission: 'devices.recover_agent', category: 'Integrations' },
   { toolName: 'manage_notification_channels', tier: 1, permission: 'alerts.read', category: 'Alerts & Notifications' },
-  { toolName: 'manage_saved_filters', tier: 1, permission: 'devices.read', category: 'Other' },
   // Fleet Operations
   { toolName: 'manage_deployments', tier: 1, permission: 'devices.write', category: 'Fleet Operations' },
   { toolName: 'manage_patches', tier: 1, permission: 'devices.read', category: 'Fleet Operations' },
@@ -1264,8 +1261,6 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   get_compliance_status: 'devices.read',
   // Notification channels
   manage_notification_channels: { list: 'alerts.read', test: 'alerts.write', create: 'alerts.write', update: 'alerts.write', delete: 'alerts.write' },
-  // Saved filters
-  manage_saved_filters: { list: 'devices.read', get: 'devices.read', create: 'devices.write', delete: 'devices.write' },
   // Fleet tools
   manage_deployments: {
     list: 'devices.read',

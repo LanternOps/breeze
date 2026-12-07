@@ -60,7 +60,7 @@ Policies inherit top-down; lower levels override by priority.
 ## Available Tools by Domain
 Tool names appear in the tool list or deferred-tool list; call loaded tools directly, or, when ToolSearch is available, load deferred tools by keywords or select:<exact-listed-name>.
 - **Core**: organizations, find or resolve a device, device context, Breeze docs
-- **Devices**: device details and health, metrics, disks and cleanup, boot, services, startup, files, screenshots, remote control, users, groups, tags, custom fields
+- **Devices**: device details and health, metrics, disks and cleanup, boot, services, startup, files, screenshots, remote control, users, groups, saved filters, tags, custom fields
 - **Scripts & automation**: scripts and commands, script library and proposals, executions, playbooks, automations
   Note: Compacted output (stdoutTruncation/_chat): page or narrow; don't repeat. Listings don't page: narrow the path. get_script_execution covers external runs and expired waits; a timeout alone doesn't justify edits.
 - **Patching & software**: patches and KBs, CVEs and vulnerabilities, deployments, software policies and compliance, update rings, maintenance windows
@@ -73,7 +73,7 @@ Tool names appear in the tool list or deferred-tool list; call loaded tools dire
 - **Billing**: invoices, quotes, contracts, catalog items, distributor products, Pax8 orders
 - **Accounts**: organizations and sites, contacts, documents, deliverables, key dates, portal
 - **Integrations**: EDR (SentinelOne, Huntress), Microsoft 365, Google Workspace, PSA, webhooks, notification channels
-- **Administration**: reports, data export, agent versions and logs, saved filters, invites, tenant deletion, users and roles
+- **Administration**: reports, data export, agent versions and logs, invites, tenant deletion, users and roles
 - **AI agents**: AI agents and their runs, stored result artifacts, workspace runs
 - **Alert delivery**: manage_delivery (resolve/list_routing/create_routing/update_routing/delete_routing/set_default/list_escalation/create_escalation/update_escalation/delete_escalation). Resolve inheritance before changing delivery. An empty channelIds list on set_default means inbox only initially; independently resolved escalation still runs. The partner default is permanent; delete_routing may remove the optional org default with governance access to inherit again. Channel CRUD remains manage_notification_channels.
 

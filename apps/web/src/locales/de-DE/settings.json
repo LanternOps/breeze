@@ -4283,7 +4283,6 @@
         "manage_processes": "Prozesse verwalten",
         "manage_quotes": "Angebote verwalten",
         "manage_recovery_keys": "Wiederherstellungsschlüssel verwalten",
-        "manage_saved_filters": "Gespeicherte Filter verwalten",
         "manage_scheduled_tasks": "Geplante Aufgaben verwalten",
         "manage_security_policies": "Sicherheitsrichtlinien verwalten",
         "manage_security_recommendations": "Sicherheitsempfehlungen verwalten",
@@ -4860,12 +4859,6 @@
           "collect": "Wiederherstellungsschlüssel sammeln",
           "list": "Wiederherstellungsschlüssel auflisten",
           "rotate": "Einen Wiederherstellungsschlüssel rotieren"
-        },
-        "manage_saved_filters": {
-          "create": "Einen gespeicherten Filter erstellen",
-          "delete": "Einen gespeicherten Filter löschen",
-          "get": "Details zum gespeicherten Filter",
-          "list": "Gespeicherte Filter auflisten"
         },
         "manage_scheduled_tasks": {
           "disable": "Eine geplante Aufgabe deaktivieren",

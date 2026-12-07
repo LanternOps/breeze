@@ -434,7 +434,7 @@ describe('W19 lazy chat tool index (#10065)', () => {
   // W5 PR C (#5220, orchestrator amendment 6): flow tools (`flow__<slug>`)
   // are per-session dynamic descriptors, never rendered into the static
   // always-on index or any domain block. With FLOWS_ENABLED=true the
-  // always-on index stays at W04's measured 2,494 B and the scripts block is
+  // always-on index stays at the measured 2,528 B and the scripts block is
   // unchanged by any number of flow tools.
   it('flow tools never enter the index: always-on 2,528 B with flows on, blocks unchanged', () => {
     vi.stubEnv('FLOWS_ENABLED', 'true');
@@ -499,6 +499,8 @@ describe('W19 lazy chat tool index (#10065)', () => {
     const lines = alwaysOn.split('\n').filter((line) => line.startsWith('- **'));
     expect(lines).toEqual(present.map((d) => `- **${AI_TOOL_DOMAIN_LABELS[d]}**: ${DOMAIN_VOCABULARY[d]}`));
     expect(Object.keys(DOMAIN_VOCABULARY).sort()).toEqual([...AI_TOOL_DOMAINS].sort());
+    expect(DOMAIN_VOCABULARY.devices).toContain('saved filters');
+    expect(DOMAIN_VOCABULARY.admin).not.toContain('saved filters');
     expect(alwaysOn).toMatch(/ToolSearch/);
     expect(alwaysOn).toMatch(/select:/);
   });
