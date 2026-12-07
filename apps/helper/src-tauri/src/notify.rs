@@ -197,11 +197,11 @@ pub(crate) fn register_notice_click(app: &AppHandle) {
             if !notice_action_opens_window(action.action_id()) {
                 return;
             }
-            let event = notice_click_event(action.notification().map(|n| n.id()));
+            let target = notice_click_event(action.notification().map(|n| n.id()));
             let main = handle.clone();
             let shown = handle.run_on_main_thread(move || {
-                if let Err(e) = main.emit(event, ()) {
-                    eprintln!("[helper] Failed to emit {event}: {e}");
+                if let Err(e) = main.emit(target, ()) {
+                    eprintln!("[helper] Failed to emit {target}: {e}");
                 }
                 crate::show_window(&main);
             });

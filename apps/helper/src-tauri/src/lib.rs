@@ -2,6 +2,7 @@ mod app_shell;
 mod chrome;
 mod ipc;
 mod notify;
+mod requests_unread;
 mod requirements;
 mod single_instance;
 mod this_computer;
@@ -1634,6 +1635,15 @@ async fn principal_state(window: tauri::WebviewWindow) -> Result<PrincipalState,
     Ok(principal_token().state())
 }
 
+/// The Requests tab marked a thread read: refresh the unread badge (W08).
+/// Takes and returns nothing; the fetch stays in Rust.
+#[tauri::command]
+fn requests_unread_refresh(window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    crate::requests_unread::trigger(crate::requests_unread::Trigger::AfterRead);
+    Ok(())
+}
+
 #[tauri::command]
 async fn helper_fetch(
     app: AppHandle,
@@ -2010,12 +2020,13 @@ fn open_chat_from_tray(app: &AppHandle) {
 /// What the tray shows beside the config: the chat entry (#8743), the
 /// notification list (#10190; hidden while empty, "(N)" entries; Windows 11
 /// hides most tray icons in the overflow, so the on-screen card is what
-/// people rely on) and the open request count (W08 Task 35 counts them).
+/// people rely on) and the open request count (W08 Task 35,
+/// `requests_unread`; hidden while none is open or requests are unavailable).
 fn tray_extras(app: &AppHandle) -> tray_menu::TrayExtras {
     tray_menu::TrayExtras {
         chat_label: chat_menu_label(&chat_summary(app)),
         notifications: notification_list_len(app),
-        open_requests: 0,
+        open_requests: crate::requests_unread::tray_open_requests(),
         notifications_locale: tray_locale(app),
     }
 }
@@ -2112,6 +2123,7 @@ pub fn run() {
             read_agent_config,
             helper_fetch,
             principal_state,
+            requests_unread_refresh,
             hide_window,
             minimize_window,
             get_os_username,
@@ -2218,13 +2230,19 @@ pub fn run() {
             // Intercept window close to hide instead of destroy.
             // Preserves React state and allows re-showing from tray.
             let close_window = window.clone();
-            window.on_window_event(move |event| {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            window.on_window_event(move |event| match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     if let Err(e) = close_window.hide() {
                         eprintln!("[helper] Failed to hide window on close: {}", e);
                     }
                 }
+                // Shown or brought forward: refresh the unread badge (W08,
+                // debounced in `requests_unread`).
+                tauri::WindowEvent::Focused(true) => {
+                    crate::requests_unread::trigger(crate::requests_unread::Trigger::WindowShown)
+                }
+                _ => {}
             });
 
             let handle = app.handle().clone();
@@ -2273,7 +2291,14 @@ pub fn run() {
             // Handle menu item clicks
             let menu_handle = handle.clone();
             app.on_menu_event(move |app_handle, event| match event.id().as_ref() {
-                "open_assist" | "my_requests" => {
+                "open_assist" => {
+                    show_window(&menu_handle);
+                }
+                // "My requests ({open})" (#13240 W08): the Requests tab.
+                "my_requests" => {
+                    if let Err(e) = menu_handle.emit(notify::SHOW_REQUESTS_EVENT, ()) {
+                        eprintln!("[helper] Failed to emit {}: {}", notify::SHOW_REQUESTS_EVENT, e);
+                    }
                     show_window(&menu_handle);
                 }
                 // "Send a request" (#13240 W05): the shell opens the send
@@ -2417,6 +2442,8 @@ pub fn run() {
             // A click on a notice shows the main window on Welcome. Registered
             // before any notice is raised, or the click is not reported.
             notify::register_notice_click(app.handle());
+            // The unread badge, tray count and reply notice (W08 Task 35).
+            crate::requests_unread::start(app.handle());
             // Once per OS account, when the policy turns it on; it waits for
             // the MSP's name and never opens a window (#13240 W03).
             notify::spawn_first_run_notice(app.handle(), load_helper_config().first_run_notice);
@@ -3326,6 +3353,8 @@ mod tests {
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
             ("notify.rs", prod_of(include_str!("notify.rs"))),
+            ("requests_unread.rs", prod_of(include_str!("requests_unread.rs"))),
+            ("requests_unread_tests.rs", prod_of(include_str!("requests_unread_tests.rs"))),
             ("ipc/mod.rs", prod_of(include_str!("ipc/mod.rs"))),
             ("ipc/caller_verify.rs", prod_of(include_str!("ipc/caller_verify.rs"))),
             ("ipc/chat.rs", prod_of(include_str!("ipc/chat.rs"))),
