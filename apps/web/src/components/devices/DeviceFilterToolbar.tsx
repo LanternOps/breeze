@@ -26,7 +26,7 @@ import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { QUICK_ADD_CHIPS } from "./QuickAddChips";
 import { DeviceGroupMenu } from "./DeviceGroupMenu";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
-import { groupReference } from "./deviceGroupMenuData";
+import { groupReference, referencedGroupId } from "./deviceGroupMenuData";
 import { activeListStateNotSaved, notSavedLabel } from "./listStateNotSaved";
 import type { DeviceClassFilter } from "./deviceClassFilter";
 import type { ListFilters } from "./deviceListFilters";
@@ -348,9 +348,12 @@ export function DeviceFilterToolbar({
     onChange(null);
   };
 
+  // A list that shows a group by reference starts New group empty: its filter
+  // as a rule would be "in that group", a copy of the group that drifts from it.
+  // (Save as group is unavailable in that state.)
   const openGroupDialog = () =>
     setGroupDialog({
-      initialFilter: value && value.conditions.length > 0 ? value : null,
+      initialFilter: value && value.conditions.length > 0 && referencedGroupId(value) === null ? value : null,
       notSaved: activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash })
         .map((key) => notSavedLabel(t, key)),
     });

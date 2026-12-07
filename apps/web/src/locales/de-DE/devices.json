@@ -5527,6 +5527,7 @@
     "saveAsGroup": "Als Gruppe speichern…",
     "saveAsGroupTitle": "Aktuellen Filter als Gerätegruppe speichern",
     "buildFilterFirst": "Erstellen Sie zuerst einen Filter",
+    "listShowsGroup": "Die Liste zeigt eine Gruppe. Um daraus eine neue Gruppe zu erstellen, bearbeiten Sie zuerst die Regel der Gruppe.",
     "notSaved": {
       "search": "Suchtext",
       "vpn": "VPN-Filter",

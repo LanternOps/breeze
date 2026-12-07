@@ -424,8 +424,16 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                 close();
                 onSaveAsGroup();
               }}
-              disabled={!hasFilter}
-              title={hasFilter ? t('deviceGroupMenu.saveAsGroupTitle') : t('deviceGroupMenu.buildFilterFirst')}
+              // A bare group reference would save a group whose rule is "in
+              // group X", a copy of X that drifts from it.
+              disabled={!hasFilter || activeId !== null}
+              title={
+                !hasFilter
+                  ? t('deviceGroupMenu.buildFilterFirst')
+                  : activeId !== null
+                    ? t('deviceGroupMenu.listShowsGroup')
+                    : t('deviceGroupMenu.saveAsGroupTitle')
+              }
               className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />

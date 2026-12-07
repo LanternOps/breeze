@@ -99,6 +99,20 @@ describe('Save as group', () => {
     expect(button).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.buildFilterFirst'));
   });
 
+  it('is unavailable, with the reason, while the list shows a group by reference', async () => {
+    renderToolbar({ value: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-x' }] } });
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    const button = await screen.findByTestId('device-group-menu-save-as-group');
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.listShowsGroup'));
+  });
+
+  it('is available for a filter that names a group among other conditions', async () => {
+    renderToolbar({ value: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-x' }, { field: 'osType', operator: 'equals', value: 'windows' }] } });
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    expect(await screen.findByTestId('device-group-menu-save-as-group')).toBeEnabled();
+  });
+
   it('shows the new group by reference after the save, and re-reads the groups', async () => {
     const { onChange } = renderToolbar();
     await saveAsGroupFromMenu();
@@ -149,6 +163,14 @@ describe('New group', () => {
     await screen.findByTestId('group-dialog-stub');
     expect(dialogProps.current).toMatchObject({ mode: 'create', initialFilter: windowsRule, notSaved: [notSavedLabel('search')] });
     expect(window.location.pathname).toBe('/devices');
+  });
+
+  it('opens an empty create dialog while the list shows a group by reference, not a rule of "in that group"', async () => {
+    renderToolbar({ value: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-x' }] } });
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId('filter-add-new-group'));
+    await screen.findByTestId('group-dialog-stub');
+    expect(dialogProps.current!.initialFilter ?? null).toBeNull();
   });
 
   it('opens an empty create dialog when no filter is active', async () => {
