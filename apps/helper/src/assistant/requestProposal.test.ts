@@ -50,16 +50,27 @@ describe('parseRequestProposal', () => {
 });
 
 describe('text normalisation', () => {
-  const BIDI = ['‪', '‫', '‬', '‭', '‮', '⁦', '⁧', '⁨', '⁩', '‎', '‏'];
-  const ZERO_WIDTH = ['​', '‌', '‍', '⁠', '﻿'];
+  const REMOVED = ['\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069', '\u200b', '\u2060', '\ufeff'];
+  const hex = (c: string) => `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
 
-  it.each([...BIDI, ...ZERO_WIDTH].map((c) => [`U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`, c]))(
-    'removes %s from the subject and the summary',
-    (_name, c) => {
-      const p = parseRequestProposal({ ...good, subject: `Print${c}er off${c}line`, summary: `It ${c}stopped.${c}` });
-      expect(p).toMatchObject({ subject: 'Printer offline', summary: 'It stopped.' });
-    },
-  );
+  it.each(REMOVED.map((c) => [hex(c), c]))('removes %s from the subject and the summary', (_name, c) => {
+    const p = parseRequestProposal({ ...good, subject: `Print${c}er off${c}line`, summary: `It ${c}stopped.${c}` });
+    expect(p).toMatchObject({ subject: 'Printer offline', summary: 'It stopped.' });
+  });
+
+  // Joiners shape Persian, Indic scripts and emoji sequences; direction marks place punctuation in mixed text.
+  it.each([
+    ['a Persian word with U+200C', 'می\u200cخواهم'],
+    ['a family emoji with U+200D', '👨\u200d👩\u200d👧'],
+    ['a Devanagari conjunct with U+200D', 'क्\u200dष'],
+    ['a left-to-right mark U+200E', 'Printer\u200e (HP)'],
+    ['a right-to-left mark U+200F', 'چاپگر\u200f!'],
+  ])('keeps %s unchanged', (_label, text) => {
+    expect(parseRequestProposal({ ...good, subject: text, summary: `${text} stopped.` })).toMatchObject({
+      subject: text,
+      summary: `${text} stopped.`,
+    });
+  });
 
   it('collapses tabs, line breaks and runs of spaces in the subject to one space', () => {
     expect(parseRequestProposal({ ...good, subject: ' Printer\toffline\r\nagain   today\n' })?.subject).toBe('Printer offline again today');

@@ -472,4 +472,15 @@ describe('the request proposal card', () => {
     renderChat();
     expect(within(card()).getByText('Request sent.')).toBeInTheDocument();
   });
+  it('joiners and direction marks arrive unchanged in what is shown and sent', async () => {
+    const subject = 'می‌خواهم 👨‍👩‍👧';
+    const text = 'چاپگر‏! 👨‍👩‍👧 Printer‎ (HP)';
+    api({ 'POST /': res(201, summary()), [`GET /${A}`]: res(200, thread()) });
+    renderChat();
+    await stream(proposal({ subject, summary: text }));
+    expect(within(quote()).getByText(subject)).toBeInTheDocument();
+    expect(within(quote()).getByText(text)).toBeInTheDocument();
+    await act(async () => fireEvent.click(within(card()).getByRole('button', { name: `Send: ${subject}` })));
+    expect(posts()[0]!.body).toMatchObject({ subject, text });
+  });
 });

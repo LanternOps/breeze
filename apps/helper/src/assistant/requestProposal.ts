@@ -9,9 +9,9 @@ import type { RequestErrorKind } from '../requests/requestsStore';
  *   { "type": "request_proposal", "proposalId": "<uuid v4>",
  *     "subject": "<1..120 chars>", "summary": "<1..2,000 chars>",
  *     "wantsPerson": <boolean> }
- * Each of the five keys is checked; other keys are ignored. Invisible
- * direction and zero-width characters are removed from the text, and the
- * subject is one line. A proposal is only shown: nothing is sent, stored on
+ * Each of the five keys is checked; other keys are ignored. Bidi controls
+ * and invisible spaces are removed from the text (joiners and direction
+ * marks stay), and the subject is one line. A proposal is only shown: nothing is sent, stored on
  * the server or drafted until the person presses Send.
  */
 
@@ -29,8 +29,14 @@ export interface RequestProposal {
 export type ProposalIgnoredReason = 'shape' | 'proposalId' | 'subject' | 'summary' | 'wantsPerson';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-/** Bidi controls (U+202A-U+202E, U+2066-U+2069, U+200E, U+200F) and zero-width characters (U+200B-U+200D, U+2060, U+FEFF). */
-const INVISIBLE = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u200b-\u200d\u2060\ufeff]/g;
+/**
+ * Removed: bidi embeddings, overrides and isolates (U+202A-U+202E,
+ * U+2066-U+2069), the zero-width space (U+200B), the word joiner (U+2060)
+ * and U+FEFF. Kept, because real writing needs them: the joiners U+200C and
+ * U+200D (Persian, Indic scripts, emoji sequences) and the direction marks
+ * U+200E and U+200F.
+ */
+const INVISIBLE = /[\u202a-\u202e\u2066-\u2069\u200b\u2060\ufeff]/g;
 
 const clean = (v: string) => v.replace(INVISIBLE, '');
 const oneLine = (v: string) => clean(v).replace(/[\t\r\n ]+/g, ' ').trim();
