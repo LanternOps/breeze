@@ -19,6 +19,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { getRedis } from '../redis';
+import { warnRedisStoreError } from '../redisStoreWarning';
 import { generatePKCEChallenge } from '../sso';
 import { PORTAL_REDIS_KEYS, PORTAL_USE_REDIS } from '../../routes/portal/schemas';
 import { PORTAL_OIDC_STATE_CAP, capMapByOldest, luaGetDel, portalOidcStates } from '../../routes/portal/helpers';
@@ -231,7 +232,10 @@ export async function consumePortalOidcState(
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
     if (!redis) return null;
-    raw = await luaGetDel(redis, PORTAL_REDIS_KEYS.oidcState(stateHash)).catch(() => null);
+    raw = await luaGetDel(redis, PORTAL_REDIS_KEYS.oidcState(stateHash)).catch((error: unknown) => {
+      warnRedisStoreError('[portal] OIDC state consume failed', error);
+      return null;
+    });
   } else {
     // get + delete in one synchronous tick: no await between them.
     const entry = portalOidcStates.get(stateHash);

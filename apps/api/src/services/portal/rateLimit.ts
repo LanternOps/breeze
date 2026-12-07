@@ -1,4 +1,5 @@
 import { getRedis } from '../redis';
+import { warnRedisStoreError } from '../redisStoreWarning';
 
 /**
  * Customer-portal state backend + rate limiter.
@@ -110,10 +111,15 @@ export async function checkRateLimit(
 
         const attemptsKey = PORTAL_RATE_LIMIT_REDIS_KEYS.attempts(key);
         const windowSeconds = Math.ceil(config.windowMs / 1000);
-        const count = await redis.incr(attemptsKey);
-        if (count === 1) {
-          await redis.expire(attemptsKey, windowSeconds);
-        }
+        // NX preserves the first attempt's deadline and sets one on persistent counters.
+        const result = await redis.multi([
+          ['incr', attemptsKey],
+          ['expire', attemptsKey, windowSeconds, 'NX'],
+        ]).exec();
+        const failure = result?.find(([error]) => error);
+        if (failure) throw failure[0];
+        const count = result?.[0]?.[1];
+        if (result?.length !== 2 || typeof count !== 'number') throw new Error('Unexpected Redis transaction result');
 
         if (count > config.maxAttempts) {
           const blockSeconds = Math.ceil(config.blockMs / 1000);
@@ -122,8 +128,8 @@ export async function checkRateLimit(
         }
 
         return { allowed: true, retryAfterSeconds: 0 };
-      } catch {
-        // Use the same store-unavailable policy for each Redis command.
+      } catch (error) {
+        warnRedisStoreError('[portal] Rate limit store failed', error);
       }
     }
     return process.env.NODE_ENV === 'production'

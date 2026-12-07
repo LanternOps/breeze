@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createWebhookReplayRedis } from '../__tests__/fixtures/webhookReplayRedis';
 import {
   HUNTRESS_WEBHOOK_DEDUPE_TTL_SECONDS,
   huntressWebhookReplayKey,
-  releaseHuntressWebhookMessage,
   reserveHuntressWebhookMessage,
 } from './huntressWebhookReplay';
 import { HUNTRESS_WEBHOOK_REPLAY_WINDOW_SECONDS } from './huntressWebhookSignature';
@@ -19,13 +19,13 @@ describe('huntress webhook replay reservation', () => {
     expect(huntressWebhookReplayKey(INTEGRATION_ID, MSG_ID)).toBe(`huntress:webhook:${INTEGRATION_ID}:${MSG_ID}`);
   });
 
-  it('reserves with SET NX and the dedupe TTL', async () => {
-    const redis = { set: vi.fn(async () => 'OK' as const), del: vi.fn() };
-    const result = await reserveHuntressWebhookMessage(redis as never, INTEGRATION_ID, MSG_ID);
-    expect(result).toEqual({ status: 'reserved', key: huntressWebhookReplayKey(INTEGRATION_ID, MSG_ID) });
-    expect(redis.set).toHaveBeenCalledWith(
+  it('reserves the delivery with a holder token and the dedupe TTL', async () => {
+    const { client } = createWebhookReplayRedis();
+    const result = await reserveHuntressWebhookMessage(client, INTEGRATION_ID, MSG_ID);
+    expect(result.status).toBe('reserved');
+    expect(client.set).toHaveBeenCalledWith(
       huntressWebhookReplayKey(INTEGRATION_ID, MSG_ID),
-      '1',
+      expect.stringMatching(/^[a-f0-9-]{36}$/),
       'EX',
       HUNTRESS_WEBHOOK_DEDUPE_TTL_SECONDS,
       'NX',
@@ -33,36 +33,32 @@ describe('huntress webhook replay reservation', () => {
   });
 
   it('reports a duplicate when the id is already reserved', async () => {
-    const redis = { set: vi.fn(async () => null), del: vi.fn() };
-    expect(await reserveHuntressWebhookMessage(redis as never, INTEGRATION_ID, MSG_ID)).toEqual({ status: 'duplicate' });
+    const { client } = createWebhookReplayRedis();
+    client.set.mockResolvedValue(null);
+    expect(await reserveHuntressWebhookMessage(client, INTEGRATION_ID, MSG_ID)).toEqual({ status: 'duplicate' });
   });
 
   it('reports unavailable when there is no Redis client', async () => {
     expect(await reserveHuntressWebhookMessage(null, INTEGRATION_ID, MSG_ID)).toEqual({ status: 'unavailable' });
   });
 
-  it('reports unavailable, without throwing, when SET fails', async () => {
-    const redis = { set: vi.fn(async () => { throw new Error('ECONNREFUSED'); }), del: vi.fn() };
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      expect(await reserveHuntressWebhookMessage(redis as never, INTEGRATION_ID, MSG_ID)).toEqual({ status: 'unavailable' });
-    } finally {
-      error.mockRestore();
-    }
+  it('reports unavailable and logs a failed release after a connection error', async (context) => {
+    const { client } = createWebhookReplayRedis();
+    client.set.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    client.eval.mockRejectedValueOnce(new Error('ERR invalid argument supplied for fixture-key'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    context.onTestFinished(() => { warn.mockRestore(); });
+    expect(await reserveHuntressWebhookMessage(client, INTEGRATION_ID, MSG_ID)).toEqual({ status: 'unavailable' });
+    expect(warn).toHaveBeenCalledWith('[webhookReplay] Reservation release failed', 'ERR');
   });
 
-  it('releases by deleting the key, and swallows a failed delete', async () => {
+  it('preserves a replacement holder when the original handler releases its reservation', async () => {
+    const { client, store } = createWebhookReplayRedis();
+    const result = await reserveHuntressWebhookMessage(client, INTEGRATION_ID, MSG_ID);
+    if (result.status !== 'reserved') throw new Error('Expected a reserved delivery');
     const key = huntressWebhookReplayKey(INTEGRATION_ID, MSG_ID);
-    const ok = { set: vi.fn(), del: vi.fn(async () => 1) };
-    await releaseHuntressWebhookMessage(ok as never, key);
-    expect(ok.del).toHaveBeenCalledWith(key);
-
-    const failing = { set: vi.fn(), del: vi.fn(async () => { throw new Error('ECONNRESET'); }) };
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      await expect(releaseHuntressWebhookMessage(failing as never, key)).resolves.toBeUndefined();
-    } finally {
-      error.mockRestore();
-    }
+    store.set(key, 'replacement-holder');
+    await result.release();
+    expect(store.get(key)).toBe('replacement-holder');
   });
 });

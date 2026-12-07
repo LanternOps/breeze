@@ -50,9 +50,12 @@ describe('instruction capture status', () => {
     expect(await readInstructionCapture('c-9')).toBeNull();
   });
 
-  it('reads an unavailable capture status as a miss', async () => {
+  it('reads an unavailable capture status as a miss', async ({ onTestFinished }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => { warn.mockRestore(); });
     h.get.mockRejectedValueOnce(new Error('Command timed out'));
     await expect(readInstructionCapture('c-1')).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledExactlyOnceWith('[wisp] Instruction capture status lookup failed', 'Command timed out');
   });
 
   it('a malformed value reads as unknown', async () => {

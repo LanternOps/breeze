@@ -159,7 +159,7 @@ export function getRedis(): Redis | null {
       lazyConnect: true
     });
 
-    // Apply to the resolved options so Redis URL query parameters also honor this deadline.
+    // ioredis gives URL query options precedence over constructor options. Set the validated deadline after parsing.
     redisClient.options.commandTimeout = sharedCommandTimeoutMs();
 
     redisClient.on('error', (err: Error & { code?: string }) => {

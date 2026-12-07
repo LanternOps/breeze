@@ -14,6 +14,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+async function useSilentRedisServer(onData?: (chunk: Buffer) => void) {
+  const sockets = new Set<Socket>();
+  const server = createServer(socket => {
+    sockets.add(socket);
+    if (onData) socket.on('data', onData);
+    socket.resume();
+  });
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
+  vi.stubEnv('REDIS_URL', `redis://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  vi.stubEnv('REDIS_COMMAND_TIMEOUT_MS', '250');
+  onTestFinished(async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  return sockets;
+}
+
 describe('shared Redis command timeout', () => {
   it.each([
     [undefined, 5000, 0],
@@ -49,27 +68,16 @@ describe('shared Redis command timeout', () => {
   });
 
   it('bounds an unanswered command and applies the helper bucket and presence fallbacks', async () => {
-    const sockets = new Set<Socket>();
-    const server = createServer(socket => {
-      sockets.add(socket);
-      socket.resume();
-    });
-    const listening = once(server, 'listening');
-    server.listen(0, '127.0.0.1');
-    await listening;
-    vi.stubEnv('REDIS_URL', `redis://127.0.0.1:${(server.address() as AddressInfo).port}`);
-    vi.stubEnv('REDIS_COMMAND_TIMEOUT_MS', '250');
+    const sockets = await useSilentRedisServer();
     const client = getSharedRedis()!;
     const presenceRead = vi.spyOn(client, 'get');
     const bucketTransaction = vi.spyOn(client, 'multi');
     const unhandled: unknown[] = [];
     const recordRejection = (reason: unknown) => { unhandled.push(reason); };
     process.on('unhandledRejection', recordRejection);
-    onTestFinished(async () => {
+    onTestFinished(() => {
       process.off('unhandledRejection', recordRejection);
       client.disconnect();
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>(resolve => server.close(() => resolve()));
     });
 
     const app = new Hono();
@@ -95,6 +103,22 @@ describe('shared Redis command timeout', () => {
     expect(lease).toBeNull();
     await setImmediate();
     expect(unhandled).toEqual([]);
+  }, 4000);
+
+  it('rejects the transaction caller when the shared client times out', async () => {
+    let received = '';
+    await useSilentRedisServer(chunk => { received += chunk.toString('utf8'); });
+    vi.resetModules();
+    const { getRedis } = await import('./redis');
+    const client = getRedis()!;
+    onTestFinished(() => { client.disconnect(); });
+
+    // A silent peer can receive the transaction once the optional startup probes are disabled.
+    client.options.disableClientInfo = true;
+    client.options.enableReadyCheck = false;
+    await client.connect();
+    await expect(client.multi().ping().get('test').exec()).rejects.toThrow('Command timed out');
+    expect(received).toMatch(/\r\nmulti\r\n[\s\S]*\r\nexec\r\n/i);
   }, 4000);
 
   it('releases the shared client when overlapping shutdowns time out', async () => {
