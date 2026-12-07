@@ -1884,7 +1884,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           name: { type: 'string', description: 'Group name (for create/update)' },
           type: { type: 'string', enum: ['static', 'dynamic'], description: 'Group type (for create/list filter)' },
           siteId: { type: 'string', description: 'Site UUID filter (for list) or scope (for create)' },
-          filterConditions: { type: ['object', 'null'], description: 'Dynamic filter conditions (for create/update/preview); null on update clears the rule' },
+          filterConditions: { type: ['object', 'null'], description: 'Dynamic filter conditions (create/update/preview). Update: null clears the rule; required for a dynamic group with no rule; refused for a static group' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'Device UUIDs (for add_devices/remove_devices)' },
           limit: { type: 'number', description: 'Max results (default 25, max 200)' },
           orgId: {
