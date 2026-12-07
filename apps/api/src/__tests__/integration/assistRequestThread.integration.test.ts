@@ -2,7 +2,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { aiSessions, assistRequests, auditLogs, devices, partners, tickets } from '../../db/schema';
 import { createAssistRequest } from '../../services/assistRequests/create';
 import { listAssistRequests } from '../../services/assistRequests/list';
@@ -10,6 +10,7 @@ import { createDevice, createOrganization, createPartner, createSite, createUser
 import { addTicketComment, changeTicketStatus } from '../../services/ticketService';
 import { insertEmailAuthoredComment } from '../../services/inboundEmail/emailComments';
 import { mergeTickets } from '../../services/ticketMerge';
+import { TicketMergedError } from '../../services/ticketMerge/errors';
 import { getTestDb } from './setup';
 
 async function requestFixture(displayUsername: string | null = 'Dana') {
@@ -685,4 +686,119 @@ it('only acknowledges activity on a visible ticket', async () => {
   expect(await readAssistRequest(f.device, f.principal, f.id, '19', f.inHelper)).toBeNull();
   expect(await getTestDb().select({ read: assistRequests.readSeq }).from(assistRequests).where(eq(assistRequests.id, f.id)))
     .toEqual([{ read: 0n }]);
+});
+
+describe('staff activity on a continued ticket', () => {
+  async function continuedRequest() {
+    const f = await activeRequest();
+    await getTestDb().update(tickets).set({ status: 'closed' }).where(eq(tickets.id, f.ticketId));
+    const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const result = await replyToAssistRequest(f.device, f.principal, f.id, {
+      body: 'Continuing the conversation', attachmentIds: [], clientNonce: randomUUID(),
+    }, f.inHelper);
+    if (result?.status !== 201 || !('request' in result.body)) throw new Error('Expected a continuation');
+    const [continuation] = await getTestDb().select().from(assistRequests).where(eq(assistRequests.id, result.body.request.id));
+    const user = await createUser({ partnerId: f.partner.id, withMembership: true });
+    const staff = { kind: 'user' as const, userId: user.id, name: user.name };
+    return { ...f, continuation: continuation!, staff };
+  }
+
+  it('shows public history from the old ticket while preserving the folded sequence and head read state', async () => {
+    const f = await continuedRequest();
+    const foldedSeq = async () => {
+      const [row] = await getTestDb().select({ seq: assistRequests.staffActivitySeq })
+        .from(assistRequests).where(eq(assistRequests.id, f.id));
+      return row!.seq;
+    };
+    const before = await foldedSeq();
+    const content = 'Historical technician reply';
+    await withDbAccessContext({ ...f.ctx, userId: f.staff.userId }, () =>
+      addTicketComment(f.ticketId, { isPublic: true, content }, f.staff));
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const head = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.continuation.id));
+    expect(head?.messages).toContainEqual(expect.objectContaining({ from: 'staff', body: content }));
+    expect(head?.request).toMatchObject({ id: f.continuation.id, unread: false });
+    expect(await foldedSeq()).toBe(before);
+  });
+
+  it.each(['staff writes both first', 'staff first at repoint', 'merge first at repoint'] as const)('commits the staff comments and chain merge in one attempt (%s)', async order => {
+    const f = await continuedRequest();
+    const created = await createAssistRequest(f.device, f.principal, { ...f.input, clientNonce: randomUUID() }, f.inHelper);
+    const [survivor] = await getTestDb().select().from(assistRequests).where(eq(assistRequests.id, created!.request.id));
+    const user = await createUser({ partnerId: f.partner.id, withMembership: true });
+    const merger = { kind: 'user' as const, userId: user.id, name: user.name };
+    const transact = <T>(userId: string, work: () => Promise<T>) => runOutsideDbContext(() =>
+      withDbAccessContext({ ...f.ctx, userId }, async () => {
+        await db.execute(sql`SET LOCAL lock_timeout = '5s'`);
+        return work();
+      }));
+    const merge = () => mergeTickets({ sourceTicketId: f.continuation.ticketId, intoTicketId: survivor!.ticketId }, merger);
+    const post = (id: string, content: string) => addTicketComment(id, { isPublic: true, content }, f.staff);
+    const oldText = 'Update to the old ticket';
+    const newText = 'Update to the continuation';
+    // A committed merge gives the technician the live ticket ID for the second comment.
+    async function postToContinuation() {
+      try {
+        await withDbTransaction(() => post(f.continuation.ticketId, newText));
+      } catch (error) {
+        if (!(error instanceof TicketMergedError)) throw error;
+        expect(error.mergedIntoTicketId).toBe(survivor!.ticketId);
+        await post(error.mergedIntoTicketId, newText);
+      }
+    }
+    const warn = vi.spyOn(console, 'warn');
+    let concurrent: Promise<unknown> | undefined;
+    try {
+      if (order === 'staff writes both first') {
+        await transact(f.staff.userId, async () => {
+          await post(f.ticketId, oldText);
+          await post(f.continuation.ticketId, newText);
+          concurrent = transact(merger.userId, merge);
+          await Promise.race([waitForTicketWaiter(), concurrent]);
+        });
+      } else if (order === 'staff first at repoint') {
+        await transact(f.staff.userId, async () => {
+          await post(f.ticketId, oldText);
+          await transact(merger.userId, merge);
+          await postToContinuation();
+        });
+      } else {
+        await transact(merger.userId, async () => {
+          await merge();
+          let oldPosted!: () => void;
+          const posted = new Promise<void>(resolve => { oldPosted = resolve; });
+          concurrent = transact(f.staff.userId, async () => {
+            await post(f.ticketId, oldText);
+            oldPosted();
+            await postToContinuation();
+          });
+          // Finish the merge once the old comment is written and its writer reaches the continuation.
+          await Promise.race([posted, concurrent]);
+          await Promise.race([waitForTicketWaiter(), concurrent]);
+        });
+      }
+      await concurrent;
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('[ticketMerge] retrying'))).toEqual([]);
+      const rows = await getTestDb().execute(sql`SELECT ticket_id, content FROM ticket_comments
+        WHERE ticket_id IN (${f.ticketId}, ${survivor!.ticketId}) AND content IN (${oldText}, ${newText}) AND is_public`);
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(expect.arrayContaining([
+        { ticket_id: f.ticketId, content: oldText }, { ticket_id: survivor!.ticketId, content: newText },
+      ]));
+      expect(await getTestDb().select({ head: assistRequests.foldedIntoRequestId }).from(assistRequests)
+        .where(eq(assistRequests.id, f.id))).toEqual([{ head: survivor!.id }]);
+    } finally {
+      warn.mockRestore();
+      await concurrent;
+    }
+  }, 30_000);
+
+  async function waitForTicketWaiter() {
+    const [holder] = await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+    await vi.waitFor(async () => {
+      const waiters = await getTestDb().execute(sql`SELECT 1 FROM pg_stat_activity
+        WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`);
+      expect(waiters.length).toBeGreaterThan(0);
+    }, { timeout: 3500, interval: 25 });
+  }
 });

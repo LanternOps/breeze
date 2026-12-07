@@ -12,7 +12,9 @@ function assistText(max: number) {
 export const assistRequestCreateSchema = z.object({
   entryPoint: z.enum(['form', 'chat']),
   text: assistText(10_000).min(1),
-  subject: assistText(120).overwrite(stripAssistSubjectBidi).min(1).optional(),
+  subject: assistText(120)
+    .overwrite(text => stripAssistSubjectBidi(text).replace(/[\t\r\n\u2028\u2029]+/g, ' ').trim())
+    .min(1).optional(),
   blocking: z.boolean().default(false),
   wantsPerson: z.boolean().default(false),
   contactHint: assistText(200).optional(),

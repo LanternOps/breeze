@@ -869,12 +869,12 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   - On any other status the reply follows the inbound email path for that status.
   - Limit: 30 per 10 minutes per owner.
 - **Staff activity.** `noteAssistStaffActivity(tx, ticketId): Promise<void>` in `activity.ts`:
-  - With the writer's ticket row lock held, set `staff_activity_seq = nextval('assist_request_activity_seq')` on that ticket's request. An ordinary ticket matches zero rows. The ticket lock serializes activity on each request. Distinct requests can commit in either order, including within the same owner.
+  - With the writer's ticket row lock held, set `staff_activity_seq = nextval('assist_request_activity_seq')` on that ticket's unfolded request. An ordinary ticket matches zero rows. The ticket lock serializes activity on each request. Distinct requests can commit in either order, including within the same owner.
   - It is called in the writing transaction, never from an event subscriber, by exactly these writers:
 
     | Writer | Calls it when |
     |---|---|
-    | `addTicketComment` | the comment is public, including comments from AI agents |
+    | `addTicketComment` | the comment is public, including comments from AI agents. On a folded request, the public comment appears in the head’s thread and preserves both the folded sequence and the head’s unread state |
     | `insertEmailAuthoredComment` | always (on an Assist ticket an emailed comment is someone else's, including a technician replying from Outlook) |
     | `changeTicketStatus` | the core status changes through a live writer, including system, automation and AI actors. The Assist requester's own reopen preserves the read state |
     | `mergeTickets` | public comments were moved into the destination ticket |
@@ -948,6 +948,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - List and detail gain `assist: { entryPoint: 'form' | 'chat'; wantsPerson: boolean; blocking: boolean; ownerDisplayName: string | null; deviceHostname: string | null; contactHint: string | null; hasConversation: boolean } | null`.
+- On the old ticket of a continued or merged request, the technician view shows where the conversation continues so technicians can reply on the live ticket.
 - Requester block line (English): `OS account {ownerDisplayName} on {deviceHostname}, confirmed by the Breeze agent. Not linked to a contact.` Below it, when present: `Best way to reach them: {contactHint}`. The contact picker stays, so a technician sets the contact by hand.
 - The merge dialog explains the `MERGE_ASSIST_OWNER_MISMATCH` refusal from Task 23 (English): `A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.`
 
@@ -1073,6 +1074,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - `deviceAssistRevisions(device)` groups requests by owner for the current device ID, agent ID, org ID and ownership epoch. Include folded rows and rows whose sequence is zero. For each owner compute the lowercase hex revision with `md5(string_agg(staff_activity_seq::text || ':' || (folded_into_request_id IS NOT NULL)::int::text, ',' ORDER BY staff_activity_seq, id))`. A group disappears when its last request is removed. Run this one grouped query for an enforced device in a partner where requests are on.
 - The heartbeat carries `assistRevisions?: Array<{ ownerKey: string; revision: string }>` when at least one owner has requests. Request IDs, ticket IDs and ticket content stay on the authenticated request path (§5.5).
 - Compare revisions by equality. Each committed bump adds or replaces a sequence with a globally fresh value. If sequence 11 commits before sequence 10 on a different request, a check-in between the commits and another after them observe two changes. Folding changes the digest even when no public comment moved.
+- A ticket soft-delete or a `read_seq` change from another Assist window leaves the digest unchanged. Assist refreshes its list on focus to pick up both changes.
 
 - [ ] **Red:**
   - `unread returns the unread request IDs and sequences, and the count of requests that are still open`.

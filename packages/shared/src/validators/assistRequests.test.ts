@@ -72,10 +72,16 @@ describe('Assist request text validation', () => {
     const raw = 'A\x01\x08B\tC\nD\rE\x0b\x0c\x0e\x1fF';
     const clean = 'AB\tC\nD\rEF';
     const result = assistRequestCreateSchema.parse({
-      ...form, entryPoint: 'chat', text: raw, subject: raw, contactHint: raw,
+      ...form, entryPoint: 'chat', text: raw, contactHint: raw,
     });
-    expect(result).toMatchObject({ text: clean, subject: clean, contactHint: clean });
+    expect(result).toMatchObject({ text: clean, contactHint: clean });
     expect(assistReplySchema.parse({ clientNonce, body: raw }).body).toBe(clean);
+  });
+
+  it('stores an explicit subject on one line and preserves its ordinary spaces', () => {
+    const subject = ' \tA\tB\rC\nD\u2028E\u2029F\t\r\n\u2028\u2029G  H\x07I\n ';
+    expect(assistRequestCreateSchema.parse({ ...form, entryPoint: 'chat', subject }).subject)
+      .toBe('A B C D E F G  HI');
   });
 
   it('keeps visible text in the explicit ticket subject', () => {
