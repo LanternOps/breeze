@@ -25,7 +25,13 @@ export type TicketFamilyRow = Pick<typeof assistRequests.$inferSelect,
 export const requestSentAtUtc = () =>
   sql<string>`to_char(${assistRequests.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
 
-/** Read visible family rows in the caller's DB context, newest conversation first. */
+/**
+ * Primary and related conversations require a ticket the caller can open through the scoped ticket
+ * lookup and an origin device in the caller's site and device scope. Each hop matches the root
+ * request's organization, owner, device, install and ownership epoch. The result omits owner keys,
+ * client nonces and read cursors. The route limits messages to the selected request's handoff
+ * cutoff and audits the read before returning the response.
+ */
 export async function loadTicketRequestFamilies(
   roots: readonly TicketKey[], axes: TicketFamilyScope,
 ): Promise<TicketFamilyRow[]> {

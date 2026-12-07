@@ -222,6 +222,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
       ],
       truncated: false,
       shortened: false,
+      source: null,
       related: [],
     });
   });
@@ -240,7 +241,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      messages: [], truncated: false, shortened: false,
+      messages: [], truncated: false, shortened: false, source: null,
       related: [
         { ticketId: later.ticketId, ticketNumber: 'T-098', requestId: later.requestId, startedAt: later.startedAt },
         { ticketId: earlier.ticketId, ticketNumber: 'T-097', requestId: earlier.requestId, startedAt: earlier.startedAt },
@@ -262,7 +263,12 @@ describe('GET /tickets/:id/assist-conversation', () => {
     linked([], [farther, familyConversation({ conversationSessionId: null, startedAt: null }), nearest]);
     const res = await get();
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    expect(writeAuditStrictMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      details: { ticketId: TICKET_ID, requestId: nearest.requestId, sourceTicketId: nearest.ticketId },
+    }));
+    expect(await res.json()).toEqual({
+      messages: [], truncated: false, shortened: false,
+      source: { ticketId: nearest.ticketId, ticketNumber: nearest.ticketNumber },
       related: [{ ticketId: farther.ticketId, requestId: farther.requestId, ticketNumber: 'T-096', startedAt: farther.startedAt }],
     });
     const messages = compiled(captured[0]);
@@ -346,7 +352,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(captured).toHaveLength(0);
   });
 
-  it('awaits one audit entry naming the ticket and the reader only, after the messages are loaded', async () => {
+  it('audits the selected request and its own ticket before returning the conversation', async () => {
     linked([msg({ content: 'SECRET-TEXT' })]);
     writeAuditStrictMock.mockImplementation(async () => {
       expect(captured).toHaveLength(1);
@@ -360,7 +366,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
       action: 'ticket.assist_conversation.view',
       resourceType: 'ticket',
       resourceId: TICKET_ID,
-      details: { ticketId: TICKET_ID },
+      details: { ticketId: TICKET_ID, requestId: familyConversation().requestId, sourceTicketId: TICKET_ID },
       actorId: 'u-1',
       actorEmail: 'tess@msp.example',
     });

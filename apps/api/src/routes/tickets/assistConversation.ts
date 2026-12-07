@@ -29,6 +29,7 @@ export interface AssistConversation {
   truncated: boolean;
   /** At least one long message was cut; its text ends with an ellipsis. */
   shortened: boolean;
+  source: { ticketId: string; ticketNumber: string | null } | null;
   related: Array<{
     requestId: string;
     ticketId: string;
@@ -112,7 +113,11 @@ END)`;
 export const writtenAtOrBefore = (sentAtUtc: string) => sql`${aiMessages.createdAt} <= ${sentAtUtc}::timestamp`;
 
 /** The ticket’s own hand-off takes priority, followed by the nearest readable hand-off. */
-export async function loadAssistConversation(ticket: TicketKey, axes: TicketFamilyScope): Promise<AssistConversation | null> {
+export async function loadAssistConversation(ticket: TicketKey, axes: TicketFamilyScope): Promise<{
+  conversation: AssistConversation;
+  requestId: string;
+  sourceTicketId: string;
+} | null> {
   const family = await loadTicketRequestFamilies([ticket], axes);
   const conversations = family.filter((row): row is typeof row & { conversationSessionId: string; startedAt: string } =>
     row.conversationSessionId !== null && row.startedAt !== null
@@ -156,7 +161,12 @@ export async function loadAssistConversation(ticket: TicketKey, axes: TicketFami
     if (bounded.cut) shortened = true;
     messages.push({ role: row.role, text: bounded.text, createdAt: row.createdAt.toISOString() });
   }
-  return { messages, truncated, shortened, related };
+  const source = primary.ticketId === ticket.id ? null : { ticketId: primary.ticketId, ticketNumber: primary.ticketNumber };
+  return {
+    conversation: { messages, truncated, shortened, source, related },
+    requestId: primary.requestId,
+    sourceTicketId: primary.ticketId,
+  };
 }
 
 const idParam = z.object({ id: z.string().guid() });
@@ -182,8 +192,9 @@ ticketAssistConversationRoutes.get(
     const ticket = await getScopedTicketOr404(auth, id);
     if (!ticket) return notFound(c);
 
-    const conversation = await loadAssistConversation(ticket, auth);
-    if (!conversation) return notFound(c);
+    const result = await loadAssistConversation(ticket, auth);
+    if (!result) return notFound(c);
+    const { conversation, requestId, sourceTicketId } = result;
 
     // Every read is recorded before any text leaves the API. The audit row is
     // written on its own connection outside the request transaction
@@ -195,7 +206,7 @@ ticketAssistConversationRoutes.get(
         action: 'ticket.assist_conversation.view',
         resourceType: 'ticket',
         resourceId: ticket.id,
-        details: { ticketId: ticket.id },
+        details: { ticketId: ticket.id, requestId, sourceTicketId },
         actorId: auth.user.id,
         actorEmail: auth.user.email,
       });

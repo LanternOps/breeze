@@ -9,6 +9,7 @@ vi.mock('../../db', () => {
   return { db: { select: qb.select.bind(qb), execute: executeMock } };
 });
 
+import { loadTicketRequestFamilies } from '../../services/assistRequests/family';
 import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
 
 const dialect = new PgDialect();
@@ -25,6 +26,15 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   executeMock.mockReset().mockResolvedValue([]);
+});
+
+describe('conversation family visibility', () => {
+  it('requires a readable ticket match for every row available to related', async () => {
+    await loadTicketRequestFamilies([T1], { scope: 'organization', partnerId: null, allowedSiteIds: ['site-a'] });
+    const { sql } = dialect.sqlToQuery(executeMock.mock.calls[0]![0]);
+    // An inner join drops a family member when the caller's readable tickets contain no match.
+    expect(sql).toMatch(/FROM family\s+JOIN assist_requests ON assist_requests\.id = family\.id\s+(?:INNER )?JOIN readable_tickets ON readable_tickets\.id = family\.ticket_id AND readable_tickets\.org_id = family\.org_id/);
+  });
 });
 
 describe('loadAssistBlocks', () => {
