@@ -150,8 +150,9 @@ struct AuthRequest {
     prompt_identity_protocol_version: u32,
 }
 
-/// The prompt identity version this build renders: 2 adds the support contact.
-const PROMPT_IDENTITY_PROTOCOL_VERSION: u32 = 2;
+/// The prompt identity version this build renders: 2 adds the support
+/// contact, 3 the partner's tray icon.
+const PROMPT_IDENTITY_PROTOCOL_VERSION: u32 = 3;
 
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
@@ -301,6 +302,7 @@ pub struct DesktopCtx {
 /// The testable core — generic over any duplex byte stream so tests can drive a
 /// fake broker over [`tokio::io::duplex`]. Taking the identity explicitly lets
 /// tests avoid relying on process-global state.
+#[cfg(test)]
 pub async fn run_session_with_identity<S>(
     stream: S,
     token: &HelperToken,
@@ -2944,15 +2946,15 @@ mod prompt_auth_tests {
         assert_eq!(json["promptProtocolVersion"], 1);
     }
 
-    // #13240 W02: the agent sends the partner's support contact in the
-    // branding sync only to a renderer that advertises identity v2
-    // (agent/internal/sessionbroker/prompt.go).
+    // #13240: the agent sends the partner's support contact (identity v2)
+    // and tray icon (v3) in the branding sync only to a renderer that
+    // advertises that version (agent/internal/sessionbroker/prompt.go).
     #[test]
-    fn auth_request_advertises_prompt_identity_v2() {
+    fn auth_request_advertises_prompt_identity_v3() {
         let id = PeerIdentity { uid: 501, sid: String::new(), username: "tester".into(), pid: 7 };
         let v = serde_json::to_value(build_auth_request(&id)).unwrap();
-        assert_eq!(v["promptIdentityProtocolVersion"], serde_json::json!(2));
-        assert_eq!(PROMPT_IDENTITY_PROTOCOL_VERSION, 2);
+        assert_eq!(v["promptIdentityProtocolVersion"], serde_json::json!(3));
+        assert_eq!(PROMPT_IDENTITY_PROTOCOL_VERSION, 3);
     }
 
     #[test]

@@ -1,7 +1,14 @@
 import { useState, useEffect } from 'react';
 import { PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl, type InheritableBrandingSettings } from '@breeze/shared';
 import { sanitizeImageSrc } from '../../lib/safeImageSrc';
-import { MAX_LOGO_BYTES, LOGO_ACCEPT, resizeToDataUrl } from '../../lib/logoDataUrl';
+import {
+  MAX_LOGO_BYTES,
+  LOGO_ACCEPT,
+  resizeToDataUrl,
+  TRAY_ICON_ACCEPT,
+  readTrayIconFile,
+  type TrayIconErrorCode,
+} from '../../lib/logoDataUrl';
 import { useTranslation } from 'react-i18next';
 import { useLowResLogo } from '../../lib/useLowResLogo';
 import '@/lib/i18n';
@@ -17,6 +24,9 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
     onChange({ ...data, ...patch });
 
   const [logoError, setLogoError] = useState<string | null>(null);
+  // A refused tray icon: one of the API's codes, or 'read' when the file
+  // could not be read at all.
+  const [trayIconError, setTrayIconError] = useState<TrayIconErrorCode | 'read' | null>(null);
 
   // Separate draft state for the URL input so users can type intermediate values without
   // each keystroke being rejected by sanitizeImageSrc (which rejects partial URLs like "htt").
@@ -44,10 +54,34 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
         return;
       }
       set({ logoUrl: dataUrl });
+      // The same file can be chosen again later (after Remove, for example).
+      e.target.value = '';
     } catch (err) {
       console.error('[PartnerBrandingTab] Logo file processing failed:', err);
       setLogoError(t('partnerBranding.readError'));
       e.target.value = '';
+    }
+  };
+
+  const handleTrayIconFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setTrayIconError(null);
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const result = await readTrayIconFile(file);
+      if (!result.ok) {
+        setTrayIconError(result.code);
+        input.value = '';
+        return;
+      }
+      set({ trayIconUrl: result.dataUrl });
+      // The same file can be chosen again later (after Remove, for example).
+      input.value = '';
+    } catch (err) {
+      console.error('[PartnerBrandingTab] Tray icon file read failed:', err);
+      setTrayIconError('read');
+      input.value = '';
     }
   };
 
@@ -79,6 +113,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
   const hasInvalidDataUri = !!data.logoUrl?.startsWith('data:') && !safeLogo;
   // Show the URL fallback input when there's no uploaded data URI, or when the saved one is invalid.
   const showUrlField = !data.logoUrl?.startsWith('data:') || hasInvalidDataUri;
+  const safeTrayIcon = data.trayIconUrl?.startsWith('data:image/png;base64,') ? sanitizeImageSrc(data.trayIconUrl) : null;
 
   return (
     <div className="space-y-6">
@@ -172,12 +207,12 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
                 )}
               </div>
               <div className="flex flex-col gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
                   <input
                     id="logo-file-input"
                     type="file"
                     accept={LOGO_ACCEPT}
-                    className="hidden"
+                    className="sr-only"
                     onChange={handleLogoFile}
                   />
                   {t('partnerBranding.uploadImage')}
@@ -220,6 +255,59 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
                   className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                 />
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* The partner's Assist tray icon (#13240): partner-level only. */}
+        <div className="space-y-2 col-span-full">
+          <label htmlFor="tray-icon-file-input" className="text-sm font-medium">{t('partnerBranding.trayIcon')}</label>
+          <div className="space-y-3">
+            <div className="flex items-center gap-4">
+              <div data-preview className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border bg-background overflow-hidden">
+                {safeTrayIcon ? (
+                  <img
+                    src={safeTrayIcon}
+                    alt={t('partnerBranding.trayIconPreview')}
+                    className="h-8 w-8 object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-muted-foreground text-center px-1">{t('partnerBranding.trayIconDefault')}</span>
+                )}
+              </div>
+              <div className="flex flex-col gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+                  <input
+                    id="tray-icon-file-input"
+                    type="file"
+                    accept={TRAY_ICON_ACCEPT}
+                    className="sr-only"
+                    aria-describedby="tray-icon-rule tray-icon-help"
+                    onChange={handleTrayIconFile}
+                  />
+                  {t('partnerBranding.uploadTrayIcon')}
+                </label>
+                {data.trayIconUrl && (
+                  <button
+                    type="button"
+                    onClick={() => { set({ trayIconUrl: null }); setTrayIconError(null); }}
+                    className="text-xs text-destructive hover:underline text-left"
+                  >
+                    {t('partnerBranding.removeTrayIcon')}
+                  </button>
+                )}
+              </div>
+            </div>
+            <p id="tray-icon-rule" data-testid="tray-icon-rule" className="text-xs text-muted-foreground">
+              {t('partnerBranding.trayIconRule')}
+            </p>
+            <p id="tray-icon-help" data-testid="tray-icon-help" className="text-xs text-muted-foreground">
+              {t('partnerBranding.trayIconHelp')}
+            </p>
+            {trayIconError && (
+              <p data-testid="tray-icon-error" role="alert" className="text-xs text-destructive">
+                {trayIconError === 'read' ? t('partnerBranding.readError') : t(/* i18n-dynamic */ `partnerBranding.trayIconErrors.${trayIconError}`)}
+              </p>
             )}
           </div>
         </div>

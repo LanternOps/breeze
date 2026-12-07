@@ -1011,6 +1011,18 @@
   },
   "partnerBranding": {
     "trayIcon": "Icona di Assist nell’area di notifica",
+    "trayIconPreview": "Anteprima dell’icona nell’area di notifica",
+    "trayIconDefault": "Icona di Breeze",
+    "uploadTrayIcon": "Carica icona",
+    "removeTrayIcon": "Rimuovi icona dell’area di notifica",
+    "trayIconRule": "PNG, quadrata, da 64 a 1.024 px per lato, al massimo 64 KB.",
+    "trayIconHelp": "Assist mostra questa icona nell’area di notifica dei computer dei tuoi clienti. Si imposta qui, solo per il partner: il logo del portale di un cliente non diventa mai l’icona dell’area di notifica.",
+    "trayIconErrors": {
+      "not_png": "L’icona dell’area di notifica deve essere un file PNG.",
+      "not_square": "L’icona dell’area di notifica deve essere quadrata: stessa larghezza e altezza.",
+      "too_small": "L’icona dell’area di notifica deve essere di almeno 64 × 64 px.",
+      "too_large": "L’icona dell’area di notifica deve essere al massimo di 1.024 × 1.024 px e 64 KB."
+    },
     "notSet": "Non impostato - le organizzazioni configurano singolarmente",
     "imageTooLarge": "Immagine troppo grande dopo la codifica (max 400 KB). Prova con un'immagine più piccola o più semplice.",
     "readError": "Impossibile leggere l'immagine. Prova con un file diverso.",

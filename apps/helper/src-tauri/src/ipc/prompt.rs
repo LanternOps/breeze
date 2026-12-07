@@ -363,6 +363,30 @@ pub struct PromptLogo {
     pub data: String,
 }
 
+/// The partner's tray icon (#13240 W03): a PNG as padded standard base64,
+/// sent only to a renderer that advertised identity v3. Checked and decoded
+/// by `crate::tray_icon`; never shown in a webview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptTrayIcon {
+    pub sha256: String,
+    pub bytes: u32,
+    pub data: String,
+}
+
+/// `trayIcon` as [`PromptTrayIcon`], or `None` for null or any other shape.
+/// The log line never quotes the value.
+fn tray_icon_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PromptTrayIcon>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(value.and_then(|v| match serde_json::from_value(v) {
+        Ok(icon) => Some(icon),
+        Err(_) => {
+            eprintln!("[helper] tray icon refused (Malformed); showing the Breeze icon");
+            None
+        }
+    }))
+}
+
 /// `prompt_branding_sync`: the effective MSP identity, or `cleared: true`.
 /// One flat struct; `cleared` is always serialized (contract: required).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -378,6 +402,10 @@ pub struct PromptBrandingSync {
     pub primary_color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<PromptLogo>,
+    /// A `trayIcon` of any other shape reads as absent: the identity is
+    /// kept and the tray shows the Breeze icon.
+    #[serde(default, deserialize_with = "tray_icon_or_none", skip_serializing_if = "Option::is_none")]
+    pub tray_icon: Option<PromptTrayIcon>,
     /// The partner's support contact (#13240 W02): sent only to a renderer
     /// that advertised identity v2, absent when the partner has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -714,6 +742,7 @@ pub struct VersionNotice {
 }
 
 /// The `prompt-identity-updated` payload (W03 name): a [`VersionNotice`].
+#[cfg(test)]
 pub type PromptIdentityNotice = VersionNotice;
 
 /// The synced MSP logo for the caller-verify window (W04): the bytes (base64)
@@ -775,6 +804,14 @@ pub struct PromptTracker {
     /// The negotiated locale of the last valid branding sync (set or cleared).
     /// Kept across a disconnect so the tray does not flip language.
     sync_locale: Option<String>,
+    /// The partner's tray icon from the last applied branding sync, as PNG
+    /// bytes that passed `tray_icon::verify_frame`; `None` is the Breeze
+    /// icon. Only a sync frame changes it: kept across a disconnect, so the
+    /// tray does not flip while the agent restarts.
+    tray_icon: Option<Vec<u8>>,
+    /// When the agent connection went away, while it stays away; `None`
+    /// while connected. See `tray_icon::TRAY_ICON_AWAY_LIMIT`.
+    away_since: Option<std::time::Instant>,
     seq: u64,
     /// Bumped by every `&mut self` method; stamped on every view.
     version: u64,
@@ -809,6 +846,8 @@ impl PromptTracker {
             identity: None,
             identity_cleared: false,
             sync_locale: None,
+            tray_icon: None,
+            away_since: None,
             seq: 0,
             version: 0,
             request_support: None,
@@ -1294,9 +1333,42 @@ impl PromptTracker {
         if b.support.as_ref().is_some_and(|s| !valid_support(s)) {
             b.support = None;
         }
+        // A set frame without a trayIcon, a cleared frame, or an icon that
+        // fails its checks: the Breeze icon. The bytes are kept once, here.
+        self.tray_icon = b.tray_icon.take().filter(|_| !b.cleared).and_then(|icon| {
+            crate::tray_icon::verify_frame(&icon)
+                .inspect_err(|why| eprintln!("[helper] tray icon refused ({why:?}); showing the Breeze icon"))
+                .ok()
+        });
         self.sync_locale = Some(b.locale.clone());
         self.identity_cleared = b.cleared;
         self.identity = if b.cleared { None } else { Some(b) };
+        true
+    }
+
+    /// The tray icon's PNG bytes; `None` is the Breeze icon.
+    pub fn tray_icon_png(&self) -> Option<&[u8]> {
+        self.tray_icon.as_deref()
+    }
+
+    /// The agent connection went away at `now` (kept from the first loss
+    /// while it stays away).
+    pub fn mark_away(&mut self, now: std::time::Instant) {
+        self.away_since.get_or_insert(now);
+    }
+
+    /// An authenticated session is up again.
+    pub fn mark_connected(&mut self) {
+        self.away_since = None;
+    }
+
+    /// Drop the partner's tray icon once the connection has been away for
+    /// `TRAY_ICON_AWAY_LIMIT`. True when it was dropped now.
+    pub fn lapse_tray_icon(&mut self, now: std::time::Instant) -> bool {
+        if self.tray_icon.is_none() || !crate::tray_icon::tray_icon_lapsed(self.away_since, now) {
+            return false;
+        }
+        self.tray_icon = None;
         true
     }
 
@@ -1695,9 +1767,13 @@ pub struct PromptBridge {
     /// Told whenever the identity a window may show has changed (lib.rs wires
     /// it to `desktop::publish_prompt_identity`). Called with no lock held.
     identity_notifier: Mutex<Option<IdentityNotifier>>,
+    /// Told the tray icon's PNG after every applied branding sync (lib.rs
+    /// wires it to `tray_icon::apply_tray_icon`). Called with no lock held.
+    tray_icon_notifier: Mutex<Option<TrayIconNotifier>>,
 }
 
 type IdentityNotifier = Box<dyn Fn() + Send + Sync>;
+type TrayIconNotifier = std::sync::Arc<dyn Fn(Option<&[u8]>) + Send + Sync>;
 
 /// What a dismiss did, for the caller that owns the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1735,7 +1811,12 @@ impl PromptBridge {
     /// A bridge around a given tracker (tests advertise kinds W02 does not).
     #[cfg(test)]
     pub fn with_tracker(tracker: PromptTracker) -> Self {
-        Self { tracker: Mutex::new(tracker), sender: Mutex::new(None), identity_notifier: Mutex::new(None) }
+        Self {
+            tracker: Mutex::new(tracker),
+            sender: Mutex::new(None),
+            identity_notifier: Mutex::new(None),
+            tray_icon_notifier: Mutex::new(None),
+        }
     }
 
     /// Lock the tracker. Never hold the guard across an `.await` or a window call.
@@ -1749,6 +1830,30 @@ impl PromptBridge {
         }
     }
 
+    pub fn set_tray_icon_notifier(&self, f: impl Fn(Option<&[u8]>) + Send + Sync + 'static) {
+        if let Ok(mut g) = self.tray_icon_notifier.lock() {
+            *g = Some(std::sync::Arc::new(f));
+        }
+    }
+
+    /// Calls the notifier with its mutex released.
+    fn notify_tray_icon(&self, png: Option<&[u8]>) {
+        let notifier = self.tray_icon_notifier.lock().ok().and_then(|g| g.clone());
+        if let Some(f) = notifier {
+            f(png);
+        }
+    }
+
+    /// The 60 s tick: back to the Breeze icon once the agent connection has
+    /// been away for `TRAY_ICON_AWAY_LIMIT`. True when the icon changed.
+    pub fn lapse_tray_icon(&self, now: std::time::Instant) -> bool {
+        let lapsed = self.tracker().lapse_tray_icon(now);
+        if lapsed {
+            self.notify_tray_icon(None);
+        }
+        lapsed
+    }
+
     fn notify_identity(&self) {
         if let Ok(g) = self.identity_notifier.lock() {
             if let Some(f) = g.as_ref() {
@@ -1760,9 +1865,14 @@ impl PromptBridge {
     /// `prompt_branding_sync`: store it (see [`PromptTracker::on_branding_sync`])
     /// and, when it was applied, tell the windows. False when it was ignored.
     pub fn branding_sync(&self, sync: PromptBrandingSync) -> bool {
-        let stored = self.tracker().on_branding_sync(sync);
+        let (stored, tray_icon) = {
+            let mut t = self.tracker();
+            let stored = t.on_branding_sync(sync);
+            (stored, t.tray_icon_png().map(<[u8]>::to_vec))
+        };
         if stored {
             self.notify_identity();
+            self.notify_tray_icon(tray_icon.as_deref());
         }
         stored
     }
@@ -1774,6 +1884,7 @@ impl PromptBridge {
         let (had_identity, cards) = {
             let mut t = self.tracker();
             let had = t.identity().is_some();
+            t.mark_away(std::time::Instant::now());
             (had, t.on_disconnect())
         };
         if had_identity {
@@ -1782,10 +1893,13 @@ impl PromptBridge {
         cards
     }
 
+    /// An authenticated session is up: its frames go to `tx`, and the agent
+    /// connection counts as back for the tray icon.
     pub fn set_sender(&self, tx: tokio::sync::mpsc::UnboundedSender<Outbound>) {
         if let Ok(mut g) = self.sender.lock() {
             *g = Some(tx);
         }
+        self.tracker().mark_connected();
     }
 
     pub fn clear_sender(&self) {
@@ -3882,6 +3996,146 @@ mod tests {
             .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim_end_matches('?').to_string()))
             .filter(|k| k.chars().all(|c| c.is_ascii_alphanumeric()))
             .collect()
+    }
+
+    // #13240 W03: the partner's tray icon rides the identity sync (identity
+    // v3). Only a sync frame changes it; `crate::tray_icon` decodes it.
+    const BRANDING_TRAY_ICON: &str =
+        include_str!("../../../../../packages/shared/src/fixtures/prompt-host/v3/branding_sync.tray_icon.json");
+
+    #[test]
+    fn branding_sync_keeps_the_verified_tray_icon() {
+        round_trip::<PromptBrandingSync>("v3/branding_sync.tray_icon", BRANDING_TRAY_ICON);
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let mut t = tracker();
+        assert_eq!(t.tray_icon_png(), None, "nothing synced: the Breeze icon");
+        assert!(t.on_branding_sync(fixture.clone()));
+        let png = t.tray_icon_png().expect("the fixture's icon is kept").to_vec();
+        assert_eq!(png.len(), 136);
+        assert_eq!(&png[1..4], b"PNG");
+        // The webview never receives the icon.
+        assert!(serde_json::to_value(t.identity_view()).unwrap().get("trayIcon").is_none());
+        assert!(t.identity().unwrap().tray_icon.is_none(), "stored once, as bytes");
+    }
+
+    #[test]
+    fn a_sync_without_tray_icon_restores_the_breeze_icon() {
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let mut t = tracker();
+        assert!(t.on_branding_sync(fixture.clone()));
+        assert!(t.tray_icon_png().is_some());
+        // A set frame with no trayIcon.
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_SET).unwrap()));
+        assert_eq!(t.tray_icon_png(), None);
+        // A cleared frame.
+        assert!(t.on_branding_sync(fixture.clone()));
+        assert!(t.on_branding_sync(serde_json::from_str(BRANDING_CLEARED).unwrap()));
+        assert_eq!(t.tray_icon_png(), None);
+    }
+
+    #[test]
+    fn a_bad_tray_icon_is_dropped_and_the_identity_kept() {
+        let mut t = tracker();
+        let mut bad: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        bad.tray_icon.as_mut().unwrap().sha256 = "0".repeat(64);
+        assert!(t.on_branding_sync(bad));
+        assert_eq!(t.tray_icon_png(), None);
+        assert_eq!(t.identity().unwrap().partner_name.as_deref(), Some("Example IT Services"));
+    }
+
+    #[test]
+    fn only_a_sync_frame_changes_the_tray_icon() {
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let mut t = tracker();
+        assert!(t.on_branding_sync(fixture.clone()));
+        // A session end keeps it: the next session's sync decides.
+        t.on_disconnect();
+        assert!(t.tray_icon_png().is_some());
+        // An ignored (incomplete) sync keeps it.
+        let mut incomplete = fixture;
+        incomplete.partner_name = None;
+        assert!(!t.on_branding_sync(incomplete));
+        assert!(t.tray_icon_png().is_some());
+    }
+
+    #[test]
+    fn bridge_tells_the_tray_on_every_applied_sync() {
+        let bridge = PromptBridge::default();
+        let seen: std::sync::Arc<Mutex<Vec<Option<usize>>>> = Default::default();
+        let log = seen.clone();
+        bridge.set_tray_icon_notifier(move |png| log.lock().unwrap().push(png.map(|p| p.len())));
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        assert!(bridge.branding_sync(fixture.clone()));
+        assert!(bridge.branding_sync(serde_json::from_str(BRANDING_SET).unwrap()));
+        let mut incomplete = fixture;
+        incomplete.partner_name = None;
+        assert!(!bridge.branding_sync(incomplete));
+        bridge.disconnect();
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136), None], "ignored syncs and session ends leave the icon");
+    }
+
+    #[test]
+    fn a_wrong_shape_tray_icon_keeps_the_identity() {
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let bad_shapes = [
+            serde_json::json!("oops"),
+            serde_json::json!(42),
+            serde_json::json!([]),
+            serde_json::json!({ "sha256": "a", "bytes": -1, "data": "" }),
+            serde_json::json!({ "sha256": "0".repeat(64), "bytes": 4_294_967_296u64, "data": "" }),
+            serde_json::json!({ "bytes": 136, "data": "AAAA" }),
+        ];
+        for bad in bad_shapes {
+            let mut v: serde_json::Value = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+            v["trayIcon"] = bad.clone();
+            let frame = serde_json::to_string(&v).unwrap();
+            let b: PromptBrandingSync =
+                serde_json::from_str(&frame).unwrap_or_else(|e| panic!("trayIcon {bad}: the frame is refused: {e}"));
+            assert!(b.tray_icon.is_none(), "trayIcon {bad}");
+            let mut t = tracker();
+            assert!(t.on_branding_sync(fixture.clone()));
+            assert!(t.tray_icon_png().is_some());
+            assert!(t.on_branding_sync(b), "trayIcon {bad}");
+            assert_eq!(t.tray_icon_png(), None, "trayIcon {bad}: the Breeze icon");
+            assert_eq!(t.identity().unwrap().partner_name.as_deref(), Some("Example IT Services"), "trayIcon {bad}");
+        }
+        // null is the same as absent.
+        let mut v: serde_json::Value = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        v["trayIcon"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<PromptBrandingSync>(v).unwrap().tray_icon.is_none());
+    }
+
+    #[test]
+    fn the_tray_icon_returns_to_breeze_after_five_minutes_away() {
+        use std::time::{Duration, Instant};
+        let fixture: PromptBrandingSync = serde_json::from_str(BRANDING_TRAY_ICON).unwrap();
+        let bridge = PromptBridge::default();
+        let seen: std::sync::Arc<Mutex<Vec<Option<usize>>>> = Default::default();
+        let log = seen.clone();
+        bridge.set_tray_icon_notifier(move |png| log.lock().unwrap().push(png.map(|p| p.len())));
+        assert!(bridge.branding_sync(fixture.clone()));
+        let later = |secs| Instant::now() + Duration::from_secs(secs);
+
+        // Connected: nothing lapses.
+        assert!(!bridge.lapse_tray_icon(later(3_600)));
+        // A short disconnect keeps the icon.
+        bridge.disconnect();
+        assert!(!bridge.lapse_tray_icon(later(240)));
+        // A reconnect before five minutes changes nothing.
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        bridge.set_sender(tx);
+        assert!(!bridge.lapse_tray_icon(later(600)));
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136)]);
+        // Five continuous minutes away: the Breeze icon, once.
+        bridge.clear_sender();
+        bridge.disconnect();
+        assert!(bridge.lapse_tray_icon(later(301)));
+        assert!(!bridge.lapse_tray_icon(later(400)), "already the Breeze icon");
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136), None]);
+        assert_eq!(bridge.tracker().tray_icon_png(), None);
+        // The next applied sync decides the icon again.
+        assert!(bridge.branding_sync(fixture));
+        assert_eq!(*seen.lock().unwrap(), vec![Some(136), None, Some(136)]);
     }
 
     // #13240 W02: the partner's support contact rides the identity sync (the

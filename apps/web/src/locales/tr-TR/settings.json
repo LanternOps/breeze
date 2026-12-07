@@ -1011,6 +1011,18 @@
   },
   "partnerBranding": {
     "trayIcon": "Bildirim alanındaki Assist simgesi",
+    "trayIconPreview": "Bildirim alanı simgesi önizlemesi",
+    "trayIconDefault": "Breeze simgesi",
+    "uploadTrayIcon": "Simge yükle",
+    "removeTrayIcon": "Bildirim alanı simgesini kaldır",
+    "trayIconRule": "PNG, kare, kenar başına 64 ile 1.024 piksel arası, en fazla 64 KB.",
+    "trayIconHelp": "Assist bu simgeyi müşterilerinizin bilgisayarlarında bildirim alanında gösterir. Yalnızca iş ortağı için burada ayarlanır: bir müşterinin portal logosu hiçbir zaman bildirim alanı simgesi olmaz.",
+    "trayIconErrors": {
+      "not_png": "Bildirim alanı simgesi bir PNG dosyası olmalıdır.",
+      "not_square": "Bildirim alanı simgesi kare olmalıdır: genişliği ve yüksekliği aynı.",
+      "too_small": "Bildirim alanı simgesi en az 64 × 64 piksel olmalıdır.",
+      "too_large": "Bildirim alanı simgesi en fazla 1.024 × 1.024 piksel ve 64 KB olmalıdır."
+    },
     "notSet": "Ayarlanmadı — kuruluşlar ayrı ayrı yapılandırılır",
     "imageTooLarge": "Kodlamadan sonra resim çok büyük (maks. 400 KB). Daha küçük veya daha basit bir resim deneyin.",
     "readError": "Resim okunamadı. Lütfen farklı bir dosya deneyin.",

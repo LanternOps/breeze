@@ -6,6 +6,7 @@ mod requirements;
 mod single_instance;
 mod this_computer;
 mod timestamp;
+mod tray_icon;
 mod tray_menu;
 mod ui_context;
 mod workspace_open;
@@ -2335,6 +2336,11 @@ pub fn run() {
                 let mut last_first_run_notice = config.first_run_notice;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    // The partner's tray icon gives way to the Breeze icon once
+                    // the agent connection has been away for five minutes.
+                    if let Some(prompts) = reload_handle.try_state::<std::sync::Arc<crate::ipc::prompt::PromptBridge>>() {
+                        prompts.lapse_tray_icon(std::time::Instant::now());
+                    }
                     let new_config = load_helper_config();
                     // The first-run notice follows the setting: turned on while
                     // Assist runs, it is raised now (still once per account).
@@ -2399,6 +2405,12 @@ pub fn run() {
             // relabels the tray (#10190 W03).
             let identity_app = app.handle().clone();
             prompts.set_identity_notifier(move || crate::ipc::desktop::publish_prompt_identity(&identity_app));
+            // Every applied branding sync sets the tray icon: the partner's,
+            // or the Breeze icon (#13240 W03). Assist keeps no branding across
+            // a restart, so the tray starts on the Breeze icon from
+            // tauri.conf.json until the agent's first sync of the session.
+            let tray_icon_app = app.handle().clone();
+            prompts.set_tray_icon_notifier(move |png| tray_icon::apply_tray_icon(&tray_icon_app, png));
             app.manage(prompts.clone());
             // A click on a notice shows the main window on Welcome. Registered
             // before any notice is raised, or the click is not reported.
@@ -3291,6 +3303,7 @@ mod tests {
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
             ("this_computer.rs", prod_of(include_str!("this_computer.rs"))),
             ("timestamp.rs", prod_of(include_str!("timestamp.rs"))),
+            ("tray_icon.rs", prod_of(include_str!("tray_icon.rs"))),
             ("tray_menu.rs", prod_of(include_str!("tray_menu.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
@@ -3514,7 +3527,11 @@ mod tests {
         let lib = prod_of(include_str!("lib.rs"));
         let setup = &lib[lib.find("let prompts = std::sync::Arc::new(crate::ipc::prompt::PromptBridge::default());").unwrap()..];
         let setup = &setup[..setup.find("app.manage(prompts.clone());").unwrap()];
+        // Code only: a name in a comment does not count as wiring.
+        let setup: String = setup.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n");
         assert!(setup.contains("set_identity_notifier(") && setup.contains("publish_prompt_identity("));
+        // ... and its tray-icon notifier to the tray (#13240 W03).
+        assert!(setup.contains("set_tray_icon_notifier(") && setup.contains("tray_icon::apply_tray_icon("));
         // The card capability text names the identity command and notice.
         let cap = include_str!("../capabilities/prompt-card.json");
         assert!(cap.contains("get_prompt_identity") && cap.contains("prompt-identity-updated"));

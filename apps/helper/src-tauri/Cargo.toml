@@ -54,6 +54,10 @@ sysinfo = { version = "=0.38.4", default-features = false, features = ["system",
 # Default features only (no windows7-compat). The webview gets no
 # notification permission: the capabilities grant none.
 tauri-plugin-notification = "=2.8.1"
+# The MSP tray icon (#13240 W03): check the IHDR and decode the synced PNG
+# with explicit allocation limits. Already in Cargo.lock through tauri
+# (tray-icon, muda): no new crate. Pinned to the locked version.
+png = "=0.18.1"
 
 [dev-dependencies]
 # `test-util` enables paused/virtual-clock tests (start_paused, time::advance)

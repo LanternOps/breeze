@@ -1011,6 +1011,18 @@
   },
   "partnerBranding": {
     "trayIcon": "Icône Assist dans la zone de notification",
+    "trayIconPreview": "Aperçu de l’icône de la zone de notification",
+    "trayIconDefault": "Icône Breeze",
+    "uploadTrayIcon": "Téléverser l’icône",
+    "removeTrayIcon": "Supprimer l’icône de la zone de notification",
+    "trayIconRule": "PNG, carré, de 64 à 1 024 px de côté, 64 Ko au maximum.",
+    "trayIconHelp": "Assist affiche cette icône dans la zone de notification des ordinateurs de vos clients. Elle se définit ici, pour le partenaire uniquement : le logo du portail d’un client ne devient jamais l’icône de la zone de notification.",
+    "trayIconErrors": {
+      "not_png": "L’icône de la zone de notification doit être un fichier PNG.",
+      "not_square": "L’icône de la zone de notification doit être carrée : même largeur et même hauteur.",
+      "too_small": "L’icône de la zone de notification doit mesurer au moins 64 × 64 px.",
+      "too_large": "L’icône de la zone de notification doit mesurer au plus 1 024 × 1 024 px et peser au plus 64 Ko."
+    },
     "notSet": "Non défini — les organisations se configurent individuellement",
     "imageTooLarge": "L’image est trop grande après encodage (max 400 Ko). Essayez une image plus petite ou plus simple.",
     "readError": "Impossible de lire l’image. Veuillez essayer un autre fichier.",
