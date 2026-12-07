@@ -5,6 +5,7 @@ mod chrome;
 mod ipc;
 mod notify;
 mod requests_unread;
+mod screen_capture;
 mod requirements;
 mod single_instance;
 mod this_computer;
@@ -2324,6 +2325,8 @@ pub fn run() {
             get_notification_list,
             prompt_list_action,
             workspace_open::open_workspace_path,
+            screen_capture::capture_available,
+            screen_capture::capture_screen,
         ])
         .setup(move |app| {
             // macOS (#8399): menu-bar only. Accessory removes the Dock icon,
@@ -2334,12 +2337,12 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             // Create main window manually (not from config) so we can set
-            // a custom WebView2 data directory when running as SYSTEM.
-            // The agent service spawns this process with a SYSTEM token
-            // (session ID overridden to the user's session), causing WebView2's
-            // default data path to resolve to the SYSTEM profile directory
-            // (systemprofile\AppData\Local) which may not exist or be accessible
-            // when running in a user session rather than Session 0.
+            // a custom WebView2 data directory if the profile resolves to
+            // SYSTEM's (systemprofile\AppData\Local). The agent now spawns
+            // Assist with the signed-in user's token only, never SYSTEM
+            // (#10379: AcquireInteractiveUserToken + CreateProcessAsUser in
+            // agent/internal/helper/install_windows.go); the guard below stays
+            // for a process started some other way.
             let dev_url = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
             let wb = tauri::WebviewWindowBuilder::new(
                 app,
@@ -3929,6 +3932,13 @@ mod tests {
                     (prod_of(include_str!("workspace_open.rs")), name)
                 }
                 Some(("this_computer", name)) => (prod_of(include_str!("this_computer.rs")), name),
+                Some(("screen_capture", name)) => (
+                    include_str!("screen_capture/mod.rs")
+                        .split("\n#[cfg(test)]\nmod tests;")
+                        .next()
+                        .unwrap(),
+                    name,
+                ),
                 Some((module, _)) => panic!(
                     "{cmd}: command module `{module}` is unknown to this test; add its source here"
                 ),
