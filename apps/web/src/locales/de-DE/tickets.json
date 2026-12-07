@@ -743,6 +743,30 @@
     "continuedNotice": {
       "text": "Diese Unterhaltung wird in Ticket {{number}} fortgesetzt.",
       "open": "{{number}} öffnen"
+    },
+    "assistLive": {
+      "join": "Live beitreten",
+      "joining": "Beitritt läuft…",
+      "leave": "Verlassen",
+      "status": "Sie sind live mit {{name}}. Ihre öffentlichen Antworten erscheinen sofort in Assist.",
+      "internalNote": "Interne Hinweise bleiben intern.",
+      "requesterFallback": "dem Anforderer",
+      "joinFailed": "Live-Beitritt nicht möglich",
+      "leaveFailed": "Sie haben die Sitzung verlassen. Assist zeigt Sie möglicherweise noch bis zu eine Minute lang an.",
+      "refused": {
+        "ticket_closed": "Dieses Ticket ist geschlossen, daher ist kein Live-Beitritt möglich.",
+        "not_assist_ticket": "Dieses Ticket hat keine offene Assist-Anfrage, der Sie beitreten könnten.",
+        "presence_unavailable": "Der Live-Beitritt ist derzeit nicht verfügbar. Versuchen Sie es gleich noch einmal."
+      },
+      "ended": {
+        "not_found": "Sie sind nicht mehr live: Dieses Ticket steht Ihnen nicht mehr zur Verfügung.",
+        "forbidden": "Sie sind nicht mehr live: Sie können auf diesem Ticket nicht mehr antworten.",
+        "not_assist_ticket": "Sie sind nicht mehr live: Dieses Ticket ist nicht mehr mit einer Assist-Anfrage verknüpft.",
+        "ticket_closed": "Sie sind nicht mehr live: Das Ticket ist geschlossen.",
+        "unavailable": "Sie sind nicht mehr live: Die Live-Präsenz ist derzeit nicht verfügbar. Treten Sie gleich erneut bei.",
+        "connection": "Sie sind nicht mehr live: Die Verbindung zu Breeze wurde unterbrochen. Treten Sie erneut bei, sobald sie wieder besteht.",
+        "away": "Sie sind nicht mehr live, weil dieser Tab eine Weile im Hintergrund war."
+      }
     }
   },
   "billingOutcome": {

@@ -743,6 +743,30 @@
     "continuedNotice": {
       "text": "Esta conversa continua no chamado {{number}}.",
       "open": "Abrir {{number}}"
+    },
+    "assistLive": {
+      "join": "Entrar ao vivo",
+      "joining": "Entrando…",
+      "leave": "Sair",
+      "status": "Você está ao vivo com {{name}}. Suas respostas públicas aparecem no Assist imediatamente.",
+      "internalNote": "Notas internas permanecem internas.",
+      "requesterFallback": "o solicitante",
+      "joinFailed": "Não foi possível entrar ao vivo",
+      "leaveFailed": "Você saiu. O Assist pode continuar mostrando você por até um minuto.",
+      "refused": {
+        "ticket_closed": "Este chamado está fechado, então não é possível entrar ao vivo.",
+        "not_assist_ticket": "Este chamado não tem uma solicitação do Assist aberta para entrar.",
+        "presence_unavailable": "Entrar ao vivo não está disponível no momento. Tente novamente em instantes."
+      },
+      "ended": {
+        "not_found": "Você não está mais ao vivo: este chamado não está mais disponível para você.",
+        "forbidden": "Você não está mais ao vivo: você não pode mais responder neste chamado.",
+        "not_assist_ticket": "Você não está mais ao vivo: este chamado não está mais vinculado a uma solicitação do Assist.",
+        "ticket_closed": "Você não está mais ao vivo: o chamado está fechado.",
+        "unavailable": "Você não está mais ao vivo: a presença ao vivo não está disponível no momento. Entre novamente em instantes.",
+        "connection": "Você não está mais ao vivo: a conexão com o Breeze foi perdida. Entre novamente quando ela voltar.",
+        "away": "Você não está mais ao vivo porque esta aba ficou em segundo plano por um tempo."
+      }
     }
   },
   "billingOutcome": {

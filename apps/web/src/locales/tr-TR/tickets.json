@@ -743,6 +743,30 @@
     "continuedNotice": {
       "text": "Bu konuşma {{number}} numaralı bilette devam ediyor.",
       "open": "{{number}} aç"
+    },
+    "assistLive": {
+      "join": "Canlı katıl",
+      "joining": "Katılınıyor…",
+      "leave": "Ayrıl",
+      "status": "{{name}} ile canlısınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
+      "internalNote": "Dahili notlar dahili kalır.",
+      "requesterFallback": "istekte bulunan kişi",
+      "joinFailed": "Canlı katılım sağlanamadı",
+      "leaveFailed": "Ayrıldınız. Assist sizi bir dakikaya kadar daha gösterebilir.",
+      "refused": {
+        "ticket_closed": "Bu bilet kapalı olduğu için canlı katılım mümkün değil.",
+        "not_assist_ticket": "Bu biletin katılabileceğiniz açık bir Assist isteği yok.",
+        "presence_unavailable": "Canlı katılım şu anda kullanılamıyor. Biraz sonra yeniden deneyin."
+      },
+      "ended": {
+        "not_found": "Artık canlı değilsiniz: bu bilet artık sizin için kullanılabilir değil.",
+        "forbidden": "Artık canlı değilsiniz: bu bilete artık yanıt veremezsiniz.",
+        "not_assist_ticket": "Artık canlı değilsiniz: bu bilet artık bir Assist isteğine bağlı değil.",
+        "ticket_closed": "Artık canlı değilsiniz: bilet kapalı.",
+        "unavailable": "Artık canlı değilsiniz: canlı varlık şu anda kullanılamıyor. Biraz sonra yeniden katılın.",
+        "connection": "Artık canlı değilsiniz: Breeze bağlantısı koptu. Bağlantı geri geldiğinde yeniden katılın.",
+        "away": "Artık canlı değilsiniz çünkü bu sekme bir süre arka planda kaldı."
+      }
     }
   },
   "billingOutcome": {

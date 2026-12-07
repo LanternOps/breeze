@@ -743,6 +743,30 @@
     "continuedNotice": {
       "text": "Cette conversation se poursuit dans le billet {{number}}.",
       "open": "Ouvrir {{number}}"
+    },
+    "assistLive": {
+      "join": "Se joindre en direct",
+      "joining": "Connexion…",
+      "leave": "Quitter",
+      "status": "Vous êtes en direct avec {{name}}. Vos réponses publiques s'affichent tout de suite dans Assist.",
+      "internalNote": "Les notes internes restent internes.",
+      "requesterFallback": "le demandeur",
+      "joinFailed": "Impossible de se joindre en direct",
+      "leaveFailed": "Vous avez quitté. Assist pourrait encore vous afficher jusqu'à une minute.",
+      "refused": {
+        "ticket_closed": "Ce billet est fermé, il n'est donc pas possible de s'y joindre en direct.",
+        "not_assist_ticket": "Ce billet n'a aucune demande Assist ouverte à laquelle se joindre.",
+        "presence_unavailable": "La participation en direct n'est pas disponible pour le moment. Réessayez dans un instant."
+      },
+      "ended": {
+        "not_found": "Vous n'êtes plus en direct : ce billet n'est plus accessible pour vous.",
+        "forbidden": "Vous n'êtes plus en direct : vous ne pouvez plus répondre sur ce billet.",
+        "not_assist_ticket": "Vous n'êtes plus en direct : ce billet n'est plus lié à une demande Assist.",
+        "ticket_closed": "Vous n'êtes plus en direct : le billet est fermé.",
+        "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Rejoignez de nouveau dans un instant.",
+        "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Rejoignez de nouveau une fois qu'elle est rétablie.",
+        "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment."
+      }
     }
   },
   "billingOutcome": {
