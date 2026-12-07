@@ -35,21 +35,15 @@ func ResolveDisplayTargets() ([]DisplayTarget, error) {
 				continue
 			}
 			display := ":" + num
-			t := DisplayTarget{Display: display}
-			var serverArgv []string
-			if pid, argv, uid, ok := findXServerProc(num); ok {
-				serverArgv = argv
-				t.OwnerUID = uid
-				t.XauthPath = resolveXauthPath(parseAuthArg(argv), uid, pid)
+			// Not found: serverArgv nil, serverUID 0.
+			pid, serverArgv, serverUID, found := findXServerProc(num)
+			var session *loginctlDisplaySession
+			if s, ok := sessions[display]; ok {
+				session = &s
 			}
-			s, inSession := sessions[display]
-			t.SessionType = xDisplaySessionType(serverArgv, s.sessionType)
-			if inSession {
-				t.OwnerName = s.user
-				t.Active = s.active
-				if t.OwnerUID == 0 {
-					t.OwnerUID = s.uid
-				}
+			t := newXDisplayTarget(display, serverArgv, serverUID, session)
+			if found {
+				t.XauthPath = resolveXauthPath(parseAuthArg(serverArgv), serverUID, pid)
 			}
 			if t.OwnerName == "" && t.OwnerUID > 0 {
 				if u := lookupUsername(t.OwnerUID); u != "" {
@@ -63,7 +57,8 @@ func ResolveDisplayTargets() ([]DisplayTarget, error) {
 		}
 	}
 
-	// Wayland sockets — reported but not attachable in Phase 1.
+	// Wayland sockets. Like the Xwayland displays classified above, they are
+	// reported but never attachable.
 	if userDirs, err := os.ReadDir("/run/user"); err == nil {
 		for _, ud := range userDirs {
 			uid, err := strconv.Atoi(ud.Name())
@@ -104,7 +99,8 @@ func SelectX11Target() (DisplayTarget, error) {
 }
 
 // findXServerProc scans /proc for the Xorg/X/Xwayland process owning display :N,
-// returning its pid, argv, and uid.
+// returning its pid, argv, and uid. Xwayland must stay in the match set:
+// xDisplaySessionType reads the returned argv to refuse an Xwayland display.
 func findXServerProc(displayNum string) (pid int, argv []string, uid int, ok bool) {
 	return findXServerProcAt("/proc", displayNum)
 }
@@ -262,15 +258,6 @@ func defaultXauthGuess(uid int, name string) string {
 		}
 	}
 	return ""
-}
-
-// loginctlDisplaySession is what logind reports for the session whose
-// Display is a given X display.
-type loginctlDisplaySession struct {
-	user        string
-	uid         int
-	active      bool
-	sessionType string // logind Type: "x11", "wayland", "tty", ...
 }
 
 // loginctlDetails returns per-display session info keyed by ":N". Best-effort.

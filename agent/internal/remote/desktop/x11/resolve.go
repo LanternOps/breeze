@@ -11,7 +11,9 @@ import (
 var (
 	// ErrNoDisplay is returned when no attachable X11 display session exists.
 	ErrNoDisplay = errors.New("no attachable X11 display session")
-	// ErrWaylandUnsupported is returned when only a Wayland session is present.
+	// ErrWaylandUnsupported is returned when no attachable X11 display exists
+	// and a Wayland session, or an Xwayland display belonging to one, is
+	// present.
 	ErrWaylandUnsupported = errors.New("wayland session present but X11 capture unsupported")
 	// ErrConnectFailed is returned when a resolved display cannot be reached at
 	// the socket level (the X unix socket refuses or fails the dial).
@@ -58,6 +60,36 @@ func xDisplaySessionType(serverArgv []string, logindType string) string {
 		return sessionTypeWayland
 	}
 	return sessionTypeX11
+}
+
+// loginctlDisplaySession is what logind reports for the session whose
+// Display is a given X display.
+type loginctlDisplaySession struct {
+	user        string
+	uid         int
+	active      bool
+	sessionType string // logind Type: "x11", "wayland", "tty", ...
+}
+
+// newXDisplayTarget builds the target for X display `display` from the X
+// server found listening on it (serverArgv nil and serverUID 0 when none was
+// found) and the logind session whose Display it is (nil when none). The
+// server's uid owns the display; the session's uid is used only when no
+// server uid is known. Xauthority and username lookups are left to the
+// caller.
+func newXDisplayTarget(display string, serverArgv []string, serverUID int, session *loginctlDisplaySession) DisplayTarget {
+	t := DisplayTarget{Display: display, OwnerUID: serverUID}
+	logindType := ""
+	if session != nil {
+		logindType = session.sessionType
+		t.OwnerName = session.user
+		t.Active = session.active
+		if t.OwnerUID == 0 {
+			t.OwnerUID = session.uid
+		}
+	}
+	t.SessionType = xDisplaySessionType(serverArgv, logindType)
+	return t
 }
 
 // parseLoginctlShowSession parses `loginctl show-session <id> -p Display -p

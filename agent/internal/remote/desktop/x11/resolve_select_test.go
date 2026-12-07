@@ -40,6 +40,58 @@ func TestXDisplaySessionType(t *testing.T) {
 	}
 }
 
+func TestNewXDisplayTarget(t *testing.T) {
+	xwayland := []string{"/usr/bin/Xwayland", ":0", "-rootless"}
+	xorg := []string{"/usr/lib/xorg/Xorg", "vt2", "-displayfd", "3"}
+	for _, tc := range []struct {
+		name      string
+		argv      []string
+		serverUID int
+		session   *loginctlDisplaySession
+		want      DisplayTarget
+	}{
+		{
+			name: "Xwayland in a Wayland session", argv: xwayland, serverUID: 1000,
+			session: &loginctlDisplaySession{user: "alice", uid: 1000, active: true, sessionType: "wayland"},
+			want:    DisplayTarget{Display: ":0", OwnerUID: 1000, OwnerName: "alice", Active: true, SessionType: sessionTypeWayland},
+		},
+		{
+			name: "Xwayland, no logind session", argv: xwayland, serverUID: 1000,
+			want: DisplayTarget{Display: ":0", OwnerUID: 1000, SessionType: sessionTypeWayland},
+		},
+		{
+			name:    "no server found, Wayland session's display",
+			session: &loginctlDisplaySession{user: "alice", uid: 1000, active: true, sessionType: "wayland"},
+			want:    DisplayTarget{Display: ":0", OwnerUID: 1000, OwnerName: "alice", Active: true, SessionType: sessionTypeWayland},
+		},
+		{
+			name: "Xorg session", argv: xorg, serverUID: 1001,
+			session: &loginctlDisplaySession{user: "bob", uid: 1001, active: true, sessionType: "x11"},
+			want:    DisplayTarget{Display: ":0", OwnerUID: 1001, OwnerName: "bob", Active: true, SessionType: sessionTypeX11},
+		},
+		{
+			name: "server uid outranks session uid", argv: xorg, serverUID: 120,
+			session: &loginctlDisplaySession{user: "bob", uid: 1001, sessionType: "x11"},
+			want:    DisplayTarget{Display: ":0", OwnerUID: 120, OwnerName: "bob", SessionType: sessionTypeX11},
+		},
+		{
+			name: "root-owned Xorg falls back to the session uid", argv: xorg, serverUID: 0,
+			session: &loginctlDisplaySession{user: "bob", uid: 1001, sessionType: "x11"},
+			want:    DisplayTarget{Display: ":0", OwnerUID: 1001, OwnerName: "bob", SessionType: sessionTypeX11},
+		},
+		{
+			name: "nothing known",
+			want: DisplayTarget{Display: ":0", SessionType: sessionTypeX11},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := newXDisplayTarget(":0", tc.argv, tc.serverUID, tc.session); got != tc.want {
+				t.Fatalf("newXDisplayTarget = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestParseLoginctlShowSession(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -66,10 +118,17 @@ func TestParseLoginctlShowSession(t *testing.T) {
 func TestPickX11Target(t *testing.T) {
 	xwayland := strings.Fields("/usr/bin/Xwayland :0 -rootless -auth /run/user/1000/.mutter-Xwaylandauth.Q2ZXR2")
 	xorg := strings.Fields("/usr/lib/xorg/Xorg vt2 -displayfd 3 -auth /run/user/1001/gdm/Xauthority")
-	// xDisplay builds an X display target the way ResolveDisplayTargets does
-	// when it finds the server process.
+	// xDisplay builds an X display target through the same constructor
+	// ResolveDisplayTargets uses, with the server found and the Xauthority
+	// already resolved.
 	xDisplay := func(display string, argv []string, uid int, xauth string, active bool) DisplayTarget {
-		return DisplayTarget{Display: display, SessionType: xDisplaySessionType(argv, ""), OwnerUID: uid, XauthPath: xauth, Active: active}
+		logindType := sessionTypeX11
+		if argv[0] == "/usr/bin/Xwayland" {
+			logindType = sessionTypeWayland
+		}
+		t := newXDisplayTarget(display, argv, uid, &loginctlDisplaySession{uid: uid, active: active, sessionType: logindType})
+		t.XauthPath = xauth
+		return t
 	}
 	waylandSocket := DisplayTarget{Display: "wayland-0", OwnerUID: 1000, SessionType: sessionTypeWayland}
 
