@@ -726,8 +726,17 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     setReplyDraft: (id, body) => {
       const current = get().replyDrafts[id];
       const next = { ...get().replyDrafts };
-      if (!body && current && !current.sentWith) delete next[id];
-      else next[id] = { body: body.slice(0, REQUEST_TEXT_MAX), clientNonce: current?.clientNonce ?? newNonce() };
+      // An emptied box is dropped, unless its nonce went out with attachments:
+      // that reply may be retried. A kept nonce keeps its record of what it
+      // was sent with, so a reply with other attachments gets a new nonce.
+      if (!body && current && !current.sentWith?.length) delete next[id];
+      else {
+        next[id] = {
+          body: body.slice(0, REQUEST_TEXT_MAX),
+          clientNonce: current?.clientNonce ?? newNonce(),
+          ...(current?.sentWith ? { sentWith: current.sentWith } : {}),
+        };
+      }
       putReplyDrafts(next);
     },
 

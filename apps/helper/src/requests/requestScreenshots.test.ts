@@ -274,6 +274,56 @@ describe('replying with a screenshot', () => {
     expect(JSON.parse(sessionStorage.getItem(REPLY_DRAFTS_KEY) ?? 'null')).toBeNull();
   });
 
+  it('editing the text keeps the record of what the nonce was sent with', async () => {
+    api({
+      [`POST /${A}/replies`]: [new Error('connection reset'), json(201, { comment: { id: 'c9' } })],
+      [`GET /${A}`]: [json(200, thread())],
+    });
+    bridge.invoke.mockResolvedValueOnce(uploaded(X));
+    state().setReplyDraft(A, 'Printer still off');
+    await state().reply(A); // text only; the outcome is unknown
+    state().setReplyDraft(A, 'Printer still off, see the picture');
+    expect(state().replyDrafts[A]?.sentWith).toEqual([]);
+    state().setShot(A, image());
+    await state().reply(A);
+    const [first, second] = replies().map((r) => r.body);
+    expect(second).toMatchObject({ body: 'Printer still off, see the picture', attachmentIds: [X] });
+    expect(second!.clientNonce).not.toBe(first!.clientNonce);
+    expect(uploads()).toHaveLength(1);
+    expect(shot(A)).toBeUndefined();
+  });
+
+  it('clearing the box after a text-only send leaves no stored draft, and the next reply is new', async () => {
+    api({
+      [`POST /${A}/replies`]: [new Error('connection reset'), json(201, { comment: { id: 'c9' } })],
+      [`GET /${A}`]: [json(200, thread())],
+    });
+    bridge.invoke.mockResolvedValueOnce(uploaded(X));
+    state().setReplyDraft(A, 'Hello');
+    await state().reply(A);
+    state().setReplyDraft(A, '');
+    expect(state().replyDrafts[A]).toBeUndefined();
+    expect(JSON.parse(sessionStorage.getItem(REPLY_DRAFTS_KEY) ?? 'null')?.[A]).toBeUndefined();
+    state().setShot(A, image());
+    await state().reply(A);
+    const [first, second] = replies().map((r) => r.body);
+    expect(second).toMatchObject({ body: '', attachmentIds: [X] });
+    expect(second!.clientNonce).not.toBe(first!.clientNonce);
+  });
+
+  it('clearing the box after an attachment send keeps that nonce for the retry', async () => {
+    api({
+      [`POST /${A}/replies`]: [new Error('connection reset'), json(200, { comment: { id: 'c9' } })],
+      [`GET /${A}`]: [json(200, thread())],
+    });
+    bridge.invoke.mockResolvedValueOnce(uploaded(X));
+    state().setReplyDraft(A, 'Look');
+    state().setShot(A, image());
+    await state().reply(A);
+    state().setReplyDraft(A, '');
+    expect(state().replyDrafts[A]).toMatchObject({ body: '', sentWith: [X] });
+  });
+
   it('on a closed request the new head is shown and the screenshot is done', async () => {
     const head = summary({ id: B, number: 'T-1043' });
     api({ [`POST /${A}/replies`]: [json(201, { request: head })], [`GET /${B}`]: [json(200, thread({ id: B }))] });
