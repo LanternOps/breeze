@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { Trans, useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -90,15 +90,24 @@ export default function TicketAssistConversation({ ticketId, open, onClose }: Pr
   const [family, setFamily] = useState<{ homeTicketId: string; related: RelatedAssistConversation[] } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const relatedHeadingId = useId();
 
   const current = selected && selected.homeTicketId === ticketId ? selected.entry : null;
   const related = family && family.homeTicketId === ticketId ? family.related : [];
   const viewTicketId = current?.ticketId ?? ticketId;
 
-  // Reopening starts on this ticket's conversation.
+  // Reopening starts on this ticket's conversation, with no list until this
+  // ticket's own answer arrives.
   useEffect(() => {
-    if (!open) { setSelected(null); setAnnouncement(''); }
+    if (!open) { setSelected(null); setFamily(null); setAnnouncement(''); }
   }, [open]);
+
+  // A selection never survives a ticket change, even back to the same ticket.
+  useEffect(() => {
+    setSelected(null);
+    setFamily(null);
+    setAnnouncement('');
+  }, [ticketId]);
 
   useEffect(() => {
     if (!open) return;
@@ -109,13 +118,17 @@ export default function TicketAssistConversation({ ticketId, open, onClose }: Pr
       try {
         const r = await fetchWithAuth(`/tickets/${viewTicketId}/assist-conversation`);
         if (cancelled) return;
-        if (r.status === 404) { setState({ kind: 'unavailable' }); return; }
-        if (!r.ok) { setState({ kind: 'error' }); return; }
+        if (r.status === 404) {
+          if (isHome) setFamily(null);
+          setState({ kind: 'unavailable' });
+          return;
+        }
+        if (!r.ok) { if (isHome) setFamily(null); setState({ kind: 'error' }); return; }
         const body = await r.json() as {
           messages?: unknown; truncated?: unknown; shortened?: unknown; source?: unknown; related?: unknown;
         };
         if (cancelled) return;
-        if (!Array.isArray(body.messages)) { setState({ kind: 'error' }); return; }
+        if (!Array.isArray(body.messages)) { if (isHome) setFamily(null); setState({ kind: 'error' }); return; }
         if (isHome) setFamily({ homeTicketId: ticketId, related: parseRelated(body.related) });
         setState({
           kind: 'ready',
@@ -125,7 +138,9 @@ export default function TicketAssistConversation({ ticketId, open, onClose }: Pr
           source: parseSource(body.source),
         });
       } catch {
-        if (!cancelled) setState({ kind: 'error' });
+        if (cancelled) return;
+        if (isHome) setFamily(null);
+        setState({ kind: 'error' });
       }
     })();
     return () => { cancelled = true; };
@@ -184,10 +199,10 @@ export default function TicketAssistConversation({ ticketId, open, onClose }: Pr
       {related.length > 0 && (
         <section
           className="max-h-48 overflow-y-auto border-b px-5 py-2"
-          aria-labelledby="ticket-assist-conversation-related-heading"
+          aria-labelledby={relatedHeadingId}
           data-testid="ticket-assist-conversation-related"
         >
-          <h3 id="ticket-assist-conversation-related-heading" className="mb-1 text-xs font-medium text-muted-foreground">
+          <h3 id={relatedHeadingId} className="mb-1 text-xs font-medium text-muted-foreground">
             {t('ticketFocus.requester.assist.conversation.relatedHeading')}
           </h3>
           {current && (
@@ -202,7 +217,7 @@ export default function TicketAssistConversation({ ticketId, open, onClose }: Pr
           )}
           <ul className="space-y-0.5">
             {related.map((entry) => {
-              const isCurrent = current?.ticketId === entry.ticketId;
+              const isCurrent = current?.requestId === entry.requestId;
               return (
                 <li key={`${entry.requestId}-${entry.ticketId}`}>
                   <button
