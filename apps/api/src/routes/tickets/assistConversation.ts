@@ -90,9 +90,10 @@ function cutText(text: string, max: number): { text: string; cut: boolean } {
 
 /**
  * The same predicate as `conversationText`, in SQL, so the 500-message bound
- * counts only rows that will be shown.
+ * counts only rows that will be shown. Built per call: a module-level `sql`
+ * would read the schema at import time.
  */
-const hasConversationText = sql`(CASE
+const hasConversationText = () => sql`(CASE
   WHEN jsonb_typeof(${aiMessages.contentBlocks}) = 'array'
     THEN jsonb_path_exists(${aiMessages.contentBlocks}, '$[*] ? (@.type == "text" && @.text.type() == "string")')
   ELSE ${aiMessages.contentBlocks} IS NULL AND ${aiMessages.content} IS NOT NULL AND ${aiMessages.content} <> ''
@@ -143,7 +144,7 @@ export async function loadAssistConversation(ticket: TicketKey, axes: DeviceAxes
       inArray(aiMessages.role, [...CONVERSATION_ROLES]),
       isNull(aiMessages.toolName),
       isNull(aiMessages.toolUseId),
-      hasConversationText,
+      hasConversationText(),
     ))
     .orderBy(desc(aiMessages.createdAt), desc(aiMessages.id))
     .limit(ASSIST_CONVERSATION_LIMITS.messages + 1);
