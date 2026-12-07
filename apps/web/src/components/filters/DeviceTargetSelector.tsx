@@ -208,7 +208,10 @@ export function DeviceTargetSelector({
       : orgId ? `/device-groups?orgId=${encodeURIComponent(orgId)}` : '/device-groups';
     let active = true;
     setGroupsLoaded(false);
-    fetchWithAuth(url).then(async (res) => {
+    // A partner group's member count spans the partner's organizations; the
+    // header-selected organization would narrow it to one, so it is not sent.
+    const request = partnerGroups ? fetchWithAuth(url, { skipOrgIdInjection: true }) : fetchWithAuth(url);
+    request.then(async (res) => {
       if (res.ok && active) {
         const data = await res.json();
         if (!active) return;

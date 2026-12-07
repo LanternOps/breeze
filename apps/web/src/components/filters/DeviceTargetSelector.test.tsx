@@ -250,11 +250,22 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     expect(groupRequests()).toEqual(['/device-groups?ownerScope=partner']);
   });
 
+  it('lists the partner groups without the header-selected organization, so member counts span the partner', async () => {
+    serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
+    render(<DeviceTargetSelector value={{ type: 'groups', groupIds: [] }} onChange={vi.fn()} groupOwnerScope="partner" />);
+    await screen.findByTestId('group-checkbox-p-1');
+    const groupCalls = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/device-groups'));
+    expect(groupCalls).toEqual([['/device-groups?ownerScope=partner', { skipOrgIdInjection: true }]]);
+  });
+
   it('keeps the organization request unchanged by default', async () => {
     serveGroups([{ id: 'g-1', name: 'Front desk', type: 'static' }]);
     render(<DeviceTargetSelector value={{ type: 'groups', groupIds: [] }} onChange={vi.fn()} orgId="org-1" />);
     expect(await screen.findByTestId('group-checkbox-g-1')).toBeInTheDocument();
     expect(groupRequests()).toEqual(['/device-groups?orgId=org-1']);
+    const groupCalls = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/device-groups'));
+    expect(groupCalls).toEqual([['/device-groups?orgId=org-1']]);
+    expect(groupCalls[0]).toHaveLength(1);
   });
 
   it('shows a selected group that is not in the partner list as not available, reports it, and lets it be removed', async () => {
