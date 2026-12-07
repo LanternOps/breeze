@@ -5,6 +5,8 @@ import {
   exitCodeSeverityMappingSchema,
   scriptParameterDefinitionsEqual,
   scriptParameterDefinitionsSchema,
+  type ScriptAdmissionResult,
+  type ScriptTargetAdmission,
 } from '@breeze/shared';
 import { and, eq, sql, desc, like, inArray, or, isNull, getTableColumns } from 'drizzle-orm';
 import { escapeLike } from '../utils/sql';
@@ -1416,23 +1418,30 @@ scriptRoutes.post(
     }
 
     const isAdmitted = (target: { admission: string }) => target.admission === 'admitted';
-    const anyAdmitted = result.admission.targets.some(isAdmitted);
-    // #13193 — a partner-group run is recorded in each organization it ran
-    // in, under the one admission requestId. Each organization's rows carry
-    // only its own devices, targets, batches and status, and only its own
-    // groups and the partner's (members counted among its devices): an
-    // organization's audit log never names another organization's groups or
-    // devices. Any other run keeps its single record.
-    const auditScopes = groupRun?.byOrg
-      ? Object.entries(groupRun.byOrg).map(([orgId, share]) => {
+    const statusOf = (targets: ScriptTargetAdmission[]): ScriptAdmissionResult['status'] => {
+      const admittedCount = targets.filter(isAdmitted).length;
+      return admittedCount === 0 ? 'rejected' : admittedCount === targets.length ? 'queued' : 'partially_queued';
+    };
+    // #13193 — a partner-group run is recorded per organization, under the one
+    // admission requestId. See `partnerGroupRunAuditScopes`. Any other run
+    // keeps its single record.
+    const split = groupRun?.byOrg
+      ? partnerGroupRunAuditScopes({
+        byOrg: groupRun.byOrg,
+        deviceIds,
+        deviceOrgIds: result.deviceOrgIds,
+        scriptOrgId: result.script.orgId ?? null,
+      })
+      : null;
+    const auditScopes = split
+      ? split.orgScopes.map((share) => {
         const inOrg = new Set(share.deviceIds);
         const targets = result.admission.targets.filter((target) => inOrg.has(target.requestedDeviceId));
-        const admittedInOrg = targets.filter(isAdmitted).length;
         return {
-          orgId: orgId as string | null,
+          orgId: share.orgId as string | null,
           deviceIds: share.deviceIds,
           targets,
-          admissionStatus: (admittedInOrg === 0 ? 'rejected' : admittedInOrg === targets.length ? 'queued' : 'partially_queued') as typeof result.admission.status,
+          admissionStatus: statusOf(targets),
           target: { type: 'groups' as const, groupIds: share.resolvedGroups.map((group) => group.id) },
           resolvedGroups: share.resolvedGroups,
         };
@@ -1460,33 +1469,54 @@ scriptRoutes.post(
           requestId: result.admission.requestId,
         });
       }
-    }
-
-    if (anyAdmitted) {
-      for (const scope of auditScopes) {
-        const batchIds = [...new Set(
-          scope.targets.flatMap((target) => target.batchId ? [target.batchId] : []),
-        )];
-        writeRouteAudit(c, {
-          orgId: scope.orgId,
-          action: 'script.execute',
-          resourceType: 'script',
-          resourceId: result.script.id,
-          resourceName: result.script.name,
-          details: {
-            requestId: result.admission.requestId,
-            admissionStatus: scope.admissionStatus,
-            targets: scope.targets,
-            batchIds,
-            triggerType: result.triggerType,
-            runAs: result.runAs,
-            // Keys only. Caller-supplied values must never enter the audit row.
-            ignoredParameterKeys: result.ignoredParameters,
-            // #8598 — only on group-target runs; a deviceIds run's row is unchanged.
-            ...(groupRun ? { target: scope.target ?? groupRun.target, resolvedGroups: scope.resolvedGroups ?? groupRun.resolvedGroups } : {}),
-          }
+      // An organization-owned script's devices in other organizations, denied
+      // at admission: one row against no organization (the writer attributes
+      // it to the caller's partner), never a row under their organizations.
+      if (split?.remainder) {
+        const inRemainder = new Set(split.remainder.deviceIds);
+        const targets = result.admission.targets.filter((target) => inRemainder.has(target.requestedDeviceId));
+        auditScriptGroupTarget(c, {
+          scriptId,
+          scriptName: result.script.name,
+          orgId: null,
+          target: { type: 'groups', groupIds: split.remainder.resolvedGroups.map((group) => group.id) },
+          resolvedGroups: split.remainder.resolvedGroups,
+          deviceIds: split.remainder.deviceIds,
+          count: split.remainder.deviceIds.length,
+          outcome: targets.some(isAdmitted) ? 'admitted' : 'none_admitted',
+          requestId: result.admission.requestId,
+          admissionStatus: statusOf(targets),
+          targets,
         });
       }
+    }
+
+    // `script.execute` is written for a scope only when at least one of its
+    // devices was admitted.
+    for (const scope of auditScopes) {
+      if (!scope.targets.some(isAdmitted)) continue;
+      const batchIds = [...new Set(
+        scope.targets.flatMap((target) => target.batchId ? [target.batchId] : []),
+      )];
+      writeRouteAudit(c, {
+        orgId: scope.orgId,
+        action: 'script.execute',
+        resourceType: 'script',
+        resourceId: result.script.id,
+        resourceName: result.script.name,
+        details: {
+          requestId: result.admission.requestId,
+          admissionStatus: scope.admissionStatus,
+          targets: scope.targets,
+          batchIds,
+          triggerType: result.triggerType,
+          runAs: result.runAs,
+          // Keys only. Caller-supplied values must never enter the audit row.
+          ignoredParameterKeys: result.ignoredParameters,
+          // #8598 — only on group-target runs; a deviceIds run's row is unchanged.
+          ...(groupRun ? { target: scope.target ?? groupRun.target, resolvedGroups: scope.resolvedGroups ?? groupRun.resolvedGroups } : {}),
+        }
+      });
     }
 
     // Additive, and only on group-target runs: a deviceIds response is unchanged.
@@ -1503,6 +1533,64 @@ scriptRoutes.post(
 function singleOrgId(groups: ResolvedScriptRunGroup[] | undefined): string | null {
   const orgIds = new Set((groups ?? []).map((group) => group.orgId));
   return orgIds.size === 1 ? [...orgIds][0]! : null;
+}
+
+/**
+ * #13193 — how a partner-group run is split into audit scopes.
+ *
+ * A device belongs to the organization admission read it in
+ * (`deviceOrgIds`), where its execution, command and batch were created; a
+ * device admission did not find keeps the organization it was resolved in.
+ * Each organization's scope names only its own groups and the partner's,
+ * with members counted among its own devices (`byOrg`).
+ *
+ * For an organization-owned script only that organization gets a scope.
+ * Devices in any other organization are denied at admission
+ * (`script_org_mismatch`) and go to `remainder`, recorded once against no
+ * organization, so no row naming the script is written under another
+ * organization. A partner-owned script has no remainder.
+ */
+function partnerGroupRunAuditScopes(input: {
+  byOrg: Record<string, ScriptRunOrgScope>;
+  deviceIds: string[];
+  deviceOrgIds: Record<string, string>;
+  scriptOrgId: string | null;
+}): {
+  orgScopes: Array<{ orgId: string; deviceIds: string[]; resolvedGroups: ResolvedScriptRunGroup[] }>;
+  remainder: { deviceIds: string[]; resolvedGroups: ResolvedScriptRunGroup[] } | null;
+} {
+  const resolvedOrgByDevice = new Map<string, string>();
+  for (const [orgId, share] of Object.entries(input.byOrg)) {
+    for (const deviceId of share.deviceIds) resolvedOrgByDevice.set(deviceId, orgId);
+  }
+  const deviceIdsByOrg = new Map<string, string[]>();
+  for (const deviceId of input.deviceIds) {
+    const orgId = input.deviceOrgIds[deviceId] ?? resolvedOrgByDevice.get(deviceId);
+    if (!orgId) continue;
+    deviceIdsByOrg.set(orgId, [...(deviceIdsByOrg.get(orgId) ?? []), deviceId]);
+  }
+
+  const orgScopes: Array<{ orgId: string; deviceIds: string[]; resolvedGroups: ResolvedScriptRunGroup[] }> = [];
+  const remainderIds: string[] = [];
+  const remainderGroups = new Map<string, ResolvedScriptRunGroup>();
+  for (const [orgId, orgDeviceIds] of deviceIdsByOrg) {
+    const groups = input.byOrg[orgId]?.resolvedGroups ?? [];
+    if (input.scriptOrgId === null || orgId === input.scriptOrgId) {
+      orgScopes.push({ orgId, deviceIds: orgDeviceIds, resolvedGroups: groups });
+      continue;
+    }
+    remainderIds.push(...orgDeviceIds);
+    for (const group of groups) {
+      const seen = remainderGroups.get(group.id);
+      remainderGroups.set(group.id, seen
+        ? { ...seen, memberCount: seen.memberCount + group.memberCount, refused: seen.refused || group.refused }
+        : { ...group });
+    }
+  }
+  return {
+    orgScopes,
+    remainder: remainderIds.length > 0 ? { deviceIds: remainderIds, resolvedGroups: [...remainderGroups.values()] } : null,
+  };
 }
 
 /**
@@ -1526,6 +1614,9 @@ function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input:
   outcome: 'admitted' | 'none_admitted' | 'rejected';
   code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND';
   requestId?: string;
+  /** Only on the partner-level row of an organization-owned script's denied devices. */
+  admissionStatus?: ScriptAdmissionResult['status'];
+  targets?: ScriptTargetAdmission[];
 }): void {
   writeRouteAudit(c, {
     orgId: input.orgId,
@@ -1542,6 +1633,8 @@ function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input:
       outcome: input.outcome,
       ...(input.code ? { code: input.code } : {}),
       ...(input.requestId ? { requestId: input.requestId } : {}),
+      ...(input.admissionStatus ? { admissionStatus: input.admissionStatus } : {}),
+      ...(input.targets ? { targets: input.targets } : {}),
     },
   });
 }

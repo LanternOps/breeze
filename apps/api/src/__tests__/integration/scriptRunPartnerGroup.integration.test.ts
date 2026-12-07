@@ -258,8 +258,12 @@ describe('script runs on partner groups (#13193)', () => {
     expect(groupRows).toHaveLength(2);
     const groupByOrg = byOrg(groupRows);
     expect(Object.keys(groupByOrg).sort()).toEqual([f.orgA, f.orgB].sort());
-    expect(groupByOrg[f.orgA]!.details).toMatchObject({ deviceIds: [f.a1], count: 1, outcome: 'admitted', requestId: body.requestId });
-    expect(groupByOrg[f.orgB]!.details).toMatchObject({ deviceIds: [f.b1], count: 1, outcome: 'admitted', requestId: body.requestId });
+    expect(groupByOrg[f.orgA]!.details).toMatchObject({ count: 1, outcome: 'admitted', requestId: body.requestId });
+    expect(groupByOrg[f.orgB]!.details).toMatchObject({ count: 1, outcome: 'admitted', requestId: body.requestId });
+    for (const [orgId, deviceId] of [[f.orgA, f.a1], [f.orgB, f.b1]] as const) {
+      expect(groupByOrg[orgId]!.details.deviceIds).toEqual([deviceId]);
+      expect(groupByOrg[orgId]!.details.target).toEqual({ type: 'groups', groupIds: [f.gAccepted] });
+    }
 
     const executeRows = await auditRows('script.execute', f.scriptId, 2);
     expect(executeRows).toHaveLength(2);
@@ -389,7 +393,7 @@ describe('script runs on partner groups (#13193)', () => {
       .toEqual([{ orgId: null, partnerId: f.partnerId, code: 'TOO_MANY_TARGETS' }]);
   });
 
-  it("an organization-owned script runs only on its organization's members; the rest are denied one by one", async () => {
+  it("an organization-owned script runs only on its organization's members; the rest are denied one by one and recorded once at partner level", async () => {
     const [orgScript] = await getTestDb().insert(scripts).values({
       orgId: f.orgA, name: 'Org A Script', osTypes: ['windows'], language: 'powershell', content: 'Write-Output ok',
     }).returning({ id: scripts.id });
@@ -397,12 +401,57 @@ describe('script runs on partner groups (#13193)', () => {
     const res = await execute(target(f.gAccepted), f.token, orgScript!.id);
 
     expect(res.status).toBe(201);
-    const body = await res.json() as { targets: { requestedDeviceId: string; admission: string; reasonCode?: string }[] };
+    const body = await res.json() as { requestId: string; targets: { requestedDeviceId: string; admission: string; reasonCode?: string }[] };
     expect(body.targets.map((t) => [t.requestedDeviceId, t.admission, t.reasonCode ?? null]).sort()).toEqual([
       [f.a1, 'admitted', null],
       [f.b1, 'denied', 'script_org_mismatch'],
     ].sort());
     expect(await executedDeviceIds(orgScript!.id)).toEqual([f.a1]);
+
+    const groupRows = await auditRows('script.execute_group_target', orgScript!.id, 2);
+    expect(groupRows.map((row) => ({
+      orgId: row.orgId,
+      partnerId: row.partnerId,
+      deviceIds: row.details.deviceIds,
+      groupIds: (row.details.target as { groupIds: string[] }).groupIds,
+      outcome: row.details.outcome,
+    }))).toEqual([
+      // org_id NULLS FIRST: the partner-level row for the denied remainder, then A's own.
+      { orgId: null, partnerId: f.partnerId, deviceIds: [f.b1], groupIds: [f.gAccepted], outcome: 'none_admitted' },
+      { orgId: f.orgA, partnerId: null, deviceIds: [f.a1], groupIds: [f.gAccepted], outcome: 'admitted' },
+    ]);
+    expect(groupRows[0]!.details).toMatchObject({
+      count: 1,
+      admissionStatus: 'rejected',
+      requestId: body.requestId,
+      targets: [{ requestedDeviceId: f.b1, admission: 'denied', reasonCode: 'script_org_mismatch' }],
+    });
+    const executeRows = await auditRows('script.execute', orgScript!.id, 1);
+    expect(executeRows.map((row) => ({
+      orgId: row.orgId,
+      devices: (row.details.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId),
+    }))).toEqual([{ orgId: f.orgA, devices: [f.a1] }]);
+
+    // Nothing under B carries A's script, by id, name or in its details.
+    const underB = await getTestDb().execute<{ id: string }>(sql`
+      SELECT id FROM audit_logs
+      WHERE org_id = ${f.orgB}
+        AND (resource_id = ${orgScript!.id}::uuid OR resource_name = 'Org A Script' OR details::text LIKE ${`%${orgScript!.id}%`})
+    `);
+    expect(underB).toHaveLength(0);
+  });
+
+  it('a partner-owned script: an organization none of whose devices was admitted gets its group-target row and no script.execute row', async () => {
+    await getTestDb().execute(sql`UPDATE devices SET os_type = 'linux' WHERE id = ${f.b1}`);
+
+    const res = await execute(target(f.gAccepted));
+
+    expect(res.status).toBe(201);
+    const groupRows = await auditRows('script.execute_group_target', f.scriptId, 2);
+    expect(groupRows.map((row) => [row.orgId, row.details.deviceIds, row.details.outcome]).sort())
+      .toEqual([[f.orgA, [f.a1], 'admitted'], [f.orgB, [f.b1], 'none_admitted']].sort());
+    const executeRows = await auditRows('script.execute', f.scriptId, 1);
+    expect(executeRows.map((row) => row.orgId)).toEqual([f.orgA]);
   });
 
   it('excludes members whose OS the script does not support and decommissioned members', async () => {
