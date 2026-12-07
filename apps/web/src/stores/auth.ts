@@ -619,6 +619,9 @@ type RefreshFetchResult = {
   transient: boolean;
   throttledForMs?: number;
   originRejected?: boolean;
+  // A 409: retried inside the ladder like a race, but a refusal if it is
+  // still the answer when the ladder ends (#13507).
+  conflict?: boolean;
 };
 
 // The exact body the API's cookie-CSRF guard answers with when the request's
@@ -746,8 +749,13 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
   // cookie, so this is the raced path, not an expired session. An org switch
   // hits it every time (reload → bootstrap refresh racing the pre-reload one
   // the unload aborted client-side but the server is still executing).
+  //
+  // classifyRefreshStatus reads a 409 as a refusal: on this endpoint the 409s
+  // that outlast a retry mean a sign-out won (a binding with its logout
+  // pending). So it is retried here like a race, and requestTokenRefresh
+  // takes it as final when it is still the answer at the end of the ladder.
   if (refreshResponse.status === 409) {
-    return { tokens: null, raced: true, transient: false };
+    return { tokens: null, raced: true, transient: false, conflict: true };
   }
 
   // 429 means the rate limiter rejected the request before the refresh cookie
@@ -821,8 +829,11 @@ const TRANSIENT_REFRESH_BASE_DELAY_MS = 300;
 async function requestTokenRefresh(): Promise<RefreshOutcome> {
   return withRefreshLock(async () => {
     let transientRetries = 0;
+    // Whether the latest failed answer was a 409 (see refreshFetchOnce).
+    let lastWasConflict = false;
     for (;;) {
       const result = await refreshFetchOnce();
+      lastWasConflict = !!result.conflict;
       if (result.tokens) return { kind: 'restored', tokens: result.tokens };
 
       // Rate-limited. Return IMMEDIATELY — do not spend the transient-retry
@@ -842,6 +853,7 @@ async function requestTokenRefresh(): Promise<RefreshOutcome> {
         await new Promise((resolve) => setTimeout(resolve, 200));
         const retry = await refreshFetchOnce();
         if (retry.tokens) return { kind: 'restored', tokens: retry.tokens };
+        lastWasConflict = !!retry.conflict;
         if (retry.throttledForMs !== undefined) {
           return { kind: 'throttled', retryAfterMs: retry.throttledForMs };
         }
@@ -865,7 +877,12 @@ async function requestTokenRefresh(): Promise<RefreshOutcome> {
 
       // Transient gateway/network failure. Retry with bounded exponential
       // backoff before giving up and letting the caller evict the session.
-      if (transientRetries >= MAX_TRANSIENT_REFRESH_RETRIES) return { kind: 'transient' };
+      if (transientRetries >= MAX_TRANSIENT_REFRESH_RETRIES) {
+        // A 409 that outlasted the whole ladder is a definitive answer: a
+        // sign-out won (classifyRefreshStatus, #13507).
+        if (lastWasConflict && classifyRefreshStatus(409) === 'refused') return { kind: 'auth-failed' };
+        return { kind: 'transient' };
+      }
       const delay = TRANSIENT_REFRESH_BASE_DELAY_MS * 2 ** transientRetries;
       transientRetries += 1;
       await new Promise((resolve) => setTimeout(resolve, delay));

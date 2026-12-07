@@ -176,3 +176,14 @@ describe('refresh with no verdict (#13507)', () => {
     expect(secureValues.get(AUTH_TOKEN_KEY)).toBe('fresh-token');
   });
 });
+
+// #13507: on /auth/refresh a 409 is a definitive answer (a sign-out won), so
+// the request surfaces its original 401, exactly as before.
+describe('refresh answering 409', () => {
+  it('is a refusal: the original 401 surfaces, not a temporary failure', async () => {
+    fetchWithTimeout
+      .mockResolvedValueOnce(response(401, { error: 'Invalid token' }))
+      .mockResolvedValueOnce(response(409, { error: 'Authentication issuance unavailable' }));
+    await expect(coreRequest('/devices')).rejects.toMatchObject({ statusCode: 401, message: 'Invalid token' });
+  });
+});

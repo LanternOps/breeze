@@ -4,11 +4,12 @@
  * the AI chat client and cold-start revalidation (#13507).
  *
  *  - `refreshed`:  the server issued a new access token.
- *  - `refused`:    a definitive answer about the session (401, 403, or another
- *                  client error). Only this ends the session.
+ *  - `refused`:    a definitive answer about the session (401, 403, 409, or
+ *                  another client error). Only this ends the session. On this
+ *                  endpoint a 409 means a sign-out won; the retryable race is
+ *                  a 401 `refresh_raced`.
  *  - `no_verdict`: the server did not judge the session: no answer at all, a
- *                  timeout, a rate limit (429), a lost issuance race (409) or a
- *                  server-side outage (5xx, including the 503 the API sends
+ *                  timeout, a rate limit (429) or a server-side outage (5xx, including the 503 the API sends
  *                  while the store behind refresh is unavailable). The stored
  *                  credentials stay and a later attempt presents the same ones.
  *
@@ -20,7 +21,7 @@ export type RefreshVerdict = 'refreshed' | 'no_verdict' | 'refused';
 export function classifyRefreshStatus(status: number | null): RefreshVerdict {
   if (status === null) return 'no_verdict';
   if (status >= 200 && status < 300) return 'refreshed';
-  if (status === 408 || status === 409 || status === 425 || status === 429) return 'no_verdict';
+  if (status === 408 || status === 425 || status === 429) return 'no_verdict';
   if (status >= 500) return 'no_verdict';
   return 'refused';
 }

@@ -161,6 +161,14 @@ describe('cold start revalidation when refresh gives no verdict (#13507)', () =>
     expect(refreshBearers()).toHaveLength(1);
   });
 
+  it('a 409 from refresh logs out (a sign-out won)', async () => {
+    refreshAnswer = () => Promise.resolve(response(409, { error: 'Authentication issuance unavailable' }));
+    start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(onRefused).toHaveBeenCalledTimes(1);
+    expect(refreshBearers()).toHaveLength(1);
+  });
+
   it('a 401 after a no-verdict retry still logs out', async () => {
     let status = 503;
     refreshAnswer = () => Promise.resolve(response(status, { error: 'x' }));

@@ -172,6 +172,18 @@ describe('foreground request: refresh gives no verdict (#13507)', () => {
     expectSameCredential(fetchMock);
   });
 
+  it('a 409 sustained past the retry ladder ends the session (a sign-out won)', async () => {
+    const fetchMock = stubFetch(() => res(409, { error: 'Authentication issuance unavailable' }));
+    const pending = fetchWithAuth('/devices');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await pending;
+    // Attempt + raced retry, three passes: the same six requests as before.
+    expect(refreshCalls(fetchMock)).toHaveLength(6);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().authReconnectAt).toBeNull();
+    expect(loc.replace).toHaveBeenCalledWith(expect.stringContaining('reason=session-expired'));
+  });
+
   it('a 401 from refresh still ends the session', async () => {
     const fetchMock = stubFetch(() => res(401, { error: 'Invalid refresh token' }));
     const pending = fetchWithAuth('/devices');

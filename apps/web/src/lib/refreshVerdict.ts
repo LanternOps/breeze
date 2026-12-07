@@ -5,11 +5,13 @@
  * stops those paths from drifting apart.
  *
  *  - `refreshed`:  the server issued a new access token.
- *  - `refused`:    a definitive answer about the session (401, 403, or another
- *                  client error). Only this ends the session.
+ *  - `refused`:    a definitive answer about the session (401, 403, 409, or
+ *                  another client error). Only this ends the session. On this
+ *                  endpoint a 409 means a sign-out won; the retryable race is
+ *                  a 401 `refresh_raced`. `refreshFetchOnce` still retries a
+ *                  one-off 409 inside its ladder before taking it as final.
  *  - `no_verdict`: the server did not judge the session: a network failure, a
- *                  timeout, a rate limit (429), a lost issuance race (409) or a
- *                  server-side outage (5xx, including the 503 the API sends
+ *                  timeout, a rate limit (429) or a server-side outage (5xx, including the 503 the API sends
  *                  while the store behind refresh is unavailable). The session
  *                  and its cookie stay; a later attempt presents the same
  *                  cookie.
@@ -20,7 +22,7 @@ export type RefreshVerdict = 'refreshed' | 'no_verdict' | 'refused';
 export function classifyRefreshStatus(status: number | null): RefreshVerdict {
   if (status === null) return 'no_verdict';
   if (status >= 200 && status < 300) return 'refreshed';
-  if (status === 408 || status === 409 || status === 425 || status === 429) return 'no_verdict';
+  if (status === 408 || status === 425 || status === 429) return 'no_verdict';
   if (status >= 500) return 'no_verdict';
   return 'refused';
 }

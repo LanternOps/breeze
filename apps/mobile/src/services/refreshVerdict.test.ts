@@ -28,7 +28,7 @@ describe('classifyRefreshStatus (#13507)', () => {
     [400, 'refused'],
     [404, 'refused'],
     [408, 'no_verdict'],
-    [409, 'no_verdict'],
+    [409, 'refused'],
     [425, 'no_verdict'],
     [429, 'no_verdict'],
     [500, 'no_verdict'],

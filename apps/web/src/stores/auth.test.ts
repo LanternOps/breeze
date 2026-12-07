@@ -1947,8 +1947,10 @@ describe('refresh rotation-race recovery (#1107)', () => {
   // clears has to end in a verdict, inside the existing transient cap — no new
   // counter, no unbounded loop. (The 401 shape's cap is covered above; this is
   // the 409 shape's.) Two calls per pass (attempt + raced retry) x three
-  // passes = the hard ceiling of six /auth/refresh requests.
-  it('still gives up within the transient cap when the 409 race never clears', async () => {
+  // passes = the hard ceiling of six /auth/refresh requests. A 409 still
+  // standing after that is a refusal: on this endpoint it means a sign-out won
+  // (#13507), so it ends the session.
+  it('ends in a refusal within the transient cap when the 409 never clears', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(makeResponse({ error: 'Authentication issuance unavailable' }, false, 409));
@@ -1956,7 +1958,7 @@ describe('refresh rotation-race recovery (#1107)', () => {
 
     const outcome = await restoreAccessTokenFromCookieDetailed();
 
-    expect(outcome).toBe('transient');
+    expect(outcome).toBe('auth-failed');
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(useAuthStore.getState().tokens).toBeNull();
   });
