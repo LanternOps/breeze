@@ -4,7 +4,10 @@ import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
-import AccessDenied from '../shared/AccessDenied';
+import { OrgRequiredState } from '../shared/OrgRequiredState';
+import PreAssignmentDenied, { readPreAssignmentDenial, type PreAssignmentDenial } from './PreAssignmentDenied';
+import { usePreAssignmentPartner } from '../../lib/preAssignmentPartner';
+import { preAssignmentPath } from '../../lib/preAssignmentPath';
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
 import { useHashState, useHashTab } from '../../lib/useHashState';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -78,20 +81,23 @@ function UnassignedDevicesContent() {
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [tab, setTab] = useHashTab<UnassignedTab>(TABS, 'devices');
-  // A 403 is a permission state, not a transient failure: show AccessDenied
+  // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.
-  const [accessDenied, setAccessDenied] = useState(false);
+  const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
+  const partner = usePreAssignmentPartner();
+  const partnerId = partner.status === 'ready' ? partner.partnerId : null;
 
   const load = useCallback(async () => {
+    if (partner.status !== 'ready') return;
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await fetchWithAuth('/pre-assignment/devices');
+      const response = await fetchWithAuth(preAssignmentPath('/pre-assignment/devices', partner.partnerId));
       if (response.status === 403) {
-        setAccessDenied(true);
+        setDenial(await readPreAssignmentDenial(response));
         return;
       }
-      setAccessDenied(false);
+      setDenial(null);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.error === 'string' ? body.error : t('unassignedDevices.loadFailed'));
@@ -105,7 +111,7 @@ function UnassignedDevicesContent() {
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [partner, t]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -135,8 +141,8 @@ function UnassignedDevicesContent() {
     else writeHash(null);
   };
 
-  if (accessDenied) {
-    return <AccessDenied testId="unassigned-devices-denied" />;
+  if (denial) {
+    return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;
   }
 
   return (
@@ -162,7 +168,11 @@ function UnassignedDevicesContent() {
         aria-labelledby={overflowTabId(tab, TAB_TEST_ID_PREFIX)}
         className="space-y-4"
       >
-      {tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel /> : (
+      {partner.status === 'needsOrg' ? (
+        <OrgRequiredState description={t('unassignedDevices.partnerRequired')} />
+      ) : partner.status === 'pending' ? (
+        <p className="text-sm text-muted-foreground" data-testid="unassigned-devices-pending">{t('unassignedDevices.loading')}</p>
+      ) : tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : (
       <>
       <div className="flex flex-wrap justify-end gap-2">
         <button
@@ -273,6 +283,7 @@ function UnassignedDevicesContent() {
         <AssignParkedDeviceDialog
           open
           devices={[activeDevice]}
+          partnerId={partnerId}
           onClose={closeSingle}
           onCompleted={completed}
           offerReattach
@@ -282,6 +293,7 @@ function UnassignedDevicesContent() {
         <AssignParkedDeviceDialog
           open
           devices={selectedDevices}
+          partnerId={partnerId}
           onClose={() => setBulkOpen(false)}
           onCompleted={completed}
         />

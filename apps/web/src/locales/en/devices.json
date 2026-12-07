@@ -4332,7 +4332,15 @@
       "parkedAt": "Waiting since",
       "lastSeen": "Last seen"
     },
-    "selectionCap": "At most {{max}} devices can be assigned in one batch."
+    "selectionCap": "At most {{max}} devices can be assigned in one batch.",
+    "partnerRequired": "The holding area belongs to one partner. Choose an organization of that partner to see its waiting devices and deploy keys.",
+    "mfaRequired": {
+      "title": "Multi-factor sign-in required",
+      "setUp": "The holding area needs a session signed in with multi-factor authentication. <link>Set up MFA in your profile</link>, then sign in again.",
+      "signInAgain": "The holding area needs a session signed in with multi-factor authentication. Sign out and sign in again with your second factor.",
+      "sso": "The holding area needs a session signed in with multi-factor authentication. Your organization signs you in through an identity provider — ask your administrator to enable MFA trust for it, or enroll a factor in your profile settings.",
+      "action": "This action needs a session signed in with multi-factor authentication. Sign in again with your second factor, then try again."
+    }
   },
   "deployKeys": {
     "title": "Deploy keys",

@@ -4332,7 +4332,15 @@
       "parkedAt": "In attesa da",
       "lastSeen": "Ultimo contatto"
     },
-    "selectionCap": "Si possono assegnare al massimo {{max}} dispositivi per lotto."
+    "selectionCap": "Si possono assegnare al massimo {{max}} dispositivi per lotto.",
+    "partnerRequired": "L'area di attesa appartiene a un partner. Scegli un'organizzazione di quel partner per vedere i dispositivi in attesa e le chiavi di distribuzione.",
+    "mfaRequired": {
+      "title": "Accesso con autenticazione a più fattori richiesto",
+      "setUp": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. <link>Configura la MFA nel tuo profilo</link>, poi accedi di nuovo.",
+      "signInAgain": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. Esci e accedi di nuovo con il tuo secondo fattore.",
+      "sso": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. La tua organizzazione ti fa accedere tramite un provider di identità: chiedi all'amministratore di abilitare l'attendibilità MFA per esso, oppure registra un fattore nelle impostazioni del profilo.",
+      "action": "Questa azione richiede una sessione con accesso tramite autenticazione a più fattori. Accedi di nuovo con il tuo secondo fattore, poi riprova."
+    }
   },
   "deployKeys": {
     "title": "Chiavi di distribuzione",

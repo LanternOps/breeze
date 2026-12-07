@@ -4332,7 +4332,15 @@
       "parkedAt": "Wartet seit",
       "lastSeen": "Zuletzt gesehen"
     },
-    "selectionCap": "Pro Stapel können höchstens {{max}} Geräte zugewiesen werden."
+    "selectionCap": "Pro Stapel können höchstens {{max}} Geräte zugewiesen werden.",
+    "partnerRequired": "Der Wartebereich gehört zu einem Partner. Wählen Sie eine Organisation dieses Partners, um seine wartenden Geräte und Bereitstellungsschlüssel zu sehen.",
+    "mfaRequired": {
+      "title": "Anmeldung mit Multi-Faktor-Authentifizierung erforderlich",
+      "setUp": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. <link>Richten Sie MFA in Ihrem Profil ein</link> und melden Sie sich dann erneut an.",
+      "signInAgain": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
+      "sso": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Ihre Organisation meldet Sie über einen Identitätsanbieter an – bitten Sie Ihren Administrator, MFA-Vertrauen dafür zu aktivieren, oder registrieren Sie einen Faktor in Ihren Profileinstellungen.",
+      "action": "Diese Aktion erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich mit Ihrem zweiten Faktor erneut an und versuchen Sie es dann noch einmal."
+    }
   },
   "deployKeys": {
     "title": "Bereitstellungsschlüssel",

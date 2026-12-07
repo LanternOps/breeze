@@ -3,20 +3,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { fetchMock, gate, navigateToMock } = vi.hoisted(() => ({
+const { fetchMock, gate, navigateToMock, partnerState } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   gate: { enabled: true, loaded: true },
   navigateToMock: vi.fn(async () => 'client'),
+  partnerState: { current: { status: 'ready', partnerId: null } as { status: string; partnerId?: string | null } },
 }));
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: fetchMock,
+  useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean } }) => unknown) =>
+    select({ user: { mfaEnabled: false, hasPassword: true } }),
+}));
+// Which partner the routes act on: partner scope (null) unless a test says otherwise.
+vi.mock('../../lib/preAssignmentPartner', () => ({ usePreAssignmentPartner: () => partnerState.current }));
+vi.mock('../shared/OrgRequiredState', () => ({
+  OrgRequiredState: ({ description }: { description?: string }) => <div data-testid="org-required-stub">{description}</div>,
+}));
 // The page exists only while the platform enrollment flag (runtime /config) is on.
 vi.mock('../../stores/featuresStore', () => ({ usePreAssignmentGate: () => gate }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: navigateToMock }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
-  default: (props: { devices: Array<{ id: string }>; onCompleted: () => void; onClose: () => void }) => (
+  default: (props: { devices: Array<{ id: string }>; partnerId?: string | null; onCompleted: () => void; onClose: () => void }) => (
     <div data-testid="dialog-stub">
       <span data-testid="dialog-devices">{props.devices.map((d) => d.id).join(',')}</span>
+      <span data-testid="dialog-partner">{props.partnerId ?? ''}</span>
       <button type="button" data-testid="dialog-complete" onClick={props.onCompleted}>complete</button>
       <button type="button" data-testid="dialog-close" onClick={props.onClose}>close</button>
     </div>
@@ -24,7 +35,7 @@ vi.mock('./AssignParkedDeviceDialog', () => ({
 }));
 
 vi.mock('./deployKeys/DeployKeysPanel', () => ({
-  default: () => <div data-testid="deploy-keys-panel-stub" />,
+  default: (props: { partnerId?: string | null }) => <div data-testid="deploy-keys-panel-stub">{props.partnerId ?? ''}</div>,
 }));
 
 import UnassignedDevicesPage from './UnassignedDevicesPage';
@@ -54,6 +65,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   navigateToMock.mockClear();
   gate.enabled = true;
+  partnerState.current = { status: 'ready', partnerId: null };
   gate.loaded = true;
   window.history.replaceState(null, '', '/devices/unassigned');
 });
@@ -170,6 +182,50 @@ describe('UnassignedDevicesPage', () => {
     expect(screen.queryByTestId('unassigned-devices-page')).toBeNull();
     expect(screen.queryByTestId('parked-devices-error')).toBeNull();
     expect(screen.queryByText('Permission denied')).toBeNull();
+  });
+
+  // #13250 review: every holding-area route is requireMfa()-gated; a session
+  // without MFA is told how to get one, not that it lacks permission.
+  it('on a 403 MFA_REQUIRED, says how to sign in with MFA instead of AccessDenied', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'MFA required', code: 'MFA_REQUIRED' }), { status: 403 }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('unassigned-devices-denied-mfa')).toBeTruthy());
+    expect(screen.queryByTestId('unassigned-devices-denied')).toBeNull();
+    expect(screen.getByTestId('unassigned-devices-denied-mfa-setup').getAttribute('href')).toBe('/settings/profile');
+  });
+});
+
+// #13250 review: a system-scope caller must name the partner (`?partnerId=`).
+describe('UnassignedDevicesPage — system scope', () => {
+  const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+  it('lists, assigns and opens the key tab for the partner of the current context', async () => {
+    const user = userEvent.setup();
+    partnerState.current = { status: 'ready', partnerId: PARTNER };
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')]));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-assign-d1')).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalledWith(`/pre-assignment/devices?partnerId=${PARTNER}`);
+    await user.click(screen.getByTestId('parked-device-assign-d1'));
+    expect(screen.getByTestId('dialog-partner').textContent).toBe(PARTNER);
+    await user.click(screen.getByTestId('dialog-close'));
+    await user.click(await screen.findByTestId('unassigned-tab-more'));
+    await user.click(await screen.findByTestId('unassigned-tab-deploy-keys'));
+    expect(screen.getByTestId('deploy-keys-panel-stub').textContent).toBe(PARTNER);
+  });
+
+  it('asks for an organization, and sends nothing, when no partner is in context', async () => {
+    partnerState.current = { status: 'needsOrg' };
+    render(<UnassignedDevicesPage />);
+    expect(screen.getByTestId('org-required-stub').textContent).toMatch(/belongs to one partner/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('waits for the token before the first request', () => {
+    partnerState.current = { status: 'pending' };
+    render(<UnassignedDevicesPage />);
+    expect(screen.getByTestId('unassigned-devices-pending')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

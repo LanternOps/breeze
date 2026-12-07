@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, KeyRound } from 'lucide-react';
 import { Dialog } from '../../shared/Dialog';
 import { fetchWithAuth } from '../../../stores/auth';
+import { preAssignmentPath } from '../../../lib/preAssignmentPath';
 import { ActionError, runAction } from '../../../lib/runAction';
 import {
   canonicalDeployKeyMintResource,
@@ -23,7 +24,10 @@ export const DEPLOY_KEY_DEFAULT_TERMS = { expiresInDays: 180, maxUsage: 100, max
 
 export interface DeployKeyIssueDialogProps {
   open: boolean;
+  /** The listing's partner: the step-up resource binds it. */
   partnerId: string;
+  /** `?partnerId=` for a system-scope caller; null for partner scope (the token names it). */
+  requestPartnerId?: string | null;
   limits: DeployKeyLimits;
   /** Absent: mint a new key. Present: rotate this key (its successor keeps the image label). */
   rotateFrom?: DeployKeyRow | null;
@@ -48,7 +52,7 @@ function clamp(value: number, max: number): number {
  * limits (useDeployKeyStepUp). The key is shown once, here, with a copy
  * button; the dialog drops it on close and nothing can show it again.
  */
-export default function DeployKeyIssueDialog({ open, partnerId, limits, rotateFrom, onClose, onIssued }: DeployKeyIssueDialogProps) {
+export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId = null, limits, rotateFrom, onClose, onIssued }: DeployKeyIssueDialogProps) {
   const { t } = useTranslation('devices');
   const rotating = Boolean(rotateFrom);
   const stepUp = useDeployKeyStepUp('deploy-key-issue');
@@ -111,7 +115,7 @@ export default function DeployKeyIssueDialog({ open, partnerId, limits, rotateFr
         return {
           operation: 'deploy_key_rotate' as const,
           resource,
-          path: `/pre-assignment/deploy-keys/${rotateFrom.id}/rotate`,
+          path: preAssignmentPath(`/pre-assignment/deploy-keys/${rotateFrom.id}/rotate`, requestPartnerId),
           body: (grant?: string) => deployKeyRotateRequestBody(resource, name, grant),
           success: t('deployKeys.issue.rotated', { name: name.trim() }),
         };
@@ -121,7 +125,7 @@ export default function DeployKeyIssueDialog({ open, partnerId, limits, rotateFr
         return {
           operation: 'deploy_key_mint' as const,
           resource,
-          path: '/pre-assignment/deploy-keys',
+          path: preAssignmentPath('/pre-assignment/deploy-keys', requestPartnerId),
           body: (grant?: string) => deployKeyMintRequestBody(resource, name, grant),
           success: t('deployKeys.issue.minted', { name: name.trim() }),
         };
@@ -157,7 +161,7 @@ export default function DeployKeyIssueDialog({ open, partnerId, limits, rotateFr
       setIssued({ plaintext: issued.key, name: name.trim(), imageLabel: rotateFrom?.imageLabel ?? imageLabel.trim() });
       onIssued();
     }
-  }, [rotating, rotateFrom, partnerId, terms, name, imageLabel, stepUp, onIssued, t]);
+  }, [rotating, rotateFrom, partnerId, requestPartnerId, terms, name, imageLabel, stepUp, onIssued, t]);
 
   const handleSubmit = () => {
     if (submitting || !formValid) return;
