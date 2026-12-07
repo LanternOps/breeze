@@ -8,6 +8,9 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { ticketsRoutes } from '../../routes/tickets';
 import { createAccessToken } from '../../services/jwt';
+import { clearPermissionCache } from '../../services/permissions';
+import { partnerUsers, users } from '../../db/schema';
+import { eq } from 'drizzle-orm';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import {
   assignUserToOrganization, createDevice, createOrganization, createRole, createSite, createUser,
@@ -16,6 +19,11 @@ import {
 
 const app = new Hono();
 app.route('/tickets', ticketsRoutes);
+
+async function detail(token: string, ticketId: string) {
+  const res = await app.request(`/tickets/${ticketId}`, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: res.status, body: await res.json() as { data: { assist: { wantsPerson: boolean } | null } } };
+}
 
 async function list(token: string, query: string) {
   const res = await app.request(`/tickets?${query}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -156,5 +164,74 @@ describe('GET /tickets?wantsPerson (#13240 W07)', () => {
     expect(partner.ids).toEqual(new Set([inSite.id, outOfSite.id, deviceless.id, orgB.id]));
     expect(partner.ids.has(otherPartner.id)).toBe(false);
     expect((await list(w.partner, 'wantsPerson=false&limit=100')).ids.has(otherPartner.id)).toBe(false);
+  }, 120_000);
+
+  it('a closed ticket whose request continued on another ticket no longer wants a person; the continuation does', async () => {
+    const w = await world();
+    const closed = await w.assistTicket(w.orgA, w.devA1, w.devA1, true, { status: 'closed' });
+    const continuation = await w.assistTicket(w.orgA, w.devA1, w.devA1, true);
+    await w.fold(closed.requestId, continuation.requestId);
+
+    const yes = await list(w.partner, 'wantsPerson=true&limit=100');
+    expect(yes.ids).toEqual(new Set([continuation.id]));
+    const no = await list(w.partner, 'wantsPerson=false&limit=100');
+    expect(no.ids).toEqual(new Set([closed.id]));
+    expect(no.body.data.find((r) => r.id === closed.id)?.assist?.wantsPerson).toBe(false);
+    expect(yes.body.data.find((r) => r.id === continuation.id)?.assist?.wantsPerson).toBe(true);
+
+    expect((await detail(w.partner, closed.id)).body.data.assist?.wantsPerson).toBe(false);
+    expect((await detail(w.partner, continuation.id)).body.data.assist?.wantsPerson).toBe(true);
+  }, 120_000);
+
+  it('a merged tombstone whose request was not folded matches under showMerged=true', async () => {
+    const w = await world();
+    const survivor = await w.ticket(w.orgA, w.devA1);
+    const tombstone = await w.assistTicket(w.orgA, w.devA1, w.devA1, true, { status: 'closed' });
+    await getTestDb().execute(sql`UPDATE tickets SET merged_into_ticket_id = ${survivor}, merged_at = now() WHERE id = ${tombstone.id}`);
+
+    expect((await list(w.partner, 'wantsPerson=true&limit=100')).ids.size).toBe(0);
+    const shown = await list(w.partner, 'wantsPerson=true&showMerged=true&limit=100');
+    expect(shown.ids).toEqual(new Set([tombstone.id]));
+    expect(shown.body.data[0]!.assist?.wantsPerson).toBe(true);
+  }, 120_000);
+
+  it('a partner caller with selected org access lists only its selected orgs', async () => {
+    const w = await world();
+    const inA = await w.assistTicket(w.orgA, w.devA1, w.devA1, true);
+    const inB = await w.assistTicket(w.orgB, w.devB, w.devB, true);
+    const noInB = await w.assistTicket(w.orgB, w.devB, w.devB, false);
+
+    await getTestDb().update(partnerUsers).set({ orgAccess: 'selected', orgIds: [w.orgB] })
+      .where(eq(partnerUsers.userId, w.env.user.id));
+    await clearPermissionCache(w.env.user.id);
+
+    const yes = await list(w.partner, 'wantsPerson=true&limit=100');
+    expect(yes.status).toBe(200);
+    expect(yes.ids).toEqual(new Set([inB.id]));
+    expect(yes.body.pagination.total).toBe(1);
+    expect(yes.ids.has(inA.id)).toBe(false);
+    expect((await list(w.partner, 'wantsPerson=false&limit=100')).ids).toEqual(new Set([noInB.id]));
+  }, 120_000);
+
+  it('a system-scope caller gets the same rule across partners', async () => {
+    const w = await world();
+    const other = await world();
+    const wants = await w.assistTicket(w.orgA, w.devA1, w.devA1, true);
+    const doesNot = await w.assistTicket(w.orgA, w.devA1, w.devA1, false);
+    const otherWants = await other.assistTicket(other.orgB, other.devB, other.devB, true);
+    const folded = await w.assistTicket(w.orgA, null, w.devA1, true);
+    await w.fold(folded.requestId, doesNot.requestId);
+
+    const system = await setupTestEnvironment({ scope: 'system' });
+    await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, system.user.id));
+
+    // A system caller sees every partner; read only this test's tickets.
+    const mine = new Set([wants.id, doesNot.id, otherWants.id, folded.id]);
+    const pick = (ids: Set<string>) => new Set([...ids].filter((id) => mine.has(id)));
+    const yes = await list(system.token, 'wantsPerson=true&limit=100&sort=newest');
+    expect(yes.status).toBe(200);
+    expect(pick(yes.ids)).toEqual(new Set([wants.id, otherWants.id]));
+    const no = await list(system.token, 'wantsPerson=false&limit=100&sort=newest');
+    expect(pick(no.ids)).toEqual(new Set([doesNot.id, folded.id]));
   }, 120_000);
 });

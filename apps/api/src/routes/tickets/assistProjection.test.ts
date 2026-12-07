@@ -89,12 +89,27 @@ describe('loadAssistBlocks', () => {
 
     expect(blocks.get(T1.id)).toEqual({
       block: {
-        entryPoint: 'chat', wantsPerson: true, blocking: false, ownerDisplayName: 'dlopez',
+        // A folded row's request lives on another ticket, so this ticket wants no person.
+        entryPoint: 'chat', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez',
         deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: true,
       },
       folded: true,
     });
     expect(blocks.has(T2.id)).toBe(false);
+  });
+
+  it('wantsPerson is true only for a live request row that asked for a person (the rule the list filter uses)', async () => {
+    rowsQueue.push([
+      row({ ticketId: T1.id, orgId: T1.orgId, wantsPerson: true, foldedIntoRequestId: null }),
+      row({ ticketId: T2.id, orgId: T2.orgId, wantsPerson: true, foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' }),
+    ]);
+    const blocks = await loadAssistBlocks([T1, T2], {});
+    expect(blocks.get(T1.id)?.block.wantsPerson).toBe(true);
+    expect(blocks.get(T2.id)?.block.wantsPerson).toBe(false);
+    expect(blocks.get(T2.id)?.folded).toBe(true);
+
+    rowsQueue.push([row({ wantsPerson: false, foldedIntoRequestId: null })]);
+    expect((await loadAssistBlocks([T1], {})).get(T1.id)?.block.wantsPerson).toBe(false);
   });
 
   it('ignores a row whose org differs from its ticket', async () => {

@@ -88,7 +88,9 @@ export async function loadAssistBlocks(
     out.set(row.ticketId, {
       block: {
         entryPoint: row.entryPoint,
-        wantsPerson: row.wantsPerson,
+        // The same rule as `wantsPersonCondition`: only a live (unfolded) row
+        // wants a person; a folded row's request continues on another ticket.
+        wantsPerson: row.wantsPerson && row.foldedIntoRequestId === null,
         blocking: row.blocking,
         ownerDisplayName: row.ownerDisplayName,
         deviceHostname: row.deviceHostname,
