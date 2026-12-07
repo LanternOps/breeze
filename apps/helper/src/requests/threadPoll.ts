@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { cancelLiveListReload, liveName, setPolledThread, useRequestsStore } from './requestsStore';
+import { cancelLiveListReload, isLive as liveNow, setPolledThread, useRequestsStore } from './requestsStore';
 import { onWindowShown, windowShowing } from './windowShowing';
 
 /*
@@ -51,7 +51,7 @@ export function startThreadPoll(id: string): () => void {
 
   const isLive = () => {
     const thread = useRequestsStore.getState().thread;
-    return !!thread && thread.request.id === id && liveName(thread.live) !== null;
+    return !!thread && thread.request.id === id && liveNow(thread.live);
   };
   const cadence = () => (failures >= FAILURES_BEFORE_SLOWING || !isLive() ? IDLE_POLL_MS : LIVE_POLL_MS);
   const publish = () => setPolledThread(id, !stopped && !parked);

@@ -668,14 +668,51 @@ describe('a 429 on an answer no longer shown', () => {
   });
 });
 
-describe('one rule for live', () => {
-  it.each([[''], ['   ']])('a name of %j is not live: no line and the 20 second cadence', async (name) => {
+describe('an unnamed technician', () => {
+  it.each([[''], ['   ']])('a name of %j is live: the generic line and the 3 second cadence', async (name) => {
     await openThread(view({ live: { name } }));
-    expect(screen.getByTestId('request-live')).toBeEmptyDOMElement();
-    await advance(19_999);
+    expect(screen.getByTestId('request-live')).toHaveTextContent(/^● A technician is here now\. Replies are live\.$/);
+    expect(screen.getByTestId('request-live').querySelector('bdi')).toBeNull();
+    await advance(2_999);
     expect(polls()).toEqual([]);
     await advance(1);
     expect(polls()).toHaveLength(1);
+  });
+
+  it('the poll owns the thread: an unread update reloads only the list', async () => {
+    await openThread(view({ live: { name: '' } }));
+    await act(async () => useRequestsStore.getState().syncFromUnread());
+    await flush();
+    expect(gets()).toEqual([]);
+    expect(listGets()).toBe(1);
+  });
+
+  it.each([
+    ['open', 'The technician has left. This request is still open.'],
+    ['done', 'The technician has left.'],
+  ] as const)('leaving an %s request shows the generic left line', async (state, text) => {
+    await openThread(view({ live: { name: ' ' }, state }));
+    threadAnswers = [res(200, view({ live: null, state, messages: [] }))];
+    await advance(3_000);
+    expect(screen.getByTestId('request-live')).toHaveTextContent(new RegExp(`^${text.replace(/\./g, '\\.')}$`));
+  });
+
+  it('unnamed then named (and back) is a new line each time', async () => {
+    await openThread(view({ live: { name: '' } }));
+    const status = () => screen.getByTestId('request-live');
+    const first = status().firstElementChild;
+    threadAnswers = [res(200, view({ live: SAM, messages: [] }))];
+    await advance(3_000);
+    expect(status()).toHaveTextContent('Sam Rivera is here now. Replies are live.');
+    expect(status().firstElementChild).not.toBe(first);
+    const named = status().firstElementChild;
+    threadAnswers = [res(200, view({ live: { name: '' }, messages: [] }))];
+    await advance(3_000);
+    expect(status()).toHaveTextContent(/^● A technician is here now\. Replies are live\.$/);
+    expect(status().firstElementChild).not.toBe(named);
+    const unnamed = status().firstElementChild;
+    await advance(6_000); // the same unnamed session: the same line
+    expect(status().firstElementChild).toBe(unnamed);
   });
 });
 

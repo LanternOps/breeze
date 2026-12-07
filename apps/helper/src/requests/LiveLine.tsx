@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { useT } from '../i18n/uiContext';
-import { liveName } from './requestsStore';
+import { isLive, liveName } from './requestsStore';
 
 /*
  * The line above the reply box while a technician is here live, and after
@@ -12,10 +12,11 @@ import { liveName } from './requestsStore';
  * rendered as a text node, isolated for bidi in <bdi>, and capped in CSS.
  */
 
-type Line = { kind: 'here' | 'left'; name: string } | null;
+/** `name` null: a technician with no name to show (the generic wording). */
+type Line = { kind: 'here' | 'left'; name: string | null } | null;
 
 /** Stands in for the name in the translated sentence, so the name can be its own element. */
-const SLOT = '';
+const SLOT = '\uE000';
 
 function withName(text: string, name: string): ReactNode {
   const at = text.indexOf(SLOT);
@@ -33,31 +34,42 @@ function withName(text: string, name: string): ReactNode {
 
 export function LiveLine({ live, closed }: { live: { name: string } | null; closed: boolean }) {
   const t = useT();
+  const present = isLive(live);
   const name = liveName(live);
   const [line, setLine] = useState<Line>(null);
 
   // `here` while someone is live; `left` once they go, until the thread
-  // closes (this view is keyed by request) or a new live session starts.
+  // closes (this view is keyed by request) or a new live session starts. A
+  // change between named and unnamed (or to another name) is a new line.
   useEffect(() => {
     setLine((prev) => {
-      if (name) return prev?.kind === 'here' && prev.name === name ? prev : { kind: 'here', name };
+      if (present) return prev?.kind === 'here' && prev.name === name ? prev : { kind: 'here', name };
       return prev?.kind === 'here' ? { kind: 'left', name: prev.name } : prev;
     });
-  }, [name]);
+  }, [present, name]);
+
+  const here = () =>
+    line?.name
+      ? withName(t('requests.live.here', { name: SLOT }), line.name)
+      : t('requests.live.hereGeneric');
+  const left = () => {
+    if (line?.name) return withName(t(closed ? 'requests.live.leftClosed' : 'requests.live.left', { name: SLOT }), line.name);
+    return t(closed ? 'requests.live.leftClosedGeneric' : 'requests.live.leftGeneric');
+  };
 
   return (
     <div className="ws-request-live" role="status" aria-live="polite" data-testid="request-live">
       {line?.kind === 'here' && (
-        <p className="ws-request-live-line" key={`here:${line.name}`}>
+        <p className="ws-request-live-line" key={`here:${line.name ?? ''}:${line.name === null}`}>
           <span className="ws-request-live-dot" aria-hidden="true">
             ●
           </span>{' '}
-          {withName(t('requests.live.here', { name: SLOT }), line.name)}
+          {here()}
         </p>
       )}
       {line?.kind === 'left' && (
-        <p className="ws-request-live-line ws-request-live-left" key={`left:${line.name}`}>
-          {withName(t(closed ? 'requests.live.leftClosed' : 'requests.live.left', { name: SLOT }), line.name)}
+        <p className="ws-request-live-line ws-request-live-left" key={`left:${line.name ?? ''}:${line.name === null}`}>
+          {left()}
         </p>
       )}
     </div>

@@ -374,10 +374,15 @@ export function cancelLiveListReload(): void {
 }
 
 /**
- * The one rule for "a technician is here": `live` with a name that is not
- * blank. Returns the trimmed name, or null. Used by the line, the poll's
- * cadence and the unread update.
+ * The one rule for "a technician is here": `live` is not null. The name may
+ * be empty (a technician with no name to show). Used by the poll's cadence,
+ * the poll owning the thread and the list throttle.
  */
+export function isLive(live: { name: string } | null | undefined): boolean {
+  return live !== null && live !== undefined && typeof live === 'object';
+}
+
+/** The technician's name for the wording: trimmed, or null when there is none to show. */
 export function liveName(live: { name: string } | null | undefined): string | null {
   const name = typeof live?.name === 'string' ? live.name.trim() : '';
   return name || null;
@@ -395,6 +400,7 @@ function unchanged(shown: RequestThreadView, next: RequestThreadView): boolean {
     next.messages.length === 0 &&
     next.cursor === shown.cursor &&
     next.truncated === shown.truncated &&
+    isLive(next.live) === isLive(shown.live) &&
     liveName(next.live) === liveName(shown.live) &&
     sameFields(next.request, shown.request)
   );
@@ -763,7 +769,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       // the thread view marks what it shows read; only the list is reloaded.
       const shownId = viewingId();
       const shownThread = get().thread;
-      if (shownId && polledId === shownId && shownThread?.request.id === shownId && liveName(shownThread.live)) {
+      if (shownId && polledId === shownId && shownThread?.request.id === shownId && isLive(shownThread.live)) {
         await loadThrottled();
         return;
       }
