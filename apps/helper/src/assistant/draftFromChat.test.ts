@@ -39,20 +39,46 @@ describe('draftFromChat', () => {
     expect(summary).not.toMatch(/Hello|reply|tool/);
   });
 
-  it('cuts the summary at 2,000 characters', () => {
+  it('over 2,000 characters, keeps the newest text and starts with an ellipsis', () => {
     const { summary } = draftFromChat([you('a'.repeat(1_500)), you('b'.repeat(1_500))]);
     expect(summary).toHaveLength(PROPOSAL_SUMMARY_MAX);
-    expect(summary).toBe(`${'a'.repeat(1_500)}\n\n${'b'.repeat(498)}`);
+    // The newest message fits, so it survives whole; the oldest loses its start.
+    expect(summary).toBe(`…${'a'.repeat(497)}\n\n${'b'.repeat(1_500)}`);
   });
 
-  it('never splits a surrogate pair at the cut', () => {
-    // 1,999 units then an emoji (two units) across the 2,000 boundary.
-    const { summary } = draftFromChat([you(`${'x'.repeat(1_999)}😀 tail`)]);
-    expect(summary).toBe('x'.repeat(1_999));
+  it('keeps the end of a single newest message longer than the limit', () => {
+    const { summary } = draftFromChat([you('older'), you(`START${'x'.repeat(2_500)}END`)]);
+    expect(summary).toHaveLength(PROPOSAL_SUMMARY_MAX);
+    expect(summary.startsWith('…x')).toBe(true);
+    expect(summary.endsWith('xEND')).toBe(true);
+    expect(summary).not.toMatch(/START|older/);
+  });
+
+  it('never leaves a blank line after the ellipsis', () => {
+    // The cut falls on the blank line between the two messages.
+    const { summary } = draftFromChat([you('a'.repeat(10)), you('b'.repeat(1_998))]);
+    expect(summary).toBe(`…${'b'.repeat(1_998)}`);
+  });
+
+  it('never begins on the second half of a surrogate pair', () => {
+    // 2,001 units: the cut would start on the emoji's low surrogate.
+    const { summary } = draftFromChat([you(`p\u{1F600}${'x'.repeat(1_998)}`)]);
+    expect(summary).toBe(`…${'x'.repeat(1_998)}`);
     expect(summary.length).toBeLessThanOrEqual(PROPOSAL_SUMMARY_MAX);
-    // An emoji that fits whole is kept.
-    const fits = draftFromChat([you(`${'x'.repeat(1_998)}😀 tail`)]).summary;
-    expect(fits).toBe(`${'x'.repeat(1_998)}😀`);
+    // An emoji whose two halves both fit is kept.
+    const fits = draftFromChat([you(`pp\u{1F600}${'x'.repeat(1_997)}`)]).summary;
+    expect(fits).toBe(`…\u{1F600}${'x'.repeat(1_997)}`);
+  });
+
+  it('ignores proposal and tool rows', () => {
+    const messages = [
+      { role: 'request_proposal', content: 'proposal row' },
+      { role: 'tool_use', content: 'tool row' },
+      you('Printer offline'),
+      { role: 'tool_use', content: 'later tool row' },
+      { role: 'request_proposal', content: 'later proposal' },
+    ];
+    expect(draftFromChat(messages)).toEqual({ subject: 'Printer offline', summary: 'Printer offline' });
   });
 
   it('keeps the subject within the proposal limit when it is written in astral characters', () => {
