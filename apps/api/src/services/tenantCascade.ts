@@ -759,6 +759,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // W03 Task 12 (#6859): org-scoped, no device_id — the retirement recovery
   // outbox survives device-delete cascades by design; see hardwareHealth/retirementOutbox.ts.
   'hardware_alert_retirement_outbox',
+  'helper_principal_tokens',
   'huntress_agents',
   'huntress_incidents',
   'huntress_integrations',

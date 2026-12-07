@@ -139,6 +139,8 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'topology_node_bindings',
   // Learned networks (#12369 W01a): device memberships; also ON DELETE CASCADE from devices.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04); also ON DELETE CASCADE from devices.
+  'helper_principal_tokens',
   'topology_device_presence',
   'topology_device_presence_days',
   'bare_metal_recoveries',

@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, real, bigint, date, primaryKey, index, unique, uniqueIndex, foreignKey, check } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, smallint, real, bigint, date, primaryKey, index, unique, uniqueIndex, foreignKey, check } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { ipClassEnum, organizations, partners, sites } from './orgs';
 import { users } from './users';
@@ -306,6 +306,14 @@ export const devices = pgTable('devices', {
   // every main and parked heartbeat. Not reset at the install boundary: the
   // new install reports its own at enroll.
   rebindProtocolVersion: integer('rebind_protocol_version').notNull().default(0),
+  // Breeze Assist per-person credentials (#13240 W04): 1 = the agent mints a
+  // per-person credential for each verified Assist session. Non-sticky,
+  // rewritten every beat. Reset to 0 at the install boundary.
+  assistPrincipalProtocolVersion: smallint('assist_principal_protocol_version').notNull().default(0),
+  // Set once, by the first heartbeat that reports protocol 1 inside an enabled
+  // rollout (services/assistRollout.ts). Never cleared: from then on the
+  // personal Assist routes require a per-person credential on this device.
+  assistIdentityEnforcedAt: timestamp('assist_identity_enforced_at', { withTimezone: true }),
   // Revocation-lease capability. 1 = this agent build renews a per-session
   // revocation lease over the command WebSocket and stops the desktop stream
   // when the lease is revoked or expires past its grace window. 0 (default,

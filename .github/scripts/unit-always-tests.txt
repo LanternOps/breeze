@@ -578,6 +578,7 @@ apps/api/src/services/connectionHealth/sources/fixLinks.contract.test.ts
 apps/api/src/services/connectionHealth/sources/webhook.test.ts
 apps/api/src/services/controlPlaneBlockHealth.test.ts
 apps/api/src/services/corsPolicy.test.ts
+apps/api/src/services/deviceGroupRuleValues.test.ts
 apps/api/src/services/deviceHardwareColumns.test.ts
 apps/api/src/services/deviceInstallBoundary/orgMoveParity.test.ts
 apps/api/src/services/deviceNoteWriteCallers.contract.test.ts

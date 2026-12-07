@@ -121,12 +121,12 @@ describe('loadTicketWorkRunForTicket', () => {
   it('returns AiRunCard\'s polled subset with the caller\'s own approval row on each intent', async () => {
     h.rows = [{ id: RUN, orgId: ORG, status: 'awaiting_approval', summary: 'Spooler stopped', costCents: 12, computeCents: null }];
     h.progress.mockResolvedValue([{ kind: 'tool', at: 'x' }]);
-    h.intents.mockResolvedValue([{ id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null, actionLabel: 'Restart', approvalRequestId: 'ar-1' }]);
+    h.intents.mockResolvedValue([{ id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null, actionLabel: 'Restart', approvalRequestId: 'ar-1', riskSummary: 'Restarts the Spooler service' }]);
     const dto = await loadTicketWorkRunForTicket({ orgId: ORG, ticketId: T, runId: RUN, ...caller });
     expect(dto).toEqual({
       id: RUN, status: 'awaiting_approval', summary: 'Spooler stopped', costCents: 12, computeCents: 0,
       artifacts: [], progress: [{ kind: 'tool', at: 'x' }], profile: 'ticket_work',
-      intents: [{ id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null, actionLabel: 'Restart', approvalRequestId: 'ar-1' }],
+      intents: [{ id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null, actionLabel: 'Restart', approvalRequestId: 'ar-1', riskSummary: 'Restarts the Spooler service' }],
     });
     expect(h.intents).toHaveBeenCalledWith({ runId: RUN, runOrgId: ORG, userId: 'u-1', orgCondition: undefined });
     expect(h.progress).toHaveBeenCalledWith(RUN);

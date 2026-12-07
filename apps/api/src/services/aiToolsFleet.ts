@@ -6,8 +6,9 @@
  * Each tool wraps existing DB schema and service logic with org-scoped isolation.
  */
 
-import { ERROR_CODES } from '@breeze/shared';
-import { findPartnerGroupRefs } from './groupFilterRefs';
+import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
+import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
+import type { FilterConditionGroup } from './filterEngine';
 import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY } from './deviceGroupOwnership';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { reportRunOwnerColumns } from './reportRunOwner';
@@ -1894,7 +1895,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           name: { type: 'string', description: 'Group name (for create/update)' },
           type: { type: 'string', enum: ['static', 'dynamic'], description: 'Group type (for create/list filter)' },
           siteId: { type: 'string', description: 'Site UUID filter (for list) or scope (for create)' },
-          filterConditions: { type: 'object', description: 'Dynamic filter conditions (for create/update/preview)' },
+          filterConditions: { type: ['object', 'null'], description: 'Dynamic filter conditions (create/update/preview). Update: null clears the rule; required for a dynamic group with no rule; refused for a static group' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'Device UUIDs (for add_devices/remove_devices)' },
           limit: { type: 'number', description: 'Max results (default 25, max 200)' },
           orgId: {
@@ -2085,19 +2086,23 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (deviceSiteDenied(auth, (input.siteId as string) ?? null)) {
           return JSON.stringify({ error: 'Access denied: cannot create a group in a site outside your access' });
         }
-        if ((await findPartnerGroupRefs(input.filterConditions)).length > 0) {
-          return JSON.stringify({ error: 'Organization groups cannot reference partner-wide device groups',
-            code: ERROR_CODES.PARTNER_GROUP_FILTER_UNSUPPORTED });
+        // Exact-device axis (#6096 I2), as on update: a rule decides FUTURE
+        // membership, so a device-restricted caller cannot write one.
+        if (auth.allowedDeviceIds && input.filterConditions !== undefined && input.filterConditions !== null) {
+          return JSON.stringify({ error: DEVICE_SCOPE_FLEET_DENIED_MESSAGE });
         }
-        const [group] = await db.insert(deviceGroups).values({
+        // The API's save path: the rule is checked, its field list stored and
+        // membership evaluated exactly as `POST /groups` does.
+        const saved = await createOrgDeviceGroup({
           orgId: groupOrgId,
           name: input.name as string,
-          type: (input.type as 'static' | 'dynamic') ?? 'static',
-          siteId: (input.siteId as string) ?? null,
-          filterConditions: (input.filterConditions as Record<string, unknown>) ?? null,
-        }).returning();
+          type: (input.type as 'static' | 'dynamic' | undefined) ?? 'static',
+          siteId: typeof input.siteId === 'string' ? input.siteId : undefined,
+          filterConditions: (input.filterConditions as FilterConditionGroup | null | undefined) ?? null,
+        });
+        if (!saved.ok) return JSON.stringify(saved.refusal.body);
 
-        return JSON.stringify({ success: true, groupId: group?.id, name: group?.name });
+        return JSON.stringify({ success: true, groupId: saved.group.id, name: saved.group.name, deviceCount: saved.deviceCount });
       }
 
       if (action === 'update') {
@@ -2120,16 +2125,29 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ error: DEVICE_SCOPE_FLEET_DENIED_MESSAGE });
         }
 
-        if ((await findPartnerGroupRefs(input.filterConditions)).length > 0) {
-          return JSON.stringify({ error: 'Organization groups cannot reference partner-wide device groups',
-            code: ERROR_CODES.PARTNER_GROUP_FILTER_UNSUPPORTED });
+        // The assistant does not change a group's type, so a rule for a static
+        // group would never be in effect, and null would remove nothing that
+        // its approval text says leaves: any filterConditions is refused.
+        if (existing.type !== 'dynamic' && input.filterConditions !== undefined) {
+          return JSON.stringify({ error: STATIC_GROUP_RULE_REFUSAL });
         }
-        const updates: Record<string, unknown> = { updatedAt: new Date() };
-        if (typeof input.name === 'string') updates.name = input.name;
-        if (input.filterConditions) updates.filterConditions = input.filterConditions;
+        // Every save of a dynamic group with no rule removes the rows a former
+        // rule added, so an update that leaves the rule out would do more than
+        // its approval text says: the assistant must send filterConditions.
+        if (input.filterConditions === undefined && isRuleLessDynamicGroup(existing.type, existing.filterConditions)) {
+          return JSON.stringify({ error: RULE_LESS_GROUP_UPDATE_REFUSAL });
+        }
 
-        await db.update(deviceGroups).set(updates).where(eq(deviceGroups.id, existing.id));
-        return JSON.stringify({ success: true, message: `Group "${existing.name}" updated` });
+        // The API's save path: `filterConditions: null` clears the rule, and the
+        // field list and membership follow the saved rule as `PATCH /groups/:id`.
+        const saved = await updateOrgDeviceGroup({ ...existing, orgId: existing.orgId }, {
+          ...(typeof input.name === 'string' ? { name: input.name } : {}),
+          ...(input.filterConditions !== undefined
+            ? { filterConditions: input.filterConditions as FilterConditionGroup | null }
+            : {}),
+        }, { groupVisible: (group) => !deviceSiteDenied(auth, group.siteId) });
+        if (!saved.ok) return JSON.stringify(saved.refusal.body);
+        return JSON.stringify({ success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount });
       }
 
       if (action === 'delete') {

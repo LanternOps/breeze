@@ -512,6 +512,9 @@ export const heartbeatSchema = z.object({
     // persisted. Support contact is negotiated independently.
     promptIdentityProtocolVersion: z.number().int().positive().optional().catch(undefined),
     promptIdentitySupportVersion: z.number().int().positive().optional().catch(undefined),
+    // #13240 — the agent can deliver a per-person Assist credential to a
+    // capable Assist build. Same tolerant contract; anything but exactly 1 is 0.
+    assistPrincipalProtocolVersion: z.number().int().optional().catch(undefined),
     // #8318 wave 1b — the bounded rebind (reinstall reattach, §6.2). Recorded
     // non-sticky on every main and parked beat; 1 makes the device eligible to
     // be the source of a reattach and to receive the signed `rebind`
