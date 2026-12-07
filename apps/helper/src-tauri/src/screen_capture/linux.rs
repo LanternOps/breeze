@@ -4,10 +4,13 @@
 //! the screenshot where the person points: an area, a window or a screen.
 //! Assist sees only the answer: a URI naming the file the desktop saved.
 //!
-//! - **Available** means the session bus has a Screenshot portal at
-//!   version 2 or later (where `interactive` exists). The frontend reports
-//!   version 1 when no backend implements the interface, so an older or
-//!   missing backend reads as unavailable.
+//! - **Available** means the portal front end on the session bus exports
+//!   the Screenshot interface at version 2 or later, the version where the
+//!   `interactive` option is supported. A missing interface is reported by
+//!   ashpd as "portal not found" (no backend implements it), and any other
+//!   failure to read the version as version 1: both read as unavailable. The
+//!   portal may be D-Bus activated on first use, so a probe that runs out of
+//!   time is tried once more after a short pause (`probe_twice`).
 //! - **Parent window.** The dialog is parented to the Assist window: its X11
 //!   id, or on Wayland a handle exported through GTK's xdg-foreign support
 //!   and un-exported when the request ends. GTK is reached through its C
@@ -31,8 +34,10 @@ use tokio::sync::oneshot;
 
 use super::{PortalEnd, CAPTURE_DEADLINE};
 
-/// How long the probe may take: the picker waits on it to show the button.
+/// How long one probe may take: the picker waits on it to show the button.
 const PROBE_DEADLINE: Duration = Duration::from_secs(3);
+/// The pause before the one retry of a probe that ran out of time.
+const PROBE_RETRY_PAUSE: Duration = Duration::from_secs(2);
 /// Connecting and reading the portal's version before the dialog opens.
 const SETUP_DEADLINE: Duration = Duration::from_secs(5);
 /// Waiting for GTK to export the Wayland handle.
@@ -46,16 +51,15 @@ async fn screenshot_version(conn: Connection) -> Option<u32> {
 }
 
 pub(super) async fn available() -> bool {
-    super::with_deadline(
-        async {
-            let conn = Connection::session().await.ok()?;
-            screenshot_version(conn).await
+    super::probe_twice(
+        || async {
+            let Ok(conn) = Connection::session().await else { return false };
+            screenshot_version(conn).await.is_some_and(|v| v >= 2)
         },
         PROBE_DEADLINE,
+        PROBE_RETRY_PAUSE,
     )
     .await
-    .flatten()
-    .is_some_and(|v| v >= 2)
 }
 
 /// How an ashpd error ends the request.
@@ -279,7 +283,14 @@ impl Parent {
         let w = window.clone();
         if window
             .run_on_main_thread(move || {
-                let _ = tx.send(start_export(&w));
+                // If the waiter below already gave up, nobody will undo a
+                // Wayland export: undo it here, at once.
+                super::deliver_or_undo(
+                    start_export(&w),
+                    tx,
+                    |started| matches!(started, Started::Wayland(_)),
+                    || unexport(&w),
+                );
             })
             .is_err()
         {

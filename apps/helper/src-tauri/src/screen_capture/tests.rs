@@ -170,6 +170,7 @@ impl<R: std::io::Read> std::io::Read for CountingReader<R> {
 mod files {
     use super::*;
     use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
 
     fn dir() -> PathBuf {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -217,8 +218,19 @@ mod files {
         let fifo = d.join("Screenshot.png");
         let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        // A FIFO with no writer would block a plain open; this returns.
-        assert_eq!(read_capture(&fifo, 1024), Err(ReadRefusal::NotRegular));
+        // A FIFO with no writer would block a plain open. The open runs on
+        // its own thread, so a regression fails here instead of hanging.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_capture(&path, 1024));
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(5));
+        // Unblock a stuck open (if any) before asserting, so the thread ends.
+        if got.is_err() {
+            let _ = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&fifo);
+        }
+        assert_eq!(got, Ok(Err(ReadRefusal::NotRegular)), "the FIFO open must not block");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -433,4 +445,161 @@ fn nothing_here_logs_a_path_or_image_bytes() {
             assert!(!src.contains(needle), "{needle}");
         }
     }
+}
+
+// ── The lock file changes only what ashpd needs ─────────────────────────
+
+#[test]
+fn dirs_sys_keeps_mains_windows_sys() {
+    let lock = include_str!("../../Cargo.lock");
+    let start = lock.find("[[package]]\nname = \"dirs-sys\"\n").expect("dirs-sys is locked");
+    let block = &lock[start..];
+    let block = &block[..block[1..].find("[[package]]").map_or(block.len(), |i| i + 1)];
+    assert!(block.contains("\n \"windows-sys 0.61.2\",\n"), "{block}");
+}
+
+// ── A Wayland export that outlives its waiter is undone ────────────────
+
+#[test]
+fn a_result_whose_waiter_is_waiting_is_delivered_and_kept() {
+    let (tx, mut rx) = tokio::sync::oneshot::channel::<u8>();
+    let undone = std::cell::Cell::new(false);
+    deliver_or_undo(7, tx, |_| true, || undone.set(true));
+    assert_eq!(rx.try_recv(), Ok(7));
+    assert!(!undone.get());
+}
+
+#[test]
+fn a_result_whose_waiter_gave_up_is_undone_at_once() {
+    let (tx, rx) = tokio::sync::oneshot::channel::<u8>();
+    drop(rx);
+    let undone = std::cell::Cell::new(false);
+    deliver_or_undo(7, tx, |v| *v == 7, || undone.set(true));
+    assert!(undone.get(), "an export nobody will un-export is undone here");
+}
+
+#[test]
+fn a_result_with_nothing_to_undo_is_simply_dropped() {
+    let (tx, rx) = tokio::sync::oneshot::channel::<u8>();
+    drop(rx);
+    let undone = std::cell::Cell::new(false);
+    deliver_or_undo(7, tx, |_| false, || undone.set(true));
+    assert!(!undone.get());
+}
+
+// ── The file read has a deadline ────────────────────────────────────────
+
+#[test]
+fn the_read_deadline_is_ten_seconds() {
+    assert_eq!(READ_DEADLINE, std::time::Duration::from_secs(10));
+}
+
+#[tokio::test]
+async fn a_read_that_blocks_past_its_deadline_fails_and_releases_the_turn() {
+    let gate = CaptureGate::new();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let started = std::time::Instant::now();
+    let out = capture_with(
+        &gate,
+        async { PortalEnd::Picked("file:///tmp/Screenshot.png".into()) },
+        move |_| {
+            let _ = wait.recv(); // blocks until the test lets it go
+            Ok(png_head(4, 4))
+        },
+        std::time::Duration::from_millis(100),
+    )
+    .await;
+    assert_eq!(out, CaptureOutcome::Failed);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(gate.begin().is_some(), "the capture turn is released");
+    // The late result has nowhere to go: it is discarded.
+    release.send(()).unwrap();
+}
+
+#[tokio::test]
+async fn a_read_within_its_deadline_gives_the_image() {
+    let gate = CaptureGate::new();
+    let out = capture_with(
+        &gate,
+        async { PortalEnd::Picked("file:///tmp/Screenshot.png".into()) },
+        |_| Ok(png_head(4, 4)),
+        std::time::Duration::from_secs(5),
+    )
+    .await;
+    assert!(matches!(out, CaptureOutcome::Image { .. }), "{out:?}");
+    assert!(gate.begin().is_some());
+}
+
+#[tokio::test]
+async fn a_second_capture_while_the_portal_is_open_is_busy() {
+    let gate = CaptureGate::new();
+    let (answer, portal) = tokio::sync::oneshot::channel::<PortalEnd>();
+    let first = capture_with(
+        &gate,
+        async move { portal.await.unwrap_or(PortalEnd::Broken) },
+        |_| Ok(png_head(4, 4)),
+        std::time::Duration::from_secs(5),
+    );
+    tokio::pin!(first);
+    assert!(futures_util::poll!(first.as_mut()).is_pending());
+    let second = capture_with(&gate, async { PortalEnd::Cancelled }, |_| Ok(vec![]), std::time::Duration::from_secs(5)).await;
+    assert_eq!(second, CaptureOutcome::Busy);
+    answer.send(PortalEnd::Cancelled).unwrap();
+    assert_eq!(first.await, CaptureOutcome::Cancelled);
+}
+
+// ── The probe survives a cold portal start ──────────────────────────────
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_that_times_out_once_is_tried_again_once() {
+    let calls = std::cell::Cell::new(0);
+    let yes = probe_twice(
+        || {
+            calls.set(calls.get() + 1);
+            let first = calls.get() == 1;
+            async move {
+                if first {
+                    std::future::pending::<bool>().await
+                } else {
+                    true
+                }
+            }
+        },
+        std::time::Duration::from_secs(3),
+        std::time::Duration::from_secs(2),
+    )
+    .await;
+    assert!(yes);
+    assert_eq!(calls.get(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_that_answers_is_not_retried_and_the_retry_is_bounded() {
+    let calls = std::cell::Cell::new(0);
+    let no = probe_twice(
+        || {
+            calls.set(calls.get() + 1);
+            async { false }
+        },
+        std::time::Duration::from_secs(3),
+        std::time::Duration::from_secs(2),
+    )
+    .await;
+    assert!(!no);
+    assert_eq!(calls.get(), 1, "a plain no is final");
+
+    let calls = std::cell::Cell::new(0);
+    let started = tokio::time::Instant::now();
+    let never = probe_twice(
+        || {
+            calls.set(calls.get() + 1);
+            std::future::pending::<bool>()
+        },
+        std::time::Duration::from_secs(3),
+        std::time::Duration::from_secs(2),
+    )
+    .await;
+    assert!(!never);
+    assert_eq!(calls.get(), 2, "one retry, no more");
+    assert_eq!(started.elapsed(), std::time::Duration::from_secs(8));
 }

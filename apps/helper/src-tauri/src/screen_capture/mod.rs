@@ -48,6 +48,8 @@ pub(crate) const MAX_PIXELS: u64 = 100_000_000;
 pub(crate) const CAPTURE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// How long the desktop dialog may stay open before Assist ends the request.
 pub(crate) const CAPTURE_DEADLINE: Duration = Duration::from_secs(120);
+/// How long reading the portal's file may take (open, fstat, read).
+pub(crate) const READ_DEADLINE: Duration = Duration::from_secs(10);
 
 /// What `capture_screen` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -296,6 +298,61 @@ pub(crate) async fn with_deadline<F: std::future::Future>(fut: F, limit: Duratio
     tokio::time::timeout(limit, fut).await.ok()
 }
 
+/// Hand `value` to its waiter. When the waiter has gone (it gave up at its
+/// deadline) and `value` holds something to undo (a Wayland export nobody
+/// will un-export), `undo` runs at once.
+pub(crate) fn deliver_or_undo<T>(
+    value: T,
+    tx: tokio::sync::oneshot::Sender<T>,
+    needs_undo: impl FnOnce(&T) -> bool,
+    undo: impl FnOnce(),
+) {
+    if let Err(value) = tx.send(value) {
+        if needs_undo(&value) {
+            undo();
+        }
+    }
+}
+
+/// One capture: take the turn (or answer `busy`), wait for the portal, then
+/// read the file on a blocking thread for at most `read_limit`. A read past
+/// its deadline is `failed`; its late result is dropped with the task's
+/// handle. The turn is released when this returns, on every path.
+pub(crate) async fn capture_with<P, R>(
+    gate: &CaptureGate,
+    portal: P,
+    read: R,
+    read_limit: Duration,
+) -> CaptureOutcome
+where
+    P: std::future::Future<Output = PortalEnd>,
+    R: FnOnce(&Path) -> Result<Vec<u8>, ReadRefusal> + Send + 'static,
+{
+    let Some(_turn) = gate.begin() else {
+        return CaptureOutcome::Busy;
+    };
+    let end = portal.await;
+    let task = tokio::task::spawn_blocking(move || outcome_for(end, read));
+    match with_deadline(task, read_limit).await {
+        Some(Ok(outcome)) => outcome,
+        _ => CaptureOutcome::Failed,
+    }
+}
+
+/// Ask `attempt` within `limit`; if it timed out (a portal still starting on
+/// first use), wait `pause` and ask once more. A plain answer is final.
+pub(crate) async fn probe_twice<F, Fut>(mut attempt: F, limit: Duration, pause: Duration) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    if let Some(answer) = with_deadline(attempt(), limit).await {
+        return answer;
+    }
+    tokio::time::sleep(pause).await;
+    with_deadline(attempt(), limit).await.unwrap_or(false)
+}
+
 /// The portal's AvailableTargets bits (1 screen, 2 window, 4 area, 8 active
 /// window): ask for the area and window choices the portal offers, or leave
 /// the choice to the dialog when it offers neither.
@@ -360,18 +417,17 @@ pub(crate) async fn capture_screen(window: tauri::WebviewWindow) -> CaptureOutco
     {
         return CaptureOutcome::Unavailable;
     }
-    let Some(_turn) = GATE.begin() else {
-        return CaptureOutcome::Busy;
-    };
     #[cfg(target_os = "linux")]
     {
-        let end = linux::capture(&window).await;
-        // The file is read off the async runtime: it is blocking I/O.
-        tauri::async_runtime::spawn_blocking(move || {
-            outcome_for(end, |path| read_capture(path, CAPTURE_MAX_BYTES))
-        })
+        // The file is read off the async runtime (blocking I/O), bounded by
+        // READ_DEADLINE.
+        capture_with(
+            &GATE,
+            linux::capture(&window),
+            |path| read_capture(path, CAPTURE_MAX_BYTES),
+            READ_DEADLINE,
+        )
         .await
-        .unwrap_or(CaptureOutcome::Failed)
     }
     #[cfg(not(target_os = "linux"))]
     {
