@@ -390,4 +390,15 @@ describe('HelperTab — Assist', () => {
     expect(screen.queryByText('Request Support')).toBeNull();
     expect(screen.queryByText('Device Info')).toBeNull();
   });
+
+  it('describes what the two switches do today', () => {
+    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
+    // Requests drives the Request Support item in the Assist icon menu; the
+    // Requests tab does not exist yet.
+    const requests = screen.getByText(/Request Support/);
+    expect(requests.textContent).not.toMatch(/Requests tab/);
+    // This computer hides the tab, not the contact card on Home.
+    const computer = screen.getByText(/This computer tab in Assist/);
+    expect(computer.textContent).not.toMatch(/contact/i);
+  });
 });
