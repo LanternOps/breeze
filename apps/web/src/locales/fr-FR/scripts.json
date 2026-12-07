@@ -763,7 +763,9 @@
         "tooManyTargets": "Ces groupes représentent {{count}} appareils, au-delà de la limite de {{max}} par exécution. Désélectionnez un groupe ou scindez l'exécution.",
         "perGroup": "Appareils par groupe : {{groups}}.",
         "groupNotFound": "{{count}} groupe(s) sélectionné(s) n'existent plus ou ne sont pas accessibles. Rechargez la liste et réessayez.",
-        "noTargets": "Les groupes sélectionnés ne contiennent aucun appareil que cette exécution puisse cibler ; rien n'a été exécuté."
+        "noTargets": "Les groupes sélectionnés ne contiennent aucun appareil que cette exécution puisse cibler ; rien n'a été exécuté.",
+        "partnerGroupNeedsAllOrgs": "Pour exécuter un script sur un groupe d'appareils à l'échelle du partenaire, vous devez avoir accès à toutes les organisations du partenaire.",
+        "partnerGroupNotForThisRun": "Les groupes d'appareils à l'échelle du partenaire ne peuvent pas être utilisés pour cette exécution."
       }
     }
   },

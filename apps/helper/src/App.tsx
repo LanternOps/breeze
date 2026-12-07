@@ -3,6 +3,7 @@ import { useChatStore } from './stores/chatStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
 import AppShell from './components/shell/AppShell';
 import { useT } from './i18n/uiContext';
+import { installDropGuard } from './shell/dropGuard';
 
 export default function App() {
   const {
@@ -14,6 +15,9 @@ export default function App() {
   const t = useT();
   const workspaceAvailable = useWorkspaceStore((s) => s.available);
   const probeWorkspace = useWorkspaceStore((s) => s.probe);
+
+  // Drops never navigate the window, on any screen (shell/dropGuard.ts).
+  useEffect(() => installDropGuard(), []);
 
   useEffect(() => {
     initialize();
