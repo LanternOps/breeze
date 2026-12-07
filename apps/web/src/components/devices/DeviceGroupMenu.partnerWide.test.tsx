@@ -161,7 +161,8 @@ describe('Make partner-wide', () => {
     await openOn('g-org');
     fireEvent.click(screen.getByTestId('device-group-menu-make-partner-wide'));
     fireEvent.click(await screen.findByTestId('make-partner-wide-confirm-button'));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    // The server's reason, not only the generic failure.
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Partner-wide groups require a dynamic filter' })));
     expect(screen.getByTestId('make-partner-wide-confirm')).toBeInTheDocument();
   });
 });

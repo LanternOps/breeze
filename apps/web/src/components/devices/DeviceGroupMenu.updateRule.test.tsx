@@ -187,7 +187,8 @@ describe('changing an opened group\'s rule', () => {
     await editRuleThenChange('g-org');
     await openUpdateConfirm();
     fireEvent.click(screen.getByTestId('update-group-confirm-button'));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    // The server's reason, not only the generic failure.
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Invalid filter conditions' })));
     expect(screen.getByTestId('update-group-confirm')).toBeInTheDocument();
     expect(onApply).not.toHaveBeenCalledWith({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-org' }] });
   });

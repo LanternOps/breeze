@@ -57,6 +57,14 @@ describe('parseMenuGroups', () => {
     expect(group).toMatchObject({ id: 'p-1', ownerScope: 'partner', filterConditions: null, evaluation: null, createdByMe: false, redacted: true });
   });
 
+  it('does not read a partner group with no rule as redacted while it carries an evaluation', () => {
+    const [group] = parseMenuGroups({
+      data: [{ ...wireGroup, id: 'p-2', orgId: null, partnerId: 'partner-1', ownerScope: 'partner', filterConditions: null, createdByMe: false }],
+    });
+    expect(group).toMatchObject({ id: 'p-2', ownerScope: 'partner', filterConditions: null, redacted: false });
+    expect(group!.evaluation).not.toBeNull();
+  });
+
   it('treats a missing createdByMe as false and drops rows with no id or name', () => {
     const { createdByMe: _dropped, ...older } = wireGroup;
     const groups = parseMenuGroups({ data: [older, { id: 'x' }, null, 'junk'] });
