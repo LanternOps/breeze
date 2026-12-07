@@ -132,7 +132,7 @@ describe('normalizeRunScriptGroupTarget', () => {
   });
 
   it('reports the partner-group refusal as its own outcome and preserves its message', async () => {
-    const error = `Partner-wide device groups can only be targeted by partner configuration policies (${GROUP})`;
+    const error = `Partner-wide device groups cannot be used as a target here (${GROUP})`;
     mocks.resolveScriptRunTargets.mockResolvedValueOnce({
       ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error, groupIds: [GROUP],
     });
@@ -144,7 +144,7 @@ describe('normalizeRunScriptGroupTarget', () => {
     // #13193 — only POST /scripts/:id/execute passes `partnerGroups`; the AI
     // path keeps its approval step and its one-organization rule, so a
     // partner group still answers group_target_partner_unsupported here.
-    const error = `Partner-wide device groups can only be targeted by partner configuration policies (${GROUP})`;
+    const error = `Partner-wide device groups cannot be used as a target here (${GROUP})`;
     mocks.resolveScriptRunTargets.mockResolvedValueOnce({
       ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error, groupIds: [GROUP],
     });

@@ -366,7 +366,7 @@ describe('POST /scripts/:id/execute — group target (#8598)', () => {
   it('returns 400 PARTNER_GROUP_TARGET_UNSUPPORTED without dispatching', async () => {
     resolveScriptRunTargetsMock.mockResolvedValueOnce({
       ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
-      error: 'Partner-wide device groups can only be targeted by partner configuration policies', groupIds: [G1],
+      error: 'Partner-wide device groups cannot be used as a target here', groupIds: [G1],
     });
     const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post({ target: { type: 'groups', groupIds: [G1] } }));
     expect(res.status).toBe(400);
