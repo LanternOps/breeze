@@ -5,7 +5,9 @@
  * Partner P has organizations A and B; partner Q has organization C. Proves:
  *  - a partner-wide automation on one of P's groups resolves the group's
  *    stored members in A and B, and nothing else;
- *  - a member moved to an organization of another partner drops out;
+ *  - a member moved to an organization of another partner drops out, and a
+ *    stored membership in the partner's Quick Support organization is not run;
+ *  - restricted to one device, exactly that device resolves;
  *  - a group the execution-target gate refuses (its own rules, or a group its
  *    rules reference) resolves no devices and fails the run visibly, with the
  *    gate's warning and one audit entry against no organization (as a
@@ -228,6 +230,36 @@ describe('a partner-wide automation on its partner\'s group', () => {
     expect((await storedRun(run.id)).status).toBe('failed');
   });
 
+  it('a stored membership in an organization that is not an owner organization (Quick Support) is not run', async () => {
+    const quickSupport = await createOrganization({ partnerId: f.partnerId, type: 'quick_support' });
+    const siteQ = await createSite({ orgId: quickSupport.id });
+    const q1 = await createDevice({ orgId: quickSupport.id, siteId: siteQ!.id });
+    await getTestDb().execute(sql`
+      INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
+      VALUES (${q1.id}, ${f.gPartner}, ${quickSupport.id}, 'dynamic_rule')
+    `);
+    const automation = await partnerWide(f.gPartner);
+
+    const r = await asSystem(() => resolveAutomationTargetsDetailed(automation));
+
+    expect(r).toEqual({ deviceIds: expect.any(Array), warnings: [], problems: [] });
+    expect([...r.deviceIds].sort()).toEqual([f.a1, f.b1].sort());
+  });
+
+  it('restricted to one device, resolves exactly that device among two stored members, and nothing for a non-member', async () => {
+    // Two members in the same organization, so narrowing the owner organizations alone cannot drop a2.
+    const gTwo = await seedPartnerGroup(f.partnerId, all(rule('osType', 'equals', 'windows')), ['osType'], [
+      { deviceId: f.a1, orgId: f.orgA }, { deviceId: f.a2, orgId: f.orgA },
+    ]);
+    const automation = await partnerWide(gTwo);
+
+    const member = await asSystem(() => resolveAutomationTargetsDetailed(automation, { onlyDevice: { deviceId: f.a1, orgId: f.orgA } }));
+    expect(member).toEqual({ deviceIds: [f.a1], warnings: [], problems: [] });
+
+    const nonMember = await asSystem(() => resolveAutomationTargetsDetailed(automation, { onlyDevice: { deviceId: f.b1, orgId: f.orgB } }));
+    expect(nonMember).toEqual({ deviceIds: [], warnings: [], problems: [] });
+  });
+
   it('a membership is read only from stored rows: a device the rules would match but that holds no row is not run', async () => {
     const automation = await partnerWide(f.gPartner);
     // a2 is windows, as the group's rule asks, but no evaluation stored it as a member.
@@ -274,14 +306,21 @@ describe('a partner group the execution-target gate refuses', () => {
     for (const row of audits) expect(row.details).toMatchObject({ causeGroupId: f.gRefused });
   });
 
-  it('beside an accepted group: runs on the accepted group\'s members, with the warning', async () => {
-    const automation = await partnerWide(f.gPartner, f.gRefused);
+  it('beside an accepted group: runs on the accepted group\'s members only, with the warning', async () => {
+    // The refused group has its own member (a2), which the accepted group does not hold.
+    const gRefusedA2 = await seedPartnerGroup(f.partnerId, all(rule('hostname', 'contains', 'host')), ['hostname'], [
+      { deviceId: f.a2, orgId: f.orgA },
+    ]);
+    const automation = await partnerWide(f.gPartner, gRefusedA2);
 
     const r = await asSystem(() => resolveAutomationTargetsDetailed(automation));
 
     expect([...r.deviceIds].sort()).toEqual([f.a1, f.b1].sort());
+    expect(r.deviceIds).not.toContain(f.a2);
     expect(r.problems).toEqual([]);
-    expect(r.warnings).toEqual([expect.stringContaining(f.gRefused)]);
+    expect(r.warnings).toEqual([expect.stringContaining(gRefusedA2)]);
+    const { targetDeviceIds } = await asSystem(() => createAutomationRunRecord({ automation, triggeredBy: 'manual:test' }));
+    expect([...targetDeviceIds].sort()).toEqual([f.a1, f.b1].sort());
   });
 });
 

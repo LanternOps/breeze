@@ -149,16 +149,6 @@ describe('resolvePartnerAutomationGroupTargets', () => {
     expect(resolveMock).not.toHaveBeenCalled();
   });
 
-  it('a one-device resolution reports "not a member", never "no members"', async () => {
-    queueReads([{ id: G1, orgId: null, partnerId: P1 }], []);
-    resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
-
-    const r = await resolvePartnerAutomationGroupTargets({
-      partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => ['org-a'], onlyDeviceId: 'a2',
-    });
-
-    expect(r).toEqual({ deviceIds: [], warnings: [], problems: [] });
-  });
   it('the owner check reads only groups with no organization of the automation\'s partner', async () => {
     queueReads([{ id: G1, orgId: null, partnerId: P1 }]);
     resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
