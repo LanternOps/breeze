@@ -126,6 +126,15 @@ describe('useGroupRefresh', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it('tells the user to finish MFA when Refresh is answered 403 MFA_REQUIRED', async () => {
+    mockFetch.mockResolvedValue(response({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403));
+    const { result } = renderHook(() => useGroupRefresh(vi.fn()));
+    await act(async () => { await result.current.refresh(group); });
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: i18n.t('devices:devicesPage.toasts.mfaRequired') }));
+    expect(result.current.refreshingIds.has('g')).toBe(false);
+  });
+
   it('shows the server message on 503', async () => {
     mockFetch.mockResolvedValue(response({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503));
     const { result } = renderHook(() => useGroupRefresh(vi.fn()));

@@ -198,6 +198,8 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
       await runAction({
         request: () => fetchWithAuth(`/device-groups/${groupId}/evaluate`, { method: "POST" }),
         errorFallback: t("groupEvaluation.refreshFailed"),
+        friendly: (code) =>
+          code === "MFA_REQUIRED" ? t("devicesPage.toasts.mfaRequired") : undefined,
         // A rate-limited Refresh is answered beside the button with its retry time.
         suppressErrorToast: (status, code) => status === 429 && code === RATE_LIMITED,
       });
