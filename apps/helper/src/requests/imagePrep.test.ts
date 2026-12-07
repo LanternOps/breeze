@@ -4,7 +4,8 @@ import {
   ENCODE_JPEG_ABOVE,
   ImagePrepFailure,
   MAX_INPUT_BYTES,
-  headerInfo,
+  imageHeader,
+  JPEG_MAX_SEGMENTS,
   prepareImage,
   type ImageCodec,
 } from './imagePrep';
@@ -65,18 +66,62 @@ async function failure(p: Promise<unknown>): Promise<string> {
   throw new Error('expected a refusal');
 }
 
-describe('headerInfo', () => {
-  it('reads PNG, JPEG and WebP sizes from the header', () => {
-    expect(headerInfo(pngHeader(6000, 4000))).toEqual({ width: 6000, height: 4000 });
-    expect(headerInfo(jpegHeader(1920, 1080))).toEqual({ width: 1920, height: 1080 });
-    expect(headerInfo(webpVp8x(3000, 2000))).toEqual({ width: 3000, height: 2000 });
+/** A JPEG: SOI, then the given segments (marker, payload length), then SOF0 naming width x height. */
+function jpegWith(segments: Array<[number, number]>, width: number, height: number, sof = true): Uint8Array {
+  const parts: number[] = [0xff, 0xd8];
+  for (const [marker, len] of segments) {
+    parts.push(0xff, marker, (len + 2) >> 8, (len + 2) & 0xff);
+    for (let k = 0; k < len; k++) parts.push(0);
+  }
+  if (sof) parts.push(0xff, 0xc0, 0x00, 0x11, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+  else parts.push(0xff, 0xda, 0x00, 0x08, 0, 0, 0, 0, 0, 0);
+  return new Uint8Array(parts);
+}
+
+describe('imageHeader', () => {
+  it('reads PNG, JPEG and WebP sizes from the header', async () => {
+    expect(await imageHeader(blobOf(pngHeader(6000, 4000)))).toEqual({ width: 6000, height: 4000 });
+    expect(await imageHeader(blobOf(jpegHeader(1920, 1080)))).toEqual({ width: 1920, height: 1080 });
+    expect(await imageHeader(blobOf(webpVp8x(3000, 2000)))).toEqual({ width: 3000, height: 2000 });
   });
 
-  it('knows an image whose size is further in, and refuses what is not an image', () => {
-    expect(headerInfo(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0]))).toEqual({});
-    expect(headerInfo(new TextEncoder().encode('%PDF-1.7 hello'))).toBeNull();
-    expect(headerInfo(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull();
-    expect(headerInfo(new Uint8Array([]))).toBeNull();
+  it('walks a JPEG segment chain to the frame header, past two APP1 segments', async () => {
+    const jpeg = jpegWith([[0xe0, 14], [0xe1, 30_000], [0xe1, 50_000], [0xdb, 67]], 4032, 3024);
+    expect(await imageHeader(blobOf(jpeg, 'image/jpeg'))).toEqual({ width: 4032, height: 3024 });
+  });
+
+  it('finds a frame header further in than any fixed window', async () => {
+    const jpeg = jpegWith([[0xe1, 65_000], [0xe2, 65_000], [0xed, 65_000]], 20_000, 100);
+    expect(await imageHeader(blobOf(jpeg, 'image/jpeg'))).toEqual({ width: 20_000, height: 100 });
+  });
+
+  it('refuses a JPEG whose header cannot be read', async () => {
+    // No frame header before the scan.
+    expect(await imageHeader(blobOf(jpegWith([[0xe0, 14]], 0, 0, false), 'image/jpeg'))).toEqual({ unreadable: true });
+    // The chain is cut short.
+    expect(await imageHeader(blobOf(jpegWith([[0xe1, 100]], 10, 10).subarray(0, 50), 'image/jpeg'))).toEqual({ unreadable: true });
+    // Not a marker where one must be.
+    expect(await imageHeader(blobOf(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0, 0x00, 0x00]), 'image/jpeg'))).toEqual({ unreadable: true });
+    // More segments than the bound.
+    const many = Array.from({ length: JPEG_MAX_SEGMENTS + 1 }, () => [0xe5, 1] as [number, number]);
+    expect(await imageHeader(blobOf(jpegWith(many, 10, 10), 'image/jpeg'))).toEqual({ unreadable: true });
+  });
+
+  it('refuses a PNG or WebP whose fixed-offset header is missing', async () => {
+    expect(await imageHeader(blobOf(pngHeader(10, 10).subarray(0, 20)))).toEqual({ unreadable: true });
+    const noIhdr = pngHeader(10, 10);
+    noIhdr.set([0x58, 0x58, 0x58, 0x58], 12);
+    expect(await imageHeader(blobOf(noIhdr))).toEqual({ unreadable: true });
+    const unknownChunk = webpVp8x(10, 10);
+    unknownChunk.set([0x41, 0x4c, 0x50, 0x48], 12); // ALPH
+    expect(await imageHeader(blobOf(unknownChunk, 'image/webp'))).toEqual({ unreadable: true });
+    expect(await imageHeader(blobOf(webpVp8x(10, 10).subarray(0, 26), 'image/webp'))).toEqual({ unreadable: true });
+  });
+
+  it('says what is not an image', async () => {
+    expect(await imageHeader(blobOf(new TextEncoder().encode('%PDF-1.7 hello')))).toEqual({ notImage: true });
+    expect(await imageHeader(blobOf(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')))).toEqual({ notImage: true });
+    expect(await imageHeader(blobOf(new Uint8Array([])))).toEqual({ notImage: true });
   });
 });
 
@@ -138,11 +183,23 @@ describe('prepareImage', () => {
     expect(c.decode).not.toHaveBeenCalled();
   });
 
-  it('checks the decoded size when the header does not give it', async () => {
-    const c = codec({ width: 20_000, height: 100 });
-    const jpeg = blobOf(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0]), 'image/jpeg');
+  it('never decodes an image whose size the header does not give', async () => {
+    const c = codec({ width: 100, height: 100 });
+    const jpeg = blobOf(jpegWith([[0xe0, 14]], 0, 0, false), 'image/jpeg');
+    expect(await failure(prepareImage(jpeg, c))).toBe('unreadable');
+    expect(c.decode).not.toHaveBeenCalled();
+  });
+
+  it('refuses a JPEG over the limits whose frame header sits behind two APP1 segments, before decoding', async () => {
+    const c = codec({ width: 100, height: 100 });
+    const jpeg = blobOf(jpegWith([[0xe1, 60_000], [0xe1, 60_000]], 20_000, 100), 'image/jpeg');
     expect(await failure(prepareImage(jpeg, c))).toBe('dimensions_too_large');
-    expect(c.decode).toHaveBeenCalled();
+    expect(c.decode).not.toHaveBeenCalled();
+  });
+
+  it('still checks the decoded size', async () => {
+    const c = codec({ width: 20_000, height: 100 });
+    expect(await failure(prepareImage(blobOf(pngHeader(100, 100)), c))).toBe('dimensions_too_large');
     expect(c.close).toHaveBeenCalled();
     expect(c.encode).not.toHaveBeenCalled();
   });
