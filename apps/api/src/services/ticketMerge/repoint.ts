@@ -29,6 +29,7 @@ export const MERGED_TABLES = [
   'time_entries',
   'ticket_parts',
   'ticket_alert_links',
+  'assist_requests',
   'ticket_attachments',
   'ticket_email_links',
   'ticket_checklist_items',
@@ -121,6 +122,14 @@ export async function repointTicketChildren(
     RETURNING 1`);
 
   // ticket_outbox stays on the tombstone (history).
+
+  // Keep each request on its original ticket and point the whole chain directly at the survivor.
+  counts.assist_requests = await affected(tx, sql`
+    UPDATE assist_requests AS r SET folded_into_request_id = target.id
+      FROM assist_requests AS source, assist_requests AS target
+     WHERE source.ticket_id = ${srcId}::uuid AND target.ticket_id = ${dstId}::uuid
+       AND (r.id = source.id OR r.folded_into_request_id = source.id)
+    RETURNING 1`);
 
   // comment_id follows its (already moved) comment.
   counts.ticket_attachments = await affected(tx, sql`

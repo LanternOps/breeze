@@ -159,7 +159,7 @@ export const deliveryToolShape = {
   severity: z.enum(['critical','high','medium','low','info']).optional(), kind: monitorKindSchema.optional(),
   siteId: uuid.optional(), monitorId: uuid.optional(), data: z.record(z.string(), z.unknown()).optional(),
 };
-const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
 const routingPriority = z.enum(['low', 'normal', 'high', 'urgent']);
 /**
  * ioc_hunt (#6263 W05, #6268): one flat shape over seven actions; the
@@ -2211,7 +2211,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   list_ticket_routing_rules: z.object({ orgId: uuid.optional(), limit: z.number().int().min(0).max(200).optional() }),
   test_ticket_routing_rule: z.object({
     orgId: uuid,
-    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']),
+    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']),
     subject: z.string().min(1).max(255),
     requesterEmail: z.string().max(320).nullable(),
     categoryId: uuid.optional(),

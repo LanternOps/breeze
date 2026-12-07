@@ -17,6 +17,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   actionIntents,
+  assistRequests,
   migrationWindows,
   organizations,
   serviceDeliverableOccurrences,
@@ -82,6 +83,8 @@ export async function loadMergeTicketRows(
 
 /** Everything the rules need beyond the two rows. */
 export interface MergeEligibilityFacts {
+  assistOwners: ReadonlyMap<string, Pick<typeof assistRequests.$inferSelect,
+    'originDeviceId' | 'originAgentId' | 'originOwnershipEpoch' | 'ownerKey'>>;
   /** `organizations.status` of the (shared) org; null when unreadable. */
   orgStatus: string | null;
   /** Tickets (of the pair) that have ANY `ticket_approval_requests` row (D3). */
@@ -123,7 +126,15 @@ export async function loadMergeEligibilityFacts(
   }
   const [intents] = await exec.select({ n: sql<number>`count(*)::int` }).from(actionIntents)
     .where(and(eq(actionIntents.scopeTicketId, src.id), inArray(actionIntents.status, [...PENDING_INTENT_STATUSES])));
+  const requests = await exec.select({
+    ticketId: assistRequests.ticketId,
+    originDeviceId: assistRequests.originDeviceId,
+    originAgentId: assistRequests.originAgentId,
+    originOwnershipEpoch: assistRequests.originOwnershipEpoch,
+    ownerKey: assistRequests.ownerKey,
+  }).from(assistRequests).where(inArray(assistRequests.ticketId, pair));
   return {
+    assistOwners: new Map(requests.map((r) => [r.ticketId, r])),
     orgStatus: org?.status ?? null,
     ticketsWithApprovalRequests: new Set(approvals.map((r) => r.ticketId)),
     pinnedTicketIds: new Set(pinned.map((r) => r.ticketId).filter((t): t is string => !!t)),
@@ -175,6 +186,16 @@ export function evaluateMergeEligibility(
       dst.mergedIntoTicketId
         ? 'The target ticket was itself merged into another ticket'
         : dst.deletedAt ? 'The target ticket is deleted' : 'A closed ticket cannot receive a merge; reopen it first');
+  }
+  const sourceOwner = facts.assistOwners.get(src.id);
+  const targetOwner = facts.assistOwners.get(dst.id);
+  if ((sourceOwner || targetOwner) && (
+    !sourceOwner?.originDeviceId || !targetOwner || sourceOwner.originDeviceId !== targetOwner.originDeviceId
+    || sourceOwner.originAgentId !== targetOwner.originAgentId
+    || sourceOwner.originOwnershipEpoch !== targetOwner.originOwnershipEpoch
+    || sourceOwner.ownerKey !== targetOwner.ownerKey
+  )) {
+    push('MERGE_ASSIST_OWNER_MISMATCH', 'both', 'Both tickets must be Assist requests from the same account, device, install and ownership epoch.');
   }
   const pinSide = sideOf(facts.pinnedTicketIds.has(src.id), facts.pinnedTicketIds.has(dst.id));
   if (pinSide) push('MERGE_DELIVERABLE_PINNED', pinSide, 'A ticket tied to a service deliverable cannot be merged');
@@ -238,6 +259,7 @@ export async function assertMergeEligible(
 }
 
 const EMPTY_FACTS: MergeEligibilityFacts = {
+  assistOwners: new Map(),
   orgStatus: null,
   ticketsWithApprovalRequests: new Set(),
   pinnedTicketIds: new Set(),

@@ -120,6 +120,7 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   alerts: history('alerts (§5.1); device deletion detaches site-owned topology provenance and preserves its history (#7269)'),
   asset_checkouts: configuration('physical asset loan of the same hardware'),
   asset_physical_placements: configuration('physical placement of the same hardware'),
+  assist_requests: history('request history belongs to the sending account, agent and ownership epoch'),
   audit_baseline_results: history('audit baseline results'),
   audit_policy_states: history('collected audit policy'),
   automation_action_results: handled('commands', 'settled through the cancelled commands'),

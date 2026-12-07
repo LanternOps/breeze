@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Portal",
+    "email": "Email",
+    "alert": "Alert",
+    "manual": "Manual",
+    "api": "API",
+    "ai": "AI",
+    "assist": "Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Work Type"
   },
@@ -971,6 +980,7 @@
         "confirmedBy": "Confirmed by {{name}} {{ago}}",
         "confirmedBySomeone": "Confirmed {{ago}}",
         "fromAlert": "From the alert",
+        "fromAssist": "Linked by Breeze Assist on this computer.",
         "unconfirmedAi": "Chosen by AI. Not confirmed.",
         "unconfirmedApi": "Set by an integration. Not confirmed.",
         "unconfirmedOther": "Not confirmed.",

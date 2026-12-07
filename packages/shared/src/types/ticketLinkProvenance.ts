@@ -5,7 +5,7 @@
  *
  * The values are stored in `tickets.device_link_source` and
  * `tickets.requester_verification`, CHECKed in
- * `2027-02-08-100300-ticket-link-provenance.sql`.
+ * the ticket link provenance migrations.
  */
 
 export const DEVICE_LINK_SOURCES = [
@@ -17,11 +17,12 @@ export const DEVICE_LINK_SOURCES = [
   'import',
   'merge',
   'unknown',
+  'assist',
 ] as const;
 export type DeviceLinkSource = (typeof DEVICE_LINK_SOURCES)[number];
 
 /** Sources trusted without a technician's confirmation. */
-const SELF_TRUSTED_DEVICE_LINK_SOURCES: readonly DeviceLinkSource[] = ['technician', 'alert'];
+const SELF_TRUSTED_DEVICE_LINK_SOURCES: readonly DeviceLinkSource[] = ['technician', 'alert', 'assist'];
 
 export const REQUESTER_VERIFICATIONS = [
   'matched_contact',
@@ -35,9 +36,8 @@ export type RequesterVerification = (typeof REQUESTER_VERIFICATIONS)[number];
 export const VERIFIED_REQUESTER_VERIFICATIONS: readonly RequesterVerification[] = ['matched_contact', 'portal_user'];
 
 /**
- * A trusted link is a device chosen by a technician or by the alert that
- * raised the ticket, or any device a technician has confirmed. A row with no
- * device, or with a device but no recorded source (legacy), is untrusted.
+ * Technicians can confirm any linked device. Ticket creation also establishes
+ * trust for the alert's device and for the device that sent an Assist request.
  */
 export function isTrustedDeviceLink(t: {
   deviceId: string | null;

@@ -900,6 +900,7 @@ const REPOINT_TABLES: readonly string[] = [
   "analytics_dashboards",
   "asset_checkouts",
   "asset_physical_placements",
+  "assist_requests",
   "audit_baseline_apply_approvals",
   "audit_baseline_results",
   "audit_policy_states",

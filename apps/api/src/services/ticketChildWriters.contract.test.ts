@@ -32,6 +32,7 @@ const SRC = path.resolve(__dirname, '..');
 
 const DRIZZLE_TABLE_VARS: Record<string, TicketChildTable> = {
   ticketComments: 'ticket_comments',
+  assistRequests: 'assist_requests',
   ticketAttachments: 'ticket_attachments',
   timeEntries: 'time_entries',
   ticketParts: 'ticket_parts',

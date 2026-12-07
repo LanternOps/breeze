@@ -8717,7 +8717,8 @@
       "alert": "Avviso",
       "manual": "Manuale",
       "api": "API",
-      "ai": "IA"
+      "ai": "IA",
+      "assist": "Da Breeze Assist"
     },
     "priorities": {
       "low": "Bassa",

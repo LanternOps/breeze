@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Desde el portal",
+    "email": "Por correo electrónico",
+    "alert": "Desde una alerta",
+    "manual": "Creado manualmente",
+    "api": "A través de la API",
+    "ai": "Generado por IA",
+    "assist": "Desde Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Tipo de trabajo"
   },
@@ -971,6 +980,7 @@
         "confirmedBy": "Confirmado por {{name}} {{ago}}",
         "confirmedBySomeone": "Confirmado {{ago}}",
         "fromAlert": "Desde la alerta",
+        "fromAssist": "Breeze Assist creó el vínculo en esta computadora.",
         "unconfirmedAi": "Elegido por la IA. Sin confirmar.",
         "unconfirmedApi": "Definido por una integración. Sin confirmar.",
         "unconfirmedOther": "Sin confirmar.",

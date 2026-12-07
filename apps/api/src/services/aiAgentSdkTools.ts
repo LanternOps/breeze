@@ -6291,7 +6291,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       registryDescription('test_ticket_routing_rule'),
       {
         orgId: uuid.describe('Organization the sample ticket belongs to (UUID)'),
-        source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']).describe('Ticket source'),
+        source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']).describe('Ticket source'),
         subject: z.string().min(1).max(255).describe('Sample ticket subject (max 255)'),
         requesterEmail: z.string().max(320).nullable().describe('Requester email, or null when unknown'),
         categoryId: uuid.optional().describe('Category already on the ticket (UUID, optional)'),

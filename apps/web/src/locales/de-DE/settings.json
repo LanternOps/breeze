@@ -8717,7 +8717,8 @@
       "alert": "Alarm",
       "manual": "Manuell",
       "api": "API",
-      "ai": "KI"
+      "ai": "KI",
+      "assist": "Aus Breeze Assist"
     },
     "priorities": {
       "low": "Niedrig",

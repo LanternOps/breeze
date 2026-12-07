@@ -8717,7 +8717,8 @@
       "alert": "Alerta",
       "manual": "Manual",
       "api": "API",
-      "ai": "IA"
+      "ai": "IA",
+      "assist": "Pelo Breeze Assist"
     },
     "priorities": {
       "low": "Baixa",
