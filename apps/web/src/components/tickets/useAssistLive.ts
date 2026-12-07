@@ -221,9 +221,9 @@ export function useAssistLive({ ticketId, ticket, reloadFeed }: {
         request: () => fetchWithAuth(presenceUrl(target), { method: 'PUT' }),
         errorFallback: t('ticketWorkbench.assistLive.joinFailed'),
         friendly: (code) => {
-          if (code === 'ticket_closed') return t('ticketWorkbench.assistLive.ended.ticket_closed');
-          if (code === 'not_assist_ticket') return t('ticketWorkbench.assistLive.ended.not_assist_ticket');
-          if (code === 'presence_unavailable') return t('ticketWorkbench.assistLive.ended.unavailable');
+          if (code === 'ticket_closed') return t('ticketWorkbench.assistLive.refused.ticket_closed');
+          if (code === 'not_assist_ticket') return t('ticketWorkbench.assistLive.refused.not_assist_ticket');
+          if (code === 'presence_unavailable') return t('ticketWorkbench.assistLive.refused.presence_unavailable');
           return undefined;
         },
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),

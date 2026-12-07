@@ -289,6 +289,8 @@ const TARGET_GLOBS = [
   'src/components/tickets/TicketMoveOrgDialog.tsx',
   'src/components/tickets/TicketInvoiceAction.tsx',
   'src/components/tickets/useTicketAiAssist.ts',
+  // Join live (#13240 W08): join/leave through runAction; the heartbeat and the automatic clears carry reasoned markers.
+  'src/components/tickets/useAssistLive.ts',
   'src/components/clientAi/OrgsTab.tsx',
   'src/components/clientAi/PolicyEditor.tsx',
   'src/components/clientAi/SessionsTab.tsx',
