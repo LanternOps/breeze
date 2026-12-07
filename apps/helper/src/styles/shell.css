@@ -716,6 +716,7 @@
   flex-direction: column;
   gap: 4px;
   width: 100%;
+  min-width: 0;
   padding: 9px 12px;
   font: inherit;
   text-align: left;
@@ -736,6 +737,9 @@
 }
 
 .ws-request-item-subject {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   font-size: var(--ws-text-13);
   font-weight: 600;
@@ -968,7 +972,7 @@
 .ws-request-sys {
   margin: 0;
   font-size: var(--ws-text-12);
-  color: var(--ws-text-tertiary);
+  color: var(--ws-text-secondary);
   text-align: center;
 }
 
@@ -996,7 +1000,7 @@
 .ws-request-msg-meta {
   margin: 0 0 4px;
   font-size: var(--ws-text-11);
-  color: var(--ws-text-tertiary);
+  color: var(--ws-text-secondary);
 }
 
 .ws-request-msg-plain {
