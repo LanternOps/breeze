@@ -1,4 +1,5 @@
 mod app_shell;
+mod attachment_fetch;
 mod chrome;
 mod ipc;
 mod notify;
@@ -11,6 +12,7 @@ mod tray_menu;
 mod ui_context;
 mod workspace_open;
 
+use crate::attachment_fetch::ATTACHMENT_MAX_BYTES;
 use crate::ipc::token::HelperToken;
 use crate::ipc::token::{
     credential_for_path, select_credential, CredentialKind, PrincipalState, PrincipalToken,
@@ -1447,6 +1449,17 @@ struct HelperFetchRequest {
     /// being returned in the response. Each chunk is emitted under the event
     /// name `helper-fetch-stream` with a unique `stream_id`.
     stream: Option<bool>,
+    /// Screenshot upload bytes, base64 (W06 #13240). Accepted only as
+    /// `attachment_fetch` allows: `POST` to a request's attachments route,
+    /// with `body_content_type` from the image allowlist and no `body`.
+    #[serde(default)]
+    body_base64: Option<String>,
+    #[serde(default)]
+    body_content_type: Option<String>,
+    /// Return a success body as base64 in `body_base64` (W06): only for `GET`
+    /// on a request attachment's download route.
+    #[serde(default)]
+    response_base64: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1454,6 +1467,9 @@ struct HelperFetchResponse {
     status: u16,
     headers: HashMap<String, String>,
     body: String,
+    /// A checked image body, base64, when `response_base64` was asked and the
+    /// answer is a success; `body` is then empty.
+    body_base64: Option<String>,
     /// Populated only when `stream: true` was requested. The frontend should
     /// listen for `helper-fetch-stream` events with this `stream_id`.
     stream_id: Option<String>,
@@ -1588,7 +1604,7 @@ async fn send_helper_request(
     method: Method,
     url: reqwest::Url,
     header_map: HeaderMap,
-    body: Option<String>,
+    body: Option<Vec<u8>>,
     kind: CredentialKind,
     principal: &PrincipalToken,
     device_token: impl FnOnce() -> Result<String, String>,
@@ -1634,6 +1650,92 @@ async fn principal_state(window: tauri::WebviewWindow) -> Result<PrincipalState,
     Ok(principal_token().state())
 }
 
+/// A `helper_fetch` call checked against the configured API, before
+/// anything is sent: the path after the configured base, the method, the
+/// headers and the body to send, and whether the answer is returned as bytes.
+#[derive(Debug)]
+struct PreparedFetch {
+    method: Method,
+    relative_path: String,
+    query: Option<String>,
+    headers: HeaderMap,
+    body: Option<Vec<u8>>,
+    response_base64: bool,
+}
+
+fn prepare_fetch(api_url: &str, request: &HelperFetchRequest) -> Result<PreparedFetch, String> {
+    // Validate that the request URL targets the configured API server.
+    // This prevents SSRF and token leakage to arbitrary hosts.
+    request_url_allowed(api_url, &request.url)?;
+
+    let configured_url = reqwest::Url::parse(api_url)
+        .map_err(|e| format!("Configured API URL is invalid: {}", e))?;
+    let requested_url =
+        reqwest::Url::parse(&request.url).map_err(|e| format!("Request URL is invalid: {}", e))?;
+    let configured_path = configured_url.path().trim_end_matches('/');
+    let relative_path = requested_url
+        .path()
+        .strip_prefix(configured_path)
+        .unwrap_or(requested_url.path())
+        .to_string();
+    let query = requested_url.query().map(str::to_string);
+
+    let method: Method = request
+        .method
+        .as_deref()
+        .unwrap_or("GET")
+        .parse()
+        .map_err(|e| format!("Invalid HTTP method: {}", e))?;
+
+    // Screenshot bytes (W06): only on the exact attachment routes.
+    let binary = attachment_fetch::binary_plan(
+        &method,
+        &relative_path,
+        query.as_deref(),
+        &attachment_fetch::BinaryAsk {
+            body: request.body.as_deref(),
+            body_base64: request.body_base64.as_deref(),
+            body_content_type: request.body_content_type.as_deref(),
+            response_base64: request.response_base64.unwrap_or(false),
+            stream: request.stream.unwrap_or(false),
+        },
+    )?;
+
+    let mut headers = HeaderMap::new();
+    if let Some(content_type) = binary.content_type {
+        // An upload carries only its allowlisted type, never the caller's headers.
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            reqwest::header::HeaderValue::from_static(content_type),
+        );
+    } else if let Some(hdrs) = &request.headers {
+        // Apply caller-specified headers (excluding Authorization which is always set by us)
+        for (k, v) in hdrs {
+            // Prevent overriding the Authorization header
+            if k.eq_ignore_ascii_case("authorization") {
+                continue;
+            }
+            let name = k
+                .parse::<reqwest::header::HeaderName>()
+                .map_err(|e| format!("Invalid header name '{}': {}", k, e))?;
+            let val = v
+                .parse::<reqwest::header::HeaderValue>()
+                .map_err(|e| format!("Invalid header value for '{}': {}", k, e))?;
+            headers.insert(name, val);
+        }
+    }
+
+    let body = binary.body.or_else(|| request.body.clone().map(String::into_bytes));
+    Ok(PreparedFetch {
+        method,
+        relative_path,
+        query,
+        headers,
+        body,
+        response_base64: binary.response_base64,
+    })
+}
+
 #[tauri::command]
 async fn helper_fetch(
     app: AppHandle,
@@ -1662,47 +1764,15 @@ async fn helper_fetch(
         )
     };
 
-    // Validate that the request URL targets the configured API server.
-    // This prevents SSRF and token leakage to arbitrary hosts.
-    request_url_allowed(&api_url, &request.url)?;
-
-    let configured_url = reqwest::Url::parse(&api_url)
-        .map_err(|e| format!("Configured API URL is invalid: {}", e))?;
-    let requested_url =
-        reqwest::Url::parse(&request.url).map_err(|e| format!("Request URL is invalid: {}", e))?;
-    let configured_path = configured_url.path().trim_end_matches('/');
-    let relative_path = requested_url
-        .path()
-        .strip_prefix(configured_path)
-        .unwrap_or(requested_url.path())
-        .to_string();
-    let request_query = requested_url.query().map(str::to_string);
-
-    // Build the request
-    let method: Method = request
-        .method
-        .as_deref()
-        .unwrap_or("GET")
-        .parse()
-        .map_err(|e| format!("Invalid HTTP method: {}", e))?;
-
-    // Apply caller-specified headers (excluding Authorization which is always set by us)
-    let mut header_map = HeaderMap::new();
-    if let Some(hdrs) = &request.headers {
-        for (k, v) in hdrs {
-            // Prevent overriding the Authorization header
-            if k.eq_ignore_ascii_case("authorization") {
-                continue;
-            }
-            let name = k
-                .parse::<reqwest::header::HeaderName>()
-                .map_err(|e| format!("Invalid header name '{}': {}", k, e))?;
-            let val = v
-                .parse::<reqwest::header::HeaderValue>()
-                .map_err(|e| format!("Invalid header value for '{}': {}", k, e))?;
-            header_map.insert(name, val);
-        }
-    }
+    // Every check on the call runs here, before anything is sent.
+    let PreparedFetch {
+        method,
+        relative_path,
+        query: request_query,
+        headers: header_map,
+        body: request_body,
+        response_base64,
+    } = prepare_fetch(&api_url, &request)?;
 
     use HelperSendError as SendError;
 
@@ -1719,7 +1789,7 @@ async fn helper_fetch(
         let ipc_token = ipc_token.clone();
         let method = method.clone();
         let header_map = header_map.clone();
-        let body = request.body.clone();
+        let body = request_body.clone();
         let relative_path = relative_path.clone();
         let request_query = request_query.clone();
 
@@ -1799,6 +1869,18 @@ async fn helper_fetch(
     let wants_stream = request.stream.unwrap_or(false);
     let is_success = status >= 200 && status < 300;
 
+    if response_base64 && is_success {
+        // A screenshot for the thread (W06): an image type, at most 10 MiB.
+        let body_base64 = attachment_fetch::read_attachment_body(response, ATTACHMENT_MAX_BYTES).await?;
+        return Ok(HelperFetchResponse {
+            status,
+            headers: resp_headers,
+            body: String::new(),
+            body_base64: Some(body_base64),
+            stream_id: None,
+        });
+    }
+
     if wants_stream && is_success {
         // Stream mode: emit chunks via Tauri events.
         // Only stream on success; error responses are returned inline so
@@ -1861,6 +1943,7 @@ async fn helper_fetch(
             status,
             headers: resp_headers,
             body: String::new(),
+            body_base64: None,
             stream_id: Some(stream_id),
         })
     } else {
@@ -1880,6 +1963,7 @@ async fn helper_fetch(
             status,
             headers: resp_headers,
             body,
+            body_base64: None,
             stream_id: None,
         })
     }
@@ -2167,6 +2251,9 @@ pub fn run() {
             .inner_size(920.0, 640.0)
             .min_inner_size(360.0, 520.0)
             .resizable(true)
+            // Screenshots dropped on a request (W06) arrive as page drop
+            // events; the native file-drop handler would take them first.
+            .disable_drag_drop_handler()
             .center()
             // #8138: start in the tray. The agent spawns the helper on logon,
             // agent/helper updates and watcher restarts; a visible-by-default
@@ -3316,6 +3403,7 @@ mod tests {
             ("lib.rs", prod_of(include_str!("lib.rs"))),
             ("main.rs", prod_of(include_str!("main.rs"))),
             ("app_shell.rs", prod_of(include_str!("app_shell.rs"))),
+            ("attachment_fetch.rs", prod_of(include_str!("attachment_fetch.rs"))),
             ("chrome.rs", prod_of(include_str!("chrome.rs"))),
             ("requirements.rs", prod_of(include_str!("requirements.rs"))),
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
