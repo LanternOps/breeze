@@ -134,3 +134,45 @@ describe('refreshAccessToken', () => {
     await expect(refreshAccessToken()).resolves.toBeNull();
   });
 });
+
+// #13507: a refresh that answers 503 or 429, or fails at the network level,
+// gave no verdict. The request fails as temporary (not with its original 401),
+// the stored token is kept, and the next request presents the same token.
+describe('refresh with no verdict (#13507)', () => {
+  const refreshes = () => calls().filter(([, p]) => p.endsWith('/auth/refresh'));
+
+  it.each([
+    ['503', () => Promise.resolve(response(503, { error: 'Service temporarily unavailable' }))],
+    ['429', () => Promise.resolve(response(429, { error: 'Too many refresh attempts.', retryAfter: 30 }))],
+    ['network failure', () => Promise.reject(new TypeError('Network request failed'))],
+  ])('a sustained %s fails each request as temporary, keeps the token, and recovers', async (_label, failing) => {
+    secureStore.deleteItemAsync.mockClear();
+    let down = true;
+    fetchWithTimeout.mockImplementation((url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      const bearer = (init?.headers as Record<string, string>)?.Authorization;
+      if (path.endsWith('/auth/refresh')) {
+        return down ? failing() : Promise.resolve(response(200, { tokens: { accessToken: 'fresh-token' } }));
+      }
+      return Promise.resolve(bearer === 'Bearer fresh-token' ? response(200, { data: path }) : response(401, { error: 'Invalid token' }));
+    });
+
+    for (let i = 1; i <= 3; i += 1) {
+      await expect(coreRequest('/devices')).rejects.toMatchObject({
+        code: 'session_refresh_unavailable',
+        statusCode: 503,
+        message: expect.stringMatching(/still signed in/i),
+      });
+      // Bounded: one refresh per request, never a loop.
+      expect(refreshes()).toHaveLength(i);
+      expect(secureValues.get(AUTH_TOKEN_KEY)).toBe('stale-token');
+    }
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalledWith(AUTH_TOKEN_KEY);
+
+    down = false;
+    await expect(coreRequest('/devices')).resolves.toEqual({ data: '/api/v1/devices' });
+    // Every refresh presented the same stored token.
+    expect(refreshes().map(([, , bearer]) => bearer)).toEqual(Array(4).fill('Bearer stale-token'));
+    expect(secureValues.get(AUTH_TOKEN_KEY)).toBe('fresh-token');
+  });
+});
