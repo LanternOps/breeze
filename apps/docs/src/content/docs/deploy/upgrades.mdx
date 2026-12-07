@@ -709,6 +709,12 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 - Any value other than `true`/`1`/`false`/`0` logs a warning and runs report-only. While a variable is unset, the API logs a `RETENTION_ENFORCE_DEFAULTS` warning at boot naming it.
 - Each run deletes in capped batches, so a large backlog drains over several runs. The windows are unchanged and still set by each job's `_DAYS` variable. Every other retention job stays report-only. See [Environment Variables](/deploy/environment/#report-only-retention-jobs).
 
+### Unreleased — event-triggered automations run only for devices in their target
+
+An event-triggered automation runs only for a device that is in its device target, as a scheduled run of the same automation would resolve it. An event from a device outside the target creates no run and logs `event_device_outside_automation_target`; a group target that cannot be resolved (a deleted, foreign or refused group) creates no run for any device and logs `event_automation_target_unresolvable`. A skipped target is recorded in the audit log at most once per target, cause and action every 6 hours per API process, for every kind of run; this now includes a skipped inline filter target (`deployment_target.filter_refused_agent_reported_fields`), which used to be recorded on every resolution. No migration, setting or new audit action.
+
+- **After upgrading, review event-triggered automations that have a target**, including policy workflows you added a target to: an event from a device outside the target does not start a run. To run for every device that raises the event, set the target to **All Devices**. See [Event triggers and device targeting](/features/automations/#event-triggers-and-device-targeting).
+
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 
 No breaking changes to configuration or the upgrade procedure. No setting is removed and no new variable is required. Some changes alter what runs or what is stored, so read [Action on upgrade](#action-on-upgrade) first.

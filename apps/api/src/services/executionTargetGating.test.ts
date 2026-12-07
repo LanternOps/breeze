@@ -19,6 +19,7 @@ import {
   warningForRefusedInlineFilter,
   warningsForRefusedExecutionGroups,
   resetRefusedExecutionGroupAuditThrottle,
+  claimRefusalAuditWindow,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 
@@ -456,5 +457,32 @@ describe('auditRefusedExecutionGroups throttle (#13266)', () => {
     auditRefusedExecutionGroups(null, action, []);
     expect(writeAuditEventMock).toHaveBeenCalledTimes(1);
     expect(writeAuditEventMock.mock.calls[0]![1].details).toEqual({ refusedFields: ['a', 'b'], reason: 'refused_fields', causeGroupId: 'g1' });
+  });
+});
+
+describe('claimRefusalAuditWindow', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('is true the first time a key is claimed and false for a repeat inside the window', () => {
+    expect(claimRefusalAuditWindow(['org1', 'action', { a: 1 }])).toBe(true);
+    expect(claimRefusalAuditWindow(['org1', 'action', { a: 1 }])).toBe(false);
+    expect(claimRefusalAuditWindow(['org1', 'action', { a: 2 }])).toBe(true);
+  });
+
+  it('is true again once the 6h window has elapsed', () => {
+    expect(claimRefusalAuditWindow(['k'])).toBe(true);
+    vi.advanceTimersByTime(6 * 3_600_000 - 1);
+    expect(claimRefusalAuditWindow(['k'])).toBe(false);
+    vi.advanceTimersByTime(2);
+    expect(claimRefusalAuditWindow(['k'])).toBe(true);
+  });
+
+  it('forgets every claim when the test hook resets it', () => {
+    expect(claimRefusalAuditWindow(['k'])).toBe(true);
+    resetRefusedExecutionGroupAuditThrottle();
+    expect(claimRefusalAuditWindow(['k'])).toBe(true);
   });
 });

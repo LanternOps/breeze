@@ -6,6 +6,7 @@ import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
 import { evaluateFilter } from './filterEngine';
 import {
   auditRefusedExecutionGroups,
+  claimRefusalAuditWindow,
   isMissingRequestedGroup,
   resolveExecutionSafeGroupIds,
   warningForRefusedInlineFilter,
@@ -22,6 +23,13 @@ export type DeploymentTargetConfig = SharedDeploymentTargetConfig;
 export interface ResolveTargetOptions {
   orgId: string;
   targetConfig: DeploymentTargetConfig;
+  /**
+   * Resolve for this one device only: every statement that selects devices
+   * also requires `devices.id = onlyDeviceId`, and everything that decides
+   * whether the target can be used (group judgement, refusals, warnings) runs
+   * as without it. The result is the full result restricted to the device.
+   */
+  onlyDeviceId?: string;
 }
 
 export interface ResolvedDeploymentTargets {
@@ -54,7 +62,8 @@ const NONE_REFUSED: RefusedExecutionGroup[] = [];
 export async function resolveDeploymentTargetsWithWarnings(
   options: ResolveTargetOptions,
 ): Promise<ResolvedDeploymentTargets> {
-  const { orgId, targetConfig } = options;
+  const { orgId, targetConfig, onlyDeviceId } = options;
+  const onlyDevice = onlyDeviceId === undefined ? undefined : eq(devices.id, onlyDeviceId);
 
   switch (targetConfig.type) {
     case 'devices': {
@@ -68,6 +77,7 @@ export async function resolveDeploymentTargetsWithWarnings(
           and(
             eq(devices.orgId, orgId),
             inArray(devices.id, requestedIds),
+            onlyDevice,
           ),
         );
 
@@ -97,6 +107,7 @@ export async function resolveDeploymentTargetsWithWarnings(
             inArray(deviceGroupMemberships.groupId, allowedGroupIds),
             eq(deviceGroups.orgId, orgId),
             eq(devices.orgId, orgId),
+            onlyDevice,
           ),
         );
 
@@ -151,7 +162,10 @@ export async function resolveDeploymentTargetsWithWarnings(
         }
       }
 
-      const result = await evaluateFilter(filter, { orgId });
+      const result = await evaluateFilter(filter, {
+        orgId,
+        ...(onlyDeviceId === undefined ? {} : { allowedDeviceIds: [onlyDeviceId] }),
+      });
       return { deviceIds: [...new Set(result.deviceIds)], warnings: [], refusedGroups: NONE_REFUSED };
     }
 
@@ -159,7 +173,7 @@ export async function resolveDeploymentTargetsWithWarnings(
       const orgDevices = await db
         .select({ id: devices.id })
         .from(devices)
-        .where(eq(devices.orgId, orgId));
+        .where(and(eq(devices.orgId, orgId), onlyDevice));
 
       return { deviceIds: orgDevices.map((device) => device.id), warnings: [], refusedGroups: NONE_REFUSED };
     }
@@ -186,16 +200,36 @@ export async function resolveDeploymentTargets(
   return deviceIds;
 }
 
+/**
+ * Records a refused inline filter at most once per window
+ * (`claimRefusalAuditWindow`). Everything else in the row is fixed, so two
+ * refusals write different rows exactly when their org or details differ; the
+ * key is built from the whole details object, with its keys and the refused
+ * fields in a stable order.
+ */
 function auditRefusedInlineFilter(orgId: string, details: Record<string, unknown>): void {
+  const action = 'deployment_target.filter_refused_agent_reported_fields';
+  if (!claimRefusalAuditWindow([orgId, action, refusalDetailsKey(details)])) return;
   writeAuditEvent(requestLikeFromSnapshot({}), {
     orgId,
-    action: 'deployment_target.filter_refused_agent_reported_fields',
+    action,
     resourceType: 'deployment_target',
     resourceId: null,
     result: 'success',
     actorType: 'system',
     details,
   });
+}
+
+/** `details` as [name, value] pairs sorted by name, `refusedFields` sorted, undefined values left out (as the stored row leaves them). */
+function refusalDetailsKey(details: Record<string, unknown>): Array<[string, unknown]> {
+  return Object.keys(details)
+    .sort()
+    .filter((name) => details[name] !== undefined)
+    .map((name) => {
+      const value = details[name];
+      return [name, name === 'refusedFields' && Array.isArray(value) ? [...value].sort() : value];
+    });
 }
 
 /**

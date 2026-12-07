@@ -13,6 +13,7 @@ import { Job, Queue, Worker } from 'bullmq';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import { groupOwnerMatchesMembershipOrg } from '../services/deviceGroupOwnership';
 import * as dbModule from '../db';
+import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
 import {
   automationRuns,
   automations,
@@ -30,6 +31,7 @@ import {
   type AutomationTrigger,
   type AutomationTargetDiagnostics,
   type AutomationTriggerContext,
+  automationTargetIncludesDevice,
   checkAutomationTargetsWithinSiteScope,
   createAutomationRunRecord,
   executeAutomationRun,
@@ -89,6 +91,11 @@ const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
   return typeof withSystem === 'function' ? withSystem(fn) : fn();
+};
+/** `fn` in a savepoint of the held transaction: a failed statement rolls back to it and leaves the transaction usable. */
+const runInSavepoint = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const savepoint = dbModule.withDbTransaction;
+  return typeof savepoint === 'function' ? savepoint(fn) : fn();
 };
 const runOutsideDbAccess = <T>(fn: () => T): T => {
   const outside = dbModule.runOutsideDbContext;
@@ -786,6 +793,57 @@ async function policyWorkflowMaintenanceSuppressed(deviceId: string): Promise<bo
   }
 }
 
+/** Waits before the 2nd and 3rd attempt of an event's target check. */
+const TARGET_CHECK_RETRY_DELAYS_MS = [50, 250] as const;
+
+/**
+ * A failure a short retry can clear: a lost lock race (deadlock,
+ * serialization, lock timeout) or a cancelled statement (a statement timeout,
+ * such as the filter engine's own limit). Anything else is a fault.
+ */
+function isTransientTargetCheckError(error: unknown): boolean {
+  return isTransientLockError(error) || pgErrorCode(error) === '57014';
+}
+
+/**
+ * `automationTargetIncludesDevice` for an event's device, in a savepoint of
+ * the admission transaction, tried at most three times when it fails for a
+ * transient reason. A failure is never an answer: the last one, or any other
+ * error, fails the trigger-event job as before, with no run and no skip.
+ */
+async function checkEventDeviceTarget(
+  automation: Parameters<typeof automationTargetIncludesDevice>[0] & { id: string },
+  device: Parameters<typeof automationTargetIncludesDevice>[1],
+): ReturnType<typeof automationTargetIncludesDevice> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await runInSavepoint(() => automationTargetIncludesDevice(automation, device));
+    } catch (error) {
+      const delayMs = TARGET_CHECK_RETRY_DELAYS_MS[attempt];
+      if (delayMs === undefined || !isTransientTargetCheckError(error)) throw error;
+      console.warn(
+        `[AutomationWorker] Target check for automation ${automation.id} failed (${pgErrorCode(error)}); `
+        + `trying again (attempt ${attempt + 2} of ${TARGET_CHECK_RETRY_DELAYS_MS.length + 1})`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
+/** The run an earlier admission of this event already committed, if any (`automation_runs_automation_occurrence_uq`). */
+async function committedEventOccurrenceRun(
+  automationId: string,
+  eventId: string | undefined,
+): Promise<{ id: string } | undefined> {
+  if (!eventId) return undefined;
+  const [run] = await db
+    .select({ id: automationRuns.id })
+    .from(automationRuns)
+    .where(and(eq(automationRuns.automationId, automationId), eq(automationRuns.occurrenceKey, `event:${eventId}`)))
+    .limit(1);
+  return run;
+}
+
 function processTriggerEvent(data: TriggerEventJobData): Promise<TriggerResult> {
   return commitThenEnqueue(() => admitTriggerEvent(data));
 }
@@ -859,6 +917,7 @@ async function admitTriggerEvent(
   const isMonitorManaged = typeof automation.managedByMonitorId === 'string';
   const isManaged = isAgentManaged || isMonitorManaged;
   let boundDeviceIds: string[] | undefined;
+  let boundTargetDiagnostics: AutomationTargetDiagnostics | undefined;
   let triggerContext: AutomationTriggerContext | undefined;
   if (isManaged) {
     const deviceId = typeof payload.deviceId === 'string' ? payload.deviceId : null;
@@ -915,7 +974,7 @@ async function admitTriggerEvent(
     // Event targets must not fall back to the static fleet-wide conditions.
     // Recheck current ownership: the device/org may have moved since publication.
     const [device] = await db
-      .select({ orgId: devices.orgId, partnerId: organizations.partnerId, siteId: devices.siteId })
+      .select({ id: devices.id, orgId: devices.orgId, partnerId: organizations.partnerId, siteId: devices.siteId })
       .from(devices)
       .innerJoin(organizations, eq(devices.orgId, organizations.id))
       .where(eq(devices.id, payload.deviceId))
@@ -947,7 +1006,31 @@ async function admitTriggerEvent(
       }
     }
 
-    boundDeviceIds = [payload.deviceId];
+    // The automation's own device target applies to the event's device: it
+    // runs only when a scheduled run of the same automation would include
+    // that device now. A target with problems (a refused or missing group)
+    // includes no device. The device id is the stored one, whatever case the
+    // event payload used.
+    const target = await checkEventDeviceTarget(automation, { deviceId: device.id, orgId: device.orgId });
+    if (!target.included) {
+      // A replay of an event whose run was already committed (a crash between
+      // the commit and the enqueue) gets that run queued again for its device,
+      // even if the device has left the target since.
+      const committed = await committedEventOccurrenceRun(automation.id, data.eventId);
+      if (committed) {
+        return { runId: committed.id, afterCommit: () => enqueueAutomationRun(committed.id, [device.id]).then(() => undefined) };
+      }
+      const reason = target.problems.length > 0 ? 'event_automation_target_unresolvable' : 'event_device_outside_automation_target';
+      // The resolver's reasons (codes, group ids, field names): a refused
+      // target reads differently from an ordinary non-match.
+      const reasons = [...target.problems, ...target.warnings, ...target.targetNotes];
+      const why = reasons.length > 0 ? `: ${reasons.join('; ')}` : '';
+      console.warn(`[AutomationWorker] Skipping automation ${automation.id}: ${reason} (device ${device.id})${why}`);
+      return { skipped: reason };
+    }
+
+    boundDeviceIds = [device.id];
+    boundTargetDiagnostics = { warnings: target.warnings, problems: [] };
   }
 
   // W03 Task 10 — a hardware-subject event routes through the durable
@@ -1000,6 +1083,7 @@ async function admitTriggerEvent(
       eventTimestamp: data.eventTimestamp,
     },
     ...(boundDeviceIds ? { boundDeviceIds } : {}),
+    ...(boundDeviceIds && boundTargetDiagnostics ? { targetDiagnostics: boundTargetDiagnostics } : {}),
     // #3189 — one run per (automation, event). Without an event id there is no
     // occurrence identity to deduplicate on.
     ...(data.eventId ? { occurrenceKey: `event:${data.eventId}` } : {}),
