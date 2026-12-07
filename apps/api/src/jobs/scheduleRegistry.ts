@@ -350,6 +350,10 @@ export const JOB_SCHEDULES = {
   // in the coarse collision check; the ≡ 2 (mod 5) lane minutes with the
   // fewest coarse neighbours.
   'device-group-time-relative-sweep': '12,27,42,57 * * * *',
+  // Device groups absorb saved filters W2a (#13184 C7): hourly saved filter
+  // conversion run (report by default; SAVED_FILTER_CONVERSION_MODE). :22 is
+  // the free hourly minute in the ≡ 2 (mod 5) lane.
+  'saved-filter-conversion': '22 * * * *',
   // Portal registration W5 (#11382) — hourly re-check of verified customer
   // domains; each row is only re-checked once ~23 h old, so the tick bounds how
   // late a daily re-check runs. :39 is free in every hour.

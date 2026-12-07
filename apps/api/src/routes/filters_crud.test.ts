@@ -15,6 +15,8 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // POST / validates the rule before it writes (#13184 C8); default to valid.
+  validateFilter: vi.fn(() => ({ valid: true, errors: [] })),
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({
     totalCount: 2,
     devices: [

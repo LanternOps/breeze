@@ -371,6 +371,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('partnerGroupEvaluationJobs', ['partnerGroupEvaluationWorker', 'partnerGroupSweepWorker']),
   consumers('orgGroupEvaluationJobs', ['orgGroupEvaluationWorker']),
   consumers('timeRelativeGroupSweep', ['timeRelativeGroupSweepWorker']),
+  consumers('savedFilterConversion', ['savedFilterConversionWorker']),
   // Started outside WORKER_REGISTRY, role-gated in index.ts / worker.ts.
   // D3a: the dispatch consumer is constructed only when EVENT_DISPATCH_MODE is
   // on (or an off-mode backlog remains — that drain then attaches as
