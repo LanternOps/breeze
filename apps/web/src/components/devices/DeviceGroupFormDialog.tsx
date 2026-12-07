@@ -48,6 +48,10 @@ export interface DeviceGroupFormGroup {
   /** Legacy, read-only: only a seed for groups that predate the FilterBuilder. */
   rules?: DeviceGroupRule[] | null;
   filterConditions?: FilterConditionGroup | null;
+  /** Server-computed, read-only: the fields the group's rule matches on. */
+  filterFieldsUsed?: string[];
+  /** Server-computed, read-only. */
+  deviceCount?: number;
 }
 
 /** A device the static member chooser lists (what `/devices` returns). */

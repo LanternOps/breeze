@@ -116,6 +116,9 @@ export function DeviceTargetSelector({
   const [deviceSearch, setDeviceSearch] = useState('');
   const [groups, setGroups] = useState<GroupOption[]>(propGroups ?? []);
   const [saveAsGroupOpen, setSaveAsGroupOpen] = useState(false);
+  // A group saved from the filter that this picker refuses as a target: the
+  // target stays on the filter and the reason is shown here.
+  const [refusedSavedGroup, setRefusedSavedGroup] = useState<{ name: string; fields: string[] } | null>(null);
 
   const filterConditions = value.filter ?? EMPTY_FILTER;
   const { preview, loading: previewLoading, error: previewError, refresh } = useFilterPreview(
@@ -189,6 +192,7 @@ export function DeviceTargetSelector({
 
   const handleModeChange = (mode: TargetMode) => {
     setActiveMode(mode);
+    setRefusedSavedGroup(null);
     const type = targetTypeFromMode(mode);
     onChange({
       type,
@@ -198,10 +202,14 @@ export function DeviceTargetSelector({
     });
   };
 
+  /** The fields that make the picker refuse this group as a target (none when it accepts it). */
+  const refusedFieldsFor = (group: Pick<GroupOption, 'filterFieldsUsed'>): string[] =>
+    flagRefusedGroups ? executionRefusedFieldsUsed(group.filterFieldsUsed) : [];
+
   const handleGroupToggle = (groupId: string, checked: boolean) => {
-    if (checked && flagRefusedGroups) {
+    if (checked) {
       const group = groups.find((g) => g.id === groupId);
-      if (group && executionRefusedFieldsUsed(group.filterFieldsUsed).length > 0) return;
+      if (group && refusedFieldsFor(group).length > 0) return;
     }
     const current = new Set(value.groupIds ?? []);
     if (checked) current.add(groupId); else current.delete(groupId);
@@ -218,11 +226,30 @@ export function DeviceTargetSelector({
   const canSaveAsGroup = modes.includes('groups');
   const filterHasValue = filterHasConditionValue(filterConditions);
 
-  const handleGroupSaved = (group: { id: string; name?: string; type?: 'static' | 'dynamic' }) => {
+  const handleGroupSaved = (group: {
+    id: string;
+    name?: string;
+    type?: 'static' | 'dynamic';
+    filterFieldsUsed?: string[];
+    deviceCount?: number;
+  }) => {
     setSaveAsGroupOpen(false);
-    setGroups((current) => current.some((g) => g.id === group.id)
-      ? current
-      : [...current, { id: group.id, name: group.name ?? group.id, type: group.type }]);
+    const option: GroupOption = {
+      id: group.id,
+      name: group.name ?? group.id,
+      type: group.type,
+      filterFieldsUsed: group.filterFieldsUsed,
+      deviceCount: group.deviceCount,
+    };
+    setGroups((current) => current.some((g) => g.id === group.id) ? current : [...current, option]);
+    // Switching to a group this picker would refuse by hand would leave a
+    // target every run refuses: keep the filter and say why.
+    const refusedFields = refusedFieldsFor(option);
+    if (refusedFields.length > 0) {
+      setRefusedSavedGroup({ name: option.name, fields: refusedFields });
+      return;
+    }
+    setRefusedSavedGroup(null);
     setActiveMode('groups');
     onChange({ type: 'groups', groupIds: [group.id] });
   };
@@ -296,7 +323,7 @@ export function DeviceTargetSelector({
               ) : (
                 groups.map(group => {
                   const checked = value.groupIds?.includes(group.id) ?? false;
-                  const refusedFields = flagRefusedGroups ? executionRefusedFieldsUsed(group.filterFieldsUsed) : [];
+                  const refusedFields = refusedFieldsFor(group);
                   // A group that is already selected stays toggleable so it can be removed.
                   const disabled = refusedFields.length > 0 && !checked;
                   return (
@@ -359,6 +386,19 @@ export function DeviceTargetSelector({
                 error={previewError}
                 onRefresh={refresh}
               />
+            )}
+
+            {refusedSavedGroup && (
+              <div
+                role="alert"
+                data-testid="target-saved-group-refused"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-500"
+              >
+                <p className="font-medium">
+                  {t('filters.targets.savedGroupNotSelected', { name: refusedSavedGroup.name })}
+                </p>
+                <p className="mt-1">{t('filters.targets.refusedGroup', { fields: refusedSavedGroup.fields.join(', ') })}</p>
+              </div>
             )}
 
             {canSaveAsGroup && (

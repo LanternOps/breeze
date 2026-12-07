@@ -509,7 +509,8 @@
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
       "dynamic": "Dynamic",
-      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}})."
+      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}}).",
+      "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter."
     },
     "preview": {
       "title": "Matching Devices",

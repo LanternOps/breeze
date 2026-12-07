@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AutomationForm from './AutomationForm';
@@ -150,5 +150,75 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['g-new'] });
+  });
+
+  it('lists the saved group with its device count', async () => {
+    serveSave({ id: 'g-new', name: 'Windows fleet', type: 'dynamic', filterFieldsUsed: ['osType'], deviceCount: 4 });
+    render(
+      <AutomationForm
+        ownerOrgId={ORG}
+        defaultValues={{ name: 'Tidy', ownerScope: 'organization', targetConfig: { type: 'filter', filter: osFilter } }}
+      />,
+    );
+
+    await saveAsGroup('Windows fleet');
+    const checkbox = (await screen.findByTestId('group-checkbox-g-new')) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(checkbox.closest('label')!.textContent).toContain('4 devices');
+  });
+
+  it('does not switch to a saved group whose rule the automation would refuse, and says why', async () => {
+    serveSave({ id: 'g-new', name: 'Web hosts', type: 'dynamic', filterFieldsUsed: ['hostname'], deviceCount: 2 });
+    const onSubmit = vi.fn();
+    render(<AutomationForm onSubmit={onSubmit} ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope: 'organization' }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Advanced Filter/i }));
+    fireEvent.change(screen.getByTestId('value-text-input'), { target: { value: 'web' } });
+    await saveAsGroup('Web hosts');
+    await waitFor(() => expect(screen.queryByTestId('device-group-form-dialog')).toBeNull());
+
+    // Still on the filter tab, with the reason shown.
+    expect(screen.getByTestId('target-save-as-group')).toBeTruthy();
+    const note = screen.getByTestId('target-saved-group-refused');
+    expect(note.textContent).toContain('Web hosts');
+    expect(note.textContent).toContain('Unavailable as a target');
+    expect(note.textContent).toContain('hostname');
+
+    // The target is still the filter.
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toMatchObject({
+      type: 'filter',
+      filter: { conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] },
+    });
+
+    // The group is listed, with its note, and cannot be ticked.
+    fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+    expect((screen.getByTestId('group-checkbox-g-new') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByTestId('group-refused-g-new').textContent).toContain('hostname');
+  });
+
+  it('a refused save leaves the picker on the filter tab with the target unchanged', async () => {
+    serveSave({ status: 400, body: { error: 'A group with this name already exists' } });
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        onSubmit={onSubmit}
+        ownerOrgId={ORG}
+        defaultValues={{ name: 'Tidy', ownerScope: 'organization', targetConfig: { type: 'filter', filter: osFilter } }}
+      />,
+    );
+
+    await saveAsGroup('Windows fleet');
+    expect((await screen.findByTestId('group-form-error')).textContent).toContain('already exists');
+    fireEvent.click(within(screen.getByTestId('device-group-form-dialog')).getByRole('button', { name: /^Cancel$/i }));
+    await waitFor(() => expect(screen.queryByTestId('device-group-form-dialog')).toBeNull());
+    await flush();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    expect(screen.getByTestId('target-save-as-group')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'filter', filter: osFilter });
   });
 });

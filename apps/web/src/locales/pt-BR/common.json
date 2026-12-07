@@ -509,7 +509,8 @@
       "noGroups": "Nenhum grupo de dispositivos disponível",
       "deviceCount": "{{count}} dispositivos",
       "dynamic": "Dinâmico",
-      "refusedGroup": "Indisponível como alvo: as regras deste grupo usam campos que o próprio dispositivo informa ({{fields}})."
+      "refusedGroup": "Indisponível como alvo: as regras deste grupo usam campos que o próprio dispositivo informa ({{fields}}).",
+      "savedGroupNotSelected": "\"{{name}}\" foi salvo como grupo de dispositivos, mas não foi selecionado: o alvo continua sendo este filtro."
     },
     "preview": {
       "title": "Dispositivos correspondentes",
