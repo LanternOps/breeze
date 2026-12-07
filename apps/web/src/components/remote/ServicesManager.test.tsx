@@ -53,10 +53,18 @@ describe('ServicesManager headings', () => {
     expect(screen.getByText('Masked')).toBeInTheDocument();
   });
 
-  // The agent refuses Stop on its macOS watchdog job (#13357); Restart stays.
+  // The agent refuses Stop on its watchdog service (#13357 macOS, #13428 Linux
+  // and Windows); Restart stays. Each platform matches only its own name.
   it.each([
     ['macos', 'com.breeze.watchdog', true],
-    ['linux', 'breeze-watchdog', false],
+    ['linux', 'breeze-watchdog', true],
+    ['linux', 'breeze-watchdog.service', true],
+    ['windows', 'BreezeWatchdog', true],
+    ['windows', 'breezewatchdog', true],
+    ['linux', 'breeze-watchdog-helper.service', false],
+    ['linux', 'BreezeWatchdog', false],
+    ['windows', 'breeze-watchdog', false],
+    ['macos', 'breeze-watchdog', false],
   ] as const)('on %s, Stop on %s is blocked: %s', (os, name, blocked) => {
     render(
       <ServicesManager

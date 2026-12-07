@@ -83,11 +83,18 @@ export function isAgentService(name: string): boolean {
   return AGENT_SERVICE_NAMES.has(name.toLowerCase());
 }
 
-// The agent refuses Stop on its macOS watchdog launchd job (#13357): Stop
-// would unload it, where launchd used to undo the stop at once. Restart is
-// still allowed, and the Linux and Windows watchdogs are unchanged.
+// The agent refuses Stop on its watchdog service on every platform (#13357,
+// #13428): the watchdog restarts the agent when it stops responding. Restart is
+// still allowed. Mirrors stopProtectedService in
+// agent/internal/remote/tools/services.go; each OS matches only its own name.
+const STOP_PROTECTED_WATCHDOG_NAMES: Record<'windows' | 'macos' | 'linux', readonly string[]> = {
+  windows: ['breezewatchdog'],
+  linux: ['breeze-watchdog', 'breeze-watchdog.service'],
+  macos: ['com.breeze.watchdog'],
+};
+
 function isStopProtectedWatchdog(name: string, os: 'windows' | 'macos' | 'linux'): boolean {
-  return os === 'macos' && name.toLowerCase() === 'com.breeze.watchdog';
+  return STOP_PROTECTED_WATCHDOG_NAMES[os]?.includes(name.toLowerCase()) ?? false;
 }
 
 export default function ServicesManager({
