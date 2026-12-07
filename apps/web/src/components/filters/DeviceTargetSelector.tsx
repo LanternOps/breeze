@@ -56,6 +56,19 @@ export interface DeviceTargetSelectorProps {
    * surfaces that execute against the selected groups should set it.
    */
   flagRefusedGroups?: boolean;
+  /**
+   * Which device groups the picker lists. `'organization'` (default): the
+   * organization groups, of `orgId` when given. `'partner'`: the caller's
+   * partner-wide groups only, whatever `orgId` says.
+   */
+  groupOwnerScope?: 'organization' | 'partner';
+  /**
+   * Partner group scope only: the selected group ids that are not among the
+   * listed groups (an organization group stored on the target, or one left
+   * from before the owner changed). Called once the list has loaded. They stay
+   * selected and shown as not available until the user removes them.
+   */
+  onUnavailableGroupsChange?: (groupIds: string[]) => void;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   className?: string;
 }
@@ -108,13 +121,19 @@ export function DeviceTargetSelector({
   status,
   osType,
   flagRefusedGroups = false,
+  groupOwnerScope = 'organization',
+  onUnavailableGroupsChange,
   onCanSubmitChange,
   className = ''
 }: DeviceTargetSelectorProps) {
+  const partnerGroups = groupOwnerScope === 'partner';
   const { t } = useTranslation('common');
   const [activeMode, setActiveMode] = useState<TargetMode>(modeFromTargetType(value.type));
   const [deviceSearch, setDeviceSearch] = useState('');
   const [groups, setGroups] = useState<GroupOption[]>(propGroups ?? []);
+  // Whether `groups` is the answer for the current owner scope (always so for
+  // caller-provided groups): unavailable ids are only judged against a loaded list.
+  const [groupsLoaded, setGroupsLoaded] = useState(Boolean(propGroups));
   const [saveAsGroupOpen, setSaveAsGroupOpen] = useState(false);
   // A group saved from the filter that this picker refuses as a target: the
   // target stays on the filter and the reason is shown here.
@@ -172,19 +191,41 @@ export function DeviceTargetSelector({
   const totalDeviceCount = deviceOptions.page?.total ?? 0;
 
   useEffect(() => {
-    if (!propGroups) {
-      // Scoped to the org when the caller pins one: an org-owned automation can
-      // only target its own org's groups, so other orgs' groups are noise (and
-      // would be rejected on save).
-      const url = orgId ? `/device-groups?orgId=${encodeURIComponent(orgId)}` : '/device-groups';
-      fetchWithAuth(url).then(async (res) => {
-        if (res.ok) {
-          const data = await res.json();
-          setGroups(asList(data, 'groups'));
-        }
-      }).catch(() => {});
-    }
-  }, [propGroups, orgId]);
+    if (propGroups) return;
+    // Partner scope lists the caller's partner-wide groups only. Otherwise the
+    // list is scoped to the org when the caller pins one: an org-owned
+    // automation can only target its own org's groups, so other orgs' groups
+    // are noise (and would be rejected on save).
+    const url = partnerGroups
+      ? '/device-groups?ownerScope=partner'
+      : orgId ? `/device-groups?orgId=${encodeURIComponent(orgId)}` : '/device-groups';
+    let active = true;
+    setGroupsLoaded(false);
+    fetchWithAuth(url).then(async (res) => {
+      if (res.ok && active) {
+        const data = await res.json();
+        if (!active) return;
+        setGroups(asList(data, 'groups'));
+        setGroupsLoaded(true);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [propGroups, orgId, partnerGroups]);
+
+  // Selected ids the partner list does not hold. Never dropped silently: they
+  // stay selected, are shown as not available, and are reported to the caller.
+  const unavailableGroupIds = useMemo(() => {
+    if (!partnerGroups || !groupsLoaded || value.type !== 'groups') return [];
+    const listed = new Set(groups.map((group) => group.id));
+    return (value.groupIds ?? []).filter((id) => !listed.has(id));
+  }, [partnerGroups, groupsLoaded, groups, value.type, value.groupIds]);
+  const unavailableKey = unavailableGroupIds.join(',');
+
+  useEffect(() => {
+    if (!partnerGroups || !groupsLoaded) return;
+    onUnavailableGroupsChange?.(unavailableGroupIds);
+    // The joined key stands for the array, whose identity changes every render.
+  }, [partnerGroups, groupsLoaded, unavailableKey, onUnavailableGroupsChange]);
 
   useEffect(() => {
     if (activeMode !== 'manual') onCanSubmitChange?.(true);
@@ -318,6 +359,23 @@ export function DeviceTargetSelector({
               {t('filters.targets.selectedGroups', { count: value.groupIds?.length ?? 0 })}
             </span>
             <div className="max-h-64 overflow-y-auto space-y-1">
+              {unavailableGroupIds.map((groupId) => (
+                <label
+                  key={groupId}
+                  className="flex cursor-pointer items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    data-testid={`group-checkbox-${groupId}`}
+                    checked
+                    onChange={(e) => handleGroupToggle(groupId, e.target.checked)}
+                    className="h-4 w-4 rounded border-muted text-primary focus:ring-primary"
+                  />
+                  <p data-testid={`group-unavailable-${groupId}`} className="flex-1 min-w-0 text-xs text-amber-700 dark:text-amber-500">
+                    {t('filters.targets.unavailableGroup', { id: groupId })}
+                  </p>
+                </label>
+              ))}
               {groups.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">{t('filters.targets.noGroups')}</p>
               ) : (

@@ -510,7 +510,8 @@
       "deviceCount": "{{count}} cihazlar",
       "dynamic": "Dinamik",
       "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
-      "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre."
+      "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
+      "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın."
     },
     "preview": {
       "title": "Eşleşen Cihazlar",

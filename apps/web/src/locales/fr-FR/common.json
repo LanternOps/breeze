@@ -510,7 +510,8 @@
       "deviceCount": "{{count}} appareils",
       "dynamic": "Dynamique",
       "refusedGroup": "Indisponible comme cible : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
-      "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre."
+      "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
+      "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer."
     },
     "preview": {
       "title": "Dispositifs de correspondance",

@@ -219,3 +219,70 @@ describe('DeviceTargetSelector Save as group (#13184)', () => {
     expect(screen.queryByTestId('target-save-as-group')).not.toBeInTheDocument();
   });
 });
+
+describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
+  const groupRequests = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/device-groups'));
+
+  function serveGroups(groups: unknown[]) {
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/device-groups') ? jsonResponse({ data: groups }) : jsonResponse(optionPage([])));
+  }
+
+  it('lists the partner groups, and never by organization, when groupOwnerScope is partner', async () => {
+    serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'groups', groupIds: [] }}
+        onChange={vi.fn()}
+        orgId="org-1"
+        groupOwnerScope="partner"
+      />,
+    );
+    expect(await screen.findByTestId('group-checkbox-p-1')).toBeInTheDocument();
+    expect(groupRequests()).toEqual(['/device-groups?ownerScope=partner']);
+  });
+
+  it('keeps the organization request unchanged by default', async () => {
+    serveGroups([{ id: 'g-1', name: 'Front desk', type: 'static' }]);
+    render(<DeviceTargetSelector value={{ type: 'groups', groupIds: [] }} onChange={vi.fn()} orgId="org-1" />);
+    expect(await screen.findByTestId('group-checkbox-g-1')).toBeInTheDocument();
+    expect(groupRequests()).toEqual(['/device-groups?orgId=org-1']);
+  });
+
+  it('shows a selected group that is not in the partner list as not available, reports it, and lets it be removed', async () => {
+    serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
+    const onChange = vi.fn();
+    const onUnavailable = vi.fn();
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'groups', groupIds: ['p-1', 'org-group'] }}
+        onChange={onChange}
+        groupOwnerScope="partner"
+        onUnavailableGroupsChange={onUnavailable}
+      />,
+    );
+    const unavailable = (await screen.findByTestId('group-checkbox-org-group')) as HTMLInputElement;
+    expect(unavailable.checked).toBe(true);
+    expect(screen.getByTestId('group-unavailable-org-group')).toBeInTheDocument();
+    await waitFor(() => expect(onUnavailable).toHaveBeenLastCalledWith(['org-group']));
+
+    fireEvent.click(unavailable);
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'groups', groupIds: ['p-1'] });
+  });
+
+  it('reports no unavailable group when every selected id is listed', async () => {
+    serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
+    const onUnavailable = vi.fn();
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'groups', groupIds: ['p-1'] }}
+        onChange={vi.fn()}
+        groupOwnerScope="partner"
+        onUnavailableGroupsChange={onUnavailable}
+      />,
+    );
+    await screen.findByTestId('group-checkbox-p-1');
+    await waitFor(() => expect(onUnavailable).toHaveBeenLastCalledWith([]));
+    expect(screen.queryByTestId('group-unavailable-p-1')).not.toBeInTheDocument();
+  });
+});

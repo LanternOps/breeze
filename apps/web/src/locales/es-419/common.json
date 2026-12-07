@@ -510,7 +510,8 @@
       "deviceCount": "dispositivos {{count}}",
       "dynamic": "Dinámico",
       "refusedGroup": "No disponible como destino: las reglas de este grupo se basan en campos que el propio dispositivo informa ({{fields}}).",
-      "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro."
+      "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
+      "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo."
     },
     "preview": {
       "title": "Dispositivos coincidentes",
