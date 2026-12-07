@@ -3,11 +3,12 @@
  * resolved across its owner organizations from stored membership.
  *
  * Order, each step before the next:
- *  1. Owner check. Every requested id must name a group with no owning
- *     organization whose `partner_id` is the automation's. Any other id
- *     (another partner's group, an organization's group, an unknown id) is a
- *     problem naming it, and the target resolves no devices. No membership is
- *     read.
+ *  1. Owner check. Every requested id (compared in lowercase) must name a
+ *     group with no owning organization whose `partner_id` is the
+ *     automation's; the read selects only such groups. Any other id (another
+ *     partner's group, an organization's group, an unknown id, a value that is
+ *     not a UUID, which never reaches SQL) is a problem naming it, and the
+ *     target resolves no devices. No membership is read.
  *  2. The execution-target gate (`executionTargetGating.ts`, judged by
  *     `deviceGroupTargetJudge.ts`), unchanged. It is called without a root
  *     organization: the ids are already pinned to the automation's partner,
@@ -38,6 +39,7 @@ import { db } from '../db';
 import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
 import { groupOwnerMatchesMembershipOrg } from './deviceGroupOwnership';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { PG_UUID_REGEX } from '../utils/uuid';
 import {
   auditRefusedExecutionGroups,
   createExecutionTargetScan,
@@ -79,17 +81,20 @@ export async function resolvePartnerAutomationGroupTargets(input: {
   scan?: ExecutionTargetScan;
 }): Promise<PartnerGroupTargetResolution> {
   const { partnerId, onlyDeviceId } = input;
-  const requested = [...new Set(input.groupIds)];
+  // Lowercase, as the database returns ids, so every comparison below matches.
+  const requested = [...new Set(input.groupIds.map((id) => id.toLowerCase()))];
   if (requested.length === 0) {
     return { deviceIds: [], warnings: onlyDeviceId === undefined ? [NO_MEMBERS_WARNING] : [], problems: [] };
   }
 
-  // 1. Owner check, before any membership is read.
-  const rows = await db
-    .select({ id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId })
+  // 1. Owner check, before any membership is read. Only the partner's own
+  // groups are read; an id that is not a UUID never reaches SQL.
+  const uuids = requested.filter((id) => PG_UUID_REGEX.test(id));
+  const rows = uuids.length === 0 ? [] : await db
+    .select({ id: deviceGroups.id })
     .from(deviceGroups)
-    .where(inArray(deviceGroups.id, requested));
-  const own = new Set(rows.filter((row) => row.orgId === null && row.partnerId === partnerId).map((row) => row.id));
+    .where(and(inArray(deviceGroups.id, uuids), isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, partnerId)));
+  const own = new Set(rows.map((row) => row.id));
   const notOwn = requested.filter((id) => !own.has(id));
   if (notOwn.length > 0) {
     return { deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(notOwn)] };

@@ -38,6 +38,7 @@ import {
   executeAutomationRun,
   resolveAutomationTargetsDetailed,
 } from '../../services/automationRuntime';
+import { partnerWideGroupOwnerProblem } from '../../services/automationRuntimePartnerGroups';
 import { validateAutomationTargetConditions } from '../../services/automationTargetValidation';
 import { resetRefusedExecutionGroupAuditThrottle } from '../../services/executionTargetGating';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
@@ -205,6 +206,25 @@ describe('a partner-wide automation on its partner\'s group', () => {
     expect(r).toEqual({ deviceIds: [f.a1], warnings: [], problems: [] });
   });
 
+  it('an owned group id written with uppercase hex resolves the group\'s members', async () => {
+    const automation = await partnerWide(f.gPartner.toUpperCase());
+
+    const r = await asSystem(() => resolveAutomationTargetsDetailed(automation));
+
+    expect(r.problems).toEqual([]);
+    expect([...r.deviceIds].sort()).toEqual([f.a1, f.b1].sort());
+  });
+
+  it('a stored id that is not a UUID fails the run with the owner problem, and no query error', async () => {
+    const automation = await partnerWide('not-a-uuid');
+
+    const r = await asSystem(() => resolveAutomationTargetsDetailed(automation));
+
+    expect(r).toEqual({ deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(['not-a-uuid'])] });
+    const { run } = await asSystem(() => createAutomationRunRecord({ automation, triggeredBy: 'manual:test' }));
+    expect((await storedRun(run.id)).status).toBe('failed');
+  });
+
   it('a membership is read only from stored rows: a device the rules would match but that holds no row is not run', async () => {
     const automation = await partnerWide(f.gPartner);
     // a2 is windows, as the group's rule asks, but no evaluation stored it as a member.
@@ -298,6 +318,10 @@ describe('save-time validation in the partner caller\'s own context', () => {
 
   it('accepts the partner\'s own groups', async () => {
     await expect(validate([f.gPartner, f.gRefused])).resolves.toEqual({ ok: true });
+  });
+
+  it('accepts an owned group written with uppercase hex', async () => {
+    await expect(validate([f.gPartner.toUpperCase()])).resolves.toEqual({ ok: true });
   });
 
   it('answers PARTNER_GROUP_TARGET_UNSUPPORTED for another partner\'s group, the same as an unknown id', async () => {

@@ -63,7 +63,8 @@ async function validatePartnerWideGroupsTarget(
   groupIds: string[],
 ): Promise<AutomationTargetValidationResult> {
   if (!partnerId) return invalid(PARTNER_WIDE_ID_TARGET_ERROR);
-  const requested = [...new Set(groupIds)];
+  // Lowercase, as the database returns ids, so an owned id in uppercase hex matches.
+  const requested = [...new Set(groupIds.map((id) => id.toLowerCase()))];
   const own = new Set(await findPartnerOwnedGroupIdsOfPartner(requested, partnerId));
   const others = requested.filter((id) => !own.has(id));
   if (others.length === 0) return { ok: true };

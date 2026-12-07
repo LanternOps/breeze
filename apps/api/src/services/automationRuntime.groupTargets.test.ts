@@ -180,7 +180,8 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
   });
 
   it('fails a stored partner-wide target naming an organization group on the owner check, reading nothing else', async () => {
-    queueSelects([{ id: G1, orgId: O1, partnerId: null }]);
+    // The owner check selects only the partner's own groups: an organization group returns no row.
+    queueSelects([]);
 
     const r = await resolveAutomationTargetsDetailed(automation({ orgId: null, partnerId: 'partner-1' }));
 
@@ -223,7 +224,8 @@ describe('createAutomationRunRecord — fail-visible group targets', () => {
   });
 
   it('fails a stored partner-wide groups automation naming an organization group visibly', async () => {
-    queueSelects([{ id: G1, orgId: O1, partnerId: null }]);
+    // The owner check selects only the partner's own groups: an organization group returns no row.
+    queueSelects([]);
     queueAdmissionSelects();
 
     await createAutomationRunRecord({
