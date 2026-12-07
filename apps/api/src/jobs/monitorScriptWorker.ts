@@ -279,10 +279,18 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
           continue;
         }
 
-        // Offline devices, maintenance windows, and decommissioning are ALL
-        // already handled inside dispatchScriptToDevice — never re-checked
-        // here. A refusal there (any `ok: false` code) is an ordinary skip
-        // from this worker's point of view, not an error.
+        // Maintenance windows, decommissioning and offline devices are all
+        // handled inside dispatchScriptToDevice — never re-checked here. A
+        // refusal there (any `ok: false` code) is an ordinary skip from this
+        // worker's point of view, not an error.
+        //
+        // The offline check only happens because we pass `reject`: the SCRIPT
+        // default is the 7-day `standard` queue. A probe is periodic, and the
+        // due check above only looks at the newest execution's createdAt, so
+        // queueing would park a fresh probe for an offline device every
+        // interval (~288/day at 5 minutes) and replay that backlog when it
+        // comes back. Skipping is right: the next tick probes it once it is
+        // online again.
         const dispatchResult = await dispatchScriptToDevice({
           device,
           source: { kind: 'saved', script: scriptRow },
@@ -291,6 +299,7 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
           monitorId: monitor.id,
           timeoutSeconds: effectiveCondition.timeoutSeconds,
           deferDelivery: true,
+          offlinePolicy: { kind: 'reject' },
         });
 
         if (dispatchResult.ok) {
