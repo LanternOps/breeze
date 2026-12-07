@@ -700,7 +700,7 @@ Unreleased: a partner-wide automation (`ownerScope: 'partner'`) may target its o
 | Partner-group add/remove devices or pin/unpin | 400 `PARTNER_GROUP_READ_ONLY` |
 | Unsupported filter reference (`orgId`/`groupId` in a partner filter, or a partner-group reference in an organization filter) | 400 `PARTNER_GROUP_FILTER_UNSUPPORTED` |
 | Partner group used on an unsupported target surface, including an organization-owned automation, or another partner's or an unknown group on a partner-wide automation | 400 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
-| Partner group named in a script run by a partner user with selected organization access or a site restriction | 403 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
+| Partner group named in a script run by a partner user without access to all organizations | 403 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
 | Partner group named in a script run by an organization user or system scope | 400 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
 | Another partner's or an unknown group in a script run | 404 `GROUP_NOT_FOUND` |
 | Readable partner group edited or deleted by a partner user without all-organization access | 403 |
