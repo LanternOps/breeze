@@ -6,6 +6,9 @@
  *      same rules.
  *   2. A device whose last heartbeat ages past a `notWithinLast 7 days` rule
  *      joins the group on the next sweep, with nothing written about it.
+ *   3. The same sweep queues every org group that reads `pending`, so a group
+ *      whose queued evaluation was lost is picked up again after the one-time
+ *      initial stamp has run.
  */
 import './setup';
 
@@ -15,10 +18,12 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroups, devices } from '../../db/schema';
 import { filterHasTimeRelativeRule, TIME_RELATIVE_GROUP_SQL } from '../../services/groupFilterRefs';
-import { processOrgGroupEvaluation, shutdownOrgGroupEvaluationJobs } from '../../jobs/orgGroupEvaluationJobs';
+import {
+  ORG_GROUP_INITIAL_STAMP_DONE_KEY, processOrgGroupEvaluation, runOrgGroupInitialStamp, shutdownOrgGroupEvaluationJobs,
+} from '../../jobs/orgGroupEvaluationJobs';
 import { runTimeRelativeGroupSweep } from '../../jobs/timeRelativeGroupSweep';
-import { closeRedis } from '../../services/redis';
-import { HAS_DB, call, members, setup, sorted, unique } from './deviceGroupSaveFixtures';
+import { closeRedis, getRedis } from '../../services/redis';
+import { HAS_DB, WEB_RULE, call, groupRow, members, setup, sorted, unique } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
 
@@ -103,5 +108,41 @@ describe('time-relative rules', () => {
     const queued: string[] = [];
     await runTimeRelativeGroupSweep({ enqueueOrg: async (groupId) => { queued.push(groupId); }, enqueuePartner: async () => undefined });
     expect(queued).not.toContain(id);
+  });
+
+  runDb('a group that reads pending is queued by the sweep after the initial stamp has already run', async () => {
+    const f = await setup();
+    const [inserted] = await withSystemDbAccessContext(() => db.insert(deviceGroups).values({
+      orgId: f.env.organization.id, name: unique('never stamped'), type: 'dynamic', filterConditions: WEB_RULE, filterFieldsUsed: ['hostname'],
+    }).returning());
+    const id = inserted!.id;
+    expect((await call(f, 'GET', `/groups/${id}`)).body.data.evaluation.state).toBe('pending');
+
+    const redis = getRedis()!;
+    const previousMarker = await redis.get(ORG_GROUP_INITIAL_STAMP_DONE_KEY);
+    await redis.set(ORG_GROUP_INITIAL_STAMP_DONE_KEY, new Date().toISOString());
+    try {
+      const stampQueued: string[] = [];
+      expect(await runOrgGroupInitialStamp({ enqueue: async (groupId) => { stampQueued.push(groupId); } }))
+        .toMatchObject({ skipped: true });
+      expect(stampQueued).not.toContain(id);
+
+      const queued: Array<[string, string]> = [];
+      const result = await runTimeRelativeGroupSweep({
+        enqueueOrg: async (groupId, reason) => { queued.push([groupId, reason]); },
+        enqueuePartner: async () => undefined,
+        pendingBatchLimit: 100_000,
+      });
+      expect(queued).toContainEqual([id, 'pending_backstop']);
+      expect(result.pendingGroups).toBeGreaterThanOrEqual(1);
+    } finally {
+      if (previousMarker === null) await redis.del(ORG_GROUP_INITIAL_STAMP_DONE_KEY);
+      else await redis.set(ORG_GROUP_INITIAL_STAMP_DONE_KEY, previousMarker);
+    }
+
+    await processOrgGroupEvaluation({ groupId: id, reason: 'pending_backstop' });
+    expect((await call(f, 'GET', `/groups/${id}`)).body.data.evaluation.state).toBe('current');
+    const row = await groupRow(id);
+    expect(row!.evaluatedRevision).toBe(row!.filterRevision);
   });
 });

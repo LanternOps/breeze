@@ -289,7 +289,15 @@ action `device_group.refresh`, written only when the evaluation was queued.
   **As built (W1a, #13185):** `'12,27,42,57 * * * *'` (sub-hourly, so outside the coarse collision
   check; the quarter-hour set in the ≡ 2 lane with the fewest coarse neighbours). The sweep has its own
   queue and worker (`timeRelativeGroupSweep` in the worker registry); partner groups go to
-  `schedulePartnerGroupEvaluation`.
+  `schedulePartnerGroupEvaluation`. Each run is also the backstop for org groups that read `pending`:
+  a second, separately named discovery (`timeRelativeGroupSweep.pendingDiscovery`: org-owned, dynamic,
+  rule not null, `evaluated_revision < filter_revision`, id order, `PENDING_BACKSTOP_BATCH` = 500 per
+  run, a warning when the batch is full) queues them with reason `'pending_backstop'` (added to the
+  C3 union) through `requestOrgGroupEvaluation`, skipping any the time-relative pass already queued.
+  It covers a queued evaluation that exhausted its attempts and an initial stamp whose discovery or
+  enqueue failed (the stamp's marker is set when its jobs are queued, not when they have run). A
+  failure of either discovery or of any enqueue fails the run. The result is
+  `{ orgGroups, partnerGroups, pendingGroups }`.
 
 ### C6. Per-device discovery by SQL overlap (W1a)
 

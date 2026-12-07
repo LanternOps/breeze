@@ -1,10 +1,10 @@
 /**
  * The org-group evaluation queue (#13184 W1a, contract C3): whole-group
  * evaluations of org-owned dynamic groups that do not run inside a save.
- * Producers: Refresh (`POST /groups/:id/evaluate`), the time-relative sweep,
- * the software sweep, the one-time stamp of groups that existed before
- * evaluation state, and the groups whose rules reference a group whose
- * members a queued evaluation changed.
+ * Producers: Refresh (`POST /groups/:id/evaluate`), the time-relative sweep
+ * and its pending backstop, the software sweep, the one-time stamp of groups
+ * that existed before evaluation state, and the groups whose rules reference
+ * a group whose members a queued evaluation changed.
  *
  * One job per group (`org-group-eval-<groupId>`): a request while one waits
  * coalesces into it. A request while one runs adds a follow-up, because the
@@ -39,7 +39,8 @@ export type OrgGroupEvaluationReason =
   | 'time_relative_sweep'
   | 'periodic_sweep'
   | 'initial_stamp'
-  | 'referenced_group_changed';
+  | 'referenced_group_changed'
+  | 'pending_backstop';
 
 export interface OrgGroupEvaluationJobData {
   type: 'org-group-evaluation';
@@ -197,7 +198,7 @@ export function processOrgGroupEvaluationJob(
 }
 
 /** Redis marker: the one-time stamp of groups evaluated before evaluation state existed has run. */
-const INITIAL_STAMP_DONE_KEY = 'device-groups:org-initial-stamp:done:v1';
+export const ORG_GROUP_INITIAL_STAMP_DONE_KEY = 'device-groups:org-initial-stamp:done:v1';
 
 /**
  * Enqueues `initial_stamp` for every dynamic org group with a rule, no
@@ -211,7 +212,7 @@ export async function runOrgGroupInitialStamp(deps: OrgGroupEvaluationDeps = {})
   const enqueue = deps.enqueue ?? requestOrgGroupEvaluation;
   const redis = getRedis();
   try {
-    if (await redis?.get(INITIAL_STAMP_DONE_KEY)) return { skipped: true, enqueued: 0, failed: 0 };
+    if (await redis?.get(ORG_GROUP_INITIAL_STAMP_DONE_KEY)) return { skipped: true, enqueued: 0, failed: 0 };
   } catch (error) {
     console.warn('[OrgGroupEvaluation] could not read the initial stamp marker; running it', error);
   }
@@ -232,7 +233,7 @@ export async function runOrgGroupInitialStamp(deps: OrgGroupEvaluationDeps = {})
   }
   if (failed === 0) {
     try {
-      await redis?.set(INITIAL_STAMP_DONE_KEY, new Date().toISOString());
+      await redis?.set(ORG_GROUP_INITIAL_STAMP_DONE_KEY, new Date().toISOString());
     } catch (error) {
       // Without the marker the next start enqueues again: the jobs coalesce.
       console.warn('[OrgGroupEvaluation] could not record the initial stamp marker', error);

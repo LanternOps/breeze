@@ -488,7 +488,7 @@ Refresh, sweeps and the one-time upgrade job all queue evaluations. When one of 
 
 **Status** changes, such as a device going online or offline, trigger a membership check for that device within seconds. Changes close together are combined into one check per device. A status-only check selects groups whose stored field list includes **Status**, along with eligible groups whose list is empty.
 
-**Time-relative rules** can change membership even when no device data changes. This includes rules using "within the last", "not within the last", **Days Since Last Seen**, **Days Since Enrolled** or **Log Shipping Failing**. A sweep queues every group with one of these rules four times an hour. Allow up to **15 minutes** for a clock-based change. A window shorter than the sweep interval is unreliable.
+**Time-relative rules** can change membership even when no device data changes. This includes rules using "within the last", "not within the last", **Days Since Last Seen**, **Days Since Enrolled** or **Log Shipping Failing**. A sweep queues every group with one of these rules four times an hour. Allow up to **15 minutes** for a clock-based change. A window shorter than the sweep interval is unreliable. The same sweep also queues any organization group that still reads `pending`, so a group whose evaluation failed or was never queued is evaluated again within 15 minutes.
 
 ## Group hierarchy
 
