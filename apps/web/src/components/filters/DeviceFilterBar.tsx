@@ -1,15 +1,13 @@
-import { useEffect, useState, useCallback } from 'react';
-import { ChevronDown, ChevronUp, X, Filter, BookmarkIcon } from 'lucide-react';
-import type { FilterConditionGroup, SavedFilter } from '@breeze/shared';
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, X, Filter } from 'lucide-react';
+import type { FilterConditionGroup } from '@breeze/shared';
 import { FilterBuilder } from './FilterBuilder';
-import { fetchWithAuth } from '../../stores/auth';
 import { useDeviceFilterFields } from './useDeviceFilterFields';
 import { useTranslation } from 'react-i18next';
 
 interface DeviceFilterBarProps {
   value: FilterConditionGroup | null;
   onChange: (value: FilterConditionGroup | null) => void;
-  showSavedFilters?: boolean;
   collapsible?: boolean;
   defaultExpanded?: boolean;
   className?: string;
@@ -37,16 +35,12 @@ function countConditions(group: FilterConditionGroup): number {
 export function DeviceFilterBar({
   value,
   onChange,
-  showSavedFilters = true,
   collapsible = true,
   defaultExpanded = false,
   className = ''
 }: DeviceFilterBarProps) {
   const { t } = useTranslation('common');
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
-  const [savedFiltersLoading, setSavedFiltersLoading] = useState(false);
-  const [selectedFilterId, setSelectedFilterId] = useState<string>('');
 
   // #6594 — org/partner custom fields as selectable `custom.<key>` fields in
   // this legacy builder's field picker, same as the default chip-bar UI.
@@ -54,46 +48,8 @@ export function DeviceFilterBar({
 
   const conditionCount = value ? countConditions(value) : 0;
 
-  const fetchSavedFilters = useCallback(async () => {
-    if (!showSavedFilters) return;
-    setSavedFiltersLoading(true);
-    try {
-      const response = await fetchWithAuth('/filters');
-      if (response.ok) {
-        const data = await response.json();
-        setSavedFilters(data.data ?? data.filters ?? []);
-      }
-    } catch {
-      // Non-critical, saved filters are optional
-    } finally {
-      setSavedFiltersLoading(false);
-    }
-  }, [showSavedFilters]);
-
-  useEffect(() => {
-    if (showSavedFilters) {
-      fetchSavedFilters();
-    }
-  }, [fetchSavedFilters, showSavedFilters]);
-
-  const handleSavedFilterSelect = (filterId: string) => {
-    setSelectedFilterId(filterId);
-    if (!filterId) return;
-    const filter = savedFilters.find(f => f.id === filterId);
-    if (filter) {
-      onChange(filter.conditions);
-      if (collapsible) setExpanded(false);
-    }
-  };
-
   const handleClear = () => {
     onChange(null);
-    setSelectedFilterId('');
-  };
-
-  const handleFilterChange = (newValue: FilterConditionGroup) => {
-    setSelectedFilterId('');
-    onChange(newValue);
   };
 
   return (
@@ -101,21 +57,6 @@ export function DeviceFilterBar({
       {/* Collapsed bar */}
       <div className="flex items-center gap-3 px-4 py-3">
         <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
-
-        {showSavedFilters && (
-          <select
-            aria-label={t('filters.saved.title')}
-            value={selectedFilterId}
-            onChange={(e) => handleSavedFilterSelect(e.target.value)}
-            disabled={savedFiltersLoading}
-            className="rounded-md border bg-background pl-2 pr-6 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          >
-            <option value="">{t('filters.saved.title')}…</option>
-            {savedFilters.map(f => (
-              <option key={f.id} value={f.id}>{f.name}</option>
-            ))}
-          </select>
-        )}
 
         {conditionCount > 0 && (
           <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
@@ -162,7 +103,7 @@ export function DeviceFilterBar({
         <div className="border-t px-4 py-4 space-y-4">
           <FilterBuilder
             value={value ?? EMPTY_FILTER}
-            onChange={handleFilterChange}
+            onChange={onChange}
             filterFields={filterFields}
             showPreview={false}
           />

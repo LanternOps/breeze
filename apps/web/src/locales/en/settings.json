@@ -6195,10 +6195,6 @@
     "failedToDeleteRole": "Failed to delete role",
     "anErrorOccurred": "An error occurred"
   },
-  "savedFiltersPage": {
-    "savedFilters": "Saved Filters",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Create and manage reusable filters for devices. These filters can be used across device lists, dynamic groups, and deployment targeting."
-  },
   "settingsSectionNav": {
     "settingsSection": "Settings section",
     "settingsSections": "Settings sections",

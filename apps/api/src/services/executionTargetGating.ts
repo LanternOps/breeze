@@ -276,11 +276,17 @@ export function claimRefusalAuditWindow(keyParts: readonly unknown[]): boolean {
  * reason and cause group.
  * Fire-and-forget, matching the existing best-effort audit pattern used
  * elsewhere for this kind of system-initiated event.
+ *
+ * `options.partnerId` attributes a row with no organization to that partner
+ * (`audit_logs.partner_id`), whoever writes it: a worker has no request auth
+ * to derive the partner from. It is ignored for an organization's row and is
+ * not part of the once-per-window key.
  */
 export function auditRefusedExecutionGroups(
   orgId: string | null,
   action: string,
   refusedGroups: RefusedExecutionGroup[],
+  options: { partnerId?: string } = {},
 ): void {
   for (const group of refusedGroups) {
     const recordNow = claimRefusalAuditWindow([
@@ -289,6 +295,7 @@ export function auditRefusedExecutionGroups(
     if (!recordNow) continue;
     writeAuditEvent(requestLikeFromSnapshot({}), {
       orgId,
+      ...(orgId === null && options.partnerId !== undefined ? { partnerId: options.partnerId } : {}),
       action,
       resourceType: 'device_group',
       resourceId: group.id,
