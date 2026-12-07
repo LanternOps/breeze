@@ -107,7 +107,7 @@ describe('resolveDeploymentTargets', () => {
     vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([GROUP_ID_1]);
     const result = await resolveDeploymentTargetsWithWarnings({ orgId: ORG_ID, targetConfig: { type: 'groups', groupIds: [GROUP_ID_1] } });
     expect(result.deviceIds).toEqual([]);
-    expect(result.warnings).toEqual([expect.stringContaining('Partner-wide device groups can only be targeted by partner configuration policies')]);
+    expect(result.warnings).toEqual([expect.stringContaining('Partner-wide device groups cannot be used as a target here')]);
     expect(db.select).not.toHaveBeenCalled();
     expect(findPartnerOwnedGroupIds).toHaveBeenCalledWith([GROUP_ID_1]);
   });
