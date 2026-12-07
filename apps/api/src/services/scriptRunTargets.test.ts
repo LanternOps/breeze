@@ -380,7 +380,10 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       deviceIds: [id(1), id(2)],
       warnings: [],
       resolvedGroups: [{ id: PG1, orgId: null, memberCount: 2, refused: false }],
-      devicesByOrg: { [O1]: [id(1)], [O2]: [id(2)] },
+      byOrg: {
+        [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
+        [O2]: { deviceIds: [id(2)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
+      },
     });
     expect(readOwnPartnerGroupIds).toHaveBeenCalledWith(P1, [PG1]);
     expect(judgePartnerGroupTargets).toHaveBeenCalledWith(P1, [PG1]);
@@ -503,7 +506,21 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       { id: G1, orgId: O1, memberCount: 2, refused: false },
       { id: PG1, orgId: null, memberCount: 2, refused: false },
     ]);
-    expect(r.devicesByOrg).toEqual({ [O1]: [id(1), id(2)], [O2]: [id(3)] });
+    // Each organization's share names only its own groups and the partner's,
+    // with members counted among its own devices: O2 never sees O1's group.
+    expect(r.byOrg).toEqual({
+      [O1]: {
+        deviceIds: [id(1), id(2)],
+        resolvedGroups: [
+          { id: G1, orgId: O1, memberCount: 2, refused: false },
+          { id: PG1, orgId: null, memberCount: 1, refused: false },
+        ],
+      },
+      [O2]: {
+        deviceIds: [id(3)],
+        resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }],
+      },
+    });
   });
 
   it('holds organization and partner groups to the one cap across organizations', async () => {

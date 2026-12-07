@@ -532,12 +532,25 @@ describe('POST /scripts/:id/execute — partner groups (#13193)', () => {
     },
   });
 
+  /** An organization group of ORG_ID (D1, D2) beside a partner group (D2, D3). */
   const resolvedTwoOrgs = () => ({
     ok: true,
     deviceIds: [D1, D2, D3],
     warnings: [],
-    resolvedGroups: [{ id: PG, orgId: null, memberCount: 3, refused: false }],
-    devicesByOrg: { [ORG_ID]: [D1, D2], [ORG_ID_2]: [D3] },
+    resolvedGroups: [
+      { id: G1, orgId: ORG_ID, memberCount: 2, refused: false },
+      { id: PG, orgId: null, memberCount: 2, refused: false },
+    ],
+    byOrg: {
+      [ORG_ID]: {
+        deviceIds: [D1, D2],
+        resolvedGroups: [
+          { id: G1, orgId: ORG_ID, memberCount: 2, refused: false },
+          { id: PG, orgId: null, memberCount: 1, refused: false },
+        ],
+      },
+      [ORG_ID_2]: { deviceIds: [D3], resolvedGroups: [{ id: PG, orgId: null, memberCount: 1, refused: false }] },
+    },
   });
 
   beforeEach(() => {
@@ -592,6 +605,31 @@ describe('POST /scripts/:id/execute — partner groups (#13193)', () => {
       [ORG_ID, [D1, D2], ['batch-a'], REQUEST_ID],
       [ORG_ID_2, [D3], ['batch-b'], REQUEST_ID],
     ]);
+  });
+
+  it("each organization's rows name only its own groups and the partner's, with its own counts and status", async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
+    const result = admittedTwoOrgs();
+    result.admission.status = 'partially_queued';
+    result.admission.targets[1] = { requestedDeviceId: D2, admission: 'excluded', reasonCode: 'os_incompatible' } as never;
+    executeScriptOnDevicesMock.mockResolvedValueOnce(result);
+
+    await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [G1, PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    const secondOrgRows = [...auditCalls('script.execute_group_target'), ...auditCalls('script.execute')]
+      .filter((row) => row.orgId === ORG_ID_2);
+    expect(secondOrgRows).toHaveLength(2);
+    for (const row of secondOrgRows) {
+      expect(row.details?.target).toEqual({ type: 'groups', groupIds: [PG] });
+      expect(row.details?.resolvedGroups).toEqual([{ id: PG, orgId: null, memberCount: 1, refused: false }]);
+      expect(JSON.stringify(row.details)).not.toContain(G1);
+      expect(JSON.stringify(row.details)).not.toContain(D1);
+    }
+    const executeStatus = auditCalls('script.execute').map((row) => [row.orgId, row.details?.admissionStatus]);
+    expect(executeStatus).toEqual([[ORG_ID, 'partially_queued'], [ORG_ID_2, 'queued']]);
   });
 
   it('an organization none of whose devices was admitted is recorded as none_admitted', async () => {

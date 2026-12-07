@@ -35,8 +35,10 @@
  *    (refusals audited against no organization, attributed to the partner),
  *    and their stored members are read in the partner's organizations the
  *    caller can access, Quick Support and the holding organization excluded.
- *    The same cap holds across every organization; the result names each
- *    device's organization (`devicesByOrg`) so the route audits each one.
+ *    The same cap holds across every organization. The result splits the run
+ *    per organization (`byOrg`) so the route audits each one, naming in each
+ *    only that organization's groups and the partner's groups, with members
+ *    counted among that organization's devices.
  *
  * Side-effect-free apart from DB reads (and the refusal audits). Target reads
  * use the caller's short context that commits before dispatch (#7103); the
@@ -106,14 +108,21 @@ export function scriptRunPartnerGroupAccess(
 
 export type ScriptRunTargetFailureCode = 'GROUP_NOT_FOUND' | 'NO_TARGETS' | 'TOO_MANY_TARGETS' | ReturnType<typeof partnerGroupTargetRefusal>['code'];
 
+/** One organization's share of a run that targets a partner group. */
+export type ScriptRunOrgScope = {
+  deviceIds: string[];
+  /** That organization's own groups and the partner's groups, members counted in it only. */
+  resolvedGroups: ResolvedScriptRunGroup[];
+};
+
 export type ResolveScriptRunTargetsResult =
   | {
       ok: true;
       deviceIds: string[];
       warnings: string[];
       resolvedGroups: ResolvedScriptRunGroup[];
-      /** Only when a partner group is in the target: the run's device ids per organization. */
-      devicesByOrg?: Record<string, string[]>;
+      /** Only when a partner group is in the target: the run per organization, for its audit rows. */
+      byOrg?: Record<string, ScriptRunOrgScope>;
     }
   | {
       ok: false;
@@ -313,6 +322,8 @@ export async function resolveScriptRunTargets(input: {
 
   const finalSet = new Set(finalIds);
   const memberCounts = new Map<string, number>();
+  /** Per organization, members counted among that organization's devices only. */
+  const memberCountsByOrg = new Map<string, Map<string, number>>();
   const counted = new Set<string>();
   for (const row of membershipRows) {
     if (!finalSet.has(row.deviceId)) continue;
@@ -320,6 +331,10 @@ export async function resolveScriptRunTargets(input: {
     if (counted.has(key)) continue;
     counted.add(key);
     memberCounts.set(row.groupId, (memberCounts.get(row.groupId) ?? 0) + 1);
+    const orgId = orgByDevice.get(row.deviceId)!;
+    const orgCounts = memberCountsByOrg.get(orgId) ?? new Map<string, number>();
+    orgCounts.set(row.groupId, (orgCounts.get(row.groupId) ?? 0) + 1);
+    memberCountsByOrg.set(orgId, orgCounts);
   }
   const resolvedGroups = groupSummary(memberCounts);
 
@@ -350,10 +365,18 @@ export async function resolveScriptRunTargets(input: {
 
   if (partnerGroupIds.length === 0) return { ok: true, deviceIds: finalIds, warnings, resolvedGroups };
 
-  const devicesByOrg: Record<string, string[]> = {};
+  // Each organization's record names only what that organization may see: its
+  // own groups and the partner's groups, with members counted among its own
+  // devices. Another organization's groups and counts never appear in it.
+  const byOrg: Record<string, ScriptRunOrgScope> = {};
   for (const deviceId of finalIds) {
     const orgId = orgByDevice.get(deviceId)!;
-    (devicesByOrg[orgId] ??= []).push(deviceId);
+    byOrg[orgId] ??= {
+      deviceIds: [],
+      resolvedGroups: groupSummary(memberCountsByOrg.get(orgId) ?? new Map())
+        .filter((group) => group.orgId === null || group.orgId === orgId),
+    };
+    byOrg[orgId].deviceIds.push(deviceId);
   }
-  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, devicesByOrg };
+  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, byOrg };
 }

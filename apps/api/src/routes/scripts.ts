@@ -30,6 +30,7 @@ import {
   resolveScriptRunTargets,
   scriptRunPartnerGroupAccess,
   type ResolvedScriptRunGroup,
+  type ScriptRunOrgScope,
   type ScriptRunTargetFailureCode,
 } from '../services/scriptRunTargets';
 import {
@@ -1337,7 +1338,7 @@ scriptRoutes.post(
       target: NonNullable<typeof data.target>;
       warnings: string[];
       resolvedGroups: ResolvedScriptRunGroup[];
-      devicesByOrg?: Record<string, string[]>;
+      byOrg?: Record<string, ScriptRunOrgScope>;
     } | null = null;
     let deviceIds: string[];
     if (data.target) {
@@ -1373,7 +1374,7 @@ scriptRoutes.post(
         target,
         warnings: resolution.warnings,
         resolvedGroups: resolution.resolvedGroups,
-        ...(resolution.devicesByOrg ? { devicesByOrg: resolution.devicesByOrg } : {}),
+        ...(resolution.byOrg ? { byOrg: resolution.byOrg } : {}),
       };
       deviceIds = resolution.deviceIds;
     } else {
@@ -1417,18 +1418,33 @@ scriptRoutes.post(
     const isAdmitted = (target: { admission: string }) => target.admission === 'admitted';
     const anyAdmitted = result.admission.targets.some(isAdmitted);
     // #13193 — a partner-group run is recorded in each organization it ran
-    // in: that organization's devices, targets and batches, all under the one
-    // admission requestId. Any other run keeps its single record.
-    const auditScopes = groupRun?.devicesByOrg
-      ? Object.entries(groupRun.devicesByOrg).map(([orgId, orgDeviceIds]) => {
-        const inOrg = new Set(orgDeviceIds);
+    // in, under the one admission requestId. Each organization's rows carry
+    // only its own devices, targets, batches and status, and only its own
+    // groups and the partner's (members counted among its devices): an
+    // organization's audit log never names another organization's groups or
+    // devices. Any other run keeps its single record.
+    const auditScopes = groupRun?.byOrg
+      ? Object.entries(groupRun.byOrg).map(([orgId, share]) => {
+        const inOrg = new Set(share.deviceIds);
+        const targets = result.admission.targets.filter((target) => inOrg.has(target.requestedDeviceId));
+        const admittedInOrg = targets.filter(isAdmitted).length;
         return {
           orgId: orgId as string | null,
-          deviceIds: orgDeviceIds,
-          targets: result.admission.targets.filter((target) => inOrg.has(target.requestedDeviceId)),
+          deviceIds: share.deviceIds,
+          targets,
+          admissionStatus: (admittedInOrg === 0 ? 'rejected' : admittedInOrg === targets.length ? 'queued' : 'partially_queued') as typeof result.admission.status,
+          target: { type: 'groups' as const, groupIds: share.resolvedGroups.map((group) => group.id) },
+          resolvedGroups: share.resolvedGroups,
         };
       })
-      : [{ orgId: result.auditOrgId, deviceIds, targets: result.admission.targets }];
+      : [{
+        orgId: result.auditOrgId,
+        deviceIds,
+        targets: result.admission.targets,
+        admissionStatus: result.admission.status,
+        target: groupRun?.target,
+        resolvedGroups: groupRun?.resolvedGroups,
+      }];
 
     if (groupRun) {
       for (const scope of auditScopes) {
@@ -1436,8 +1452,8 @@ scriptRoutes.post(
           scriptId,
           scriptName: result.script.name,
           orgId: scope.orgId,
-          target: groupRun.target,
-          resolvedGroups: groupRun.resolvedGroups,
+          target: scope.target ?? groupRun.target,
+          resolvedGroups: scope.resolvedGroups ?? groupRun.resolvedGroups,
           deviceIds: scope.deviceIds,
           count: scope.deviceIds.length,
           outcome: scope.targets.some(isAdmitted) ? 'admitted' : 'none_admitted',
@@ -1459,7 +1475,7 @@ scriptRoutes.post(
           resourceName: result.script.name,
           details: {
             requestId: result.admission.requestId,
-            admissionStatus: result.admission.status,
+            admissionStatus: scope.admissionStatus,
             targets: scope.targets,
             batchIds,
             triggerType: result.triggerType,
@@ -1467,7 +1483,7 @@ scriptRoutes.post(
             // Keys only. Caller-supplied values must never enter the audit row.
             ignoredParameterKeys: result.ignoredParameters,
             // #8598 — only on group-target runs; a deviceIds run's row is unchanged.
-            ...(groupRun ? { target: groupRun.target, resolvedGroups: groupRun.resolvedGroups } : {}),
+            ...(groupRun ? { target: scope.target ?? groupRun.target, resolvedGroups: scope.resolvedGroups ?? groupRun.resolvedGroups } : {}),
           }
         });
       }
