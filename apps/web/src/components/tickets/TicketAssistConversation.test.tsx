@@ -335,6 +335,85 @@ describe('TicketAssistConversation: source and related conversations (#13496)', 
     expect(screen.queryByTestId('ticket-assist-conversation-back')).toBeNull();
   });
 
+  it('closing clears the list: a reopened drawer shows no old list while loading or under an error', async () => {
+    let resolveReopen!: (r: Response) => void;
+    fetchMock.mockResolvedValueOnce(res({ messages: MESSAGES, truncated: false, source: null, related: RELATED }));
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { resolveReopen = r; }));
+    openDrawer();
+    await screen.findByTestId('ticket-assist-conversation-related');
+    fireEvent.click(screen.getByTestId('ticket-assist-conversation-close'));
+    fireEvent.click(screen.getByTestId('opener'));
+    expect(screen.getByTestId('ticket-assist-conversation-loading')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-assist-conversation-related')).toBeNull();
+    await act(async () => { resolveReopen(res({ error: 'boom' }, 500)); });
+    expect(await screen.findByTestId('ticket-assist-conversation-error')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-assist-conversation-related')).toBeNull();
+  });
+
+  it('when this ticket\'s own fetch ends unavailable, the list goes too', async () => {
+    let home = 0;
+    routeFetch({
+      'tk-1': () => (home++ === 0
+        ? res({ messages: MESSAGES, truncated: false, source: null, related: RELATED })
+        : res({ error: 'Conversation not found' }, 404)),
+      'tk-3': () => res({ messages: OTHER, truncated: false }),
+    });
+    openDrawer();
+    await screen.findByTestId('ticket-assist-conversation-related');
+    fireEvent.click(screen.getAllByTestId('ticket-assist-conversation-related-row')[0]!);
+    await waitFor(() => expect(screen.getByText('Earlier printer trouble')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('ticket-assist-conversation-back'));
+    expect(await screen.findByTestId('ticket-assist-conversation-unavailable')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-assist-conversation-related')).toBeNull();
+  });
+
+  it('a selection never survives a ticket change: A → B → A shows A\'s own conversation', async () => {
+    routeFetch({
+      'tk-1': () => res({ messages: MESSAGES, truncated: false, source: null, related: RELATED }),
+      'tk-3': () => res({ messages: OTHER, truncated: false }),
+      'tk-5': () => res({ messages: [{ role: 'user', text: 'Brand new ticket', createdAt: '2026-12-07T11:00:00.000Z' }], truncated: false }),
+    });
+    const { rerender } = render(<TicketAssistConversation ticketId="tk-1" open onClose={vi.fn()} />);
+    await screen.findByTestId('ticket-assist-conversation-related');
+    fireEvent.click(screen.getAllByTestId('ticket-assist-conversation-related-row')[0]!);
+    await waitFor(() => expect(screen.getByText('Earlier printer trouble')).toBeTruthy());
+
+    rerender(<TicketAssistConversation ticketId="tk-5" open onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('Brand new ticket')).toBeTruthy());
+    rerender(<TicketAssistConversation ticketId="tk-1" open onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('My printer is offline')).toBeTruthy());
+    expect(fetchMock).toHaveBeenLastCalledWith('/tickets/tk-1/assist-conversation');
+    expect(screen.queryByText('Earlier printer trouble')).toBeNull();
+    expect(screen.queryByTestId('ticket-assist-conversation-back')).toBeNull();
+    expect(screen.getAllByTestId('ticket-assist-conversation-related-row').some((r) => r.hasAttribute('aria-current'))).toBe(false);
+  });
+
+  it('the current row is identified by its request, not its ticket', async () => {
+    routeFetch({
+      'tk-1': () => res({
+        messages: MESSAGES, truncated: false, source: null,
+        related: [
+          { requestId: 'rq-a', ticketId: 'tk-3', ticketNumber: 'T-2026-0042', startedAt: '2026-12-06T09:00:00.000Z' },
+          { requestId: 'rq-b', ticketId: 'tk-3', ticketNumber: 'T-2026-0042', startedAt: '2026-12-05T09:00:00.000Z' },
+        ],
+      }),
+      'tk-3': () => res({ messages: OTHER, truncated: false }),
+    });
+    openDrawer();
+    await screen.findByTestId('ticket-assist-conversation-related');
+    fireEvent.click(screen.getAllByTestId('ticket-assist-conversation-related-row')[1]!);
+    await waitFor(() => expect(screen.getByText('Earlier printer trouble')).toBeTruthy());
+    const rows = screen.getAllByTestId('ticket-assist-conversation-related-row');
+    expect(rows.map((r) => r.getAttribute('aria-current'))).toEqual([null, 'true']);
+  });
+
+  it('the list is labelled by its heading', async () => {
+    fetchMock.mockResolvedValue(res({ messages: MESSAGES, truncated: false, source: null, related: RELATED }));
+    openDrawer();
+    expect(await screen.findByRole('region', { name: 'Other conversations on this request' })).toBeTruthy();
+  });
+
   it('reopening the drawer starts on this ticket\'s conversation', async () => {
     routeFetch({
       'tk-1': () => res({ messages: MESSAGES, truncated: false, source: null, related: RELATED }),
