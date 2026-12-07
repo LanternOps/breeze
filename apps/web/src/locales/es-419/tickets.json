@@ -562,6 +562,8 @@
         "MERGE_IMPORT_WINDOW": "Un ticket en una ventana de importación abierta no se puede fusionar.",
         "MERGE_APPROVAL_STATE": "Los tickets con solicitudes de aprobación o un presupuesto no se pueden fusionar.",
         "MERGE_WORK_KIND_MISMATCH": "El trabajo de soporte y el de proyecto no se pueden fusionar.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Una solicitud enviada desde Breeze Assist solo se puede fusionar con otra solicitud de la misma persona en la misma computadora.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Estas dos solicitudes no se pueden fusionar porque se envió la misma respuesta a ambas. Pida al solicitante que la envíe de nuevo o mantenga las solicitudes separadas.",
         "MERGE_PENDING_INTENTS": "Este ticket tiene acciones de IA pendientes. Espere a que terminen o cancélelas.",
         "ORG_MERGING": "Esta organización se está fusionando. Inténtelo más tarde.",
         "MERGE_SCOPE_DENIED": "No tiene acceso a un dispositivo o sitio de uno de estos tickets."
@@ -736,7 +738,11 @@
       "message": "Esto oculta el ticket de todas las colas. Un administrador puede restaurarlo desde la cola Archivado.",
       "confirm": "Eliminar ticket"
     },
-    "typeLabel": "Tipo de ticket"
+    "typeLabel": "Tipo de ticket",
+    "continuedNotice": {
+      "text": "Esta conversación continúa en el ticket {{number}}.",
+      "open": "Abrir {{number}}"
+    }
   },
   "billingOutcome": {
     "included": "Incluido",
@@ -956,6 +962,16 @@
         "hint": "Se aplica a los tickets nuevos de este contacto.",
         "confirmed": "Contacto confirmado",
         "failed": "No se pudo confirmar el contacto."
+      },
+      "assist": {
+        "account": "Cuenta del sistema operativo {{name}} en {{host}}, confirmada por el agente de Breeze.",
+        "accountNoHost": "Cuenta del sistema operativo {{name}}, confirmada por el agente de Breeze.",
+        "accountNoName": "Una cuenta del sistema operativo en {{host}}, confirmada por el agente de Breeze.",
+        "accountUnknown": "Una cuenta del sistema operativo, confirmada por el agente de Breeze.",
+        "notLinked": "No está vinculada a un contacto.",
+        "contactHint": "Mejor forma de contactarle: {{hint}}",
+        "blocking": "No puede trabajar",
+        "wantsPerson": "Quiere hablar con una persona"
       }
     },
     "endpoint": {

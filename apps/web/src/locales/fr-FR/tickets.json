@@ -562,6 +562,8 @@
         "MERGE_IMPORT_WINDOW": "Un ticket dans une fenêtre d'importation ouverte ne peut pas être fusionné.",
         "MERGE_APPROVAL_STATE": "Les tickets avec des demandes d'approbation ou un budget ne peuvent pas être fusionnés.",
         "MERGE_WORK_KIND_MISMATCH": "Le support et le travail de projet ne peuvent pas être fusionnés.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Une demande envoyée depuis Breeze Assist ne peut être fusionnée qu’avec une autre demande de la même personne sur le même ordinateur.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Ces deux demandes ne peuvent pas être fusionnées, car la même réponse a été envoyée aux deux. Demandez au demandeur de la renvoyer, ou gardez-les séparées.",
         "MERGE_PENDING_INTENTS": "Ce ticket a des actions d'IA en attente. Attendez qu'elles se terminent ou annulez-les.",
         "ORG_MERGING": "Cette organisation est en cours de fusion. Réessayez plus tard.",
         "MERGE_SCOPE_DENIED": "Vous n'avez pas accès à un appareil ou à un site de l'un de ces tickets."
@@ -736,7 +738,11 @@
       "message": "Cela masque le ticket de toutes les files d’attente. Un administrateur peut le restaurer depuis la file d’attente Archivée.",
       "confirm": "Supprimer le ticket"
     },
-    "typeLabel": "Type de ticket"
+    "typeLabel": "Type de ticket",
+    "continuedNotice": {
+      "text": "Cette conversation continue dans le ticket {{number}}.",
+      "open": "Ouvrir {{number}}"
+    }
   },
   "billingOutcome": {
     "included": "Inclus",
@@ -956,6 +962,16 @@
         "hint": "S’applique aux nouveaux tickets de ce contact.",
         "confirmed": "Contact confirmé",
         "failed": "Le contact n’a pas pu être confirmé."
+      },
+      "assist": {
+        "account": "Compte système {{name}} sur {{host}}, confirmé par l’agent Breeze.",
+        "accountNoHost": "Compte système {{name}}, confirmé par l’agent Breeze.",
+        "accountNoName": "Un compte système sur {{host}}, confirmé par l’agent Breeze.",
+        "accountUnknown": "Un compte système, confirmé par l’agent Breeze.",
+        "notLinked": "Non associé à un contact.",
+        "contactHint": "Meilleur moyen de le joindre : {{hint}}",
+        "blocking": "Ne peut plus travailler",
+        "wantsPerson": "Souhaite parler à une personne"
       }
     },
     "endpoint": {
