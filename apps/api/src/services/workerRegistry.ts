@@ -1416,6 +1416,27 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // global: the org-group evaluation queue (#13184 W1a). groupMembership
+    // reaches peripheralJobs, and neither reaches socket-local dispatch
+    // (closure verified by workerEntrypointClosure.contract.test.ts).
+    name: 'orgGroupEvaluationJobs',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/orgGroupEvaluationJobs');
+      return { init: m.initializeOrgGroupEvaluationJobs, shutdown: m.shutdownOrgGroupEvaluationJobs };
+    },
+  },
+  {
+    // global: four times an hour, queues an evaluation of every dynamic group
+    // with a time-relative rule (#13184 C5). It evaluates nothing itself.
+    name: 'timeRelativeGroupSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/timeRelativeGroupSweep');
+      return { init: m.initializeTimeRelativeGroupSweep, shutdown: m.shutdownTimeRelativeGroupSweep };
+    },
+  },
+  {
     name: 'browserSecurityWorker',
     placement: 'global',
     load: async () => {

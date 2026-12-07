@@ -34,7 +34,7 @@ describe('partner-owned device group saves check the partner-wide write capabili
     ['an organization-scoped caller', auth({ scope: 'organization', orgId: '33333333-3333-4333-8333-333333333333' } as Partial<AuthContext>)],
   ] as const) {
     it(`refuses a create by ${label}, and writes nothing`, async () => {
-      const saved = await createPartnerDeviceGroup(caller, { name: 'Partner wide', filterConditions: RULE });
+      const saved = await createPartnerDeviceGroup(caller, { name: 'Partner wide', filterConditions: RULE, createdBy: null });
       expect(saved).toEqual({ ok: false, refusal: { status: 403, body: { error: PARTNER_WIDE_WRITE_DENIED_MESSAGE } } });
       expect(writes.insert).not.toHaveBeenCalled();
     });
@@ -47,7 +47,7 @@ describe('partner-owned device group saves check the partner-wide write capabili
   }
 
   it('refuses a create for a partner other than the caller\'s', async () => {
-    const saved = await createPartnerDeviceGroup(auth({ partnerOrgAccess: 'all', partnerId: null } as Partial<AuthContext>), { name: 'P', filterConditions: RULE });
+    const saved = await createPartnerDeviceGroup(auth({ partnerOrgAccess: 'all', partnerId: null } as Partial<AuthContext>), { name: 'P', filterConditions: RULE, createdBy: null });
     expect(saved.ok).toBe(false);
     expect(writes.insert).not.toHaveBeenCalled();
   });

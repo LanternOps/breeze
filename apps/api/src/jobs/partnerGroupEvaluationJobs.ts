@@ -3,10 +3,9 @@
 import { randomUUID } from 'node:crypto';
 import { Queue, Worker } from 'bullmq';
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
-import { db, hasDbAccessContext, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, hasDbAccessContext, runAfterDbContextCommit, withSystemDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 import { isReusableState } from '../services/bullmqUtils';
-import { evaluateGroupMembership } from '../services/groupMembership';
 import { extractFieldsFromFilter } from '../services/filterEngine';
 import { parseGroupFilterShape } from '../services/deviceGroupFilterShape';
 import {
@@ -15,6 +14,7 @@ import {
 } from '../services/partnerGroupEvaluation';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
+import { processOrgGroupEvaluation } from './orgGroupEvaluationJobs';
 import { jobSchedule } from './scheduleRegistry';
 
 export const PARTNER_GROUP_EVALUATION_QUEUE = 'partner-group-evaluation';
@@ -204,7 +204,9 @@ export async function runPartnerGroupSweep(deps: PartnerGroupSweepDeps = {}): Pr
   const failures: unknown[] = [];
   for (const group of orgGroups) {
     try {
-      await runOutsideDbContext(() => withSystemDbAccessContext(() => evaluateGroupMembership(group.id), 'partnerGroupEvaluation.sweep.org'));
+      // The group's row lock, the evaluation and its stamp in one transaction,
+      // then the groups whose rules reference it (orgGroupEvaluationJobs.ts).
+      await processOrgGroupEvaluation({ groupId: group.id, reason: 'periodic_sweep' });
     } catch (error) {
       console.error(`[PartnerGroupEvaluation] Sweep evaluation failed for org group ${group.id}:`, error);
       failures.push(error);

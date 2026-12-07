@@ -46,7 +46,7 @@
  * from until a complete evaluation of the current rule narrows it
  * (`jobs/partnerGroupEvaluationJobs.ts`).
  */
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 import { db, withDbTransactionIfHeld } from '../db';
 import { deviceGroupMemberships, deviceGroups, sites } from '../db/schema';
@@ -75,6 +75,7 @@ import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEv
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
 import { pgErrorCode } from '../utils/pgErrors';
+import { lockGroupRows } from './deviceGroupRowLocks';
 import type { AuthContext } from '../middleware/auth';
 
 export type DeviceGroupRow = typeof deviceGroups.$inferSelect;
@@ -128,6 +129,12 @@ async function countMembers(groupId: string): Promise<number> {
   return Number(row?.count ?? 0);
 }
 
+/** The saved row as committed so far in this transaction (an evaluation stamps it). */
+async function readSavedGroup(group: DeviceGroupRow): Promise<DeviceGroupRow> {
+  const [current] = await db.select().from(deviceGroups).where(eq(deviceGroups.id, group.id)).limit(1);
+  return current ?? group;
+}
+
 async function runCheck(check: Check | undefined): Promise<GroupSaveRefusal | null> {
   return check ? check() : null;
 }
@@ -139,6 +146,9 @@ async function runCheck(check: Check | undefined): Promise<GroupSaveRefusal | nu
 export interface OrgGroupCreateInput {
   orgId: string;
   name: string;
+  description?: string | null;
+  /** The authenticated user who creates the group; null when the caller has none. */
+  createdBy: string | null;
   type: 'static' | 'dynamic';
   siteId?: string;
   rules?: unknown;
@@ -204,11 +214,13 @@ export async function createOrgDeviceGroup(input: OrgGroupCreateInput, checks: O
       orgId: input.orgId,
       siteId: input.siteId,
       name: input.name,
+      description: input.description ?? null,
       type: input.type,
       rules: input.rules,
       filterConditions: filter,
       filterFieldsUsed,
       parentId: input.parentId,
+      createdBy: input.createdBy,
     }).returning();
     if (!group || group.orgId === null) return refused(500, { error: 'Failed to create group' });
 
@@ -221,6 +233,8 @@ export async function createOrgDeviceGroup(input: OrgGroupCreateInput, checks: O
     if (group.type === 'dynamic' && group.filterConditions) {
       await evaluateGroupMembership(group.id);
       deviceCount = await countMembers(group.id);
+      // The evaluation stamped the row: answer with the stamp.
+      return { ok: true, group: await readSavedGroup(group), deviceCount, addedDeviceIds };
     }
     return { ok: true, group, deviceCount, addedDeviceIds };
   }));
@@ -228,6 +242,8 @@ export async function createOrgDeviceGroup(input: OrgGroupCreateInput, checks: O
 
 export interface OrgGroupPatch {
   name?: string;
+  /** `null` clears the description; omitted leaves it as it is. */
+  description?: string | null;
   siteId?: string | null;
   type?: 'static' | 'dynamic';
   rules?: unknown;
@@ -361,12 +377,18 @@ export async function planOrgGroupUpdate(
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (patch.name !== undefined) updates.name = patch.name;
+  if (patch.description !== undefined) updates.description = patch.description;
   if (patch.siteId !== undefined) updates.siteId = patch.siteId;
   if (patch.type !== undefined) updates.type = patch.type;
   if (patch.rules !== undefined) updates.rules = patch.rules;
   if (patch.parentId !== undefined) updates.parentId = patch.parentId;
   if (filterChanged) updates.filterConditions = rule.filter ?? null;
   if (filterFieldsUsed !== undefined) updates.filterFieldsUsed = filterFieldsUsed;
+  // A new definition of who is in the group is a new rule revision. The save
+  // evaluates it in the same transaction, and the evaluation stamps the
+  // revision it read (evaluateGroupMembership), so a save that commits leaves
+  // the group current and a refused one leaves both counters as they were.
+  if (filterChanged || siteChanged || typeBecameDynamic) updates.filterRevision = sql`${deviceGroups.filterRevision} + 1`;
 
   return { ok: true, plan: { updates, siteChanged, filterChanged, typeBecameDynamic, typeBecameStatic, ruleLess, referencing } };
 }
@@ -429,20 +451,6 @@ async function answerSaveFailure<T>(
   }
 }
 
-/**
- * Locks the given group rows FOR NO KEY UPDATE in id order and returns them.
- * This serializes two saves of the same groups, and still lets a membership
- * writer that holds the org's export lock insert a membership row (its
- * foreign key check takes a key-share lock on the group row).
- */
-async function lockGroupRows(ids: string[]) {
-  return db.select({ id: deviceGroups.id, filterConditions: deviceGroups.filterConditions, filterFieldsUsed: deviceGroups.filterFieldsUsed })
-    .from(deviceGroups)
-    .where(inArray(deviceGroups.id, ids))
-    .orderBy(asc(deviceGroups.id))
-    .for('no key update');
-}
-
 function sameFields(left: readonly string[], right: readonly string[]): boolean {
   const a = new Set(left);
   const b = new Set(right);
@@ -492,8 +500,10 @@ export async function applyOrgGroupUpdate(
       return row;
     });
     if (!updated) return null;
-    if (updated.orgId !== null) await reconcileOrgGroupMembership({ ...updated, orgId: updated.orgId }, plan);
-    return { updated, prunedDeviceIds };
+    if (updated.orgId === null) return { updated, prunedDeviceIds };
+    const evaluated = await reconcileOrgGroupMembership({ ...updated, orgId: updated.orgId }, plan);
+    // An evaluation stamped the row: answer with the stamp.
+    return { updated: evaluated ? await readSavedGroup(updated) : updated, prunedDeviceIds };
   }), options.groupVisible);
   if (saved && 'ok' in saved) return saved;
   if (!saved) return refused(500, { error: 'Failed to update group' });
@@ -511,17 +521,21 @@ export async function applyOrgGroupUpdate(
  * groups whose rules reference this group (their membership reads this
  * group's), each after the groups it references.
  */
-async function reconcileOrgGroupMembership(updated: OrgDeviceGroupRow, plan: OrgGroupUpdatePlan): Promise<void> {
+async function reconcileOrgGroupMembership(updated: OrgDeviceGroupRow, plan: OrgGroupUpdatePlan): Promise<boolean> {
   let removedRuleRows = 0;
+  let evaluated = false;
   const ruleLess = isRuleLessDynamicGroup(updated.type, updated.filterConditions);
   if (updated.type === 'dynamic' && !ruleLess) {
-    if (plan.filterChanged || plan.siteChanged || plan.typeBecameDynamic) await evaluateGroupMembership(updated.id);
+    if (plan.filterChanged || plan.siteChanged || plan.typeBecameDynamic) {
+      await evaluateGroupMembership(updated.id);
+      evaluated = true;
+    }
   } else if (ruleLess || plan.typeBecameStatic) {
     removedRuleRows = (await removeRuleDerivedMemberships({ id: updated.id, orgId: updated.orgId })).length;
   }
 
   const changed = plan.filterChanged || plan.siteChanged || plan.typeBecameDynamic || plan.typeBecameStatic || removedRuleRows > 0;
-  if (!changed) return;
+  if (!changed) return evaluated;
   if (plan.referencing.length > MAX_DEPENDENT_GROUP_WALK) throw new ReferenceLimitError(plan.referencing.length);
   for (const referencing of plan.referencing) {
     try {
@@ -531,6 +545,7 @@ async function reconcileOrgGroupMembership(updated: OrgDeviceGroupRow, plan: Org
       throw new ReferencingGroupEvaluationError(referencing, error);
     }
   }
+  return evaluated;
 }
 
 export interface OrgGroupUpdateChecks {
@@ -597,7 +612,7 @@ type PartnerWriter = Pick<AuthContext, 'scope' | 'partnerOrgAccess' | 'partnerId
 /** Creates a partner-owned group for the caller's partner. */
 export async function createPartnerDeviceGroup(
   auth: PartnerWriter,
-  input: { name: string; filterConditions: FilterConditionGroup },
+  input: { name: string; filterConditions: FilterConditionGroup; description?: string | null; createdBy: string | null },
 ): Promise<GroupSaveResult> {
   // A partner-owned group belongs to the caller's own partner.
   const denied = partnerWriteRefusal(auth) ?? (auth.partnerId ? null : { status: 403 as const, body: { error: PARTNER_WIDE_WRITE_DENIED_MESSAGE } });
@@ -610,6 +625,7 @@ export async function createPartnerDeviceGroup(
   if (refusal) return { ok: false, refusal };
   const [group] = await db.insert(deviceGroups).values({
     orgId: null, partnerId, siteId: null, parentId: null, name: input.name, type: 'dynamic',
+    description: input.description ?? null, createdBy: input.createdBy,
     filterConditions: filter, filterFieldsUsed: extractFieldsFromFilter(filter),
   }).returning();
   if (!group) return refused(500, { error: 'Failed to create group' });
@@ -620,7 +636,7 @@ export async function createPartnerDeviceGroup(
 export async function updatePartnerDeviceGroup(
   auth: PartnerWriter,
   group: DeviceGroupRow,
-  patch: { name?: string; filterConditions?: FilterConditionGroup },
+  patch: { name?: string; description?: string | null; filterConditions?: FilterConditionGroup },
   diagnostics: Record<string, unknown> = {},
 ): Promise<GroupSaveResult> {
   const denied = partnerWriteRefusal(auth);
@@ -629,6 +645,7 @@ export async function updatePartnerDeviceGroup(
   if (!rule.ok) return rule;
   const updates: Omit<Partial<typeof deviceGroups.$inferInsert>, 'filterRevision'> & { filterRevision?: SQL } = { updatedAt: new Date() };
   if (patch.name !== undefined) updates.name = patch.name;
+  if (patch.description !== undefined) updates.description = patch.description;
   if (rule.filter) {
     const refusal = partnerRuleRefusal(rule.filter);
     if (refusal) return { ok: false, refusal };

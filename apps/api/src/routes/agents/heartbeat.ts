@@ -92,7 +92,7 @@ import {
 import { agentCollectorAbsenceCache, agentCollectorAbsenceKey, deviceHasAgentCollectors } from '../../services/unifi/unifiCollectorService';
 import { orgHelperSettingsCache, orgPamFallbackCache, orgPolicyProbeCache } from '../../services/agentOrgSettingsCache';
 import { processDeviceIPHistoryUpdate } from '../../services/deviceIpHistory';
-import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
+import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
@@ -1984,6 +1984,17 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         reason: 'heartbeat_device_change',
       });
     }
+
+    // Groups whose rule uses `status`, after this transaction commits. The
+    // previous status is the one read at the top of the block under the row
+    // lock, so no other writer changed it in between; a beat from an online
+    // device requests nothing.
+    requestStatusTransitionReevaluation({
+      deviceId: device.id,
+      orgId: device.orgId,
+      from: device.status ?? null,
+      to: 'online',
+    });
   }
 
   // Publish event when agent version changes (for real-time UI updates)

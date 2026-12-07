@@ -84,6 +84,7 @@ import {
 } from '../agentCertificateBinding';
 import { invalidateOrgDeviceCount } from '../agentOrgRateLimit';
 import { decommissionDeviceInTransaction } from '../deviceDecommission';
+import { requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { queueCertificateRevocationCore } from '../deviceMtlsCertificateLifecycle';
 import { runInstallIncarnationBoundary, type InstallBoundaryResult } from '../deviceInstallBoundary';
 import { publishEvent } from '../eventBus';
@@ -381,6 +382,15 @@ async function confirmUnderLocks(
     .where(and(eq(devices.id, target.id), eq(devices.agentId, intent.targetAgentId)))
     .returning({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, agentId: devices.agentId });
   if (!reattached) throw new Error(`reattach target ${target.id} identity was not written`);
+  // `target` was read under this transaction's FOR UPDATE lock, so its status
+  // is the one this write replaced. Groups whose rule uses `status` are
+  // re-evaluated after the confirm commits.
+  requestStatusTransitionReevaluation({
+    deviceId: reattached.id,
+    orgId: reattached.orgId,
+    from: target.status,
+    to: 'pending',
+  });
 
   // (4) The source: retired in place.
   await decommissionDeviceInTransaction(tx, {

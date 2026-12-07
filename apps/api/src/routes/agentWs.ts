@@ -141,6 +141,7 @@ import {
   type CommandCallerIncarnation,
 } from '../services/commandIncarnation';
 import { updateOwnDeviceRow, type OwnDeviceRowIdentity } from '../services/agentOwnDeviceRow';
+import { previousDeviceStatus, requestStatusTransitionReevaluation } from '../jobs/deviceGroupJobs';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 import { markCommandResultProcessingFailed } from '../services/commandResultProcessingFailure';
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../services/commandTypes';
@@ -1512,7 +1513,7 @@ async function updateDeviceStatus(agent: OwnDeviceRowIdentity, status: 'online' 
     // #8318 §6.4: id + agent_id as the socket authenticated them, so a socket
     // of a superseded install matches 0 rows (updateOwnDeviceRow).
     // A savepoint, so this catch survives: every caller holds a context (#11225).
-    await withDbTransaction(() => updateOwnDeviceRow(
+    const [written] = await withDbTransaction(() => updateOwnDeviceRow(
       db,
       agent,
       {
@@ -1520,8 +1521,21 @@ async function updateDeviceStatus(agent: OwnDeviceRowIdentity, status: 'online' 
         lastSeenAt: new Date(),
         updatedAt: new Date()
       },
-      { where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]) },
+      {
+        where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
+        returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+      },
     ));
+    // Groups whose rule uses `status`, after the caller's transaction commits;
+    // nothing when the device already had this status.
+    if (written) {
+      requestStatusTransitionReevaluation({
+        deviceId: agent.deviceId,
+        orgId: written.orgId,
+        from: written.previousStatus,
+        to: status,
+      });
+    }
   } catch (error) {
     console.error(`Failed to update device status for ${agent.agentId}:`, error);
   }
@@ -3875,8 +3889,20 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
                         }
                       : {}),
                   },
-                  { where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]) },
+                  {
+                    where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
+                    returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+                  },
                 );
+                if (flipped[0]) {
+                  // Groups whose rule uses `status`, after this transaction commits.
+                  requestStatusTransitionReevaluation({
+                    deviceId: agentDb.deviceId,
+                    orgId: flipped[0].orgId,
+                    from: flipped[0].previousStatus,
+                    to: 'updating',
+                  });
+                }
                 // Only a write that matched the row counts: a terminal-status
                 // row, or one a reattach / re-enroll handed to another
                 // install after this socket authenticated, recorded nothing,

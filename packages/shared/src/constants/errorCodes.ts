@@ -58,6 +58,9 @@ export const ERROR_CODES = {
   // A device group save ran into a concurrent membership change; nothing was
   // saved, and the same save may be sent again.
   GROUP_SAVE_RETRY: 'GROUP_SAVE_RETRY',
+  // Refresh of a device group's members (POST /groups/:id/evaluate) is limited
+  // to one request per group per minute; the answer carries retryAfterSeconds.
+  GROUP_REFRESH_RATE_LIMITED: 'GROUP_REFRESH_RATE_LIMITED',
   // Deployment drafts store `targetConfig.deviceIds` verbatim; ids the
   // organization does not own are rejected at create/update time instead of
   // being silently dropped when the deployment is initialized.

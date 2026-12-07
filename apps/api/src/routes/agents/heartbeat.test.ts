@@ -475,8 +475,11 @@ vi.mock('../metrics', () => ({
 // evaluation itself never runs on the request path any more; the handler only
 // hands the device id to the coalescing BullMQ queue.
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
+const requestStatusTransitionReevaluationMock = vi.hoisted(() => vi.fn());
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
+  requestStatusTransitionReevaluation: requestStatusTransitionReevaluationMock,
+  previousDeviceStatus: vi.fn(() => ({ previousStatusSql: true })),
 }));
 
 vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));
@@ -6485,11 +6488,11 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
     deviceRoleSource: 'auto', lastSeenAt: new Date(), mainAgentSilentSince: null,
   };
 
-  function arrange() {
+  function arrange(row: Record<string, unknown> = deviceRow) {
     vi.clearAllMocks();
     requestDeviceGroupReevaluationMock.mockResolvedValue('job-1');
     getActiveTrustKeysetMock.mockResolvedValue([]);
-    selectMock.mockReturnValueOnce(selectChainResolving([deviceRow]));
+    selectMock.mockReturnValueOnce(selectChainResolving([row]));
     selectMock.mockReturnValue(selectChainResolving([]));
     updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
     insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
@@ -6594,6 +6597,29 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
 
     expect(resp.status).toBe(200);
     expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
+  });
+
+  it('requests a status re-evaluation from the status read under the row lock', async () => {
+    arrange({ ...deviceRow, status: 'offline' });
+
+    const resp = await post({ agentVersion: '0.66.0' });
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledTimes(1);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-1', orgId: 'org-1', from: 'offline', to: 'online',
+    });
+  });
+
+  it('hands an online device\'s beat to the helper as online -> online (which requests nothing)', async () => {
+    arrange({ ...deviceRow, status: 'online' });
+
+    const resp = await post({ agentVersion: '0.66.0' });
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'online', to: 'online' }),
+    );
   });
 
   it('answers without waiting on the enqueue — a stalled Redis must not hold the transaction', async () => {
@@ -10074,6 +10100,23 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     expect(whereSpy.mock.calls[0]![0]).toEqual(
       and(and(eq(devices.id, 'device-1'), eq(devices.agentId, 'agent-1')), notInArray(devices.status, ['decommissioned', 'quarantined'])),
     );
+  });
+
+  it('agent: requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    whereSpy.mockImplementation(() => whereResultWithReturning([{ id: 'device-1', previousStatus: 'offline' }]));
+
+    const resp = await parkedBeat('agent');
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-1', orgId: 'pool-org-1', from: 'offline', to: 'online',
+    });
+  });
+
+  it('watchdog: a parked watchdog beat writes no status and requests no status re-evaluation', async () => {
+    await parkedBeat('watchdog');
+
+    expect(requestStatusTransitionReevaluationMock).not.toHaveBeenCalled();
   });
 
   it('watchdog: records watchdog liveness only and receives no rotation signal', async () => {

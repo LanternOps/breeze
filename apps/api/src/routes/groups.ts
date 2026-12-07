@@ -16,7 +16,7 @@ import {
   removeManualGroupMemberships,
   validateManualMembershipDevices,
 } from '../services/groupMembership';
-import { groupFilterConditionGroupSchema } from '../services/deviceGroupFilterShape';
+import { groupFilterConditionGroupSchema, hasEvaluableRule } from '../services/deviceGroupFilterShape';
 import {
   createOrgDeviceGroup,
   createPartnerDeviceGroup,
@@ -33,6 +33,10 @@ import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGro
 
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
+import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGroupEvaluationState';
+import { queueGroupRefresh } from '../services/groupEvaluationRequests';
+import { getRedis } from '../services/redis';
+import { ERROR_CODES } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
 export const groupRoutes = new Hono<GroupRouteEnv>();
@@ -84,13 +88,14 @@ type DeviceGroup = {
   partnerId: string | null;
   siteId: string | null;
   name: string;
+  description: string | null;
   type: 'static' | 'dynamic';
   rules: unknown;
   filterConditions: FilterConditionGroup | null;
   filterFieldsUsed: string[];
   parentId: string | null;
   ownerScope: 'organization' | 'partner';
-  evaluation: { state: 'pending' | 'current' | 'partial'; evaluatedAt: string | null; failedOrgs: number } | null;
+  evaluation: GroupEvaluation | null;
   deviceCount: number;
   createdAt: string;
   updatedAt: string;
@@ -145,11 +150,15 @@ const listGroupsQuerySchema = z.object({
  */
 const groupFilterConditionsField = filterConditionGroupSchema.nullable().optional();
 
+/** A group's description; `null` on update clears it. */
+const groupDescriptionField = z.string().max(1000).nullable().optional();
+
 const createGroupSchema = z.object({
   ownerScope: z.enum(['organization', 'partner']).default('organization'),
   orgId: z.string().guid().optional(),
   siteId: z.string().guid().optional(),
   name: z.string().min(1).max(255),
+  description: groupDescriptionField,
   type: z.enum(['static', 'dynamic']).default('static'),
   rules: z.any().optional(),
   filterConditions: groupFilterConditionsField,
@@ -166,6 +175,7 @@ const createGroupSchema = z.object({
 
 const updateGroupSchema = z.object({
   name: z.string().min(1).max(255).optional(),
+  description: groupDescriptionField,
   siteId: z.string().guid().nullable().optional(),
   type: z.enum(['static', 'dynamic']).optional(),
   rules: z.any().optional(),
@@ -276,7 +286,7 @@ const requireReadableGroup = createMiddleware<GroupRouteEnv>(async (c, next) => 
 
 /** A safe projection is expanded only with fixed redacted values. */
 function orgReadRow(row: OrgSessionPartnerGroupRow): typeof deviceGroups.$inferSelect {
-  return { ...row, orgId: null, siteId: null, parentId: null, rules: null,
+  return { ...row, orgId: null, siteId: null, parentId: null, rules: null, description: null, createdBy: null,
     filterConditions: null, filterFieldsUsed: [], filterRevision: 1,
     evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0 };
 }
@@ -337,16 +347,14 @@ function mapGroupRow(
     partnerId: group.partnerId,
     siteId: group.siteId,
     name: group.name,
+    description: redact ? null : group.description ?? null,
     type: group.type,
     rules: redact ? null : group.rules,
     filterConditions: redact ? null : group.filterConditions as FilterConditionGroup | null,
     filterFieldsUsed: redact ? [] : group.filterFieldsUsed ?? [],
     parentId: group.parentId,
     ownerScope: group.orgId === null ? 'partner' : 'organization',
-    evaluation: group.orgId !== null || redact ? null : {
-      state: group.evaluatedRevision < group.filterRevision ? 'pending' : group.evaluationFailedOrgs > 0 ? 'partial' : 'current',
-      evaluatedAt: group.evaluatedAt?.toISOString() ?? null, failedOrgs: group.evaluationFailedOrgs,
-    },
+    evaluation: redact ? null : groupEvaluationState(group),
     deviceCount,
     createdAt: group.createdAt.toISOString(),
     updatedAt: group.updatedAt.toISOString(),
@@ -642,7 +650,9 @@ groupRoutes.post(
       if (!auth.partnerId) return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
       if (payload.orgId !== undefined || payload.siteId !== undefined || payload.parentId !== undefined || payload.deviceIds !== undefined || payload.rules !== undefined || payload.type !== 'dynamic' || !payload.filterConditions)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have an organization, site, parent, rules or manual devices' }, 400);
-      const saved = await createPartnerDeviceGroup(auth, { name: payload.name, filterConditions: payload.filterConditions });
+      const saved = await createPartnerDeviceGroup(auth, {
+        name: payload.name, description: payload.description, filterConditions: payload.filterConditions, createdBy: auth.user.id,
+      });
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const group = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.create', resourceType: 'device_group', resourceId: group.id, resourceName: group.name });
@@ -689,6 +699,8 @@ groupRoutes.post(
       orgId: groupOrgId,
       siteId: payload.siteId,
       name: payload.name,
+      description: payload.description,
+      createdBy: auth.user.id,
       type: payload.type,
       rules: payload.rules,
       filterConditions: payload.filterConditions,
@@ -775,6 +787,7 @@ groupRoutes.patch(
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have a site, parent or rules' }, 400);
       const saved = await updatePartnerDeviceGroup(auth, group, {
         name: payload.name,
+        description: payload.description,
         filterConditions: payload.filterConditions ?? undefined,
       }, { scope: auth.scope, partnerId: auth.partnerId });
       if (!saved.ok) return refusalResponse(c, saved.refusal);
@@ -793,6 +806,7 @@ groupRoutes.patch(
     // definition. The checks that depend on the caller run here.
     const saved = await updateOrgDeviceGroup(orgGroup, {
       name: payload.name,
+      description: payload.description,
       siteId: payload.siteId,
       type: payload.type,
       rules: payload.rules,
@@ -831,6 +845,52 @@ groupRoutes.patch(
     });
 
     return c.json({ data: mapGroupRow(updated, saved.deviceCount, redactPartnerGroup(updated, auth)) });
+  }
+);
+
+// POST /:id/evaluate - Refresh: queue an evaluation of the group's members
+// (#13184 C4). The same access, permission, site and MFA checks as PATCH on the
+// same group: the queued evaluation rewrites the group's membership. One request
+// per group per minute (services/groupEvaluationRequests.ts, `queueGroupRefresh`).
+groupRoutes.post(
+  '/:id/evaluate',
+  requireScope('organization', 'partner', 'system'),
+  zValidator('param', groupIdParamSchema),
+  requireReadableGroup,
+  requireGroupWrite,
+  requireMfa(),
+  async (c) => {
+    const auth = c.get('auth');
+    const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    if (group.orgId === null && !canManagePartnerWidePolicies(auth))
+      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+    if (!groupSiteAllowed(group, perms)) return c.json({ error: 'Access to this site denied' }, 403);
+    if (!hasEvaluableRule(group.type, group.filterConditions)) {
+      return c.json({ error: 'Only a dynamic group with a rule can be refreshed' }, 400);
+    }
+
+    const outcome = await queueGroupRefresh(group, { redis: getRedis() });
+    if (outcome.kind === 'unavailable') {
+      return c.json({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503);
+    }
+    if (outcome.kind === 'rate_limited') {
+      c.header('Retry-After', String(outcome.retryAfterSeconds));
+      return c.json({
+        error: 'This group was refreshed less than a minute ago.',
+        code: ERROR_CODES.GROUP_REFRESH_RATE_LIMITED,
+        retryAfterSeconds: outcome.retryAfterSeconds,
+      }, 429);
+    }
+
+    writeRouteAudit(c, {
+      orgId: group.orgId,
+      action: 'device_group.refresh',
+      resourceType: 'device_group',
+      resourceId: group.id,
+      resourceName: group.name,
+    });
+    return c.json({ data: { evaluation: { ...groupEvaluationState(group), state: 'pending' } } }, 202);
   }
 );
 

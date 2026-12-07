@@ -55,7 +55,8 @@ vi.mock('../services/filterEngine', () => ({
     evaluatedAt: new Date('2026-01-01')
   }),
   extractFieldsFromFilter: vi.fn().mockReturnValue(['osType']),
-  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] })
+  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+  FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {}
 }));
 
 vi.mock('../services/groupMembership', () => ({
@@ -139,9 +140,26 @@ vi.mock('../middleware/auth', () => ({
     });
     return next();
   }),
-  requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  // A session without satisfied MFA is refused the way the real gate refuses it.
+  requireMfa: vi.fn(() => async (c: any, next: any) => {
+    const a = c.get('auth') as { mfaUnsatisfied?: boolean } | undefined;
+    if (a?.mfaUnsatisfied) return c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
+    return next();
+  }),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireScope: vi.fn(() => async (_c: any, next: any) => next())
+}));
+
+const { queueGroupRefresh } = vi.hoisted(() => ({
+  queueGroupRefresh: vi.fn().mockResolvedValue({ kind: 'queued' }),
+}));
+vi.mock('../services/groupEvaluationRequests', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/groupEvaluationRequests')>(),
+  queueGroupRefresh,
+}));
+vi.mock('../services/redis', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/redis')>(),
+  getRedis: vi.fn(() => null),
 }));
 
 import { db } from '../db';
@@ -438,6 +456,14 @@ describe('groups routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue([])
+          })
+        } as any)
+        // readSavedGroup: the row as the evaluation stamped it.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([updated])
+            })
           })
         } as any)
         .mockReturnValueOnce({
@@ -787,6 +813,63 @@ describe('groups routes', () => {
       });
 
       expect(res.status).toBe(404);
+    });
+  });
+
+  // ----------------------------------------------------------------
+  // POST /:id/evaluate - Refresh
+  // ----------------------------------------------------------------
+  describe('POST /groups/:id/evaluate', () => {
+    const dynamicGroup = () => makeGroup({
+      type: 'dynamic',
+      filterConditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] },
+    });
+
+    function selectGroupOnce(group: Record<string, unknown>) {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([group])
+          })
+        })
+      } as any);
+    }
+
+    it('queues a refresh for a session with satisfied MFA', async () => {
+      selectGroupOnce(dynamicGroup());
+
+      const res = await app.request(`/groups/${GROUP_ID}/evaluate`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(202);
+      expect(queueGroupRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('403s MFA_REQUIRED for a session without satisfied MFA and queues nothing', async () => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          scope: 'organization',
+          orgId: ORG_ID,
+          partnerId: null,
+          accessibleOrgIds: [ORG_ID],
+          canAccessOrg: (orgId: string) => orgId === ORG_ID,
+          mfaUnsatisfied: true,
+        });
+        return next();
+      });
+      selectGroupOnce(dynamicGroup());
+
+      const res = await app.request(`/groups/${GROUP_ID}/evaluate`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'MFA required', code: 'MFA_REQUIRED' });
+      expect(queueGroupRefresh).not.toHaveBeenCalled();
     });
   });
 

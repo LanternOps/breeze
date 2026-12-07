@@ -1893,6 +1893,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           action: { type: 'string', enum: ['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices'], description: 'The action to perform' },
           groupId: { type: 'string', description: 'Group UUID (required for get/membership_log/update/delete/add_devices/remove_devices)' },
           name: { type: 'string', description: 'Group name (for create/update)' },
+          description: { type: ['string', 'null'], description: 'Group description, up to 1000 characters (for create/update); null on update clears it' },
           type: { type: 'string', enum: ['static', 'dynamic'], description: 'Group type (for create/list filter)' },
           siteId: { type: 'string', description: 'Site UUID filter (for list) or scope (for create)' },
           filterConditions: { type: ['object', 'null'], description: 'Dynamic filter conditions (create/update/preview). Update: null clears the rule; required for a dynamic group with no rule; refused for a static group' },
@@ -1906,7 +1907,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         required: ['action'],
       },
     },
-    handler: safeHandler('manage_groups', async (input, auth) => {
+    handler: safeHandler('manage_groups', async (input, auth, context) => {
       const action = input.action as string;
       const orgId = getOrgId(auth);
       const canReadPartnerGroups = auth.scope === 'partner' && !!auth.partnerId && auth.partnerOrgAccess !== 'none';
@@ -2077,6 +2078,12 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
       }
 
       if (action === 'create') {
+        // `device_groups.created_by` below is a `users` FK. An agent-originated
+        // intent is released as the APPROVER (USER_OWNED_RELEASE_ACTIONS), so
+        // the two must agree.
+        if (approverReleaseMismatch(auth, context)) {
+          return JSON.stringify({ error: 'approver_auth_mismatch', action });
+        }
         const resolvedGroupOrg = resolveWritableToolOrgId(auth, typeof input.orgId === 'string' && input.orgId ? input.orgId : undefined);
         if (!resolvedGroupOrg.orgId) return JSON.stringify({ error: resolvedGroupOrg.error ?? 'Organization context required' });
         const groupOrgId = resolvedGroupOrg.orgId;
@@ -2096,6 +2103,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const saved = await createOrgDeviceGroup({
           orgId: groupOrgId,
           name: input.name as string,
+          description: typeof input.description === 'string' ? input.description : null,
+          createdBy: auth.user.id,
           type: (input.type as 'static' | 'dynamic' | undefined) ?? 'static',
           siteId: typeof input.siteId === 'string' ? input.siteId : undefined,
           filterConditions: (input.filterConditions as FilterConditionGroup | null | undefined) ?? null,
@@ -2142,6 +2151,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // field list and membership follow the saved rule as `PATCH /groups/:id`.
         const saved = await updateOrgDeviceGroup({ ...existing, orgId: existing.orgId }, {
           ...(typeof input.name === 'string' ? { name: input.name } : {}),
+          ...(input.description !== undefined ? { description: input.description as string | null } : {}),
           ...(input.filterConditions !== undefined
             ? { filterConditions: input.filterConditions as FilterConditionGroup | null }
             : {}),

@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { collectGroupRefs, findCycleInGraph, findGroupFilterCycle, partnerGroupFilterRefusal, findPartnerGroupRefs, orderDependentGroups, MAX_DEPENDENT_GROUP_WALK } from './groupFilterRefs';
+import { collectGroupRefs, filterHasTimeRelativeRule, findCycleInGraph, findGroupFilterCycle, partnerGroupFilterRefusal, findPartnerGroupRefs, orderDependentGroups, MAX_DEPENDENT_GROUP_WALK, TIME_RELATIVE_FIELDS } from './groupFilterRefs';
 
 const { findPartnerOwnedGroupIds, getCurrentDbAccessContext } = vi.hoisted(() => ({
   findPartnerOwnedGroupIds: vi.fn(),
@@ -128,5 +128,42 @@ describe('findCycleInGraph', () => {
     expect(findCycleInGraph('S', refsTo('A'), graph({ A: ['B'], B: ['S'] }))).toEqual(['S', 'A', 'B', 'S']);
     expect(findCycleInGraph('S', refsTo('A'), graph({ A: ['B'] }))).toBeNull();
     expect(findCycleInGraph('S', { operator: 'AND', conditions: [] }, graph({ A: ['S'] }))).toBeNull();
+  });
+});
+
+describe('filterHasTimeRelativeRule (#13184 C5)', () => {
+  const group = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
+  const within = { amount: 7, unit: 'days' };
+
+  it('is true for a withinLast or notWithinLast condition', () => {
+    expect(filterHasTimeRelativeRule(group({ field: 'lastSeenAt', operator: 'withinLast', value: within }))).toBe(true);
+    expect(filterHasTimeRelativeRule(group({ field: 'enrolledAt', operator: 'notWithinLast', value: within }))).toBe(true);
+  });
+
+  it('is true for each time-relative field, whatever the operator', () => {
+    expect(TIME_RELATIVE_FIELDS).toEqual(['daysSinceLastSeen', 'daysSinceEnrolled', 'logShippingFailing']);
+    for (const field of TIME_RELATIVE_FIELDS) {
+      expect(filterHasTimeRelativeRule(group({ field, operator: 'equals', value: 1 }))).toBe(true);
+    }
+  });
+
+  it('finds a time-relative condition in a nested group', () => {
+    expect(filterHasTimeRelativeRule(group(
+      { field: 'osType', operator: 'equals', value: 'windows' },
+      { operator: 'OR', conditions: [
+        { field: 'hostname', operator: 'startsWith', value: 'web-' },
+        { operator: 'AND', conditions: [{ field: 'daysSinceEnrolled', operator: 'greaterThan', value: 30 }] },
+      ] },
+    ))).toBe(true);
+  });
+
+  it('is false for a rule with no time-relative condition, and for no rule', () => {
+    expect(filterHasTimeRelativeRule(group(
+      { field: 'lastSeenAt', operator: 'before', value: '2026-01-01' },
+      { field: 'status', operator: 'equals', value: 'offline' },
+      { field: 'custom.daysSinceLastSeen', operator: 'equals', value: 3 },
+    ))).toBe(false);
+    expect(filterHasTimeRelativeRule(null)).toBe(false);
+    expect(filterHasTimeRelativeRule({ operator: 'AND' })).toBe(false);
   });
 });

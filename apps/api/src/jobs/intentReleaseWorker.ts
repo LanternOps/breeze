@@ -1004,6 +1004,9 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   'manage_tickets:log_time_entry',
   // deployments.created_by (db/schema/deployments.ts) — tier 3 supervised.
   'manage_deployments:create',
+  // device_groups.created_by (db/schema/devices.ts, #13184 W1a) — tier 3
+  // supervised.
+  'manage_groups:create',
   // patch_jobs.created_by (db/schema/patches.ts) — tier 3 supervised. The
   // prod failure in #6200.
   'manage_patches:install',
