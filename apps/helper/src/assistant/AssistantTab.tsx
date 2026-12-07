@@ -14,8 +14,12 @@ import { SessionHistory } from './SessionHistory';
  * side panel beside Files on wide windows; the draft is the shell's.
  */
 export function AssistantTab() {
-  // A paused assistant keeps its tab and says so (#13240 W02, spec §3.1).
-  if (useCapabilities().assistant === 'paused') return <AssistantUnavailable />;
+  // A paused assistant keeps its tab and says so (#13240 W02, spec §3.1), as
+  // does one the server has just refused as turned off (until the refreshed
+  // capabilities remove the tab).
+  const paused = useCapabilities().assistant === 'paused';
+  const off = useChatStore((s) => s.assistantOff);
+  if (paused || off) return <AssistantUnavailable />;
   return <AssistantChat />;
 }
 

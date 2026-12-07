@@ -455,3 +455,44 @@ describe('initialize — helper token availability', () => {
     expect(invoke.mock.calls.filter(([cmd]) => cmd === 'helper_token_ready').length).toBeGreaterThan(1);
   });
 });
+
+describe('sendMessage — assistant turned off by policy (403 assistant_off)', () => {
+  const OFF = { error: 'The assistant is turned off for this device.', code: 'assistant_off' };
+
+  beforeEach(() => {
+    useChatStore.setState({ assistantOff: false });
+    useWorkspaceStore.setState({ available: false, contentEnabled: false });
+  });
+
+  it('on create session: marks the assistant off instead of showing a chat error', async () => {
+    helperRequestMock.mockResolvedValue({ ok: false, status: 403, body: JSON.stringify(OFF) });
+    await useChatStore.getState().sendMessage('hi');
+    const s = useChatStore.getState();
+    expect(s.assistantOff).toBe(true);
+    expect(s.error).toBeNull();
+    expect(s.isStreaming).toBe(false);
+    expect(s.messages).toEqual([]);
+  });
+
+  it('on send message: marks the assistant off instead of showing a chat error', async () => {
+    useChatStore.setState({ sessionId: 'sess-1' });
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 403,
+      headers: { forEach: () => {} },
+      text: async () => JSON.stringify(OFF),
+    })) as unknown as typeof fetch;
+    await useChatStore.getState().sendMessage('hi');
+    const s = useChatStore.getState();
+    expect(s.assistantOff).toBe(true);
+    expect(s.error).toBeNull();
+    expect(s.messages).toEqual([]);
+  });
+
+  it('any other 403 is still the chat error', async () => {
+    helperRequestMock.mockResolvedValue({ ok: false, status: 403, body: JSON.stringify({ error: 'Forbidden' }) });
+    await useChatStore.getState().sendMessage('hi');
+    expect(useChatStore.getState().assistantOff).toBe(false);
+    expect(useChatStore.getState().error).toBe('Forbidden');
+  });
+});

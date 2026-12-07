@@ -59,6 +59,10 @@ interface ChatState {
    *  happens in Breeze, not here. */
   approvalNeeded: boolean;
   isFlagged: boolean;
+  /** An assistant route answered `403 assistant_off`: the policy turned the
+   *  assistant off. The tab says it isn't available, and the capabilities
+   *  store refreshes at once (and clears this when the assistant is on). */
+  assistantOff: boolean;
 
   initialize: () => Promise<void>;
   sendMessage: (content: string) => Promise<void>;
@@ -546,6 +550,26 @@ function selectWorkspaceChatTools(): ClientToolDeclaration[] {
   );
 }
 
+/** The server's answer when the policy turned the assistant off (#13240). */
+function isAssistantOff(status: number, data: unknown): boolean {
+  return status === 403 && (data as { code?: unknown } | null)?.code === 'assistant_off';
+}
+
+/** Not a chat error: the tab shows "the assistant isn't available" instead. */
+function markAssistantOff(userMsgId: string): void {
+  useChatStore.setState((s) => ({
+    messages: s.messages.filter((m) => m.id !== userMsgId),
+    assistantOff: true,
+    error: null,
+    isStreaming: false,
+  }));
+  getTauriInvoke()
+    .then((inv) => {
+      if (inv) inv('update_chat_active', { active: false }).catch(() => {});
+    })
+    .catch(() => {});
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   connectionState: 'disconnected',
   connectionError: null,
@@ -558,6 +582,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   sessions: [],
   sessionsLoading: false,
   approvalNeeded: false,
+  assistantOff: false,
   isFlagged: false,
 
   initialize: async () => {
@@ -791,6 +816,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               return { error: 'Failed to create session' };
             }
           })();
+          if (isAssistantOff(createRes.status, data)) {
+            markAssistantOff(userMsgId);
+            return;
+          }
           throw new Error(data.error || 'Failed to create session');
         }
 
@@ -845,6 +874,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
             return { error: errorText || 'Failed to send message' };
           }
         })();
+
+        if (isAssistantOff(streamResult.status, data)) {
+          markAssistantOff(userMsgId);
+          return;
+        }
 
         if (streamResult.status === 409) {
           set((s) => ({

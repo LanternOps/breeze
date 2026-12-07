@@ -230,6 +230,35 @@ describe('capabilities store', () => {
     await c;
   });
 
+  it('a 403 assistant_off from an assistant route refreshes both sources at once', async () => {
+    vi.useFakeTimers();
+    mockDevice({ assistant: { state: 'off' }, requests: { state: 'off' }, firstTab: 'home' });
+    const calls = (name: string) => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === name).length;
+    const stop = startCapabilitiesRefresh({ random: () => 0.5 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('helper_fetch')).toBe(1);
+    expect(calls('get_helper_config')).toBe(1);
+    chat.set({ assistantOff: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('helper_fetch')).toBe(2);
+    expect(calls('get_helper_config')).toBe(2);
+    expect(useCapabilitiesStore.getState().server?.assistant).toBe('off');
+    stop();
+    chat.set({ assistantOff: false });
+  });
+
+  it('a later answer with the assistant on clears the assistant-off mark', async () => {
+    chat.set({ assistantOff: true });
+    mockDevice({ assistant: { state: 'on' }, requests: { state: 'off' }, firstTab: 'home' });
+    await useCapabilitiesStore.getState().refresh();
+    expect(chat.getState().assistantOff).toBe(false);
+    chat.set({ assistantOff: true });
+    mockDevice({ assistant: { state: 'off' }, requests: { state: 'off' }, firstTab: 'home' });
+    await useCapabilitiesStore.getState().refresh();
+    expect(chat.getState().assistantOff).toBe(true);
+    chat.set({ assistantOff: false });
+  });
+
   it('never fetches outside Tauri or before the agent config is known', async () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     await useCapabilitiesStore.getState().refresh();

@@ -142,6 +142,11 @@ async function fetchServerCapabilities(set: (partial: Partial<CapabilitiesState>
     const server = parseServerCapabilities(JSON.parse(res.body));
     if (!server) return; // an older server: keep what is known
     set({ server });
+    // A 403 assistant_off marked the chat; an answer with the assistant on
+    // (turned back on) lifts it.
+    if (server.assistant !== 'off' && useChatStore.getState().assistantOff) {
+      useChatStore.setState({ assistantOff: false });
+    }
     try {
       localStorage.setItem(CAPABILITIES_CACHE_KEY, JSON.stringify(server));
     } catch (err) {
@@ -175,6 +180,9 @@ export function startCapabilitiesRefresh({ random = Math.random }: { random?: ()
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   const subscribe = (useChatStore as { subscribe?: typeof useChatStore.subscribe }).subscribe;
   const unsubscribe = subscribe?.((state, prev) => {
+    // An assistant route refused with 403 assistant_off: this one device
+    // learns the new policy now (both sources), not at the next tick.
+    if (state.assistantOff && !prev.assistantOff) tick();
     if (state.connectionState !== 'connected' || prev.connectionState === 'connected' || reconnect) return;
     reconnect = setTimeout(() => {
       reconnect = undefined;
