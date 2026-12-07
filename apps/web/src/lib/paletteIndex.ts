@@ -40,7 +40,8 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/wisp': ['assistant', 'ai assistant'],
   '/ai/chat': ['assistant', 'chatbot', 'llm', 'ai assistant'],
   '/settings/ai-agents': ['workers', 'ai workers'],
-  '/devices/groups': ['group', 'collections', 'tags'],
+  // Saved filters and saved views became device groups (#13184).
+  '/devices/groups': ['group', 'collections', 'tags', 'saved filters', 'saved views', 'saved searches'],
   '/settings/sites': ['locations', 'offices', 'branches'],
   '/devices/unassigned': ['pre-assignment', 'unclaimed', 'deploy keys', 'deploy key', 'image key', 'image-key settings', 'holding area'],
   '/configuration-policies': ['policy', 'policies', 'baseline', 'gpo', 'profiles'],

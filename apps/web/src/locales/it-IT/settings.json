@@ -6185,10 +6185,6 @@
     "failedToDeleteRole": "Impossibile eliminare il ruolo",
     "anErrorOccurred": "Si è verificato un errore"
   },
-  "savedFiltersPage": {
-    "savedFilters": "Filtri salvati",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Crea e gestisci filtri riutilizzabili per i dispositivi. Questi filtri possono essere usati in elenchi dispositivi, gruppi dinamici e targeting delle distribuzioni."
-  },
   "settingsSectionNav": {
     "settingsSection": "Sezione impostazioni",
     "settingsSections": "Sezioni impostazioni",
