@@ -201,5 +201,22 @@
   "requests.badgeOther": "{count} Anfragen mit neuen Antworten",
   "requests.error.maybe_sent": "Das wurde möglicherweise schon gesendet. Prüfen Sie die Unterhaltung, bevor Sie es erneut senden.",
   "requests.thread.gone": "Diese Anfrage ist nicht mehr verfügbar.",
-  "requests.thread.backToList": "Zurück zu Ihren Anfragen"
+  "requests.thread.backToList": "Zurück zu Ihren Anfragen",
+  "requests.proposal.label": "Vorgeschlagene Anfrage: {subject}",
+  "requests.proposal.included": "Enthalten: der Name dieses Computers, Ihr Kontoname und diese Zusammenfassung.",
+  "requests.proposal.reads": "{partnerName} kann diese Unterhaltung ebenfalls lesen, bis zu dem Moment, in dem Sie senden.",
+  "requests.proposal.readsGeneric": "Ihr Support-Team kann diese Unterhaltung ebenfalls lesen, bis zu dem Moment, in dem Sie senden.",
+  "requests.proposal.send": "Senden",
+  "requests.proposal.sendNamed": "Senden: {subject}",
+  "requests.proposal.retryNamed": "Erneut versuchen: {subject}",
+  "requests.proposal.edit": "Bearbeiten",
+  "requests.proposal.editNamed": "Bearbeiten: {subject}",
+  "requests.proposal.notNow": "Nicht jetzt",
+  "requests.proposal.notNowNamed": "Nicht jetzt: {subject}",
+  "requests.proposal.subject": "Betreff",
+  "requests.proposal.summary": "Zusammenfassung",
+  "requests.proposal.tooLong": "{count} von {max} Zeichen. Kürzen Sie den Text, um zu senden.",
+  "requests.proposal.sent": "Anfrage gesendet.",
+  "requests.proposal.open": "Öffnen",
+  "requests.proposal.openNamed": "Öffnen: {subject}"
 }

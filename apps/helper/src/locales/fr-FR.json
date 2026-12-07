@@ -201,5 +201,22 @@
   "requests.badgeOther": "{count} demandes avec de nouvelles réponses",
   "requests.error.maybe_sent": "Ce message a peut-être déjà été envoyé. Vérifiez la conversation avant de l’envoyer à nouveau.",
   "requests.thread.gone": "Cette demande n’est plus disponible.",
-  "requests.thread.backToList": "Retour à vos demandes"
+  "requests.thread.backToList": "Retour à vos demandes",
+  "requests.proposal.label": "Demande suggérée : {subject}",
+  "requests.proposal.included": "Inclus : le nom de cet ordinateur, le nom de votre compte et ce résumé.",
+  "requests.proposal.reads": "{partnerName} peut aussi lire cette conversation, jusqu'au moment où vous l'envoyez.",
+  "requests.proposal.readsGeneric": "Votre équipe d'assistance peut aussi lire cette conversation, jusqu'au moment où vous l'envoyez.",
+  "requests.proposal.send": "Envoyer",
+  "requests.proposal.sendNamed": "Envoyer : {subject}",
+  "requests.proposal.retryNamed": "Réessayer : {subject}",
+  "requests.proposal.edit": "Modifier",
+  "requests.proposal.editNamed": "Modifier : {subject}",
+  "requests.proposal.notNow": "Pas maintenant",
+  "requests.proposal.notNowNamed": "Pas maintenant : {subject}",
+  "requests.proposal.subject": "Objet",
+  "requests.proposal.summary": "Résumé",
+  "requests.proposal.tooLong": "{count} caractères sur {max}. Raccourcissez le texte pour l'envoyer.",
+  "requests.proposal.sent": "Demande envoyée.",
+  "requests.proposal.open": "Ouvrir",
+  "requests.proposal.openNamed": "Ouvrir : {subject}"
 }

@@ -201,5 +201,22 @@
   "requests.badgeOther": "{count} solicitudes con respuestas nuevas",
   "requests.error.maybe_sent": "Es posible que ya se haya enviado. Revisa la conversación antes de volver a enviarlo.",
   "requests.thread.gone": "Esta solicitud ya no está disponible.",
-  "requests.thread.backToList": "Volver a tus solicitudes"
+  "requests.thread.backToList": "Volver a tus solicitudes",
+  "requests.proposal.label": "Solicitud sugerida: {subject}",
+  "requests.proposal.included": "Incluido: el nombre de esta computadora, el nombre de tu cuenta y este resumen.",
+  "requests.proposal.reads": "{partnerName} también puede leer esta conversación, hasta el momento en que la envíes.",
+  "requests.proposal.readsGeneric": "Tu equipo de soporte también puede leer esta conversación, hasta el momento en que la envíes.",
+  "requests.proposal.send": "Enviar",
+  "requests.proposal.sendNamed": "Enviar: {subject}",
+  "requests.proposal.retryNamed": "Intentar de nuevo: {subject}",
+  "requests.proposal.edit": "Editar",
+  "requests.proposal.editNamed": "Editar: {subject}",
+  "requests.proposal.notNow": "Ahora no",
+  "requests.proposal.notNowNamed": "Ahora no: {subject}",
+  "requests.proposal.subject": "Asunto",
+  "requests.proposal.summary": "Resumen",
+  "requests.proposal.tooLong": "{count} de {max} caracteres. Acórtalo para enviar.",
+  "requests.proposal.sent": "Solicitud enviada.",
+  "requests.proposal.open": "Abrir",
+  "requests.proposal.openNamed": "Abrir: {subject}"
 }

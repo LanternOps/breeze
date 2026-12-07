@@ -201,5 +201,22 @@
   "requests.badgeOther": "{count} requests with new replies",
   "requests.error.maybe_sent": "This may already have been sent. Check the conversation before sending again.",
   "requests.thread.gone": "This request is no longer available.",
-  "requests.thread.backToList": "Back to your requests"
+  "requests.thread.backToList": "Back to your requests",
+  "requests.proposal.label": "Suggested request: {subject}",
+  "requests.proposal.included": "Included: this computer's name, your account name and this summary.",
+  "requests.proposal.reads": "{partnerName} can also read this conversation, up to the moment you send.",
+  "requests.proposal.readsGeneric": "Your support team can also read this conversation, up to the moment you send.",
+  "requests.proposal.send": "Send",
+  "requests.proposal.sendNamed": "Send: {subject}",
+  "requests.proposal.retryNamed": "Try again: {subject}",
+  "requests.proposal.edit": "Edit",
+  "requests.proposal.editNamed": "Edit: {subject}",
+  "requests.proposal.notNow": "Not now",
+  "requests.proposal.notNowNamed": "Not now: {subject}",
+  "requests.proposal.subject": "Subject",
+  "requests.proposal.summary": "Summary",
+  "requests.proposal.tooLong": "{count} of {max} characters. Shorten this to send.",
+  "requests.proposal.sent": "Request sent.",
+  "requests.proposal.open": "Open",
+  "requests.proposal.openNamed": "Open: {subject}"
 }
