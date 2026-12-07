@@ -2,95 +2,93 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PgDialect, QueryBuilder } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
-const { captured, rowsQueue, executeMock } = vi.hoisted(() => ({
-  captured: [] as unknown[],
-  rowsQueue: [] as unknown[][],
-  executeMock: vi.fn(),
-}));
+const { executeMock } = vi.hoisted(() => ({ executeMock: vi.fn<(query: SQL) => Promise<unknown[]>>() }));
 
-// The real query builder, so each test reads the SQL the route would send.
 vi.mock('../../db', () => {
   const qb = new QueryBuilder();
-  return {
-    db: {
-      select: (cols: never) => {
-        const builder = qb.select(cols);
-        const from = builder.from.bind(builder);
-        (builder as { from: unknown }).from = (table: never) => {
-          const query = from(table) as unknown as Record<string, unknown>;
-          captured.push(query);
-          query.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
-            Promise.resolve(rowsQueue.shift() ?? []).then(resolve, reject);
-          return query;
-        };
-        return builder;
-      },
-      execute: executeMock,
-    },
-  };
+  return { db: { select: qb.select.bind(qb), execute: executeMock } };
 });
 
+import { loadTicketRequestFamilies } from '../../services/assistRequests/family';
 import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
 
 const dialect = new PgDialect();
-const compiled = (q: unknown) => (q as { toSQL: () => { sql: string; params: unknown[] } }).toSQL();
-
+const unrestricted = { scope: 'system' as const, partnerId: null };
 const T1 = { id: 'aaaaaaaa-0000-4000-8000-000000000001', orgId: 'bbbbbbbb-0000-4000-8000-000000000001' };
 const T2 = { id: 'aaaaaaaa-0000-4000-8000-000000000002', orgId: 'bbbbbbbb-0000-4000-8000-000000000002' };
 
 const row = (over: Record<string, unknown> = {}) => ({
-  ticketId: T1.id, orgId: T1.orgId, entryPoint: 'form', wantsPerson: true, blocking: false,
-  ownerDisplayName: 'dlopez', contactHint: 'Teams, after 2pm', aiSessionId: null,
-  foldedIntoRequestId: null, deviceHostname: 'DANA-LT-042', originVisible: 'dev-origin',
+  rootTicketId: T1.id, depth: 0, ticketId: T1.id, orgId: T1.orgId, entryPoint: 'form', wantsPerson: true, blocking: false,
+  ownerDisplayName: 'dlopez', contactHint: 'Teams, after 2pm',
+  foldedIntoRequestId: null, deviceHostname: 'DANA-LT-042',
   conversationSessionId: null, ...over,
 });
 
 beforeEach(() => {
-  captured.length = 0;
-  rowsQueue.length = 0;
-  executeMock.mockReset();
+  executeMock.mockReset().mockResolvedValue([]);
+});
+
+describe('conversation family visibility', () => {
+  it('requires a readable ticket match for every row available to related', async () => {
+    await loadTicketRequestFamilies([T1], { scope: 'organization', partnerId: null, allowedSiteIds: ['site-a'] });
+    const { sql } = dialect.sqlToQuery(executeMock.mock.calls[0]![0]);
+    // An inner join drops a family member when the caller's readable tickets contain no match.
+    expect(sql).toMatch(/FROM family\s+JOIN assist_requests ON assist_requests\.id = family\.id\s+(?:INNER )?JOIN readable_tickets ON readable_tickets\.id = family\.ticket_id AND readable_tickets\.org_id = family\.org_id/);
+  });
 });
 
 describe('loadAssistBlocks', () => {
-  it('reads a whole page with one query that matches ticket_id and org_id and never selects owner_key', async () => {
-    rowsQueue.push([row()]);
-    await loadAssistBlocks([T1, T2], {});
-
-    expect(captured).toHaveLength(1);
-    const { sql, params } = compiled(captured[0]);
-    expect(sql).toMatch(/from "assist_requests" left join "devices" on \("devices"\."id" = "assist_requests"\."origin_device_id" and "devices"\."org_id" = "assist_requests"\."org_id"\)/);
-    expect(sql).toMatch(/"assist_requests"\."ticket_id" in \(\$\d+, \$\d+\)/);
-    expect(sql).toMatch(/"assist_requests"\."org_id" in \(\$\d+, \$\d+\)/);
-    expect(sql).not.toContain('owner_key');
-    // The conversation link needs the linked session in the request's org and
-    // on its origin computer (the binding the conversation route serves).
-    expect(sql).toMatch(/left join "ai_sessions" on \("ai_sessions"\."id" = "assist_requests"\."ai_session_id" and "ai_sessions"\."org_id" = "assist_requests"\."org_id" and "ai_sessions"\."device_id" = "assist_requests"\."origin_device_id"\)/);
-    expect(sql).toMatch(/select .*"devices"\."id".*"ai_sessions"\."id"/);
-    expect(sql).not.toContain('client_nonce');
-    expect(params).toEqual(expect.arrayContaining([T1.id, T2.id, T1.orgId, T2.orgId]));
+  it('matches each ticket and org together, preserving owner and origin at every hop', async () => {
+    await loadAssistBlocks([T1, T2], unrestricted);
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    const { sql, params } = dialect.sqlToQuery(executeMock.mock.calls[0]![0]);
+    expect(sql).toContain('(t.id, t.org_id) IN (($1::uuid, $2::uuid), ($3::uuid, $4::uuid))');
+    expect(params).toEqual([T1.id, T1.orgId, T2.id, T2.orgId, 64]);
+    for (const column of ['org_id', 'owner_key', 'origin_device_id', 'origin_agent_id', 'origin_ownership_epoch']) {
+      expect(sql).toContain(`assist_requests.${column} = family.${column}`);
+    }
+    expect(sql).toContain('"devices"."org_id" = "assist_requests"."org_id"');
+    expect(sql).toContain('"ai_sessions"."id" = "assist_requests"."ai_session_id"');
+    expect(sql).toContain('"ai_sessions"."org_id" = "assist_requests"."org_id"');
+    expect(sql).toContain('"ai_sessions"."device_id" = "devices"."id"');
   });
 
-  it('a site- or device-restricted caller sees the origin hostname only for a device it may see', async () => {
-    rowsQueue.push([], [], []);
-    await loadAssistBlocks([T1], { allowedSiteIds: ['site-a'] });
-    await loadAssistBlocks([T1], { allowedSiteIds: [], allowedDeviceIds: ['dev-1'] });
-    await loadAssistBlocks([T1], {});
-    const [sited, empty, open] = captured.map((q) => compiled(q));
-    expect(sited!.sql).toMatch(/left join "devices" on \(.* and "devices"\."site_id" in \(\$\d+\)\)/);
-    expect(sited!.params).toContain('site-a');
-    expect(empty!.sql).toMatch(/left join "devices" on \(.* and "devices"\."id" in \(\$\d+\) and false\)/);
-    expect(open!.sql).not.toMatch(/site_id/);
+  it('orders conversations by the full session timestamp before formatting their start times', async () => {
+    await loadAssistBlocks([T1], unrestricted);
+    const { sql } = dialect.sqlToQuery(executeMock.mock.calls[0]![0]);
+    expect(sql).toContain('ORDER BY ai_sessions.created_at DESC NULLS LAST, family.id');
+  });
+
+  it('applies the ticket and origin scopes before returning family metadata', async () => {
+    await loadAssistBlocks([T1], { allowedSiteIds: ['site-a'], allowedDeviceIds: ['dev-1'], scope: 'partner', partnerId: 'partner' });
+    const { sql, params } = dialect.sqlToQuery(executeMock.mock.calls[0]![0]);
+    expect(sql).toContain('FROM readable_tickets WHERE id = t.id');
+    expect(sql).toContain('JOIN readable_tickets ON readable_tickets.id = family.ticket_id');
+    expect(sql).toContain('"tickets"."device_id" in');
+    expect(sql).toContain('"tickets"."partner_id" =');
+    expect(sql).toContain('"devices"."id" in');
+    expect(sql).toContain('"devices"."site_id" in');
+    expect(params.filter(p => p === 'site-a')).toHaveLength(2);
+    expect(params.filter(p => p === 'dev-1')).toHaveLength(2);
   });
 
   it('sends no query for an empty page', async () => {
-    const blocks = await loadAssistBlocks([], {});
-    expect(blocks.size).toBe(0);
-    expect(captured).toHaveLength(0);
+    expect((await loadAssistBlocks([], unrestricted)).size).toBe(0);
+    expect(executeMock).not.toHaveBeenCalled();
+  });
+
+  it('shows a conversation on the ticket carrying a folded request forward', async () => {
+    const own = row({ rootTicketId: T1.id, depth: 0 });
+    const folded = row({ rootTicketId: T1.id, depth: 1, ticketId: 'earlier-ticket', conversationSessionId: 'session' });
+    executeMock.mockResolvedValue([own, folded]);
+    const blocks = await loadAssistBlocks([T1], unrestricted);
+    expect(blocks.get(T1.id)?.block.hasConversation).toBe(true);
+    expect(blocks.size).toBe(1);
   });
 
   it('projects the public block and keeps the fold marker internal', async () => {
-    rowsQueue.push([row({ entryPoint: 'chat', aiSessionId: 'cccccccc-0000-4000-8000-000000000001', conversationSessionId: 'cccccccc-0000-4000-8000-000000000001', foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' })]);
-    const blocks = await loadAssistBlocks([T1, T2], {});
+    executeMock.mockResolvedValueOnce([row({ entryPoint: 'chat', conversationSessionId: 'cccccccc-0000-4000-8000-000000000001', foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' })]);
+    const blocks = await loadAssistBlocks([T1, T2], unrestricted);
 
     expect(blocks.get(T1.id)).toEqual({
       block: {
@@ -104,32 +102,28 @@ describe('loadAssistBlocks', () => {
   });
 
   it('wantsPerson is true only for a live request row that asked for a person (the rule the list filter uses)', async () => {
-    rowsQueue.push([
+    executeMock.mockResolvedValueOnce([
       row({ ticketId: T1.id, orgId: T1.orgId, wantsPerson: true, foldedIntoRequestId: null }),
       row({ ticketId: T2.id, orgId: T2.orgId, wantsPerson: true, foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' }),
     ]);
-    const blocks = await loadAssistBlocks([T1, T2], {});
+    const blocks = await loadAssistBlocks([T1, T2], unrestricted);
     expect(blocks.get(T1.id)?.block.wantsPerson).toBe(true);
     expect(blocks.get(T2.id)?.block.wantsPerson).toBe(false);
     expect(blocks.get(T2.id)?.folded).toBe(true);
 
-    rowsQueue.push([row({ wantsPerson: false, foldedIntoRequestId: null })]);
-    expect((await loadAssistBlocks([T1], {})).get(T1.id)?.block.wantsPerson).toBe(false);
+    executeMock.mockResolvedValueOnce([row({ wantsPerson: false, foldedIntoRequestId: null })]);
+    expect((await loadAssistBlocks([T1], unrestricted)).get(T1.id)?.block.wantsPerson).toBe(false);
   });
 
-  it.each([
-    ['the caller cannot see the origin computer', { originVisible: null, deviceHostname: null }],
-    ['the origin computer is gone', { originVisible: null, deviceHostname: null }],
-    ['the linked session is not the origin computer\'s in this org', { conversationSessionId: null }],
-  ])('hasConversation is false when %s', async (_name, over) => {
-    rowsQueue.push([row({ entryPoint: 'chat', aiSessionId: 'cccccccc-0000-4000-8000-000000000001', conversationSessionId: 'cccccccc-0000-4000-8000-000000000001', ...over })]);
-    const blocks = await loadAssistBlocks([T1], {});
+  it('shows the link only for a visible conversation', async () => {
+    executeMock.mockResolvedValueOnce([row({ entryPoint: 'chat', conversationSessionId: null })]);
+    const blocks = await loadAssistBlocks([T1], unrestricted);
     expect(blocks.get(T1.id)!.block.hasConversation).toBe(false);
   });
 
   it('ignores a row whose org differs from its ticket', async () => {
-    rowsQueue.push([row({ orgId: T2.orgId })]);
-    const blocks = await loadAssistBlocks([T1, T2], {});
+    executeMock.mockResolvedValueOnce([row({ orgId: T2.orgId })]);
+    const blocks = await loadAssistBlocks([T1, T2], unrestricted);
     expect(blocks.has(T1.id)).toBe(false);
   });
 });
@@ -143,10 +137,10 @@ describe('loadContinuedAs', () => {
 
     await expect(loadContinuedAs(T1, canSee)).resolves.toEqual({ ticketId: T2.id, ticketNumber: 'T-2026-0042' });
 
-    const { sql, params } = dialect.sqlToQuery(executeMock.mock.calls[0]![0] as SQL);
+    const { sql, params } = dialect.sqlToQuery(executeMock.mock.calls[0]![0]);
     expect(sql).toMatch(/WITH RECURSIVE/);
-    expect(sql).toMatch(/WHERE ticket_id = \$1 AND org_id = \$2/);
-    expect(sql).toMatch(/chain\.depth < \$3/);
+    expect(sql).toMatch(/WHERE assist_requests.ticket_id = \$1 AND assist_requests.org_id = \$2/);
+    expect(sql).toMatch(/family\.depth < \$3/);
     expect(params).toEqual([T1.id, T1.orgId, 64]);
     expect(canSee).toHaveBeenCalledWith(T2.id);
   });

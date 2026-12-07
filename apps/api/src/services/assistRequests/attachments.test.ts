@@ -6,6 +6,13 @@ const device = { id: 'device-a', agentId: 'install-a', orgId: 'org-a', ownership
 const principal = { principalKey: 'owner-a', principalKind: 'windows_sid' as const, displayUsername: null };
 
 describe('request attachment download scope', () => {
+  it('bounds the request family by depth and visits each request once per path', () => {
+    const { sql, params } = new PgDialect().sqlToQuery(visibleAttachmentCondition(device, principal, 'head-id', 'file-id'));
+    expect(sql).toMatch(/family\.depth < \$\d+/);
+    expect(params).toContain(64);
+    expect(sql).toContain('ANY(family.path)');
+  });
+
   it('requires a current head ticket in the same snapshot that selects attachment bytes', () => {
     const { sql } = new PgDialect().sqlToQuery(visibleAttachmentCondition(device, principal, 'head-id', 'file-id'));
     const anchor = sql.split('WITH RECURSIVE family AS (')[1]!.split('UNION')[0]!;

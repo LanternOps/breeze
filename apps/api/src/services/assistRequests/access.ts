@@ -3,6 +3,7 @@ import { db } from '../../db';
 import { aiSessions, assistRequests, devices, organizations } from '../../db/schema';
 import type { HelperDevice } from '../../middleware/helperAuth';
 import type { HelperPrincipalRow } from '../helperPrincipalTokens';
+import { requestFamilyFrom, requestHeadFrom } from './foldChain';
 
 export type RequestDevice = Pick<HelperDevice, 'id' | 'agentId' | 'orgId' | 'ownershipEpoch'>;
 export type RequestPrincipal = Pick<HelperPrincipalRow, 'principalKey' | 'principalKind' | 'displayUsername'>;
@@ -47,23 +48,13 @@ export async function readAssistDeviceBinding(device: RequestDevice, lock: boole
   return live ?? null;
 }
 
-const MAX_FOLD_HOPS = 64;
-
 /** Every step remains on this owner, install and org, including a technician-merged source. */
 export async function resolveOwnedRequestHead(device: RequestDevice, principal: RequestPrincipal, id: string) {
-  const owner = ownedRequestConditions(device, principal);
-  const visible = sql`JOIN tickets t ON t.id = assist_requests.ticket_id
-    AND t.org_id = ${device.orgId} AND t.deleted_at IS NULL`;
+  const visible = sql`t.deleted_at IS NULL AND ${ownedRequestConditions(device, principal)}`;
+  const chain = requestHeadFrom(sql`assist_requests.id = ${id} AND ${visible}`, visible);
   const [head] = await db.execute<{ id: string }>(sql`
-    WITH RECURSIVE chain(id, parent, merged, depth) AS (
-      SELECT assist_requests.id, folded_into_request_id, t.merged_into_ticket_id, 0
-        FROM assist_requests ${visible} WHERE assist_requests.id = ${id} AND ${owner}
-      UNION ALL
-      SELECT assist_requests.id, folded_into_request_id, t.merged_into_ticket_id, chain.depth + 1
-        FROM chain JOIN assist_requests ON assist_requests.id = chain.parent
-        ${visible} WHERE chain.depth < ${MAX_FOLD_HOPS} AND ${owner}
-    )
-    SELECT id FROM chain WHERE parent IS NULL AND merged IS NULL
+    WITH RECURSIVE family AS (${chain})
+    SELECT id FROM family WHERE folded_into_request_id IS NULL AND merged_into_ticket_id IS NULL
   `);
   return head?.id ?? null;
 }
@@ -71,11 +62,6 @@ export async function resolveOwnedRequestHead(device: RequestDevice, principal: 
 /** Current head and all of its folded requests, scoped at every step. */
 export function ownedRequestFamily(device: RequestDevice, principal: RequestPrincipal, head: string) {
   const owner = ownedRequestConditions(device, principal);
-  return sql`SELECT assist_requests.id, assist_requests.ticket_id FROM assist_requests
-    JOIN tickets t ON t.id = assist_requests.ticket_id AND t.org_id = assist_requests.org_id
-      AND t.deleted_at IS NULL AND t.merged_into_ticket_id IS NULL
-    WHERE assist_requests.id = ${head} AND folded_into_request_id IS NULL AND ${owner}
-    UNION
-    SELECT assist_requests.id, assist_requests.ticket_id FROM assist_requests
-    JOIN family ON family.id = assist_requests.folded_into_request_id WHERE ${owner}`;
+  return requestFamilyFrom(sql`assist_requests.id = ${head} AND folded_into_request_id IS NULL
+    AND t.deleted_at IS NULL AND t.merged_into_ticket_id IS NULL AND ${owner}`, owner);
 }

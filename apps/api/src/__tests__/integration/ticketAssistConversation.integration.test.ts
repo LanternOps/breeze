@@ -8,11 +8,12 @@ import { Hono } from 'hono';
 import { and, eq, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { withDbAccessContext } from '../../db';
-import { aiMessages, assistRequests } from '../../db/schema';
+import { aiMessages, assistRequests, devices } from '../../db/schema';
 import { ticketsRoutes } from '../../routes/tickets';
 import { requestSentAtUtc, writtenAtOrBefore } from '../../routes/tickets/assistConversation';
+import { replyToAssistRequest } from '../../services/assistRequests/reply';
 import { mergeTickets } from '../../services/ticketMerge';
-import type { TicketActor } from '../../services/ticketService';
+import { changeTicketStatus, type TicketActor } from '../../services/ticketService';
 import { createAccessToken } from '../../services/jwt';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import {
@@ -99,7 +100,58 @@ async function world() {
     SELECT id FROM assist_requests WHERE ticket_id = ${ticketId}`))[0]!.id;
   const actor: TicketActor = { kind: 'user', userId: env.user.id, name: env.user.name };
 
-  return { env, partnerId, orgA, orgB, siteA, siteA2, devA1, devA2, devB1, partner: env.token, orgUser, aiSession, message, assistTicket, requestId, actor };
+  function asTechnician<T>(work: () => Promise<T>) {
+    return withDbAccessContext({
+      scope: 'partner', orgId: null, currentPartnerId: partnerId, accessiblePartnerIds: [partnerId],
+      accessibleOrgIds: [orgA, orgB], userId: env.user.id,
+    }, work);
+  }
+
+  function merge(sourceTicketId: string, intoTicketId: string) {
+    return asTechnician(() => mergeTickets({ sourceTicketId, intoTicketId, notifyRequester: false }, actor));
+  }
+
+  async function continueClosedRequest(ticketId: string) {
+    await getTestDb().execute(sql`UPDATE tickets SET status = 'closed' WHERE id = ${ticketId}`);
+    const [device] = await getTestDb().select({ id: devices.id, agentId: devices.agentId,
+      ownershipEpoch: devices.ownershipEpoch, orgId: devices.orgId }).from(devices).where(eq(devices.id, devA1));
+    const principal = { principalKind: 'windows_sid' as const, principalKey: 'win:S-1-5-21-1', displayUsername: 'dlopez' };
+    const reply = await replyToAssistRequest(device!, principal, await requestId(ticketId),
+      { body: 'Continuing the request', attachmentIds: [], clientNonce: randomUUID() }, fn => withDbAccessContext({
+        scope: 'organization', orgId: orgA, accessibleOrgIds: [orgA], accessiblePartnerIds: [],
+        currentPartnerId: partnerId, userId: null,
+      }, fn));
+    if (reply?.status !== 201 || !('request' in reply.body)) throw new Error('Expected a continued request');
+    const [next] = await getTestDb().select({ ticketId: assistRequests.ticketId, requestId: assistRequests.id })
+      .from(assistRequests).where(eq(assistRequests.id, reply.body.request.id));
+    return next!;
+  }
+
+  async function expectConversationAudit(ticketId: string, sourceTicketId: string) {
+    const details = { ticketId, requestId: await requestId(sourceTicketId), sourceTicketId };
+    await vi.waitFor(async () => {
+      const rows = await getTestDb().execute<{ details: unknown; org_id: string; actor_id: string }>(sql`
+        SELECT details, org_id, actor_id FROM audit_logs
+        WHERE action = 'ticket.assist_conversation.view' AND resource_id = ${ticketId}`);
+      expect([...rows]).toEqual([{ details, org_id: orgA, actor_id: env.user.id }]);
+    }, { timeout: 10_000, interval: 200 });
+  }
+
+  async function fold(sourceTicketId: string, intoTicketId: string) {
+    await getTestDb().update(assistRequests).set({ foldedIntoRequestId: await requestId(intoTicketId) })
+      .where(eq(assistRequests.ticketId, sourceTicketId));
+  }
+
+  async function chat(text: string, startedAt: string) {
+    const sessionId = await aiSession(orgA, devA1);
+    await getTestDb().execute(sql`UPDATE ai_sessions SET created_at = ${startedAt}::timestamp WHERE id = ${sessionId}`);
+    await message(sessionId, { role: 'user', content: text, at: startedAt });
+    const ticketId = await assistTicket(orgA, devA1, devA1, sessionId);
+    const [ticket] = await getTestDb().execute<{ number: string }>(sql`SELECT internal_number AS number FROM tickets WHERE id = ${ticketId}`);
+    return { requestId: await requestId(ticketId), ticketId, ticketNumber: ticket!.number, startedAt };
+  }
+
+  return { env, partnerId, orgA, orgB, siteA, siteA2, devA1, devA2, devB1, partner: env.token, orgUser, aiSession, message, assistTicket, requestId, actor, asTechnician, merge, fold, chat, continueClosedRequest, expectConversationAudit };
 }
 
 const conversation = (token: string, ticketId: string, suffix = '') => get(token, `/tickets/${ticketId}/assist-conversation${suffix}`);
@@ -139,19 +191,15 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
       ],
       truncated: false,
       shortened: false,
+      source: null,
+      related: [],
     });
     const raw = JSON.stringify(res.body);
     for (const marker of ['SYSTEM-PROMPT', 'REASONING', 'TOOL-INPUT', 'TOOL-CALL', 'TOOL-RESULT', 'ATTACHMENT', 'REFUSAL-CARD', 'TOPOLOGY']) {
       expect(raw).not.toContain(marker);
     }
 
-    await vi.waitFor(async () => {
-      const rows = await getTestDb().execute<{ details: unknown; org_id: string; actor_id: string }>(sql`
-        SELECT details, org_id, actor_id FROM audit_logs
-        WHERE action = 'ticket.assist_conversation.view' AND resource_id = ${ticketId}`);
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ details: { ticketId }, org_id: w.orgA, actor_id: w.env.user.id });
-    }, { timeout: 10_000, interval: 200 });
+    await w.expectConversationAudit(ticketId, ticketId);
   }, 120_000);
 
   it('the session id cannot be chosen by the caller', async () => {
@@ -237,7 +285,7 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
     expect(long.body.messages[0].text).toHaveLength(20_000);
     expect(long.body.messages[0].text.endsWith('…')).toBe(true);
   }, 120_000);
-  it('shows the conversation up to when the request was sent, nothing later, whatever the time zone', async () => {
+  it('uses the originating handoff time for direct and inherited conversation reads in every time zone', async () => {
     const w = await world();
     const s = await w.aiSession(w.orgA, w.devA1);
     const sentAt = '2026-12-07T10:00:00.500000Z';
@@ -253,6 +301,13 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
     const res = await conversation(w.partner, ticketId);
     expect(res.status).toBe(200);
     expect(res.body.messages.map((m: { text: string }) => m.text)).toEqual(['before', 'at']);
+
+    const later = await w.assistTicket(w.orgA, w.devA1, w.devA1, null, { sentAt: '2026-12-08T00:00:00Z' });
+    await w.merge(ticketId, later);
+    const inherited = await conversation(w.partner, later);
+    expect(inherited.status).toBe(200);
+    expect(inherited.body.messages).toEqual(res.body.messages);
+    await w.expectConversationAudit(later, ticketId);
 
     // The route's own bound, read under time zones far from UTC.
     for (const zone of ['Pacific/Kiritimati', 'America/Los_Angeles', 'UTC']) {
@@ -293,33 +348,148 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
     expect(res.body).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
   }, 120_000);
 
-  it('a merged request keeps its conversation on its own ticket; a survivor or a continuation without one shows no link and 404', async () => {
+  it('carries the conversation link and the request for a person through a merge and continuation', async () => {
     const w = await world();
-    const s = await w.aiSession(w.orgA, w.devA1);
-    await w.message(s, { role: 'user', content: 'from chat', at: '2026-12-07T10:00:01Z' });
-    const source = await w.assistTicket(w.orgA, w.devA1, w.devA1, s);
+    const source = await w.chat('Original handoff', '2024-02-01T00:00:00.000Z');
     const survivor = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
-    await withDbAccessContext({
-      scope: 'partner', orgId: null, currentPartnerId: w.partnerId, accessiblePartnerIds: [w.partnerId],
-      accessibleOrgIds: [w.orgA, w.orgB], userId: w.env.user.id,
-    }, () => mergeTickets({ sourceTicketId: source, intoTicketId: survivor, notifyRequester: false }, w.actor));
+    await getTestDb().update(assistRequests).set({ wantsPerson: true }).where(eq(assistRequests.id, source.requestId));
+    await w.merge(source.ticketId, survivor);
 
-    expect((await conversation(w.partner, source)).body.messages.map((m: { text: string }) => m.text)).toEqual(['from chat']);
-    expect(await hasConversation(w.partner, source)).toBe(true);
-    expect((await conversation(w.partner, survivor)).status).toBe(404);
-    expect(await hasConversation(w.partner, survivor)).toBe(false);
+    async function expectHandoff(ticketId: string, wantsPerson: boolean) {
+      const response = await conversation(w.partner, ticketId);
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        messages: [{ role: 'user', text: 'Original handoff', createdAt: source.startedAt }],
+        truncated: false, shortened: false, related: [],
+        source: ticketId === source.ticketId ? null : { ticketId: source.ticketId, ticketNumber: source.ticketNumber },
+      });
+      expect((await get(w.partner, `/tickets/${ticketId}`)).body.data.assist)
+        .toMatchObject({ hasConversation: true, wantsPerson });
+    }
+    await expectHandoff(source.ticketId, false);
+    await expectHandoff(survivor, true);
+    const wantsPerson = () => get(w.partner, '/tickets?wantsPerson=true&showMerged=true&limit=100');
+    expect((await wantsPerson()).body.data.map((row: { id: string }) => row.id)).toEqual([survivor]);
 
-    // A reply on a closed chat request continues on a form request with no session.
-    const s2 = await w.aiSession(w.orgA, w.devA1);
-    await w.message(s2, { role: 'user', content: 'first', at: '2026-12-07T10:00:01Z' });
-    const closed = await w.assistTicket(w.orgA, w.devA1, w.devA1, s2);
-    const continuation = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
-    await getTestDb().execute(sql`
-      UPDATE assist_requests SET folded_into_request_id = ${await w.requestId(continuation)} WHERE ticket_id = ${closed}`);
-    expect((await conversation(w.partner, continuation)).status).toBe(404);
-    expect(await hasConversation(w.partner, continuation)).toBe(false);
-    expect((await conversation(w.partner, closed)).status).toBe(200);
+    const next = await w.continueClosedRequest(survivor);
+    await expectHandoff(next.ticketId, true);
+    expect((await wantsPerson()).body.data.map((row: { id: string }) => row.id)).toEqual([next.ticketId]);
+    await getTestDb().update(assistRequests).set({ wantsPerson: false }).where(eq(assistRequests.id, next.requestId));
+    await expectHandoff(next.ticketId, false);
+    const flagged = await wantsPerson();
+    expect(flagged.status).toBe(200);
+    expect(flagged.body.data).toEqual([]);
   }, 120_000);
+
+  it('requires a live request on the merge survivor and preserves the source handoff on refusal', async () => {
+    const w = await world();
+    const reopened = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
+    const continuation = await w.continueClosedRequest(reopened);
+    await w.asTechnician(() => changeTicketStatus(reopened, { status: 'open' }, {}, w.actor));
+    const source = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
+    await getTestDb().update(assistRequests).set({ wantsPerson: true }).where(eq(assistRequests.ticketId, source));
+    await expect(w.merge(source, reopened)).rejects.toMatchObject({ code: 'MERGE_SURVIVOR_INELIGIBLE' });
+    expect((await get(w.partner, `/tickets/${source}`)).body.data.assist.wantsPerson).toBe(true);
+    expect((await get(w.partner, `/tickets/${continuation.ticketId}`)).body.data.assist.wantsPerson).toBe(false);
+    const [old] = await getTestDb().select({ head: assistRequests.foldedIntoRequestId })
+      .from(assistRequests).where(eq(assistRequests.ticketId, reopened));
+    expect(old?.head).toBe(continuation.requestId);
+  }, 120_000);
+
+  it('serves the ticket’s own conversation and orders related conversations by their start time', async () => {
+    const w = await world();
+    const older = await w.chat('First chat', '2024-02-01T00:00:00.000Z');
+    const newer = await w.chat('Second chat', '2024-02-02T00:00:00.000Z');
+    const head = await w.chat('Surviving chat', '2024-01-01T00:00:00.000Z');
+    await w.merge(newer.ticketId, head.ticketId);
+    await w.merge(older.ticketId, head.ticketId);
+    const response = await conversation(w.partner, head.ticketId);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      messages: [{ role: 'user', text: 'Surviving chat', createdAt: head.startedAt }],
+      truncated: false, shortened: false, source: null, related: [newer, older],
+    });
+    for (const [entry, text] of [[newer, 'Second chat'], [older, 'First chat']] as const) {
+      const own = await conversation(w.partner, entry.ticketId);
+      expect(own.status).toBe(200);
+      expect(own.body).toEqual({
+        messages: [{ role: 'user', text, createdAt: entry.startedAt }],
+        truncated: false, shortened: false, source: null, related: [],
+      });
+      await w.expectConversationAudit(entry.ticketId, entry.ticketId);
+    }
+  }, 120_000);
+
+  it('serves the nearest readable conversation and confines every related entry to the same owner, device, organization and site scope', async () => {
+    const w = await world();
+    const head = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
+    const near = await w.chat('Nearest', '2024-01-01T00:00:00.000Z');
+    const far = await w.chat('Earlier request', '2024-02-01T00:00:00.000Z');
+    await w.fold(far.ticketId, near.ticketId);
+    await w.fold(near.ticketId, head);
+    const otherOwner = await w.chat('Separate owner', '2024-01-01T00:00:00.000Z');
+    await getTestDb().update(assistRequests).set({ ownerKey: 'win:S-1-5-21-2' })
+      .where(eq(assistRequests.id, otherOwner.requestId));
+    const otherDevice = await w.assistTicket(w.orgA, w.devA1, w.devA2, await w.aiSession(w.orgA, w.devA2));
+    const otherOrg = await w.assistTicket(w.orgB, w.devB1, w.devA1, await w.aiSession(w.orgB, w.devA1));
+    const otherInstall = await w.chat('Separate install', '2024-01-01T00:00:00.000Z');
+    await getTestDb().update(assistRequests).set({ originAgentId: randomUUID() })
+      .where(eq(assistRequests.id, otherInstall.requestId));
+    const otherEpoch = await w.chat('Separate ownership epoch', '2024-01-01T00:00:00.000Z');
+    await getTestDb().update(assistRequests).set({ originOwnershipEpoch: sql`${assistRequests.originOwnershipEpoch} + 1` })
+      .where(eq(assistRequests.id, otherEpoch.requestId));
+    for (const excluded of [otherOwner.ticketId, otherDevice, otherOrg, otherInstall.ticketId, otherEpoch.ticketId]) await w.fold(excluded, head);
+    const headConversation = await conversation(w.partner, head);
+    expect(headConversation.status).toBe(200);
+    expect(headConversation.body).toEqual({
+      messages: [{ role: 'user', text: 'Nearest', createdAt: near.startedAt }],
+      truncated: false, shortened: false, related: [far],
+      source: { ticketId: near.ticketId, ticketNumber: near.ticketNumber },
+    });
+
+    await getTestDb().execute(sql`UPDATE tickets SET device_id = ${w.devA2} WHERE id = ${far.ticketId}`);
+    const siteUser = await w.orgUser(w.orgA, [w.siteA]);
+    const restricted = await conversation(siteUser, head);
+    expect(restricted.status).toBe(200);
+    expect(restricted.body).toEqual({ ...headConversation.body, related: [] });
+    const common404 = { error: 'Conversation not found', code: 'NOT_FOUND' };
+    for (const hidden of [
+      await conversation(siteUser, far.ticketId),
+      await conversation(await w.orgUser(w.orgB, null), head),
+      await conversation(await w.orgUser(w.orgA, [w.siteA2]), head),
+    ]) {
+      expect(hidden.status).toBe(404);
+      expect(hidden.body).toEqual(common404);
+    }
+    await getTestDb().execute(sql`UPDATE tickets SET device_id = ${w.devA2} WHERE id = ${near.ticketId}`);
+    expect((await conversation(siteUser, head)).body).toEqual(common404);
+    expect(await hasConversation(siteUser, head)).toBe(false);
+  }, 120_000);
+
+  it('includes the conversation at 64 folds and visits each request in a cycle once', async () => {
+    const w = await world();
+    const edge = await w.chat('At the boundary', '2024-01-01T00:00:00.000Z');
+    const beyond = await w.chat('One fold farther', '2024-02-01T00:00:00.000Z');
+    await w.fold(beyond.ticketId, edge.ticketId);
+    let head = edge.ticketId;
+    for (let hop = 0; hop < 64; hop++) {
+      const next = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
+      await w.fold(head, next);
+      head = next;
+    }
+    const bounded = await conversation(w.partner, head);
+    expect(bounded.status).toBe(200);
+    expect(bounded.body).toEqual({
+      messages: [{ role: 'user', text: 'At the boundary', createdAt: edge.startedAt }],
+      source: { ticketId: edge.ticketId, ticketNumber: edge.ticketNumber },
+      truncated: false, shortened: false, related: [],
+    });
+
+    await w.fold(edge.ticketId, beyond.ticketId);
+    const cycle = await conversation(w.partner, edge.ticketId);
+    expect(cycle.status).toBe(200);
+    expect(cycle.body.related).toEqual([beyond]);
+  }, 240_000);
 
   it('rows of odd shapes never take a place: 500 real messages plus odd rows show exactly 500', async () => {
     const w = await world();
