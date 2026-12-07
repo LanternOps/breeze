@@ -21,6 +21,8 @@ vi.mock('../shell/usePrincipal', () => ({ usePrincipal: () => ({ status: 'ready'
 vi.mock('../computer/ContactCard', () => ({ useSupportContact: () => null }));
 
 import { helperRequest } from '../lib/helperFetch';
+import { windowShowing } from './windowShowing';
+import { resetThreadPollForTests } from './threadPoll';
 import { setUiContext } from '../i18n/uiContext';
 import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
 import { resetRequestsForTests, useRequestsStore, type RequestMessage, type RequestThreadView } from './requestsStore';
@@ -69,7 +71,9 @@ const msg = (id: string, body: string): RequestMessage => ({
  */
 let threadAnswers: Array<Answer | Error | Promise<Answer>> = [];
 let lastThread: RequestThreadView;
+let replyAnswer: Answer;
 function stub(first: RequestThreadView) {
+  replyAnswer = res(404);
   threadAnswers = [res(200, first)];
   lastThread = first;
   vi.mocked(helperRequest).mockImplementation(async (_c, url, opts) => {
@@ -77,6 +81,7 @@ function stub(first: RequestThreadView) {
     const method = opts.method ?? 'GET';
     if (method === 'GET' && path === '/') return res(200, { requests: [summary()] });
     if (method === 'POST' && path.endsWith('/read')) return res(200, { readSeq: JSON.parse(opts.body!).throughSeq });
+    if (method === 'POST' && path.endsWith('/replies')) return replyAnswer;
     if (method === 'GET') {
       const queued = threadAnswers.shift();
       if (queued instanceof Error) throw queued;
@@ -126,7 +131,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
   resetRequestsForTests();
+  resetThreadPollForTests();
   vi.mocked(helperRequest).mockReset();
+  vi.mocked(windowShowing).mockClear();
   act(() => setUiContext({ locale: 'en' }));
   win.showing = true;
   win.focused = true;
@@ -489,5 +496,287 @@ describe('the live lines', () => {
     await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: B }));
     await flush();
     expect(status()).toHaveTextContent('');
+  });
+});
+
+const css = import.meta.glob('../styles/shell.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const shellCss = Object.values(css)[0] ?? '';
+
+/** A thread whole window for B that holds A's history and the continuation's first row. */
+function headWindow(cursor: string, extra: RequestMessage[] = []): RequestThreadView {
+  const t = view({ id: B, live: SAM, cursor });
+  return { ...t, messages: [...view().messages, ...extra] };
+}
+
+/** The log with a measurable size: `height` is read live. */
+function measured(initial: number) {
+  const log = screen.getByTestId('request-thread');
+  const box = { height: initial };
+  Object.defineProperty(log, 'scrollHeight', { get: () => box.height, configurable: true });
+  Object.defineProperty(log, 'clientHeight', { value: 100, configurable: true });
+  return { log, box };
+}
+
+describe('answers for another request', () => {
+  it('an answer naming another request is loaded whole, never merged as a delta', async () => {
+    await openThread(view({ live: SAM }));
+    threadAnswers = [
+      res(200, view({ id: B, live: SAM, cursor: 'b1', messages: [msg('c-row', 'Continued here')] })),
+      res(200, headWindow('b2', [msg('c-row', 'Continued here')])),
+    ];
+    await advance(3_000);
+    await flush();
+    const t = useRequestsStore.getState().thread!;
+    expect(t.request.id).toBe(B);
+    expect(t.messages.map((m) => m.id)).toEqual([A, 'c1', 'c-row']);
+    expect(gets()).toEqual([`/${A}?since=c0`, `/${B}`]);
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id: B });
+  });
+
+  it('a reply on a closed request with a poll in flight keeps the history and lands on the new head', async () => {
+    await openThread(view({ live: SAM, state: 'done' }));
+    let release!: (a: Answer) => void;
+    const mine: RequestMessage = { ...msg('c-row', 'My new reply'), from: 'you', authorName: 'Dana' };
+    threadAnswers = [new Promise<Answer>((r) => (release = r)), res(200, headWindow('b2', [mine]))];
+    replyAnswer = res(201, { comment: { id: 'c-row' }, request: summary({ id: B }) });
+    await advance(3_000);
+    expect(polls()).toHaveLength(1);
+    await act(async () => {
+      useRequestsStore.getState().setReplyDraft(A, 'My new reply');
+      await useRequestsStore.getState().reply(A);
+    });
+    await act(async () => release(res(200, view({ id: B, live: SAM, cursor: 'b9', messages: [mine] }))));
+    await flush();
+    const t = useRequestsStore.getState().thread!;
+    expect(t.request.id).toBe(B);
+    expect(t.messages.map((m) => m.id)).toEqual([A, 'c1', 'c-row']);
+    expect(screen.getAllByText('My new reply')).toHaveLength(1);
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id: B });
+  });
+});
+
+describe('an older poll answer', () => {
+  it('does not change live, state or unread after a whole-window refresh with the same cursor', async () => {
+    await openThread(view({ live: null }));
+    let release!: (a: Answer) => void;
+    threadAnswers = [new Promise<Answer>((r) => (release = r)), res(200, view({ live: null, state: 'waiting', cursor: 'c0' }))];
+    await advance(20_000);
+    expect(polls()).toHaveLength(1);
+    await act(async () => useRequestsStore.getState().open(A));
+    await act(async () => release(res(200, view({ live: SAM, state: 'open', unread: true, activitySeq: '8', cursor: 'c0', messages: [] }))));
+    await flush();
+    const t = useRequestsStore.getState().thread!;
+    expect(t.live).toBeNull();
+    expect(t.request.state).toBe('waiting');
+    expect(t.request.unread).toBe(false);
+  });
+
+  it('is not shown after going from A to B and back to A', async () => {
+    await openThread(view({ live: null }));
+    let release!: (a: Answer) => void;
+    threadAnswers = [
+      new Promise<Answer>((r) => (release = r)),
+      res(200, view({ id: B, live: null, cursor: 'b0' })),
+      res(200, view({ live: null, state: 'waiting', cursor: 'c0' })),
+    ];
+    await advance(20_000);
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: B }));
+    await flush();
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    await flush();
+    await act(async () => release(res(200, view({ live: SAM, state: 'done', cursor: 'c0', messages: [] }))));
+    await flush();
+    const t = useRequestsStore.getState().thread!;
+    expect(t.request.id).toBe(A);
+    expect(t.live).toBeNull();
+    expect(t.request.state).toBe('waiting');
+  });
+});
+
+describe('the live region', () => {
+  it('is never removed from the accessibility tree and has no box of its own', async () => {
+    await openThread(view({ live: null }));
+    const region = screen.getByTestId('request-live');
+    expect(region).toBeEmptyDOMElement();
+    expect(region).not.toHaveAttribute('hidden');
+    const rules = [...shellCss.matchAll(/([^{}]*\.ws-request-live(?![-\w])[^{}]*)\{([^}]*)\}/g)];
+    for (const [, , body] of rules) {
+      expect(body).not.toMatch(/display\s*:\s*none|visibility\s*:\s*hidden|padding|border|min-height|(^|[;\s])height/);
+    }
+  });
+});
+
+describe('a show event during the window check', () => {
+  it('is kept: the poll resumes when the check answers hidden', async () => {
+    await openThread(view({ live: SAM }));
+    let answer!: (v: boolean) => void;
+    vi.mocked(windowShowing).mockImplementationOnce(() => new Promise<boolean>((r) => (answer = r)));
+    await advance(3_000);
+    expect(polls()).toEqual([]);
+    await act(async () => win.shown.forEach((cb) => cb()));
+    await act(async () => answer(false));
+    await flush();
+    expect(polls()).toHaveLength(1);
+  });
+});
+
+describe('an unchanged tick', () => {
+  it('writes nothing to the store', async () => {
+    await openThread(view({ live: SAM }));
+    const before = useRequestsStore.getState();
+    const writes = vi.fn();
+    const stop = useRequestsStore.subscribe(writes);
+    await advance(3_000);
+    stop();
+    expect(polls()).toHaveLength(1);
+    expect(writes).not.toHaveBeenCalled();
+    expect(useRequestsStore.getState().thread).toBe(before.thread);
+    expect(useRequestsStore.getState().requests).toBe(before.requests);
+  });
+});
+
+describe('a 429 on an answer no longer shown', () => {
+  it('still holds after a refresh', async () => {
+    await openThread(view({ live: SAM }));
+    let release!: (a: Answer) => void;
+    threadAnswers = [new Promise<Answer>((r) => (release = r)), res(200, view({ live: SAM, cursor: 'c0' }))];
+    await advance(3_000);
+    await act(async () => useRequestsStore.getState().open(A));
+    await act(async () => release(res(429, {}, { 'retry-after': '30' })));
+    await flush();
+    expect(polls()).toHaveLength(1);
+    await advance(29_999);
+    expect(polls()).toHaveLength(1);
+    await advance(1);
+    expect(polls()).toHaveLength(2);
+  });
+
+  it('still holds after moving to another request', async () => {
+    await openThread(view({ live: SAM }));
+    let release!: (a: Answer) => void;
+    threadAnswers = [new Promise<Answer>((r) => (release = r)), res(200, view({ id: B, live: SAM, cursor: 'b0' }))];
+    await advance(3_000);
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: B }));
+    await flush();
+    await act(async () => release(res(429, {}, { 'retry-after': '45' })));
+    await flush();
+    const forB = () => polls().filter((p) => p.startsWith(`/${B}`));
+    await advance(44_999);
+    expect(forB()).toEqual([]);
+    await advance(1);
+    expect(forB()).toHaveLength(1);
+  });
+});
+
+describe('one rule for live', () => {
+  it.each([[''], ['   ']])('a name of %j is not live: no line and the 20 second cadence', async (name) => {
+    await openThread(view({ live: { name } }));
+    expect(screen.getByTestId('request-live')).toBeEmptyDOMElement();
+    await advance(19_999);
+    expect(polls()).toEqual([]);
+    await advance(1);
+    expect(polls()).toHaveLength(1);
+  });
+});
+
+describe('scroll and the New message cue', () => {
+  it('follows a full window whose message count stays the same', async () => {
+    const first = view({ live: SAM, messages: [...view().messages, msg('c2', 'Two')] });
+    await openThread({ ...first, truncated: true });
+    const { log, box } = measured(1000);
+    log.scrollTop = 900;
+    fireEvent.scroll(log);
+    box.height = 1200;
+    const whole = view({ live: SAM, cursor: 'c3', messages: [view().messages[0]!, msg('c2', 'Two'), msg('c3', 'Three')] });
+    threadAnswers = [res(200, { ...whole, truncated: true })];
+    await advance(3_000);
+    expect(screen.getByText('Three')).toBeInTheDocument();
+    expect(log.scrollTop).toBe(1200);
+  });
+
+  it('shows New message when scrolled up; it scrolls to the bottom and goes away', async () => {
+    await openThread(view({ live: SAM }));
+    const { log, box } = measured(1000);
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    expect(screen.queryByRole('button', { name: 'New message' })).toBeNull();
+    box.height = 1200;
+    threadAnswers = [res(200, view({ live: SAM, cursor: 'c2', messages: [msg('c2', 'One')] }))];
+    await advance(3_000);
+    const cue = screen.getByRole('button', { name: 'New message' });
+    expect(cue.tagName).toBe('BUTTON');
+    expect(cue).not.toHaveAttribute('tabindex', '-1');
+    expect(cue.closest('[aria-live],[role="status"],[role="log"],[role="alert"]')).toBeNull();
+    expect(log.scrollTop).toBe(0);
+    fireEvent.click(cue);
+    expect(log.scrollTop).toBe(1200);
+    expect(screen.queryByRole('button', { name: 'New message' })).toBeNull();
+  });
+
+  it('the cue goes away when the person scrolls to the bottom', async () => {
+    await openThread(view({ live: SAM }));
+    const { log, box } = measured(1000);
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    box.height = 1200;
+    threadAnswers = [res(200, view({ live: SAM, cursor: 'c2', messages: [msg('c2', 'One')] }))];
+    await advance(3_000);
+    expect(screen.getByRole('button', { name: 'New message' })).toBeInTheDocument();
+    log.scrollTop = 1100;
+    fireEvent.scroll(log);
+    expect(screen.queryByRole('button', { name: 'New message' })).toBeNull();
+  });
+
+  it('no cue when the person is at the bottom', async () => {
+    await openThread(view({ live: SAM }));
+    const { log, box } = measured(1000);
+    log.scrollTop = 900;
+    fireEvent.scroll(log);
+    box.height = 1200;
+    threadAnswers = [res(200, view({ live: SAM, cursor: 'c2', messages: [msg('c2', 'One')] }))];
+    await advance(3_000);
+    expect(screen.queryByRole('button', { name: 'New message' })).toBeNull();
+  });
+});
+
+describe('the trailing list reload', () => {
+  it('is cleared when the Requests tab unmounts', async () => {
+    await openThread(view({ live: SAM }));
+    await act(async () => {
+      await useRequestsStore.getState().syncFromUnread();
+      await useRequestsStore.getState().syncFromUnread();
+    });
+    expect(listGets()).toBe(1);
+    cleanup();
+    await advance(10_000);
+    expect(listGets()).toBe(1);
+  });
+
+  it('is cleared when the poll stops', async () => {
+    await openThread(view({ live: SAM }));
+    await act(async () => {
+      await useRequestsStore.getState().syncFromUnread();
+      await useRequestsStore.getState().syncFromUnread();
+    });
+    threadAnswers = [res(404, { error: 'Request not found' })];
+    await advance(10_000);
+    expect(polls()).toHaveLength(1);
+    expect(listGets()).toBe(1);
+  });
+});
+
+describe('a whole window', () => {
+  it('replaces the thread when a body was edited or a message removed', async () => {
+    await openThread(view({ live: SAM }));
+    threadAnswers = [res(200, view({ live: SAM, cursor: 'c2', messages: [msg('c2', 'Will be removed')] }))];
+    await advance(3_000);
+    expect(screen.getByText('Will be removed')).toBeInTheDocument();
+    const whole = view({ live: SAM, cursor: 'c3' });
+    whole.messages[1]!.body = 'Are you near the printer?';
+    threadAnswers = [res(200, whole)];
+    await advance(3_000);
+    expect(useRequestsStore.getState().thread!.messages).toEqual(whole.messages);
+    expect(screen.queryByText('Will be removed')).toBeNull();
+    expect(screen.getByText('Are you near the printer?')).toBeInTheDocument();
   });
 });

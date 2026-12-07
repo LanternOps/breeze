@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { setPolledThread, useRequestsStore } from './requestsStore';
+import { cancelLiveListReload, liveName, setPolledThread, useRequestsStore } from './requestsStore';
 import { onWindowShown, windowShowing } from './windowShowing';
 
 /*
@@ -17,15 +17,25 @@ import { onWindowShown, windowShowing } from './windowShowing';
  * Budget: the list, thread, unread and download GETs share 120 views a
  * minute. The live cadence uses 20 of them, so the unread update leaves this
  * thread to the poll (`syncFromUnread`). A `429` waits for `Retry-After`
- * (at most 60 s) and shows nothing; transport failures keep what is shown
+ * (at most 60 s) and shows nothing; the wait holds every thread poll in this
+ * window, including one started for another request meanwhile; transport failures keep what is shown
  * and, after three in a row, wait 20 s between tries until one succeeds. A
  * gone request or requests turned off end the poll.
  */
 
 export const LIVE_POLL_MS = 3_000;
 export const IDLE_POLL_MS = 20_000;
-export const MAX_RETRY_AFTER_MS = 60_000;
+/** The longest a `Retry-After` holds the thread poll. */
+export const MAX_POLL_HOLD_MS = 60_000;
 const FAILURES_BEFORE_SLOWING = 3;
+
+/** No thread poll before this time (a `429`'s `Retry-After`; the budget is per person, not per request). */
+let holdUntil = 0;
+
+/** Test seam: forget the shared hold. */
+export function resetThreadPollForTests(): void {
+  holdUntil = 0;
+}
 
 const pageVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
 
@@ -36,12 +46,12 @@ export function startThreadPoll(id: string): () => void {
   let parked = false;
   let stopped = false;
   let failures = 0;
-  /** No request before this time (a `429`'s `Retry-After`). */
-  let holdUntil = 0;
+  /** A show event arrived while a tick was checking the window. */
+  let shownDuringTick = false;
 
   const isLive = () => {
     const thread = useRequestsStore.getState().thread;
-    return !!thread && thread.request.id === id && !!thread.live;
+    return !!thread && thread.request.id === id && liveName(thread.live) !== null;
   };
   const cadence = () => (failures >= FAILURES_BEFORE_SLOWING || !isLive() ? IDLE_POLL_MS : LIVE_POLL_MS);
   const publish = () => setPolledThread(id, !stopped && !parked);
@@ -62,28 +72,37 @@ export function startThreadPoll(id: string): () => void {
   const tick = async () => {
     timer = null;
     if (stopped || inFlight) return;
+    const hold = holdUntil - Date.now();
+    if (hold > 0) {
+      schedule(hold);
+      return;
+    }
     inFlight = true;
+    shownDuringTick = false;
+    let parkedNow = false;
     try {
       if (!pageVisible() || !(await windowShowing())) {
         park();
+        parkedNow = true;
         return;
       }
       if (stopped) return;
       parked = false;
       publish();
       const outcome = await useRequestsStore.getState().pollThread(id);
+      if (outcome.kind === 'rate_limited') {
+        const wait = Math.min(Math.max(outcome.retryAfterMs ?? IDLE_POLL_MS, cadence()), MAX_POLL_HOLD_MS);
+        holdUntil = Math.max(holdUntil, Date.now() + wait);
+      }
       if (stopped) return;
       switch (outcome.kind) {
         case 'ok':
           failures = 0;
           schedule(cadence());
           break;
-        case 'rate_limited': {
-          const wait = Math.min(Math.max(outcome.retryAfterMs ?? IDLE_POLL_MS, cadence()), MAX_RETRY_AFTER_MS);
-          holdUntil = Date.now() + wait;
-          schedule(wait);
+        case 'rate_limited':
+          schedule(holdUntil - Date.now());
           break;
-        }
         case 'failed':
           failures += 1;
           schedule(cadence());
@@ -91,16 +110,28 @@ export function startThreadPoll(id: string): () => void {
         case 'stop':
           stopped = true;
           publish();
+          cancelLiveListReload();
           break;
       }
     } finally {
       inFlight = false;
+      // The window check answered before a show event that came during it:
+      // check again now rather than wait for the next show.
+      if (parkedNow && shownDuringTick && !stopped) {
+        shownDuringTick = false;
+        wake();
+      }
     }
   };
 
   /** Shown again: fetch once at once, unless a request is out or a `429` still holds. */
   const wake = () => {
-    if (stopped || inFlight || !parked) return;
+    if (stopped) return;
+    if (inFlight) {
+      shownDuringTick = true;
+      return;
+    }
+    if (!parked) return;
     const hold = holdUntil - Date.now();
     if (hold > 0) {
       parked = false;
@@ -135,6 +166,7 @@ export function startThreadPoll(id: string): () => void {
     stopShown();
     document.removeEventListener('visibilitychange', onVisibility);
     setPolledThread(id, false);
+    cancelLiveListReload();
   };
 }
 

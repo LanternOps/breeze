@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { useT } from '../i18n/uiContext';
+import { liveName } from './requestsStore';
 
 /*
  * The line above the reply box while a technician is here live, and after
@@ -32,7 +33,7 @@ function withName(text: string, name: string): ReactNode {
 
 export function LiveLine({ live, closed }: { live: { name: string } | null; closed: boolean }) {
   const t = useT();
-  const name = live?.name || null;
+  const name = liveName(live);
   const [line, setLine] = useState<Line>(null);
 
   // `here` while someone is live; `left` once they go, until the thread

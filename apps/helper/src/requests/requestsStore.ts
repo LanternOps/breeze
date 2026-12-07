@@ -367,6 +367,39 @@ export function setPolledThread(id: string, active: boolean): void {
   else if (polledId === id) polledId = null;
 }
 
+/** Stop the pending trailing list reload (the poll stopped or the view went away). */
+export function cancelLiveListReload(): void {
+  if (trailingListLoad) clearTimeout(trailingListLoad);
+  trailingListLoad = null;
+}
+
+/**
+ * The one rule for "a technician is here": `live` with a name that is not
+ * blank. Returns the trimmed name, or null. Used by the line, the poll's
+ * cadence and the unread update.
+ */
+export function liveName(live: { name: string } | null | undefined): string | null {
+  const name = typeof live?.name === 'string' ? live.name.trim() : '';
+  return name || null;
+}
+
+function sameFields(a: object, b: object): boolean {
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+}
+
+/** A poll answer that adds no message and changes nothing shown. */
+function unchanged(shown: RequestThreadView, next: RequestThreadView): boolean {
+  return (
+    next.messages.length === 0 &&
+    next.cursor === shown.cursor &&
+    next.truncated === shown.truncated &&
+    liveName(next.live) === liveName(shown.live) &&
+    sameFields(next.request, shown.request)
+  );
+}
+
 /** Seconds or an HTTP date in `Retry-After`, as milliseconds; null when absent or unreadable. */
 export function retryAfterMs(headers: Record<string, string> | undefined, now = Date.now()): number | null {
   const raw = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1]?.trim();
@@ -451,7 +484,8 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
   const syncListLine = (thread: RequestThreadView) => {
     const { activitySeq: _seq, ...summary } = thread.request;
     const list = get().requests;
-    if (list?.some((r) => r.id === summary.id)) {
+    const line = list?.find((r) => r.id === summary.id);
+    if (list && line && !sameFields(line, summary)) {
       set({ requests: list.map((r) => (r.id === summary.id ? summary : r)) });
     }
   };
@@ -729,7 +763,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       // the thread view marks what it shows read; only the list is reloaded.
       const shownId = viewingId();
       const shownThread = get().thread;
-      if (shownId && polledId === shownId && shownThread?.request.id === shownId && shownThread.live) {
+      if (shownId && polledId === shownId && shownThread?.request.id === shownId && liveName(shownThread.live)) {
         await loadThrottled();
         return;
       }
@@ -750,13 +784,17 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       const token = viewToken;
       const since = shown ? `?since=${encodeURIComponent(shown.cursor)}` : '';
       const res = await call<unknown>(`/${encodeURIComponent(id)}${since}`, 'GET');
-      // Not shown when the person moved on, or when another fetch replaced the
-      // thread meanwhile (its cursor is no longer the one this answer follows).
+      // The budget is shared, so a 429 holds every poll even when this answer
+      // is no longer shown.
+      if (!res.ok && res.error === 'rate_limited') return { kind: 'rate_limited', retryAfterMs: retryAfterMs(res.headers) };
+      // Not shown when the person moved on, or when any other fetch started
+      // after this one (`viewToken`: a whole-window refresh can come back with
+      // the same cursor but newer live, state or unread), or when the thread
+      // shown is no longer the one this answer's cursor follows.
       const now = get().thread;
       const stillShown = now?.request.id === shown?.request.id && now?.cursor === shown?.cursor;
       if (token !== viewToken || viewingId() !== id || !stillShown || get().threadLoading) return { kind: 'ok' };
       if (!res.ok) {
-        if (res.error === 'rate_limited') return { kind: 'rate_limited', retryAfterMs: retryAfterMs(res.headers) };
         if (res.error === 'gone' || res.error === 'unavailable') {
           set({ threadError: res.error });
           return { kind: 'stop' };
@@ -764,12 +802,15 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         return { kind: 'failed' };
       }
       if (!isThread(res.body)) return { kind: 'failed' };
+      // Another request answered (this one continues as a new request): its
+      // messages follow another cursor, so show its whole window instead.
+      if (res.body.request.id !== id) {
+        await refreshShown(id, res.body.request.id);
+        return { kind: 'ok' };
+      }
+      if (now && unchanged(now, res.body)) return { kind: 'ok' };
       const thread = mergeThread(now, res.body);
-      set({
-        thread,
-        ...(now ? {} : { threadError: null }),
-        ...(thread.request.id === id ? {} : { view: { kind: 'thread', id: thread.request.id } }),
-      });
+      set({ thread, ...(now ? {} : { threadError: null }) });
       syncListLine(thread);
       return { kind: 'ok' };
     },
@@ -843,8 +884,7 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
   viewToken = 0;
   polledId = null;
   lastLiveListLoad = Number.NEGATIVE_INFINITY;
-  if (trailingListLoad) clearTimeout(trailingListLoad);
-  trailingListLoad = null;
+  cancelLiveListReload();
   useRequestsStore.setState({
     requests: null,
     listLoading: false,

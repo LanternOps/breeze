@@ -51,7 +51,7 @@ export function RequestThread({ id }: { id: string }) {
   const [shownTick, setShownTick] = useState(0);
   // Fresh while on screen: every 3 s while a technician is here, else 20 s (W08).
   useThreadPoll(id);
-  const follow = useFollowScroll(thread?.messages.length ?? 0);
+  const follow = useFollowScroll(thread?.messages[thread.messages.length - 1]?.id ?? null);
 
   // On screen = this view is mounted and the page is visible (the store adds
   // the native window check when it acknowledges).
@@ -153,6 +153,21 @@ export function RequestThread({ id }: { id: string }) {
         ))}
         {threadError === 'moved' && <RequestError kind="moved" />}
       </div>
+      {follow.cue && (
+        <button
+          type="button"
+          className="ws-request-new-message"
+          onClick={(e) => {
+            // The cue goes away: keep a keyboard user in the reply box rather than on the page.
+            const reply = e.currentTarget.closest('section')?.querySelector<HTMLElement>('textarea');
+            const hadFocus = document.activeElement === e.currentTarget;
+            follow.toBottom();
+            if (hadFocus) reply?.focus({ preventScroll: true });
+          }}
+        >
+          {t('requests.thread.newMessage')}
+        </button>
+      )}
       <LiveLine live={thread.live ?? null} closed={request.state === 'done'} />
       <ReplyBox id={request.id} />
     </section>

@@ -560,6 +560,7 @@
 .ws-tile:focus-visible,
 .ws-suggest-chip:focus-visible,
 .ws-link:focus-visible,
+.ws-request-new-message:focus-visible,
 .ws-button-primary:focus-visible,
 .ws-shell-tabs .ws-segmented-item:focus-visible {
   outline: 2px solid var(--ws-accent);
@@ -1029,17 +1030,28 @@
   margin-bottom: 0;
 }
 
-/* A technician is here live (W08): the line above the reply box. */
-.ws-request-live:empty {
-  display: none;
-}
-
+/* A technician is here live (W08): the line above the reply box. The
+   region itself has no box, so it takes no space while empty and stays in
+   the accessibility tree. */
 .ws-request-live-line {
   margin: 0;
   padding: 6px var(--ws-shell-gutter);
   border-top: 1px solid var(--ws-border-subtle);
   font-size: var(--ws-text-13);
   color: var(--ws-text-secondary);
+}
+
+.ws-request-new-message {
+  align-self: center;
+  margin: 6px auto 0;
+  padding: 3px 10px;
+  border: 1px solid var(--ws-border-subtle);
+  border-radius: 999px;
+  background: var(--ws-surface);
+  font: inherit;
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+  cursor: pointer;
 }
 
 .ws-request-live-dot {
