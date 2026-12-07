@@ -66,6 +66,19 @@ describe('BannerWindow', () => {
     expect(screen.queryByText('Billy is connected')).not.toBeInTheDocument();
   });
 
+  it('unmounting before the listener is registered still unregisters it', async () => {
+    const unlisten = vi.fn();
+    let resolveListen!: (fn: () => void) => void;
+    const api: BannerWindowApi = {
+      getBanner: vi.fn(async () => null),
+      listen: vi.fn(() => new Promise<() => void>((r) => { resolveListen = r; })),
+    };
+    const { unmount } = render(<BannerWindow api={api} />);
+    unmount();
+    await act(async () => { resolveListen(unlisten); await Promise.resolve(); });
+    expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
   it('a failed pull leaves the window waiting for the event instead of throwing', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { api, push } = fakeApi(null, Promise.reject(new Error('no ipc')));

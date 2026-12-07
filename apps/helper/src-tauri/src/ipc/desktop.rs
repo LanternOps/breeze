@@ -282,8 +282,9 @@ pub fn close_consent_window(app: &AppHandle) {
 ///  .always_on_top(true).skip_taskbar(true).focused(false)`.
 pub fn show_banner_window(app: &AppHandle, req: &BannerShowRequest) {
     let view = BannerView::from(req);
-    // Stored before the window exists so a page that mounts after the
-    // `banner-show` event below can still pull its label (#13047).
+    // Stored before the window is built or re-shown, and before `banner-show`
+    // is emitted, so a page that mounts after the event can still pull its
+    // label (#13047).
     set_banner_view(app, Some(view.clone()));
 
     if let Some(win) = app.get_webview_window(BANNER_WINDOW_LABEL) {
