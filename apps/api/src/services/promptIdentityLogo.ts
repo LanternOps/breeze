@@ -34,6 +34,7 @@
  * A small in-process memo in front of Redis keeps a fleet of heartbeats from
  * pulling the same ~350 KB entry out of Redis on every device-cache miss.
  */
+import { pngDimensions } from './pngDimensions';
 import { createHash } from 'node:crypto';
 import { PROMPT_LOGO_MAX_BYTES, PROMPT_LOGO_MIMES } from '@breeze/shared/promptHost';
 import { checkSsrfSafe } from './ssrfGuard';
@@ -80,9 +81,6 @@ export interface PromptLogo extends PromptLogoInfo {
 function u16be(b: Uint8Array, o: number): number {
   return (b[o]! << 8) | b[o + 1]!;
 }
-function u32be(b: Uint8Array, o: number): number {
-  return ((b[o]! << 24) >>> 0) + (b[o + 1]! << 16) + (b[o + 2]! << 8) + b[o + 3]!;
-}
 function u16le(b: Uint8Array, o: number): number {
   return b[o]! | (b[o + 1]! << 8);
 }
@@ -96,15 +94,6 @@ function asciiAt(b: Uint8Array, o: number, s: string): boolean {
   if (b.length < o + s.length) return false;
   for (let i = 0; i < s.length; i++) if (b[o + i] !== s.charCodeAt(i)) return false;
   return true;
-}
-
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-function parsePng(b: Uint8Array): { width: number; height: number } | null {
-  // Signature, then the first chunk must be IHDR (length 13).
-  if (b.length < 24 || !PNG_MAGIC.every((v, i) => b[i] === v)) return null;
-  if (u32be(b, 8) !== 13 || !asciiAt(b, 12, 'IHDR')) return null;
-  return { width: u32be(b, 16), height: u32be(b, 20) };
 }
 
 /** SOF0–SOF15 except DHT (C4), JPG (C8) and DAC (CC), which share the range. */
@@ -173,7 +162,7 @@ function inspectPromptLogo(buf: Uint8Array): { ok: true; info: PromptLogoInfo } 
   let dims: { width: number; height: number } | null;
   if (buf[0] === 0x89) {
     mime = 'image/png';
-    dims = parsePng(buf);
+    dims = pngDimensions(buf);
   } else if (buf[0] === 0xff) {
     mime = 'image/jpeg';
     dims = parseJpeg(buf);

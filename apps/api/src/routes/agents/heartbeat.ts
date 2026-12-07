@@ -3347,6 +3347,10 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         const { support: _support, ...baseIdentity } = promptIdentity;
         promptIdentity = baseIdentity;
       }
+      if (data.securityCapabilities?.promptIdentityTrayIconVersion !== 1 && promptIdentity?.state === 'set') {
+        const { trayIcon: _trayIcon, ...baseIdentity } = promptIdentity;
+        promptIdentity = baseIdentity;
+      }
     } catch (err) {
       console.error(`[agents] failed to resolve the prompt identity for ${agentId}; block omitted:`, err);
       captureException(err);

@@ -1010,6 +1010,7 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Assist tray icon",
     "notSet": "Not set — orgs configure individually",
     "imageTooLarge": "Image too large after encoding (max 400 KB). Try a smaller or simpler image.",
     "readError": "Could not read image. Please try a different file.",

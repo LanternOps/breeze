@@ -32,6 +32,7 @@
  * authenticated agent's.
  */
 import { createHash } from 'node:crypto';
+import { readPartnerTrayIcon } from './trayIcon';
 import { resolvePartnerSupportContact } from './partnerSupportContact';
 export { resolvePartnerSupportContact } from './partnerSupportContact';
 import { eq } from 'drizzle-orm';
@@ -40,6 +41,7 @@ import {
   sanitizePromptPartnerName,
   type PromptIdentityBlock,
   type PromptIdentitySupport,
+  type PromptIdentityTrayIconMeta,
 } from '@breeze/shared/promptCatalog';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
@@ -67,6 +69,8 @@ interface PromptIdentityBase {
   primaryColor?: string;
   /** A `data:` or `https://` URL; validated only when loaded (promptIdentityLogo.ts). */
   logoSource?: string;
+  /** Validated partner bytes for device identity resolution and authenticated downloads. */
+  trayIcon?: { sha256: string; bytes: Buffer };
   /** Present only when asked for (`includeSupport`). */
   support?: PromptIdentitySupport;
 }
@@ -112,7 +116,7 @@ function usableLogo(value: string | null | undefined): string | null {
  */
 export async function resolvePromptIdentity(
   orgId: string,
-  options: { includeSupport?: boolean } = {},
+  options: { includeSupport?: boolean; includeTrayIcon?: boolean } = {},
 ): Promise<PromptIdentity | null> {
   const [org] = await db
     .select({ partnerId: organizations.partnerId })
@@ -143,6 +147,8 @@ export async function resolvePromptIdentity(
   const logoSource = usableLogo(resolved.logoUrl) ?? usableLogo(fallback.logoUrl);
   const partnerName = sanitizePromptPartnerName(partner.name ?? '');
 
+  const trayIcon = options.includeTrayIcon ? readPartnerTrayIcon(partner.settings) : null;
+
   let support: PromptIdentitySupport | undefined;
   if (options.includeSupport) {
     const { phone, email } = resolvePartnerSupportContact(partner.settings, 'device');
@@ -164,6 +170,7 @@ export async function resolvePromptIdentity(
       : { partnerNameStatus: 'sanitized_empty' as const }),
     ...(primaryColor ? { primaryColor } : {}),
     ...(logoSource ? { logoSource } : {}),
+    ...(trayIcon?.ok ? { trayIcon: { sha256: trayIcon.sha256, bytes: trayIcon.bytes } } : {}),
     ...(support ? { support } : {}),
   };
 }
@@ -180,6 +187,7 @@ export type DevicePromptIdentity =
     logo?: { sha256: string; mime: 'image/png' | 'image/jpeg' | 'image/webp'; bytes: number };
     /** sha256 of the logo source: the logo cache key (promptIdentityLogo.ts). */
     logoSourceKey?: string;
+    trayIcon?: PromptIdentityTrayIconMeta;
     support?: PromptIdentitySupport;
   };
 
@@ -233,7 +241,7 @@ async function resolveDeviceIdentity(args: DevicePromptIdentityArgs, mode: LogoM
     }
   }
 
-  const identity = await runOutsideDbContext(() => withSystemDbAccessContext(() => resolvePromptIdentity(orgId, { includeSupport: true })));
+  const identity = await runOutsideDbContext(() => withSystemDbAccessContext(() => resolvePromptIdentity(orgId, { includeSupport: true, includeTrayIcon: true })));
   let result: DevicePromptIdentity;
   if (!identity) {
     result = { state: 'cleared' };
@@ -256,6 +264,7 @@ async function resolveDeviceIdentity(args: DevicePromptIdentityArgs, mode: LogoM
       ...(identity.partnerName ? { partnerName: identity.partnerName } : {}),
       ...(identity.primaryColor ? { primaryColor: identity.primaryColor } : {}),
       ...(identity.support ? { support: identity.support } : {}),
+      ...(identity.trayIcon ? { trayIcon: { sha256: identity.trayIcon.sha256, bytes: identity.trayIcon.bytes.length } } : {}),
       ...(logo && identity.logoSource
         ? {
           // Metadata only: never the bytes or the source URL (a data: URL can
@@ -295,6 +304,7 @@ export function toPromptIdentityBlock(identity: DevicePromptIdentity): PromptIde
       scopeId: identity.scopeId,
       ...(identity.partnerName ? { partnerName: identity.partnerName } : {}),
       ...(identity.primaryColor ? { primaryColor: identity.primaryColor } : {}),
+      ...(identity.trayIcon ? { trayIcon: identity.trayIcon } : {}),
       ...(identity.logo ? { logo: { sha256: identity.logo.sha256, mime: identity.logo.mime, bytes: identity.logo.bytes } } : {}),
       ...(identity.support ? { support: identity.support } : {}),
     };
@@ -349,4 +359,18 @@ export async function loadDevicePromptLogo(args: DevicePromptIdentityArgs & { sh
   if (!fresh || fresh.partnerId !== args.partnerId || !fresh.logoSource) return null;
   const logo = await loadPromptIdentityLogo(fresh.logoSource, { partnerId: fresh.partnerId });
   return logo && logo.sha256 === args.sha256 ? logo : null;
+}
+
+/** Check both the device metadata and the current partner upload before serving any bytes. */
+export async function loadDevicePromptTrayIcon(args: DevicePromptIdentityArgs & { sha256: string }) {
+  const cached = await readDevicePolicyCache('prompt-identity', args.deviceId, args.orgId, parseCached);
+  if (cached && (cached.state !== 'set' || cached.partnerId !== args.partnerId || cached.trayIcon?.sha256 !== args.sha256)) {
+    return null;
+  }
+  const identity = await runOutsideDbContext(() => withSystemDbAccessContext(
+    () => resolvePromptIdentity(args.orgId, { includeTrayIcon: true }),
+  ));
+  if (!identity || identity.partnerId !== args.partnerId || identity.trayIcon?.sha256 !== args.sha256) return null;
+  const data = identity.trayIcon.bytes;
+  return { data, bytes: data.length, mime: 'image/png' as const };
 }

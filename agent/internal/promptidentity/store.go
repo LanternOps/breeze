@@ -22,7 +22,7 @@
 //     channel, are checked against the announced sha256, size and type, and
 //     a failure keeps the last-known logo of the same scope.
 //
-// Files: <data dir>/branding/identity.json and logo.bin, written atomically,
+// Files: <data dir>/branding/identity.json, logo.bin and tray.bin, written atomically,
 // SYSTEM/root-owned and readable by users (config.WriteUserReadableFile).
 package promptidentity
 
@@ -96,11 +96,12 @@ type LogoMeta struct {
 
 // HeartbeatBlock is the heartbeat response block `promptIdentity`.
 type HeartbeatBlock struct {
-	State        string    `json:"state"`
-	ScopeID      string    `json:"scopeId,omitempty"`
-	PartnerName  string    `json:"partnerName,omitempty"`
-	PrimaryColor string    `json:"primaryColor,omitempty"`
-	Logo         *LogoMeta `json:"logo,omitempty"`
+	State        string        `json:"state"`
+	ScopeID      string        `json:"scopeId,omitempty"`
+	PartnerName  string        `json:"partnerName,omitempty"`
+	PrimaryColor string        `json:"primaryColor,omitempty"`
+	Logo         *LogoMeta     `json:"logo,omitempty"`
+	TrayIcon     *TrayIconMeta `json:"trayIcon,omitempty"`
 	// Support is the partner's support contact. A support block that fails
 	// validation is dropped on its own; the rest of the identity applies.
 	Support *SupportBlock `json:"support,omitempty"`
@@ -238,7 +239,8 @@ type Identity struct {
 	PartnerName  string
 	PrimaryColor string
 	// Logo is the last-known verified logo of this scope (nil = none yet).
-	Logo *Logo
+	Logo     *Logo
+	TrayIcon *TrayIcon
 	// Support is the partner's support contact (nil = none).
 	Support *SupportBlock
 }
@@ -247,7 +249,8 @@ type Identity struct {
 type Options struct {
 	// Fetch returns the logo bytes for sha over the authenticated API
 	// channel (nil = FetchLogo fails with ErrNoFetcher).
-	Fetch func(ctx context.Context, sha string) ([]byte, error)
+	Fetch         func(ctx context.Context, sha string) ([]byte, error)
+	FetchTrayIcon func(ctx context.Context, sha string) ([]byte, error)
 	// OnScopeChange runs with the old scope before an identity under another
 	// scope is stored, without the store's lock held: it may read the store
 	// (which still returns the old identity) but must not Apply or Clear.
@@ -273,8 +276,10 @@ type persistedIdentity struct {
 	PartnerName  string `json:"partnerName,omitempty"`
 	PrimaryColor string `json:"primaryColor,omitempty"`
 	// Logo is the logo the server announced; StoredLogo the one in logo.bin.
-	Logo       *LogoMeta `json:"logo,omitempty"`
-	StoredLogo *LogoMeta `json:"storedLogo,omitempty"`
+	Logo           *LogoMeta     `json:"logo,omitempty"`
+	StoredLogo     *LogoMeta     `json:"storedLogo,omitempty"`
+	TrayIcon       *TrayIconMeta `json:"trayIcon,omitempty"`
+	StoredTrayIcon *TrayIconMeta `json:"storedTrayIcon,omitempty"`
 	// Support is persisted with the identity so it survives a restart.
 	Support *SupportBlock `json:"support,omitempty"`
 }
@@ -291,11 +296,12 @@ type Store struct {
 	// Only fixed validation reasons are stored; guarded by applyMu.
 	warnedSupportErrors map[string]bool
 
-	mu     sync.Mutex
-	cur    *persistedIdentity
-	prev   string
-	logo   []byte // bytes of cur.StoredLogo, verified
-	onDisk bool   // identity.json exists (Clear writes only when it does)
+	mu       sync.Mutex
+	cur      *persistedIdentity
+	prev     string
+	trayIcon []byte // verified bytes of cur.StoredTrayIcon
+	logo     []byte // bytes of cur.StoredLogo, verified
+	onDisk   bool   // identity.json exists (Clear writes only when it does)
 	// dirty: the last write failed; the in-memory state is retried on the
 	// next Apply (dirtyLogo: logo.bin still has to be removed).
 	dirty     bool
@@ -317,6 +323,12 @@ func Open(dataDir string, opts Options) *Store {
 		s.log = logging.L("promptidentity")
 	}
 	s.load()
+	// Reconcile a byte file left behind by an interrupted identity update.
+	if s.trayIcon == nil {
+		if _, err := os.Lstat(filepath.Join(s.dir, TrayIconFile)); err == nil {
+			s.dirty = true
+		}
+	}
 	return s
 }
 
@@ -363,6 +375,7 @@ func (s *Store) load() {
 	}
 	id.Support = sup
 	s.cur = id
+	s.loadTrayIcon()
 	if sl := id.StoredLogo; sl != nil {
 		data, err := os.ReadFile(filepath.Join(s.dir, LogoFile))
 		if err == nil {
@@ -398,6 +411,9 @@ func (s *Store) Current() (Identity, bool) {
 	id := Identity{ScopeID: s.cur.ScopeID, PartnerName: s.cur.PartnerName, PrimaryColor: s.cur.PrimaryColor, Support: cloneSupport(s.cur.Support)}
 	if sl := s.cur.StoredLogo; sl != nil && s.logo != nil {
 		id.Logo = &Logo{Sha256: sl.Sha256, Mime: sl.Mime, Data: append([]byte(nil), s.logo...)}
+	}
+	if m := s.cur.StoredTrayIcon; m != nil && s.trayIcon != nil {
+		id.TrayIcon = &TrayIcon{Sha256: m.Sha256, Data: bytes.Clone(s.trayIcon)}
 	}
 	return id, true
 }
@@ -481,6 +497,7 @@ func (s *Store) Apply(b *HeartbeatBlock) (changed, scopeChanged bool, err error)
 		}
 		s.prev = s.cur.ScopeID
 		s.cur = nil
+		s.trayIcon = nil
 		s.logo = nil
 		return true, false, s.saveLocked(true)
 	}
@@ -516,11 +533,24 @@ func (s *Store) Apply(b *HeartbeatBlock) (changed, scopeChanged bool, err error)
 		next.StoredLogo = &sl
 		dropLogo = false
 	}
+	if b.TrayIcon != nil {
+		if !scopeChanged && s.cur != nil {
+			next.TrayIcon = s.cur.TrayIcon
+			next.StoredTrayIcon = s.cur.StoredTrayIcon
+		}
+		if b.TrayIcon.valid() {
+			announcement := *b.TrayIcon
+			next.TrayIcon = &announcement
+		}
+	}
 	changed = s.cur == nil || !sameIdentity(s.cur, next)
 	if !changed {
 		return false, false, s.retryLocked()
 	}
 	s.cur = next
+	if next.StoredTrayIcon == nil {
+		s.trayIcon = nil
+	}
 	s.prev = ""
 	if dropLogo {
 		s.logo = nil
@@ -530,10 +560,11 @@ func (s *Store) Apply(b *HeartbeatBlock) (changed, scopeChanged bool, err error)
 
 func sameIdentity(a, b *persistedIdentity) bool {
 	return a.ScopeID == b.ScopeID && a.PartnerName == b.PartnerName && a.PrimaryColor == b.PrimaryColor &&
-		sameMeta(a.Logo, b.Logo) && sameMeta(a.StoredLogo, b.StoredLogo) && reflect.DeepEqual(a.Support, b.Support)
+		sameMeta(a.Logo, b.Logo) && sameMeta(a.StoredLogo, b.StoredLogo) &&
+		sameMeta(a.TrayIcon, b.TrayIcon) && sameMeta(a.StoredTrayIcon, b.StoredTrayIcon) && reflect.DeepEqual(a.Support, b.Support)
 }
 
-func sameMeta(a, b *LogoMeta) bool {
+func sameMeta[T comparable](a, b *T) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
@@ -548,13 +579,14 @@ func (s *Store) Clear() error {
 	defer s.applyMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cur == nil && !s.onDisk {
+	if s.cur == nil && !s.onDisk && !s.dirty {
 		return nil
 	}
 	if s.cur != nil {
 		s.prev = s.cur.ScopeID
 	}
 	s.cur = nil
+	s.trayIcon = nil
 	s.logo = nil
 	return s.saveLocked(true)
 }
@@ -665,6 +697,11 @@ func (s *Store) saveLocked(removeLogo bool) error {
 func (s *Store) writeLocked(removeLogo bool) error {
 	if err := s.prepDirLocked(); err != nil {
 		return err
+	}
+	if s.trayIcon == nil {
+		if err := os.Remove(filepath.Join(s.dir, TrayIconFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("promptidentity: remove tray icon: %w", err)
+		}
 	}
 	raw, err := json.Marshal(persisted{Version: 1, Identity: s.cur, PreviousScopeID: s.prev})
 	if err != nil {

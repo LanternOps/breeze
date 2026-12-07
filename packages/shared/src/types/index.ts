@@ -770,6 +770,8 @@ export interface InheritableDefaultSettings {
 
 export interface InheritableBrandingSettings {
   logoUrl?: string;
+  /** Partner-wide PNG data URL shown in the Assist tray. */
+  trayIconUrl?: string;
   primaryColor?: string;
   secondaryColor?: string;
   theme?: 'light' | 'dark' | 'system';

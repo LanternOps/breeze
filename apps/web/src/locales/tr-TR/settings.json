@@ -1010,6 +1010,7 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Bildirim alanındaki Assist simgesi",
     "notSet": "Ayarlanmadı — kuruluşlar ayrı ayrı yapılandırılır",
     "imageTooLarge": "Kodlamadan sonra resim çok büyük (maks. 400 KB). Daha küçük veya daha basit bir resim deneyin.",
     "readError": "Resim okunamadı. Lütfen farklı bir dosya deneyin.",

@@ -7,6 +7,7 @@ import sanitizeFixture from '../fixtures/prompt-catalog/identity-name-sanitize.j
 import {
   PROMPT_IDENTITY_PROTOCOL_VERSION,
   PROMPT_IDENTITY_SUPPORT_VERSION,
+  PROMPT_IDENTITY_TRAY_ICON_VERSION,
   promptIdentityBlockSchema,
   PROMPT_CATALOG,
   PROMPT_LOCALES,
@@ -204,6 +205,10 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
     ['a short scopeId', { ...valid, scopeId: 'abc' }],
     ['an upper-case scopeId', { ...valid, scopeId: '0F1E2D3C4B5A69788796A5B4C3D2E1F0' }],
     ['a named colour', { ...valid, primaryColor: 'red' }],
+    ['a tray icon over 64 KiB', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 65_537 } }],
+    ['a zero-byte tray icon', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 0 } }],
+    ['a short tray icon digest', { ...valid, trayIcon: { sha256: 'a'.repeat(63), bytes: 42 } }],
+    ['inline tray icon bytes', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 1, data: 'AA==' } }],
     ['an svg logo', { ...valid, logo: { sha256: 'a'.repeat(64), mime: 'image/svg+xml', bytes: 10 } }],
     ['a logo over 256 KB', { ...valid, logo: { sha256: 'a'.repeat(64), mime: 'image/png', bytes: 262_145 } }],
     ['extra keys on cleared', { state: 'cleared', scopeId: valid.scopeId }],
@@ -244,9 +249,15 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
     expect(promptIdentityBlockSchema.safeParse({ ...valid, support: { phone: '1'.repeat(50), hours: { timezone: 'UTC', days } } }).success).toBe(true);
   });
 
+  it('accepts tray icon metadata at the byte limit', () => {
+    const block = { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 65_536 } };
+    expect(promptIdentityBlockSchema.parse(block)).toEqual(block);
+  });
+
   it('pins the capability version the agent advertises', () => {
     expect(PROMPT_IDENTITY_PROTOCOL_VERSION).toBe(1);
     expect(PROMPT_IDENTITY_SUPPORT_VERSION).toBe(1);
+    expect(PROMPT_IDENTITY_TRAY_ICON_VERSION).toBe(1);
   });
 });
 

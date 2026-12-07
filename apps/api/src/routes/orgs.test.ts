@@ -1,3 +1,4 @@
+import { png } from '../__tests__/helpers/syntheticLogos';
 import { findPartnerOwnedGroupIds } from '../services/deviceGroupOwnership';
 vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/deviceGroupOwnership')>()),
@@ -2720,6 +2721,39 @@ describe('org routes', () => {
         body: JSON.stringify(body),
       });
     }
+
+    it.each([
+      ['POST', '/orgs/partners', { name: 'Example', slug: 'example' }],
+      ['PATCH', '/orgs/partners/partner-123', {}],
+    ] as const)('validates the tray icon on system partner writes through %s %s', async (method, path, fields) => {
+      setAuthContext({ scope: 'system' });
+      const res = await app.request(path, {
+        method, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...fields, settings: { branding: { trayIconUrl: 'https://example.test/icon.png' } } }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'not_png' });
+    });
+
+    it('returns 400 and a validation code when saving a bad tray icon', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const res = await patchMe({ settings: { branding: { trayIconUrl: 'data:image/png;base64,/9j/' } } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'not_png' });
+      expect(captured()).toBeUndefined();
+    });
+
+    it('stores the validated tray icon in partner branding', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const trayIconUrl = 'data:image/png;base64,' + Buffer.from(png(64, 64)).toString('base64');
+      const res = await patchMe({ settings: { branding: { trayIconUrl } } });
+      expect(res.status).toBe(200);
+      expect(captured().settings.branding.trayIconUrl).toBe(trayIconUrl);
+    });
 
     it('stores safe Custom CSS', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });

@@ -324,6 +324,7 @@ const ENTRIES: CatalogEntry[] = [
 
   // Branding
   unclassified('branding', 'branding.logoUrl', ['branding.logoUrl']),
+  { id: 'branding.trayIconUrl', tab: 'branding', paths: ['branding.trayIconUrl'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
   unclassified('branding', 'branding.primaryColor', ['branding.primaryColor']),
   unclassified('branding', 'branding.secondaryColor', ['branding.secondaryColor']),
   unclassified('branding', 'branding.theme', ['branding.theme']),

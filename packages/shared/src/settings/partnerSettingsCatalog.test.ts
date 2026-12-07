@@ -87,6 +87,7 @@ const LEAVES = {
   } satisfies LeafMap<Omit<InheritableDefaultSettings, 'deviceGroup'>>,
   branding: {
     logoUrl: true,
+    trayIconUrl: true,
     primaryColor: true,
     secondaryColor: true,
     theme: true,
@@ -161,6 +162,12 @@ describe('partner settings catalog', () => {
     }
   });
 
+  it('places the Assist tray icon in partner Branding', () => {
+    expect(CATALOG_BY_ID['branding.trayIconUrl']).toMatchObject({
+      tab: 'branding', kind: 'partnerOnly', projection: { kind: 'presence' }, orgSettingsHash: null,
+    });
+  });
+
   it('ids are unique and stable', () => {
     const ids = PARTNER_SETTINGS_CATALOG.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -208,6 +215,7 @@ describe('partner settings catalog', () => {
         "defaults.defaultEnrollmentDeviceCount",
         "defaults.maxEnrollmentLinkTtlMinutes",
         "branding.logoUrl",
+        "branding.trayIconUrl",
         "branding.primaryColor",
         "branding.secondaryColor",
         "branding.theme",
