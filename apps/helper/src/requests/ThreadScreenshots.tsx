@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useT, useUiContext } from '../i18n/uiContext';
 import { loadThumbnail, retryThumbnail, SCREENSHOT_TYPES, type ShotErrorKind } from './attachments';
@@ -189,30 +190,33 @@ function Thumbnail({ requestId, attachmentId }: { requestId: string; attachmentI
       >
         <img className="ws-shot-image" src={url} alt={t('requests.shot.thumbAlt')} />
       </button>
-      {open && (
-        <div
-          className="ws-shot-viewer"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('requests.shot.viewer')}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') hide();
-            // Close is the only control: keep focus inside the viewer.
-            if (e.key === 'Tab') {
-              e.preventDefault();
-              close.current?.focus();
-            }
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) hide();
-          }}
-        >
-          <img src={url} alt={t('requests.shot.thumbAlt')} />
-          <button ref={close} type="button" className="ws-button-primary" onClick={hide}>
-            {t('requests.shot.close')}
-          </button>
-        </div>
-      )}
+      {/* On the page body, so the viewer is not read as part of the conversation log. */}
+      {open &&
+        createPortal(
+          <div
+            className="ws-shot-viewer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('requests.shot.viewer')}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') hide();
+              // Close is the only control: keep focus inside the viewer.
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                close.current?.focus();
+              }
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) hide();
+            }}
+          >
+            <img src={url} alt={t('requests.shot.thumbAlt')} />
+            <button ref={close} type="button" className="ws-button-primary" onClick={hide}>
+              {t('requests.shot.close')}
+            </button>
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

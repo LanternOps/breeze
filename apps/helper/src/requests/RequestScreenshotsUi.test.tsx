@@ -218,6 +218,25 @@ describe('attachments in the thread', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('the larger view sits on the page body, outside the conversation log, and keeps focus until it closes', async () => {
+    bridge.invoke.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: '', body_base64: png });
+    await showThread(withAttachments());
+    await act(async () => {});
+    const thumb = screen.getByRole('button', { name: 'Show the screenshot larger' });
+    fireEvent.click(thumb);
+    const dialog = screen.getByRole('dialog', { name: 'Screenshot' });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(dialog.closest('[role="log"]')).toBeNull();
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    fireEvent.keyDown(close, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(close).toHaveFocus();
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(thumb).toHaveFocus();
+  });
+
   it('blob URLs are revoked when the thread goes', async () => {
     bridge.invoke.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: '', body_base64: png });
     const view = await showThread(withAttachments());
