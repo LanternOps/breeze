@@ -36,7 +36,7 @@ import { previewPartnerGroup } from '../services/partnerGroupPreview';
 import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGroupEvaluationState';
 import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
-import { unconvertedSavedFiltersHandler } from './groupsUnconverted';
+import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
 import { ERROR_CODES } from '@breeze/shared';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
@@ -577,6 +577,7 @@ groupRoutes.get(
   '/unconverted-saved-filters',
   requireScope('organization', 'partner', 'system'),
   requireGroupRead,
+  zValidator('query', unconvertedSavedFiltersQuerySchema),
   unconvertedSavedFiltersHandler,
 );
 
