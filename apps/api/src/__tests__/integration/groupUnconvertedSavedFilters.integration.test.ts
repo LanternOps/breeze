@@ -184,8 +184,15 @@ describe('GET /groups/unconverted-saved-filters', () => {
     const f = await setup();
     const orgId = f.env.organization.id;
     // Stored as JSON text: parses, but nests deeper than the rule parser can walk (RangeError).
-    const depth = 3000;
+    // The depth sits between two stack-bound limits, measured on Node 22 at the default
+    // stack: the classifier overflows from about 660-760 levels, while JSON.stringify of
+    // the listed row (which echoes the rule) overflows from about 1830 levels on Linux
+    // arm64, 2085 on Linux x64 and 3440 on macOS arm64. At 3000 the classifier threw as
+    // intended but the response itself failed to serialize on Linux CI (a 500).
+    const depth = 1200;
     const deep = '{"operator":"AND","conditions":['.repeat(depth) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(depth);
+    // The listed row echoes the rule, so the response must still serialize it here.
+    expect(() => JSON.stringify(JSON.parse(deep)), 'fixture rule too deep for the response serializer').not.toThrow();
     const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
     await savedFilter(orgId, { id: ids[0], conditions: '{not json' });
     await savedFilter(orgId, { id: ids[1], conditions: deep });
