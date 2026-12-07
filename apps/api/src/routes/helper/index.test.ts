@@ -1953,4 +1953,27 @@ describe('assistant turned off by policy', () => {
     expect(await res.json()).toMatchObject({ code: 'assistant_off' });
     expect(chooseSessionModelMock).not.toHaveBeenCalled();
   });
+
+  // The routes that spend no AI keep answering with the assistant off, so a
+  // later change cannot gate them by accident (the route may still fail on
+  // these thin mocks; what matters is that the assistant gate did not refuse).
+  it.each([
+    ['GET', '/helper/device-info', undefined],
+    ['GET', '/helper/config', undefined],
+    ['GET', '/helper/chat/sessions', undefined],
+    ['GET', '/helper/chat/sessions/session-1/messages', undefined],
+    ['DELETE', '/helper/chat/sessions/session-1', undefined],
+    ['POST', '/helper/chat/sessions/session-1/flag', { reason: 'wrong answer' }],
+  ])('%s %s still answers with the assistant off', async (method, path, body) => {
+    mockHelperAuthDevice();
+    vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true, assistantEnabled: false } as never);
+    const res = await app.request(path, {
+      method,
+      headers: { Authorization: 'Bearer brz_agent_token', 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const text = await res.text();
+    expect(text).not.toContain('assistant_off');
+    expect(res.status).not.toBe(403);
+  });
 });
