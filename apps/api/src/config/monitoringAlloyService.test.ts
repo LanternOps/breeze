@@ -12,7 +12,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const compose = load(readFileSync(path.join(REPO_ROOT, 'docker-compose.monitoring.yml'), 'utf8')) as {
   services: Record<string, Record<string, unknown>>;
 };
-const alloy = compose.services.alloy;
+const alloy = compose.services.alloy!;
 
 describe('monitoring overlay Alloy service', () => {
   it('has no promtail service', () => {
