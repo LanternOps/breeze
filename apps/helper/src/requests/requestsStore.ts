@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-import { helperRequest } from '../lib/helperFetch';
+import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { useChatStore } from '../stores/chatStore';
 import { windowShowing } from './windowShowing';
 
@@ -417,6 +417,8 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     }
     const res = await call<{ readSeq?: unknown }>(`/${encodeURIComponent(id)}/read`, 'POST', { throughSeq });
     if (res.ok) {
+      // The badge and tray count are Rust's (W08): ask it to fetch them again.
+      void refreshUnreadCount();
       const thread = get().thread;
       set({
         requests: get().requests?.map((r) => (r.id === id ? { ...r, unread: false } : r)) ?? null,
@@ -633,6 +635,53 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     setThreadOnScreen: (threadOnScreen) => set({ threadOnScreen }),
   };
 });
+
+// ---------------------------------------------------------------------------
+// The unread count kept by Rust (#13240 W08)
+// ---------------------------------------------------------------------------
+
+/** Rust's event after each change of the unread count (`requests_unread.rs`). */
+export const UNREAD_UPDATED_EVENT = 'requests-unread-updated';
+
+/** The list follows the count, but only while the window is showing. */
+async function reloadIfShowing(): Promise<void> {
+  if (await windowShowing()) await useRequestsStore.getState().load();
+}
+
+/**
+ * Reload the list when Rust reports a new unread count. Returns the stop
+ * function. Outside Tauri there is no such event.
+ */
+export function listenForUnreadUpdates(): () => void {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};
+  let live = true;
+  let stop: (() => void) | null = null;
+  void (async () => {
+    try {
+      const { listen } = await import('@tauri-apps/api/event');
+      const unlisten = await listen(UNREAD_UPDATED_EVENT, () => void reloadIfShowing());
+      if (live) stop = unlisten;
+      else unlisten();
+    } catch {
+      console.warn('[assist] requests: unread updates are unavailable');
+    }
+  })();
+  return () => {
+    live = false;
+    stop?.();
+  };
+}
+
+/** Ask Rust to fetch the unread count again (after a thread was read). */
+async function refreshUnreadCount(): Promise<void> {
+  const invoke = await getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke('requests_unread_refresh');
+  } catch {
+    console.warn('[assist] requests: the unread count could not be refreshed');
+  }
+}
 
 /** Requests with a reply the person has not seen: the Requests tab badge. */
 export function unreadCount(requests: RequestSummary[] | null): number {

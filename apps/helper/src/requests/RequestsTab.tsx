@@ -7,12 +7,13 @@ import { Reconnecting } from '../shell/Reconnecting';
 import { usePrincipal } from '../shell/usePrincipal';
 import { RequestList } from './RequestList';
 import { RequestThread } from './RequestThread';
-import { useRequestsStore } from './requestsStore';
+import { listenForUnreadUpdates, useRequestsStore } from './requestsStore';
 import { SendRequestForm } from './SendRequestForm';
 
 /**
  * Keep the request list current while requests are on: at start, when they
- * are turned on, and when the per-person credential becomes ready. Called by
+ * are turned on, when the per-person credential becomes ready, and when Rust
+ * reports a new unread count while the window is showing (W08). Called by
  * the shell, so Home and the tab badge have the list before the tab opens.
  */
 export function useRequestsSync(enabled: boolean): void {
@@ -20,6 +21,7 @@ export function useRequestsSync(enabled: boolean): void {
   useEffect(() => {
     if (enabled && status !== 'unavailable') void useRequestsStore.getState().load();
   }, [enabled, status]);
+  useEffect(() => (enabled ? listenForUnreadUpdates() : undefined), [enabled]);
 }
 
 /**
