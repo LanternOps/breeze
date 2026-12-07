@@ -131,14 +131,4 @@ describe('loadTicketWorkRunForTicket', () => {
     expect(h.intents).toHaveBeenCalledWith({ runId: RUN, runOrgId: ORG, userId: 'u-1', orgCondition: undefined });
     expect(h.progress).toHaveBeenCalledWith(RUN);
   });
-
-  it('carries nulls for an intent whose approval row the caller can no longer decide', async () => {
-    h.rows = [{ id: RUN, orgId: ORG, status: 'awaiting_approval', summary: 'Spooler stopped', costCents: 12, computeCents: null }];
-    // selectRunIntentsForCaller has already withheld the row (runIntentsForCaller.test.ts).
-    h.intents.mockResolvedValue([{ id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null, actionLabel: null, approvalRequestId: null, riskSummary: null }]);
-    const dto = await loadTicketWorkRunForTicket({ orgId: ORG, ticketId: T, runId: RUN, ...caller });
-    expect(dto!.intents).toEqual([
-      { id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null, actionLabel: null, approvalRequestId: null, riskSummary: null },
-    ]);
-  });
 });

@@ -113,13 +113,36 @@ describe('selectRunIntentsForCaller: the pending approval row', () => {
     expect(h.transactions).toBe(0);
   });
 
-  it('each row is checked in its own transaction, one after another', async () => {
+  it('each row is checked in its own transaction, with its own result', async () => {
     const second = { ...withRow, id: 'intent-3', approvalRequestId: 'ar-3' };
     h.rows = [withRow, withoutRow, second];
     h.intentReads = [liveIntent, { ...liveIntent, id: 'intent-3' }];
     h.live.mockImplementation(async (intent) => (intent as { id: string }).id === 'intent-1');
     expect(await read()).toEqual([withRow, withoutRow, { ...second, approvalRequestId: null, actionLabel: null, riskSummary: null }]);
     expect(h.transactions).toBe(2);
+  });
+
+  it('the second check starts only after the first has finished', async () => {
+    const second = { ...withRow, id: 'intent-3', approvalRequestId: 'ar-3' };
+    h.rows = [withRow, second];
+    h.intentReads = [liveIntent, { ...liveIntent, id: 'intent-3' }];
+    const events: string[] = [];
+    let finishFirst!: () => void;
+    h.live.mockImplementation(async (intent) => {
+      const id = (intent as { id: string }).id;
+      events.push(`start ${id}`);
+      if (id === 'intent-1') await new Promise<void>((resolve) => { finishFirst = resolve; });
+      events.push(`end ${id}`);
+      return true;
+    });
+    const pending = read();
+    await vi.waitFor(() => expect(events).toEqual(['start intent-1']));
+    // Give a check that does not wait its turn the chance to start.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toEqual(['start intent-1']);
+    finishFirst();
+    await pending;
+    expect(events).toEqual(['start intent-1', 'end intent-1', 'start intent-3', 'end intent-3']);
   });
 
   it('lists an intent once even if the join matched twice', async () => {

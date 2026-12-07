@@ -25,7 +25,7 @@ vi.mock('../../services/eventBus', async (importOriginal) => {
 
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
-  actionIntents, aiAgentRuns, aiAgents, approvalRequests, devices, partnerUsers, userNotifications, wispGrantRevisions, wispGrants, wispThreadPosts,
+  actionIntents, aiAgentRuns, aiAgents, approvalRequests, devices, partnerUsers, userNotifications, users, wispGrantRevisions, wispGrants, wispThreadPosts,
 } from '../../db/schema';
 import type { WispCeilingSnapshot } from '../../db/schema/wisp';
 import { createActionIntent } from '../../services/actionIntents/intentService';
@@ -53,6 +53,9 @@ import {
 } from './db-utils';
 import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
 import { clearPermissionCache } from '../../services/permissions';
+import { Hono } from 'hono';
+import { approvalRoutes } from '../../routes/approvals';
+import { createAccessToken, type TokenPayload } from '../../services/jwt';
 
 usePlatformAiKeyPlaceholder();
 
@@ -455,15 +458,38 @@ describe('run-detail intents for the caller (real Postgres, user RLS)', () => {
       scope: 'partner', orgId: null, accessibleOrgIds: [t.org.id], accessiblePartnerIds: [t.partner.id], userId,
     } as DbAccessContext, () => selectRunIntentsForCaller({ runId, runOrgId: t.org.id, userId, orgCondition: undefined }));
 
+    // The approvals route, as the approver calls it.
+    await sys(() => db.update(users).set({ mfaEnabled: true }).where(eq(users.id, t.admin.id)));
+    const approvalApp = new Hono();
+    approvalApp.route('/approvals', approvalRoutes);
+    const getApproval = async () => approvalApp.request(`/approvals/${row!.id}`, {
+      headers: {
+        Authorization: `Bearer ${await createAccessToken({
+          sub: t.admin.id, email: t.admin.email, roleId: null, orgId: null, partnerId: t.partner.id, scope: 'partner',
+          mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+        } as Omit<TokenPayload, 'type'>)}`,
+      },
+    });
+
     const [before] = await readAs(t.admin.id);
     expect(before).toMatchObject({ id: intent.id, approvalRequestId: row!.id, actionLabel: row!.actionLabel, riskSummary: row!.riskSummary });
+    expect((await getApproval()).status).toBe(200);
 
-    // The approver's role in the partner is removed; the pending row stays theirs.
-    await sys(() => db.delete(partnerUsers).where(and(eq(partnerUsers.userId, t.admin.id), eq(partnerUsers.partnerId, t.partner.id))));
+    // The approver keeps their partner membership and can still read devices
+    // and agent runs, but no longer holds what deciding this step takes.
+    const readOnly = await createRole({ scope: 'partner', partnerId: t.partner.id });
+    await grantRolePermissions(readOnly.id, [
+      { resource: 'ai_sessions', action: 'use' },
+      { resource: 'ai_agents', action: 'read' },
+      { resource: 'devices', action: 'read' },
+    ]);
+    await sys(() => db.update(partnerUsers).set({ roleId: readOnly.id })
+      .where(and(eq(partnerUsers.userId, t.admin.id), eq(partnerUsers.partnerId, t.partner.id))));
     await clearPermissionCache(t.admin.id);
     const [stillPending] = await sys(() => db.select({ status: approvalRequests.status }).from(approvalRequests).where(eq(approvalRequests.id, row!.id)));
     expect(stillPending!.status).toBe('pending');
 
+    expect((await getApproval()).status).toBe(404);
     const [after] = await readAs(t.admin.id);
     expect(after).toMatchObject({ id: intent.id, status: 'pending_approval', approvalRequestId: null, actionLabel: null, riskSummary: null });
   });
