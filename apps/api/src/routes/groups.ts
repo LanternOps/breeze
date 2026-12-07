@@ -34,7 +34,7 @@ import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGro
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
 import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGroupEvaluationState';
-import { requestGroupEvaluation } from '../services/groupEvaluationRequests';
+import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
 import { ERROR_CODES } from '@breeze/shared';
 
@@ -851,9 +851,7 @@ groupRoutes.patch(
 // POST /:id/evaluate - Refresh: queue an evaluation of the group's members
 // (#13184 C4). The same access, permission and site checks as PATCH on the same
 // group; no MFA, since it changes no configuration. One request per group per
-// minute.
-const GROUP_REFRESH_WINDOW_SECONDS = 60;
-
+// minute (services/groupEvaluationRequests.ts, `queueGroupRefresh`).
 groupRoutes.post(
   '/:id/evaluate',
   requireScope('organization', 'partner', 'system'),
@@ -871,27 +869,17 @@ groupRoutes.post(
       return c.json({ error: 'Only a dynamic group with a rule can be refreshed' }, 400);
     }
 
-    const redis = getRedis();
-    if (!redis) return c.json({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503);
-    const key = `group-refresh:${group.id}`;
-    const claimed = await redis.set(key, '1', 'EX', GROUP_REFRESH_WINDOW_SECONDS, 'NX');
-    if (claimed !== 'OK') {
-      const ttl = await redis.ttl(key).catch(() => -1);
-      const retryAfterSeconds = ttl > 0 ? ttl : GROUP_REFRESH_WINDOW_SECONDS;
-      c.header('Retry-After', String(retryAfterSeconds));
+    const outcome = await queueGroupRefresh(group, { redis: getRedis() });
+    if (outcome.kind === 'unavailable') {
+      return c.json({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503);
+    }
+    if (outcome.kind === 'rate_limited') {
+      c.header('Retry-After', String(outcome.retryAfterSeconds));
       return c.json({
         error: 'This group was refreshed less than a minute ago.',
         code: ERROR_CODES.GROUP_REFRESH_RATE_LIMITED,
-        retryAfterSeconds,
+        retryAfterSeconds: outcome.retryAfterSeconds,
       }, 429);
-    }
-    try {
-      await requestGroupEvaluation(group, 'refresh');
-    } catch (error) {
-      // Nothing was queued: release the window so the caller can try again.
-      console.error('[groups] refresh could not queue the evaluation', { groupId: group.id, error });
-      await redis.del(key).catch(() => undefined);
-      return c.json({ error: 'Refresh is unavailable right now. Try again shortly.' }, 503);
     }
 
     writeRouteAudit(c, {

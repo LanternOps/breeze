@@ -233,8 +233,8 @@ Dispatcher for callers that hold either owner kind, `apps/api/src/services/group
 export function requestGroupEvaluation(group: { id: string; orgId: string | null }, reason: OrgGroupEvaluationReason): Promise<void>;
 ```
 
-Partner groups go to the existing partner queue (`requestPartnerGroupEvaluationAfterCommit`), org
-groups to C3.
+Partner groups go to the existing partner queue (`schedulePartnerGroupEvaluation`, awaited, so a
+failed enqueue reaches the caller), org groups to C3.
 
 ### C4. Refresh endpoint (W1a)
 
@@ -247,9 +247,12 @@ request per group per 60 s via Redis `SET group-refresh:<id> 1 NX EX 60`; a seco
 New error code in `packages/shared/src/constants/errorCodes.ts`; its `errors.json` copy lands with
 the web wave that shows it (W3a).
 
-**As built (W1a, #13185).** The 429 also sets a `Retry-After` header. With no Redis the route answers
-503 (fail closed: the window cannot be enforced); a failed enqueue releases the window and answers
-503. Audit action `device_group.refresh`.
+**As built (W1a, #13185).** The 429 also sets a `Retry-After` header. The window and the enqueue are
+`queueGroupRefresh` (`services/groupEvaluationRequests.ts`). With no Redis, or when claiming the
+window fails, the route answers 503 (fail closed: the window cannot be enforced). The enqueue (either
+owner kind) is awaited for at most 5 s (`GROUP_REFRESH_ENQUEUE_TIMEOUT_MS`); a failed or timed-out
+enqueue releases the window (a failed release is logged) and answers 503 with no audit row. Audit
+action `device_group.refresh`, written only when the evaluation was queued.
 
 ### C5. Status-transition and time-relative re-evaluation (W1a)
 

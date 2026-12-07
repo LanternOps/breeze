@@ -482,7 +482,7 @@ Unreleased: group responses include `evaluation` with `state`, `evaluatedAt` and
 | `400` | The group is static or is dynamic with no rule. |
 | `404` | The group does not exist or is outside your read scope. |
 | `429` | The group was refreshed within the last minute. The response includes code `GROUP_REFRESH_RATE_LIMITED`, a `retryAfterSeconds` field and a `Retry-After` header. |
-| `503` | Refresh is unavailable, for example when Redis is unavailable. |
+| `503` | Refresh is unavailable: Redis is unavailable, or the evaluation could not be queued within 5 seconds. Nothing was queued and the one-minute limit was not used, so you can try again at once. |
 
 Refresh, sweeps and the one-time upgrade job all queue evaluations. When one of these evaluations changes an organization group's membership, Breeze queues every dynamic group in that organization that references it directly through the **Device Group** field. The same rule applies at each step in a chain. If membership stays the same, Breeze queues no referencing groups.
 
