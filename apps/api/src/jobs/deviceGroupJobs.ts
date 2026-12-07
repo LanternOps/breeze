@@ -49,6 +49,7 @@ import { isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
 import { Counter } from 'prom-client';
 import { metricsRegistry } from '../services/metricsRegistry';
+import { captureException } from '../services/sentry';
 import {
   createDeviceChangeEvent,
   emitDeviceChange,
@@ -252,10 +253,13 @@ export function requestDeviceGroupReevaluation(
   request: DeviceGroupReevaluationRequest,
 ): Promise<string | null> {
   return scheduleDeviceGroupReevaluation(request).catch((error) => {
+    // Non-fatal for the writer, but the device's dynamic groups stay as they
+    // were until its next change: report it, not only log it.
     console.error(
       `[DeviceGroupJobs] Failed to enqueue group re-evaluation for device ${request.deviceId}:`,
       error,
     );
+    captureException(error, undefined, { org_id: request.orgId }, { fingerprint: ['device-group-reevaluation-enqueue-failed'] });
     return null;
   });
 }

@@ -10,7 +10,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockQueueAdd, mockQueueGetJob, mockRunAfterDbContextCommit } = vi.hoisted(() => ({
+const { mockQueueAdd, mockQueueGetJob, mockRunAfterDbContextCommit, mockCaptureException } = vi.hoisted(() => ({
+  mockCaptureException: vi.fn(),
   mockQueueAdd: vi.fn(),
   mockQueueGetJob: vi.fn(),
   mockRunAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
@@ -28,6 +29,8 @@ vi.mock('bullmq', () => ({
   },
   Job: class {},
 }));
+
+vi.mock('../services/sentry', () => ({ captureException: mockCaptureException }));
 
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
@@ -122,5 +125,20 @@ describe('requestStatusTransitionReevaluation', () => {
 
     await deferred!();
     expect(mockQueueAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost enqueue is reported once to the exception reporter and does not reach the writer', async () => {
+    const failure = new Error('redis unavailable');
+    mockQueueAdd.mockRejectedValueOnce(failure);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    expect(() => requestStatusTransitionReevaluation({ deviceId: DEVICE_ID, orgId: ORG_ID, from: 'online', to: 'offline' }))
+      .not.toThrow();
+    await flush();
+
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCaptureException.mock.calls[0]![0]).toBe(failure);
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });
