@@ -91,6 +91,8 @@ describe('TicketRequesterBlock requester contact trust', () => {
 });
 
 describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
+  /** The visible words, without the direction isolates around each value. */
+  const words = (testId: string) => (screen.getByTestId(testId).textContent ?? '').replace(/[\u2068\u2069]/g, '');
   const ASSIST = {
     entryPoint: 'form', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez',
     deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
@@ -117,19 +119,15 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
 
   it('the requester block shows the account line and the contact hint', () => {
     renderAssist(ASSIST);
-    expect(screen.getByTestId('ticket-requester-assist-account')).toHaveTextContent(
-      'OS account dlopez on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.',
-    );
-    expect(screen.getByTestId('ticket-requester-assist-contact-hint')).toHaveTextContent('Best way to reach them: Teams, after 2pm');
+    expect(words('ticket-requester-assist-account')).toBe('OS account dlopez on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.');
+    expect(words('ticket-requester-assist-contact-hint')).toBe('Best way to reach them: Teams, after 2pm');
     // The contact picker stays: a technician links the contact by hand.
     expect(screen.getByTestId('ticket-workbench-requester-edit')).toBeTruthy();
   });
 
   it('has defined wording when the account name or the device is missing', () => {
     renderAssist({ ...ASSIST, ownerDisplayName: null });
-    expect(screen.getByTestId('ticket-requester-assist-account')).toHaveTextContent(
-      'An OS account on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.',
-    );
+    expect(words('ticket-requester-assist-account')).toBe('An OS account on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.');
   });
 
   it.each([
@@ -138,13 +136,13 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
     [{ ownerDisplayName: '   ' }, 'An OS account on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.'],
   ])('missing parts %o', (over, text) => {
     renderAssist({ ...ASSIST, ...over });
-    expect(screen.getByTestId('ticket-requester-assist-account')).toHaveTextContent(text);
+    expect(words('ticket-requester-assist-account')).toBe(text);
   });
 
   it('drops "Not linked to a contact" once a technician has linked one', () => {
     renderAssist(ASSIST, { requesterContactId: 'contact-1' });
     const line = screen.getByTestId('ticket-requester-assist-account');
-    expect(line).toHaveTextContent('OS account dlopez on DANA-LT-042, confirmed by the Breeze agent.');
+    expect(words('ticket-requester-assist-account')).toBe('OS account dlopez on DANA-LT-042, confirmed by the Breeze agent.');
     expect(line).not.toHaveTextContent('Not linked');
   });
 
@@ -166,15 +164,28 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
     expect(screen.queryByTestId('ticket-requester-assist-wants-person')).toBeNull();
   });
 
+  it('isolates the direction of each requester value inside the sentence (right-to-left account name)', () => {
+    const rtlName = 'דנה';
+    renderAssist({ ...ASSIST, ownerDisplayName: rtlName, deviceHostname: 'DANA-LT-042', contactHint: 'טלפון 050' });
+    const FSI = '\u2068';
+    const PDI = '\u2069';
+    expect(screen.getByTestId('ticket-requester-assist-account').textContent).toBe(
+      `OS account ${FSI}${rtlName}${PDI} on ${FSI}DANA-LT-042${PDI}, confirmed by the Breeze agent. Not linked to a contact.`,
+    );
+    expect(screen.getByTestId('ticket-requester-assist-contact-hint').textContent).toBe(
+      `Best way to reach them: ${FSI}טלפון 050${PDI}`,
+    );
+  });
+
   it('renders requester-supplied text as text, never as markup or a link, and lets it wrap', () => {
     const hint = '<a href="https://evil.example">call me</a> ' + 'x'.repeat(200);
     renderAssist({ ...ASSIST, ownerDisplayName: '<b>dlopez</b>', contactHint: hint });
     const line = screen.getByTestId('ticket-requester-assist-account');
     const hintLine = screen.getByTestId('ticket-requester-assist-contact-hint');
-    expect(line).toHaveTextContent('OS account <b>dlopez</b> on DANA-LT-042');
+    expect(words('ticket-requester-assist-account')).toContain('OS account <b>dlopez</b> on DANA-LT-042');
     expect(line.querySelector('b')).toBeNull();
     expect(hintLine.querySelector('a')).toBeNull();
-    expect(hintLine).toHaveTextContent(hint);
+    expect(words('ticket-requester-assist-contact-hint')).toBe(`Best way to reach them: ${hint}`);
     expect(hintLine.className).toContain('break-words');
     expect(line.className).toContain('break-words');
   });

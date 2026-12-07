@@ -26,13 +26,19 @@ interface Props {
   onContactConfirmed: () => void;
 }
 
+/** First-strong isolate (U+2068) … pop directional isolate (U+2069): keeps a
+ *  right-to-left value from reordering the translated sentence around it. */
+function isolate(value: string): string {
+  return `\u2068${value}\u2069`;
+}
+
 /** The account line for a Breeze Assist request; each missing part has its own wording. */
 function assistAccountLine(assist: TicketAssistInfo, t: (key: string, opts?: Record<string, unknown>) => string): string {
   const name = assist.ownerDisplayName?.trim() || null;
   const host = assist.deviceHostname?.trim() || null;
-  if (name && host) return t('ticketFocus.requester.assist.account', { name, host });
-  if (name) return t('ticketFocus.requester.assist.accountNoHost', { name });
-  if (host) return t('ticketFocus.requester.assist.accountNoName', { host });
+  if (name && host) return t('ticketFocus.requester.assist.account', { name: isolate(name), host: isolate(host) });
+  if (name) return t('ticketFocus.requester.assist.accountNoHost', { name: isolate(name) });
+  if (host) return t('ticketFocus.requester.assist.accountNoName', { host: isolate(host) });
   return t('ticketFocus.requester.assist.accountUnknown');
 }
 
@@ -212,7 +218,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           </p>
           {ticket.assist.contactHint?.trim() && (
             <p className="break-words [overflow-wrap:anywhere]" data-testid="ticket-requester-assist-contact-hint">
-              {t('ticketFocus.requester.assist.contactHint', { hint: ticket.assist.contactHint.trim() })}
+              {t('ticketFocus.requester.assist.contactHint', { hint: isolate(ticket.assist.contactHint.trim()) })}
             </p>
           )}
           {(ticket.assist.blocking || ticket.assist.wantsPerson) && (
