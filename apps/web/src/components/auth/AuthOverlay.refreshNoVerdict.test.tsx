@@ -244,3 +244,62 @@ describe('Sign out from a waiting mask', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 });
+
+describe('reconnecting mask accessibility', () => {
+  it('announces only the title, hides the ticking countdown, and gives a static sentence', async () => {
+    refreshAnswer = () => res(503);
+    render(<AuthOverlay />);
+    await advance(1_500);
+    const mask = screen.getByTestId('auth-reconnecting-overlay');
+    // The box itself is not a live region (it would re-announce every tick).
+    expect(mask).not.toHaveAttribute('aria-live');
+    const title = screen.getByTestId('auth-reconnecting-title');
+    expect(title).toHaveAttribute('aria-live', 'polite');
+    expect(title).toHaveTextContent('Reconnecting to the server');
+    expect(screen.getByTestId('auth-reconnecting-countdown')).toHaveAttribute('aria-hidden', 'true');
+    const sentence = screen.getByTestId('auth-reconnecting-status');
+    expect(sentence).toHaveClass('sr-only');
+    expect(sentence.textContent).toBe("You're still signed in. We'll keep trying to reconnect.");
+    const before = sentence.textContent;
+    await advance(3_000);
+    expect(screen.getByTestId('auth-reconnecting-status').textContent).toBe(before);
+  });
+
+  it('moves focus to Retry now when it appears, and the page underneath is inert', async () => {
+    const page = document.createElement('main');
+    page.innerHTML = '<button data-testid="page-button">Page</button>';
+    document.body.appendChild(page);
+    try {
+      refreshAnswer = () => res(503);
+      const { container } = render(<AuthOverlay />);
+      await advance(1_500);
+      expect(document.activeElement).toBe(screen.getByTestId('auth-reconnecting-retry'));
+      expect(page.hasAttribute('inert')).toBe(true);
+      expect(container.closest('[inert]')).toBeNull();
+
+      // Recovery removes the mask and gives the page back.
+      refreshAnswer = () => res(200, { tokens: newTokens });
+      fireEvent.click(screen.getByTestId('auth-reconnecting-retry'));
+      await advance(500);
+      expect(screen.queryByTestId('auth-reconnecting-overlay')).not.toBeInTheDocument();
+      expect(page.hasAttribute('inert')).toBe(false);
+    } finally {
+      page.remove();
+    }
+  });
+
+  it('throttle mask: the page underneath is inert too', async () => {
+    const page = document.createElement('main');
+    document.body.appendChild(page);
+    try {
+      refreshAnswer = () => res(429, { retryAfter: 30 }, { 'Retry-After': '30' });
+      render(<AuthOverlay />);
+      await advance(2_000);
+      screen.getByTestId('auth-throttled-overlay');
+      expect(page.hasAttribute('inert')).toBe(true);
+      expect(document.activeElement).toBe(screen.getByTestId('auth-throttled-retry'));
+    } finally {
+      page.remove();
+    }
+  });
+});

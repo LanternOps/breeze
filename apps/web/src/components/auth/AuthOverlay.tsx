@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirect, mintBearerForSignOut, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
 import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
@@ -545,11 +545,43 @@ function redirectToLogin() {
  * handles `AuthThrottledError` without ever mounting this mask (e.g.
  * `ForcedMfaSetupPage`) never gets a reload it didn't ask for.
  */
+/**
+ * While a full-page mask is up, the page underneath is out of reach: every
+ * sibling of the mask's ancestors up to <body> becomes `inert` (no focus, no
+ * clicks, hidden from assistive tech), and focus moves to the mask's first
+ * action. Attributes this hook did not add are left alone on cleanup.
+ */
+function useMaskFocusAndInertPage(
+  maskRef: RefObject<HTMLElement | null>,
+  focusRef: RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    const mask = maskRef.current;
+    if (!mask) return;
+    const madeInert: Element[] = [];
+    for (let node: Element = mask; node.parentElement && node !== document.body; node = node.parentElement) {
+      for (const sibling of Array.from(node.parentElement.children)) {
+        if (sibling === node || sibling.hasAttribute('inert')) continue;
+        if (sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
+        sibling.setAttribute('inert', '');
+        madeInert.push(sibling);
+      }
+    }
+    focusRef.current?.focus();
+    return () => {
+      for (const el of madeInert) el.removeAttribute('inert');
+    };
+  }, [maskRef, focusRef]);
+}
+
 function AuthThrottledMask({ retryAt, onSignOut }: { retryAt: number; onSignOut: () => void }) {
   const { t } = useTranslation('auth');
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
   );
+  const maskRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  useMaskFocusAndInertPage(maskRef, retryRef);
 
   // Tells the store a mask is actually on screen to explain a reload — see
   // `throttleMaskMounted` in stores/auth.ts. Separate effect (no `retryAt`
@@ -571,6 +603,7 @@ function AuthThrottledMask({ retryAt, onSignOut }: { retryAt: number; onSignOut:
 
   return (
     <div
+      ref={maskRef}
       data-testid="auth-throttled-overlay"
       className="fixed inset-0 z-50 flex items-center justify-center bg-background"
     >
@@ -590,6 +623,7 @@ function AuthThrottledMask({ retryAt, onSignOut }: { retryAt: number; onSignOut:
         <div className="mt-4 flex items-center justify-center gap-4">
           <button
             type="button"
+            ref={retryRef}
             data-testid="auth-throttled-retry"
             className="text-sm text-primary underline underline-offset-4"
             onClick={() => window.location.reload()}
@@ -626,6 +660,9 @@ function AuthReconnectingMask({ nextAttemptAt, onSignOut }: { nextAttemptAt: num
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.max(0, Math.ceil((nextAttemptAt - Date.now()) / 1000))
   );
+  const maskRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  useMaskFocusAndInertPage(maskRef, retryRef);
 
   useEffect(() => {
     const tick = () => setSecondsLeft(Math.max(0, Math.ceil((nextAttemptAt - Date.now()) / 1000)));
@@ -636,25 +673,45 @@ function AuthReconnectingMask({ nextAttemptAt, onSignOut }: { nextAttemptAt: num
 
   return (
     <div
+      ref={maskRef}
       data-testid="auth-reconnecting-overlay"
-      role="status"
-      aria-live="polite"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-reconnecting-title"
+      aria-describedby="auth-reconnecting-status"
       className="fixed inset-0 z-50 flex items-center justify-center bg-background"
     >
       <div className="max-w-sm text-center">
-        <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
-        <p className="mt-4 text-sm font-medium">
+        <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" aria-hidden="true" />
+        {/* Only the title is live: the countdown below changes every second
+            and would otherwise be read out on each tick. */}
+        <p
+          id="auth-reconnecting-title"
+          data-testid="auth-reconnecting-title"
+          aria-live="polite"
+          className="mt-4 text-sm font-medium"
+        >
           {t('common.reconnectingTitle', { defaultValue: 'Reconnecting to the server' })}
         </p>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p
+          data-testid="auth-reconnecting-countdown"
+          aria-hidden="true"
+          className="mt-2 text-sm text-muted-foreground"
+        >
           {t('common.reconnectingBody', {
             count: secondsLeft,
             defaultValue: "You're still signed in. Trying again in {{count}}s…",
           })}
         </p>
+        <p id="auth-reconnecting-status" data-testid="auth-reconnecting-status" className="sr-only">
+          {t('common.reconnectingStatus', {
+            defaultValue: "You're still signed in. We'll keep trying to reconnect.",
+          })}
+        </p>
         <div className="mt-4 flex items-center justify-center gap-4">
           <button
             type="button"
+            ref={retryRef}
             data-testid="auth-reconnecting-retry"
             className="text-sm text-primary underline underline-offset-4"
             onClick={() => retrySessionReconnectNow()}
