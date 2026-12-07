@@ -969,7 +969,7 @@
         "accountNoName": "Un account di sistema su {{host}}, confermato dall’agente Breeze.",
         "accountUnknown": "Un account di sistema, confermato dall’agente Breeze.",
         "notLinked": "Non collegato a un contatto.",
-        "contactHint": "Modo migliore per contattarlo: {{hint}}",
+        "contactHint": "Modo migliore per contattare la persona: {{hint}}",
         "blocking": "Non riesce a lavorare",
         "wantsPerson": "Vuole parlare con una persona"
       }
