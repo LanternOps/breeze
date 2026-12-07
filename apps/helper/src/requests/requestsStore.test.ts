@@ -8,13 +8,12 @@ vi.mock('../stores/chatStore', () => {
 });
 
 import { helperRequest } from '../lib/helperFetch';
+import { summary, thread } from './testFixtures';
 import {
   REPLY_DRAFTS_KEY,
   REQUEST_DRAFT_KEY,
   resetRequestsForTests,
   useRequestsStore,
-  type RequestSummary,
-  type RequestThreadView,
 } from './requestsStore';
 
 const API = 'https://api.example.test/api/v1/helper/requests';
@@ -30,33 +29,6 @@ const calls = (): Call[] =>
   }));
 
 const reply = (status: number, body: unknown = {}) => ({ ok: status >= 200 && status < 300, status, body: JSON.stringify(body) });
-
-export function summary(over: Partial<RequestSummary> = {}): RequestSummary {
-  return {
-    id: A,
-    number: 'T-1042',
-    subject: 'Printer offline',
-    state: 'open',
-    createdAt: '2026-12-07T10:02:00.000Z',
-    lastActivityAt: '2026-12-07T10:09:00.000Z',
-    unread: false,
-    lastReplyBy: null,
-    ...over,
-  };
-}
-
-export function thread(over: Partial<RequestSummary & { activitySeq: string }> = {}): RequestThreadView {
-  return {
-    request: { ...summary(over), activitySeq: over.activitySeq ?? '3' },
-    messages: [
-      { id: over.id ?? A, from: 'you', authorName: 'Dana', body: 'The printer is offline.', createdAt: '2026-12-07T10:02:00.000Z', attachments: [] },
-      { id: 'c1', from: 'staff', authorName: 'Sam Rivera', body: 'Are you near it?', createdAt: '2026-12-07T10:09:00.000Z', attachments: [] },
-    ],
-    truncated: false,
-    live: null,
-    cursor: 'x',
-  };
-}
 
 beforeEach(() => {
   sessionStorage.clear();
