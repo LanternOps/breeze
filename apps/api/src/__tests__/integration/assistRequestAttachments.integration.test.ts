@@ -10,6 +10,8 @@ import { assistRequests, devices, ticketComments, tickets } from '../../db/schem
 import { reapPendingAttachments } from '../../jobs/ticketAttachmentReaper';
 import { createGlobalBodyLimitMiddleware } from '../../middleware/bodyLimitGate';
 import * as storage from '../../services/ticketAttachmentStorage';
+import * as redisService from '../../services/redis';
+import * as reporting from '../../services/sentry';
 import { TOO_MANY_REQUESTS } from '../../middleware/rateLimitBudget';
 import { createAssistRequest } from '../../services/assistRequests/create';
 import { mintPrincipalToken } from '../../services/helperPrincipalTokens';
@@ -18,7 +20,7 @@ import { moveTicketOrg } from '../../services/ticketService';
 import { createDevice, createOrganization, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
-const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+const png = Uint8Array.from(Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex'));
 const MiB = 1024 * 1024;
 
 beforeEach(() => {
@@ -90,6 +92,7 @@ describe('requester screenshots', () => {
     const f = await fixture();
     const response = await f.upload(f.request.id, new TextEncoder().encode('%PDF-1.5\n'));
     expect(response.status).toBe(415);
+    expect(await response.json()).toMatchObject({ code: 'unsupported_type', error: expect.any(String) });
     const image = await f.save();
     expect(await attachment(image.id)).toMatchObject({ assist_request_id: f.request.id, ticket_id: f.request.ticketId,
       org_id: f.orgId, comment_id: null, uploaded_by_user_id: null });
@@ -102,6 +105,27 @@ describe('requester screenshots', () => {
     expect(new Uint8Array(await bytes.arrayBuffer())).toEqual(png);
     const other = await f.makeRequest();
     expect((await f.download(image.id, other.id)).status).toBe(404);
+  });
+
+  it('requires readable dimensions within the side and pixel limits before storing an upload', async () => {
+    const f = await fixture();
+    const uploadWithSize = (width: number, height: number) => {
+      const image = png.slice();
+      const header = new DataView(image.buffer, image.byteOffset, image.byteLength);
+      header.setUint32(16, width);
+      header.setUint32(20, height);
+      return f.upload(f.request.id, image);
+    };
+
+    const partial = await f.upload(f.request.id, png.slice(0, 16));
+    expect(partial.status).toBe(415);
+    expect(await partial.json()).toMatchObject({ code: 'unsupported_type', error: expect.any(String) });
+    for (const [width, height] of [[16_385, 1], [10_000, 10_001]] as const) {
+      const oversized = await uploadWithSize(width, height);
+      expect(oversized.status).toBe(413);
+      expect(await oversized.json()).toMatchObject({ code: 'dimensions_too_large', error: expect.any(String) });
+    }
+    expect(await getTestDb().execute(sql`SELECT id FROM ticket_attachments WHERE ticket_id=${f.request.ticketId}`)).toHaveLength(0);
   });
 
   it.each(['absent', 'understated'])('enforces the 10 MiB cap for an 11 MiB upload with %s Content-Length', async length => {
@@ -119,7 +143,9 @@ describe('requester screenshots', () => {
         },
       }),
     };
-    expect((await f.call(f.request.id + '/attachments', init)).status).toBe(413);
+    const response = await f.call(f.request.id + '/attachments', init);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ code: 'too_large', error: expect.any(String) });
     expect(await getTestDb().execute(sql`SELECT id FROM ticket_attachments WHERE ticket_id=${f.request.ticketId}`)).toHaveLength(0);
   });
 
@@ -132,6 +158,72 @@ describe('requester screenshots', () => {
     expect(await attachment(own.id)).toMatchObject({ comment_id: null, attached_at: null });
     if (problem === 'another request') expect(await attachment(other)).toMatchObject({ comment_id: null });
     expect(await getTestDb().execute(sql`SELECT id FROM ticket_comments WHERE client_nonce=${nonce}`)).toHaveLength(0);
+  });
+
+  it.each(['technician upload', 'different ticket'] as const)('requires the request and its ticket to match a pending attachment (%s)', async kind => {
+    const f = await fixture();
+    const own = await f.save();
+    let pendingId: string;
+    if (kind === 'technician upload') {
+      const staff = new Hono().route('/tickets', ticketsRoutes);
+      const form = new FormData();
+      form.set('file', new Blob([png], { type: 'image/png' }), 'technician.png');
+      const upload = await staff.request('/tickets/' + f.request.ticketId + '/attachments', {
+        method: 'POST', body: form, headers: { authorization: 'Bearer ' + f.env.token },
+      });
+      expect(upload.status).toBe(201);
+      const body = await upload.json() as { data: { id: string } };
+      pendingId = body.data.id;
+      expect(await attachment(pendingId)).toMatchObject({
+        ticket_id: f.request.ticketId, assist_request_id: null, uploaded_by_user_id: f.env.user.id, comment_id: null,
+      });
+    } else {
+      // A ticket reassignment can preserve the provenance of the original request.
+      const other = await f.makeRequest();
+      pendingId = (await f.save()).id;
+      await getTestDb().execute(sql`UPDATE ticket_attachments SET ticket_id=${other.ticketId} WHERE id=${pendingId}`);
+      expect(await attachment(pendingId)).toMatchObject({
+        ticket_id: other.ticketId, assist_request_id: f.request.id, org_id: f.orgId, comment_id: null,
+      });
+    }
+    const denied = await f.download(pendingId);
+    expect(denied.status).toBe(404);
+    expect(await denied.json()).toEqual(await (await f.download(randomUUID())).json());
+    const snapshot = () => getTestDb().execute(sql`SELECT
+      (SELECT count(*)::int FROM ticket_comments WHERE ticket_id=${f.request.ticketId}) AS comments,
+      (SELECT count(*)::int FROM ticket_outbox WHERE org_id=${f.orgId}) AS events`);
+    const before = await snapshot();
+    const pending = await attachment(pendingId);
+    const reply = await f.reply([own.id, pendingId]);
+    expect(reply.status).toBe(400);
+    expect(await reply.json()).toEqual({ code: 'attachments_unavailable' });
+    expect(await snapshot()).toEqual(before);
+    expect(await attachment(pendingId)).toEqual(pending);
+    expect(await attachment(own.id)).toMatchObject({ comment_id: null, attached_at: null });
+  });
+
+  it('limits pending downloads to uploads belonging to the current head', async () => {
+    const f = await fixture();
+    const pending = await f.save();
+    expect((await f.download(pending.id)).status).toBe(200);
+    await getTestDb().update(tickets).set({ status: 'closed' }).where(eq(tickets.id, f.request.ticketId));
+    const sent = await f.reply([]);
+    expect(sent.status).toBe(201);
+    const { request } = await sent.json() as { request: { id: string } };
+    expect((await f.download(pending.id, request.id)).status).toBe(404);
+  });
+
+  it('serves a folded member’s public attachment only while its ticket is visible', async () => {
+    const f = await fixture();
+    const image = await f.save();
+    expect((await f.reply([image.id])).status).toBe(201);
+    await getTestDb().update(tickets).set({ status: 'closed' }).where(eq(tickets.id, f.request.ticketId));
+    const sent = await f.reply([]);
+    expect(sent.status).toBe(201);
+    const { request } = await sent.json() as { request: { id: string } };
+    expect((await f.download(image.id, request.id)).status).toBe(200);
+    await getTestDb().update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, f.request.ticketId));
+    expect((await f.download(image.id, request.id)).status).toBe(404);
   });
 
   it('returns the accepted reply on nonce replay and leaves a newly named upload pending', async () => {
@@ -194,7 +286,9 @@ describe('requester screenshots', () => {
     expect(await moved.json()).toMatchObject({ code: 'request_moved', request: { id: head } });
   });
 
-  it.each(['internal', 'deleted'])('serves attachments only on visible public comments (%s comment)', async hidden => {
+  it.each([{ kind: 'internal', update: { isPublic: false } },
+    { kind: 'deleted', update: { deletedAt: new Date() } },
+    { kind: 'status change', update: { commentType: 'status_change' as const } }])('serves attachments only on visible public comments ($kind)', async ({ update }) => {
     const f = await fixture();
     const image = await f.save();
     const [comment] = await getTestDb().insert(ticketComments).values({
@@ -204,7 +298,7 @@ describe('requester screenshots', () => {
       comment_id=${comment!.id}, attached_at=now() WHERE id=${image.id}`);
     expect((await f.download(image.id)).status).toBe(200);
     await getTestDb().update(ticketComments)
-      .set(hidden === 'internal' ? { isPublic: false } : { deletedAt: new Date() })
+      .set(update)
       .where(eq(ticketComments.id, comment!.id));
     const missing = await f.download(randomUUID());
     const denied = await f.download(image.id);
@@ -260,13 +354,35 @@ describe('requester screenshots', () => {
     for (let i = 0; i < 19; i++) expect((await f.upload()).status).toBe(201);
     const last = await Promise.all([f.upload(), f.upload(next.id)]);
     expect(last.map(r => r.status).sort()).toEqual([201, 429]);
-    expect(await last.find(r => r.status === 429)!.json()).toEqual({ error: TOO_MANY_REQUESTS });
+    const limited = last.find(r => r.status === 429)!;
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(await limited.json()).toEqual({ code: 'rate_limited', error: TOO_MANY_REQUESTS });
     // The hourly allowance measures uploads, including files removed from a ticket.
     await getTestDb().execute(sql`DELETE FROM ticket_attachments WHERE assist_request_id=${f.request.id}`);
     expect((await f.upload()).status).toBe(429);
     const p = { ...f.principal, principalKey: 'win:S-1-5-21-102' };
     const own = await f.makeRequest(p);
     expect((await f.upload(own.id, png, {}, await f.mint(f.device, p))).status).toBe(201);
+  }, 30_000);
+
+  it('shares sixty hourly uploads across four people on a device', async () => {
+    const f = await fixture();
+    const owners = [{ id: f.request.id, token: f.token }];
+    for (const suffix of [102, 103, 104]) {
+      const person = { ...f.principal, principalKey: 'win:S-1-5-21-' + suffix };
+      const request = await f.makeRequest(person);
+      owners.push({ id: request.id, token: await f.mint(f.device, person) });
+    }
+    const send = (i: number) => {
+      const owner = owners[i % owners.length]!;
+      return f.upload(owner.id, png, {}, owner.token);
+    };
+    for (let i = 0; i < 59; i++) expect((await send(i)).status).toBe(201);
+    const last = await Promise.all([send(59), send(60)]);
+    expect(last.map(r => r.status).sort()).toEqual([201, 429]);
+    const limited = last.find(r => r.status === 429)!;
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(await limited.json()).toEqual({ code: 'rate_limited', error: TOO_MANY_REQUESTS });
   }, 30_000);
 
   it('admits 50 MiB in an hour and rate limits the next image', async () => {
@@ -276,7 +392,8 @@ describe('requester screenshots', () => {
     for (let i = 0; i < 5; i++) expect((await f.upload(f.request.id, full)).status).toBe(201);
     const response = await f.upload();
     expect(response.status).toBe(429);
-    expect(await response.json()).toEqual({ error: TOO_MANY_REQUESTS });
+    expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(await response.json()).toEqual({ code: 'rate_limited', error: TOO_MANY_REQUESTS });
   }, 30_000);
 
   it('a technician sees the requester image in the ticket feed and downloads its original bytes', async () => {
@@ -332,7 +449,9 @@ describe('requester screenshot object storage', () => {
     const f = await fixture();
     const put = vi.spyOn(storage, 'putBytes').mockRejectedValueOnce(new storage.AttachmentStorageError('Service unavailable'));
     try {
-      expect((await f.upload()).status).toBe(503);
+      const outage = await f.upload();
+      expect(outage.status).toBe(503);
+      expect(await outage.json()).toMatchObject({ code: 'storage_unavailable', error: expect.any(String) });
       expect(await getTestDb().execute(sql`SELECT id FROM ticket_attachments WHERE ticket_id=${f.request.ticketId}`)).toHaveLength(0);
       const meta = await f.save();
       expect(await attachment(meta.id)).toMatchObject({ comment_id: null });
@@ -369,3 +488,28 @@ describe('requester screenshot object storage', () => {
     }
   });
 });
+
+it.each(['missing client', 'failed reservation script'])(
+  'answers an allowance outage with a retry interval and a single report (%s)', async fault => {
+    const f = await fixture();
+    const redis = redisService.getRedis()!;
+    const put = vi.spyOn(storage, 'putBytes');
+    const report = vi.spyOn(reporting, 'captureException').mockImplementation(() => {});
+    const outage = fault === 'missing client'
+      ? vi.spyOn(redisService, 'getRedis').mockReturnValue(null)
+      : vi.spyOn(redis, 'eval').mockRejectedValueOnce(new Error('Allowance store unavailable'));
+    try {
+      const response = await f.upload();
+      expect(response.status).toBe(503);
+      expect(response.headers.get('Retry-After')).toBe('30');
+      expect(await response.json()).toEqual({ code: 'storage_unavailable', error: expect.any(String) });
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(put).not.toHaveBeenCalled();
+      expect(await getTestDb().execute(sql`SELECT id FROM ticket_attachments WHERE ticket_id=${f.request.ticketId}`)).toHaveLength(0);
+    } finally {
+      outage.mockRestore();
+      report.mockRestore();
+      put.mockRestore();
+    }
+  },
+);

@@ -120,6 +120,21 @@ describe('rate-limit service', () => {
       expect(result.remaining).toBe(0);
     });
 
+    it.each(['transaction aborted', 'command failed', 'connection failed'] as const)(
+      'signals store unavailability once when %s', async fault => {
+        const cause = new Error('Store unavailable');
+        if (fault === 'connection failed') mockMulti.exec.mockRejectedValue(cause);
+        else mockMulti.exec.mockResolvedValue(fault === 'transaction aborted' ? null : [
+          [cause, null], [null, 1], [null, 1], [null, []], [null, 1],
+        ]);
+        const unavailable = vi.fn((_error: unknown): never => { throw cause; });
+        await expect(rateLimiter(mockRedis as Redis, 'test-key', 5, 60, 1, {
+          onStoreUnavailable: unavailable,
+        })).rejects.toThrow(cause);
+        expect(unavailable).toHaveBeenCalledOnce();
+      },
+    );
+
     it('should handle empty zrange result', async () => {
       const now = Date.now();
       mockMulti.exec.mockResolvedValue([

@@ -498,7 +498,7 @@ function filesRegisteringBodyLimit(dir: string, root: string): string[] {
       // Deliberately loose: `bodyLimit(opts)` and `bodyLimit(make(5 * MB))`
       // must be caught too, not just an inline object literal. Over-inclusion
       // fails loudly and is the correct bias for a drift guard.
-      if (/\bbodyLimit\(/.test(readFileSync(full, 'utf8'))) {
+      if (/\b(?:bodyLimit|countedBodyLimit)\(/.test(readFileSync(full, 'utf8'))) {
         found.push(rel.startsWith('routes/') ? rel.slice('routes/'.length) : rel);
       }
     }

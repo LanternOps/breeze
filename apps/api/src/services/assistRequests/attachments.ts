@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import type { AssistRequestAttachment, AssistRequestSummary } from '@breeze/shared';
+import type { AssistAttachmentUploadErrorCode, AssistRequestAttachment, AssistRequestSummary } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { ticketAttachments } from '../../db/schema';
 import { TOO_MANY_REQUESTS } from '../../middleware/rateLimitBudget';
 import { sniffAttachmentMime } from '../attachmentSniff';
+import { imageDimensions } from '../imageDimensions';
 import { captureException } from '../sentry';
 import { deleteBytes, putBytes } from '../ticketAttachmentStorage';
 import { isMergedTombstone } from '../ticketMerge/errors';
@@ -16,10 +17,19 @@ import { reserveUploadBudget } from './uploadBudget';
 type HelperRead = <T>(fn: () => Promise<T>) => Promise<T>;
 type Moved = { code: 'request_moved'; request: AssistRequestSummary };
 type UploadResult = { status: 201; body: AssistRequestAttachment } | { status: 409; body: Moved }
-  | { status: 415 | 429; body: { error: string } } | null;
+  | { status: 413 | 415 | 429; body: { code: AssistAttachmentUploadErrorCode; error: string } } | null;
 
 const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' } as const;
-const limited = { status: 429, body: { error: TOO_MANY_REQUESTS } } as const;
+const limited = { status: 429, body: { code: 'rate_limited', error: TOO_MANY_REQUESTS } } as const;
+
+export function screenshotDimensionRefusal(mime: keyof typeof extensions, bytes: Uint8Array) {
+  const size = imageDimensions(mime, bytes);
+  if (!size || size.width === 0 || size.height === 0) return 'unsupported_type';
+  if (size.width > 16_384 || size.height > 16_384 || size.width * size.height > 100_000_000) {
+    return 'dimensions_too_large';
+  }
+  return null;
+}
 
 export async function uploadAssistAttachment(
   device: RequestDevice, principal: RequestPrincipal, requestId: string, bytes: Buffer, inHelper: HelperRead,
@@ -37,7 +47,14 @@ export async function uploadAssistAttachment(
 
   const contentType = sniffAttachmentMime(bytes);
   if (!contentType || contentType === 'application/pdf') {
-    return { status: 415, body: { error: 'Choose a JPEG, PNG or WebP image' } };
+    return { status: 415, body: { code: 'unsupported_type', error: 'Choose a JPEG, PNG or WebP image' } };
+  }
+  const refusal = screenshotDimensionRefusal(contentType, bytes);
+  if (refusal === 'unsupported_type') {
+    return { status: 415, body: { code: refusal, error: 'Choose a JPEG, PNG or WebP image with a readable header' } };
+  }
+  if (refusal === 'dimensions_too_large') {
+    return { status: 413, body: { code: refusal, error: 'Images must fit within 16,384 pixels per side and 100 megapixels' } };
   }
   const id = randomUUID();
   const refund = await reserveUploadBudget(device.id, principal.principalKey, id, bytes.length);

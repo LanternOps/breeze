@@ -13,6 +13,13 @@ vi.mock('../../services/assistRequests/create', () => ({ createAssistRequest: cr
 vi.mock('../../services/assistRequests/list', () => ({ listAssistRequests: list }));
 vi.mock('../../services/assistRequests/reply', () => ({ replyToAssistRequest: reply, readAssistRequest: read }));
 vi.mock('../../services/assistRequests/thread', () => ({ getAssistRequestThread: thread }));
+// Exercise the limiter's in-memory counters for route budgets in this unit suite.
+vi.mock('../../middleware/rateLimitBudget', async original => {
+  const actual = await original<typeof import('../../middleware/rateLimitBudget')>();
+  const spendFromBucket: typeof actual.spendFromBucket = (c, key, limit, seconds, options) =>
+    actual.spendFromBucket(c, key, limit, seconds, { refundOnReject: options?.refundOnReject });
+  return { ...actual, spendFromBucket };
+});
 vi.mock('../../services/redis', async original => ({
   ...await original<typeof import('../../services/redis')>(), getRedis: () => null,
 }));
@@ -109,6 +116,7 @@ it('meters thirty replies per owner and device over ten minutes', async () => {
   for (let n = 0; n < 30; n++) expect((await send()).status).toBe(201);
   const limited = await send();
   expect(limited.status).toBe(429);
+  expect(limited.headers.get('Retry-After')).toBe('600');
   expect(await limited.json()).toEqual({ error: 'Too many requests' });
   auth({ ...principal, principalKey: 'win:other' });
   expect((await send()).status).toBe(201);
@@ -189,6 +197,7 @@ it.each([undefined, '12'])('caps the streamed screenshot body with Content-Lengt
     method: 'POST', headers, body, duplex: 'half',
   } as RequestInit);
   expect(response.status).toBe(413);
+  expect(await response.json()).toEqual({ code: 'too_large', error: 'Attachment too large (max 10 MiB)' });
   expect(chunks).toBeLessThan(15);
 });
 
@@ -199,7 +208,8 @@ it('budgets upload attempts per device and owner before consuming the body', asy
   for (let i = 0; i < 30; i++) expect((await send()).status).toBe(413);
   const limited = await send();
   expect(limited.status).toBe(429);
-  expect(await limited.json()).toEqual({ error: 'Too many requests' });
+  expect(await limited.json()).toEqual({ code: 'rate_limited', error: 'Too many requests' });
+  expect(limited.headers.get('Retry-After')).toBe('60');
   auth({ ...principal, principalKey: 'win:another' });
   expect((await send()).status).toBe(413);
 });

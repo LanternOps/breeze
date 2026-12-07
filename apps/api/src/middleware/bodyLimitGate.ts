@@ -3,7 +3,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { requestCorrelationId } from '../services/safeRequestLabel';
 import { captureMessage } from '../services/sentry';
 import { createReportThrottle } from '../utils/reportThrottle';
-import { bodyLimitForPath, type BodyLimitRule } from './bodyLimit';
+import { bodyLimitForPath, type BodyLimitPolicy, type BodyLimitRule } from './bodyLimit';
 import './tunnelHostDispatch'; // ContextVariableMap augmentation for `tunnelSurface`
 
 /** Representative path whose policy tunnel-host requests get (same as path mode). */
@@ -124,9 +124,26 @@ export function bodyLimitOnError(
   error: string,
   telemetry: BodyLimitTelemetry = {}
 ) {
-  return (c: Context) => {
-    reportBodyLimitRejection(c, rule, maxSize, telemetry);
-    return c.json({ error }, 413);
+  return (c: Context) => rejectBodyLimit(c, { rule, maxSize, error }, telemetry);
+}
+
+function rejectBodyLimit(c: Context, policy: BodyLimitPolicy, telemetry?: BodyLimitTelemetry) {
+  reportBodyLimitRejection(c, policy.rule, policy.maxSize, telemetry);
+  return c.json(policy.code ? { error: policy.error, code: policy.code } : { error: policy.error }, 413);
+}
+
+/** Enforce the declared length and count the actual bytes as they arrive. */
+export function countedBodyLimit(policy: BodyLimitPolicy): MiddlewareHandler {
+  const limit = bodyLimit({ maxSize: policy.maxSize, onError: c => rejectBodyLimit(c, policy) });
+  return async (c, next) => {
+    const declared = c.req.header('Content-Length');
+    if (declared !== undefined) {
+      if (Number(declared) > policy.maxSize) return rejectBodyLimit(c, policy);
+      const headers = new Headers(c.req.raw.headers);
+      headers.delete('Content-Length');
+      c.req.raw = new Request(c.req.raw, { headers });
+    }
+    return limit(c, next);
   };
 }
 
@@ -148,10 +165,7 @@ export function createGlobalBodyLimitMiddleware(
     const policy = bodyLimitForPath(tunnel ? TUNNEL_HOST_POLICY_PATH : c.req.path);
     return bodyLimit({
       maxSize: policy.maxSize,
-      onError: (ctx) => {
-        reportBodyLimitRejection(ctx, policy.rule, policy.maxSize, telemetry);
-        return ctx.json({ error: policy.error }, 413);
-      },
+      onError: ctx => rejectBodyLimit(ctx, policy, telemetry),
     })(c, next);
   };
 }

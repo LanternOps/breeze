@@ -109,6 +109,8 @@ export interface RateLimiterOptions {
    * request volume there is still bounded by the global per-IP limiter.
    */
   refundOnReject?: boolean;
+  /** Select a caller-specific service-unavailable response when the shared counter cannot be read. */
+  onStoreUnavailable?: (cause: unknown) => never;
 }
 
 export async function rateLimiter(
@@ -132,6 +134,7 @@ export async function rateLimiter(
   // If Redis is unavailable, fail closed — deny the request for security
   if (!redis) {
     console.error('[rate-limit] Redis unavailable, failing closed for key:', key);
+    options.onStoreUnavailable?.(new Error('Rate limit Redis client unavailable'));
     return failClosed(windowSeconds);
   }
 
@@ -154,8 +157,11 @@ export async function rateLimiter(
       .exec();
 
     if (!results) {
-      console.error('[rate-limit] Redis multi returned null for key:', key);
-      return failClosed(windowSeconds);
+      throw new Error('Rate limit transaction returned no result');
+    }
+    if (options.onStoreUnavailable) {
+      const commandError = results.find(([error]) => error)?.[0];
+      if (commandError) throw commandError;
     }
 
     const countResult = results[2]?.[1];
@@ -212,6 +218,7 @@ export async function rateLimiter(
     };
   } catch (err) {
     console.error('[rate-limit] Redis error for key:', key, err);
+    options.onStoreUnavailable?.(err);
     return failClosed(windowSeconds);
   }
 }

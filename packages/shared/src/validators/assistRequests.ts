@@ -54,6 +54,13 @@ export const assistReplySchema = z.object({
 
 export type AssistReply = z.infer<typeof assistReplySchema>;
 
+export type AssistAttachmentUploadErrorCode =
+  | 'too_large'
+  | 'dimensions_too_large'
+  | 'unsupported_type'
+  | 'rate_limited'
+  | 'storage_unavailable';
+
 export interface AssistRequestAttachment {
   id: string;
   filename: string;

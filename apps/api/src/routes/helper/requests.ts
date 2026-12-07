@@ -1,12 +1,13 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { Readable } from 'node:stream';
-import { bodyLimit } from 'hono/body-limit';
-import { assistReplySchema, assistRequestCreateSchema, TICKET_ATTACHMENT_LIMITS } from '@breeze/shared';
+import { assistReplySchema, assistRequestCreateSchema } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { withDbAccessContext } from '../../db';
-import { bodyLimitOnError } from '../../middleware/bodyLimitGate';
+import { ASSIST_SCREENSHOT_BODY_LIMIT } from '../../middleware/bodyLimit';
+import { countedBodyLimit } from '../../middleware/bodyLimitGate';
 import { uploadAssistAttachment, getAssistAttachment } from '../../services/assistRequests/attachments';
+import { UploadAllowanceUnavailableError } from '../../services/assistRequests/uploadBudget';
 import { contentDispositionFor } from '../../services/attachmentFilename';
 import { AttachmentExpiredError, AttachmentStorageError, openBytes } from '../../services/ticketAttachmentStorage';
 import { captureException } from '../../services/sentry';
@@ -62,12 +63,31 @@ helperRequestRoutes.post('/', zValidator('json', assistRequestCreateSchema), asy
   }
 });
 
+function uploadStorageUnavailable(c: Context, error: Error) {
+  captureException(error);
+  c.header('Retry-After', '30');
+  return c.json({ code: 'storage_unavailable', error: 'Attachment storage is unavailable' }, 503);
+}
+
 function perOwnerMinute(bucket: 'view' | 'read' | 'upload', limit: number): MiddlewareHandler {
   return async (c, next) => {
     const device = c.get('helperDevice');
     const owner = principalRateLimitSuffix(c.get('helperPrincipal')!.principalKey);
-    if (!await spendFromBucket(c, `assist_req_${bucket}:${device.id}:${owner}`, limit, 60, { refundOnReject: true })) {
-      return c.json({ error: TOO_MANY_REQUESTS }, 429);
+    const key = `assist_req_${bucket}:${device.id}:${owner}`;
+    try {
+      const admitted = await spendFromBucket(c, key, limit, 60, {
+        refundOnReject: true,
+        onStoreUnavailable: bucket === 'upload' ? cause => {
+          throw new UploadAllowanceUnavailableError('Upload allowance storage is unavailable', { cause });
+        } : undefined,
+      });
+      if (!admitted) {
+        const body = bucket === 'upload' ? { code: 'rate_limited', error: TOO_MANY_REQUESTS } : { error: TOO_MANY_REQUESTS };
+        return c.json(body, 429);
+      }
+    } catch (error) {
+      if (error instanceof UploadAllowanceUnavailableError) return uploadStorageUnavailable(c, error);
+      throw error;
     }
     return next();
   };
@@ -109,32 +129,20 @@ helperRequestRoutes.post('/:id/read', perOwnerMinute('read', 60), idParam, zVali
   return 'code' in result ? c.json(result, 409) : c.json(result);
 });
 
-const screenshotTooLarge = bodyLimitOnError('ticket-attachment', TICKET_ATTACHMENT_LIMITS.maxBytes, 'Attachment too large (max 10 MiB)');
-const screenshotBodyLimit = bodyLimit({ maxSize: TICKET_ATTACHMENT_LIMITS.maxBytes, onError: screenshotTooLarge });
-
-const capScreenshot: MiddlewareHandler = async (c, next) => {
-  const declared = c.req.header('Content-Length');
-  if (declared !== undefined) {
-    if (Number(declared) > TICKET_ATTACHMENT_LIMITS.maxBytes) return screenshotTooLarge(c);
-    // Always select Hono's byte-counting stream path, including for a declared length.
-    const headers = new Headers(c.req.raw.headers);
-    headers.delete('Content-Length');
-    c.req.raw = new Request(c.req.raw, { headers });
-  }
-  return screenshotBodyLimit(c, next);
-};
-
-helperRequestRoutes.post('/:id/attachments', perOwnerMinute('upload', 30), idParam, capScreenshot, async c => {
+helperRequestRoutes.post('/:id/attachments', perOwnerMinute('upload', 30), idParam, countedBodyLimit(ASSIST_SCREENSHOT_BODY_LIMIT), async c => {
   const bytes = Buffer.from(await c.req.arrayBuffer());
-  const result = await uploadAssistAttachment(c.get('helperDevice'), c.get('helperPrincipal')!,
-    c.req.valid('param').id.toLowerCase(), bytes, helperRead(c)).catch(error => {
-    if (!(error instanceof AttachmentStorageError)) throw error;
-    captureException(error);
-    return { status: 503, body: { error: 'Attachment storage is unavailable' } } as const;
-  });
-  if (!result) return c.json(missing, 404);
-  if (result.status === 429) c.header('Retry-After', '3600');
-  return c.json(result.body, result.status);
+  try {
+    const result = await uploadAssistAttachment(c.get('helperDevice'), c.get('helperPrincipal')!,
+      c.req.valid('param').id.toLowerCase(), bytes, helperRead(c));
+    if (!result) return c.json(missing, 404);
+    if (result.status === 429) c.header('Retry-After', '3600');
+    return c.json(result.body, result.status);
+  } catch (error) {
+    if (error instanceof AttachmentStorageError || error instanceof UploadAllowanceUnavailableError) {
+      return uploadStorageUnavailable(c, error);
+    }
+    throw error;
+  }
 });
 
 const attachmentParam = zValidator('param', z.object({ id: z.uuid(), attachmentId: z.uuid() }));
