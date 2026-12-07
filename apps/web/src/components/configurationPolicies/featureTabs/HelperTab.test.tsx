@@ -397,6 +397,10 @@ describe('HelperTab — Assist', () => {
     // Requests tab does not exist yet.
     const requests = screen.getByText(/Send a request/);
     expect(requests.textContent).not.toMatch(/Requests tab/);
+    // The tray item opens the request form where requests are available
+    // (AppShell `show-send-request`), and the Assistant tab otherwise.
+    expect(requests.textContent).toMatch(/opens the request form/);
+    expect(requests.textContent).toMatch(/Assistant tab/);
     // This computer hides the tab, not the contact card on Home.
     const computer = screen.getByText(/This computer tab in Assist/);
     expect(computer.textContent).not.toMatch(/contact/i);
