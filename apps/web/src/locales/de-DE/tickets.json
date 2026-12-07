@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Über das Portal",
+    "email": "Per E-Mail",
+    "alert": "Durch einen Alarm",
+    "manual": "Manuell erstellt",
+    "api": "Über die API",
+    "ai": "Durch KI",
+    "assist": "Aus Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Arbeitsart"
   },

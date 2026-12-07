@@ -8723,7 +8723,8 @@
       "alert": "Alerte",
       "manual": "Manuel",
       "api": "API",
-      "ai": "IA"
+      "ai": "IA",
+      "assist": "Depuis Breeze Assist"
     },
     "priorities": {
       "low": "Basse",

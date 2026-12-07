@@ -8723,7 +8723,8 @@
       "alert": "Uyarı",
       "manual": "Manuel",
       "api": "API",
-      "ai": "Yapay zeka"
+      "ai": "Yapay zeka",
+      "assist": "Breeze Assist üzerinden"
     },
     "priorities": {
       "low": "Düşük",

@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Portal",
+    "email": "Email",
+    "alert": "Alert",
+    "manual": "Manual",
+    "api": "API",
+    "ai": "AI",
+    "assist": "Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Work Type"
   },

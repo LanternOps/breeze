@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Depuis le portail",
+    "email": "Par e-mail",
+    "alert": "Depuis une alerte",
+    "manual": "Saisie manuelle",
+    "api": "Via l’API",
+    "ai": "Généré par IA",
+    "assist": "Depuis Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Type de travail"
   },

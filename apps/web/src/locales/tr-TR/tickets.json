@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Portal üzerinden",
+    "email": "E-posta ile",
+    "alert": "Uyarıdan",
+    "manual": "Elle oluşturuldu",
+    "api": "API üzerinden",
+    "ai": "Yapay zeka ile",
+    "assist": "Breeze Assist üzerinden"
+  },
   "timesheet": {
     "workTypeColumn": "İş türü"
   },
