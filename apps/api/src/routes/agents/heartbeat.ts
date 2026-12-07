@@ -6,7 +6,7 @@ import { Hono } from 'hono';
 import { timingSafeEqual } from 'node:crypto';
 import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '../../lib/validation';
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { loadDeviceHierarchy, type DeviceHierarchy } from '../../services/deviceHierarchy';
 import { loadDevicePolicySet, withPolicySet, type DevicePolicySet } from '../../services/devicePolicySet';
 import { db, runAfterDbContextExit, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
@@ -42,6 +42,7 @@ import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
 import { notePromptHostReportDropped, recordPromptHostObservation } from '../../services/promptHostObservation';
 import { enabledPromptKinds } from '../../services/promptHostConfig';
+import { deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
 import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
 import { noteRebootUserActionDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
 import { callerVerificationEnabled } from '../../config/env';
@@ -859,7 +860,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
 
   const scoped = await withDbAccessContext(
     dbContext,
-    async (): Promise<Response | typeof STALE_CALLER | { deviceOrgId: string; deviceSiteId: string; deviceOwnershipEpoch: number; deviceId: string; mainResponse: Record<string, unknown>; remoteManagement: RemoteManagementDecision }> => {
+    async (): Promise<Response | typeof STALE_CALLER | { deviceOrgId: string; deviceSiteId: string; deviceOwnershipEpoch: number; deviceId: string; checkAssistCredentials: boolean; mainResponse: Record<string, unknown>; remoteManagement: RemoteManagementDecision }> => {
 
   // #8318 §6.4: the beat's FIRST statement reads its own row bound to the
   // authenticated id + agent_id and locks it (FOR NO KEY UPDATE, see
@@ -1220,7 +1221,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     });
   }
 
+  const assistState = {
+    assistPrincipalProtocolVersion: data.securityCapabilities?.assistPrincipalProtocolVersion === 1 ? 1 : 0,
+    assistIdentityEnforcedAt: device.assistIdentityEnforcedAt,
+  };
+  const assistMintAllowed = deviceMayMint(assistState, agent.partnerId);
   const deviceUpdates: Record<string, unknown> = {
+    assistPrincipalProtocolVersion: assistState.assistPrincipalProtocolVersion,
+    ...(shouldEnforceAssistIdentity(assistState, agent.partnerId) ? { assistIdentityEnforcedAt: new Date() } : {}),
     lastSeenAt: new Date(),
     status: 'online',
     agentVersion: data.agentVersion,
@@ -1812,6 +1820,13 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // row, and records no phantom transition.
   const updatedRows = await updateOwnDeviceRow(db, agent, deviceUpdates, {
     where: notInArray(devices.status, ['decommissioned', 'quarantined']),
+    returning: {
+      id: devices.id,
+      // One indexed existence check on the already locked device's write. A
+      // legacy device without issuances needs no credential-cleanup transaction.
+      hasAssistIssuances: sql<boolean>`exists (select 1 from helper_principal_tokens
+        where device_id = ${device.id} and revoked_at is null and expires_at > now())`,
+    },
   });
 
   // #8318 §6.4: a 0-row write is either the terminal-status guard (the row
@@ -2679,9 +2694,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     deviceOrgId: device.orgId,
     deviceSiteId: device.siteId,
     deviceOwnershipEpoch: device.ownershipEpoch,
+    checkAssistCredentials: assistMintAllowed || updatedRows[0]?.hasAssistIssuances === true,
     deviceId: device.id,
     remoteManagement,
     mainResponse: {
+      ...(assistState.assistPrincipalProtocolVersion === 1
+        ? { assistIdentity: { mint: assistMintAllowed } } : {}),
       containment,
       commands: deliverableCommands,
       configUpdate: mergedConfigUpdate,
@@ -3091,11 +3109,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       // so its SQL error must not abort the context.
       try {
         const cachedHelper = await readCachedHelperSettings(scoped.deviceId, scoped.deviceOrgId);
-        if (cachedHelper) {
+        if (cachedHelper && (cachedHelper.enabled || !scoped.checkAssistCredentials)) {
           helperSettings = cachedHelper;
         } else {
           const helperOpts = {
             ...policyOpts,
+            revokeOnDisable: scoped.checkAssistCredentials && hierarchyOutcome === 'loaded',
             skipCacheRead: true,
             // #8616 (decision 13, approved override of the plan's OD13): a
             // value read without this beat's own hierarchy is never cached.

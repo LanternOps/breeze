@@ -117,6 +117,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('restorePointAttemptRetention'),
   consumers('wakeAttemptSweep'),
   consumers('wakeAttemptRetention'),
+  consumers('helperPrincipalTokenRetention'),
   // #9128. Plain Redis-required consumer, no feature flag.
   consumers('webhookDeliveryRetention'),
   // #10019/#10020. Plain Redis-required consumer, no feature flag.

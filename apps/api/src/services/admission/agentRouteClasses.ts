@@ -42,6 +42,9 @@ export const AGENT_ROUTE_ADMISSION_CLASSES: Readonly<Record<string, RouteClass>>
   'POST /:id/pam/elevation-unable': 'protected',
   'POST /:id/rotate-token': 'protected',
   'POST /:id/rotate-token/confirm': 'protected',
+  // Interactive credential issuance and session-end revocation, like token rotation.
+  'POST /:id/assist-credentials': 'protected',
+  'POST /:id/assist-credentials/revoke': 'protected',
   'POST /:id/uninstall-intent': 'protected',
   'POST /:id/elevation-requests': 'protected',
   // #8971: the user's decline of a pending elevation. Interactive and

@@ -14,10 +14,11 @@ import {
   type AssistCustomLink,
   type AssistFirstTab,
 } from '@breeze/shared';
+import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { hierarchyFor } from './deviceHierarchy';
 import { candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
-import { db } from '../db';
+import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
@@ -308,6 +309,8 @@ export interface HelperConfigUpdateOptions extends DevicePolicySetOpts {
    * sets it when its own hierarchy load failed; see PamConfigUpdateOptions).
    */
   skipCacheWrite?: boolean;
+  /** Apply a resolved disable to issuances. Defaults on when publishing settings. */
+  revokeOnDisable?: boolean;
 }
 
 /**
@@ -353,7 +356,20 @@ export async function buildHelperConfigUpdate(
     settings = { ...HELPER_DEFAULTS, enabled: orgEnabled };
   }
 
-  if (!opts?.skipCacheWrite) {
+  if (!settings.enabled && (opts?.revokeOnDisable ?? !opts?.skipCacheWrite)) {
+    // Publishing a disabled config or authorizing a credential applies the policy.
+    // Read-only policy probes can run concurrently in a shared request transaction.
+    await withDbTransaction(async () => {
+      const [locked] = await db.select({ id: devices.id }).from(devices)
+        .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).for('no key update');
+      if (locked) await revokePrincipalTokens(deviceId, { reason: 'assist_disabled' });
+    });
+    if (!opts?.skipCacheWrite) {
+      const disabled = settings;
+      runAfterDbContextCommit('cache-disabled-helper-settings', () =>
+        writeDevicePolicyCache('helper', deviceId, cacheOrgId, disabled, HELPER_CACHE_TTL_SECONDS));
+    }
+  } else if (!opts?.skipCacheWrite) {
     await writeDevicePolicyCache('helper', deviceId, cacheOrgId, settings, HELPER_CACHE_TTL_SECONDS);
   }
 

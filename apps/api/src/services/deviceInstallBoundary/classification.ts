@@ -220,6 +220,7 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   fix_outcomes: history('settled by the outcome watcher once its command is cancelled'),
   fleet_finding_devices: history('fleet finding membership, reconciled'),
   group_membership_log: history('membership log'),
+  helper_principal_tokens: handled('grants', 'per-person Assist credentials of the old install are revoked'),
   huntress_agents: configuration('Huntress vendor link'),
   huntress_incidents: history('vendor incidents'),
   hyperv_vms: history('VM discovery'),

@@ -221,6 +221,11 @@ x-api-env: &api-env
   # Snapshot file index format for new hydrations: off (default) | canary | on (api + worker).
   BACKUP_INDEX_DELTA_PUBLISH: ${BACKUP_INDEX_DELTA_PUBLISH:-off}
   BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: ${BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS:-}
+  # Breeze Assist per-person credentials and requests: off (default) | canary | on.
+  ASSIST_IDENTITY_ROLLOUT: ${ASSIST_IDENTITY_ROLLOUT:-off}
+  ASSIST_IDENTITY_PARTNER_IDS: ${ASSIST_IDENTITY_PARTNER_IDS:-}
+  ASSIST_REQUESTS_ROLLOUT: ${ASSIST_REQUESTS_ROLLOUT:-off}
+  ASSIST_REQUESTS_PARTNER_IDS: ${ASSIST_REQUESTS_PARTNER_IDS:-}
   # Hyper-V checkpoint backup method: off (default) | canary | on (api + worker).
   BACKUP_HYPERV_CHECKPOINT: ${BACKUP_HYPERV_CHECKPOINT:-off}
   BACKUP_HYPERV_CHECKPOINT_ORG_IDS: ${BACKUP_HYPERV_CHECKPOINT_ORG_IDS:-}

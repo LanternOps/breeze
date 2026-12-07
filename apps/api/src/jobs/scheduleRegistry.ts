@@ -259,6 +259,7 @@ export const JOB_SCHEDULES = {
   // Closed wake-attempt history expires daily; the outcome sweep uses a
   // sub-hourly repeat interval and does not need a registry slot.
   'wake-attempt-retention': '23 22 * * *',
+  'helper-principal-token-retention': '28 22 * * *',
   // High-volume table retention W5 (#4342, #11592) — run and access history,
   // twelve targets in one worker, each report-only until its own
   // _RETENTION_ENFORCE=true. Daily tier lane (≡ 3 mod 5), slot pre-allocated

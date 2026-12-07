@@ -1285,6 +1285,20 @@ const envObjectSchema = z
     // needs it; pushed as configUpdate.tpm_attestation_enabled. Strict enum
     // so a typo boot-refuses.
     TPM_ATTESTATION_ENABLED: z.enum(['true', 'false']).default('false'),
+    // #13240 W04 — Breeze Assist per-person credentials and Assist requests
+    // (services/assistRollout.ts). Rollout tools, not settings: off by default,
+    // canary for the listed partners, on for all. Blank reads as off (compose
+    // passes ''); a typo boot-refuses instead of silently staying off.
+    ASSIST_IDENTITY_ROLLOUT: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.enum(['off', 'canary', 'on']).default('off'),
+    ),
+    ASSIST_IDENTITY_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
+    ASSIST_REQUESTS_ROLLOUT: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.enum(['off', 'canary', 'on']).default('off'),
+    ),
+    ASSIST_REQUESTS_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     NETWORK_ISOLATION_ENABLED: z.enum(['true', 'false']).default('false'),
     NETWORK_ISOLATION_ENABLED_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     // Signed offline release token key (#10102): base64 of a 32-byte Ed25519 seed, used for nothing
