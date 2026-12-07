@@ -2,6 +2,8 @@ package x11
 
 import (
 	"errors"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -25,8 +27,96 @@ type DisplayTarget struct {
 	XauthPath   string
 	OwnerUID    int
 	OwnerName   string
-	SessionType string // "x11" | "wayland"
+	SessionType string // sessionTypeX11 | sessionTypeWayland
 	Active      bool
+}
+
+const (
+	sessionTypeX11     = "x11"
+	sessionTypeWayland = "wayland"
+)
+
+// xDisplaySessionType classifies an X display. A display served by Xwayland
+// belongs to a Wayland session: mirroring it shows only the X11 application
+// windows over a black root, so it counts as Wayland and is never attached
+// (#13515).
+//
+// serverArgv is the argv of the X server process listening on the display,
+// nil when none was found. A found server decides: Xwayland is wayland, any
+// other server (Xorg, X) is x11. With no server found, logindType decides: it
+// is the Type of the logind session whose Display is this display ("" when
+// none), and logind records a Wayland session's Xwayland display as its
+// Display. Anything else is x11.
+func xDisplaySessionType(serverArgv []string, logindType string) string {
+	if len(serverArgv) > 0 {
+		if filepath.Base(serverArgv[0]) == "Xwayland" {
+			return sessionTypeWayland
+		}
+		return sessionTypeX11
+	}
+	if logindType == sessionTypeWayland {
+		return sessionTypeWayland
+	}
+	return sessionTypeX11
+}
+
+// parseLoginctlShowSession parses `loginctl show-session <id> -p Display -p
+// Type -p Active ...` output: the session's Display ("" when it has none),
+// its logind Type ("x11", "wayland", "tty", ...) and whether it is active.
+func parseLoginctlShowSession(out string) (display, sessionType string, active bool) {
+	for line := range strings.SplitSeq(out, "\n") {
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "Display":
+			display = v
+		case "Type":
+			sessionType = v
+		case "Active":
+			active = v == "yes"
+		}
+	}
+	return display, sessionType, active
+}
+
+// orderDisplayTargets ranks targets in place: active x11 first, then any
+// x11, then everything else. The sort is stable.
+func orderDisplayTargets(targets []DisplayTarget) {
+	sort.SliceStable(targets, func(i, j int) bool {
+		return rank(targets[i]) < rank(targets[j])
+	})
+}
+
+func rank(t DisplayTarget) int {
+	switch {
+	case t.SessionType == sessionTypeX11 && t.Active:
+		return 0
+	case t.SessionType == sessionTypeX11:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// pickX11Target returns the first attachable X11 target (an x11 display with
+// an Xauthority) from ordered targets. With none, it reports
+// ErrWaylandUnsupported when a Wayland target was seen, else ErrNoDisplay.
+func pickX11Target(targets []DisplayTarget) (DisplayTarget, error) {
+	sawWayland := false
+	for _, t := range targets {
+		if t.SessionType == sessionTypeX11 && t.XauthPath != "" {
+			return t, nil
+		}
+		if t.SessionType == sessionTypeWayland {
+			sawWayland = true
+		}
+	}
+	if sawWayland {
+		return DisplayTarget{}, ErrWaylandUnsupported
+	}
+	return DisplayTarget{}, ErrNoDisplay
 }
 
 type loginctlSession struct {

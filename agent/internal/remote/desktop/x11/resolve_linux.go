@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -17,9 +16,11 @@ import (
 
 // ResolveDisplayTargets enumerates X sockets under /tmp/.X11-unix and Wayland
 // sockets under /run/user/<uid>, resolving each X display to its owner and
-// Xauthority. Results are ranked: active x11 first, then any x11, then wayland.
+// Xauthority. A display served by Xwayland is reported as wayland (see
+// xDisplaySessionType). Results are ranked: active x11 first, then any x11,
+// then wayland.
 func ResolveDisplayTargets() ([]DisplayTarget, error) {
-	sessions := loginctlDetails() // map[display]loginctlSession-ish, best-effort
+	sessions := loginctlDetails() // keyed by display, best-effort
 	var targets []DisplayTarget
 
 	// X11 displays from /tmp/.X11-unix/X<N>
@@ -34,12 +35,16 @@ func ResolveDisplayTargets() ([]DisplayTarget, error) {
 				continue
 			}
 			display := ":" + num
-			t := DisplayTarget{Display: display, SessionType: "x11"}
+			t := DisplayTarget{Display: display}
+			var serverArgv []string
 			if pid, argv, uid, ok := findXServerProc(num); ok {
+				serverArgv = argv
 				t.OwnerUID = uid
 				t.XauthPath = resolveXauthPath(parseAuthArg(argv), uid, pid)
 			}
-			if s, ok := sessions[display]; ok {
+			s, inSession := sessions[display]
+			t.SessionType = xDisplaySessionType(serverArgv, s.sessionType)
+			if inSession {
 				t.OwnerName = s.user
 				t.Active = s.active
 				if t.OwnerUID == 0 {
@@ -75,7 +80,7 @@ func ResolveDisplayTargets() ([]DisplayTarget, error) {
 					Display:     filepath.Base(m),
 					OwnerUID:    uid,
 					OwnerName:   lookupUsername(uid),
-					SessionType: "wayland",
+					SessionType: sessionTypeWayland,
 				})
 				break
 			}
@@ -85,9 +90,7 @@ func ResolveDisplayTargets() ([]DisplayTarget, error) {
 	if len(targets) == 0 {
 		return nil, ErrNoDisplay
 	}
-	sort.SliceStable(targets, func(i, j int) bool {
-		return rank(targets[i]) < rank(targets[j])
-	})
+	orderDisplayTargets(targets)
 	return targets, nil
 }
 
@@ -97,30 +100,7 @@ func SelectX11Target() (DisplayTarget, error) {
 	if err != nil {
 		return DisplayTarget{}, err
 	}
-	sawWayland := false
-	for _, t := range targets {
-		if t.SessionType == "x11" && t.XauthPath != "" {
-			return t, nil
-		}
-		if t.SessionType == "wayland" {
-			sawWayland = true
-		}
-	}
-	if sawWayland {
-		return DisplayTarget{}, ErrWaylandUnsupported
-	}
-	return DisplayTarget{}, ErrNoDisplay
-}
-
-func rank(t DisplayTarget) int {
-	switch {
-	case t.SessionType == "x11" && t.Active:
-		return 0
-	case t.SessionType == "x11":
-		return 1
-	default:
-		return 2
-	}
+	return pickX11Target(targets)
 }
 
 // findXServerProc scans /proc for the Xorg/X/Xwayland process owning display :N,
@@ -271,7 +251,6 @@ func defaultXauthGuess(uid int, name string) string {
 	if uid > 0 {
 		candidates = append(candidates,
 			filepath.Join("/run/user", strconv.Itoa(uid), "gdm", "Xauthority"),
-			filepath.Join("/run/user", strconv.Itoa(uid), ".mutter-Xwaylandauth"),
 		)
 	}
 	if name != "" {
@@ -285,17 +264,18 @@ func defaultXauthGuess(uid int, name string) string {
 	return ""
 }
 
+// loginctlDisplaySession is what logind reports for the session whose
+// Display is a given X display.
+type loginctlDisplaySession struct {
+	user        string
+	uid         int
+	active      bool
+	sessionType string // logind Type: "x11", "wayland", "tty", ...
+}
+
 // loginctlDetails returns per-display session info keyed by ":N". Best-effort.
-func loginctlDetails() map[string]struct {
-	user   string
-	uid    int
-	active bool
-} {
-	result := map[string]struct {
-		user   string
-		uid    int
-		active bool
-	}{}
+func loginctlDetails() map[string]loginctlDisplaySession {
+	result := map[string]loginctlDisplaySession{}
 	out, err := procspawn.Command("loginctl", "list-sessions", "--no-legend", "--no-pager").Output()
 	if err != nil {
 		return result
@@ -306,27 +286,11 @@ func loginctlDetails() map[string]struct {
 		if err != nil {
 			continue
 		}
-		var display, active string
-		for _, line := range strings.Split(string(det), "\n") {
-			k, v, ok := strings.Cut(line, "=")
-			if !ok {
-				continue
-			}
-			switch k {
-			case "Display":
-				display = v
-			case "Active":
-				active = v
-			}
-		}
+		display, sessionType, active := parseLoginctlShowSession(string(det))
 		if display == "" {
 			continue
 		}
-		result[display] = struct {
-			user   string
-			uid    int
-			active bool
-		}{user: s.user, uid: s.uid, active: active == "yes"}
+		result[display] = loginctlDisplaySession{user: s.user, uid: s.uid, active: active, sessionType: sessionType}
 	}
 	return result
 }

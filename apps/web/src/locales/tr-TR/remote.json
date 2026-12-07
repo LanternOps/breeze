@@ -108,7 +108,7 @@
       "remoteAccessPermission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
       "unsupportedOs": "macOS, oturum açma penceresinde uzaktan klavye ve fare girişini engeller; bu nedenle Uzak Masaüstü bu Mac'i orada denetleyemez. Oturum açma ekranına bağlanmak için cihazın yapılandırma ilkesinde VNC Aktarmasını etkinleştirin.",
       "virtualDisplay": "Bu Mac için yakalanabilir ekran mevcut değil. macOS Ekran Paylaşımı yoluyla bağlanmak için VNC Aktarmasını etkinleştirin.",
-      "waylandUnsupported": "Bu bir Wayland masaüstü — uzak masaüstünün daha yeni bir aracıya ihtiyacı var",
+      "waylandUnsupported": "Uzak masaüstü henüz Wayland oturumlarında desteklenmiyor",
       "x11AuthFailed": "Görüntü sunucusunda kimlik doğrulaması yapılamadı (X yetkilisi)",
       "x11ConnectFailed": "Bu cihazdaki ekran sunucusuna bağlanılamadı"
     },

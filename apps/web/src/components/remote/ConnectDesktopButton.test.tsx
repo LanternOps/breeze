@@ -239,6 +239,26 @@ describe('ConnectDesktopButton — disabled prop gating (issue #2013)', () => {
     expect(btn.getAttribute('title')).toMatch(/no active graphical session|log in/i);
   });
 
+  // #13515: no agent captures a Wayland session yet, so the tooltip must not
+  // send the technician off to update the agent.
+  it('says Wayland is not supported yet, without promising a newer agent', () => {
+    render(
+      <ConnectDesktopButton
+        deviceId="dev-1"
+        desktopAccess={{
+          mode: 'unavailable',
+          loginUiReachable: false,
+          virtualDisplayReady: false,
+          reason: 'wayland_unsupported',
+          checkedAt: '2026-12-07T00:00:00.000Z',
+        }}
+      />,
+    );
+    const btn = screen.getByRole('button');
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).toHaveAttribute('title', "Remote desktop isn't supported on Wayland sessions yet");
+  });
+
   it('clears a stale "Connection failed" error and shows the offline tooltip when the device goes offline', async () => {
     // GET /devices/:id (no launcher), then the sessions POST fails — drives the
     // button into its error state while it is still enabled.
