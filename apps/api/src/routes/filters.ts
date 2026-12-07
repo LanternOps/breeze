@@ -8,9 +8,10 @@
  * its group (current name, rule, org), under the visibility the group routes
  * apply, and is omitted (or 404) when the group is gone or not visible; a
  * write to a converted row answers 410 with `SAVED_FILTER_CONVERTED` and the
- * group id. Row writes match only unconverted rows (`converted_at IS NULL`),
- * so an edit never lands on a row converted under the old rule. Every CRUD
- * route carries `Deprecation: true`.
+ * group id when the caller can see that group, and 404 (as GET) otherwise.
+ * Row writes match only unconverted rows (`converted_at IS NULL`), so an edit
+ * never lands on a row converted under the old rule. POST and PATCH refuse a
+ * rule the engine cannot run. Every CRUD route carries `Deprecation: true`.
  */
 import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -220,11 +221,27 @@ function mapConvertedGroup(group: ConvertedGroup): SavedFilterResponse {
   };
 }
 
-/** After a write matched no unconverted row: 410 when the row converted meanwhile, 404 when it is gone. */
+/**
+ * A write to a converted row: 410 with the group id when the caller can see
+ * the group, 404 (as GET answers) when the group is gone or hidden.
+ */
+async function convertedWriteResponse(
+  c: { json(body: unknown, status: 404 | 410): Response },
+  id: string,
+  auth: OrgAccessAuth,
+  perms: UserPermissions | undefined
+): Promise<Response> {
+  if (!(await readConvertedView(id, auth, perms))) return c.json({ error: 'Saved filter not found' }, 404);
+  return convertedResponse(c, id);
+}
+
+/** After a write matched no unconverted row: as a converted row when it converted meanwhile, 404 when it is gone. */
 async function writeMissResponse(
   c: { json(body: unknown, status: 404 | 410 | 500): Response },
   id: string,
-  failure: string
+  failure: string,
+  auth: OrgAccessAuth,
+  perms: UserPermissions | undefined
 ): Promise<Response> {
   const [row] = await db
     .select({ id: savedFilters.id, convertedAt: savedFilters.convertedAt })
@@ -232,7 +249,7 @@ async function writeMissResponse(
     .where(eq(savedFilters.id, id))
     .limit(1);
   if (!row) return c.json({ error: 'Saved filter not found' }, 404);
-  if (isConverted(row)) return convertedResponse(c, id);
+  if (isConverted(row)) return convertedWriteResponse(c, id, auth, perms);
   return c.json({ error: failure }, 500);
 }
 
@@ -551,6 +568,7 @@ filterRoutes.patch(
   zValidator('json', updateSavedFilterSchema),
   async (c) => {
     const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
 
@@ -559,7 +577,15 @@ filterRoutes.patch(
       return c.json({ error: 'Saved filter not found' }, 404);
     }
     if (isConverted(filter)) {
-      return convertedResponse(c, id);
+      return convertedWriteResponse(c, id, auth, perms);
+    }
+
+    // Same check as POST: the conversion job makes this row a device group.
+    if (payload.conditions !== undefined) {
+      const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup);
+      if (!validation.valid) {
+        return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
+      }
     }
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -576,7 +602,7 @@ filterRoutes.patch(
       .returning();
 
     if (!updated) {
-      return writeMissResponse(c, id, 'Failed to update saved filter');
+      return writeMissResponse(c, id, 'Failed to update saved filter', auth, perms);
     }
 
     writeRouteAudit(c, {
@@ -602,6 +628,7 @@ filterRoutes.delete(
   zValidator('param', filterIdParamSchema),
   async (c) => {
     const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
 
     const filter = await getFilterWithAccess(id, auth);
@@ -609,7 +636,7 @@ filterRoutes.delete(
       return c.json({ error: 'Saved filter not found' }, 404);
     }
     if (isConverted(filter)) {
-      return convertedResponse(c, id);
+      return convertedWriteResponse(c, id, auth, perms);
     }
 
     const deleted = await db
@@ -617,7 +644,7 @@ filterRoutes.delete(
       .where(and(eq(savedFilters.id, id), isNull(savedFilters.convertedAt)))
       .returning({ id: savedFilters.id });
     if (deleted.length === 0) {
-      return writeMissResponse(c, id, 'Failed to delete saved filter');
+      return writeMissResponse(c, id, 'Failed to delete saved filter', auth, perms);
     }
 
     writeRouteAudit(c, {

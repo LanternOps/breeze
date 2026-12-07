@@ -3,13 +3,15 @@
  * (#13184, contract C8), with rows converted by the real conversion job.
  *
  * A converted saved filter is served from its device group (same id), under
- * the group routes' visibility; a write to it answers 410 and changes
- * nothing; and a PATCH racing the conversion either lands (the conversion
- * then rolls back and retries) or answers 410 (when the conversion won).
+ * the group routes' visibility; a write to it answers 410 (404 when its
+ * group is gone) and changes nothing; PATCH validates the rule; and a PATCH
+ * or DELETE that waits on the row lock of a conversion that commits answers
+ * 410 and changes nothing. (A PATCH that commits before the conversion's mark
+ * rolls the conversion back: savedFilterConversion.integration.test.ts.)
  */
 import './setup';
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 
@@ -42,8 +44,22 @@ async function filterRow(id: string) {
   return row;
 }
 
-function convert(orgId: string, beforeMark?: (row: { id: string; orgId: string }) => Promise<void>) {
-  return runSavedFilterConversion('enforce', { orgIds: [orgId], store: null, beforeMark });
+function convert(orgId: string) {
+  return runSavedFilterConversion('enforce', { orgIds: [orgId], store: null });
+}
+
+/** Waits until a backend blocked by `holder` runs a statement matching `query` and reports a lock wait. */
+async function waitForWaiterOn(holder: number, query: RegExp): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  let last: unknown;
+  while (Date.now() < deadline) {
+    const rows = await sys(() => db.execute<{ query: string; wait_event_type: string | null }>(sql`
+      SELECT query, wait_event_type FROM pg_stat_activity WHERE ${holder}::int = ANY(pg_blocking_pids(pid))`));
+    last = rows;
+    if (rows.some((row) => row.wait_event_type === 'Lock' && query.test(row.query))) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`No statement matching ${query} waited on backend ${holder} (last: ${JSON.stringify(last)})`);
 }
 
 describe('/filters shim over converted saved filters', () => {
@@ -117,43 +133,76 @@ describe('/filters shim over converted saved filters', () => {
     expect((await call(f, 'GET', `/filters/${unconverted.id}`)).status).toBe(200);
   });
 
-  runDb('race, PATCH wins: an edit committed before the mark rolls the conversion back', async () => {
+  runDb('PATCH with an invalid rule answers 400, as POST does, and leaves the row unchanged', async () => {
     const f = await shimFixture();
-    const orgId = f.env.organization.id;
-    const row = await savedFilter(orgId);
-    let patchStatus = 0;
+    const row = await savedFilter(f.env.organization.id);
+    const before = await filterRow(row.id);
 
-    const report = await convert(orgId, async () => {
-      // The conversion holds no lock on the saved filter: the edit commits on
-      // its own connection, in its own request context.
-      const patched = await runOutsideDbContext(() => call(f, 'PATCH', `/filters/${row.id}`, { conditions: WINDOWS_RULE }));
-      patchStatus = patched.status;
+    const res = await call(f, 'PATCH', `/filters/${row.id}`, {
+      conditions: { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] },
     });
 
-    expect(patchStatus).toBe(200);
-    expect(report).toMatchObject({ converted: 0, retryNextRun: 1 });
-    expect(await groupRow(row.id)).toBeUndefined();
-    const after = await filterRow(row.id);
-    expect(after!.conditions).toEqual(WINDOWS_RULE);
-    expect(after!.convertedAt).toBeNull();
-    const groups = await sys(() => db.select({ id: deviceGroups.id }).from(deviceGroups).where(eq(deviceGroups.orgId, orgId)));
-    expect(groups).toEqual([]);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: 'Invalid filter conditions' });
+    expect(res.body.details.length).toBeGreaterThan(0);
+    expect(await filterRow(row.id)).toEqual(before);
   });
 
-  runDb('race, conversion wins: a PATCH after the conversion answers 410 and leaves the row as converted', async () => {
+  runDb('PATCH and DELETE of a converted row whose group was deleted answer 404, as GET does', async () => {
     const f = await shimFixture();
     const orgId = f.env.organization.id;
     const row = await savedFilter(orgId);
     expect((await convert(orgId)).converted).toBe(1);
+    expect((await call(f, 'DELETE', `/groups/${row.id}`)).status).toBe(200);
     const before = await filterRow(row.id);
 
-    const patched = await call(f, 'PATCH', `/filters/${row.id}`, { conditions: WINDOWS_RULE });
-
-    expect(patched.status).toBe(410);
-    expect(patched.body).toMatchObject({ code: ERROR_CODES.SAVED_FILTER_CONVERTED, groupId: row.id });
-    const after = await filterRow(row.id);
-    expect(after).toEqual(before);
-    expect(after!.conditions).toEqual(WEB_RULE);
-    expect((await groupRow(row.id))!.filterConditions).toEqual(WEB_RULE);
+    expect((await call(f, 'GET', `/filters/${row.id}`)).status).toBe(404);
+    expect((await call(f, 'PATCH', `/filters/${row.id}`, { name: 'changed' })).status).toBe(404);
+    expect((await call(f, 'DELETE', `/filters/${row.id}`)).status).toBe(404);
+    expect(await filterRow(row.id)).toEqual(before);
   });
+
+  for (const method of ['PATCH', 'DELETE'] as const) {
+    runDb(`race: a ${method} waiting on the row lock of a conversion that then commits answers 410 and leaves the row as converted`, async () => {
+      const f = await shimFixture();
+      const orgId = f.env.organization.id;
+      const row = await savedFilter(orgId);
+
+      // A side transaction does what a conversion does (the group with the
+      // row's id, then the mark) and holds its locks until released.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let markedAt!: (pid: number) => void;
+      const marked = new Promise<number>((resolve) => { markedAt = resolve; });
+      const side = sys(async () => {
+        await db.insert(deviceGroups).values({
+          id: row.id, orgId, name: unique('converted'), type: 'dynamic', filterConditions: WEB_RULE, filterFieldsUsed: ['hostname'],
+        });
+        await db.update(savedFilters).set({ convertedAt: new Date() }).where(eq(savedFilters.id, row.id));
+        const [me] = await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+        markedAt(Number(me!.pid));
+        await held;
+      });
+
+      let pending: Promise<{ status: number; body: any }> | undefined;
+      try {
+        const holder = await marked;
+        // The request reads the row as unconverted (the mark is not committed),
+        // then its conditional write waits on the row lock.
+        pending = call(f, method, `/filters/${row.id}`, method === 'PATCH' ? { name: 'changed', conditions: WINDOWS_RULE } : undefined);
+        await waitForWaiterOn(holder, method === 'PATCH' ? /^update "saved_filters"/i : /^delete from "saved_filters"/i);
+      } finally {
+        release();
+        await side;
+      }
+      const res = await pending!;
+
+      expect(res.status, JSON.stringify(res.body)).toBe(410);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.SAVED_FILTER_CONVERTED, groupId: row.id });
+      const after = await filterRow(row.id);
+      expect(after!.convertedAt).not.toBeNull();
+      expect(after!.name).toBe(row.name);
+      expect(after!.conditions).toEqual(WEB_RULE);
+    });
+  }
 });

@@ -1,8 +1,9 @@
 /**
  * The `/filters` compatibility shim (#13184, contract C8): converted saved
  * filters are served from their device group (same id), writes to a
- * converted row answer 410, a write that loses a race with the conversion
- * answers 410 instead of landing on the old rule, POST validates the rule,
+ * converted row answer 410 (404 when its group is gone or hidden, as GET),
+ * a write that loses a race with the conversion answers 410 instead of
+ * landing on the old rule, POST and PATCH validate the rule,
  * and every CRUD route carries `Deprecation: true` (ad-hoc POST /preview
  * does not). Real Postgres coverage: savedFilterShim.integration.test.ts.
  */
@@ -123,12 +124,26 @@ function deleteOnce(rows: unknown[]) {
   return where;
 }
 
-/** Whether a drizzle SQL tree mentions `token` (the mocked schema's columns are strings). */
-function sqlMentions(node: unknown, token: string, seen = new Set<unknown>()): boolean {
-  if (node === token) return true;
-  if (!node || typeof node !== 'object' || seen.has(node)) return false;
+/**
+ * The text that follows `column` in the drizzle predicate on it (` is null`,
+ * ` is not null`, ` = `), or null when no predicate names the column.
+ */
+function predicateOn(node: unknown, column: string, seen = new Set<unknown>()): string | null {
+  if (!node || typeof node !== 'object' || seen.has(node)) return null;
   seen.add(node);
-  return Object.values(node as Record<string, unknown>).some((value) => sqlMentions(value, token, seen));
+  const chunks = (node as { queryChunks?: unknown[] }).queryChunks;
+  if (Array.isArray(chunks)) {
+    const at = chunks.indexOf(column);
+    if (at >= 0) {
+      const next = chunks[at + 1] as { value?: unknown } | undefined;
+      return Array.isArray(next?.value) ? next.value.join('') : null;
+    }
+  }
+  for (const value of Object.values(node as Record<string, unknown>)) {
+    const found = predicateOn(value, column, seen);
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 const json = (body: unknown) => ({
@@ -249,6 +264,7 @@ describe('/filters compatibility shim', () => {
   describe('PATCH /filters/:id', () => {
     it('answers 410 with SAVED_FILTER_CONVERTED for a converted row and writes nothing', async () => {
       selectOnce([savedRow({ id: FILTER_B, convertedAt: new Date('2026-01-06') })]);
+      selectOnce([groupRow()]);
 
       const res = await app.request(`/filters/${FILTER_B}`, { method: 'PATCH', ...json({ name: 'x' }) });
 
@@ -263,6 +279,40 @@ describe('/filters compatibility shim', () => {
       expect(writeRouteAudit).not.toHaveBeenCalled();
     });
 
+    it('answers 404, as GET does, for a converted row whose group is gone or hidden, and writes nothing', async () => {
+      selectOnce([savedRow({ id: FILTER_B, convertedAt: new Date('2026-01-06') })]);
+      selectOnce([]);
+
+      const res = await app.request(`/filters/${FILTER_B}`, { method: 'PATCH', ...json({ name: 'x' }) });
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Saved filter not found' });
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses invalid conditions with 400, as POST does, and writes nothing', async () => {
+      selectOnce([savedRow()]);
+      vi.mocked(validateFilter).mockReturnValue({ valid: false, errors: ['Unknown field: nope'] });
+
+      const res = await app.request(`/filters/${FILTER_A}`, { method: 'PATCH', ...json({ conditions: RULE }) });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: ['Unknown field: nope'] });
+      expect(db.update).not.toHaveBeenCalled();
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('does not validate when the PATCH carries no conditions', async () => {
+      selectOnce([savedRow()]);
+      updateOnce([savedRow({ name: 'New' })]);
+      vi.mocked(validateFilter).mockReturnValue({ valid: false, errors: ['would refuse'] });
+
+      const res = await app.request(`/filters/${FILTER_A}`, { method: 'PATCH', ...json({ name: 'New' }) });
+
+      expect(res.status).toBe(200);
+      expect(validateFilter).not.toHaveBeenCalled();
+    });
+
     it('updates only a row that is still unconverted', async () => {
       selectOnce([savedRow()]);
       const where = updateOnce([savedRow({ name: 'New' })]);
@@ -271,19 +321,32 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect((await res.json()).data).toMatchObject({ name: 'New', converted: false });
-      expect(sqlMentions((where.mock.calls as unknown[][])[0]?.[0], 'convertedAt')).toBe(true);
+      expect(predicateOn((where.mock.calls as unknown[][])[0]?.[0], 'convertedAt')).toBe(' is null');
     });
 
     it('answers 410 when the row converted between the read and the write', async () => {
       selectOnce([savedRow()]);
       updateOnce([]);
       selectOnce([{ id: FILTER_A, convertedAt: new Date('2026-01-06') }]);
+      selectOnce([groupRow({ id: FILTER_A })]);
 
       const res = await app.request(`/filters/${FILTER_A}`, { method: 'PATCH', ...json({ name: 'New' }) });
 
       expect(res.status).toBe(410);
       expect((await res.json()).code).toBe(ERROR_CODES.SAVED_FILTER_CONVERTED);
       expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when the row converted between the read and the write and its group is not visible', async () => {
+      permissions = { allowedSiteIds: [SITE_ID] };
+      selectOnce([savedRow()]);
+      updateOnce([]);
+      selectOnce([{ id: FILTER_A, convertedAt: new Date('2026-01-06') }]);
+      selectOnce([groupRow({ id: FILTER_A })]);
+
+      const res = await app.request(`/filters/${FILTER_A}`, { method: 'PATCH', ...json({ name: 'New' }) });
+
+      expect(res.status).toBe(404);
     });
 
     it('answers 404 when the row is gone by the write', async () => {
@@ -300,6 +363,7 @@ describe('/filters compatibility shim', () => {
   describe('DELETE /filters/:id', () => {
     it('answers 410 with SAVED_FILTER_CONVERTED for a converted row and deletes nothing', async () => {
       selectOnce([savedRow({ id: FILTER_B, convertedAt: new Date('2026-01-06') })]);
+      selectOnce([groupRow()]);
 
       const res = await app.request(`/filters/${FILTER_B}`, { method: 'DELETE', headers: { Authorization: 'Bearer token' } });
 
@@ -317,18 +381,40 @@ describe('/filters compatibility shim', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get('Deprecation')).toBe('true');
-      expect(sqlMentions((where.mock.calls as unknown[][])[0]?.[0], 'convertedAt')).toBe(true);
+      expect(predicateOn((where.mock.calls as unknown[][])[0]?.[0], 'convertedAt')).toBe(' is null');
+    });
+
+    it('answers 404 for a converted row whose group is gone and deletes nothing', async () => {
+      selectOnce([savedRow({ id: FILTER_B, convertedAt: new Date('2026-01-06') })]);
+      selectOnce([]);
+
+      const res = await app.request(`/filters/${FILTER_B}`, { method: 'DELETE', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(404);
+      expect(db.delete).not.toHaveBeenCalled();
     });
 
     it('answers 410 when the row converted between the read and the delete', async () => {
       selectOnce([savedRow()]);
       deleteOnce([]);
       selectOnce([{ id: FILTER_A, convertedAt: new Date('2026-01-06') }]);
+      selectOnce([groupRow({ id: FILTER_A })]);
 
       const res = await app.request(`/filters/${FILTER_A}`, { method: 'DELETE', headers: { Authorization: 'Bearer token' } });
 
       expect(res.status).toBe(410);
       expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when the row converted between the read and the delete and its group is gone', async () => {
+      selectOnce([savedRow()]);
+      deleteOnce([]);
+      selectOnce([{ id: FILTER_A, convertedAt: new Date('2026-01-06') }]);
+      selectOnce([]);
+
+      const res = await app.request(`/filters/${FILTER_A}`, { method: 'DELETE', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(404);
     });
   });
 
