@@ -78,6 +78,13 @@ export interface DeviceGroupFormDialogProps {
   onSaved(group: DeviceGroupFormGroup): void;
   /** Something was written but the dialog stays open (a membership step failed after the group saved). */
   onChanged?(): void;
+  /**
+   * Create only an organization group: no partner-wide choice. A target picker
+   * sets it because the group it switches to must be one it accepts.
+   */
+  organizationOnly?: boolean;
+  /** Create the group in this organization (no organization picker). Implies `organizationOnly`. */
+  ownerOrgId?: string;
 }
 
 type GroupFormState = {
@@ -152,7 +159,8 @@ function initialForm(
 const osLabels: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
 
 export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
-  const { open, mode, group, initialFilter, notSaved, onClose, onSaved, onChanged } = props;
+  const { open, mode, group, initialFilter, notSaved, onClose, onSaved, onChanged, ownerOrgId } = props;
+  const organizationOnly = Boolean(props.organizationOnly || ownerOrgId);
   const { t } = useTranslation("devices");
   const titleId = useId();
   const filterFields = useDeviceFilterFields();
@@ -160,14 +168,18 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const { defaultOwnerScope } = useDefaultOwnerScope();
   // All-orgs view injects no `?orgId=`, so a create needs an explicit owner org
   // (the server would otherwise reject it with "orgId is required").
-  const fleet = useFleetOrgOwner();
+  const fleetOwner = useFleetOrgOwner();
+  // A caller-pinned org is the owner: no picker, nothing left to choose.
+  const fleet = ownerOrgId
+    ? { ...fleetOwner, isFleetScope: false, needsOrgSelection: false, bodyOrgId: ownerOrgId }
+    : fleetOwner;
 
   // A rule that names an organization or a device group cannot be partner-wide.
   const partnerRefused = mode === "create" && partnerGroupFilterHasRefusedField(initialFilter ?? null);
   const startOwner = (): GroupOwnerScope =>
     mode === "edit" && group
       ? group.ownerScope ?? "organization"
-      : canCreatePartnerGroup && !partnerRefused ? defaultOwnerScope : "organization";
+      : canCreatePartnerGroup && !partnerRefused && !organizationOnly ? defaultOwnerScope : "organization";
 
   const [ownerScope, setOwnerScope] = useState<GroupOwnerScope>(startOwner);
   const [form, setForm] = useState<GroupFormState>(() => initialForm(props, startOwner()));
@@ -469,7 +481,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         </div>
 
         <form className="mt-6 space-y-6" onSubmit={handleSubmit}>
-          {mode === "create" && canCreatePartnerGroup && (
+          {mode === "create" && canCreatePartnerGroup && !organizationOnly && (
             <GroupOwnerScopeField
               value={ownerScope}
               onChange={(scope) => {
@@ -484,6 +496,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
             <div>
               <label className="text-sm font-medium">{t("common:labels.organization")}</label>
               <select
+                data-testid="group-form-owner-org"
                 value={fleet.orgId}
                 onChange={(event) => fleet.setOrgId(event.target.value)}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"

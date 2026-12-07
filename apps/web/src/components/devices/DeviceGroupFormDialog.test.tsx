@@ -213,6 +213,48 @@ describe('DeviceGroupFormDialog', () => {
   });
 });
 
+describe('DeviceGroupFormDialog from a target picker (organizationOnly)', () => {
+  it('creates an organization group in the pinned org with no owner choice, even in the All-organizations view', async () => {
+    serve();
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true, organizationsLoaded: true,
+      organizations: [
+        { id: 'org-1', partnerId: 'partner-1', name: 'Customer One' } as never,
+        { id: 'org-2', partnerId: 'partner-1', name: 'Customer Two' } as never,
+      ],
+    });
+    const onSaved = vi.fn();
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-2" initialFilter={webFilter} devices={[]} onClose={vi.fn()} onSaved={onSaved} />);
+    await settle();
+    expect(screen.queryByTestId('group-owner-scope')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('group-form-owner-org')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const [, init] = savedCall('POST')!;
+    expect(JSON.parse(String(init?.body))).toEqual({ orgId: 'org-2', name: 'Web', type: 'dynamic', filterConditions: webFilter });
+  });
+
+  it('without a pinned org, hides the partner-wide choice and keeps the organization picker in the All-organizations view', async () => {
+    serve();
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true, organizationsLoaded: true,
+      organizations: [{ id: 'org-1', partnerId: 'partner-1', name: 'Customer One' } as never],
+    });
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly initialFilter={webFilter} devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    expect(screen.queryByTestId('group-owner-scope')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByTestId('group-form-owner-org'), 'org-1');
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await waitFor(() => expect(savedCall('POST')).toBeDefined());
+    const body = JSON.parse(String(savedCall('POST')![1]?.body));
+    expect(body.orgId).toBe('org-1');
+    expect(body.ownerScope).toBeUndefined();
+  });
+});
+
 describe('filterWindowShorterThanLag', () => {
   const at = (operator: string, value: unknown) => ({ operator: 'AND' as const, conditions: [{ field: 'lastSeenAt', operator, value }] }) as FilterConditionGroup;
   it.each([
