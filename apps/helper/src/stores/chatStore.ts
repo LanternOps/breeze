@@ -397,6 +397,15 @@ async function handleClientToolRequest(event: {
   }
 }
 
+/**
+ * The cards this window can show, declared on every chat turn: the API offers
+ * the request proposal tool only to a turn that declares `request_proposal`,
+ * which Assist does while requests are on for this person (the card's rule).
+ */
+function turnCapabilities(): { capabilities?: string[] } {
+  return useCapabilitiesStore.getState().server?.requests === 'on' ? { capabilities: ['request_proposal'] } : {};
+}
+
 /** Chats that already logged an ignored proposal (one content-free line per chat). */
 const proposalLogged = new Set<string>();
 
@@ -999,7 +1008,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content: trimmed }),
+          body: JSON.stringify({ content: trimmed, ...turnCapabilities() }),
         },
         // onChunk
         (text: string) => {
