@@ -436,6 +436,7 @@ describe('manage_groups peripheral reconciliation', () => {
     it.each([
       ['a stored rule of null', null],
       ['no stored rule', undefined],
+      ['a stored value of false', false],
     ])('without filterConditions is refused and nothing is written (%s)', async (_label, filterConditions) => {
       storedGroup(filterConditions);
       mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);

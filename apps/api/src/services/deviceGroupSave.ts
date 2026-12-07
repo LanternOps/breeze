@@ -237,11 +237,13 @@ export interface OrgGroupPatch {
 }
 
 /**
- * The group is dynamic and has no rule. Every save of such a group removes the
- * rows a former rule added (see the module header).
+ * The group is dynamic and has no rule: its stored rule is empty (null, or any
+ * other falsy value). Every save of such a group removes the rows a former
+ * rule added (see the module header). The save plan, the membership step and
+ * the assistant's update all decide "no rule" here.
  */
 export function isRuleLessDynamicGroup(type: string, filterConditions: unknown): boolean {
-  return type === 'dynamic' && (filterConditions ?? null) === null;
+  return type === 'dynamic' && !filterConditions;
 }
 
 /** A group whose rule references the saved group, as the save re-evaluates it. */
@@ -308,7 +310,7 @@ export async function planOrgGroupUpdate(
     if (effectiveType === 'dynamic') activated = rule.filter;
   } else if (filterChanged) {
     filterFieldsUsed = [];
-  } else if (typeBecameDynamic && group.filterConditions !== null && group.filterConditions !== undefined) {
+  } else if (typeBecameDynamic && !isRuleLessDynamicGroup(effectiveType, group.filterConditions)) {
     const stored = parseGroupFilterShape(group.filterConditions);
     if (!stored.ok) return invalidRule(MALFORMED_RULE);
     const validation = validateFilter(stored.filter);
@@ -511,9 +513,10 @@ export async function applyOrgGroupUpdate(
  */
 async function reconcileOrgGroupMembership(updated: OrgDeviceGroupRow, plan: OrgGroupUpdatePlan): Promise<void> {
   let removedRuleRows = 0;
-  if (updated.type === 'dynamic' && updated.filterConditions) {
+  const ruleLess = isRuleLessDynamicGroup(updated.type, updated.filterConditions);
+  if (updated.type === 'dynamic' && !ruleLess) {
     if (plan.filterChanged || plan.siteChanged || plan.typeBecameDynamic) await evaluateGroupMembership(updated.id);
-  } else if (updated.type === 'dynamic' || plan.typeBecameStatic) {
+  } else if (ruleLess || plan.typeBecameStatic) {
     removedRuleRows = (await removeRuleDerivedMemberships({ id: updated.id, orgId: updated.orgId })).length;
   }
 
