@@ -129,6 +129,11 @@ describe('/filters shim over converted saved filters', () => {
     expect(list.body.data.map((item: { id: string }) => item.id)).toEqual([unconverted.id]);
     expect((await call(f, 'GET', `/filters/${row.id}`)).status).toBe(404);
     expect((await call(f, 'POST', `/filters/${row.id}/preview`)).status).toBe(404);
+    // Writes to it answer 404 too (not 410, which would name a group the caller cannot see), and change nothing.
+    const before = await filterRow(row.id);
+    expect((await call(f, 'PATCH', `/filters/${row.id}`, { name: 'changed' })).status).toBe(404);
+    expect((await call(f, 'DELETE', `/filters/${row.id}`)).status).toBe(404);
+    expect(await filterRow(row.id)).toEqual(before);
     // The unconverted row stays readable, as before the shim.
     expect((await call(f, 'GET', `/filters/${unconverted.id}`)).status).toBe(200);
   });
