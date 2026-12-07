@@ -28,6 +28,24 @@ export async function windowShowing(): Promise<boolean> {
 }
 
 /**
+ * Is the Assist window in front of the person: showing and holding the
+ * keyboard focus? An unread update marks the open thread read only then; a
+ * thread the person has not brought forward is marked read when they do
+ * (`onWindowShown` below). Outside Tauri the window counts as in front.
+ * A failed native check reads as "not in front".
+ */
+export async function windowFocused(): Promise<boolean> {
+  if (!inTauri()) return true;
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    return await getCurrentWindow().isFocused();
+  } catch {
+    console.warn('[assist] requests: the window focus could not be read');
+    return false;
+  }
+}
+
+/**
  * Calls `cb` when the native window gains focus (a tray click shows and
  * focuses it; a restore from minimized focuses it), so the on-screen check
  * runs again. Focus only triggers the check; it is never the condition.

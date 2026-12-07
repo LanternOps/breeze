@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../lib/helperFetch', () => ({ helperRequest: vi.fn() }));
-vi.mock('./windowShowing', () => ({ windowShowing: vi.fn(async () => true), onWindowShown: vi.fn(() => () => {}) }));
+vi.mock('../lib/helperFetch', () => ({ helperRequest: vi.fn(), getTauriInvoke: vi.fn(async () => null) }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
+vi.mock('./windowShowing', () => ({
+  windowShowing: vi.fn(async () => true),
+  windowFocused: vi.fn(async () => true),
+  onWindowShown: vi.fn(() => () => {}),
+}));
 vi.mock('../stores/chatStore', () => {
   const state = { agentConfig: { api_url: 'https://api.example.test/', agent_id: 'a1' } };
   return { useChatStore: Object.assign(() => state, { getState: () => state }) };
 });
 
-import { helperRequest } from '../lib/helperFetch';
-import { windowShowing } from './windowShowing';
+import { listen } from '@tauri-apps/api/event';
+import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
+import { windowFocused, windowShowing } from './windowShowing';
 import { summary, thread } from './testFixtures';
 import {
+  listenForUnreadUpdates,
   REPLY_DRAFTS_KEY,
   REQUEST_DRAFT_KEY,
   REQUEST_TIMEOUT_MS,
@@ -39,6 +46,9 @@ beforeEach(() => {
   resetRequestsForTests();
   vi.mocked(helperRequest).mockReset();
   vi.mocked(windowShowing).mockReset().mockResolvedValue(true);
+  vi.mocked(windowFocused).mockReset().mockResolvedValue(true);
+  vi.mocked(getTauriInvoke).mockReset().mockResolvedValue(null);
+  vi.mocked(listen).mockReset();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -581,5 +591,165 @@ describe('a draft started from an assistant proposal', () => {
     vi.mocked(helperRequest).mockResolvedValueOnce(reply(201, summary()));
     await useRequestsStore.getState().send();
     expect(calls()[0]!.body).not.toHaveProperty('wantsPerson');
+  });
+});
+
+describe('the unread count from Rust (#13240 W08)', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  type Handler = (ev: { payload: unknown }) => void;
+
+  /** Inside Tauri: `invoke` is recorded and `listen` keeps the handler. */
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  });
+
+  function inTauri() {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    const invoke = vi.fn(async () => undefined);
+    vi.mocked(getTauriInvoke).mockResolvedValue(invoke as never);
+    const handlers: Record<string, Handler> = {};
+    const stop = vi.fn();
+    vi.mocked(listen).mockImplementation((async (event: string, handler: Handler) => {
+      handlers[event] = handler;
+      return stop;
+    }) as never);
+    return { invoke, handlers, stop };
+  }
+
+  it('reloads the list when Rust says the count changed and the window is showing', async () => {
+    const { handlers } = inTauri();
+    const off = listenForUnreadUpdates();
+    await flush();
+    expect(Object.keys(handlers)).toEqual(['requests-unread-updated']);
+    vi.mocked(helperRequest).mockResolvedValue(reply(200, { requests: [summary({ id: A, unread: true })] }));
+    handlers['requests-unread-updated']!({ payload: { count: 1 } });
+    await flush();
+    await flush();
+    expect(calls()).toEqual([{ url: API, method: 'GET', body: undefined }]);
+    expect(useRequestsStore.getState().requests?.map((r) => r.id)).toEqual([A]);
+    off();
+  });
+
+  it('does not reload while the window is hidden', async () => {
+    const { handlers } = inTauri();
+    const off = listenForUnreadUpdates();
+    await flush();
+    vi.mocked(windowShowing).mockResolvedValue(false);
+    handlers['requests-unread-updated']!({ payload: { count: 3 } });
+    await flush();
+    await flush();
+    expect(calls()).toEqual([]);
+    off();
+  });
+
+  it('stops listening when unsubscribed, even before the listener is up', async () => {
+    const { stop } = inTauri();
+    const early = listenForUnreadUpdates();
+    early();
+    await flush();
+    // Either never subscribed or subscribed and stopped: nothing stays live.
+    expect(vi.mocked(listen).mock.calls.length).toBe(stop.mock.calls.length);
+    const before = stop.mock.calls.length;
+    const late = listenForUnreadUpdates();
+    await flush();
+    expect(stop.mock.calls.length).toBe(before);
+    late();
+    expect(stop.mock.calls.length).toBe(before + 1);
+  });
+
+  it('outside Tauri there is nothing to listen to', async () => {
+    const off = listenForUnreadUpdates();
+    await flush();
+    expect(listen).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('one update on an open thread with a newer reply acknowledges once and refreshes once', async () => {
+    const { handlers, invoke } = inTauri();
+    useRequestsStore.setState({
+      view: { kind: 'thread', id: A },
+      threadOnScreen: true,
+      thread: thread({ id: A, unread: false, activitySeq: '5' }),
+    });
+    vi.mocked(helperRequest).mockImplementation((async (_cfg: unknown, url: string, opts: { method?: string }) => {
+      if (opts.method === 'POST') return reply(200, { readSeq: '7' });
+      if (url === API) return reply(200, { requests: [summary({ id: A, unread: true })] });
+      return reply(200, thread({ id: A, unread: true, activitySeq: '7' }));
+    }) as never);
+    const off = listenForUnreadUpdates();
+    await flush();
+    handlers['requests-unread-updated']!({ payload: { count: 1 } });
+    for (let i = 0; i < 6; i++) await flush();
+    // Rust answers the refresh with another update: no second round.
+    handlers['requests-unread-updated']!({ payload: { count: 0 } });
+    for (let i = 0; i < 6; i++) await flush();
+    const posts = calls().filter((c) => c.method === 'POST');
+    expect(posts).toEqual([{ url: `${API}/${A}/read`, method: 'POST', body: { throughSeq: '7' } }]);
+    expect(invoke.mock.calls).toEqual([['requests_unread_refresh']]);
+    expect(useRequestsStore.getState().thread?.request.activitySeq).toBe('7');
+    off();
+  });
+
+  it('an update while the window shows but is not in front refreshes the thread and marks nothing read', async () => {
+    const { handlers, invoke } = inTauri();
+    vi.mocked(windowFocused).mockResolvedValue(false);
+    useRequestsStore.setState({
+      view: { kind: 'thread', id: A },
+      threadOnScreen: true,
+      thread: thread({ id: A, unread: false, activitySeq: '5' }),
+    });
+    vi.mocked(helperRequest).mockImplementation((async (_cfg: unknown, url: string, opts: { method?: string }) => {
+      if (opts.method === 'POST') return reply(200, { readSeq: '7' });
+      if (url === API) return reply(200, { requests: [summary({ id: A, unread: true })] });
+      return reply(200, thread({ id: A, unread: true, activitySeq: '7' }));
+    }) as never);
+    const off = listenForUnreadUpdates();
+    await flush();
+    handlers['requests-unread-updated']!({ payload: { count: 1 } });
+    for (let i = 0; i < 6; i++) await flush();
+    expect(calls().map((c) => `${c.method} ${c.url}`)).toEqual([`GET ${API}`, `GET ${API}/${A}`]);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(useRequestsStore.getState().thread?.request).toMatchObject({ activitySeq: '7', unread: true });
+    off();
+  });
+
+  it('an update on an open thread that is already read sends no read and asks for no refresh', async () => {
+    const { handlers, invoke } = inTauri();
+    useRequestsStore.setState({
+      view: { kind: 'thread', id: A },
+      threadOnScreen: true,
+      thread: thread({ id: A, unread: false, activitySeq: '5' }),
+    });
+    vi.mocked(helperRequest).mockImplementation((async (_cfg: unknown, url: string, opts: { method?: string }) => {
+      if (opts.method === 'POST') return reply(200, { readSeq: '5' });
+      if (url === API) return reply(200, { requests: [summary({ id: A, unread: false })] });
+      return reply(200, thread({ id: A, unread: false, activitySeq: '5' }));
+    }) as never);
+    const off = listenForUnreadUpdates();
+    await flush();
+    handlers['requests-unread-updated']!({ payload: { count: 0 } });
+    for (let i = 0; i < 6; i++) await flush();
+    expect(calls().filter((c) => c.method === 'POST')).toEqual([]);
+    expect(invoke).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('asks Rust to refresh the count after marking a thread read', async () => {
+    const { invoke } = inTauri();
+    useRequestsStore.setState({ threadOnScreen: true });
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(200, { readSeq: '7' }));
+    await useRequestsStore.getState().markRead(A, '7');
+    await flush();
+    expect(invoke).toHaveBeenCalledWith('requests_unread_refresh');
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask for a refresh when the read was not acknowledged', async () => {
+    const { invoke } = inTauri();
+    useRequestsStore.setState({ threadOnScreen: true });
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(503));
+    await useRequestsStore.getState().markRead(A, '7');
+    await flush();
+    expect(invoke).not.toHaveBeenCalled();
   });
 });

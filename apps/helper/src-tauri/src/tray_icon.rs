@@ -25,6 +25,10 @@
 //! thread applies a change only while it is the latest, so two syncs in a row
 //! always end on the later one. An icon equal to the one last requested is not
 //! decoded or set again.
+//!
+//! While the person has unread request replies (W08 Task 35,
+//! [`set_tray_badge`]), a dot is drawn over whichever icon is current
+//! ([`badge_rgba`]); it goes when the count is back to zero.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -73,26 +77,34 @@ pub fn icon_key(png: Option<&[u8]>) -> IconKey {
 #[derive(Debug)]
 pub struct TrayIconQueue {
     latest: u64,
-    /// The icon last requested; `None` when it is not known to be on the
-    /// tray (a change could not be scheduled), so the next request applies.
-    requested: Option<IconKey>,
+    /// The icon and badge last requested; `None` when it is not known to be
+    /// on the tray (a change could not be scheduled), so the next request
+    /// applies.
+    requested: Option<(IconKey, bool)>,
 }
 
 impl Default for TrayIconQueue {
-    /// The tray starts on the Breeze icon (tauri.conf.json `app.trayIcon`).
+    /// The tray starts on the Breeze icon (tauri.conf.json `app.trayIcon`), with no badge.
     fn default() -> Self {
-        Self { latest: 0, requested: Some(None) }
+        Self { latest: 0, requested: Some((None, false)) }
     }
 }
 
 impl TrayIconQueue {
-    /// The ticket for a change to `key`, or `None` when `key` is what was
-    /// requested last (nothing to decode or set).
+    /// The ticket for a change to `key` without the badge, or `None` when
+    /// that is what was requested last (nothing to decode or set).
+    #[cfg(test)]
     pub fn request(&mut self, key: IconKey) -> Option<u64> {
-        if self.requested == Some(key) {
+        self.request_badged(key, false)
+    }
+
+    /// The ticket for a change to `key` with or without the badge, or `None`
+    /// when that is what was requested last.
+    pub fn request_badged(&mut self, key: IconKey, badged: bool) -> Option<u64> {
+        if self.requested == Some((key, badged)) {
             return None;
         }
-        self.requested = Some(key);
+        self.requested = Some((key, badged));
         self.latest += 1;
         Some(self.latest)
     }
@@ -112,10 +124,60 @@ impl TrayIconQueue {
 }
 
 /// One tray per process: its change queue.
-static QUEUE: Mutex<TrayIconQueue> = Mutex::new(TrayIconQueue { latest: 0, requested: Some(None) });
+static QUEUE: Mutex<TrayIconQueue> = Mutex::new(TrayIconQueue { latest: 0, requested: Some((None, false)) });
 
 fn queue() -> std::sync::MutexGuard<'static, TrayIconQueue> {
     QUEUE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// What the tray should show: the synced PNG (`None` = the Breeze icon) and
+/// whether the unread badge is on. Both setters change one half and apply the
+/// pair, so the badge always sits on the current icon.
+struct Wanted {
+    png: Option<Vec<u8>>,
+    badged: bool,
+}
+
+static WANTED: Mutex<Wanted> = Mutex::new(Wanted { png: None, badged: false });
+
+fn wanted() -> std::sync::MutexGuard<'static, Wanted> {
+    WANTED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The badge fill (red) and its ring (white): the ring separates the dot from
+/// a dark menu bar or a dark partner icon, the fill from a light one.
+pub const BADGE_FILL: [u8; 4] = [0xE5, 0x48, 0x4D, 0xFF];
+pub const BADGE_RING: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
+
+/// Draw the unread badge into an RGBA buffer of `width` x `height`: a filled
+/// dot with a contrasting ring, inside the top-right quarter. A buffer whose
+/// length does not match the size is left as it is.
+pub fn badge_rgba(rgba: &mut [u8], width: u32, height: u32) {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
+        return;
+    }
+    let side = w.min(h) as f32;
+    // The quarter is x in [w/2, w), y in [0, h/2); the dot's outer edge stays
+    // inside it with a margin.
+    let (cx, cy) = (w as f32 * 0.75, h as f32 * 0.25);
+    let outer = side * 0.22;
+    let inner = outer - (side / 16.0).max(1.0);
+    for y in 0..h / 2 {
+        for x in w / 2..w {
+            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+            let d = (dx * dx + dy * dy).sqrt();
+            let colour = if d < inner {
+                BADGE_FILL
+            } else if d < outer {
+                BADGE_RING
+            } else {
+                continue;
+            };
+            let at = (y * w + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&colour);
+        }
+    }
 }
 
 /// Why an icon was refused. The log line names the variant, never the bytes.
@@ -233,8 +295,9 @@ fn icon_for_frame(icon: Option<&PromptTrayIcon>) -> Option<TrayImage> {
 /// The image to set and its template flag: a custom icon in full colour
 /// (`false`), or, for `None` or a PNG that fails [`decode_png`], the Breeze
 /// icon as a template image (`true`), so macOS tints it for a light or dark
-/// menu bar.
-fn tray_image(png: Option<&[u8]>) -> (tauri::image::Image<'static>, bool) {
+/// menu bar. With `badged`, the unread dot is drawn over it and the image
+/// keeps its colours (a template image would drop the dot's).
+fn tray_image(png: Option<&[u8]>, badged: bool) -> (tauri::image::Image<'static>, bool) {
     let custom = png.and_then(|p| match decode_png(p) {
         Ok(img) => Some(img),
         Err(why) => {
@@ -242,17 +305,41 @@ fn tray_image(png: Option<&[u8]>) -> (tauri::image::Image<'static>, bool) {
             None
         }
     });
-    match custom {
+    let (image, template) = match custom {
         Some(img) => (tauri::image::Image::new_owned(img.rgba, img.side, img.side), false),
         None => (tauri::include_image!("icons/icon.png"), true),
+    };
+    if !badged {
+        return (image, template);
     }
+    let (width, height) = (image.width(), image.height());
+    let mut rgba = image.rgba().to_vec();
+    badge_rgba(&mut rgba, width, height);
+    (tauri::image::Image::new_owned(rgba, width, height), false)
 }
 
 /// Set the tray icon to `png` (`None` = the Breeze icon). Returns at once: the
 /// decode and the set run on the main thread, in request order, and only the
 /// latest request is applied. An unchanged icon is skipped.
 pub fn apply_tray_icon(app: &AppHandle, png: Option<&[u8]>) {
-    let Some(ticket) = queue().request(icon_key(png)) else { return };
+    let mut w = wanted();
+    w.png = png.map(<[u8]>::to_vec);
+    schedule(app, &w);
+}
+
+/// Show or clear the unread badge over the current icon (W08 Task 35).
+pub fn set_tray_badge(app: &AppHandle, badged: bool) {
+    let mut w = wanted();
+    w.badged = badged;
+    schedule(app, &w);
+}
+
+/// Number and schedule the change to `w`. Called with `WANTED` held, so two
+/// setters racing take their tickets in the order they changed it and the
+/// later ticket carries both halves.
+fn schedule(app: &AppHandle, w: &Wanted) {
+    let (png, badged) = (w.png.as_deref(), w.badged);
+    let Some(ticket) = queue().request_badged(icon_key(png), badged) else { return };
     let png = png.map(<[u8]>::to_vec);
     let handle = app.clone();
     let scheduled = app.run_on_main_thread(move || {
@@ -260,7 +347,7 @@ pub fn apply_tray_icon(app: &AppHandle, png: Option<&[u8]>) {
             return;
         }
         let Some(tray) = handle.tray_by_id(TRAY_ID) else { return };
-        let (image, template) = tray_image(png.as_deref());
+        let (image, template) = tray_image(png.as_deref(), badged);
         if let Err(e) = tray.set_icon_with_as_template(Some(image), template) {
             eprintln!("[helper] Failed to set the tray icon: {e}");
         }
@@ -633,13 +720,13 @@ mod tests {
 
     #[test]
     fn tray_image_sets_the_template_flag_for_the_breeze_icon_only() {
-        let (custom, template) = tray_image(Some(&rgba_png(64)));
+        let (custom, template) = tray_image(Some(&rgba_png(64)), false);
         assert!(!template, "a partner icon is drawn in its own colours");
         assert_eq!((custom.width(), custom.height()), (64, 64));
-        let (breeze, template) = tray_image(None);
+        let (breeze, template) = tray_image(None, false);
         assert!(template, "the Breeze icon is a template image");
         assert_eq!((breeze.width(), breeze.height()), (512, 512));
-        let (refused, template) = tray_image(Some(b"not a png"));
+        let (refused, template) = tray_image(Some(b"not a png"), false);
         assert!(template);
         assert_eq!(refused.rgba(), breeze.rgba(), "a refused icon falls back to the Breeze icon");
     }
@@ -664,6 +751,91 @@ mod tests {
         assert!(q.request(icon_key(None)).is_some());
         assert_eq!(icon_key(Some(&a)), icon_key(Some(&a.clone())));
         assert_ne!(icon_key(Some(&a)), icon_key(None));
+    }
+
+    fn changed_pixels(before: &[u8], after: &[u8], side: u32) -> Vec<(u32, u32)> {
+        (0..side * side)
+            .filter(|i| before[*i as usize * 4..*i as usize * 4 + 4] != after[*i as usize * 4..*i as usize * 4 + 4])
+            .map(|i| (i % side, i / side))
+            .collect()
+    }
+
+    #[test]
+    fn badge_rgba_marks_only_the_top_right_quarter() {
+        for side in [64u32, 65, 512] {
+            let before = vec![0u8; (side * side * 4) as usize];
+            let mut after = before.clone();
+            badge_rgba(&mut after, side, side);
+            let changed = changed_pixels(&before, &after, side);
+            assert!(changed.len() as u32 > side * side / 40, "a visible dot at {side}px");
+            for (x, y) in changed {
+                assert!(x >= side / 2 && y < side / 2, "({x},{y}) is outside the top-right quarter at {side}px");
+            }
+            let centre = ((side / 4) * side + side * 3 / 4) as usize * 4;
+            assert_eq!(&after[centre..centre + 4], &BADGE_FILL, "the dot is filled");
+        }
+    }
+
+    // The ring contrasts with the fill, so the dot reads on light and on dark
+    // menu bars and over any partner icon.
+    #[test]
+    fn badge_has_a_contrasting_ring_over_light_and_dark_icons() {
+        let luminance = |p: &[u8; 4]| 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32;
+        assert!((luminance(&BADGE_RING) - luminance(&BADGE_FILL)).abs() > 100.0);
+        for background in [[255u8, 255, 255, 255], [0, 0, 0, 255]] {
+            let side = 64u32;
+            let before: Vec<u8> = background.iter().copied().cycle().take((side * side * 4) as usize).collect();
+            let mut after = before.clone();
+            badge_rgba(&mut after, side, side);
+            let px = |x: u32, y: u32| -> [u8; 4] { after[((y * side + x) * 4) as usize..][..4].try_into().unwrap() };
+            let fill = (0..side).flat_map(|y| (0..side).map(move |x| (x, y))).filter(|&(x, y)| px(x, y) == BADGE_FILL).count();
+            let ring = (0..side).flat_map(|y| (0..side).map(move |x| (x, y))).filter(|&(x, y)| px(x, y) == BADGE_RING).count();
+            assert!(fill > 0 && ring > 0, "fill and ring both drawn over {background:?}");
+            // Walking out from the centre: fill, then ring, then the icon.
+            let (cx, cy) = (side * 3 / 4, side / 4);
+            let row: Vec<[u8; 4]> = (cx..side).map(|x| px(x, cy)).collect();
+            let first_ring = row.iter().position(|p| *p == BADGE_RING).expect("a ring to the right of the centre");
+            assert!(row[..first_ring].iter().all(|p| *p == BADGE_FILL));
+        }
+    }
+
+    #[test]
+    fn badge_rgba_ignores_a_buffer_that_does_not_match_its_size() {
+        let mut short = vec![7u8; 10];
+        badge_rgba(&mut short, 64, 64);
+        assert_eq!(short, vec![7u8; 10]);
+        let mut empty: Vec<u8> = Vec::new();
+        badge_rgba(&mut empty, 0, 0);
+        let mut tiny = vec![0u8; 4];
+        badge_rgba(&mut tiny, 1, 1);
+    }
+
+    #[test]
+    fn tray_image_composes_the_badge_over_the_current_icon() {
+        for png in [None, Some(rgba_png(64))] {
+            let (plain, plain_template) = tray_image(png.as_deref(), false);
+            let (badged, badged_template) = tray_image(png.as_deref(), true);
+            assert_eq!((plain.width(), plain.height()), (badged.width(), badged.height()));
+            assert_ne!(plain.rgba(), badged.rgba(), "the badge is drawn");
+            let mut expected = plain.rgba().to_vec();
+            badge_rgba(&mut expected, plain.width(), plain.height());
+            assert_eq!(badged.rgba(), &expected[..], "the badge over the same icon");
+            // A badged icon keeps its colours: a template image would drop the red dot.
+            assert!(!badged_template);
+            assert_eq!(plain_template, png.is_none());
+        }
+    }
+
+    #[test]
+    fn tray_icon_queue_treats_the_badge_as_a_change() {
+        let a = rgba_png(64);
+        let mut q = TrayIconQueue::default();
+        assert_eq!(q.request_badged(icon_key(None), false), None, "the tray starts plain");
+        let on = q.request_badged(icon_key(None), true).expect("the badge appears");
+        assert_eq!(q.request_badged(icon_key(None), true), None, "unchanged");
+        let icon = q.request_badged(icon_key(Some(&a)), true).expect("a new icon keeps the badge");
+        let off = q.request_badged(icon_key(Some(&a)), false).expect("the badge goes");
+        assert!(on < icon && icon < off && q.is_current(off));
     }
 
     #[test]

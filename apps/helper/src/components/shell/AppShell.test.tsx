@@ -264,6 +264,24 @@ describe('tray events', () => {
     resetCapabilitiesForTests();
   });
 
+  it('show-requests (tray "My requests", a click on a reply notice) opens the Requests tab', async () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    expect(handlers.has('requests-unread-updated')).toBe(true);
+    act(() => handlers.get('show-requests')!());
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  it('does not follow the unread count while requests are off', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    expect(handlers.has('requests-unread-updated')).toBe(false);
+  });
+
   it('show-notifications opens the notifications list', async () => {
     promptList.entries = [{ promptId: 'notice:a:1' }];
     render(<AppShell />);
