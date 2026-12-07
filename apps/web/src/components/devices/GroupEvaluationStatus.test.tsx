@@ -61,6 +61,21 @@ describe('GroupEvaluationStatus', () => {
     expect(screen.getByTestId('group-refresh-g')).toBeDisabled();
   });
 
+  it('announces the final status when a Refresh has finished', () => {
+    render(<GroupEvaluationStatus groupId="g" ownerScope="organization" evaluation={{ state: 'current', evaluatedAt: LATER, failedOrgs: 0 }} onRefresh={vi.fn()} refreshOutcome="evaluated" />);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      i18n.t('devices:groupEvaluation.evaluated', { time: formatDateTime(LATER) }),
+    );
+  });
+
+  it('shows and announces that the evaluation is still queued when the wait runs out', () => {
+    render(<GroupEvaluationStatus groupId="g" ownerScope="organization" evaluation={{ state: 'pending', evaluatedAt: EVALUATED_AT, failedOrgs: 0 }} onRefresh={vi.fn()} refreshOutcome="timedOut" />);
+    const note = screen.getByTestId('group-refresh-timeout-g');
+    expect(note).toHaveTextContent(i18n.t('devices:groupEvaluation.stillQueued'));
+    expect(note).toBeVisible();
+    expect(screen.getByRole('status')).toContainElement(note);
+  });
+
   it('shows the retry time after a rate-limited Refresh', () => {
     render(<GroupEvaluationStatus groupId="g" ownerScope="organization" evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0 }} onRefresh={vi.fn()} retryAfterSeconds={42} />);
     expect(screen.getByTestId('group-refresh-retry-g')).toHaveTextContent(i18n.t('devices:groupEvaluation.retryAfter', { count: 42 }));
@@ -95,6 +110,7 @@ describe('useGroupRefresh', () => {
     expect(reads).toBe(2);
     expect(onEvaluated).toHaveBeenCalledWith('g');
     expect(result.current.refreshingIds.has('g')).toBe(false);
+    expect(result.current.refreshOutcomes.g).toBe('evaluated');
     await act(async () => { await vi.advanceTimersByTimeAsync(GROUP_REFRESH_POLL_INTERVAL_MS * 3); });
     expect(reads).toBe(2);
   });
@@ -115,6 +131,62 @@ describe('useGroupRefresh', () => {
     expect(result.current.refreshingIds.has('g')).toBe(false);
     // The list is re-read once more so it shows what the server has.
     expect(onEvaluated).toHaveBeenCalledWith('g');
+    expect(result.current.refreshOutcomes.g).toBe('timedOut');
+  });
+
+  it('clears the outcome of the previous Refresh when Refresh starts again', async () => {
+    vi.useFakeTimers();
+    mockFetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') return response({ data: {} }, 202);
+      return response({ data: { id: 'g', evaluation: { state: 'pending', evaluatedAt: EVALUATED_AT, failedOrgs: 0 } } });
+    });
+    const { result } = renderHook(() => useGroupRefresh(vi.fn()));
+    await act(async () => { await result.current.refresh(group); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(GROUP_REFRESH_POLL_TIMEOUT_MS); });
+    expect(result.current.refreshOutcomes.g).toBe('timedOut');
+    await act(async () => { await result.current.refresh(group); });
+    expect(result.current.refreshOutcomes.g).toBeUndefined();
+  });
+
+  it('stops polling when unmounted mid-wait', async () => {
+    vi.useFakeTimers();
+    mockFetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') return response({ data: {} }, 202);
+      return response({ data: { id: 'g', evaluation: { state: 'pending', evaluatedAt: EVALUATED_AT, failedOrgs: 0 } } });
+    });
+    const onEvaluated = vi.fn();
+    const { result, unmount } = renderHook(() => useGroupRefresh(onEvaluated));
+    await act(async () => { await result.current.refresh(group); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(GROUP_REFRESH_POLL_INTERVAL_MS); });
+    const calls = mockFetch.mock.calls.length;
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(GROUP_REFRESH_POLL_TIMEOUT_MS * 2);
+    expect(mockFetch.mock.calls.length).toBe(calls);
+    expect(onEvaluated).not.toHaveBeenCalled();
+  });
+
+  it('starts no polling when unmounted while the Refresh request is in flight', async () => {
+    vi.useFakeTimers();
+    let answer!: (value: Response) => void;
+    mockFetch.mockImplementation((_url, init) => {
+      if (init?.method === 'POST') return new Promise<Response>((resolve) => { answer = resolve; });
+      return Promise.resolve(response({ data: { id: 'g', evaluation: { state: 'current', evaluatedAt: LATER, failedOrgs: 0 } } }));
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onEvaluated = vi.fn();
+    const { result, unmount } = renderHook(() => useGroupRefresh(onEvaluated));
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.refresh(group); });
+    unmount();
+    answer(response({ data: {} }, 202));
+    await pending;
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(GROUP_REFRESH_POLL_TIMEOUT_MS * 2);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(onEvaluated).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it('keeps the retry time from a 429 and does not toast it', async () => {

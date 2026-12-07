@@ -31,6 +31,12 @@ const MAX_REREADS = GROUP_REFRESH_POLL_TIMEOUT_MS / GROUP_REFRESH_POLL_INTERVAL_
 const RATE_LIMITED = "GROUP_REFRESH_RATE_LIMITED";
 
 /**
+ * How the last Refresh ended: the evaluated time moved, or the 2-minute wait
+ * ran out with the evaluation still queued.
+ */
+export type GroupRefreshOutcome = "evaluated" | "timedOut";
+
+/**
  * An organization group with no rule in effect (static, or dynamic with no
  * rule) has nothing to evaluate: the API answers `current` with no time.
  */
@@ -46,6 +52,8 @@ export interface GroupEvaluationStatusProps {
   refreshing?: boolean;
   /** Seconds until Refresh is accepted again, after a rate-limited Refresh. */
   retryAfterSeconds?: number | null;
+  /** How the last Refresh ended; announced in the live region. */
+  refreshOutcome?: GroupRefreshOutcome;
 }
 
 export function GroupEvaluationStatus({
@@ -55,6 +63,7 @@ export function GroupEvaluationStatus({
   onRefresh,
   refreshing = false,
   retryAfterSeconds,
+  refreshOutcome,
 }: GroupEvaluationStatusProps) {
   const { t } = useTranslation("devices");
   if (groupHasNothingToEvaluate(ownerScope, evaluation)) return null;
@@ -105,6 +114,12 @@ export function GroupEvaluationStatus({
       {/* Always rendered so screen readers announce what appears in it. */}
       <div role="status" aria-live="polite">
         {refreshing && <span className="sr-only">{t("groupEvaluation.evaluating")}</span>}
+        {!refreshing && refreshOutcome === "evaluated" && <span className="sr-only">{text}</span>}
+        {!refreshing && refreshOutcome === "timedOut" && (
+          <p data-testid={`group-refresh-timeout-${groupId}`} className="mt-1">
+            {t("groupEvaluation.stillQueued")}
+          </p>
+        )}
         {retryAfterSeconds != null && retryAfterSeconds > 0 && (
           <p data-testid={`group-refresh-retry-${groupId}`} className="mt-1">
             {t("groupEvaluation.retryAfter", { count: retryAfterSeconds })}
@@ -120,12 +135,13 @@ type RefreshableGroup = { id: string; evaluation?: GroupEvaluation | null };
 /**
  * Refresh for any number of groups. `onEvaluated(groupId)` runs when the
  * group's evaluated time moves, or when the re-reads give up after 2 minutes,
- * so the caller re-reads its list either way.
+ * so the caller re-reads its list either way; `refreshOutcomes` says which.
  */
 export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
   const { t } = useTranslation("devices");
   const [refreshingIds, setRefreshingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [retryAfterSeconds, setRetryAfterSeconds] = useState<Readonly<Record<string, number>>>({});
+  const [refreshOutcomes, setRefreshOutcomes] = useState<Readonly<Record<string, GroupRefreshOutcome>>>({});
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const mounted = useRef(true);
   const onEvaluatedRef = useRef(onEvaluated);
@@ -142,6 +158,8 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
   }, []);
 
   const setTimer = (key: string, run: () => void, ms: number) => {
+    // An unmount while a request was in flight: start nothing new.
+    if (!mounted.current) return;
     const existing = timers.current.get(key);
     if (existing) clearTimeout(existing);
     timers.current.set(key, setTimeout(() => {
@@ -167,6 +185,15 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
     return { ...prev, [groupId]: seconds };
   });
 
+  const setOutcome = (groupId: string, outcome: GroupRefreshOutcome | null) => setRefreshOutcomes((prev) => {
+    if (outcome === null) {
+      if (!(groupId in prev)) return prev;
+      const { [groupId]: _removed, ...rest } = prev;
+      return rest;
+    }
+    return { ...prev, [groupId]: outcome };
+  });
+
   const reread = (groupId: string, baseline: string | null, attempt: number) => {
     setTimer(`poll:${groupId}`, async () => {
       let evaluation: GroupEvaluation | null = null;
@@ -183,6 +210,7 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
       const evaluated = evaluation !== null && evaluation.state !== "pending" && evaluation.evaluatedAt !== baseline;
       if (evaluated || attempt >= MAX_REREADS) {
         setRefreshing(groupId, false);
+        setOutcome(groupId, evaluated ? "evaluated" : "timedOut");
         onEvaluatedRef.current(groupId);
         return;
       }
@@ -193,6 +221,7 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
   const refresh = useCallback(async (group: RefreshableGroup) => {
     const groupId = group.id;
     setRetry(groupId, null);
+    setOutcome(groupId, null);
     setRefreshing(groupId, true);
     try {
       await runAction({
@@ -204,6 +233,7 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
         suppressErrorToast: (status, code) => status === 429 && code === RATE_LIMITED,
       });
     } catch (err) {
+      if (!mounted.current) return;
       setRefreshing(groupId, false);
       if (err instanceof ActionError && err.status === 429) {
         const body = err.body as { retryAfterSeconds?: unknown } | undefined;
@@ -216,10 +246,11 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
       // Every other failure was toasted by runAction (a 503 with the server's message).
       return;
     }
+    if (!mounted.current) return;
     reread(groupId, group.evaluation?.evaluatedAt ?? null, 1);
     // The timers and setters are stable refs; `t` is the only input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t]);
 
-  return { refresh, refreshingIds, retryAfterSeconds };
+  return { refresh, refreshingIds, retryAfterSeconds, refreshOutcomes };
 }

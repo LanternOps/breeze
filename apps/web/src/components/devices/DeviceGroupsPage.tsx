@@ -302,7 +302,7 @@ export default function DeviceGroupsPage() {
       // The list on screen stays; the next full load shows any error.
     }
   }, []);
-  const { refresh: refreshGroup, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reloadGroupsQuietly());
+  const { refresh: refreshGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
 
   const fetchDevices = useCallback(async () => {
     try {
@@ -982,6 +982,7 @@ export default function DeviceGroupsPage() {
                             onRefresh={canRefresh ? () => void refreshGroup(group) : undefined}
                             refreshing={refreshingIds.has(group.id)}
                             retryAfterSeconds={retryAfterSeconds[group.id]}
+                            refreshOutcome={refreshOutcomes[group.id]}
                           />
                         )}
                       </div>

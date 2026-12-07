@@ -5492,6 +5492,7 @@
     "evaluating": "Evaluando…",
     "refresh": "Actualizar",
     "refreshFailed": "No se pudo actualizar el grupo",
+    "stillQueued": "Todavía en cola. Vuelve a revisar en breve.",
     "retryAfter_one": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundo.",
     "retryAfter_other": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundos."
   },

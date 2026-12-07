@@ -5492,6 +5492,7 @@
     "evaluating": "Evaluating…",
     "refresh": "Refresh",
     "refreshFailed": "Could not refresh the group",
+    "stillQueued": "Still queued. Check back shortly.",
     "retryAfter_one": "Refreshed less than a minute ago. Try again in {{count}} second.",
     "retryAfter_other": "Refreshed less than a minute ago. Try again in {{count}} seconds."
   },

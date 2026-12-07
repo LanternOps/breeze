@@ -5492,6 +5492,7 @@
     "evaluating": "Wird ausgewertet…",
     "refresh": "Aktualisieren",
     "refreshFailed": "Die Gruppe konnte nicht aktualisiert werden",
+    "stillQueued": "Noch in der Warteschlange. Sehen Sie in Kürze wieder nach.",
     "retryAfter_one": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunde erneut.",
     "retryAfter_other": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunden erneut."
   },
