@@ -655,7 +655,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
 
     discardDraft: () => {
       writeJson(REQUEST_DRAFT_KEY, null);
-      set({ draft: emptyDraft(), sendError: null });
+      set({ draft: emptyDraft(), sendError: null, draftImage: null });
     },
 
     send: async () => {
