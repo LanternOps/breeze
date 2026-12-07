@@ -6,7 +6,8 @@
  * Sessions are scoped to the device (no user ID required).
  */
 
-import { Hono, type MiddlewareHandler } from 'hono';
+import type { HelperAiStreamEvent } from '@breeze/shared/types/ai';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { streamSSE } from 'hono/streaming';
@@ -14,6 +15,8 @@ import { eq, and, desc, sql, asc } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import { aiSessions, aiMessages, deviceHardware, devices } from '../../db/schema';
 import { streamingSessionManager } from '../../services/streamingSessionManager';
+import { createProposeRequestTool } from '../../services/assistRequests/proposeTool';
+import { resolvePromptIdentity } from '../../services/promptIdentity';
 import { buildHelperSystemPrompt } from '../../services/helperAiAgent';
 import {
   clientToolsSchema,
@@ -26,7 +29,7 @@ import {
   CLIENT_DECLARED_MCP_SERVER_NAME,
   type ClientToolDeclaration,
 } from '../../services/clientSessionTools';
-import { getHelperAllowedMcpToolNames, getHelperAllowedTools, type HelperPermissionLevel } from '../../services/helperToolFilter';
+import { getHelperAllowedMcpToolNames, getHelperAllowedTools, helperDisplayToolAllowed, type HelperPermissionLevel } from '../../services/helperToolFilter';
 import { createBreezeMcpServer } from '../../services/aiAgentSdkTools';
 import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { sanitizeUserMessage } from '../../services/aiInputSanitizer';
@@ -36,13 +39,13 @@ import { checkBudgetDetailed, checkSystemAiRateLimit } from '../../services/aiCo
 import { aiDenialClientCode, type AiDenialClientCode } from '../../services/aiDenialCode';
 import { getEffectiveAiBudget } from '../../services/effectiveSettings';
 import { getRedis, rateLimiter } from '../../services';
-import { createSessionPreToolUse, createSessionPostToolUse, settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
+import { settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
 import { helperRequestRoutes } from './requests';
 import { assistRequestsAvailability } from '../../services/assistRequests/availability';
 import { helperOwnedSessionConditions } from '../../services/assistRequests/access';
 import { principalRateLimitSuffix } from '../../services/helperPrincipalTokens';
 import { allowAssistPrincipal, requireAssistPrincipal } from '../../middleware/helperPrincipalAuth';
-import { helperAuth, helperDbAccessContext, type HelperDevice } from '../../middleware/helperAuth';
+import { helperAuth, helperDbAccessContext } from '../../middleware/helperAuth';
 import { toolExposureRefusal } from '../../services/aiModels/sessionToolExposure';
 import type { ActiveSession } from '../../services/streamingSessionManager';
 import { LlmUnavailableError } from '../../services/llm/llmConfigResolver';
@@ -109,36 +112,59 @@ function clientToolsFromSession(session: typeof aiSessions.$inferSelect): Client
   return Array.isArray(raw) ? (raw as ClientToolDeclaration[]) : [];
 }
 
-/**
- * A-W04 (#6151): the device-scoped Breeze server for a session without client
- * tools. Only the permission level's tools are REGISTERED (not merely
- * allow-listed), so the other ~190 definitions never ride along on the
- * model's input. No tenant tools: none are in Helper's allowlist. Helper
- * recreates its SDK session every turn, so a level change applies on the next
- * message.
- */
-function helperMcpServerFactory(level: HelperPermissionLevel) {
+/** Device and client-declared tools each keep their own server. Both bind the personal card to this turn. */
+function helperMcpServerFactory(
+  level: HelperPermissionLevel,
+  clientTools: ClientToolDeclaration[],
+  sessionId: string,
+  canPropose: (() => Promise<boolean>) | undefined,
+): NonNullable<Parameters<typeof streamingSessionManager.getOrCreate>[8]> {
   const onlyTools = new Set(getHelperAllowedTools(level));
-  return (
-    getAuth: Parameters<typeof createBreezeMcpServer>[0],
-    onPreToolUse: Parameters<typeof createBreezeMcpServer>[1],
-    onPostToolUse: Parameters<typeof createBreezeMcpServer>[2],
-    getSession: Parameters<typeof createBreezeMcpServer>[3],
-  ) => ({
-    server: createBreezeMcpServer(getAuth, onPreToolUse, onPostToolUse, getSession, [], { onlyTools }),
-    name: 'breeze',
+  return (getAuth, onPreToolUse, onPostToolUse, getSession) => {
+    const proposal = canPropose ? createProposeRequestTool(sessionId, async () => {
+      const session = getSession();
+      const permitted = await canPropose();
+      return permitted && session.state === 'processing' && streamingSessionManager.get(sessionId) === session
+        && helperDisplayToolAllowed('propose_request', session.allowedTools);
+    }, event => getSession().eventBus.publish(event)) : undefined;
+    if (clientTools.length) {
+      return {
+        name: CLIENT_DECLARED_MCP_SERVER_NAME,
+        server: createClientDeclaredMcpServer(clientTools, (toolName, input, sdkToolUseId) =>
+          dispatchClientDeclaredTool(getSession(), toolName, input, sdkToolUseId), proposal),
+      };
+    }
+    return {
+      name: 'breeze',
+      server: createBreezeMcpServer(getAuth, onPreToolUse, onPostToolUse, getSession, [], {
+        onlyTools, helperRequestProposal: proposal,
+      }),
+    };
+  };
+}
+
+async function helperChatPrompt(c: Context, permissionLevel: HelperPermissionLevel, hasClientTools: boolean) {
+  const device = c.get('helperDevice');
+  const identity = await resolvePromptIdentity(device.orgId);
+  const requestsAvailable = Boolean(c.get('helperCanProposeRequest'));
+  const systemPrompt = buildHelperSystemPrompt({
+    hostname: device.hostname, deviceId: device.id, orgId: device.orgId, permissionLevel,
+    osType: device.osType, osVersion: device.osVersion, agentVersion: device.agentVersion,
+    hasClientTools, partnerName: identity?.partnerName, requestsAvailable,
   });
+  return { systemPrompt, requestsAvailable };
 }
 
 async function runHelperPreFlight(
   sessionId: string,
   content: string,
-  device: HelperDevice,
-  principalKey?: string,
+  c: Context,
 ): Promise<
   | { ok: true; session: typeof aiSessions.$inferSelect; sanitizedContent: string; systemPrompt: string; maxBudgetUsd: number | undefined; allowedTools: string[]; permissionLevel: HelperPermissionLevel; clientTools: ClientToolDeclaration[]; model: ResolvedModel }
   | { ok: false; error: string; status: number; code?: ResolveFailureReason; billingCode?: AiDenialClientCode }
 > {
+  const device = c.get('helperDevice');
+  const principalKey = c.get('helperPrincipal')?.principalKey;
   // Fetch session
   const [session] = await db
     .select()
@@ -233,20 +259,10 @@ async function runHelperPreFlight(
   const clientTools = clientToolsFromSession(session);
   const hasClientTools = clientTools.length > 0;
 
-  const systemPrompt = buildHelperSystemPrompt({
-    hostname: device.hostname,
-    deviceId: device.id,
-    orgId: device.orgId,
-    permissionLevel,
-    osType: device.osType,
-    osVersion: device.osVersion,
-    agentVersion: device.agentVersion,
-    hasClientTools,
-  });
-
+  const { systemPrompt, requestsAvailable } = await helperChatPrompt(c, permissionLevel, hasClientTools);
   const allowedTools = hasClientTools
-    ? clientDeclaredToolMcpNames(clientTools)
-    : getHelperAllowedMcpToolNames(permissionLevel);
+    ? clientDeclaredToolMcpNames(clientTools, requestsAvailable)
+    : getHelperAllowedMcpToolNames(permissionLevel, requestsAvailable);
 
   return { ok: true, session, sanitizedContent, systemPrompt, maxBudgetUsd: undefined, allowedTools, permissionLevel, clientTools, model };
 }
@@ -302,16 +318,7 @@ helperRoutes.post(
     const clientTools = body.clientTools ?? [];
     const hasClientTools = clientTools.length > 0;
 
-    const systemPrompt = buildHelperSystemPrompt({
-      hostname: device.hostname,
-      deviceId: device.id,
-      orgId: device.orgId,
-      permissionLevel,
-      osType: device.osType,
-      osVersion: device.osVersion,
-      agentVersion: device.agentVersion,
-      hasClientTools,
-    });
+    const { systemPrompt } = await helperChatPrompt(c, permissionLevel, hasClientTools);
 
     // #6473 — mirrors createSession in services/aiAgent.ts: without this,
     // Helper-originated sessions also fell back to the ai_sessions schema
@@ -388,7 +395,7 @@ helperRoutes.post(
       runOutsideDbContext(() => withDbAccessContext(helperDbContext, fn));
 
     // Pre-flight checks
-    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, device, c.get('helperPrincipal')?.principalKey));
+    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, c));
     if (!preflight.ok) {
       if (preflight.code) {
         return c.json({ error: preflight.error, code: preflight.code, recoverable: true }, preflight.status as 409);
@@ -402,22 +409,7 @@ helperRoutes.post(
     const { session: dbSession, sanitizedContent, systemPrompt, allowedTools, permissionLevel, clientTools, model } = preflight;
     const binding = turnBindingFrom(model);
 
-    // When the session declared client tools, build the generic client-declared
-    // MCP server: each model tool call publishes `client_tool_request` and parks
-    // a resolver until the helper posts to /tool-results. Sessions without
-    // declarations pass no factory and keep the built-in device MCP path.
-    const mcpServerFactory = clientTools.length > 0
-      ? (
-          _getAuth: unknown,
-          _onPreToolUse: unknown,
-          _onPostToolUse: unknown,
-          getSession: () => ActiveSession,
-        ) => ({
-          server: createClientDeclaredMcpServer(clientTools, (toolName, input, sdkToolUseId) =>
-            dispatchClientDeclaredTool(getSession(), toolName, input, sdkToolUseId)),
-          name: CLIENT_DECLARED_MCP_SERVER_NAME,
-        })
-      : helperMcpServerFactory(permissionLevel);
+    const mcpServerFactory = helperMcpServerFactory(permissionLevel, clientTools, sessionId, c.get('helperCanProposeRequest'));
 
     const priorSession = streamingSessionManager.get(sessionId);
     if (priorSession?.state === 'processing') {
@@ -465,7 +457,7 @@ helperRoutes.post(
     const subscriptionId = crypto.randomUUID();
     let subscribedSession: ActiveSession | null = null;
     const dispatch = await inRequestDb(async (): Promise<
-      | { kind: 'dispatched'; activeSession: ActiveSession; events: ReturnType<ActiveSession['eventBus']['subscribe']> }
+      | { kind: 'dispatched'; activeSession: ActiveSession; events: AsyncIterable<HelperAiStreamEvent> }
       | { kind: 'refused'; response: Response }
       | { kind: 'failed'; error: unknown }
     > => {
@@ -486,7 +478,7 @@ helperRoutes.post(
           reservedMaxBudgetUsd,
           model,
           allowedTools,
-          mcpServerFactory as Parameters<typeof streamingSessionManager.getOrCreate>[8],
+          mcpServerFactory,
           // Device-initiated: the ledger attributes no Breeze user. #11395: the
           // per-level factory registers the Breeze registry, so a tool profile
           // narrows it; client-declared tools are the client's own set.
@@ -538,7 +530,7 @@ helperRoutes.post(
       // Subscribe BEFORE the turn is pushed: the session event bus has no
       // replay, and a fast transport can publish the turn's events (even its
       // error and done) before the SSE callback below would run (#7783).
-      const events = activeSession.eventBus.subscribe(subscriptionId);
+      const events = activeSession.eventBus.subscribe(subscriptionId, 'helper');
       subscribedSession = activeSession;
       activeSession.inputController.pushMessage(sanitizedContent);
       streamingSessionManager.startTurnTimeout(activeSession);

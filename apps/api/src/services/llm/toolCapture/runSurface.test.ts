@@ -74,14 +74,19 @@ describe('runSurfaceCapture', () => {
       const expected = buildHelperSystemPrompt({ ...HELPER_CAPTURE_FIXTURE, permissionLevel });
       // Every capability in the builder is gated by this list. Check the whole
       // list (including tools with no prose capability) against SDK permissions.
-      for (const tool of getHelperAllowedTools(permissionLevel)) {
+      for (const tool of getHelperAllowedTools(permissionLevel, HELPER_CAPTURE_FIXTURE.requestsAvailable)) {
         expect(surface.allowedTools, `${surface.id}: ${tool}`).toContain(`mcp__breeze__${tool}`);
       }
       expect(expected).toContain('## Your Capabilities');
       expect(getCaptureSystemPrompt(surface)).toBe(expected);
       expect(getCaptureSystemPrompt(surface)).not.toContain('## Available Tools by Domain');
       queryMock.mockReturnValueOnce(messages([]));
-      await runSurfaceCapture({ ...baseOpts, surface });
+      const capture = await runSurfaceCapture({ ...baseOpts, surface });
+      expect(capture.registeredToolNames).toContain('propose_request');
+      const registry = queryMock.mock.lastCall![0].options.mcpServers.breeze.instance._registeredTools;
+      expect(registry.propose_request).toBeDefined();
+      const result = await registry.propose_request.handler({ subject: 'Printer', summary: 'Offline' }, {});
+      expect(result.isError).toBe(true);
       expect(queryMock.mock.lastCall![0].options.systemPrompt).toBe(expected);
     },
   );

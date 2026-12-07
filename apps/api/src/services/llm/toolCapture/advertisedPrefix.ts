@@ -162,6 +162,7 @@ export function advertisedRequestForFacts(
     .filter((t) => !constrained || session.keepsExtra(t.name));
   const onlyTools = kind === 'chat' ? session.onlyTools : surface.onlyTools;
   const tools = breezeServerTools(deny, denyPreToolUse, undefined, undefined, tenantTools, {
+    helperRequestProposal: surface.helperRequestProposal,
     ...(onlyTools ? { onlyTools } : {}),
     ...(constrained ? { toolExposure: exposure } : {}),
     ...(opts.toolExamples ? { toolExamples: opts.toolExamples } : {}),

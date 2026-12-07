@@ -60,3 +60,31 @@ it('extension helper auth keeps its own credential surface', async () => {
   expect((await extension.request('/probe', { headers })).status).toBe(401);
   expect(live).not.toHaveBeenCalled();
 });
+
+it('checks the current partner mode and verified owner when a personal chat turn displays a card', async () => {
+  vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+  vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+  try {
+    settings.mockResolvedValue({ enabled: true, showRequestSupport: true });
+    const probe = new Hono().use('*', async (c, next) => {
+      c.set('allowAssistPrincipal', true);
+      await next();
+    }).use('*', helperAuth).post('/helper/chat/sessions/:id/messages', async c => {
+      const canDisplay = c.get('helperCanProposeRequest');
+      expect(c.get('helperDevice').serviceManagementMode).toBe('native');
+      expect(await canDisplay?.()).toBe(true);
+      expect(settings).toHaveBeenLastCalledWith('device', 'org', {
+        skipCacheRead: true, skipCacheWrite: true, revokeOnDisable: false,
+      });
+      settings.mockResolvedValue({ enabled: true, showRequestSupport: false });
+      expect(await canDisplay?.()).toBe(false);
+      settings.mockResolvedValue({ enabled: true, showRequestSupport: true });
+      live.mockResolvedValue(null);
+      expect(await canDisplay?.()).toBe(false);
+      return c.text('ok');
+    });
+    expect((await probe.request('/helper/chat/sessions/session/messages', { method: 'POST', headers })).status).toBe(200);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

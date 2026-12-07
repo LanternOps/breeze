@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   getHelperAllowedMcpToolNames,
   getHelperAllowedTools,
   validateHelperToolAccess,
+  helperDisplayToolAllowed,
 } from './helperToolFilter';
+import { BLOCKED_TOOLS, checkGuardrails } from './aiGuardrails';
 import { HELPER_TOOL_SCOPING } from './aiTools';
 
 describe('helperToolFilter', () => {
@@ -142,4 +144,27 @@ describe('helper governed tool sets (finding A, Phase 1)', () => {
     }
     expect(HELPER_TOOL_SCOPING.system_cleanup).toBeUndefined();
   });
+});
+
+describe.each(['basic', 'standard', 'extended'] as const)('%s personal helper', level => {
+  it('propose_request is absent when requests are unavailable', () => {
+    expect(getHelperAllowedTools(level, true)).toContain('propose_request');
+    expect(getHelperAllowedMcpToolNames(level, true)).toContain('mcp__breeze__propose_request');
+    expect(validateHelperToolAccess('propose_request', level, true)).toBeNull();
+    expect(getHelperAllowedTools(level, false)).not.toContain('propose_request');
+    expect(validateHelperToolAccess('propose_request', level, false)).toBeTruthy();
+  });
+});
+
+it('requires an offered tier-one display tool and honors the tool blocklist', () => {
+  const name = 'propose_request';
+  expect(checkGuardrails(name, {}).allowed).toBe(false);
+  expect(helperDisplayToolAllowed(name, [])).toBe(false);
+  expect(helperDisplayToolAllowed(name, ['mcp__breeze__propose_request'])).toBe(true);
+  const block = vi.spyOn(BLOCKED_TOOLS, 'has').mockReturnValue(true);
+  try {
+    expect(helperDisplayToolAllowed(name, ['mcp__breeze__propose_request'])).toBe(false);
+  } finally {
+    block.mockRestore();
+  }
 });

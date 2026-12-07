@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AiStreamEvent } from '@breeze/shared/types/ai';
+import type { AiStreamEvent, AssistRequestProposalEvent } from '@breeze/shared/types/ai';
 import {
   ATTACH_REPLAY_MAX_BYTES,
   SCREENSHOT_REPLAY_PLACEHOLDER,
@@ -46,6 +46,23 @@ describe('SessionEventBus (#9427)', () => {
     const plain = bus.subscribe('p');
     bus.publish(delta('x'));
     expect(await drain(plain, 1)).toEqual([delta('x')]);
+  });
+
+  it('delivers an Assist proposal only to live subscribers', async () => {
+    const bus = new SessionEventBus();
+    const sub = bus.subscribe('helper', 'helper');
+    const consoleStream = bus.subscribe('console');
+    const attach = bus.subscribeSequenced('attach');
+    const proposal: AssistRequestProposalEvent = {
+      type: 'request_proposal', proposalId: '045f99a4-447c-471b-8615-bab68fb31775',
+      subject: 'Printer', summary: 'Printer is offline', wantsPerson: true,
+    };
+    bus.publish(proposal);
+    bus.publish({ type: 'done' });
+    expect(await drain(sub, 2)).toEqual([proposal, { type: 'done' }]);
+    expect(await drain(consoleStream, 1)).toEqual([{ type: 'done' }]);
+    expect(await drain(attach, 1)).toEqual([{ seq: 1, event: { type: 'done' } }]);
+    expect(bus.snapshot().replay).toEqual([{ type: 'done' }]);
   });
 
   it('snapshot() covers every event of the bus so far', () => {

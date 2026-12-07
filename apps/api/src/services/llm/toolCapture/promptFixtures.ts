@@ -7,6 +7,8 @@ export const HELPER_CAPTURE_FIXTURE: Parameters<typeof buildHelperSystemPrompt>[
   deviceId: '00000000-0000-4000-8000-000000000001',
   orgId: '00000000-0000-4000-8000-000000000002',
   permissionLevel: 'basic',
+  partnerName: 'Capture Fixture Support',
+  requestsAvailable: true,
   osType: 'linux',
   osVersion: 'capture-fixture-os',
   agentVersion: '0.0.0-capture-fixture',

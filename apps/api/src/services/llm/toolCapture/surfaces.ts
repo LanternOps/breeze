@@ -1,5 +1,7 @@
 import { BREEZE_MCP_TOOL_NAMES, listChatSurfaceToolNames } from '../../aiAgentSdkTools';
 import { getHelperAllowedMcpToolNames, getHelperAllowedTools, type HelperPermissionLevel } from '../../helperToolFilter';
+import { createProposeRequestTool } from '../../assistRequests/proposeTool';
+import { HELPER_CAPTURE_FIXTURE } from './promptFixtures';
 import { resolveRunProfileLimits, resolveRunToolExposure } from '../../aiAgents/runLoop';
 import { outcomeToolsForRun, type OutcomeToolName } from '../../aiAgents/outcomeTools';
 import { buildAgentToolCatalog } from '../../aiAgents/agentToolCatalog';
@@ -21,6 +23,7 @@ export interface CaptureSurface {
   /** Exactly what the surface passes as query() allowedTools. */
   allowedTools: readonly string[];
   helperPermissionLevel?: HelperPermissionLevel;
+  helperRequestProposal?: ReturnType<typeof createProposeRequestTool>;
   /** Exactly what the surface passes as createBreezeMcpServer options.onlyTools; undefined = whole registry. */
   onlyTools?: ReadonlySet<string>;
   /** The surface's `getOrCreate` `toolSearch` opt-in; the policy still decides per host (aiToolSearchPolicy.ts). */
@@ -46,13 +49,16 @@ function helperSurface(level: HelperPermissionLevel): CaptureSurface {
   return {
     id: `helper-${level}`,
     helperPermissionLevel: level,
-    allowedTools: getHelperAllowedMcpToolNames(level),
+    allowedTools: getHelperAllowedMcpToolNames(level, HELPER_CAPTURE_FIXTURE.requestsAvailable),
+    helperRequestProposal: createProposeRequestTool('capture-session', () => false, () => {
+      throw new Error('Tool capture must only measure the proposal schema');
+    }),
     onlyTools: new Set(getHelperAllowedTools(level)),
     toolSearch: false,
     server: 'breeze',
     mcpServerName: 'breeze',
     includePartialMessages: true,
-    source: 'routes/helper/index.ts:100-121 (helperMcpServerFactory); services/helperToolFilter.ts:22-80',
+    source: 'routes/helper/index.ts:116 (helperMcpServerFactory); services/helperToolFilter.ts:89 (getHelperAllowedTools)',
   };
 }
 
