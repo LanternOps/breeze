@@ -184,10 +184,17 @@ unifiTelemetryRoutes.post('/:id/unifi-telemetry', zValidator('json', telemetrySc
   // unifi_collectors.lastPollError and rendered in the collectors UI — a
   // controller HTTP error can embed the controller API key / bearer token, so
   // redact at this trust boundary before it is enqueued.
+  //
+  // #7271: per-port PoE comes from the device-detail endpoint, which the agent
+  // reads only alongside a topology companion and in a window that rotates
+  // across polls. Derived here from the companion's presence (the schema strips
+  // any client-sent value) so the worker keeps a device's stored PoE when this
+  // poll did not visit it.
   await enqueueUnifiTelemetry({
     ...payload,
     error: redactOptionalSecretText(payload.error),
     deviceId: agent.deviceId,
+    poeDetailWindow: topologyV1 !== undefined || topologyV2 !== undefined,
   });
   return c.json({ accepted: true, ...(topology ? { topology } : {}) }, 202);
 });

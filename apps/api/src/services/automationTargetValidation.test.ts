@@ -1,8 +1,9 @@
 vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
   findPartnerOwnedGroupIds: vi.fn().mockResolvedValue([]),
+  findPartnerOwnedGroupIdsOfPartner: vi.fn().mockResolvedValue([]),
 }));
-import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
+import { findPartnerOwnedGroupIds, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
@@ -15,6 +16,7 @@ import { validateAutomationTargetConditions } from './automationTargetValidation
 const O1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const O2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const P1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const G3 = '55555555-5555-4555-8555-555555555555';
 const G1 = '11111111-1111-4111-8111-111111111111';
 const G2 = '22222222-2222-4222-8222-222222222222';
 const D1 = '33333333-3333-4333-8333-333333333333';
@@ -31,11 +33,13 @@ function queueSelect(rows: unknown[]) {
 
 beforeEach(() => {
   vi.mocked(findPartnerOwnedGroupIds).mockReset().mockResolvedValue([]);
+  vi.mocked(findPartnerOwnedGroupIdsOfPartner).mockReset().mockResolvedValue([]);
   vi.mocked(db.select).mockReset();
 });
 
 describe('validateAutomationTargetConditions', () => {
-  it.each([orgOwner, partnerOwner])('refuses partner-group targets before owner checks: %j', async (owner) => {
+  it('refuses partner-group targets on an org-owned automation before owner checks', async () => {
+    const owner = orgOwner;
     vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([G1]);
     await expect(validateAutomationTargetConditions({ owner, conditions: { type: 'groups', groupIds: [G1] } }))
       .resolves.toMatchObject({ ok: false, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [G1] });
@@ -108,15 +112,48 @@ describe('validateAutomationTargetConditions', () => {
       .resolves.toEqual({ ok: true });
   });
 
-  it('rejects groups and devices targets on a partner-wide automation, steering to all/filter', async () => {
-    const groups = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G1] } });
-    const devices = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'devices', deviceIds: [D1] } });
-    for (const r of [groups, devices]) {
-      expect(r).toMatchObject({ ok: false, code: 'INVALID_TARGET' });
+  it('rejects a devices target on a partner-wide automation, steering to all/filter', async () => {
+    const r = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'devices', deviceIds: [D1] } });
+    expect(r).toMatchObject({ ok: false, code: 'INVALID_TARGET' });
+    expect(r.ok === false && r.error).toMatch(/partner-wide/i);
+    expect(r.ok === false && r.error).toMatch(/all devices|filter/i);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  describe('a partner-wide automation with a groups target', () => {
+    it("accepts its own partner's groups, read pinned to the automation's partner", async () => {
+      vi.mocked(findPartnerOwnedGroupIdsOfPartner).mockResolvedValueOnce([G1, G2]);
+      await expect(validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G1, G2, G1] } }))
+        .resolves.toEqual({ ok: true });
+      expect(findPartnerOwnedGroupIdsOfPartner).toHaveBeenCalledWith([G1, G2], P1);
+      // The caller-pinned lookup is the org-owned refusal; it plays no part here.
+      expect(findPartnerOwnedGroupIds).not.toHaveBeenCalled();
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it("answers PARTNER_GROUP_TARGET_UNSUPPORTED for another partner's group, naming only it", async () => {
+      vi.mocked(findPartnerOwnedGroupIdsOfPartner).mockResolvedValueOnce([G1]);
+      queueSelect([]); // not an organization group the caller can see
+      const r = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G1, G3] } });
+      expect(r).toMatchObject({ ok: false, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [G3] });
+      expect(r.ok === false && r.error).toContain(G3);
+      expect(r.ok === false && r.error).not.toContain(G1);
+    });
+
+    it('refuses an organization group as before, steering to all/filter', async () => {
+      queueSelect([{ id: G2, orgId: O1 }]);
+      const r = await validateAutomationTargetConditions({ owner: partnerOwner, conditions: { type: 'groups', groupIds: [G2] } });
+      expect(r).toMatchObject({ ok: false, code: 'INVALID_TARGET', groupIds: [G2] });
       expect(r.ok === false && r.error).toMatch(/partner-wide/i);
       expect(r.ok === false && r.error).toMatch(/all devices|filter/i);
-    }
-    expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('refuses a partner-wide owner with no partner id before reading anything', async () => {
+      const r = await validateAutomationTargetConditions({ owner: { orgId: null, partnerId: null }, conditions: { type: 'groups', groupIds: [G1] } });
+      expect(r).toMatchObject({ ok: false, code: 'INVALID_TARGET' });
+      expect(findPartnerOwnedGroupIdsOfPartner).not.toHaveBeenCalled();
+      expect(db.select).not.toHaveBeenCalled();
+    });
   });
 
   it('accepts all and filter targets on a partner-wide automation', async () => {

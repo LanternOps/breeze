@@ -260,7 +260,8 @@
     "network_check": "Network check",
     "hardware_health": "Hardware health",
     "time_sync": "Time synchronization",
-    "container_image_currency": "Container image currency"
+    "container_image_currency": "Container image currency",
+    "disk_runway": "Disk projected to fill"
   },
   "fields": {
     "operator": "Comparison",
@@ -382,6 +383,10 @@
   },
   "deploy": {
     "title": "Deploy monitor",
+    "monitor": "Monitor to deploy",
+    "selectMonitor": "Select a monitor",
+    "noMonitorsForPartnerGroup": "No monitor can watch this group. A partner-wide group takes only partner-wide monitors, and there are none.",
+    "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
     "existingPolicy": "Attach to an existing configuration policy",
     "newPolicy": "Create a policy for",
     "levels": {
@@ -402,7 +407,8 @@
       "loadGroups": "Couldn't load device groups.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
-      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one."
+      "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
+      "loadMonitors": "Couldn't load monitors."
     },
     "partnerWideGroups": "All orgs (partner-wide)",
     "organizationGroups": "Organization groups"
@@ -722,6 +728,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Minimum days behind"
+      },
+      "disk_runway": {
+        "withinDays": "Projected to fill within (days)",
+        "withinDaysHint": "Checked once a day after the nightly storage forecast. Only volumes with about three weeks of recorded history and a steady trend can alert."
       }
     }
   },
@@ -739,5 +749,155 @@
     "CNAME": "CNAME (alias)",
     "TXT": "TXT (text)",
     "NS": "NS (nameserver)"
+  },
+  "printers": {
+    "pages30dPartial": "Readings do not cover the full 30 days",
+    "title": "Printers",
+    "subtitle": "Toner levels, run-out estimates and page counts across your printers.",
+    "loading": "Loading printers…",
+    "cards": {
+      "monitored": "Monitored",
+      "low": "Low supplies",
+      "runsOutSoon": "Runs out in 14 days",
+      "notReporting": "Not reporting",
+      "notMonitored": "Not monitored"
+    },
+    "tabs": {
+      "supplies": "Supplies",
+      "usage": "Usage"
+    },
+    "filters": {
+      "allSites": "All sites",
+      "allStates": "All printers",
+      "search": "Search printers",
+      "clear": "Clear filters",
+      "site": "Filter by site",
+      "state": "Filter by state"
+    },
+    "columns": {
+      "printer": "Printer",
+      "organization": "Organization",
+      "site": "Site",
+      "supplies": "Supplies",
+      "lowest": "Lowest",
+      "runsOut": "Runs out",
+      "pages30d": "Pages, 30 days",
+      "lastReading": "Last reading"
+    },
+    "state": {
+      "notMonitored": "Not monitored",
+      "noSupplyData": "No supply data",
+      "notReporting": "Not reporting",
+      "paused": "Monitoring paused",
+      "notReportingSince": "Not reporting since {{date}}"
+    },
+    "reason": {
+      "failing": "Polling is failing",
+      "noAgent": "No agent can reach it",
+      "noTemplate": "No SNMP template",
+      "assetMoved": "The device moved",
+      "neverPolled": "Not polled yet"
+    },
+    "supply": {
+      "ok": "Some remaining",
+      "unknown": "Level unknown",
+      "spaceLeft": "{{percent}} % space left",
+      "level": "{{label}}: {{percent}} % left"
+    },
+    "flags": {
+      "lowToner": "Low toner",
+      "noToner": "Out of toner"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} day",
+      "days_other": "~{{count}} days",
+      "days_many": "~{{count}} days",
+      "capped": "180+ days",
+      "basis": "{{from}} % to {{to}} % over {{days}} days",
+      "learning": "Needs at least 7 days of readings"
+    },
+    "actions": {
+      "setUp": "Set up monitoring",
+      "exportCsv": "Export CSV",
+      "retry": "Try again"
+    },
+    "empty": {
+      "noPrinters": "No printers found yet",
+      "noPrintersHint": "Run a network discovery to find printers",
+      "noMatch": "No printers match these filters"
+    },
+    "truncated": "Showing the first {{count}} printers. Pick an organization to see the rest.",
+    "error": "Could not load printers",
+    "errors": {
+      "forbidden": "You don't have access to printers in this scope."
+    },
+    "export": {
+      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest."
+    },
+    "usage": {
+      "period": {
+        "label": "Period",
+        "last30": "Last 30 days",
+        "thisMonth": "This month",
+        "lastMonth": "Last month",
+        "last90": "Last 90 days",
+        "custom": "Custom"
+      },
+      "from": "From",
+      "to": "To",
+      "pickRange": "Pick a start and end date, with the start on or before the end.",
+      "utcHint": "Days are counted in UTC.",
+      "columns": {
+        "serial": "Serial",
+        "startCount": "Start count",
+        "endCount": "End count",
+        "pages": "Pages",
+        "perDay": "Per day",
+        "replaced": "Replaced",
+        "coverage": "Coverage"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} page",
+        "pages_other": "{{formatted}} pages",
+        "pages_many": "{{formatted}} pages",
+        "printers_one": "{{formatted}} printer",
+        "printers_other": "{{formatted}} printers",
+        "printers_many": "{{formatted}} printers",
+        "replaced_one": "{{formatted}} supply replaced",
+        "replaced_other": "{{formatted}} supplies replaced",
+        "replaced_many": "{{formatted}} supplies replaced"
+      },
+      "coverage": "{{covered}} of {{days}} days",
+      "partial": "Readings begin {{date}}",
+      "break": {
+        "reset": "Counter reset on {{date}}",
+        "implausibleJump": "Counter jumped on {{date}}, not counted"
+      },
+      "empty": "No readings in this period",
+      "truncated": "Showing part of this report. Pick an organization to see the rest.",
+      "error": "Could not load the usage report"
+    },
+    "csv": {
+      "organization": "Organization",
+      "site": "Site",
+      "printer": "Printer",
+      "model": "Model",
+      "serial": "Serial number",
+      "state": "State",
+      "lowestSupply": "Lowest supply",
+      "lowestPercent": "Lowest percent",
+      "runsOutDays": "Runs out in days",
+      "pages30d": "Pages, 30 days",
+      "lifeCount": "Lifetime page count",
+      "lastReading": "Last reading",
+      "startCount": "Start count",
+      "endCount": "End count",
+      "pages": "Pages printed",
+      "pagesPerDay": "Pages per day",
+      "daysCovered": "Days with readings",
+      "partial": "Partial period",
+      "replaced": "Supplies replaced",
+      "notes": "Counter notes"
+    }
   }
 }

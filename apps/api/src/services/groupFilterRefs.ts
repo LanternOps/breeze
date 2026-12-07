@@ -1,6 +1,6 @@
 import { ERROR_CODES } from '@breeze/shared';
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 
@@ -53,24 +53,96 @@ export function findGroupFilterCycle(
   return null;
 }
 
-/** Returns the cycle path if saving `filter` on `groupId` would create one. */
-export async function findCycleForSave(
-  orgId: string,
+/** An org's dynamic group with a rule, as one save reads them. */
+export interface OrgRuleGroup {
+  id: string;
+  name: string;
+  siteId: string | null;
+  filterConditions: unknown;
+}
+
+/**
+ * The org's dynamic groups that have a rule, read once per save and shared by
+ * the cycle check and the referencing-group walk.
+ */
+export async function readOrgRuleGroups(orgId: string): Promise<OrgRuleGroup[]> {
+  return db
+    .select({ id: deviceGroups.id, name: deviceGroups.name, siteId: deviceGroups.siteId, filterConditions: deviceGroups.filterConditions })
+    .from(deviceGroups)
+    .where(and(eq(deviceGroups.orgId, orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions)));
+}
+
+/** Each group to the groups its rule references, for the groups that reference any. */
+export function groupReferenceGraph(groups: readonly OrgRuleGroup[]): Map<string, Set<string>> {
+  const graph = new Map<string, Set<string>>();
+  for (const group of groups) {
+    const refs = collectGroupRefs(group.filterConditions);
+    if (refs.size > 0) graph.set(group.id, refs);
+  }
+  return graph;
+}
+
+/** The cycle path if saving `filter` on `groupId` would create one, over the org's rules in `graph`. */
+export function findCycleInGraph(
   groupId: string,
   filter: unknown,
-): Promise<string[] | null> {
+  graph: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] | null {
   const refs = collectGroupRefs(filter);
   if (refs.size === 0) return null;
   if (refs.has(groupId)) return [groupId, groupId];
-  const rows = await db
-    .select({ id: deviceGroups.id, filterConditions: deviceGroups.filterConditions })
-    .from(deviceGroups)
-    .where(and(eq(deviceGroups.orgId, orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions)));
-  const graph = new Map<string, Set<string>>();
-  for (const r of rows) graph.set(r.id, collectGroupRefs(r.filterConditions));
   return findGroupFilterCycle(groupId, refs, graph);
 }
 
+/** Most referencing groups one save re-evaluates; a save with more is refused. */
+export const MAX_DEPENDENT_GROUP_WALK = 50;
+
+/**
+ * Every group whose rule references `groupId` through a group condition,
+ * transitively, ordered so a group comes after the groups it references
+ * within the set. `graph` maps each group to the groups its rule references.
+ * Terminates on stored reference cycles; their members are appended in walk
+ * order.
+ */
+export function orderDependentGroups(
+  groupId: string,
+  graph: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] {
+  const referencedBy = new Map<string, string[]>();
+  for (const [id, refs] of graph) {
+    for (const ref of refs) {
+      const list = referencedBy.get(ref);
+      if (list) list.push(id);
+      else referencedBy.set(ref, [id]);
+    }
+  }
+  const seen = new Set<string>([groupId]);
+  const reachable: string[] = [];
+  const queue = [groupId];
+  for (let i = 0; i < queue.length; i++) {
+    for (const next of referencedBy.get(queue[i]!) ?? []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      reachable.push(next);
+      queue.push(next);
+    }
+  }
+  const inSet = new Set(reachable);
+  const ordered: string[] = [];
+  const placed = new Set<string>();
+  // Place a group once every group it references within the set is placed.
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const id of reachable) {
+      if (placed.has(id)) continue;
+      const waiting = [...(graph.get(id) ?? [])].some((ref) => inSet.has(ref) && !placed.has(ref) && ref !== id);
+      if (!waiting) { ordered.push(id); placed.add(id); progress = true; }
+    }
+  }
+  for (const id of reachable) if (!placed.has(id)) ordered.push(id);
+  return ordered;
+}
 
 /** Partner filters cannot carry cross-group dependencies or hard-coded org ids. */
 export function partnerGroupFilterRefusal(filter: unknown): {
@@ -101,3 +173,43 @@ export async function findPartnerGroupRefs(filter: unknown): Promise<string[]> {
   }
   return findPartnerOwnedGroupIds(refs);
 }
+
+// ---------------------------------------------------------------------------
+// Time-relative rules (#13184 C5)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fields whose value changes with the clock alone: a device can join or
+ * leave a group with such a rule when nothing about it is written.
+ */
+export const TIME_RELATIVE_FIELDS = ['daysSinceLastSeen', 'daysSinceEnrolled', 'logShippingFailing'] as const;
+const TIME_RELATIVE_OPERATORS = ['withinLast', 'notWithinLast'] as const;
+
+/**
+ * Whether any condition of the rule, at any depth, compares against the
+ * current time: a `withinLast` / `notWithinLast` operator or a field in
+ * `TIME_RELATIVE_FIELDS`. The sweep (jobs/timeRelativeGroupSweep.ts) finds
+ * these groups with `TIME_RELATIVE_GROUP_SQL`, which answers the same.
+ */
+export function filterHasTimeRelativeRule(filter: unknown): boolean {
+  if (!filter || typeof filter !== 'object') return false;
+  const node = filter as FilterNode;
+  if (typeof node.field === 'string' && (TIME_RELATIVE_FIELDS as readonly string[]).includes(node.field)) return true;
+  if (typeof node.field === 'string' && typeof node.operator === 'string'
+    && (TIME_RELATIVE_OPERATORS as readonly string[]).includes(node.operator)) return true;
+  return Array.isArray(node.conditions) && node.conditions.some(filterHasTimeRelativeRule);
+}
+
+/**
+ * `filterHasTimeRelativeRule` as a predicate on `device_groups.filter_conditions`,
+ * for the sweep's discovery query. Parity with the function is proved by
+ * groupFilterRefs.timeRelative.integration.test.ts.
+ */
+export const TIME_RELATIVE_GROUP_SQL: SQL = sql.raw(`jsonb_path_exists(device_groups.filter_conditions, '${[
+  'lax $.** ? (',
+  [
+    ...TIME_RELATIVE_FIELDS.map((field) => `@.field == "${field}"`),
+    ...TIME_RELATIVE_OPERATORS.map((operator) => `(@.operator == "${operator}" && exists(@.field))`),
+  ].join(' || '),
+  ')',
+].join('')}')`);

@@ -497,6 +497,8 @@
       "confirm": "Remove"
     },
     "runScript": "Run Script",
+    "runScriptQueuedLabel": "Run script when online",
+    "runScriptQueuedHint": "{{reason}}. The script is queued and runs when the device next checks in.",
     "remoteTools": "Remote Tools",
     "reRunAgentInventoryCollectorsSo": "Collect fresh inventory now",
     "refresh": "Refresh",
@@ -1275,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidates · {{size}} reclaimable",
     "historyReclaimable": "{{size}} reclaimable",
-    "filesystemScanFinished": "Filesystem scan finished"
+    "filesystemScanFinished": "Filesystem scan finished",
+    "storageHistoryLink": "Storage history"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Search devices",
@@ -1394,7 +1397,9 @@
     "managedByPartner": "Managed by your service provider. Membership rules are not shown; you see the devices from your organization.",
     "partnerDynamicType": "Dynamic · All orgs",
     "partnerDeleteWarning": "This removes the group from every organization and deletes its policy assignments.",
-    "policyRefusedForGroup": "Nothing was applied. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Nothing was applied. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitor this group",
+    "moreActionsFor": "More actions for {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Failed to fetch hardware inventory",
@@ -1437,7 +1442,8 @@
     "partNumber": "Part Number",
     "serialNumber": "Serial",
     "emptySlot": "Empty",
-    "ratedSpeed": "rated {{speed}}"
+    "ratedSpeed": "rated {{speed}}",
+    "storageHistoryLink": "Storage history"
   },
   "deviceInfoTab": {
     "updateStuck": "Agent update to {{target}} appears stuck: {{attempts}} attempts since {{since}} and the device is still on its old version. The updater retries on every heartbeat; check the agent logs, or the device itself if it is shipping none.",
@@ -1599,11 +1605,12 @@
     "vpnState": "State",
     "vpnConnected": "Connected",
     "vpnDisconnected": "Disconnected",
+    "vpnClientRunning": "Client running",
     "detectionSource": "Detection Source",
     "agent": "Agent",
     "agentVersion": "Agent Version",
     "watchdogVersion": "Watchdog Version",
-    "helperVersion": "Helper Version",
+    "helperVersion": "Assist version",
     "status": "Status",
     "lastSeen": "Last Seen",
     "enrolled": "Enrolled",
@@ -1828,6 +1835,7 @@
     "allVpn": "All VPN",
     "anyActiveVpn": "Any active VPN",
     "vpnDisconnected": "disconnected",
+    "vpnClientRunning": "client running",
     "off": "off",
     "on": "on",
     "multiBootMachinesTuckExpectedOffline": "Multi-boot machines: tuck expected-offline boot profiles beneath their online sibling as thin strips. Off = flat list.",
@@ -2256,6 +2264,38 @@
     "noSamples": "No samples in the last {{range}}",
     "offlineSince": "Device offline · last seen {{ago}}"
   },
+  "deviceStorageCard": {
+    "title": "Storage",
+    "rangeAll": "All",
+    "rangeAria": "Storage history range",
+    "usedFree": "{{used}} used · {{free}} free",
+    "usedFreeAsOf": "{{used}} used · {{free}} free · as of {{date}}",
+    "growing": "Filling at {{pace}} a month · full around {{date}}",
+    "growingRange": "Filling at {{pace}} a month · full around {{date}} ({{earliest}} to {{latest}})",
+    "growingEarliest": "Filling at {{pace}} a month · full around {{date}} (as early as {{earliest}})",
+    "fullNow": "Full now · filling at {{pace}} a month",
+    "variable": "No steady trend",
+    "variableEarliest": "No steady trend · could fill as early as {{earliest}}",
+    "stable": "Stable · {{pace}} a month",
+    "stableNoChange": "Stable · no measurable change",
+    "stale": "No usage recorded since {{date}}",
+    "insufficientDays_one": "Recording since {{since}} · trend available in about {{count}} day",
+    "insufficientDays_other": "Recording since {{since}} · trend available in about {{count}} days",
+    "insufficientWeeks_one": "Recording since {{since}} · trend available in about {{count}} week",
+    "insufficientWeeks_other": "Recording since {{since}} · trend available in about {{count}} weeks",
+    "sharesCapacity": "Shares space with {{mountPoint}}, whose forecast covers both",
+    "sharesCapacityUnknown": "Shares space with another volume on this disk",
+    "estimatedForecast": "Estimate: uses system-drive metrics from before recording began",
+    "need": "At this pace: {{need1y}} needed in 1 year, {{need3y}} in 3 years",
+    "estimatedNote": "Estimated from system-drive metrics before {{date}}",
+    "legendUsed": "Used",
+    "legendCapacity": "Capacity",
+    "legendEstimated": "Estimated",
+    "legendProjection": "Projection",
+    "empty": "No volume history yet. It starts with the device's next disk report.",
+    "noDataInRange": "No history in this range.",
+    "loadError": "Could not load storage history."
+  },
   "devicePeripheralsTab": {
     "actions": {
       "alert": "Alert",
@@ -2567,14 +2607,29 @@
     "toasts": {
       "actionQueued": "{{action}} queued for \"{{name}}\"",
       "couldNotQueue": "{{action}} could not be queued",
-      "updateVersionQueued": "Update to {{version}} queued for \"{{name}}\""
+      "updateVersionQueued": "Update to {{version}} queued for \"{{name}}\"",
+      "uninstallFailed": "Uninstall of \"{{name}}\" failed",
+      "uninstallSucceeded": "Uninstalled \"{{name}}\""
     },
     "uninstallTitle": "Uninstall this package",
     "unknownSoftware": "Unknown software",
     "updateTitle": "Queue an update for this package",
     "updatesAvailable": "{{count}} updates available",
     "updatesAvailable_one": "{{count}} update available",
-    "updatesAvailable_other": "{{count}} updates available"
+    "updatesAvailable_other": "{{count}} updates available",
+    "failureHints": {
+      "anotherInstall": "Another installation is already in progress on the device. Wait for it to finish and try again.",
+      "cancelledOrInUse": "The installer was cancelled or the app was in use. Close it and try again.",
+      "noSilentMode": "This uninstaller has no silent mode, so it was not run.",
+      "perUser": "No machine-wide uninstall entry was found. The app may be installed for one user only.",
+      "timeout": "The uninstall timed out before it finished."
+    },
+    "uninstallState": {
+      "failed": "Uninstall failed",
+      "noReason": "The device did not report a reason.",
+      "running": "Uninstalling…",
+      "succeeded": "Uninstalled"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Active",
@@ -2990,7 +3045,7 @@
       "networkIsolation": {
         "active": "Isolated"
       },
-      "helperVersion": "Helper Version",
+      "helperVersion": "Assist version",
       "deviceFunction": "Device Function",
       "hostsWorkloads": "Hosts Workloads",
       "workloadRuntimes": "Workload Runtimes",
@@ -3700,6 +3755,7 @@
     },
     "printer": {
       "low": "Low",
+      "someRemaining": "Some remaining",
       "supplyFallback": "Supply {{instance}}",
       "pageCount": "Lifetime pages",
       "sinceYesterday": "{{count}} since yesterday",
@@ -3842,27 +3898,6 @@
       "markFailedFailed": "Failed to mark the command failed"
     }
   },
-  "savedViewsMenu": {
-    "applyTitle": "Apply \"{{name}}\"",
-    "buildFilterFirst": "Build a filter first",
-    "defaultAppliedTitle": "Default view — applied on load",
-    "deleteTitle": "Delete \"{{name}}\"",
-    "empty": "No saved views yet. Build a filter, then save it as a view.",
-    "manageAll": "Manage all views",
-    "ownerOrgHint": "Views belong to one organization. Choose which one owns this view.",
-    "saveCurrent": "Save current as view…",
-    "saveCurrentTitle": "Save the current filter as a view",
-    "setDefaultTitle": "Set as default view",
-    "title": "Saved views",
-    "toasts": {
-      "deleteFailed": "Could not delete view",
-      "deleted": "Deleted view \"{{name}}\"",
-      "saveFailed": "Could not save view",
-      "saved": "Saved view \"{{name}}\""
-    },
-    "viewNamePlaceholder": "View name…",
-    "views": "Views"
-  },
   "scriptPickerModal": {
     "allCategories": "All Categories",
     "availableCount": "{{count}} script(s) available",
@@ -3877,14 +3912,9 @@
     "generalCategory": "General",
     "paramCount": "{{count}} param(s)",
     "boundParamCount": "{{count}} auto-supplied",
-    "runAs": {
-      "system": "Run as: System",
-      "user": "Run as: Logged-in user"
-    },
     "runOnDevice": "Run script on {{hostname}}",
     "runScript": "Run Script",
     "searchPlaceholder": "Search scripts...",
-    "sessionAny": "Any session (console)",
     "title": "Select Script",
     "unnamedScript": "Unnamed Script"
   },
@@ -3894,6 +3924,8 @@
     "loading": "Loading sessions…",
     "fetchFailed": "Could not load sessions",
     "noSessions": "No interactive sessions found",
+    "signInScreen": "Sign-in screen (console)",
+    "signInScreenHint": "Connect to the console session, even when nobody is signed in",
     "sessionLabel": "session {{id}}",
     "idleMinutes": "idle {{count}}m",
     "disconnectedNotShadowable": "Disconnected sessions cannot be viewed — no active desktop to capture",
@@ -4257,7 +4289,11 @@
   },
   "unassignedDevices": {
     "title": "Unassigned devices",
-    "description": "Devices enrolled with a partner deploy key wait here until you assign them to a customer organization.",
+    "description": "This is your holding area. Devices enrolled with a partner deploy key wait here until you assign them to a customer organization.",
+    "tabs": {
+      "devices": "Waiting devices",
+      "deployKeys": "Deploy keys"
+    },
     "refresh": "Refresh",
     "bulkAssign": "Assign selected ({{count}})",
     "reportedCaption": "Hostname, operating system, serial number, MAC address and model are reported by each device and are not verified.",
@@ -4277,7 +4313,128 @@
       "parkedAt": "Waiting since",
       "lastSeen": "Last seen"
     },
-    "selectionCap": "At most {{max}} devices can be assigned in one batch."
+    "selectionCap": "At most {{max}} devices can be assigned in one batch.",
+    "partnerRequired": "The holding area belongs to one partner. Choose an organization of that partner to see its waiting devices and deploy keys.",
+    "mfaRequired": {
+      "title": "Multi-factor sign-in required",
+      "setUp": "The holding area needs a session signed in with multi-factor authentication. <link>Set up MFA in your profile</link>, then sign in again.",
+      "signInAgain": "The holding area needs a session signed in with multi-factor authentication. Sign out and sign in again with your second factor.",
+      "sso": "The holding area needs a session signed in with multi-factor authentication. Your organization signs you in through an identity provider — ask your administrator to enable MFA trust for it, or enroll a factor in your profile settings.",
+      "action": "This action needs a session signed in with multi-factor authentication. Sign in again with your second factor, then try again."
+    }
+  },
+  "deployKeys": {
+    "title": "Deploy keys",
+    "description": "These are the holding area's image-key settings. A deploy key goes inside a machine image. A machine imaged with it enrolls with <cmd>{{command}}</cmd> and waits here until you assign it. Treat every key as public: anyone with the image has it.",
+    "usage": "{{active}} of {{maxActive}} active keys · {{parked}} of {{cap}} devices waiting",
+    "loading": "Loading deploy keys…",
+    "loadFailed": "Could not load deploy keys.",
+    "rotatedSuccessor": "Rotation successor",
+    "neverUsed": "Never used",
+    "anySource": "Any network",
+    "state": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "columns": {
+      "name": "Name",
+      "imageLabel": "Image label",
+      "status": "Status",
+      "expires": "Expires",
+      "uses": "Enrollments",
+      "parked": "Waiting",
+      "lastUsed": "Last used",
+      "sources": "Source networks",
+      "actions": "Actions"
+    },
+    "actions": {
+      "mint": "New deploy key",
+      "rotate": "Rotate",
+      "rotateDescription": "Issue a successor for a rebuilt image; this key keeps working until you revoke it.",
+      "revoke": "Revoke",
+      "expireRemaining": "Expire remaining devices",
+      "menu": "Actions for {{name}}"
+    },
+    "empty": {
+      "title": "No deploy keys yet",
+      "description": "Create a deploy key, put it in your machine image, and new machines will wait here for assignment."
+    },
+    "switch": {
+      "title": "Deploy-key enrollment",
+      "description": "While this is off, no deploy key can enroll a machine, and new keys cannot be created. Turning it on needs a second factor; turning it off takes effect at once.",
+      "on": "On",
+      "off": "Off",
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "turnedOn": "Deploy-key enrollment is on.",
+      "turnedOff": "Deploy-key enrollment is off. No deploy key can enroll a machine.",
+      "failed": "Could not change deploy-key enrollment."
+    },
+    "revoke": {
+      "title": "Revoke {{name}}?",
+      "retryTitle": "Expire the devices {{name}} still holds?",
+      "messageNone": "The key stops working at once. No device it parked is waiting now. Machines imaged with this key can no longer enroll. This cannot be undone.",
+      "message_one": "The key stops working at once, and the device it parked that is still waiting is expired and told to uninstall the agent. Machines imaged with this key can no longer enroll. This cannot be undone.",
+      "message_other": "The key stops working at once, and the {{count}} devices it parked that are still waiting are expired and told to uninstall the agent. Machines imaged with this key can no longer enroll. This cannot be undone.",
+      "done_one": "{{name}} revoked; {{count}} waiting device expired.",
+      "done_other": "{{name}} revoked; {{count}} waiting devices expired.",
+      "partial_one": "{{count}} device could not be expired. Revoke the key again to retry.",
+      "partial_other": "{{count}} devices could not be expired. Revoke the key again to retry.",
+      "failed": "Could not revoke the deploy key. Try again to finish expiring its devices."
+    },
+    "issue": {
+      "mintTitle": "New deploy key",
+      "rotateTitle": "Rotate {{name}}",
+      "mintDescription": "Choose the limits this key enrolls machines under. Creating it needs a second factor.",
+      "rotateDescription": "The successor keeps the image label. Put it in the rebuilt image; the old key keeps working until you revoke it.",
+      "revealTitle": "Copy the deploy key now",
+      "revealWarning": "This is the only time the key is shown. Store it in the image now; it cannot be shown again. If you lose it, rotate the key.",
+      "copied": "Copied",
+      "copyFailed": "Could not copy automatically. Select the key and copy it by hand.",
+      "revealUsage": "The image enrolls with:",
+      "imageLabelHelp": "The image this key goes into. An image holds at most {{max}} active keys: the current one and its rotation successor.",
+      "lifetime": "Lifetime (days)",
+      "maxUsage": "Enrollments allowed",
+      "maxParked": "Devices waiting at once",
+      "atMost": "At most {{max}}",
+      "sourceCidrs": "Source networks (optional)",
+      "sourceCidrsHelp": "Addresses or CIDR ranges, one per line. When set, only machines enrolling from them are accepted. Leave empty for any network.",
+      "rotateNote": "The lifetime starts again today. The other limits start from the current key's.",
+      "mintSubmit": "Create key",
+      "rotateSubmit": "Rotate key",
+      "mintFailed": "Could not create the deploy key.",
+      "rotateFailed": "Could not rotate the deploy key.",
+      "minted": "Deploy key {{name}} created.",
+      "rotated": "Successor for {{name}} created."
+    },
+    "ineligible": {
+      "platformDisabled": "Deploy-key enrollment is not enabled on this Breeze instance.",
+      "partnerNotTrusted": "Deploy keys need a partner account in good standing.",
+      "enrollmentSwitchOff": "Turn deploy-key enrollment on to create or rotate keys.",
+      "paymentMethodMissing": "Deploy keys need a payment method on file.",
+      "billingStatus": "Deploy keys are unavailable while the subscription is not in good standing.",
+      "unknown": "Deploy keys are not available for this partner right now."
+    },
+    "errors": {
+      "activeKeyLimit": "This image already has its two active keys: the current one and its rotation successor. Revoke one before creating or rotating another.",
+      "partnerActiveKeyLimit": "Your partner has reached its limit of active deploy keys. Revoke keys no image uses before creating another.",
+      "keyRevoked": "A revoked key cannot be rotated. Create a new one.",
+      "keyNotFound": "This deploy key no longer exists. Refresh the list.",
+      "platformDisabled": "Deploy-key enrollment is not enabled on this Breeze instance, so it cannot be turned on."
+    },
+    "stepUp": {
+      "heading": "Confirm it is you",
+      "intro": "This opens a way for machines to enroll, so it needs your second factor.",
+      "code": "Authenticator code",
+      "passkey": "Use your passkey to continue.",
+      "noFactor": "Set up a passkey or an authenticator app to do this.",
+      "confirm": "Verify and continue",
+      "failed": "Verification failed.",
+      "retry": "The verification expired. Verify again.",
+      "unavailable": "Could not start verification. Try again.",
+      "twoFactorUnavailable": "Two-factor authentication is off on this server, so this action cannot be verified."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "Assign {{hostname}}",
@@ -5308,5 +5465,93 @@
       "device_not_found": "The device was not found, or you cannot review its TPM key."
     },
     "reviewNeedsAccess": "A partner user who can edit and delete devices can review it."
+  },
+  "deviceGroupForm": {
+    "description": "Description (optional)",
+    "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
+    "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
+    "notSavedTitle": "Not saved with the group",
+    "nameRequired": "Group name is required.",
+    "conditionRequired": "Add at least one filter condition to a dynamic group."
+  },
+  "groupEvaluation": {
+    "evaluated": "Evaluated {{time}}",
+    "pending": "Not evaluated yet · an evaluation is queued",
+    "pendingSince": "Evaluation queued · last evaluated {{time}}",
+    "evaluating": "Evaluating…",
+    "refresh": "Refresh",
+    "refreshFailed": "Could not refresh the group",
+    "stillQueued": "Still queued. Check back shortly.",
+    "retryAfter_one": "Refreshed less than a minute ago. Try again in {{count}} second.",
+    "retryAfter_other": "Refreshed less than a minute ago. Try again in {{count}} seconds."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} saved filter was not converted to a device group",
+    "title_other": "{{count}} saved filters were not converted to device groups",
+    "intro": "Saved filters are becoming device groups. These could not be converted. Open one in the editor to fix its rule and save it as a group, or download it.",
+    "openInEditor": "Open in editor",
+    "download": "Download JSON",
+    "loadFailed": "Could not load the saved filters that were not converted.",
+    "retry": "Retry",
+    "truncated": "More saved filters were not converted than are listed here. Pick an organization to narrow the list.",
+    "retryStateUnavailable": "Some saved filters that failed conversion may not be listed right now.",
+    "reasons": {
+      "invalid_json": "Its stored rule could not be read.",
+      "invalid_filter": "Its rule uses a field, comparison or value that device groups do not accept.",
+      "partner_group_reference": "Its rule refers to a partner-wide group, which an organization group cannot use.",
+      "cycle": "Its rule refers to groups that refer back to it.",
+      "id_conflict": "A device group with the same id already exists.",
+      "evaluation_failed": "It could not be evaluated yet; it is retried automatically.",
+      "classification_failed": "This saved filter could not be checked. Open it in the editor and save it again; if it still appears here, contact support.",
+      "unknown": "It could not be converted."
+    }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Groups",
+    "title": "Device groups",
+    "showing": "Showing",
+    "searchPlaceholder": "Search groups",
+    "createdByMe": "Created by me",
+    "all": "All",
+    "savedFilters": "Saved filters",
+    "empty": "No device groups yet. Build a filter, then save it as a group.",
+    "noMatches": "No groups match your search.",
+    "loadFailed": "Could not load device groups.",
+    "retry": "Retry",
+    "applyTitle": "Show the devices in \"{{name}}\"",
+    "applySavedFilterTitle": "Apply the saved filter \"{{name}}\"",
+    "editRuleTitle": "Edit the rule of \"{{name}}\" as a filter",
+    "setDefaultTitle": "Show this group when the Devices list opens",
+    "defaultSetTitle": "Shown when the Devices list opens. Select to stop.",
+    "manage": "Manage device groups",
+    "saveAsGroup": "Save as group…",
+    "saveAsGroupTitle": "Save the current filter as a device group",
+    "buildFilterFirst": "Build a filter first",
+    "listShowsGroup": "The list shows a group. To start a new group from it, edit the group's rule first.",
+    "notSaved": {
+      "search": "Search text",
+      "vpn": "VPN filter",
+      "deviceClass": "Device class",
+      "sort": "Sort order",
+      "columns": "Column choice",
+      "pageSize": "Page size"
+    },
+    "makePartnerWide": "Make partner-wide…",
+    "makePartnerWideTitle": "Create a group for all organizations with the same rule",
+    "makePartnerWideConfirmTitle": "Make \"{{name}}\" partner-wide?",
+    "makePartnerWideMessage": "This creates a new group for all organizations with the same rule. The organization group \"{{name}}\" stays as it is, and everything that uses it keeps using it.",
+    "makePartnerWideConfirm": "Create partner-wide group",
+    "partnerWideCreated": "Created the partner-wide group \"{{name}}\"",
+    "partnerWideFailed": "Could not create the partner-wide group",
+    "editingRule": "Editing the rule of \"{{name}}\"",
+    "ruleChanged": "The filter no longer matches the group's rule.",
+    "saveAsNewGroup": "Save as new group…",
+    "updateGroup": "Update group…",
+    "updateConfirmTitle": "Update the rule of \"{{name}}\"?",
+    "updateConfirmMessage": "The new rule applies everywhere this group is used. Every policy, automation and target that names the group will act on the devices the new rule matches.",
+    "updateConfirmStale": "Someone changed this group's rule after you started editing it. Updating replaces their change with your filter.",
+    "updateConfirm": "Update group",
+    "updated": "Updated the rule of \"{{name}}\"",
+    "updateFailed": "Could not update the group"
   }
 }

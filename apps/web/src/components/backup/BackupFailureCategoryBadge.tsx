@@ -11,6 +11,7 @@ const CATEGORY_TONE: Record<BackupFailureCategory, string> = {
   device_offline: 'border-destructive/30 bg-destructive/10 text-destructive',
   timeout: 'border-destructive/30 bg-destructive/10 text-destructive',
   storage: 'border-destructive/30 bg-destructive/10 text-destructive',
+  staging_volume_low: 'border-destructive/30 bg-destructive/10 text-destructive',
   agent: 'border-destructive/30 bg-destructive/10 text-destructive',
   configuration: 'border-destructive/30 bg-destructive/10 text-destructive',
   source_access: 'border-warning/40 bg-warning/10 text-warning',

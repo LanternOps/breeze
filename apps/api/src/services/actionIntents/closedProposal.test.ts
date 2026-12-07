@@ -92,6 +92,18 @@ vi.mock('../../db', () => {
 
 vi.mock('./metrics', () => ({ recordActionIntentEvent: h.recordActionIntentEvent }));
 
+// W02 (wave map C7): the identity and the effect guard run against real
+// Postgres in wispEffectGuard.integration.test.ts; here they are seams.
+const EFFECT_KEY = `sha256:${'e'.repeat(64)}`;
+const g = vi.hoisted(() => ({
+  resolveWispProposalIdentity: vi.fn(),
+  runWispEffectGuard: vi.fn(),
+}));
+vi.mock('./wispEffectGuard', () => ({
+  resolveWispProposalIdentity: g.resolveWispProposalIdentity,
+  runWispEffectGuard: g.runWispEffectGuard,
+}));
+
 // intentService drags in the whole tool registry; only the error class is used
 // here (the established pattern, see aiOperator/effectDispatch.test.ts).
 vi.mock('./intentService', () => ({
@@ -157,6 +169,10 @@ beforeEach(() => {
   h.outsideCalls = 0;
   h.insertedInsideSystem = false;
   h.recordActionIntentEvent.mockReset();
+  g.resolveWispProposalIdentity.mockReset();
+  g.resolveWispProposalIdentity.mockResolvedValue({ ok: true, opKey: 'manage_services:restart', effectKey: EFFECT_KEY, rule: 'case_insensitive' });
+  g.runWispEffectGuard.mockReset();
+  g.runWispEffectGuard.mockResolvedValue({ kind: 'free' });
 });
 
 describe('recordRefusedProposal', () => {
@@ -199,6 +215,15 @@ describe('recordRefusedProposal', () => {
     expect(where.params).toEqual(['wisp_assessment']);
     expect(h.insertedInsideSystem).toBe(true);
     expect(h.otherInserts).toHaveLength(0);
+  });
+
+  // #12956 W03b (D2): a refusal under an Act-within-policy resolution records that level, not a lower one.
+  it('records an act_within_policy resolution as such', async () => {
+    await recordRefusedProposal({ ...input, level: 'act_within_policy', levelReason: 'grant_live:act_within_policy' });
+    expect(h.insertCount).toBe(1);
+    expect(h.inserted).toMatchObject({
+      status: 'cancelled', assessmentAutonomy: 'act_within_policy', assessmentAutonomyReason: 'grant_live:act_within_policy',
+    });
   });
 
   it('stamps every lifecycle column of a closed proposal at insert time', async () => {
@@ -305,8 +330,7 @@ describe('recordRefusedProposal', () => {
       ['a fractional ordinal', () => ({ ...input, ordinal: 1.5 })],
       ['an unknown refusal code', () => ({ ...input, refusal: 'nope' as Input['refusal'] })],
       ['an unknown level', () => ({ ...input, level: 'max' as Input['level'] })],
-      ['a level that is not selectable (act_within_policy)', () => ({ ...input, level: 'act_within_policy' as Input['level'] })],
-      ['a level that is not selectable (full_auto)', () => ({ ...input, level: 'full_auto' as Input['level'] })],
+      ['a level that is not built (full_auto)', () => ({ ...input, level: 'full_auto' as Input['level'] })],
       ['an over-long level reason', () => ({ ...input, levelReason: 'x'.repeat(201) })],
       ['an empty level reason', () => ({ ...input, levelReason: '' })],
       ['a non-finite tier', () => ({ ...input, tier: Number.NaN })],
@@ -328,6 +352,66 @@ describe('recordRefusedProposal', () => {
     ]) {
       expect(src, forbidden).not.toContain(forbidden);
     }
+  });
+});
+
+describe('recordRefusedProposal — identity and the effect guard (W02)', () => {
+  it('keys the FULL input under the resolved device and stamps both keys', async () => {
+    await recordRefusedProposal(input);
+    expect(g.resolveWispProposalIdentity).toHaveBeenCalledWith({
+      orgId: ORG, deviceId: DEV, toolName: 'manage_services', fullArgs: input.input,
+    });
+    expect(h.inserted).toMatchObject({ wispOpKey: 'manage_services:restart', wispEffectKey: EFFECT_KEY });
+    // The stored arguments stay redacted.
+    expect(h.inserted.arguments).toEqual({ action: 'restart' });
+  });
+
+  it('a resolved target is guarded, as a refusal (never Record only), reading its own row first', async () => {
+    await recordRefusedProposal(input);
+    expect(g.runWispEffectGuard).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: ORG, deviceId: DEV, effectKey: EFFECT_KEY, rule: 'case_insensitive', newIsRecordOnly: false,
+    }));
+    const { readOwn } = g.runWispEffectGuard.mock.calls[0]![0] as { readOwn: () => Promise<unknown> };
+    h.existingByIdentity = { id: 'mine' };
+    expect(await readOwn()).toEqual({ id: 'mine' });
+    expect(render(h.replayWhere).params).toEqual(expect.arrayContaining([ORG, RUN, `wisp-proposal:${RUN}:0`, 'wisp_assessment']));
+  });
+
+  it('guarded: stores nothing and returns the holder', async () => {
+    g.runWispEffectGuard.mockResolvedValue({ kind: 'guarded', holder: { intentId: 'holder', status: 'executing' } });
+    expect(await recordRefusedProposal(input)).toEqual({
+      id: 'holder', replayed: true, effectGuardedBy: { intentId: 'holder', status: 'executing' },
+    });
+    expect(h.insertCount).toBe(0);
+    expect(h.recordActionIntentEvent).not.toHaveBeenCalled();
+  });
+
+  it('its own row under the lock: a replay, no insert', async () => {
+    g.runWispEffectGuard.mockResolvedValue({ kind: 'own', own: { id: 'mine' } });
+    expect(await recordRefusedProposal(input)).toEqual({ id: 'mine', replayed: true });
+    expect(h.insertCount).toBe(0);
+    expect(h.recordActionIntentEvent).not.toHaveBeenCalled();
+  });
+
+  it('no resolved target: not guarded, still keyed (exact rule: no device)', async () => {
+    await recordRefusedProposal({ ...input, target: null });
+    expect(g.resolveWispProposalIdentity).toHaveBeenCalledWith(expect.objectContaining({ deviceId: null }));
+    expect(g.runWispEffectGuard).not.toHaveBeenCalled();
+    expect(h.inserted).toMatchObject({ wispOpKey: 'manage_services:restart', wispEffectKey: EFFECT_KEY });
+  });
+
+  it('an unkeyable input is stored with no keys and not guarded', async () => {
+    g.resolveWispProposalIdentity.mockResolvedValue({ ok: false, reason: 'op_key_too_long' });
+    expect(await recordRefusedProposal({ ...input, refusal: 'create_refused' })).toEqual({ id: 'new-1', replayed: false });
+    expect(g.runWispEffectGuard).not.toHaveBeenCalled();
+    expect(h.inserted).toMatchObject({ wispOpKey: null, wispEffectKey: null, errorCode: 'wisp_refused:create_refused' });
+  });
+
+  it('a guard that throws is a fault: rethrown, nothing stored', async () => {
+    g.runWispEffectGuard.mockRejectedValue(new Error('lock wait'));
+    await expect(recordRefusedProposal(input)).rejects.toThrow('lock wait');
+    expect(h.insertCount).toBe(0);
+    expect(h.recordActionIntentEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -368,6 +452,14 @@ describe('classifyCreateError (wave map C1b)', () => {
     ['org_argument_mismatch', 'target_not_in_org'], ['topology_site_mismatch', 'target_not_in_org'],
     ['scope_argument_mismatch', 'scope_argument_mismatch'], ['effect_digest_unresolvable', 'effect_unpinnable'],
     ['proposal_not_runnable', 'script_not_runnable'],
+    // W02 (wave map C7): an op key over 200 characters cannot be keyed for the effect guard.
+    ['wisp_effect_unkeyable', 'create_refused'],
+    // W02 review A1: a Linux name with another unit suffix (or empty) cannot be sent as that service.
+    ['wisp_service_name_unsupported', 'create_refused'],
+    // W02 review A2/B5: a device scope on a tool outside the complete-target set.
+    ['wisp_target_indirect', 'target_indirect'],
+    // W03a review B-1: a Wisp promotion asked for by a tool call, not the promote route.
+    ['wisp_promotion_route_only', 'tool_blocked'],
   ])('%s is a refusal → %s', (code, out) =>
     expect(classifyCreateError(new ActionIntentError('x', code))).toEqual({ kind: 'refusal', code: out }));
 

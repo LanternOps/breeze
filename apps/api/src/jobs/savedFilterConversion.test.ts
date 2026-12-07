@@ -1,0 +1,85 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../db', () => ({
+  db: {},
+  hasDbAccessContext: () => false,
+  runOutsideDbContext: (fn: () => unknown) => fn(),
+  withSystemDbAccessContext: (fn: () => unknown) => fn(),
+}));
+vi.mock('../services/redis', () => ({ getRedis: () => null, getBullMQConnection: () => ({}) }));
+
+import {
+  conversionBackoffMs,
+  parseSavedFilterConditions,
+  pickConvertedGroupName,
+  savedFilterConversionMode,
+} from './savedFilterConversion';
+
+describe('savedFilterConversionMode', () => {
+  it('defaults to report', () => {
+    expect(savedFilterConversionMode({})).toBe('report');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: '' })).toBe('report');
+  });
+
+  it('reads off, report and enforce, case and space insensitive', () => {
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'off' })).toBe('off');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: ' Enforce ' })).toBe('enforce');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'REPORT' })).toBe('report');
+  });
+
+  it('warns and runs report for anything else', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'convert' })).toBe('report');
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
+describe('pickConvertedGroupName', () => {
+  it('keeps a free name', () => {
+    expect(pickConvertedGroupName('Servers', new Set(['Laptops']))).toEqual({ name: 'Servers', collided: false });
+  });
+
+  it('suffixes (2), (3) in turn when the name is taken', () => {
+    expect(pickConvertedGroupName('Servers', new Set(['Servers']))).toEqual({ name: 'Servers (2)', collided: true });
+    expect(pickConvertedGroupName('Servers', new Set(['Servers', 'Servers (2)']))).toEqual({ name: 'Servers (3)', collided: true });
+  });
+
+  it('truncates to 255 characters, keeping the suffix', () => {
+    const long = 'x'.repeat(300);
+    expect(pickConvertedGroupName(long, new Set()).name).toHaveLength(255);
+    const taken = new Set(['x'.repeat(255)]);
+    const picked = pickConvertedGroupName(long, taken).name;
+    expect(picked).toHaveLength(255);
+    expect(picked.endsWith(' (2)')).toBe(true);
+  });
+});
+
+describe('conversionBackoffMs', () => {
+  const HOUR = 60 * 60 * 1000;
+
+  it('doubles from one hour and caps at 24 hours, within ±20% jitter', () => {
+    expect(conversionBackoffMs(1, () => 0.5)).toBe(HOUR);
+    expect(conversionBackoffMs(2, () => 0.5)).toBe(2 * HOUR);
+    expect(conversionBackoffMs(3, () => 0.5)).toBe(4 * HOUR);
+    expect(conversionBackoffMs(20, () => 0.5)).toBe(24 * HOUR);
+    expect(conversionBackoffMs(1, () => 0)).toBe(0.8 * HOUR);
+    expect(conversionBackoffMs(1, () => 1)).toBe(1.2 * HOUR);
+    expect(conversionBackoffMs(20, () => 1)).toBe(24 * HOUR);
+  });
+});
+
+describe('parseSavedFilterConditions', () => {
+  it('passes a stored object through', () => {
+    const rule = { operator: 'AND', conditions: [] };
+    expect(parseSavedFilterConditions(rule)).toEqual({ ok: true, value: rule });
+  });
+
+  it('parses a stored JSON string', () => {
+    expect(parseSavedFilterConditions('{"operator":"OR","conditions":[]}')).toEqual({ ok: true, value: { operator: 'OR', conditions: [] } });
+  });
+
+  it('refuses a string that is not JSON', () => {
+    expect(parseSavedFilterConditions('{not json')).toMatchObject({ ok: false });
+  });
+});

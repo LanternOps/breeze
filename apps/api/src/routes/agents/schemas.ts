@@ -307,6 +307,12 @@ export const heartbeatSchema = z.object({
   // helper. Same contract.
   backupIntegrityProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   backupWriteProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  // Hyper-V checkpoint backup capability of the same helper (#13125 W05a).
+  // Its own field, not a write protocol bump: an older server strips it (this
+  // schema drops unknown keys) and keeps reading write protocol 2. Same
+  // number / absent contract; an explicit null differs: it clears the stored
+  // value instead of keeping it (hypervCheckpointProtocolColumnWrite).
+  backupHypervCheckpointProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   rollbackComponentVersions: z.record(
     z.enum(['agent', 'helper', 'user-helper', 'watchdog', 'backup']),
     z.string().min(1).max(20),
@@ -503,8 +509,13 @@ export const heartbeatSchema = z.object({
     // #10190 W03 — the agent caches the response's `promptIdentity` block (the
     // MSP name, colour and logo metadata drawn on every device prompt) and
     // fetches the logo from GET /:id/prompt-identity/logo. Parse-only, never
-    // persisted; anything but exactly 1 gets no block.
-    promptIdentityProtocolVersion: z.number().int().optional().catch(undefined),
+    // persisted. Support contact is negotiated independently.
+    promptIdentityProtocolVersion: z.number().int().positive().optional().catch(undefined),
+    promptIdentitySupportVersion: z.number().int().positive().optional().catch(undefined),
+    promptIdentityTrayIconVersion: z.number().int().positive().optional().catch(undefined),
+    // #13240 — the agent can deliver a per-person Assist credential to a
+    // capable Assist build. Same tolerant contract; anything but exactly 1 is 0.
+    assistPrincipalProtocolVersion: z.number().int().optional().catch(undefined),
     // #8318 wave 1b — the bounded rebind (reinstall reattach, §6.2). Recorded
     // non-sticky on every main and parked beat; 1 makes the device eligible to
     // be the source of a reattach and to receive the signed `rebind`

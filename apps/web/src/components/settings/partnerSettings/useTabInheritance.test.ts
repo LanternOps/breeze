@@ -113,10 +113,9 @@ describe('inheritanceTabFor', () => {
   it('only page tabs with classified catalog fields fetch', () => {
     expect(inheritanceTabFor('defaults')).toBe('defaults');
     expect(inheritanceTabFor('aiBudgets')).toBe('aiBudgets');
-    expect(inheritanceTabFor('company')).toBeNull();
+    expect(inheritanceTabFor('company')).toBe('company');
     expect(inheritanceTabFor('modules')).toBeNull();
     expect(inheritanceTabFor('knownGuests')).toBeNull();
-    // Every Branding field is unclassified today: nothing to count.
-    expect(inheritanceTabFor('branding')).toBeNull();
+    expect(inheritanceTabFor('branding')).toBe('branding');
   });
 });

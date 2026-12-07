@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import { devices } from '../../db/schema/devices';
@@ -19,7 +19,7 @@ import {
   AgentRunOwnershipError,
   buildAgentAuthContext,
 } from '../aiAgents/agentAuthContext';
-import { resolveEffectiveAgent } from '../aiAgents/effectivePolicy';
+import { resolveEffectiveAgent, resolveEffectiveAgentSystem } from '../aiAgents/effectivePolicy';
 import { resolveIntentTargetDevice, resolveIntentTargetTicket } from './intentTargetScope';
 
 export type AgentReleaseAuthority =
@@ -79,6 +79,9 @@ export async function checkAgentReleaseAuthority(
           // Wisp W02 — the delegation grant pinned at admission.
           grantId: aiAgentRuns.grantId,
           grantRevisionId: aiAgentRuns.grantRevisionId,
+          // #4176 W04 — a ticket_work run's card re-checks its ticket.
+          profile: aiAgentRuns.profile,
+          ticketId: aiAgentRuns.ticketId,
         })
         .from(aiAgentRuns)
         .where(eq(aiAgentRuns.id, runId))
@@ -253,6 +256,21 @@ export async function checkAgentReleaseAuthority(
       errorCode: 'agent_identity_changed',
       details: { runAgentId: run.agentId, resolvedAgentId: resolved.agentId },
     };
+  }
+
+  // AI-run helpdesk loop W04 (#4176, spec §4.1, W00 C6) — a ticket_work card
+  // releases only while its ticket still admits the run ON THE RUN'S DEVICE:
+  // a relinked or unconfirmed device, a stage turned off, an agent turned off
+  // or a closed ticket all stop an approved card. Terminal, like
+  // agent_policy_denied (the release worker fails every code it does not
+  // pause): a re-linked device or a disabled stage is a decision, not an
+  // outage. The re-check passes the run id (capacity is not re-counted).
+  // Lazy, so every other release keeps the ticket service off its import path.
+  if (run.profile === 'ticket_work') {
+    const lost = await ticketWorkAdmissionLost(run);
+    if (lost) {
+      return { ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: lost, runId } };
+    }
   }
 
   // Wisp W02 (Wisp design §4.3): a run admitted under a delegation grant
@@ -475,4 +493,189 @@ export async function checkAgentReleaseAuthority(
   }
 
   return { ok: true };
+}
+
+/**
+ * #12956 W03b (plan D5 step 4): why an unattended Wisp restart is withdrawn
+ * when one of the existing release checks refuses it.
+ */
+export type WispUnattendedReleaseRefusal =
+  | 'release:digest' | 'release:tier' | 'release:registry'
+  | 'release:guardrail' | 'release:permission' | 'release:other';
+
+export type WispUnattendedReleaseCheck =
+  | { ok: true }
+  | { ok: false; reason: WispUnattendedReleaseRefusal; errorCode: string; details?: Record<string, unknown> };
+
+/**
+ * #12956 W03b (plan D5 step 4, recon 6a fallback): the agent-authority half
+ * of release for an unattended Wisp restart, run on the CALLER's held system
+ * transaction (the claim's transaction), never on a context of its own.
+ *
+ * It is `checkAgentReleaseAuthority` with three differences and no others:
+ *  - every read (run, agent, org, device, effective policy, grant ceiling,
+ *    standing instructions) joins the ambient system transaction, one
+ *    statement each, so it sees what the claim's locks protect;
+ *  - the guardrail checks get the kill row the claim locked (`killRow`), not
+ *    the process-wide cached snapshot;
+ *  - the three policy-decide refusals that cannot hold for a Wisp row (the
+ *    run admitted in `act` mode, the key listed in `supervisedActionKeys`, the
+ *    stored kill epoch against the cached one) are replaced by the consent the
+ *    eligibility function returned on the same transaction, which proved the
+ *    grant revision, the promotion, the run state and the locked kill epoch.
+ *
+ * The grantor no longer holding the tool's permission (outside the grant
+ * ceiling) is `release:permission`; a guardrail deny on the snapshot or the
+ * current policy is `release:guardrail`; any other refusal is `release:other`.
+ */
+export async function checkWispUnattendedReleaseAuthority(
+  intent: ActionIntent,
+  consent: { runId: string; agentId: string; deviceId: string; grantId: string; grantRevisionId: string },
+  killRow: { killed: boolean; epoch: number | string | bigint },
+): Promise<WispUnattendedReleaseCheck> {
+  if (getCurrentDbAccessContext()?.scope !== 'system') {
+    throw new Error("checkWispUnattendedReleaseAuthority must run on the claim's held system transaction");
+  }
+  const other = (errorCode: string, details?: Record<string, unknown>): WispUnattendedReleaseCheck =>
+    ({ ok: false, reason: 'release:other', errorCode, ...(details ? { details } : {}) });
+
+  const runId = intent.requestingAgentRunId;
+  if (!runId || runId !== consent.runId) return other('agent_run_invalid', { reason: 'run does not match the consent' });
+  const [run] = await db
+    .select({
+      id: aiAgentRuns.id,
+      agentId: aiAgentRuns.agentId,
+      orgId: aiAgentRuns.orgId,
+      policySnapshot: aiAgentRuns.policySnapshot,
+      grantId: aiAgentRuns.grantId,
+      grantRevisionId: aiAgentRuns.grantRevisionId,
+    })
+    .from(aiAgentRuns)
+    .where(eq(aiAgentRuns.id, runId))
+    .limit(1);
+  if (!run || run.orgId !== intent.orgId || run.agentId !== intent.originPrincipalId || run.agentId !== consent.agentId) {
+    return other('agent_run_invalid', { reason: 'run is missing, belongs to another agent, or targets another org' });
+  }
+  if (run.grantId !== consent.grantId || run.grantRevisionId !== consent.grantRevisionId) {
+    return other('agent_run_invalid', { reason: 'the run grant is not the consent grant' });
+  }
+  const [agent] = await db
+    .select({ id: aiAgents.id, orgId: aiAgents.orgId, partnerId: aiAgents.partnerId, name: aiAgents.name, kind: aiAgents.kind })
+    .from(aiAgents)
+    .where(eq(aiAgents.id, run.agentId))
+    .limit(1);
+  if (!agent) return other('agent_run_invalid', { reason: 'agent is missing' });
+  const [org] = await db
+    .select({ partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(eq(organizations.id, run.orgId))
+    .limit(1);
+  if (!org) return other('agent_run_invalid', { reason: 'org is missing' });
+  const target = resolveIntentTargetDevice(intent, null);
+  if (target.kind !== 'scope' || target.deviceId !== consent.deviceId) {
+    return other('agent_scope_lost', { reason: 'the scoped device is not the consent device' });
+  }
+  const [device] = await db
+    .select({ orgId: devices.orgId, siteId: devices.siteId })
+    .from(devices)
+    .where(eq(devices.id, target.deviceId))
+    .limit(1);
+  if (!device || device.orgId !== intent.orgId) return other('agent_scope_lost', { reason: 'device missing or moved' });
+  const deviceSiteId = device.siteId ?? null;
+
+  // Re-proves the org/partner lineage, as the generic path does.
+  try {
+    buildAgentAuthContext(
+      { id: agent.id, orgId: agent.orgId, partnerId: agent.partnerId, name: agent.name, kind: agent.kind },
+      { id: run.id, orgId: run.orgId, deviceId: target.deviceId, deviceSiteId },
+      { id: run.orgId, partnerId: org.partnerId },
+    );
+  } catch (error) {
+    if (error instanceof AgentRunOwnershipError) return other('agent_run_invalid', { reason: error.message });
+    throw error;
+  }
+
+  // Joins the held system context (no second connection, no cache).
+  const resolved = await resolveEffectiveAgentSystem(intent.orgId, agent.kind);
+  if (!resolved) return other('agent_policy_denied', { reason: 'no effective agent' });
+  if (resolved.agentId !== run.agentId) {
+    return other('agent_identity_changed', { runAgentId: run.agentId, resolvedAgentId: resolved.agentId });
+  }
+
+  // The grantor's live ceiling: the tool's permission for the grantor.
+  const grantDetails = { grantId: consent.grantId, grantRevisionId: consent.grantRevisionId };
+  let ceiling: GrantCeiling;
+  try {
+    // Expiry by the database clock, as the eligibility function judged it (C11).
+    ceiling = await resolveGrantCeiling(consent.grantId, consent.grantRevisionId, { databaseTime: true });
+  } catch (error) {
+    if (error instanceof GrantInactiveError) return other(error.kind === 'ended' ? 'grant_ended' : 'grant_inactive', grantDetails);
+    throw error;
+  }
+  try {
+    assertToolCallWithinCeiling(
+      ceiling,
+      { toolName: intent.actionName, orgId: intent.orgId, siteId: deviceSiteId },
+      requiredPermissionsForTool(intent.actionName, intent.arguments as Record<string, unknown>),
+    );
+  } catch (error) {
+    if (error instanceof CeilingViolationError) {
+      return { ok: false, reason: 'release:permission', errorCode: 'grant_ceiling_violation', details: { ...grantDetails, code: error.code } };
+    }
+    throw error;
+  }
+  const { checkStandingInstructionsForRelease } = await import('../wisp/standingInstructionRelease');
+  const standing = await checkStandingInstructionsForRelease(intent, ceiling);
+  if (standing) return other(standing.errorCode, grantDetails);
+
+  const candidates = [
+    { policy: 'snapshot' as const, effective: run.policySnapshot?.effective },
+    { policy: 'current' as const, effective: resolved.effective },
+  ];
+  for (const { policy, effective } of candidates) {
+    const verdict = checkAgentGuardrails(
+      intent.actionName,
+      intent.arguments as Record<string, unknown>,
+      {
+        enabled: effective?.enabled,
+        mode: effective?.mode,
+        toolAllowlist: effective?.toolAllowlist,
+        protectedResources: effective?.protectedResources,
+        deviceId: target.deviceId,
+        deviceSiteId,
+      } as AgentGuardrailPolicy,
+      undefined,
+      { killState: killRow },
+    );
+    if (verdict.disposition === 'deny') {
+      return {
+        ok: false,
+        reason: 'release:guardrail',
+        errorCode: killRow.killed ? 'kill_switch_engaged' : 'agent_policy_denied',
+        details: { policy, reason: verdict.reason ?? 'denied' },
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * #4176 W04 — why a ticket_work run's ticket no longer admits it, or null.
+ * A deleted ticket throws 404 from admission without a failed query, so it is
+ * caught here (no savepoint needed) as `ticket_not_found`.
+ */
+async function ticketWorkAdmissionLost(run: { id: string; orgId: string; ticketId: string | null; deviceId: string | null }): Promise<string | null> {
+  if (!run.ticketId || !run.deviceId) return 'not_ticket_bound';
+  const { resolveTicketWorkAdmission } = await import('../aiAgents/ticketWorkAdmission');
+  const { TicketServiceError } = await import('../ticketService');
+  let admission;
+  try {
+    admission = await resolveTicketWorkAdmission({ orgId: run.orgId, ticketId: run.ticketId, runId: run.id });
+  } catch (err) {
+    if (err instanceof TicketServiceError && err.status === 404) return 'ticket_not_found';
+    throw err;
+  }
+  if (!admission.admit) return admission.reason;
+  if (admission.deviceId !== run.deviceId) return 'device_changed';
+  return null;
 }

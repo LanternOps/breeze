@@ -3,7 +3,7 @@ import './setup';
 import { createHash, randomUUID } from 'node:crypto';
 import { DelayedError, Job, UnrecoverableError } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const effects = vi.hoisted(() => ({
   mediaBuild: vi.fn(),
@@ -467,6 +467,15 @@ beforeEach(() => {
 afterAll(() => {
   if (previousAiEnabled === undefined) delete process.env.BREEZE_AI_AGENTS_ENABLED;
   else process.env.BREEZE_AI_AGENTS_ENABLED = previousAiEnabled;
+});
+
+// The vm_restore_from_backup step type belongs to a hidden feature (backup_vm_restore_new) that
+// DR dispatch refuses unless previewed; these cases preview it so they keep testing reconcile.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('queued recovery authorization against real PostgreSQL', () => {

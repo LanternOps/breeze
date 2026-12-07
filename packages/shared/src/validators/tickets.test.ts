@@ -451,3 +451,21 @@ describe('ticket validators — Partner API base schemas (Wave 1)', () => {
     expect(r.success).toBe(false);
   });
 });
+
+describe('W03 provenance keys are not on the staff HTTP schemas (#4176)', () => {
+  const orgId = '00000000-0000-4000-8000-000000000001';
+  it('create and update drop deviceLinkSource and requesterVerification', () => {
+    const created = createTicketSchema.parse({
+      orgId, subject: 'Printer', deviceLinkSource: 'technician', requesterVerification: 'matched_contact',
+    });
+    expect(created).not.toHaveProperty('deviceLinkSource');
+    expect(created).not.toHaveProperty('requesterVerification');
+    const updated = updateTicketSchema.parse({
+      subject: 'Printer', deviceLinkSource: 'technician', requesterVerification: 'portal_user',
+      deviceLinkConfirmedBy: orgId,
+    });
+    expect(updated).not.toHaveProperty('deviceLinkSource');
+    expect(updated).not.toHaveProperty('requesterVerification');
+    expect(updated).not.toHaveProperty('deviceLinkConfirmedBy');
+  });
+});

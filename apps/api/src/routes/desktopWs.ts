@@ -104,6 +104,7 @@ import {
   type RemoteWsUpgradeContext,
 } from '../services/remoteWsUpgrade';
 import { partnerTrustMode } from '../config/partnerTrustMode';
+import { previewedFeatureKeys } from '../services/featureMaturity';
 import {
   evaluateCapability,
   partnerIdForDevice,
@@ -1848,6 +1849,9 @@ export function createDesktopWsRoutes(
         expiresInSeconds: getViewerAccessTokenExpirySeconds(),
         hostname: live.device.hostname ?? null,
         osType: live.device.osType ?? null,
+        // Hidden features this server previews (the same list /config publishes). The viewer reads it
+        // to decide which optional controls to show; an older API omits it, which the viewer treats as none.
+        previewFeatures: previewedFeatureKeys(),
       };
 
       return c.json(result);

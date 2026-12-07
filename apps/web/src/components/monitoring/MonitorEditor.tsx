@@ -49,7 +49,7 @@ import DeployMonitorDialog from './DeployMonitorDialog';
 import MonitorDevicesTable from './MonitorDevicesTable';
 import MonitorActivityTab from './MonitorActivityTab';
 import MonitorLifecycleFields from './MonitorLifecycleFields';
-import { defaultConditionFor } from './monitorKindFields';
+import { defaultConditionFor, NEW_MONITOR_AUTO_RESOLVE } from './monitorKindFields';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -271,6 +271,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const jwt = useJwtClaims();
   const currentPartnerId = jwt.status === 'resolved' ? jwt.claims.partnerId : null;
   const createdEditorUrl = useRef<string | undefined>(undefined);
+  // True while a NEW monitor's auto-resolve is On only because its kind defaults it on
+  // (NEW_MONITOR_AUTO_RESOLVE), so switching to another kind can hand it back to inherit.
+  const autoResolveFromKindDefault = useRef(false);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   // `isPartnerScope` decodes the access token, which the server never has, so
   // the owner-scope block would otherwise appear only on the client and make
@@ -542,6 +545,16 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     setValue('condition', defaultConditionFor(kind), { shouldDirty: true });
     // An authored recovery condition belongs to the old kind and would fail validation on the new one.
     setValue('clearsWhenEnabled', false, { shouldDirty: true });
+    if (!isNew) return;
+    if (NEW_MONITOR_AUTO_RESOLVE[kind]) {
+      if (getValues('autoResolve') === null) {
+        setValue('autoResolve', true, { shouldDirty: true });
+        autoResolveFromKindDefault.current = true;
+      }
+    } else if (autoResolveFromKindDefault.current) {
+      autoResolveFromKindDefault.current = false;
+      if (getValues('autoResolve') === true) setValue('autoResolve', null, { shouldDirty: true });
+    }
   };
 
   useEffect(() => {
@@ -550,6 +563,10 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     const kind = params.get('kind');
     if (!kind || !(MONITOR_KINDS as readonly string[]).includes(kind)) return;
     setValue('kind', kind as MonitorKind);
+    if (NEW_MONITOR_AUTO_RESOLVE[kind as MonitorKind] && getValues('autoResolve') === null) {
+      setValue('autoResolve', true);
+      autoResolveFromKindDefault.current = true;
+    }
     const condition = defaultConditionFor(kind as MonitorKind);
     const checkType = params.get('checkType');
     if (kind === 'network_check') {

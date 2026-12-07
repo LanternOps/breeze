@@ -8,6 +8,7 @@ import {
   type AgentAuthContext,
 } from '../../middleware/agentAuth';
 import { ownDeviceRowChangedHands, updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
+import { previousDeviceStatus, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { ERROR_CODES } from '@breeze/shared';
@@ -77,6 +78,13 @@ const TERMINAL_DEVICE_STATUSES: Array<'decommissioned' | 'quarantined'> = ['deco
  *     rollback observations, audit events) and resolves nothing else (no
  *     update policy, upgrade target, remote access, topology, helper or
  *     feature policy, merged configuration).
+ *
+ * Both roles' responses carry `parked: true` (#8318 wave D-1a), the one
+ * explicit signal of this state: the full beat never carries the field, so a
+ * successful beat without it tells the agent it has been assigned. The agent
+ * suspends every loop the allow-list refuses while the field is present, and
+ * resumes them (re-sending its startup inventory) on the first beat without
+ * it. Additive: an agent that predates it ignores the key.
  *
  * The Go agent decodes a missing `helperEnabled` / `manageRemoteManagement` as
  * false (see the drain beat in ./heartbeat.ts), which is the intended parked
@@ -159,7 +167,18 @@ export async function respondParkedHeartbeat(
       // after a reattach confirm matches 0 rows), plus the terminal guard.
       const updated = await updateOwnDeviceRow(db, agent, liveness, {
         where: notInArray(devices.status, TERMINAL_DEVICE_STATUSES),
+        returning: { id: devices.id, previousStatus: previousDeviceStatus() },
       });
+      // The main agent's beat writes status 'online'; groups whose rule uses
+      // `status` are re-evaluated after commit when that changed it.
+      if (!isWatchdog && updated[0]) {
+        requestStatusTransitionReevaluation({
+          deviceId: agent.deviceId,
+          orgId: agent.orgId,
+          from: updated[0].previousStatus,
+          to: 'online',
+        });
+      }
       // A 0-row write whose row now carries another agent_id is a stale
       // caller (as on the full beat): no rotation, no claim — the
       // stale-credential 401. A terminal-status 0-row write carries on.
@@ -207,7 +226,7 @@ export async function respondParkedHeartbeat(
   );
 
   if (isWatchdog) {
-    return c.json({ commands, containment: { networkIsolation: null }, ...scoped.maintenance });
+    return c.json({ parked: true, commands, containment: { networkIsolation: null }, ...scoped.maintenance });
   }
 
   // #8318 §6.2 — outside every DB context (#1105), as on the full beat.
@@ -230,6 +249,7 @@ export async function respondParkedHeartbeat(
   ]);
 
   return c.json({
+    parked: true,
     containment: { networkIsolation: null },
     commands,
     ...scoped.maintenance,

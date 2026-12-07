@@ -438,6 +438,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'api_keys',
   'asset_checkouts',
   'asset_physical_placements',
+  'assist_requests',
   'audit_baseline_apply_approvals',
   'audit_baseline_results',
   'audit_baselines',
@@ -657,6 +658,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'device_software_inventory_state',
   'device_time_daily',
   'device_time_status',
+  // Per-volume disk history (#13090). Alphabetical position; it also puts the
+  // history (FK (volume_id, device_id) -> device_volumes(id, device_id) ON
+  // DELETE CASCADE) before its catalog. Both carry a composite FK onto devices.
+  'device_volume_usage_daily',
+  'device_volumes',
   'device_vulnerabilities',
   'device_wake_attempts',
   'device_wake_status',
@@ -754,6 +760,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // W03 Task 12 (#6859): org-scoped, no device_id — the retirement recovery
   // outbox survives device-delete cascades by design; see hardwareHealth/retirementOutbox.ts.
   'hardware_alert_retirement_outbox',
+  'helper_principal_tokens',
   'huntress_agents',
   'huntress_incidents',
   'huntress_integrations',
@@ -773,6 +780,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'invoice_line_devices',
   'invoice_lines',
   'invoice_payments',
+  // #3792: refund history; FK child of invoices and invoice_stripe_payments.
+  'invoice_refunds',
   'invoice_stripe_payments',
   'invoices',
   // Learned networks (#12369 W01a): children cascade from learned_networks; discovery_profiles' NO ACTION
@@ -854,6 +863,12 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // localeCompare AND is its FK child, so child-before-parent holds.
   'network_monitor_results',
   'network_monitors',
+  // #13018 printer supplies: children of snmp_devices through the composite
+  // (snmp_device_id, org_id) FK (ON DELETE CASCADE), so they sort before it.
+  'network_printer_daily_readings',
+  'network_printer_supplies',
+  'network_printer_supply_daily_readings',
+  'network_printers',
   'network_topology',
   'notification_channels',
   'notification_routing_rules',
@@ -1255,6 +1270,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'wisp_check_ins',
   'wisp_concern_recipients',
   'wisp_concerns',
+  // Wisp autonomy ladder W03a (#12956). Shape 1; its one FK is org_id ->
+  // organizations ON DELETE CASCADE. Its guard lets only system scope delete,
+  // which is how this pass runs.
+  'wisp_operation_promotions',
   'wisp_thread_attachments',
   // Wisp W08a (#9914). Partner-anchored / org-optional like wisp_concerns
   // (DUAL_AXIS_TENANT_TABLES): this pass deletes its org rows only; a

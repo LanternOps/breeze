@@ -29,7 +29,7 @@
     "aiAgentsRunsDetail": "Çalıştırma Detayı",
     "aiAgentsRuns": "Aracı Çalıştırmaları",
     "aiForOffice": "Breeze AI for Office",
-    "aiRisk": "Yapay Zeka Risk Motoru",
+    "aiRisk": "Yapay Zeka Yönetişimi",
     "alertsDelivery": "Uyarılar – Teslimat",
     "alertsCorrelations": "Uyarı Korelasyonları",
     "alertsDetail": "Uyarı Ayrıntıları",
@@ -37,7 +37,7 @@
     "alertsMonitorDetail": "Uyarılar – Monitör",
     "alerts": "Uyarılar",
     "analytics": "Analitik",
-    "approvals": "Onaylar",
+    "approvals": "Eylem Onayları",
     "auditBaselinesDetail": "Denetim Referans Noktası",
     "auditBaselines": "Denetim Referans Noktaları",
     "audit": "Denetim İzi",
@@ -76,7 +76,7 @@
     "fleet": "Bulgular",
     "forgotPassword": "Şifremi Unuttum",
     "incidentsDetail": "Olay Ayrıntısı",
-    "incidents": "Güvenlik Olayları",
+    "incidents": "Güvenlik Müdahalesi",
     "dashboard": "Kontrol Paneli",
     "integrations": "Entegrasyonlar",
     "integrationsPsa": "PSA Entegrasyonları",
@@ -84,6 +84,7 @@
     "login": "Giriş Yap",
     "logs": "Günlükler",
     "monitoring": "Ağ",
+    "printers": "Yazıcılar",
     "oauthConsent": "Erişimi yetkilendir",
     "oauthError": "Uygulama bağlantısı başarısız oldu",
     "onedrive": "OneDrive",
@@ -93,10 +94,6 @@
     "partner": "Ortak Portalı",
     "patches": "Yamalar",
     "peripherals": "Çevre Birimi Kontrolü",
-    "policiesCompliance": "Uyumluluk Panosu",
-    "policiesDetail": "Politikayı Düzenle",
-    "policies": "Politikalar",
-    "policiesNew": "Yeni Politika",
     "quick": "Hızlı Destek",
     "verify": "Destek isteğini inceleyin",
     "registerPartner": "Şirketinizi Kaydedin",
@@ -111,6 +108,7 @@
     "remoteTools": "Uzaktan Araçlar",
     "remoteVncTunnel": "VNC Uzak Masaüstü",
     "reportsBuilder": "Rapor Oluşturucu",
+    "reportsAdhoc": "Anlık Rapor",
     "reportsDetailEdit": "Raporu Düzenle",
     "reports": "Raporlar",
     "reportsNew": "Rapor Oluştur",
@@ -132,7 +130,7 @@
     "securityScore": "Güvenlik Puanı",
     "securityTrends": "Güvenlik Eğilimleri",
     "securityUserRisk": "Kullanıcı Riski",
-    "securityVulnerabilities": "Güvenlik Açıkları",
+    "securityVulnerabilities": "Tehditler",
     "sensitiveData": "Hassas Veriler",
     "settingsAccessReviews": "Erişim İncelemeleri",
     "settingsAiAgents": "Yapay Zeka Aracıları",
@@ -146,7 +144,6 @@
     "settingsDeliverableTemplates": "Teslimat şablonları",
     "settingsCustomFields": "Özel Alanlar",
     "settingsEnrollmentKeys": "Kayıt Anahtarları",
-    "settingsFilters": "Kayıtlı Filtreler",
     "settings": "Ayarlar",
     "settingsOfficeAddinBindings": "Outlook Eklenti Bağlamaları",
     "settingsOrganizationsDetail": "Organizasyon Ayarları",
@@ -301,9 +298,6 @@
       "partnerServicePrincipals": {
         "title": "Hizmet asıları"
       },
-      "alertTemplates": {
-        "title": "Uyarı şablonları"
-      },
       "plan": {
         "title": "Plan ve özellikler",
         "description": "Planınız, hangi özellikleri içerdiği ve her birinin nereden geldiği."
@@ -354,6 +348,10 @@
     "heading": "Rapor Oluşturucu",
     "description": "Canlı önizlemelerle rapor tasarlayın, planlayın ve dağıtın."
   },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Raporlar",
+    "breadcrumbAdhoc": "Anlık"
+  },
   "reportsNewPage": {
     "breadcrumbReports": "Raporlar",
     "breadcrumbNew": "Yeni Rapor",
@@ -374,5 +372,9 @@
   "authPage": {
     "description": "Breeze RMM - Giriş yapın veya hesap oluşturun",
     "tagline": "Başlamak için giriş yapın veya hesabınızı oluşturun."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "Bu özellik beta aşamasındadır. Çalışır, ancak değişebilir ve her yapılandırmada test edilmemiştir."
   }
 }

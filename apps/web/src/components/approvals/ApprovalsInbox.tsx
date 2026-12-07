@@ -41,6 +41,14 @@ import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
 import { ApprovalMfaCodeField } from './ApprovalMfaCodeField';
+import { ApprovalReauthEntry, type ApprovalReauthMode } from './ApprovalReauthField';
+import {
+  approvalReauthDecideOpts,
+  approvalReauthModes,
+  approvalReauthSecret,
+  reauthPasswordErrorKind,
+  type ApprovalReauthSecret,
+} from '@/lib/approvalReauth';
 import { RegisterApproverDeviceLink } from './RegisterApproverDeviceLink';
 import { badgeClass } from '../aiAgents/statusBadge';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -61,6 +69,7 @@ import {
   type PendingApproval,
   type SortOrder,
 } from './approvalGrouping';
+import { approvalWispHandled } from './WispHandledLine';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
@@ -117,6 +126,13 @@ type DecisionErrorKind =
   | 'codeThrottled'
   | 'codeUnavailable'
   | 'codeNotPermitted'
+  // #13133: a critical (L4) approve needs a fresh account re-authentication
+  // (password or authenticator code). The card then shows its re-auth field.
+  | 'reauthRequired'
+  // Refusals of a password sent with an approve.
+  | 'passwordRejected'
+  | 'passwordThrottled'
+  | 'passwordUnavailable'
   | 'verificationFailed'
   | 'alreadyDecided'
   | 'expired'
@@ -262,9 +278,8 @@ function classifyDecideError(err: unknown): DecisionErrorKind | null {
   if (err instanceof CeremonyError) return 'verificationFailed';
   if (err instanceof ActionError && err.status === 401) {
     const token = (err.body as { error?: unknown } | null | undefined)?.error;
-    if (token === 'assertion_failed' || token === 'reauth_required') {
-      return 'verificationFailed';
-    }
+    if (token === 'reauth_required') return 'reauthRequired';
+    if (token === 'assertion_failed') return 'verificationFailed';
     return null;
   }
   // A 410, or the 409 once the expiry reaper has closed the row, naming why.
@@ -288,9 +303,11 @@ function rowErrorKind(result: BatchRowResult): DecisionErrorKind {
   if (token === 'site_access_denied') return 'siteAccessDenied';
   if (token === 'self_approval_forbidden') return 'selfApprovalForbidden';
   if (result.httpStatus === 403 && result.body?.code === 'MFA_REQUIRED') return 'mfaRequired';
-  if (token === 'assertion_failed' || token === 'reauth_required') {
-    return 'verificationFailed';
-  }
+  // Unreachable today (critical cards are never batched, and the batch maps a
+  // whole-set reauth_required to its own copy) — but if one ever arrives per
+  // row, it must ask for the re-auth, not blame the scan.
+  if (token === 'reauth_required') return 'reauthRequired';
+  if (token === 'assertion_failed') return 'verificationFailed';
   // The two per-row races the batch core reports by STATUS rather than token:
   // somebody (or some other session) decided the card first, or it expired
   // while the set was being decided. Neither is retryable, so the generic
@@ -394,6 +411,13 @@ export default function ApprovalsInbox() {
   const authUser = useAuthStore((state) => state.user);
   const codeUsable = authenticatorCodeUsable(authUser);
   const codeFieldOffered = codeUsable === true;
+  // #13133: what this account can re-authenticate a critical approve with.
+  // `hasPassword` is tri-state (absent = not yet known), so only an explicit
+  // `false` drops the password. A code is offered unless the account is known
+  // to have no authenticator app. Neither → the card says how to get one
+  // (an SSO-only account, #8862) instead of a field that can never work.
+  const reauthModesAvailable = approvalReauthModes(authUser);
+  const reauthUnavailable = reauthModesAvailable.length === 0;
   // A session stored before /users/me carried `totpEnrolled`: ask once.
   const codeUsableAskedRef = useRef(false);
   useEffect(() => {
@@ -438,6 +462,12 @@ export default function ApprovalsInbox() {
   // Cards whose last approve spent a code the server accepted before refusing
   // for another reason: the next approve needs the next code.
   const [codeSpentIds, setCodeSpentIds] = useState<ReadonlySet<string>>(() => new Set());
+  // #13133: cards the server answered `reauth_required` for (a critical card
+  // that went without the field, e.g. a supervised one). Critical four-eyes
+  // cards ask up front; see `takesReauth`.
+  const [reauthIds, setReauthIds] = useState<ReadonlySet<string>>(() => new Set());
+  // The re-auth mode a card's approver picked, when not the account default.
+  const [reauthModes, setReauthModes] = useState<Record<string, ApprovalReauthMode>>({});
   const [denyingId, setDenyingId] = useState<string | null>(null);
   const [denyReason, setDenyReason] = useState('');
   // W03 (#5612): which row's script-review disclosure is open, if any. The
@@ -842,6 +872,52 @@ export default function ApprovalsInbox() {
     setRowErrors((current) => ({ ...current, [id]: kind }));
   };
 
+  /**
+   * #13133: whether a card's approve needs the critical re-auth field. A
+   * critical card that always runs the passkey ceremony (four-eyes, or an
+   * unknown scope) is refused without it every time, so it asks up front; a
+   * supervised critical card asks once the server says so. A card already
+   * taking an authenticator code needs nothing more: the server counts that
+   * code as the re-auth too.
+   */
+  const takesReauth = (approval: PendingApproval): boolean => {
+    if (codeEntryIds.has(approval.id)) return false;
+    if (reauthIds.has(approval.id)) return true;
+    return approval.riskTier === 'critical' && knownApprovalScope(approval.approvalScope) !== 'supervised';
+  };
+
+  const reauthModeFor = (id: string): ApprovalReauthMode => {
+    const picked = reauthModes[id];
+    if (picked && reauthModesAvailable.includes(picked)) return picked;
+    return reauthModesAvailable[0] ?? 'password';
+  };
+
+  /**
+   * Takes what the card holds for one approve and clears it: an authenticator
+   * code (the second-factor field, or the re-auth field in code mode) or the
+   * re-auth password. Undefined when the card takes neither or nothing was
+   * typed.
+   */
+  const takeSecret = (approval: PendingApproval): ApprovalReauthSecret | undefined => {
+    if (codeEntryIds.has(approval.id)) {
+      const code = takeCode(approval.id);
+      return code ? { kind: 'totp', value: code } : undefined;
+    }
+    if (!takesReauth(approval) || reauthUnavailable) return undefined;
+    const kind = reauthModeFor(approval.id);
+    const raw = codeValues[approval.id] ?? '';
+    setCodeValues((current) => {
+      if (!(approval.id in current)) return current;
+      const next = { ...current };
+      delete next[approval.id];
+      return next;
+    });
+    return approvalReauthSecret(kind, raw);
+  };
+
+  /** The decide options that carry a taken secret. */
+  const secretOpts = approvalReauthDecideOpts;
+
   /** Takes the card's typed code for one approve and clears it. Undefined when
    *  the card takes no code or none was typed. */
   const takeCode = (id: string): string | undefined => {
@@ -860,6 +936,13 @@ export default function ApprovalsInbox() {
   const forgetCode = (id: string) => {
     setCodeEntryIds((current) => withoutId(current, id));
     setCodeSpentIds((current) => withoutId(current, id));
+    setReauthIds((current) => withoutId(current, id));
+    setReauthModes((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
     setCodeValues((current) => {
       if (!(id in current)) return current;
       const next = { ...current };
@@ -886,13 +969,26 @@ export default function ApprovalsInbox() {
    * own copy; any other failure after it means the server may have spent the
    * code. A second-factor refusal opens the card's code field.
    */
-  const approveErrorKind = (id: string, err: unknown, codeSent: boolean): DecisionErrorKind | null => {
-    if (codeSent) {
+  const approveErrorKind = (
+    id: string,
+    err: unknown,
+    codeSent: boolean,
+    sentKind: ApprovalReauthMode = 'totp',
+  ): DecisionErrorKind | null => {
+    if (codeSent && sentKind === 'password') {
+      // The password check's own refusals (lib/approvalReauth.ts).
+      const passwordKind = reauthPasswordErrorKind(err);
+      if (passwordKind) return passwordKind;
+    } else if (codeSent) {
       const codeKind = decisionCodeErrorKind(err);
       if (codeKind) return codeKind;
       markCodeSpent(id);
     }
     const kind = classifyDecideError(err);
+    if (kind === 'reauthRequired') {
+      setReauthIds((current) => withId(current, id));
+      return kind;
+    }
     if (kind !== 'mfaRequired') return kind;
     if (!codeFieldOffered) {
       recheckCodeUsable(id);
@@ -1005,11 +1101,15 @@ export default function ApprovalsInbox() {
       return;
     }
 
-    // A card that takes a code sends it with this approve only; a deny never
-    // carries one.
-    const mfaCode = decision === 'approve' ? takeCode(approval.id) : undefined;
-    if (decision === 'approve' && codeEntryIds.has(approval.id) && !mfaCode) {
+    // A card that takes a code or the critical re-auth sends it with this
+    // approve only; a deny never carries one.
+    const secret = decision === 'approve' ? takeSecret(approval) : undefined;
+    if (decision === 'approve' && codeEntryIds.has(approval.id) && !secret) {
       setDecisionError(approval.id, 'mfaRequired');
+      return;
+    }
+    if (decision === 'approve' && takesReauth(approval) && !secret) {
+      setDecisionError(approval.id, 'reauthRequired');
       return;
     }
 
@@ -1031,12 +1131,15 @@ export default function ApprovalsInbox() {
               ...opts,
               silentSuccess: true,
               mfaRequiredMessage: t(/* i18n-dynamic */ `errors.${mfaRequiredKind}`),
-              ...(mfaCode ? { mfaCode, onCodeSent: () => { codeSent = true; } } : {}),
+              reauthRequiredMessage: t('errors.reauthRequired'),
+              ...secretOpts(secret),
+              ...(secret ? { onCodeSent: () => { codeSent = true; } } : {}),
             })
           : await decideIntentApproval(approval.id, 'deny', reason?.trim() || undefined);
       if (outcome === 'needs_device' || outcome === 'not_sole_approver') {
-        if (codeSent) markCodeSpent(approval.id);
-        else if (mfaCode) restoreCode(approval.id, mfaCode);
+        if (codeSent) {
+          if (secret?.kind === 'totp') markCodeSpent(approval.id);
+        } else if (secret) restoreCode(approval.id, secret.value);
         setDecisionError(approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover');
         return;
       }
@@ -1060,8 +1163,11 @@ export default function ApprovalsInbox() {
       }
       await loadApprovals({ silent: true, withCount: true });
     } catch (err) {
-      if (mfaCode && !codeSent) restoreCode(approval.id, mfaCode);
-      const kind = decision === 'approve' ? approveErrorKind(approval.id, err, codeSent) : classifyDecideError(err);
+      if (secret && !codeSent) restoreCode(approval.id, secret.value);
+      const kind =
+        decision === 'approve'
+          ? approveErrorKind(approval.id, err, codeSent, secret?.kind)
+          : classifyDecideError(err);
       // Genuine session expiry — send the user to login the same way
       // loadApprovals does.
       if (kind === null) UNAUTHORIZED();
@@ -1085,9 +1191,14 @@ export default function ApprovalsInbox() {
     const target = alwaysAllowTarget;
     if (!target || alwaysAllowBusy) return;
 
-    const mfaCode = takeCode(target.approval.id);
-    if (codeEntryIds.has(target.approval.id) && !mfaCode) {
+    const secret = takeSecret(target.approval);
+    if (codeEntryIds.has(target.approval.id) && !secret) {
       setDecisionError(target.approval.id, 'mfaRequired');
+      setAlwaysAllowTarget(null);
+      return;
+    }
+    if (takesReauth(target.approval) && !secret) {
+      setDecisionError(target.approval.id, 'reauthRequired');
       setAlwaysAllowTarget(null);
       return;
     }
@@ -1099,16 +1210,20 @@ export default function ApprovalsInbox() {
 
     try {
       const scope = knownApprovalScope(target.approval.approvalScope);
-      const outcome = mfaCode
+      const outcome = secret
         ? await decideIntentApproval(target.approval.id, 'approve', undefined, scope, {
-            mfaCode,
+            ...secretOpts(secret),
             onCodeSent: () => { codeSent = true; },
             mfaRequiredMessage: t(/* i18n-dynamic */ `errors.${mfaRequiredKind}`),
+            reauthRequiredMessage: t('errors.reauthRequired'),
           })
-        : await decideIntentApproval(target.approval.id, 'approve', undefined, scope);
+        : await decideIntentApproval(target.approval.id, 'approve', undefined, scope, {
+            reauthRequiredMessage: t('errors.reauthRequired'),
+          });
       if (outcome === 'needs_device' || outcome === 'not_sole_approver') {
-        if (codeSent) markCodeSpent(target.approval.id);
-        else if (mfaCode) restoreCode(target.approval.id, mfaCode);
+        if (codeSent) {
+          if (secret?.kind === 'totp') markCodeSpent(target.approval.id);
+        } else if (secret) restoreCode(target.approval.id, secret.value);
         setDecisionError(target.approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover');
         return;
       }
@@ -1154,8 +1269,8 @@ export default function ApprovalsInbox() {
         // having succeeded — nothing further to surface here.
       }
     } catch (err) {
-      if (mfaCode && !codeSent) restoreCode(target.approval.id, mfaCode);
-      const kind = approveErrorKind(target.approval.id, err, codeSent);
+      if (secret && !codeSent) restoreCode(target.approval.id, secret.value);
+      const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
       else setDecisionError(target.approval.id, kind);
     } finally {
@@ -1364,9 +1479,12 @@ export default function ApprovalsInbox() {
     // not be approvable: the approver would be signing what they cannot read.
     // A card that takes a code waits for one before its approve can be sent.
     const takesCode = codeEntryIds.has(approval.id);
+    // #13133: the critical re-auth field (or, for an account with nothing to
+    // re-authenticate with, the notice that says how to get a factor).
+    const reauthEntry = takesReauth(approval);
     const approveDisabled =
       actionsDisabled ||
-      (takesCode && !codeValues[approval.id]?.trim()) ||
+      ((takesCode || reauthEntry) && !codeValues[approval.id]?.trim()) ||
       (isOperatorPlanApproval(approval.actionToolName) && !isOperatorPlanReadable(approval.actionArguments));
     // W03 (#5612): only a run_script row fanned out from a proposal carries
     // this — every other tool keeps the plain risk-summary line.
@@ -1399,8 +1517,17 @@ export default function ApprovalsInbox() {
             >
               {approval.orgName ?? t('unknownOrganization')}
             </p>
+            {approval.ticket && (
+              <a
+                href={`/tickets/${encodeURIComponent(approval.ticket.id)}`}
+                className="text-xs font-medium text-primary underline"
+                data-testid="approval-ticket-link"
+              >
+                {t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
+              </a>
+            )}
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-semibold text-foreground">
+              <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
                 {approval.actionLabel}
               </h2>
               <span
@@ -1465,7 +1592,7 @@ export default function ApprovalsInbox() {
             {isDiagnosticAccessApproval(approval.actionToolName) ? (
               <DiagnosticAccessApprovalDetails args={approval.actionArguments} approvalId={approval.id} />
             ) : approval.riskSummary && (
-              <p className="mt-3 max-w-3xl text-sm text-foreground/80">
+              <p className="mt-3 max-w-3xl break-words text-sm text-foreground/80">
                 {approval.riskSummary}
               </p>
             )}
@@ -1600,6 +1727,26 @@ export default function ApprovalsInbox() {
                 onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
               />
             )}
+            {reauthEntry && (
+              <ApprovalReauthEntry
+                approvalId={approval.id}
+                mode={reauthModeFor(approval.id)}
+                modes={reauthModesAvailable}
+                value={codeValues[approval.id] ?? ''}
+                disabled={actionsDisabled}
+                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                onModeChange={(mode) => {
+                  setReauthModes((current) => ({ ...current, [approval.id]: mode }));
+                  // A password must never land in the code field, or the reverse.
+                  setCodeValues((current) => {
+                    if (!(approval.id in current)) return current;
+                    const next = { ...current };
+                    delete next[approval.id];
+                    return next;
+                  });
+                }}
+              />
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
@@ -1660,7 +1807,10 @@ export default function ApprovalsInbox() {
   const filteredApprovals = approvals
     .filter((approval) => orgFilter === '' || (approval.orgId ?? '') === orgFilter)
     .filter((approval) => matchesSearch(approval, searchQuery.trim()));
-  const visibleRows = clusterByOrg(sortRows(filteredApprovals, sortOrder));
+  // W03b (owner ruling): once policy has won, Pending lists no Wisp row (the
+  // read-only entry lives in Recent). If a row carrying `wispHandled` ever
+  // arrives, it is dropped here rather than offered for approval.
+  const visibleRows = clusterByOrg(sortRows(filteredApprovals.filter((a) => approvalWispHandled(a) === null), sortOrder));
   const visibleSections = buildSections(visibleRows, driftedIds);
   // Same rows, same drift set: a filter, a search or a drifted card shapes the
   // cross-org panels exactly as it shapes the per-org groups below them.

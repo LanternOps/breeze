@@ -27,6 +27,7 @@ export * from './reliability';
 export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
+export * from './helperPolicySettings';
 export * from './httpUrl';
 export * from './securityLimits';
 export * from './currency';
@@ -1191,6 +1192,7 @@ export * from './fleetDesignApply';
 export * from './aiPatchPlan';
 export * from './remediationResearch';
 export * from './ticketTriage';
+export * from './ticketWork';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 
@@ -1220,6 +1222,7 @@ export * from './ticketConfig';
 export * from './retiredLabourPricing';
 export * from './retiredAiModelFields';
 export * from './partnerTicketingSettings';
+export * from './aiReplyDisclosure';
 export * from './ticketApproval';
 export * from './siteLocation';
 export * from './auditRetention';
@@ -1235,6 +1238,11 @@ export {
   backupExcludePatternsSchema,
   fileTargetsSchema,
   hypervTargetsSchema,
+  HYPERV_BACKUP_METHODS,
+  type HypervBackupMethod,
+  hypervStagingDirSchema,
+  isValidHypervStagingDir,
+  HYPERV_STAGING_DIR_MAX_LENGTH,
   mssqlTargetsSchema,
   systemImageTargetsSchema,
   backupModeSchema,
@@ -1255,6 +1263,24 @@ export {
   type CreateBackupProfileInput,
   type UpdateBackupProfileInput,
 } from './backupTargets';
+export {
+  HYPERV_BACKUP_KINDS,
+  HYPERV_CHECKPOINT_SCHEMA_VERSION,
+  HYPERV_CHECKPOINT_FILE_ROLES,
+  isHypervBackupKind,
+  hypervCheckpointManifestSchema,
+  hypervCheckpointDiskSchema,
+  hypervCheckpointAttachmentSchema,
+  hypervCheckpointFileSchema,
+  hypervCheckpointGraphErrors,
+  hypervDiskFileNameProblem,
+  type HypervBackupKind,
+  type HypervCheckpointFileRole,
+  type HypervCheckpointManifest,
+  type HypervCheckpointDisk,
+  type HypervCheckpointAttachment,
+  type HypervCheckpointFile,
+} from './hypervCheckpointManifest';
 export * from './backupDestinationPrefix';
 export {
   deliverableCadenceSchema,

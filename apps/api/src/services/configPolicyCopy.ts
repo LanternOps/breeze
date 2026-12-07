@@ -570,7 +570,9 @@ async function writeCopy(
           // (security agents record it as the managed policy's author).
           link.featureType === 'warranty' ? null : { userId },
           undefined,
-          link.options,
+          // A copy reproduces its source: the built-in backup monitors arrive
+          // with the source's monitors link, or not at all (#13261).
+          link.featureType === 'backup' ? { ...link.options, skipBuiltInBackupMonitors: true } : link.options,
         );
         // A new policy has no links, so a duplicate means the plan is wrong.
         if (!added) throw new Error(`Copy planned the ${link.featureType} feature twice`);

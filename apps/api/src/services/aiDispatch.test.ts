@@ -291,12 +291,13 @@ describe('aiDispatch refuses raw network-isolation commands (#10919)', () => {
   };
 
   it.each(RAW_COMMANDS)('aiExecuteCommand refuses %s %j', async (type, payload) => {
-    expect(await aiExecuteCommand(auth, 't', 'device', type, payload)).toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES });
+    expect(await aiExecuteCommand(auth, 't', 'device', type, payload))
+      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
     expectNothingDispatched();
   });
   it.each(RAW_COMMANDS)('aiExecuteCommandWithSystemPrecheck refuses %s %j', async (type, payload) => {
     expect(await aiExecuteCommandWithSystemPrecheck(auth, 't', 'device', type, payload, {} as never))
-      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES });
+      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
     expectNothingDispatched();
   });
   it.each(RAW_COMMANDS)('aiQueueCommandForExecution refuses %s %j', async (type, payload) => {

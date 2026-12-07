@@ -40,6 +40,7 @@ import { redactPersistedToolInput } from '../services/aiToolOutput';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '../services/aiPreStreamTiming';
 import { registerAiAttachRoute } from './aiAttach';
+import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
 import { drainPendingRunResults } from '../services/workspace/chatRunBridge';
 import {
   checkBudgetDetailed,
@@ -770,7 +771,8 @@ aiRoutes.post(
     let ticket;
     try {
       ticket = await createTicket(
-        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, priority: body.priority },
+        // W03: the actor is the user, but the AI chose the device (W00 C5).
+        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, deviceLinkSource: 'ai', priority: body.priority },
         actor,
       );
     } catch (err) {
@@ -2108,6 +2110,9 @@ aiRoutes.get(
     });
   }
 );
+
+// GET /admin/tool-discovery - AI risk dashboard "Tool discovery" tab (#12421 W04)
+registerAiToolDiscoveryRoute(aiRoutes);
 
 // GET /admin/script-proposals-metrics - AI Risk Dashboard script-proposal panel (W05, #5612)
 aiRoutes.get(

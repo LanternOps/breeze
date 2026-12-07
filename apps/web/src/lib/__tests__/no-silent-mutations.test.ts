@@ -70,10 +70,9 @@ const TARGET_GLOBS = [
   'src/components/settings/BusinessHoursForm.tsx',
   'src/components/settings/BusinessHoursHolidays.tsx',
   'src/components/settings/BusinessHoursApplyDialog.tsx',
-  // #8330: saved-filter create/edit/delete surface the API's error text.
-  'src/components/filters/SavedFilterList.tsx',
-  // #11879: the Devices toolbar "Views" save/delete go through runAction.
-  'src/components/devices/SavedViewsMenu.tsx',
+  // #13184 W3b: the Devices toolbar Groups menu (Make partner-wide, Update group) goes through runAction.
+  'src/components/devices/DeviceGroupMenu.tsx',
+  'src/components/devices/DeviceGroupMenuConfirm.tsx',
   // Endpoint messaging W1 (#8741): the send POST goes through runAction from birth.
   'src/lib/endpointMessages.ts',
   'src/components/endpointMessages/SendMessageDialog.tsx',
@@ -229,6 +228,14 @@ const TARGET_GLOBS = [
   // guard's TARGET_GLOBS is a literal file list, not directory-wide, so the
   // drawer needs its own entry or its mutations are invisible to it.
   'src/components/aiAgents/ImpactWeightsDrawer.tsx',
+  // Wisp autonomy ladder W02 (#12956): acknowledging failures re-arms a paused
+  // fix; a silent failure would leave a person believing it was acknowledged.
+  // The section is listed too, so a mutation added there is caught.
+  'src/components/aiAgents/WispTrustAcknowledgeDialog.tsx',
+  'src/components/aiAgents/WispTrustSection.tsx',
+  // W03a (#12956): requesting and removing a Wisp promotion; a silent failure
+  // would leave a person believing a promotion was requested or removed.
+  'src/components/aiAgents/WispTrustPromotion.tsx',
   'src/components/devices/DeviceInfoTab.tsx',
   // Metric anomaly episodes W04: card actions (dismiss/resolve/promote/unsnooze)
   // are the only mutation surface for the rewritten panel.
@@ -389,7 +396,6 @@ const TARGET_GLOBS = [
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
   'src/components/settings/SiteDetailPage.tsx',
-  'src/components/automations/PoliciesPage.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
@@ -670,6 +676,15 @@ const TARGET_GLOBS = [
   'src/components/ticketImport/MigrationWindows.tsx',
   'src/components/ticketImport/CreatedContactsPanel.tsx',
   'src/components/ticketImport/TicketImportPage.tsx',
+  // #12951: stopping an AI agent run (POST /ai/agents/runs/:runId/cancel) goes through runAction from birth;
+  // both run pages are listed so a mutation added there later cannot go silent.
+  'src/components/aiAgents/StopRunControl.tsx',
+  'src/components/aiAgents/RunDetailPage.tsx',
+  'src/components/aiAgents/RunsListPage.tsx',
+  // #13184 W3a: the shared device group create/edit dialog saves the group and its static membership through runAction.
+  'src/components/devices/DeviceGroupFormDialog.tsx',
+  // #13184 W3a: group Refresh (POST /device-groups/:id/evaluate) goes through runAction.
+  'src/components/devices/GroupEvaluationStatus.tsx',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

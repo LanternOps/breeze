@@ -1,0 +1,107 @@
+---
+title: Printer Supplies and Usage
+description: See toner and ink levels, run-out estimates and page counts for every printer on one page, and export them as CSV.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The **Printers** page answers three questions for the printers your agents can reach over SNMP: which ones are about to run out of something, which ones have stopped reporting, and how many pages each one printed. It is read-only: it reports what the printers say and changes nothing on them.
+
+Open it from **Printers** in the sidebar (`/monitoring/printers`). It follows the organization picker, so you can look at one customer or at every customer at once; with all organizations selected, an **Organization** column is added.
+
+---
+
+## How a printer gets onto the page
+
+A printer appears once it is discovered and its SNMP monitoring is switched on.
+
+1. **Discover it.** Run a network discovery (see [Network Discovery](/features/discovery/)). Discovered printers are listed with the asset type *Printer*.
+2. **Turn on SNMP monitoring.** On the discovered asset, open the Monitoring section and choose **Enable Monitoring**. Pick the SNMP version, enter the credentials and select a printer template, for example the built-in **Generic Printer (RFC 3805)** template (see [SNMP Monitoring](/features/snmp/)).
+3. **Wait for the first poll.** Supply levels and the page counter show up after the first successful poll.
+
+A printer that is discovered but not monitored still appears, marked **Not monitored**, with a link to the device's monitoring settings.
+
+---
+
+## Supplies tab
+
+One row per printer: name, site, a small bar per supply, the lowest supply, when it runs out, pages in the last 30 days and when it was last read.
+
+### Summary cards
+
+The five cards above the table count printers and filter the table when clicked. Click the same card again to clear the filter.
+
+| Card | Counts |
+|------|--------|
+| **Monitored** | Printers with SNMP monitoring turned on. |
+| **Low supplies** | Printers in the *Low* or *Critical* state. |
+| **Runs out in 14 days** | Printers with a supply estimated to run out within 14 days. |
+| **Not reporting** | Monitored printers that have stopped answering. |
+| **Not monitored** | Discovered printers with no SNMP monitoring. |
+
+The filter is kept in the URL hash, so a filtered view can be bookmarked or shared.
+
+### What each state means
+
+| State | Meaning |
+|-------|---------|
+| **OK** | Every supply is above 20 % and none is expected to run out within 14 days. |
+| **Low** | A supply is at or below 20 %, is expected to run out within 14 days, or the printer reports a low-toner condition. |
+| **Critical** | A supply is at or below 10 %, is expected to run out within 7 days, or the printer reports it is out of toner. |
+| **Not reporting** | Monitoring is on but there are no current readings. The row says why: polling is failing, no agent can reach the printer, the asset has no SNMP template, the device moved, it has not been polled yet, or monitoring is paused. |
+| **No supply data** | The printer answers but reports no supplies. |
+| **Not monitored** | Discovered, but SNMP monitoring is not turned on. |
+
+Some printers report only that *some* supply remains, with no number. Those show **Some remaining** rather than a percentage, and a level the printer does not report shows **Level unknown**. Neither is drawn as a bar, and neither is counted as low.
+
+### How the run-out estimate is made
+
+The estimate uses the supply's own history. Breeze looks at the last 30 days of daily readings, works out how fast the level is falling and projects when it reaches zero. A refill (a jump of 15 percentage points or more) restarts the history from that point.
+
+The estimate is **withheld** and shown as a dash when there is not enough to go on:
+
+- readings that span fewer than 7 days,
+- fewer than 3 readings in the window,
+- a level that has fallen by less than 2 percentage points (flat, rising or barely moving).
+
+Estimates beyond 180 days are shown as **180+ days**. Hover an estimate to see the two levels and the number of days it is based on.
+
+### Pages, 30 days
+
+The page count is the difference between the printer's lifetime counter at the start and the end of the last 30 days. If the readings do not cover the whole 30 days, the number is shown with a leading **≥** and a note, because it is a minimum and not a total.
+
+---
+
+## Usage tab
+
+The Usage tab reports pages printed per printer over a period, grouped by organization. Choose **Last 30 days**, **This month**, **Last month**, **Last 90 days** or a custom range.
+
+Each row shows the serial number, the counter at the start and end of the period, pages printed, pages per day, the days covered and the supplies replaced. Each organization has a total line.
+
+- **Coverage** reads, for example, "11 of 30 days". A row whose readings begin after the start of the period says **Readings begin** with the date.
+- **Counter breaks.** If a printer's lifetime counter goes backwards (the main board was replaced or the counter was reset) or jumps by an implausible amount, the break is listed on the row and the pages across it are not counted, so a reset never turns into a negative or an enormous total.
+- **Two serial numbers on one device** (a printer swapped for another at the same address) are reported as separate rows and never added together.
+
+---
+
+## Export
+
+**Export CSV** downloads what is on the screen: the filtered Supplies rows, or the Usage rows for the selected period.
+
+A day runs from 00:00 to 24:00 UTC, and the date in the file name, such as `printers-supplies-2026-12-03.csv`, is the UTC date. The Usage file name carries the period instead, for example `printers-usage-2026-11-04-to-2026-12-03.csv`.
+
+A report is limited to 2,000 printers. When it was cut at that limit, the page says so, the file name ends in `-truncated` (for example `printers-supplies-2026-12-03-truncated.csv`) and a warning tells you how many printers the file holds. Pick an organization or site to export the rest.
+
+---
+
+## Limits
+
+<Aside type="note">
+These are known limits of the first version.
+</Aside>
+
+- **Days are UTC.** Daily readings and periods such as *This month* are cut at midnight UTC, not at the printer's local midnight.
+- **Printers that report no level** are shown as **Some remaining** or **Level unknown**, and have no run-out estimate.
+- **One page counter per printer.** Each printer is measured by one lifetime page counter, the one its SNMP template reads.
+- **History starts when the feature is deployed.** There are no readings from before then, so new installs show *Readings begin* dates and withheld estimates for the first days.
+- Supplies the printer stopped reporting more than 24 hours before the rest of the printer are treated as removed and are not counted.

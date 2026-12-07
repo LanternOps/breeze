@@ -8,6 +8,7 @@
  */
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS, PREVIEW_FEATURES_ENV } from '@breeze/shared';
 import {
   chargingMounts,
   indexCallsChargingMount,
@@ -69,6 +70,10 @@ const protectedMounts = mounts.filter(({ expression }) => !Object.hasOwn(EXEMPT,
 beforeAll(() => {
   // These opt-in routers must register their real gates, not an empty router.
   vi.stubEnv('MCP_OAUTH_ENABLED', 'true');
+  // A hidden feature's own router answers 404 before authentication while not previewed
+  // (featureMaturityRoutes.contract.test.ts). Preview every hidden feature so its
+  // authentication is what answers here.
+  vi.stubEnv(PREVIEW_FEATURES_ENV, HIDDEN_FEATURE_KEYS.join(','));
   vi.stubEnv('SYNTHETIC_TEST_TOKEN', 'router-auth-contract-test-token');
 });
 afterAll(() => vi.unstubAllEnvs());

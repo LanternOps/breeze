@@ -16,14 +16,17 @@ import {
 } from '@breeze/shared';
 import {
   ASSESSMENT_AUTONOMY_REASON_MAX,
-  isSelectableAssessmentAutonomyLevel,
+  isBuiltAssessmentAutonomyLevel,
   WISP_PROPOSAL_IDEMPOTENCY_PREFIX,
   WISP_RECORD_ONLY_ERROR_CODE,
   wispAssessmentTriggerKey,
   wispProposalIdempotencyKey,
-  type SelectableAssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
 } from '@breeze/shared';
 import { closedProposalLifecycle } from './closedProposalLifecycle';
+import { resolveWispProposalIdentity, runWispEffectGuard, type WispEffectHolder } from './wispEffectGuard';
+import { wispEffectIdentity } from '../wisp/effectIdentity';
+import { wispServiceDispatchName } from '../wisp/serviceNames';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type Database, type DbAccessContext } from '../../db';
 import { createNotification } from '../userNotifications';
 import { captureException } from '../sentry';
@@ -53,6 +56,7 @@ import {
   checkAgentGuardrails,
   checkGuardrails,
   needsRegistryTier3Approval,
+  wispPromotionApprovalCopy,
   type AgentGuardrailPolicy,
   type GuardrailCheck,
   type GuardrailContext,
@@ -75,6 +79,7 @@ import { loadFlowIntentRun, type FlowIntentRunFacts } from '../flows/intentRun';
 import { isFlowToolName } from '../flows/toolNames';
 import { flowIntentApproverRule } from './flowIntentApproverRule';
 import {
+  DEVICE_COMPLETE_TARGET_TOOLS,
   isOrgWideGovernanceIntent,
   resolveAgentIntentApprovers,
   resolveIntentApprovers,
@@ -83,7 +88,7 @@ import {
   type ResolveIntentApproversDiagnostics,
 } from './intentApprovers';
 import { mayHavePartnerWideEffect, PARTNER_LEVEL_APPROVER_NOTE } from './partnerWideEffect';
-import { isSoleOperatorSelfApprovalForbidden } from './selfApprovalPolicy';
+import { WISP_PROMOTION_ROUTE_ONLY_MESSAGE, isSoleOperatorSelfApprovalForbidden, isWispLanePromotion } from './selfApprovalPolicy';
 import { computeEffectDigestOutcome, EffectDigestUnresolvableError, type EffectDigestOutcome } from './effectDigest';
 import { DIAGNOSE_CONNECTIVITY_TOOL_NAME, requiresPinnedEffectDigest } from './pinnedEffectPolicy';
 import { fleetApprovalScope } from '../flows/builtins/fleetApprovalScope';
@@ -117,6 +122,7 @@ import { isSecretBearingTool } from './secretBearingTools';
 import { callerAction, type CallerBackend } from './callerTarget';
 import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
+import { describeGroupSaveImpact } from '../deviceGroupRuleText';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
 } from '../callerVerification/errors';
@@ -294,6 +300,18 @@ export interface CreateActionIntentInput {
    * the agent-guardrail carve-out those carriers get.
    */
   coordinatorCarrier?: true;
+  /**
+   * #12956 W03a (plan D7; review B-1) — TRUSTED INTERNAL INPUT, set ONLY by
+   * `POST /ai/agents/graduation/promote` (`routes/aiAgents.ts`) for its Wisp
+   * lane, after its own interactive-session gate. A Wisp-lane promotion
+   * (`isWispLanePromotion`: `manage_ai_agents` / `authorize_supervised_key`
+   * with `lane: 'wisp'`) is refused without it, whatever carried the call
+   * (chat, a personal MCP credential, a delegated OAuth grant, an agent run,
+   * a flow): a person requests a promotion on the Impact page and a different
+   * person approves it. Never derived from the tool arguments; set with any
+   * other intent it is refused too (`wisp_promotion_route_only`).
+   */
+  wispPromotionRoute?: true;
   /**
    * B-W04 (#6158): the MCP request's server-minted request id, stored as the
    * intent's `correlation_id` so the creation audit row and the intent link.
@@ -473,7 +491,13 @@ export interface CreateActionIntentInput {
    * second call returns it with `replayed: true`.
    */
   wispAssessment?: {
-    level: SelectableAssessmentAutonomyLevel;
+    /**
+     * The resolved level, any level a grant may store (W03b, #12956 D2): an
+     * `act_within_policy` proposal is recorded as such, so the creation event's
+     * consumer can read it from the committed row. Creation treats it exactly
+     * as `ask` (a card for a person).
+     */
+    level: BuiltAssessmentAutonomyLevel;
     /** The resolver's machine-readable reason, 1..ASSESSMENT_AUTONOMY_REASON_MAX chars. */
     reason: string;
     /** Zero-based index of the proposal in the run's proposed actions. */
@@ -517,6 +541,16 @@ export type ActionIntentSnapshot = {
    * fan-out happened) and on a read via getActionIntent (fan-out is a
    * creation-time concept only). */
   fanOutUserIds: string[];
+  /**
+   * #12956 W02 (wave map C7, R7): set only by `createActionIntent` with
+   * `wispAssessment`, when a same-effect Wisp proposal on the same device
+   * still holds the effect. The call stored NOTHING: the rest of this
+   * snapshot describes the HOLDER (its id, status and content), `replayed` is
+   * true (no row was inserted), and the approval/fan-out lists are empty. The
+   * holder's status is the one read under the effect lock. Absent on every
+   * other result, including a replay of the caller's own proposal.
+   */
+  effectGuardedBy?: WispEffectHolder;
 };
 
 export interface ActionIntentTransitionPatch {
@@ -727,6 +761,16 @@ function describeTicketFieldUpdate(fieldsValue: unknown): string | null {
  * fallback below.
  */
 const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
+  // The rule in words, so the approver sees which devices the group will hold.
+  manage_groups: (input) => {
+    const action = input.action;
+    return action === 'create' || action === 'update' ? describeGroupSaveImpact(action, input) : null;
+  },
+  // #12956 W03a (review B-3): a Wisp-lane promotion records a two-person trust
+  // decision and arms nothing; the approver reads what it changes today
+  // (nothing) and later. The ordinary grant keeps the generic line (it is in
+  // the frozen IMPACT_SUMMARY_BASELINE of impactSummaryCoverage.contract).
+  manage_ai_agents: (input) => (isWispLanePromotion('manage_ai_agents', input) ? wispPromotionApprovalCopy(input).impact : null),
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
   diagnose_connectivity: (input) => {
@@ -1177,6 +1221,8 @@ interface CreationResult {
    * AFTER commit (the intent id doesn't exist until the insert returns, and
    * an event for a rolled-back intent would be a lie). */
   effectDigestOutcome: EffectDigestOutcome;
+  /** #12956 W02: the holder a guarded Wisp proposal points at (isNew is false; nothing was stored). */
+  effectGuardedBy?: WispEffectHolder;
 }
 
 /**
@@ -1475,11 +1521,11 @@ async function runHumanFanout(args: HumanFanoutArgs): Promise<HumanFanoutResult>
       .returning({ id: approvalRequests.id });
     approvalRequestIds = rows.map((r) => r.id);
     fanOutUserIds = eligibleApprovers;
-  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName)) {
+  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName, actionArguments)) {
     // Sole-operator branch: the only eligible approver is the requester.
     // Create one row carrying the digest; the assurance-level >= 3 gate is
     // enforced later, in the decide handler (Task 5), not here.
-    // PAM elevation intents never take this branch —
+    // PAM elevation intents and Wisp-lane promotions never take this branch —
     // they fall through to the no_eligible_approvers cancellation below.
     ({ approvalRequestIds, requesterApprovalRequestId, fanOutUserIds } =
       await insertSingleApproverRow(requesterId));
@@ -1752,8 +1798,8 @@ function validateWispAssessmentInput(
   ) {
     invalid('wispAssessment cannot be combined with task, plan-approval, autonomy, sweep-act or coordinator-carrier context');
   }
-  if (!isSelectableAssessmentAutonomyLevel(wisp.level)) {
-    invalid('wispAssessment.level is not a selectable assessment autonomy level');
+  if (!isBuiltAssessmentAutonomyLevel(wisp.level)) {
+    invalid('wispAssessment.level is not a built assessment autonomy level');
   }
   if (typeof wisp.reason !== 'string' || wisp.reason.length === 0 || wisp.reason.length > ASSESSMENT_AUTONOMY_REASON_MAX) {
     invalid(`wispAssessment.reason must be 1..${ASSESSMENT_AUTONOMY_REASON_MAX} characters`);
@@ -1778,10 +1824,46 @@ export async function createActionIntent(
   auth: AuthContext,
   input: CreateActionIntentInput,
 ): Promise<ActionIntentSnapshot> {
-  // #12956 W01: first, so the reserved key and the Wisp input are refused
+  // #12956 W03a (plan D7; review B-1): first, before anything reads the
+  // arguments or charges a carrier's churn guard. A Wisp-lane promotion is
+  // filed only by the promote route, which marks its own intent; the marker
+  // is meaningless on anything else. The guard keys on the arguments, so a
+  // call is refused whichever carrier brought it.
+  if (isWispLanePromotion(input.toolName, input.input) !== (input.wispPromotionRoute === true)) {
+    throw new ActionIntentError(WISP_PROMOTION_ROUTE_ONLY_MESSAGE, 'wisp_promotion_route_only');
+  }
+  // #12956 W01: next after the promotion-route guard, so the reserved key and the Wisp input are refused
   // before anything else reads them, and so the derived trigger below is the
   // one every later check and the insert see.
   const wispAssessment = validateWispAssessmentInput(auth, input);
+  // #12956 W02 (wave map C1b, C7): a Wisp proposal whose op key cannot be
+  // stored (over 200 characters) has no effect identity, so the effect guard
+  // cannot run for it. Refused here, before any other check reads it; the
+  // finalizer stores it as `wisp_refused:create_refused`. The op key does not
+  // depend on the service-name rule (only the effect object does), so the
+  // exact rule is enough to decide this before the device is read.
+  if (wispAssessment && !wispEffectIdentity(input.toolName, input.input, 'exact').ok) {
+    throw new ActionIntentError(
+      'The proposal cannot be keyed for the effect guard: its operation key is longer than 200 characters',
+      'wisp_effect_unkeyable',
+    );
+  }
+  // #12956 W02 (wave map C5, C7): a Wisp proposal is scoped to a device only
+  // for a tool whose device arguments are its complete target, as the
+  // finalizer resolves it (`resolveProposalDeviceTarget`). Any other tool
+  // with a device scope is refused here too, so this writer cannot store a
+  // Wisp intent for a device tool the release worker does not classify.
+  if (
+    wispAssessment
+    && input.scope !== undefined
+    && 'deviceId' in input.scope
+    && !DEVICE_COMPLETE_TARGET_TOOLS.has(input.toolName)
+  ) {
+    throw new ActionIntentError(
+      `"${input.toolName}" does not name its complete device target, so it cannot be a device-scoped Wisp proposal`,
+      'wisp_target_indirect',
+    );
+  }
   // A Wisp proposal's trigger is DERIVED, never the caller's (wave map C4). It
   // goes through the same schema parse as a caller trigger, so the stored
   // shape cannot differ. `refId` is the principal's run, which the run load
@@ -3075,6 +3157,118 @@ export async function createActionIntent(
   let creation: CreationResult;
   try {
     creation = await withSystemDbAccessContext(async (): Promise<CreationResult> => {
+      // #12956 W01 (wave map C1): the proposal's own row, by its identity
+      // (org, run, idempotency key) in every status, and the replay built from
+      // it: no fan-out, no outbox, no reservation, no claim, no audit (gated on
+      // isNew). Used under the effect lock below and after an arbiter conflict
+      // on the insert.
+      const readOwnWispRow = async (): Promise<ActionIntent | undefined> => {
+        if (!wispAssessment) return undefined;
+        const [existing] = await db
+          .select()
+          .from(actionIntents)
+          .where(and(
+            eq(actionIntents.orgId, orgId),
+            eq(actionIntents.requestingAgentRunId, agentRun?.id ?? wispAssessment.runId),
+            eq(actionIntents.idempotencyKey, idempotencyKey),
+            eq(actionIntents.triggerKind, 'wisp_assessment'),
+          ))
+          .limit(1);
+        return existing;
+      };
+      const wispReplay = async (
+        existing: ActionIntent,
+        outcome: EffectDigestOutcome,
+        effectGuardedBy?: WispEffectHolder,
+      ): Promise<CreationResult> => {
+        // A guarded proposal points at someone else's row: it carries none of
+        // that row's approval ids.
+        const approvalRows = effectGuardedBy
+          ? []
+          : await db
+            .select({ id: approvalRequests.id, userId: approvalRequests.userId })
+            .from(approvalRequests)
+            .where(eq(approvalRequests.intentId, existing.id));
+        return {
+          intent: existing,
+          approvalRequestIds: approvalRows.map((r) => r.id),
+          // Agent intents are requester-less.
+          requesterApprovalRequestId: null,
+          fanOutUserIds: [],
+          isNew: false,
+          effectDigestOutcome: outcome,
+          ...(effectGuardedBy ? { effectGuardedBy } : {}),
+        };
+      };
+
+      // #12956 W02 (wave map C7, plan D5, R7): the effect identity and the
+      // guard, first in the creation transaction so the lock covers every read
+      // and the insert below. Keys come from the call's FULL arguments under
+      // the device's service-name rule, and are stamped on the row at insert.
+      // The guard itself needs a device (the lock and the holder are per
+      // device); a Wisp proposal with no device scope is keyed with the exact
+      // rule and is not guarded. A guard query that throws is a fault: the
+      // transaction rolls back and nothing is stored.
+      let wispKeys: { opKey: string; effectKey: string } | null = null;
+      if (wispAssessment) {
+        const identity = await resolveWispProposalIdentity({
+          orgId,
+          deviceId: scopeDeviceId,
+          toolName: input.toolName,
+          fullArgs: input.input,
+        });
+        if (!identity.ok) {
+          // Unreachable after the up-front check (the op key is rule-free);
+          // kept so the insert never runs without keys.
+          throw new ActionIntentError(
+            'The proposal cannot be keyed for the effect guard: its operation key is longer than 200 characters',
+            'wisp_effect_unkeyable',
+          );
+        }
+        // #12956 W02 (wave map C7 Identity): the service a Wisp restart names
+        // must be the one the agent acts on. On Linux a name with a systemd
+        // unit suffix other than `.service` would reach a different unit (the
+        // agent appends `.service`), and an empty name names nothing: refused
+        // before anything is stored or sent.
+        const serviceName = (input.input as Record<string, unknown>).serviceName;
+        if (
+          input.toolName === 'manage_services'
+          && (input.input as Record<string, unknown>).action !== 'list'
+          && typeof serviceName === 'string'
+          && !wispServiceDispatchName(serviceName, identity.rule).ok
+        ) {
+          throw new ActionIntentError(
+            'The proposal names a service the device cannot be sent as that service (a non-service unit, or an empty name)',
+            'wisp_service_name_unsupported',
+          );
+        }
+        wispKeys = { opKey: identity.opKey, effectKey: identity.effectKey };
+        if (scopeDeviceId) {
+          const guard = await runWispEffectGuard({
+            orgId,
+            deviceId: scopeDeviceId,
+            effectKey: identity.effectKey,
+            rule: identity.rule,
+            newIsRecordOnly: wispAssessment.recordOnly,
+            readOwn: readOwnWispRow,
+          });
+          // No effect digest was computed on these paths; the outcome is read
+          // only for a new row.
+          if (guard.kind === 'own') return wispReplay(guard.own, { kind: 'not_applicable' });
+          if (guard.kind === 'guarded') {
+            const [holderRow] = await db
+              .select()
+              .from(actionIntents)
+              .where(and(eq(actionIntents.id, guard.holder.intentId), eq(actionIntents.orgId, orgId)))
+              .limit(1);
+            if (!holderRow) {
+              throw new ActionIntentError('The effect holder could not be read back', 'idempotency_race');
+            }
+            return wispReplay(holderRow, { kind: 'not_applicable' }, guard.holder);
+          }
+        }
+      }
+
       // Effect-digest pinning (tier3-supervised-four-eyes design §4.1,
       // effectDigest.ts) — SCOPE-INDEPENDENT: pinned whenever a resolver
       // exists, supervised as well as four_eyes. It used to be gated on
@@ -3407,6 +3601,12 @@ export async function createActionIntent(
           // ties both to trigger_kind 'wisp_assessment').
           assessmentAutonomy: wispAssessment?.level ?? null,
           assessmentAutonomyReason: wispAssessment?.reason ?? null,
+          // #12956 W02 (wave map C7): the proposal's identity, from the FULL
+          // arguments under the device's name rule (computed above). Immutable
+          // (content deny-list); NULL on every non-Wisp row
+          // (action_intents_wisp_columns_origin_chk).
+          wispOpKey: wispKeys?.opKey ?? null,
+          wispEffectKey: wispKeys?.effectKey ?? null,
           // #12956 W01 (wave map C1, "Representation"): a Record-only proposal
           // is inserted already terminal, through the SAME lifecycle values the
           // refused-proposal writer uses (closedProposalLifecycle.ts). Spread
@@ -3461,35 +3661,17 @@ export async function createActionIntent(
         // now, so there is NO identity-mismatch check (a refused first outcome
         // stays refused) and NO side effect: no fan-out, no outbox, no
         // reservation, no claim, and no audit (gated on isNew below).
-        const [existing] = await db
-          .select()
-          .from(actionIntents)
-          .where(and(
-            eq(actionIntents.orgId, orgId),
-            eq(actionIntents.requestingAgentRunId, agentRun?.id ?? wispAssessment.runId),
-            eq(actionIntents.idempotencyKey, idempotencyKey),
-            eq(actionIntents.triggerKind, 'wisp_assessment'),
-          ))
-          .limit(1);
+        // #12956 W02: a device-scoped proposal already read its own row under
+        // the effect lock, so this is reached only by a proposal without a
+        // device, or a concurrent writer that raced past the arbiter.
+        const existing = await readOwnWispRow();
         if (!existing) {
           throw new ActionIntentError(
             'The proposal conflicted on its identity but its row could not be read back',
             'idempotency_race',
           );
         }
-        const approvalRows = await db
-          .select({ id: approvalRequests.id, userId: approvalRequests.userId })
-          .from(approvalRequests)
-          .where(eq(approvalRequests.intentId, existing.id));
-        return {
-          intent: existing,
-          approvalRequestIds: approvalRows.map((r) => r.id),
-          // Agent intents are requester-less.
-          requesterApprovalRequestId: null,
-          fanOutUserIds: [],
-          isNew: false,
-          effectDigestOutcome,
-        };
+        return wispReplay(existing, effectDigestOutcome);
       }
 
       if (!inserted) {
@@ -3965,6 +4147,7 @@ export async function createActionIntent(
   return {
     ...toSnapshot(creation.intent, creation.approvalRequestIds, creation.requesterApprovalRequestId, creation.fanOutUserIds),
     replayed: !creation.isNew,
+    ...(creation.effectGuardedBy ? { effectGuardedBy: creation.effectGuardedBy } : {}),
   };
 }
 

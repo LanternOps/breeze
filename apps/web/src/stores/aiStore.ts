@@ -92,6 +92,12 @@ export type WispState = {
    */
   assessmentAutonomy?: AssessmentAutonomyLevel;
   /**
+   * W03b: the levels the server lets this grant's owner choose now (the grant's
+   * `assessmentAutonomySelectable`). `undefined` = an older API that sends none:
+   * the levels that need no step-up. Never read as permission for `full_auto`.
+   */
+  assessmentAutonomySelectable?: AssessmentAutonomyLevel[];
+  /**
    * #11672: the thread's last session as of the thread read. A hint for
    * `enterWispMode`, which resumes it only after checking it is still live
    * under this grant; `undefined`/null = start a session.

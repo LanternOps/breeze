@@ -5,6 +5,7 @@ package patching
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -212,6 +213,42 @@ func TestCircuitBreakerBlocksRebootAndTellsTheUser(t *testing.T) {
 	if rm.State().RebootScheduled {
 		t.Error("RebootScheduled=true after the circuit breaker blocked the reboot")
 	}
+}
+
+func TestCircuitBreakerSuppressesTheClosingRestartingNowPrompt(t *testing.T) {
+	rm, timers, notifications, _ := newTestManager(t, 1)
+	rm.rebootHistory = []time.Time{time.Now().Add(-time.Hour)}
+	if err := rm.Schedule(5*time.Minute, time.Time{}, "Patch install", "patch_job"); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	at := PlanReboot(5 * time.Minute).OSInvokeAt
+	timers.runAt(at)
+
+	if len(*notifications) != 1 || (*notifications)[0].title != "Restart Blocked" {
+		t.Errorf("want only the Restart Blocked message, got %+v", *notifications)
+	}
+}
+
+func TestClosingPromptStillShowsForTheLastAllowedRestartWhenTheOSTimerRunsFirst(t *testing.T) {
+	rm, timers, notifications, _ := newTestManager(t, 3)
+	rm.rebootHistory = []time.Time{time.Now().Add(-time.Hour), time.Now().Add(-2 * time.Hour)}
+	if err := rm.Schedule(5*time.Minute, time.Time{}, "Patch install", "patch_job"); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	at := PlanReboot(5 * time.Minute).OSInvokeAt
+	// Fire only the OS timer first: it records this restart, making the count 3.
+	timers.mu.Lock()
+	fns := timers.fns[at]
+	timers.mu.Unlock()
+	for _, fn := range slices.Backward(fns) {
+		fn()
+	}
+	for _, n := range *notifications {
+		if n.title == "Restarting Now" {
+			return
+		}
+	}
+	t.Errorf("closing prompt missing for an allowed restart: %+v", *notifications)
 }
 
 func TestCancelBeforeOSCountdownDoesNotAbortTheOS(t *testing.T) {

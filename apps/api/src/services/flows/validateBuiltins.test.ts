@@ -107,6 +107,11 @@ describe('validateBuiltinStep', () => {
       vi.mocked(findOwnedScriptIds).mockReset().mockResolvedValue(new Set([SCRIPT]));
       vi.mocked(findOwnedDeviceGroupIds).mockReset().mockResolvedValue(new Set([GROUP]));
       vi.mocked(findOwnedDeviceIds).mockReset().mockResolvedValue(new Set([DEVICE]));
+      // A group a legacy condition names is judged at save: by default a static group with members added by hand.
+      vi.mocked(withOwnedDeviceGroupReads).mockReset().mockImplementation(async (_orgId, _ms, check) => check({
+        budget: new GroupCheckBudget(60_000),
+        load: async (ids) => ids.map((id) => ({ id, type: 'static' as const, siteId: null, hasRuleMembers: false, filterFieldsUsed: [], filterConditions: null })),
+      }));
     });
 
     it('owned literal references pass', async () => {
@@ -334,6 +339,56 @@ describe('validateBuiltinStep', () => {
       it('the group provenance read is not made for a target selector', async () => {
         await codesFor('run_script_on_targets', { scriptId: SCRIPT, target: { type: 'groups', groupIds: [GROUP] } });
         expect(vi.mocked(withOwnedDeviceGroupReads)).not.toHaveBeenCalled();
+      });
+
+      describe('a group a legacy condition names', () => {
+        const conditionStep = (tool: 'run_script_on_targets' | 'resolve_targets', operator: string, value: string = GROUP) =>
+          step(tool, { ...(tool === 'run_script_on_targets' ? { scriptId: SCRIPT } : {}), conditions: [{ type: 'os', operator: 'is', value: 'windows' }, { type: 'group', operator, value }] });
+        const conditionIssues = async (s: ReturnType<typeof conditionStep>, checks?: FleetGroupChecks) =>
+          (await validateBuiltinStep(s, 0, { owner: ORG_OWNER, catalog: catalog(), ...(checks ? { fleetGroupChecks: checks } : {}) })).map((i) => [i.code, i.pointer]);
+
+        it.each([
+          ['run_script_on_targets', 'is'], ['run_script_on_targets', 'is_not'], ['run_script_on_targets', 'contains'], ['run_script_on_targets', 'not_contains'],
+          ['resolve_targets', 'is'], ['resolve_targets', 'not_contains'],
+        ] as const)('%s: save refuses a `%s` condition on a group whose rules use a field the device reports about itself', async (tool, operator) => {
+          group(['hostname']);
+          const issues = await validateBuiltinStep(conditionStep(tool, operator), 0, { owner: ORG_OWNER, catalog: catalog() });
+          expect(issues).toEqual([expect.objectContaining({ code: 'input_invalid', pointer: '/steps/0/input/conditions/1/value' })]);
+          expect(issues[0]!.message).toBe('This device group is defined by field(s) a device reports about itself, or by rules or members that cannot be checked; a script cannot be targeted by it.');
+          expect(load).toHaveBeenCalledExactlyOnceWith(ORG, [GROUP]);
+        });
+
+        it('save accepts a condition on a group the check allows', async () => {
+          group(['osType']);
+          expect(await conditionIssues(conditionStep('run_script_on_targets', 'is_not'))).toEqual([]);
+        });
+
+        it('a group the owner does not hold is reference_not_owned only, and is not judged', async () => {
+          vi.mocked(findOwnedDeviceGroupIds).mockResolvedValue(new Set());
+          expect(await conditionIssues(conditionStep('run_script_on_targets', 'is'))).toEqual([['reference_not_owned', '/steps/0/input/conditions/1/value']]);
+        });
+
+        it('a templated group is judged when the step resolves, not at save', async () => {
+          expect(await conditionIssues(conditionStep('run_script_on_targets', 'is', '{{inputs.g}}'))).toEqual([]);
+          expect(vi.mocked(withOwnedDeviceGroupReads)).not.toHaveBeenCalled();
+        });
+
+        it('the document check judges condition groups with the fleetFilter groups, in one read', async () => {
+          const OTHER = '77777777-7777-4777-8777-777777777777';
+          vi.mocked(findOwnedDeviceGroupIds).mockResolvedValue(new Set([GROUP, OTHER]));
+          load.mockImplementation(async (_org, ids) => ids.map((id) => ({
+            id, type: 'dynamic' as const, siteId: null, hasRuleMembers: false, filterFieldsUsed: id === OTHER ? ['hostname'] : ['osType'], filterConditions: null,
+          })));
+          const steps = [step('run_script_on_targets', { scriptId: SCRIPT, fleetFilter: { groupId: GROUP } }), conditionStep('resolve_targets', 'is_not', OTHER)];
+          const checks = await checkFleetFilterGroups(ORG, steps);
+          expect(load).toHaveBeenCalledExactlyOnceWith(ORG, [GROUP, OTHER]);
+          expect(await conditionIssues(steps[1]!, checks)).toEqual([['input_invalid', '/steps/0/input/conditions/1/value']]);
+          expect(load).toHaveBeenCalledTimes(1);
+        });
+
+        it('a condition group that could not be checked in time is an issue', async () => {
+          expect(await conditionIssues(conditionStep('run_script_on_targets', 'is'), new Map())).toEqual([['input_invalid', '/steps/0/input/conditions/1/value']]);
+        });
       });
 
       it('fleetBuiltinReferences lists fleetFilter.groupId (run-time revalidation reads the same list)', () => {

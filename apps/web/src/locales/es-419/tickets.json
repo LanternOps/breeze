@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Desde el portal",
+    "email": "Por correo electrónico",
+    "alert": "Desde una alerta",
+    "manual": "Creado manualmente",
+    "api": "A través de la API",
+    "ai": "Generado por IA",
+    "assist": "Desde Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Tipo de trabajo"
   },
@@ -161,6 +170,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "Asistente de IA",
+    "aiReplyApprovedBy": "aprobado por {{name}}",
     "empty": "Aún no hay actividad.",
     "commentDeleted": "{{author}} — eliminado",
     "commentFallback": "un comentario",
@@ -551,6 +562,8 @@
         "MERGE_IMPORT_WINDOW": "Un ticket en una ventana de importación abierta no se puede fusionar.",
         "MERGE_APPROVAL_STATE": "Los tickets con solicitudes de aprobación o un presupuesto no se pueden fusionar.",
         "MERGE_WORK_KIND_MISMATCH": "El trabajo de soporte y el de proyecto no se pueden fusionar.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Una solicitud enviada desde Breeze Assist solo se puede fusionar con otra solicitud de la misma persona en la misma computadora.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Estas dos solicitudes no se pueden fusionar porque se envió la misma respuesta a ambas. Pida al solicitante que la envíe de nuevo o mantenga las solicitudes separadas.",
         "MERGE_PENDING_INTENTS": "Este ticket tiene acciones de IA pendientes. Espere a que terminen o cancélelas.",
         "ORG_MERGING": "Esta organización se está fusionando. Inténtelo más tarde.",
         "MERGE_SCOPE_DENIED": "No tiene acceso a un dispositivo o sitio de uno de estos tickets."
@@ -633,7 +646,38 @@
       "sendFailed": "No se pudo enviar el borrador de la IA.",
       "sent": "Borrador enviado",
       "discardFailed": "No se pudo descartar el borrador de la IA.",
-      "discarded": "Borrador descartado"
+      "discarded": "Borrador descartado",
+      "sendAsAi": "Enviar como asistente de IA",
+      "sendingAsAi": "Enviando…",
+      "reviewHint": "Se envía como el asistente de IA, aprobado por ti",
+      "recipient": "Para: {{recipient}}",
+      "notApprover": "No puedes aprobar esta respuesta. Usa Enviar como yo.",
+      "heldTitle": "No se envió como asistente de IA",
+      "stepUpHint": "Confirma en tu dispositivo aprobador para enviar.",
+      "stepUpNeedsDevice": "Configura un dispositivo aprobador para enviar como asistente de IA, o usa Enviar como yo.",
+      "pendingSent": "Aprobado. La respuesta aparecerá en un momento.",
+      "hold": {
+        "reply_requester_unverified": "La identidad del solicitante no está verificada, así que debe responder un técnico.",
+        "reply_sensitive_topic": "El ticket menciona un tema sensible, así que debe responder un técnico.",
+        "reply_class_not_allowed": "El asistente de IA no puede enviar este tipo de respuesta.",
+        "reply_recipient_mismatch": "La respuesta no iría al solicitante del ticket, así que no se envió.",
+        "reply_consecutive_limit": "El asistente de IA ya envió varias respuestas seguidas en este ticket.",
+        "reply_daily_cap": "Se alcanzó el límite de hoy de respuestas del asistente de IA.",
+        "reply_loop_suspected": "La conversación parece un bucle automático, así que debe responder un técnico.",
+        "reply_multi_requester_ticket": "Este ticket tiene más de un solicitante, así que debe responder un técnico.",
+        "reply_claim_unsupported": "El borrador afirma algo que el ticket no respalda.",
+        "reply_intent_invalid": "La aprobación ya no coincide con esta respuesta. Revísala e inténtalo de nuevo.",
+        "reply_mode_inactive": "Las respuestas del asistente de IA ya no están en modo de revisión para esta organización.",
+        "reply_channel_unpinned": "El canal de correo de este ticket no está configurado para respuestas del asistente de IA.",
+        "reply_content_disallowed": "La respuesta contiene un enlace o contenido que no está permitido."
+      },
+      "replyClass": {
+        "info_request": "Solicita información",
+        "status_update": "Actualización de estado",
+        "fix_confirmation": "Pregunta si la solución funcionó",
+        "resolution_summary": "Resumen de la resolución",
+        "other": "Otro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publicar como nota privada",
@@ -694,7 +738,11 @@
       "message": "Esto oculta el ticket de todas las colas. Un administrador puede restaurarlo desde la cola Archivado.",
       "confirm": "Eliminar ticket"
     },
-    "typeLabel": "Tipo de ticket"
+    "typeLabel": "Tipo de ticket",
+    "continuedNotice": {
+      "text": "Esta conversación continúa en el ticket {{number}}.",
+      "open": "Abrir {{number}}"
+    }
   },
   "billingOutcome": {
     "included": "Incluido",
@@ -827,7 +875,7 @@
     "incident": "Incidente",
     "service_request": "Solicitud de servicio",
     "problem": "Problema",
-    "change": "Cambio"
+    "change": "Solicitud de cambio"
   },
   "ticketLinks": {
     "title": "Tickets relacionados",
@@ -907,7 +955,24 @@
       "noSla": "Sin SLA"
     },
     "requester": {
-      "noEmail": "Sin correo registrado"
+      "noEmail": "Sin correo registrado",
+      "contactConfirm": {
+        "badge": "Contacto sin confirmar",
+        "confirm": "Confirmar contacto",
+        "hint": "Se aplica a los tickets nuevos de este contacto.",
+        "confirmed": "Contacto confirmado",
+        "failed": "No se pudo confirmar el contacto."
+      },
+      "assist": {
+        "account": "Cuenta del sistema operativo {{name}} en {{host}}, confirmada por el agente de Breeze.",
+        "accountNoHost": "Cuenta del sistema operativo {{name}}, confirmada por el agente de Breeze.",
+        "accountNoName": "Una cuenta del sistema operativo en {{host}}, confirmada por el agente de Breeze.",
+        "accountUnknown": "Una cuenta del sistema operativo, confirmada por el agente de Breeze.",
+        "notLinked": "No está vinculada a un contacto.",
+        "contactHint": "Mejor forma de contactar a la persona: {{hint}}",
+        "blocking": "No puede trabajar",
+        "wantsPerson": "Quiere hablar con una persona"
+      }
     },
     "endpoint": {
       "noDevice": "Ningún equipo vinculado",
@@ -926,7 +991,20 @@
       "alertCount": "{{count}} alertas",
       "alertCount_one": "{{count}} alerta",
       "alertCount_other": "{{count}} alertas",
-      "openDetails": "{{device}}: abrir los detalles del equipo"
+      "openDetails": "{{device}}: abrir los detalles del equipo",
+      "link": {
+        "confirmedBy": "Confirmado por {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmado {{ago}}",
+        "fromAlert": "Desde la alerta",
+        "fromAssist": "Breeze Assist creó el vínculo en esta computadora.",
+        "unconfirmedAi": "Elegido por la IA. Sin confirmar.",
+        "unconfirmedApi": "Definido por una integración. Sin confirmar.",
+        "unconfirmedOther": "Sin confirmar.",
+        "confirm": "Confirmar dispositivo",
+        "confirmedToast": "Dispositivo confirmado",
+        "confirmFailed": "No se pudo confirmar el dispositivo.",
+        "changed": "El dispositivo cambió. Revísalo de nuevo antes de confirmar."
+      }
     },
     "details": {
       "properties": "Propiedades",
@@ -941,6 +1019,24 @@
       "linkCount_one": "{{count}} vinculado",
       "linkCount_other": "{{count}} vinculados",
       "approvals": "Aprobaciones"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnóstico con IA",
+    "diagnose": "Diagnosticar",
+    "tryAgain": "Reintentar",
+    "limitReached": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+    "refused": {
+      "device_link_untrusted": "Primero confirma el dispositivo de este ticket.",
+      "no_device": "Primero vincula un dispositivo a este ticket.",
+      "stage_disabled": "El diagnóstico con IA no está activado para esta organización.",
+      "agent_off": "El agente de mesa de ayuda está desactivado para esta organización.",
+      "run_active": "Ya hay un diagnóstico en curso.",
+      "ticket_run_ceiling": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+      "ticket_closed": "Este ticket está resuelto o cerrado.",
+      "ticket_work_run_active": "Ya hay un diagnóstico en curso.",
+      "ticket_work_ceiling": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+      "other": "No se pudo iniciar el diagnóstico con IA."
     }
   }
 }

@@ -642,7 +642,9 @@
     "agentRestartConfirm": "Breeze temsilcisini yeniden başlatmak bu cihazın Breeze ile bağlantısını kısa süreliğine keser. Devam edilsin mi?",
     "agentStopBlocked": "Breeze temsilcisi buradan durdurulamaz; durdurmak bu cihazın uzaktan yönetimini keser.",
     "allStatus": "Tüm Durumlar",
+    "cannotStartMasked": "Maskelenmiş birimler başlatılamaz. Önce cihazda birimin maskesini kaldırın.",
     "cannotStopAgent": "Temsilci Durdurulamıyor",
+    "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine Yeniden Başlat'ı kullanın.",
     "changeStartupType": "Başlangıç Türünü Değiştir",
     "confirmAction": "Eylemi Onayla",
     "dependencies": "Bağımlılıklar",
@@ -669,8 +671,6 @@
     "stopService": "Hizmeti Durdur\n__BREEZE_TOKEN_2__ üzerindeki __BREEZE_TOKEN_1__ hizmetlerinden ",
     "summary": "{{device}} üzerindeki {{total}} hizmetten {{shown}} tanesi",
     "title": "Hizmetler",
-    "windowsOnlyDescription": "Hizmetler Yöneticisi yalnızca Windows cihazlar için kullanılabilir. {{device}}, {{os}} çalıştırıyor.",
-    "windowsOnlyTitle": "Yalnızca Windows",
     "monitorThis": "Bunu izle"
   },
   "sessionHistory": {

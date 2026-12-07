@@ -141,6 +141,7 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
+  runAfterDbContextCommit: vi.fn(),
   // #8053 W1a-1: DeferredCacheFills consults these.
   hasDbAccessContext: () => false,
   getCurrentDbAccessContext: () => ({ scope: 'system' }),
@@ -1591,12 +1592,13 @@ describe('agent routes', () => {
         // No existing device_patches row for this device+patch — the
         // installed-path version-aware flip (#2736) falls back to the global
         // patches.version, which this fixture (installedAt-null handling) does
-        // not otherwise exercise.
+        // not otherwise exercise. Awaited directly, the same `where` is the
+        // catalog pre-read (#13150), which finds no existing row.
         select: vi.fn().mockReturnValue({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
               limit: vi.fn().mockResolvedValue([])
-            })
+            }))
           })
         }),
         insert: vi.fn()

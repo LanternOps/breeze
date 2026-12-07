@@ -419,6 +419,7 @@ vi.mock('../metrics', async (importOriginal) => ({
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
+  requestStatusTransitionReevaluation: vi.fn(),
 }));
 
 vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));
@@ -562,9 +563,9 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     buildHeartbeatPromptIdentityMock.mockResolvedValue(SET_BLOCK);
   });
 
-  function resetSelects() {
+  function resetSelects(stamp: Date | null = null) {
     selectMock.mockReset();
-    selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+    selectMock.mockReturnValueOnce(selectChainResolving([{ ...pendingDevice, assistIdentityEnforcedAt: stamp }]));
     selectMock.mockReturnValue(selectChainResolving([]));
   }
 
@@ -580,6 +581,48 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
 
   const CAPABLE = { securityCapabilities: { promptIdentityProtocolVersion: 1 } };
 
+  afterEach(() => vi.unstubAllEnvs());
+
+  function captureWrites() {
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: () => whereResultWithReturning() }));
+    updateMock.mockReturnValue({ set });
+    return () => set.mock.calls.map(([values]) => values).find(values => 'lastSeenAt' in values);
+  }
+
+  it('the first capable heartbeat stamps enforcement and carries both identities; rollback keeps the stamp', async () => {
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    const written = captureWrites();
+    const report = { securityCapabilities: { promptIdentityProtocolVersion: 1, assistPrincipalProtocolVersion: 1 } };
+    expect(await beat(report)).toMatchObject({ promptIdentity: SET_BLOCK, assistIdentity: { mint: true } });
+    expect(written()).toMatchObject({ assistPrincipalProtocolVersion: 1, assistIdentityEnforcedAt: expect.anything() });
+
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+    resetSelects(new Date());
+    const rollback = captureWrites();
+    expect((await beat(report)).assistIdentity).toEqual({ mint: true });
+    expect(rollback()).not.toHaveProperty('assistIdentityEnforcedAt');
+  });
+
+  it('a capable heartbeat with the rollout off leaves enforcement unset', async () => {
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', '');
+    const written = captureWrites();
+    const body = await beat({ securityCapabilities: { assistPrincipalProtocolVersion: 1 } });
+    expect(body.assistIdentity).toEqual({ mint: false });
+    expect(written()).toMatchObject({ assistPrincipalProtocolVersion: 1 });
+    expect(written()).not.toHaveProperty('assistIdentityEnforcedAt');
+  });
+
+  it.each(['canary', 'on'])('a version-0 agent in %s is never stamped and gets no assistIdentity', async stage => {
+    const partnerId = '11111111-1111-4111-8111-111111111111';
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', stage);
+    vi.stubEnv('ASSIST_IDENTITY_PARTNER_IDS', partnerId);
+    const written = captureWrites();
+    const body = await beat({ securityCapabilities: { assistPrincipalProtocolVersion: 0 } }, { partnerId });
+    expect(written()).toMatchObject({ assistPrincipalProtocolVersion: 0 });
+    expect(written()).not.toHaveProperty('assistIdentityEnforcedAt');
+    expect(body).not.toHaveProperty('assistIdentity');
+  });
+
   it('block omitted for agents without the capability (and the resolver is never asked)', async () => {
     const body = await beat();
     expect(body).not.toHaveProperty('promptIdentity');
@@ -587,7 +630,7 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
   });
 
   it.each([
-    ['version 2 (a future protocol)', 2],
+    ['a fractional version', 2.5],
     ['version 0', 0],
     ['a string', '1'],
     ['an object', { v: 1 }],
@@ -595,6 +638,52 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     const body = await beat({ securityCapabilities: { promptIdentityProtocolVersion: value } });
     expect(body).not.toHaveProperty('promptIdentity');
     expect(buildHeartbeatPromptIdentityMock).not.toHaveBeenCalled();
+  });
+
+  const WITH_SUPPORT = {
+    ...SET_BLOCK,
+    support: { phone: '555-0100', email: 'help@example.test', hours: { timezone: 'UTC', days: [{ day: 1, open: '08:00', close: '17:00' }] } },
+  };
+
+  it.each([undefined, 0, '1', 1.5, 2, 1])('negotiates the tray icon independently for claim %s', async (version) => {
+    const trayIcon = { sha256: 'b'.repeat(64), bytes: 512 };
+    buildHeartbeatPromptIdentityMock.mockResolvedValue({ ...WITH_SUPPORT, trayIcon });
+    const body = await beat({ securityCapabilities: {
+      promptIdentityProtocolVersion: 1, promptIdentitySupportVersion: 1, promptIdentityTrayIconVersion: version,
+    } });
+    expect(body.promptIdentity).toEqual(version === 1 ? { ...WITH_SUPPORT, trayIcon } : WITH_SUPPORT);
+  });
+
+  it('delivers support contacts and the Assist mint directive on the same heartbeat', async () => {
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat({ securityCapabilities: {
+      promptIdentityProtocolVersion: 1,
+      promptIdentitySupportVersion: 1,
+      assistPrincipalProtocolVersion: 1,
+    } });
+    expect(body.promptIdentity).toEqual(WITH_SUPPORT);
+    expect(body.assistIdentity).toEqual({ mint: true });
+  });
+
+  it('no support block for an agent at protocol version 1', async () => {
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat(CAPABLE);
+    expect(body.promptIdentity).toEqual(SET_BLOCK);
+    expect(body.promptIdentity).not.toHaveProperty('support');
+  });
+
+  it.each([
+    [1, undefined, SET_BLOCK], [2, undefined, SET_BLOCK], [3, undefined, SET_BLOCK],
+    [1, 1, WITH_SUPPORT], [2, 2, WITH_SUPPORT], [1, '1', SET_BLOCK],
+    [2, 0, SET_BLOCK], [2, 1.5, SET_BLOCK], [2, Number.MAX_SAFE_INTEGER + 1, SET_BLOCK],
+    [undefined, 1, undefined], [0, 1, undefined], ['1', 1, undefined],
+  ] as const)('additive identity claims base=%s support=%s', async (protocol, support, expected) => {
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat({ securityCapabilities: {
+      promptIdentityProtocolVersion: protocol, promptIdentitySupportVersion: support,
+    } });
+    expect(body.promptIdentity).toEqual(expected);
   });
 
   it('capability 1: carries the resolved block, which parses with the shared contract', async () => {

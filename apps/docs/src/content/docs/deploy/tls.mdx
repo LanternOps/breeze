@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Tabs, TabItem, Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 ## Caddy (Default)
 
@@ -249,6 +250,8 @@ If you prefer nginx, here's an equivalent configuration.
 </Aside>
 
 ### Software package uploads behind your own proxy
+
+<BetaNote feature="ha_scale_out" detail="This applies to running more than one API replica." />
 
 Uploading a file to the software catalog is sent in pieces. The dashboard opens an upload session, sends the file as a series of `PUT` requests of up to 8 MB each (`/api/v1/software/catalog/<id>/versions/uploads/<upload>/chunks`), then makes one final `POST` to `…/complete`. The browser waits up to 5 minutes for each chunk and up to 10 minutes for the final request.
 

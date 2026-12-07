@@ -52,13 +52,15 @@ type sessionControl struct {
 	skewKnown bool
 
 	// Client-side pacing of control-plane calls (see pace) and the
-	// session's total time spent waiting out rate limiting.
+	// session's wall-clock time spent waiting out rate limiting: the union
+	// of every call's waits, which end no later than throttleUntil.
 	paceMu         sync.Mutex
 	paceInterval   time.Duration // 0 = unpaced
 	paceAllowance  time.Duration
 	paceTAT        time.Time
 	throttleMu     sync.Mutex
 	throttleWaited time.Duration
+	throttleUntil  time.Time
 }
 
 const (
@@ -116,8 +118,9 @@ func (c *sessionControl) pace(ctx context.Context) error {
 // throttleWait is how long to wait after the attempt-th consecutive rate
 // limit answer: the stated Retry-After, but never less than an exponential
 // backoff with jitter (a control plane that keeps answering "retry in one
-// second" is not retried every second). The session's total is bounded by
-// throttleSessionBudget; past it the session ends.
+// second" is not retried every second). The session's wall-clock time spent
+// throttled is bounded by throttleSessionBudget; past it the session ends.
+// Concurrent calls waiting out the same throttle are charged once.
 func (c *sessionControl) throttleWait(retryAfter time.Duration, attempt int) (time.Duration, error) {
 	backoff := retryInitialDelay << min(attempt, 6)
 	backoff += time.Duration(rand.Int64N(int64(backoff)/2 + 1))
@@ -125,10 +128,14 @@ func (c *sessionControl) throttleWait(retryAfter time.Duration, attempt int) (ti
 	wait := max(retryAfter, backoff)
 	c.throttleMu.Lock()
 	defer c.throttleMu.Unlock()
-	if c.throttleWaited+wait > throttleSessionBudget {
-		return 0, c.markLost(fmt.Errorf("the control plane kept rate limiting this session for %s", c.throttleWaited.Round(time.Second)))
+	until := c.now().Add(wait)
+	if charge := min(wait, until.Sub(c.throttleUntil)); charge > 0 {
+		if c.throttleWaited+charge > throttleSessionBudget {
+			return 0, c.markLost(fmt.Errorf("the control plane kept rate limiting this session for %s", c.throttleWaited.Round(time.Second)))
+		}
+		c.throttleWaited += charge
+		c.throttleUntil = until
 	}
-	c.throttleWaited += wait
 	return wait, nil
 }
 

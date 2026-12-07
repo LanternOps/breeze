@@ -213,6 +213,137 @@ describe('automation group targets — per-owner-org resolution', () => {
   });
 });
 
+describe('a condition array that names a device group', () => {
+  const REFUSED_ACTION = 'device_group.execution_target_refused_agent_reported_fields';
+  const all = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
+  const rule = (field: string, operator: string, value: unknown) => ({ field, operator, value });
+
+  async function seedRuleGroup(filter: unknown, fieldsUsed: string[], members: string[]): Promise<string> {
+    const [group] = await getTestDb().execute<{ id: string }>(sql`
+      INSERT INTO device_groups (org_id, name, type, filter_conditions, filter_fields_used)
+      VALUES (${f.orgA}, ${`rules-${Math.random().toString(36).slice(2, 10)}`}, 'dynamic',
+              ${JSON.stringify(filter)}::jsonb, ${`{${fieldsUsed.join(',')}}`}::text[])
+      RETURNING id
+    `);
+    for (const deviceId of members) {
+      await getTestDb().execute(sql`
+        INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
+        VALUES (${deviceId}, ${group!.id}, ${f.orgA}, 'dynamic_rule')
+      `);
+    }
+    return group!.id;
+  }
+
+  /** A group keyed on a field the device reports about itself, holding a1. */
+  const hostnameGroup = () => seedRuleGroup(all(rule('hostname', 'contains', 'pos')), ['hostname'], [f.a1]);
+
+  const resolveConditions = async (conditions: unknown[], orgId: string | null = f.orgA) => {
+    const automation = await insertAutomation({ orgId, partnerId: orgId ? null : f.partnerId, conditions });
+    return { automation, result: await asSystem(() => resolveAutomationTargetsDetailed(automation)) };
+  };
+
+  async function auditRows(groupId: string): Promise<Array<Record<string, unknown>>> {
+    let details: Array<Record<string, unknown>> = [];
+    await vi.waitFor(async () => {
+      const rows = await getTestDb().execute<{ details: Record<string, unknown> }>(sql`
+        SELECT details FROM audit_logs WHERE action = ${REFUSED_ACTION} AND resource_id = ${groupId}::uuid
+      `);
+      expect(rows.length).toBeGreaterThan(0);
+      details = rows.map((row) => row.details);
+    }, { timeout: 5_000, interval: 50 });
+    return details;
+  }
+
+  it('a refused group resolves no devices, with the warning, a problem and one audit entry', async () => {
+    const refused = await hostnameGroup();
+
+    const { result } = await resolveConditions([{ type: 'group', operator: 'is', value: refused }]);
+
+    expect(result.deviceIds).toEqual([]);
+    expect(result.warnings).toEqual([expect.stringContaining(`Device group ${refused} was excluded from this execution target`)]);
+    expect(result.problems).toEqual([expect.stringMatching(/refused as an execution target; nothing was run/)]);
+    expect(await auditRows(refused)).toEqual([expect.objectContaining({ reason: 'refused_fields', refusedFields: ['hostname'], causeGroupId: refused })]);
+  });
+
+  it('a group whose rules reference a refused group is refused the same way, naming the referenced group', async () => {
+    const inner = await hostnameGroup();
+    const outer = await seedRuleGroup(all(rule('groupId', 'equals', inner)), ['groupId'], [f.a1]);
+
+    const { result } = await resolveConditions([{ type: 'group', operator: 'is', value: outer }]);
+
+    expect(result.deviceIds).toEqual([]);
+    expect(result.problems).toEqual([expect.stringMatching(/refused as an execution target/)]);
+    expect(result.warnings.join(' ')).toContain(inner);
+    expect(await auditRows(outer)).toEqual([expect.objectContaining({ reason: 'refused_fields', causeGroupId: inner })]);
+  });
+
+  it.each(['is_not', 'not_contains'])('a `%s` condition on a refused group runs nowhere', async (operator) => {
+    const refused = await hostnameGroup();
+
+    const { result } = await resolveConditions([{ type: 'group', operator, value: refused }]);
+
+    expect(result.deviceIds).toEqual([]);
+    expect(result.problems).toEqual([expect.stringMatching(/refused as an execution target/)]);
+  });
+
+  it('one refused group among allowed conditions refuses the whole condition array', async () => {
+    const refused = await hostnameGroup();
+
+    const { result } = await resolveConditions([
+      { type: 'group', operator: 'is', value: f.groupA },
+      { type: 'group', operator: 'is_not', value: refused },
+    ]);
+
+    expect(result.deviceIds).toEqual([]);
+    expect(result.problems).toHaveLength(1);
+  });
+
+  it('an accepted group resolves its members, as before', async () => {
+    const { result } = await resolveConditions([{ type: 'group', operator: 'is', value: f.groupA }]);
+
+    expect(result).toEqual({ deviceIds: [f.a1], warnings: [], problems: [] });
+  });
+
+  it("an accepted group excluded resolves the organization's other devices, as before", async () => {
+    const { result } = await resolveConditions([{ type: 'group', operator: 'is_not', value: f.groupA }]);
+
+    expect(result).toEqual({ deviceIds: [f.a2], warnings: [], problems: [] });
+  });
+
+  it("a group of another organization, or one that is gone, is a problem naming it, never another org's devices", async () => {
+    const { result } = await resolveConditions([{ type: 'group', operator: 'is_not', value: f.groupB }]);
+
+    expect(result.deviceIds).toEqual([]);
+    expect(result.problems).toEqual([expect.stringContaining(f.groupB)]);
+  });
+
+  it('a partner-wide automation whose conditions name a group resolves nothing, as a groups target does', async () => {
+    const { result } = await resolveConditions([{ type: 'group', operator: 'is_not', value: f.groupA }], null);
+
+    expect(result).toEqual({ deviceIds: [], warnings: [], problems: [expect.stringMatching(/not supported on partner-wide/)] });
+  });
+
+  it('conditions that name no group resolve as before', async () => {
+    const { result } = await resolveConditions([{ type: 'os', operator: 'is_not', value: 'nothing-matches-this' }]);
+
+    expect([...result.deviceIds].sort()).toEqual([f.a1, f.a2].sort());
+    expect(result.warnings).toEqual([]);
+    expect(result.problems).toEqual([]);
+  });
+
+  it('a stored automation whose conditions name a refused group fails its run visibly and dispatches nothing', async () => {
+    const refused = await hostnameGroup();
+    const { automation } = await resolveConditions([{ type: 'group', operator: 'is_not', value: refused }]);
+
+    const { run, targetDeviceIds } = await asSystem(() => createAutomationRunRecord({ automation, triggeredBy: 'manual:test' }));
+
+    expect(targetDeviceIds).toEqual([]);
+    const [stored] = await asSystem(() => db.select().from(automationRuns).where(eq(automationRuns.id, run.id)));
+    expect(stored?.status).toBe('failed');
+    expect(JSON.stringify(stored?.logs)).toMatch(/refused as an execution target/);
+  });
+});
+
 describe('caller-context resolution cannot see another org\'s group', () => {
   it('script-run resolution: a group outside the caller\'s orgs is GROUP_NOT_FOUND, not a smaller run', async () => {
     const r = await withDbAccessContext(partnerContext(f.partnerId, [f.orgA]), () => resolveScriptRunTargets({

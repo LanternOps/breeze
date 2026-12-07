@@ -367,6 +367,7 @@ describe('report recipient routes', () => {
         orgId: ORG_ID,
         name: 'Alex',
         email: 'alex@example.test',
+        createdVia: 'staff',
       },
       { userId: 'user-1' },
     );

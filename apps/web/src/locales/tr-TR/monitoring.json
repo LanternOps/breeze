@@ -260,7 +260,8 @@
     "network_check": "Ağ denetimi",
     "hardware_health": "Donanım sağlığı",
     "time_sync": "Saat eşitleme",
-    "container_image_currency": "Kapsayıcı imajı güncelliği"
+    "container_image_currency": "Kapsayıcı imajı güncelliği",
+    "disk_runway": "Diskin dolması öngörülüyor"
   },
   "fields": {
     "operator": "Karşılaştırma",
@@ -382,6 +383,10 @@
   },
   "deploy": {
     "title": "Monitörü dağıt",
+    "monitor": "Dağıtılacak monitör",
+    "selectMonitor": "Bir monitör seçin",
+    "noMonitorsForPartnerGroup": "Bu grubu hiçbir monitör izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
+    "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
     "newPolicy": "Şunun için bir politika oluştur:",
     "levels": {
@@ -402,7 +407,8 @@
       "loadGroups": "Cihaz grupları yüklenemedi.",
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
-      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin."
+      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
+      "loadMonitors": "Monitörler yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
     "organizationGroups": "Kuruluş grupları"
@@ -722,6 +728,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "En az gecikme günü"
+      },
+      "disk_runway": {
+        "withinDays": "Şu süre içinde dolması öngörülüyor (gün)",
+        "withinDaysHint": "Gece çalışan depolama tahmininden sonra günde bir kez kontrol edilir. Yalnızca yaklaşık üç haftalık kayıtlı geçmişi ve istikrarlı bir eğilimi olan birimler uyarı oluşturabilir."
       }
     }
   },
@@ -739,5 +749,155 @@
     "CNAME": "CNAME (takma ad)",
     "TXT": "TXT (metin)",
     "NS": "NS (ad sunucusu)"
+  },
+  "printers": {
+    "pages30dPartial": "Okumalar 30 günün tamamını kapsamıyor",
+    "title": "Yazıcılar",
+    "subtitle": "Yazıcılarınızın toner seviyeleri, bitiş tahminleri ve sayfa sayaçları.",
+    "loading": "Yazıcılar yükleniyor…",
+    "cards": {
+      "monitored": "İzlenen",
+      "low": "Sarf malzemesi az",
+      "runsOutSoon": "14 gün içinde bitecek",
+      "notReporting": "Veri göndermiyor",
+      "notMonitored": "İzlenmiyor"
+    },
+    "tabs": {
+      "supplies": "Sarf malzemeleri",
+      "usage": "Kullanım"
+    },
+    "filters": {
+      "allSites": "Tüm konumlar",
+      "allStates": "Tüm yazıcılar",
+      "search": "Yazıcı ara",
+      "clear": "Filtreleri temizle",
+      "site": "Konuma göre filtrele",
+      "state": "Duruma göre filtrele"
+    },
+    "columns": {
+      "printer": "Yazıcı",
+      "organization": "Kuruluş",
+      "site": "Konum",
+      "supplies": "Sarf malzemeleri",
+      "lowest": "En düşük",
+      "runsOut": "Bitiş",
+      "pages30d": "Sayfa, 30 gün",
+      "lastReading": "Son okuma"
+    },
+    "state": {
+      "notMonitored": "İzlenmiyor",
+      "noSupplyData": "Sarf malzemesi verisi yok",
+      "notReporting": "Veri göndermiyor",
+      "paused": "İzleme duraklatıldı",
+      "notReportingSince": "{{date}} tarihinden beri veri göndermiyor"
+    },
+    "reason": {
+      "failing": "Sorgulama başarısız oluyor",
+      "noAgent": "Hiçbir ajan erişemiyor",
+      "noTemplate": "SNMP şablonu yok",
+      "assetMoved": "Cihaz taşındı",
+      "neverPolled": "Henüz sorgulanmadı"
+    },
+    "supply": {
+      "ok": "Bir miktar kaldı",
+      "unknown": "Seviye bilinmiyor",
+      "spaceLeft": "%{{percent}} boş alan",
+      "level": "{{label}}: %{{percent}} kaldı"
+    },
+    "flags": {
+      "lowToner": "Toner az",
+      "noToner": "Toner bitti"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} gün",
+      "days_other": "~{{count}} gün",
+      "days_many": "~{{count}} gün",
+      "capped": "180+ gün",
+      "basis": "{{days}} günde %{{from}} seviyesinden %{{to}} seviyesine",
+      "learning": "En az 7 günlük okuma gerekiyor"
+    },
+    "actions": {
+      "setUp": "İzlemeyi ayarla",
+      "exportCsv": "CSV olarak dışa aktar",
+      "retry": "Tekrar dene"
+    },
+    "empty": {
+      "noPrinters": "Henüz yazıcı bulunamadı",
+      "noPrintersHint": "Yazıcıları bulmak için bir ağ keşfi çalıştırın",
+      "noMatch": "Bu filtrelerle eşleşen yazıcı yok"
+    },
+    "truncated": "İlk {{count}} yazıcı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
+    "error": "Yazıcılar yüklenemedi",
+    "errors": {
+      "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
+    },
+    "export": {
+      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın."
+    },
+    "usage": {
+      "period": {
+        "label": "Dönem",
+        "last30": "Son 30 gün",
+        "thisMonth": "Bu ay",
+        "lastMonth": "Geçen ay",
+        "last90": "Son 90 gün",
+        "custom": "Özel"
+      },
+      "from": "Başlangıç",
+      "to": "Bitiş",
+      "pickRange": "Başlangıcı bitişten sonra olmayacak şekilde bir başlangıç ve bitiş tarihi seçin.",
+      "utcHint": "Günler UTC olarak sayılır.",
+      "columns": {
+        "serial": "Seri numarası",
+        "startCount": "Başlangıç sayacı",
+        "endCount": "Bitiş sayacı",
+        "pages": "Sayfa",
+        "perDay": "Günlük",
+        "replaced": "Değiştirilen",
+        "coverage": "Kapsam"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} sayfa",
+        "pages_other": "{{formatted}} sayfa",
+        "pages_many": "{{formatted}} sayfa",
+        "printers_one": "{{formatted}} yazıcı",
+        "printers_other": "{{formatted}} yazıcı",
+        "printers_many": "{{formatted}} yazıcı",
+        "replaced_one": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_other": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_many": "{{formatted}} sarf malzemesi değiştirildi"
+      },
+      "coverage": "{{days}} günün {{covered}} günü",
+      "partial": "Okumalar {{date}} tarihinde başlıyor",
+      "break": {
+        "reset": "Sayaç {{date}} tarihinde sıfırlandı",
+        "implausibleJump": "Sayaç {{date}} tarihinde sıçradı, sayılmadı"
+      },
+      "empty": "Bu dönemde okuma yok",
+      "truncated": "Bu raporun bir kısmı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
+      "error": "Kullanım raporu yüklenemedi"
+    },
+    "csv": {
+      "organization": "Kuruluş",
+      "site": "Konum",
+      "printer": "Yazıcı",
+      "model": "Cihaz modeli",
+      "serial": "Seri numarası",
+      "state": "Durum",
+      "lowestSupply": "En düşük sarf malzemesi",
+      "lowestPercent": "En düşük yüzde",
+      "runsOutDays": "Bitişe kalan gün",
+      "pages30d": "Sayfa, 30 gün",
+      "lifeCount": "Toplam sayfa sayacı",
+      "lastReading": "Son okuma",
+      "startCount": "Başlangıç sayacı",
+      "endCount": "Bitiş sayacı",
+      "pages": "Yazdırılan sayfa",
+      "pagesPerDay": "Günlük sayfa",
+      "daysCovered": "Okuma olan gün",
+      "partial": "Kısmi dönem",
+      "replaced": "Değiştirilen sarf malzemeleri",
+      "notes": "Sayaç notları"
+    }
   }
 }

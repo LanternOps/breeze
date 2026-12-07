@@ -22,9 +22,9 @@
  * never establish recovery (a human dismissing an alert is not the same as
  * the underlying condition clearing) — it cancels the watch instead.
  */
-import { and, asc, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { AgentRunVerdict, AiAgentMode, AiSweepKind } from '@breeze/shared';
-import { db } from '../../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { createSourcedAlert } from '../alertService';
 import { inSystemDbContext, readAlertRecovery, windowElapsed } from '../outcomeProbes';
 // Direct module imports, not the schema barrel — same reasoning as
@@ -49,6 +49,22 @@ import {
   notifyDemotion,
   type NotifyDemotionInput,
 } from './supervisedKeyDemote';
+import {
+  decideWispPhase1,
+  decideWispPhase2,
+  loadWispWatchTarget,
+  lockWispOperation,
+  readWispPhase1Evidence,
+  readWispPhase2Evidence,
+  stampWispVerdict,
+  wispVerdictForWatchState,
+  type WispWatchTarget,
+} from '../wisp/serviceVerification';
+
+// The worker re-delays a Wisp phase-2 job that ran before this margin had
+// passed (`fixWatchWorker.ts`); exported from here so the worker's imports
+// stay on this module.
+export { WISP_VERDICT_SETTLE_SECONDS } from '../wisp/serviceVerification';
 
 /**
  * v1 watch windows are CONSTANTS (plan header) — configurability needs the
@@ -508,12 +524,183 @@ export async function listPendingWatchesForRecovery(
   });
 }
 
+/** DB page size for one read of overdue Wisp `watching` watches (#12956 W02). */
+export const OVERDUE_WATCHING_SWEEP_PAGE = 50;
+
+/**
+ * How long past `due_at` a Wisp watch may sit `watching` before `recover`
+ * evaluates it: a healthy phase-2 job runs at about `due_at` (it is enqueued
+ * `FIX_HOLD_MINUTES` after recovery was recorded, and recovery is never
+ * recorded before the row it rests on), so ten minutes means it was lost.
+ */
+export const OVERDUE_WATCHING_GRACE_MINUTES = 10;
+
+/**
+ * Keyset position in the overdue set, ordered `(due_at, id)`. `dueAt` is
+ * Postgres `timestamptz` text, cast back in the next read, so the cursor is
+ * exact (a JavaScript Date would drop the microseconds and revisit or skip
+ * rows sharing a millisecond).
+ */
+export interface OverdueWatchingCursor {
+  id: string;
+  dueAt: string;
+}
+
+/**
+ * One page of Wisp watches still `watching` more than
+ * `OVERDUE_WATCHING_GRACE_MINUTES` after `due_at`, oldest `due_at` first —
+ * the reader behind `recover`'s second page (#12956 W02, R5). A phase-2 job
+ * that exhausted its attempts, or a phase-1 job whose phase-2 enqueue was
+ * lost, leaves a watch `watching` with nothing to evaluate it; a Wisp
+ * attempt's verdict (and so its suspension and its effect guard) depends on
+ * it. Phase 2 reads a bounded window, so evaluating it late gives the same
+ * verdict.
+ *
+ * Wisp watches only: sweep and alert watches keep today's behaviour.
+ * Explicit system scope, one page per transaction. Ordered and paged on
+ * `(due_at, id)` with `state = 'watching'`, which
+ * `ai_agent_fix_watches_state_due_idx (state, due_at)` serves.
+ */
+export async function listOverdueWispWatchingWatches(
+  after: OverdueWatchingCursor | null = null,
+  limit = OVERDUE_WATCHING_SWEEP_PAGE,
+): Promise<OverdueWatchingCursor[]> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.execute(sql`
+      SELECT w.id, w.due_at::text AS due_at
+        FROM ai_agent_fix_watches w
+        JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
+       WHERE w.state = 'watching'
+         AND w.due_at < now() - make_interval(mins => ${OVERDUE_WATCHING_GRACE_MINUTES}::int)
+         AND i.trigger_kind = 'wisp_assessment'
+         ${after ? sql`AND (w.due_at, w.id) > (${after.dueAt}::timestamptz, ${after.id}::uuid)` : sql``}
+       ORDER BY w.due_at, w.id
+       LIMIT ${limit}
+    `);
+    return Array.from(rows as unknown as Iterable<{ id: string; due_at: string }>).map((r) => ({
+      id: r.id,
+      dueAt: r.due_at,
+    }));
+  }));
+}
+
 export type FixWatchPhase1Outcome =
   | { action: 'recovered' }
   | { action: 'cancelled' }
   | { action: 'still_pending' }
   | { action: 'timed_out' }
+  /** #12956 W02: a WISP watch whose evidence can never show a recovery (the
+   *  window was touched by retention, or the service came back on its own
+   *  before the command completed). Terminal, verdict `unknown`. */
+  | { action: 'inconclusive' }
   | { action: 'not_found' };
+
+/**
+ * The watch row plus whether it is a WISP watch (#12956 W02): an intent watch
+ * whose intent has `trigger_kind = 'wisp_assessment'`. A Wisp watch has the
+ * sweep shape (`subject_kind 'service_down'`), so the subject kind cannot tell
+ * them apart; the intent can. Read in the same statement as the row, so
+ * telling them apart costs no second read, and a sweep or alert watch reads
+ * false and keeps its own path unchanged.
+ */
+const WATCH_WITH_WISP_FLAG = {
+  ...getTableColumns(aiAgentFixWatches),
+  // The outer columns are written fully qualified on purpose: in a
+  // single-table select drizzle renders `${aiAgentFixWatches.orgId}` as a
+  // bare "org_id", which would bind to the inner `wi.org_id` and make the org
+  // pin vacuous (#9692).
+  isWisp: sql<boolean>`EXISTS (
+    SELECT 1 FROM action_intents wi
+     WHERE wi.id = "ai_agent_fix_watches"."intent_id"
+       AND wi.org_id = "ai_agent_fix_watches"."org_id"
+       AND wi.trigger_kind = 'wisp_assessment')`,
+};
+
+type LoadedWatch = AiAgentFixWatch & { isWisp?: boolean };
+
+async function loadWatch(watchId: string): Promise<LoadedWatch | undefined> {
+  const [watch] = await db
+    .select(WATCH_WITH_WISP_FLAG)
+    .from(aiAgentFixWatches)
+    .where(eq(aiAgentFixWatches.id, watchId))
+    .limit(1);
+  return watch as LoadedWatch | undefined;
+}
+
+/** A Wisp watch's target. Its intent was just read as a Wisp row in this
+ *  transaction, so a miss is a fault, never a verdict. */
+async function requireWispTarget(watch: LoadedWatch): Promise<WispWatchTarget> {
+  const target = await loadWispWatchTarget(watch);
+  if (!target) throw new Error(`fix watch ${watch.id} is a Wisp watch but its intent could not be read`);
+  return target;
+}
+
+/**
+ * A Wisp watch's terminal transition, in ONE transaction (the caller's phase
+ * transaction), in this order:
+ *   1. the per-operation advisory lock (`wisp-operation:<org>:<op key>`);
+ *   2. the watch CAS out of `from`;
+ *   3. the verdict on the intent — the database trigger accepts it only when
+ *      the watch row already holds the matching state, so the CAS comes first;
+ *   4. evidence: `verified` for held, `recurred` for did_not_hold, none for
+ *      unknown (the caller demotes on did_not_hold, as for every watch).
+ * A failure at 3 or 4 throws and rolls back the CAS with it; the job's retry
+ * (or `recover`) evaluates the same bounded window again. Returns false on a
+ * lost CAS: another delivery owns the outcome.
+ */
+async function endWispWatch(
+  watch: LoadedWatch,
+  target: WispWatchTarget,
+  from: 'pending' | 'watching',
+  to: 'held_qualified' | 'recurred' | 'inconclusive',
+): Promise<boolean> {
+  await lockWispOperation(target);
+  const [moved] = await db
+    .update(aiAgentFixWatches)
+    .set({
+      state: to,
+      evaluatedAt: sql`now()`,
+      ...(to === 'recurred' ? { notifiedAt: sql`now()` } : {}),
+    })
+    .where(and(eq(aiAgentFixWatches.id, watch.id), eq(aiAgentFixWatches.state, from)))
+    .returning({ id: aiAgentFixWatches.id });
+  if (!moved) return false;
+  await stampWispVerdict(target, wispVerdictForWatchState(to));
+  if (to === 'held_qualified') await recordWatchVerdictEvidence(watch, 'verified');
+  if (to === 'recurred') await recordWatchVerdictEvidence(watch, 'recurred');
+  return true;
+}
+
+/**
+ * Phase 1 of a Wisp watch (`serviceVerification.ts` has the rules): recovery
+ * is the second running row ingested after the command, in an intact window,
+ * stamped from that row's ingestion time in SQL — never from worker time.
+ * Self-recovery or a touched window → `unknown` at once; no recovery by
+ * `created_at + RECOVERY_TIMEOUT_HOURS` → `unknown`.
+ */
+async function checkWispPhase1(watch: LoadedWatch): Promise<FixWatchPhase1Outcome> {
+  const target = await requireWispTarget(watch);
+  const decision = decideWispPhase1(await readWispPhase1Evidence(target, RECOVERY_TIMEOUT_HOURS));
+  if (decision.kind === 'wait') return { action: 'still_pending' };
+
+  if (decision.kind === 'recovered') {
+    // The recovery time comes back as Postgres text and is cast back here, so
+    // it is exactly the row's ingestion time; due_at is computed in SQL.
+    const [moved] = await db
+      .update(aiAgentFixWatches)
+      .set({
+        state: 'watching',
+        recoveryObservedAt: sql`${decision.recoveryAt}::timestamptz`,
+        dueAt: sql`${decision.recoveryAt}::timestamptz + make_interval(mins => ${FIX_HOLD_MINUTES}::int)`,
+      })
+      .where(and(eq(aiAgentFixWatches.id, watch.id), eq(aiAgentFixWatches.state, 'pending')))
+      .returning({ id: aiAgentFixWatches.id });
+    return moved ? { action: 'recovered' } : { action: 'not_found' };
+  }
+
+  if (!(await endWispWatch(watch, target, 'pending', 'inconclusive'))) return { action: 'not_found' };
+  return decision.kind === 'timed_out' ? { action: 'timed_out' } : { action: 'inconclusive' };
+}
 
 /**
  * Phase 1: has the triggering alert recovered? `resolved` → recovery
@@ -540,10 +727,14 @@ export type FixWatchPhase1Outcome =
  */
 export async function checkFixWatchPhase1(watchId: string): Promise<FixWatchPhase1Outcome> {
   return inSystemDbContext(async () => {
-    const [watch] = await db.select().from(aiAgentFixWatches).where(eq(aiAgentFixWatches.id, watchId)).limit(1);
+    const watch = await loadWatch(watchId);
     if (!watch) return { action: 'not_found' };
     if (watch.state === 'watching' && watch.recoveryObservedAt) return { action: 'recovered' };
     if (watch.state !== 'pending') return { action: 'not_found' };
+
+    // #12956 W02 — a Wisp watch is graded from service checks observed after
+    // the command, never by the sweep probe's newest-sample reading.
+    if (watch.isWisp === true) return checkWispPhase1(watch);
 
     // #5751 W02 (#5753) — a SUBJECT watch has no alert to read. Re-probe the
     // condition instead. `cleared` is the only recovery signal; `present` and
@@ -634,6 +825,11 @@ export type FixWatchPhase2Outcome =
    *  is terminal either way and `processFixWatchJob` discards the result, so
    *  this member needs no worker change. */
   | { action: 'inconclusive' }
+  /** #12956 W02: a Wisp watch's phase 2 that ran before `due_at +
+   *  WISP_VERDICT_SETTLE_SECONDS` evaluates nothing and leaves the watch
+   *  `watching`; the worker re-delays the job by the margin, and `recover`
+   *  evaluates a watch left behind once it is overdue. */
+  | { action: 'not_due' }
   | { action: 'not_found' };
 
 interface RecurrenceDetected {
@@ -973,12 +1169,28 @@ async function sendRecurrenceNotifications(
  */
 export async function checkFixWatchPhase2(watchId: string): Promise<FixWatchPhase2Outcome> {
   const detected = await inSystemDbContext(async (): Promise<
-    RecurrenceDetected | 'held_qualified' | 'inconclusive' | null
+    RecurrenceDetected | 'held_qualified' | 'inconclusive' | 'not_due' | null
   > => {
-    const [watch] = await db.select().from(aiAgentFixWatches).where(eq(aiAgentFixWatches.id, watchId)).limit(1);
+    const watch = await loadWatch(watchId);
     // Unchanged invariant: a subject watch reaches `watching` only through
     // phase 1's `cleared` branch, which sets `recoveryObservedAt`.
     if (!watch || watch.state !== 'watching' || !watch.recoveryObservedAt) return null;
+
+    // #12956 W02 — a Wisp watch reads the bounded window (recovery, due_at],
+    // with the retention proof, in one statement; never the newest sample.
+    if (watch.isWisp === true) {
+      const target = await requireWispTarget(watch);
+      const decision = decideWispPhase2(await readWispPhase2Evidence(target));
+      if (decision.kind === 'not_due') return 'not_due';
+      if (decision.kind === 'did_not_hold') {
+        if (!(await endWispWatch(watch, target, 'watching', 'recurred'))) return null;
+        return { watch, recurrenceAlertId: null, demotions: await demoteRecurredKeys(watch) };
+      }
+      if (decision.kind === 'held') {
+        return (await endWispWatch(watch, target, 'watching', 'held_qualified')) ? 'held_qualified' : null;
+      }
+      return (await endWispWatch(watch, target, 'watching', 'inconclusive')) ? 'inconclusive' : null;
+    }
 
     // #5751 W02 (#5753) — a SUBJECT watch's recurrence is a re-probe, not an
     // alert lookup. Three outcomes, not two: `unknown` is `inconclusive` with
@@ -1081,6 +1293,7 @@ export async function checkFixWatchPhase2(watchId: string): Promise<FixWatchPhas
   if (detected === 'held_qualified') return { action: 'held_qualified' };
   // Nothing to announce: no verdict was rendered and no evidence was written.
   if (detected === 'inconclusive') return { action: 'inconclusive' };
+  if (detected === 'not_due') return { action: 'not_due' };
 
   try {
     await sendRecurrenceNotifications(detected.watch, detected.recurrenceAlertId);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the positional db mocks below do not model it.
 vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
@@ -150,6 +150,7 @@ vi.mock('../auth/helpers', () => ({
 }));
 
 import { authMiddleware } from '../../middleware/auth';
+import { withSystemDbAccessContext } from '../../db';
 
 function makeConnection(overrides: Record<string, unknown> = {}) {
   return {
@@ -208,6 +209,38 @@ describe('m365 auth routes', () => {
 
     callbackApp = new Hono();
     callbackApp.route('/api/v1', m365CallbackRoute);
+    // Cloud Backup is a hidden feature; the existing cases run with it previewed.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('answers the callback like a missing path while c2c_backup is hidden, before any consent-session work', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const consentState = 'state-hidden';
+    const cookieValue = createHmac('sha256', 'platform-secret')
+      .update(`c2c-m365-consent:${consentState}`)
+      .digest('hex');
+    const res = await callbackApp.request(`/api/v1/c2c/m365/callback?state=${consentState}&tenant=${TENANT_GUID}&admin_consent=True`, {
+      headers: { cookie: `breeze_c2c_m365_consent=${encodeURIComponent(cookieValue)}` },
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not Found', path: '/api/v1/c2c/m365/callback' });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(withSystemDbAccessContext).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('answers an OAuth error callback like a missing path while c2c_backup is hidden (no session delete)', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const res = await callbackApp.request('/api/v1/c2c/m365/callback?error=access_denied&state=state-x');
+
+    expect(res.status).toBe(404);
+    expect(deleteMock).not.toHaveBeenCalled();
   });
 
   it('issues a consent url and callback binding cookie', async () => {

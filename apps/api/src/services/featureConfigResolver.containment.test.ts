@@ -99,6 +99,7 @@ vi.mock('drizzle-orm', () => {
 });
 
 vi.mock('./executionTargetGating', () => ({
+  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set(), pending: new Map() }),
   resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [] })),
 }));
 
@@ -202,15 +203,15 @@ describe('resolveContainmentPolicy', () => {
       .mockReturnValueOnce(makeChain([]));
     vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [] });
     await resolveContainmentPolicy('device-1');
-    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['self-selected-group']);
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['self-selected-group'], { members: { scope: 'device', deviceId: 'device-1' } });
     const query = selectMock.mock.results[3]!.value;
     expect(JSON.stringify(query.where.mock.calls)).not.toContain('self-selected-group');
   });
 
   describe('refused groups (#10100)', () => {
     const refused = [
-      { id: 'carries-policy', refusedFields: ['os_version'] },
-      { id: 'no-policy-here', refusedFields: ['hostname'] },
+      { id: 'carries-policy', refusedFields: ['os_version'], reason: 'refused_fields' as const, causeGroupId: 'carries-policy' },
+      { id: 'no-policy-here', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'no-policy-here' },
     ];
     const reads = (assignments: unknown[], memberships = [{ groupId: 'carries-policy' }, { groupId: 'no-policy-here' }]) => {
       selectMock.mockReturnValueOnce(makeChain([DEVICE]))

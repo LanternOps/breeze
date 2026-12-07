@@ -260,7 +260,8 @@
     "network_check": "Verificación de red",
     "hardware_health": "Estado del hardware",
     "time_sync": "Sincronización de hora",
-    "container_image_currency": "Actualización de imágenes de contenedor"
+    "container_image_currency": "Actualización de imágenes de contenedor",
+    "disk_runway": "Llenado previsto del disco"
   },
   "fields": {
     "operator": "Comparación",
@@ -382,6 +383,10 @@
   },
   "deploy": {
     "title": "Desplegar monitor",
+    "monitor": "Monitor a desplegar",
+    "selectMonitor": "Seleccione un monitor",
+    "noMonitorsForPartnerGroup": "Ningún monitor puede vigilar este grupo. Un grupo de todo el socio solo acepta monitores de todo el socio, y no hay ninguno.",
+    "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
     "existingPolicy": "Adjuntar a una política de configuración existente",
     "newPolicy": "Crear una política para",
     "levels": {
@@ -402,7 +407,8 @@
       "loadGroups": "No se pudieron cargar los grupos de dispositivos.",
       "attach": "No se pudo adjuntar el monitor",
       "detach": "No se pudo separar el monitor",
-      "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra."
+      "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra.",
+      "loadMonitors": "No se pudieron cargar los monitores."
     },
     "partnerWideGroups": "Todas las org. (de todo el socio)",
     "organizationGroups": "Grupos de la organización"
@@ -722,6 +728,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Días mínimos desactualizada"
+      },
+      "disk_runway": {
+        "withinDays": "Llenado previsto dentro de (días)",
+        "withinDaysHint": "Se comprueba una vez al día, después del pronóstico de almacenamiento nocturno. Solo pueden generar alertas los volúmenes con unas tres semanas de historial registrado y una tendencia estable."
       }
     }
   },
@@ -739,5 +749,155 @@
     "CNAME": "CNAME (nombre alternativo)",
     "TXT": "TXT (texto)",
     "NS": "NS (servidor de nombres)"
+  },
+  "printers": {
+    "pages30dPartial": "Las lecturas no cubren los 30 días completos",
+    "title": "Impresoras",
+    "subtitle": "Niveles de tóner, estimaciones de agotamiento y conteo de páginas de tus impresoras.",
+    "loading": "Cargando impresoras…",
+    "cards": {
+      "monitored": "Supervisadas",
+      "low": "Consumibles bajos",
+      "runsOutSoon": "Se agota en 14 días",
+      "notReporting": "Sin reportar",
+      "notMonitored": "Sin supervisar"
+    },
+    "tabs": {
+      "supplies": "Consumibles",
+      "usage": "Uso"
+    },
+    "filters": {
+      "allSites": "Todos los sitios",
+      "allStates": "Todas las impresoras",
+      "search": "Buscar impresoras",
+      "clear": "Borrar filtros",
+      "site": "Filtrar por sitio",
+      "state": "Filtrar por estado"
+    },
+    "columns": {
+      "printer": "Impresora",
+      "organization": "Organización",
+      "site": "Sitio",
+      "supplies": "Consumibles",
+      "lowest": "Más bajo",
+      "runsOut": "Se agota",
+      "pages30d": "Páginas, 30 días",
+      "lastReading": "Última lectura"
+    },
+    "state": {
+      "notMonitored": "Sin supervisar",
+      "noSupplyData": "Sin datos de consumibles",
+      "notReporting": "Sin reportar",
+      "paused": "Supervisión en pausa",
+      "notReportingSince": "Sin reportar desde {{date}}"
+    },
+    "reason": {
+      "failing": "El sondeo está fallando",
+      "noAgent": "Ningún agente puede alcanzarla",
+      "noTemplate": "Sin plantilla SNMP",
+      "assetMoved": "El dispositivo se movió",
+      "neverPolled": "Aún no se ha sondeado"
+    },
+    "supply": {
+      "ok": "Queda algo",
+      "unknown": "Nivel desconocido",
+      "spaceLeft": "{{percent}} % de espacio libre",
+      "level": "{{label}}: queda {{percent}} %"
+    },
+    "flags": {
+      "lowToner": "Tóner bajo",
+      "noToner": "Sin tóner"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} día",
+      "days_other": "~{{count}} días",
+      "days_many": "~{{count}} de días",
+      "capped": "Más de 180 días",
+      "basis": "De {{from}} % a {{to}} % en {{days}} días",
+      "learning": "Necesita al menos 7 días de lecturas"
+    },
+    "actions": {
+      "setUp": "Configurar supervisión",
+      "exportCsv": "Exportar CSV",
+      "retry": "Intentar de nuevo"
+    },
+    "empty": {
+      "noPrinters": "Aún no se encontraron impresoras",
+      "noPrintersHint": "Ejecuta un descubrimiento de red para encontrar impresoras",
+      "noMatch": "Ninguna impresora coincide con estos filtros"
+    },
+    "truncated": "Se muestran las primeras {{count}} impresoras. Elige una organización para ver el resto.",
+    "error": "No se pudieron cargar las impresoras",
+    "errors": {
+      "forbidden": "No tienes acceso a las impresoras en este alcance."
+    },
+    "export": {
+      "truncated": "Esta exportación solo contiene las primeras {{count}} impresoras. Acota la organización o el sitio para exportar el resto."
+    },
+    "usage": {
+      "period": {
+        "label": "Período",
+        "last30": "Últimos 30 días",
+        "thisMonth": "Este mes",
+        "lastMonth": "Mes pasado",
+        "last90": "Últimos 90 días",
+        "custom": "Personalizado"
+      },
+      "from": "Desde",
+      "to": "Hasta",
+      "pickRange": "Elige una fecha de inicio y una de fin, con el inicio igual o anterior al fin.",
+      "utcHint": "Los días se cuentan en UTC.",
+      "columns": {
+        "serial": "Número de serie",
+        "startCount": "Contador inicial",
+        "endCount": "Contador final",
+        "pages": "Páginas",
+        "perDay": "Por día",
+        "replaced": "Reemplazados",
+        "coverage": "Cobertura"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} página",
+        "pages_other": "{{formatted}} páginas",
+        "pages_many": "{{formatted}} de páginas",
+        "printers_one": "{{formatted}} impresora",
+        "printers_other": "{{formatted}} impresoras",
+        "printers_many": "{{formatted}} de impresoras",
+        "replaced_one": "{{formatted}} consumible reemplazado",
+        "replaced_other": "{{formatted}} consumibles reemplazados",
+        "replaced_many": "{{formatted}} de consumibles reemplazados"
+      },
+      "coverage": "{{covered}} de {{days}} días",
+      "partial": "Las lecturas comienzan el {{date}}",
+      "break": {
+        "reset": "Contador reiniciado el {{date}}",
+        "implausibleJump": "El contador saltó el {{date}}, no se contó"
+      },
+      "empty": "No hay lecturas en este período",
+      "truncated": "Se muestra parte de este informe. Elige una organización para ver el resto.",
+      "error": "No se pudo cargar el informe de uso"
+    },
+    "csv": {
+      "organization": "Organización",
+      "site": "Sitio",
+      "printer": "Impresora",
+      "model": "Modelo",
+      "serial": "Número de serie",
+      "state": "Estado",
+      "lowestSupply": "Consumible más bajo",
+      "lowestPercent": "Porcentaje más bajo",
+      "runsOutDays": "Se agota en días",
+      "pages30d": "Páginas, 30 días",
+      "lifeCount": "Contador total de páginas",
+      "lastReading": "Última lectura",
+      "startCount": "Contador inicial",
+      "endCount": "Contador final",
+      "pages": "Páginas impresas",
+      "pagesPerDay": "Páginas por día",
+      "daysCovered": "Días con lecturas",
+      "partial": "Período parcial",
+      "replaced": "Consumibles reemplazados",
+      "notes": "Notas del contador"
+    }
   }
 }

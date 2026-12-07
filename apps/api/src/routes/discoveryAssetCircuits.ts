@@ -13,6 +13,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { discoveredAssets } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../middleware/auth';
+import { requireFeature } from '../middleware/requireFeature';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { resolveOrgIdForAsset, type AssetAuthContext } from '../services/assetAccessScope';
 import { respondAssetCircuits } from './assetCircuitsResponse';
@@ -26,6 +27,8 @@ const requireDevicesRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, 
 discoveryAssetCircuitsRoutes.get(
   '/assets/:id/circuits',
   requireScope('organization', 'partner', 'system'),
+  // Inline, never use('*'): this router shares its mount prefix with sibling routes.
+  requireFeature('asset_circuits'),
   requireDevicesRead,
   async (c) => {
     const auth = c.get('auth') as AssetAuthContext;

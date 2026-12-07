@@ -58,6 +58,7 @@ import { captureException } from './sentry';
 import { z } from 'zod';
 import {
   backupExcludePatternsSchema,
+  hypervStagingDirSchema,
   complianceItemName,
   configFeatureInlineSettingsSchema,
   duplicateComplianceItemNameMessage,
@@ -1172,6 +1173,7 @@ async function decomposeInlineSettings(
         // Persist the stripped/validated list, not the raw one.
         targets = { ...rawTargets, excludes: parsed.data };
       }
+      targets = withBackupStagingDir(s, targets);
 
       // #6001: `paths` and `targets.paths` are BOTH written for a file-mode
       // custom selection (the Backup tab sends the same array in both fields),
@@ -1436,6 +1438,30 @@ async function deleteNormalizedRows(
 }
 
 /**
+ * Hyper-V staging location (#13125 W03). The inline field is top-level
+ * (`stagingDir`, on both backup inline-settings shapes) and is stored as
+ * `targets.stagingDir`, where the resolver and the worker read it. Any raw
+ * `targets.stagingDir` is dropped: the top-level field is the only input, so
+ * an AI/MCP caller hand-building `targets` cannot persist an unvalidated path.
+ * Validated here as well as in the route schema because the AI/MCP
+ * `manage_policy_feature_link` tool reaches decomposeInlineSettings with
+ * inlineSettings unvalidated. Absent or empty clears it.
+ */
+function withBackupStagingDir(
+  s: Record<string, unknown>,
+  targets: Record<string, unknown>,
+): Record<string, unknown> {
+  const { stagingDir: _raw, ...rest } = targets;
+  if (s.stagingDir === undefined || s.stagingDir === null) return rest;
+  const parsed = hypervStagingDirSchema.safeParse(s.stagingDir);
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((i) => i.message).join('; ');
+    throw new Error(`Invalid backup staging location: ${detail}`);
+  }
+  return parsed.data === undefined ? rest : { ...rest, stagingDir: parsed.data };
+}
+
+/**
  * Assemble inlineSettings from normalized per-feature table rows.
  * Returns the reconstructed settings object, or null if the feature type has
  * no normalized table. Most normalized-table feature types also return null
@@ -1654,12 +1680,16 @@ async function assembleInlineSettings(
         .where(eq(configPolicyBackupSettings.featureLinkId, linkId))
         .limit(1);
       if (!row) return null;
+      // The staging location is stored as targets.stagingDir and edited as a
+      // top-level field (#13125 W03): lift it back out for the form.
+      const { stagingDir, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
       return {
         schedule: row.schedule,
         retention: row.retention,
         paths: row.paths,
         backupMode: row.backupMode,
-        targets: row.targets,
+        targets,
+        ...(typeof stagingDir === 'string' ? { stagingDir } : {}),
         ...(row.backupProfileId ? { backupProfileId: row.backupProfileId } : {}),
         ...(row.destinationConfigId ? { destinationConfigId: row.destinationConfigId } : {}),
       };
@@ -1994,6 +2024,12 @@ export type FeatureLinkWriteOptions = {
    * the AI tool and any future job can narrow a link but never arm one.
    */
   oemUpdatesArmAuthorized?: boolean;
+  /**
+   * `backup` links only (#13261): do NOT attach the partner's built-in backup
+   * continuity monitors alongside the new link. Policy copy sets it so a copy
+   * reproduces its source (including a detach the MSP made there).
+   */
+  skipBuiltInBackupMonitors?: boolean;
 };
 
 /**
@@ -2220,6 +2256,15 @@ export async function addFeatureLink(
         featureType === 'backup' ? (effectiveInlineSettings ?? {}) : effectiveInlineSettings,
         tx
       );
+    }
+
+    // #13261: backup alerting is on by default. A policy that gains backup
+    // gains the partner's built-in backup continuity monitors in the same
+    // transaction (owner decision 2026-12-04; the one exception to built-ins
+    // starting unattached). Lazy import: the helper imports this module.
+    if (featureType === 'backup' && !options.skipBuiltInBackupMonitors) {
+      const { attachBuiltInBackupMonitorsToPolicy } = await import('./monitors/builtInBackupMonitorAttach');
+      await attachBuiltInBackupMonitorsToPolicy(tx, configPolicyId);
     }
 
     // #6960: generate the software policy this link enforces, in the same
@@ -3261,7 +3306,7 @@ async function resolveEffectiveConfigWithExecutor(
   // only the execution-gated rows sourced from a refused group are dropped,
   // after the query, once each row's own featureType is known (see the
   // filter after `sorted` is computed).
-  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds);
+  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
   const refusedGroupFieldsById = new Map(refusedGroups.map((g) => [g.id, g.refusedFields]));
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'config_policy.execution_target_refused_agent_reported_fields', refusedGroups);

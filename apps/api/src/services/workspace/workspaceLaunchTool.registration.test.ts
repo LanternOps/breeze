@@ -5,7 +5,7 @@ import { TOOL_TIERS, createBreezeMcpServer } from '../aiAgentSdkTools';
 import { TOOL_CAPABILITY } from '../aiAgents/agentToolCatalog';
 import { AGENT_HUMAN_ONLY_TOOLS, TOOL_PERMISSIONS } from '../aiGuardrails';
 import { toolInputSchemas } from '../aiToolSchemas';
-import { aiTools, getAllRegisteredToolNames, getToolTier, requiresLiveSession } from '../aiTools';
+import { aiTools, getAllRegisteredToolNamesIncludingHidden, getToolTier, requiresLiveSession } from '../aiTools';
 import { hasCoreAiToolName } from '../aiToolNames';
 import { WORKSPACE_LAUNCH_TOOL_NAME } from './workspaceLaunchLimits';
 
@@ -30,7 +30,7 @@ describe('workspace_launch_analysis is fully deregistered (#6086)', () => {
   it('is not an executable tool and not a reserved name', () => {
     expect(aiTools.has(WORKSPACE_LAUNCH_TOOL_NAME)).toBe(false);
     expect(hasCoreAiToolName(WORKSPACE_LAUNCH_TOOL_NAME)).toBe(false);
-    expect(getAllRegisteredToolNames()).not.toContain(WORKSPACE_LAUNCH_TOOL_NAME);
+    expect(getAllRegisteredToolNamesIncludingHidden()).not.toContain(WORKSPACE_LAUNCH_TOOL_NAME);
   });
 
   it('resolves no tier, so checkAgentGuardrails refuses it as an unknown tool', () => {

@@ -204,6 +204,7 @@ import {
   markBackupJobFailedIfInFlight,
   __resetBackupPredicateMissDiagnosticGuardForTests,
   sanitizeVssMetadata,
+  buildSnapshotLabel,
 } from './backupResultPersistence';
 import {
   applyGfsTagsToSnapshot,
@@ -3157,5 +3158,22 @@ describe('backup destination health nudge (#11772)', () => {
     expect(result.applied).toBe(false);
     await flushAfterContextExit();
     expect(nudgeConnectionHealth).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildSnapshotLabel — Hyper-V kinds (#13125 W05a)', () => {
+  const at = new Date('2025-12-04T16:50:00.000Z');
+
+  it('labels a hyperv_checkpoint snapshot with its VM name', () => {
+    expect(buildSnapshotLabel({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' }, at)).toBe('Hyper-V APP01 2025-12-04');
+  });
+
+  it('labels a hyperv_export snapshot as before', () => {
+    expect(buildSnapshotLabel({ backupKind: 'hyperv_export', vmName: 'APP01' }, at)).toBe('Hyper-V APP01 2025-12-04');
+  });
+
+  it('falls back to the generic label without a VM name or with an unknown kind', () => {
+    expect(buildSnapshotLabel({ backupKind: 'hyperv_checkpoint' }, at)).toBe('Backup 2025-12-04');
+    expect(buildSnapshotLabel({ backupKind: 'hyperv_other', vmName: 'APP01' }, at)).toBe('Backup 2025-12-04');
   });
 });

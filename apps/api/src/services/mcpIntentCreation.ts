@@ -22,6 +22,7 @@ import { withAuthDbAccessContext } from '../middleware/auth';
 import { AI_DESIGN_INTENT_TOOLS } from './actionIntents/aiDesignIntentTarget';
 import { INTENT_ROW_UNREADABLE, argumentTargetOrg, decideIntentOrg, resolveIntentTarget } from './actionIntents/intentTargetOrg';
 import { ActionIntentError, cancelActionIntent, createActionIntent } from './actionIntents/intentService';
+import { WISP_PROMOTION_ROUTE_ONLY_MESSAGE } from './actionIntents/selfApprovalPolicy';
 import { validateToolInput } from './aiToolSchemas';
 import { rateLimiter } from './rate-limit';
 import { getRedis } from './redis';
@@ -62,7 +63,8 @@ export type McpIntentRefusalCode =
   | 'no_eligible_approvers_site_ceiling'
   | 'invalid_params'
   | 'principal_not_supported'
-  | 'effect_digest_unresolvable';
+  | 'effect_digest_unresolvable'
+  | 'wisp_promotion_route_only';
 
 export type CreateMcpActionIntentOutcome =
   | { kind: 'pending'; status: McpActionStatus; isNew: boolean }
@@ -79,6 +81,9 @@ const REFUSAL_MESSAGES: Record<McpIntentRefusalCode, string> = {
   invalid_params: 'Invalid params',
   principal_not_supported: 'This connection cannot file actions for approval.',
   effect_digest_unresolvable: 'The target of this action could not be read in this organization, so it was not filed.',
+  // #12956 W03a (review B-1): a Wisp promotion is requested by a person on the
+  // Impact page, never over MCP (personal key or delegated OAuth grant alike).
+  wisp_promotion_route_only: WISP_PROMOTION_ROUTE_ONLY_MESSAGE,
 };
 
 const PASSTHROUGH_REFUSALS: ReadonlySet<string> = new Set([
@@ -86,6 +91,7 @@ const PASSTHROUGH_REFUSALS: ReadonlySet<string> = new Set([
   'rate_limited',
   'principal_not_supported',
   'effect_digest_unresolvable',
+  'wisp_promotion_route_only',
 ]);
 
 const HOUR_S = 3600;

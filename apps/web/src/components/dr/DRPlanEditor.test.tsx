@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared';
 import DRPlanEditor from './DRPlanEditor';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -17,6 +18,17 @@ const deviceOptionsPayload = {
   ],
   page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
 };
+
+// Two DR step types belong to hidden features in the feature maturity registry
+// (vm_restore_from_backup, vm_instant_boot); these tests preview both so every
+// step type stays selectable.
+beforeEach(() => {
+  useFeaturesStore.setState({
+    loaded: true,
+    configOk: true,
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
+  });
+});
 
 describe('DRPlanEditor device options', () => {
   beforeEach(() => {

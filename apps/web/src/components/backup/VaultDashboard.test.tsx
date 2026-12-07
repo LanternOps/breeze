@@ -49,6 +49,7 @@ describe('VaultDashboard', () => {
     await screen.findByText('Local Vaults');
     expect(screen.getByText(/Local vault \(local disk\/USB\) caching is in early access/i)).toBeTruthy();
     expect(screen.queryByText(/SMB/)).toBeNull();
+    expect(screen.getByTestId('maturity-badge-backup_local_vault').dataset.variant).toBe('banner');
   });
 
   it('renders last sync error details for failed vaults', async () => {

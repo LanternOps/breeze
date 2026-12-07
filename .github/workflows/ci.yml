@@ -102,7 +102,7 @@ jobs:
       selection_mode: ${{ steps.queue_thin.outputs.selection_mode || (github.event_name == 'pull_request' && 'pr' || 'full') }}
       selection_reason: ${{ steps.queue_thin.outputs.selection_reason || (steps.queue_thin.outcome == 'failure' && 'thin_step_failed') || '' }}
       # W05 (#10749): the jobs the pinned CI Gate's selection lets this queue entry
-      # skip, as ",a,b,", or '' (skip nothing). Only the 27 thinnable jobs read it, each
+      # skip, as ",a,b,", or '' (skip nothing). Only the 28 thinnable jobs read it, each
       # for its own id, and CI Success counts a listed job that was skipped as
       # satisfied. Empty on every PR, on a failed or skipped step, when the
       # CI_THIN_QUEUE repository variable is unset or `off`, and whenever the gate's
@@ -1551,6 +1551,43 @@ jobs:
         working-directory: apps/viewer
         run: pnpm exec tsc --noEmit
 
+  # The Assist app’s JavaScript tests and types ran in no CI job until #13240.
+  # Only the Rust half (apps/helper/src-tauri) was covered, by rust-check.
+  test-helper:
+    name: Test Helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-helper,')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+
+      - name: Restore pnpm cache
+        uses: ./.github/actions/restore-pnpm-cache
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Helper tests
+        run: pnpm --filter=breeze-helper test
+
+      - name: Run Helper type check
+        working-directory: apps/helper
+        run: pnpm exec tsc --noEmit
+
   # packages/shared's own vitest suite (the zod validators the API and web
   # share). The typecheck job only type-checks it; before #8373 the 4.6k tests
   # ran nowhere in CI, so a red shared test landed silently. App-gated, not
@@ -2521,6 +2558,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -o pipefail
+          # Refresh the package index first: the runner image's index goes
+          # stale when Ubuntu supersedes a package, and the install then
+          # fails with 404 on the old version.
+          sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gdisk dosfstools e2fsprogs xfsprogs parted util-linux udev qemu-utils
           sudo udevadm settle || true
           cd agent
@@ -2626,7 +2667,7 @@ jobs:
       #   internal/agentapp   - TestStaticUnitMatchesEmbedded
       #   internal/config     - TestPersistedServerURLProviderFollowsPromotion
       #   also red under ./... : internal/backup{,/providers,/systemstate},
-      #                          peripheral, procoutput, remote/{desktop,filedrop,tools},
+      #                          peripheral, procoutput, remote/{desktop,tools},
       #                          updater
       #
       # Those packages are excluded so this gate reports on code that is actually
@@ -2766,11 +2807,15 @@ jobs:
       # ./internal/wingetenv (#12835) puts the VC++ framework on SYSTEM winget's
       # child PATH; its Windows branch (case-insensitive `Path`, `;`, backslash
       # globbing, the real os.Environ) only executes here.
+      # ./internal/volinfo (#13126) resolves a path's volume through
+      # GetVolumePathNameW and the system volume through the Windows directory;
+      # its windows-tagged tests run only here. Its dependencies are x/sys and
+      # gopsutil, no cgo.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -3171,20 +3216,26 @@ jobs:
       # The RestoreTargetVectors tests (#12671) read the restore-target cases
       # shared with the server-side check (packages/shared/src/fixtures/
       # restore-target-root-vectors.json) with the real Windows filepath.
+      # The TrustedStateDir / LstatRegularOrMissing / AcquireFileLock tests
+      # (#13227) prove, on a real NTFS DACL, that the Hyper-V checkpoint
+      # state folder is created private, that an existing folder Everyone can
+      # write (or a junction) is refused and its DACL left untouched, and that
+      # a junction or directory at a state file's path is refused, never
+      # followed or removed.
       - name: Run Windows security-descriptor capture/apply tests (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^Test(FileSecurityReturnsSelfRelativeSD|FileSecurityRoundTrip|ApplySecurityRefusesMalformedDescriptor|SDPrivilegeScopesRelease|Restore_AppliesSecurityDescriptor|Restore_AppliesDirectorySecurityDescriptor|Restore_InvalidSecurityDescriptorIsQuarantined|SecurityDescriptorPrincipalsFromRealDescriptor|SecurityDescriptorLocalKnownDomains|SecurityDescriptorQuarantineOnRealRestore|SecurityDescriptorSACLOnlyUnknownDropsTheSACL|RestoreFromSnapshot_RefusesInvalidWindowsNames|RestoreFromSnapshot_AlternateRootTargetKeepsOriginals|RestoreFromSnapshot_SubfolderTargetRestores|RestoreFromSnapshot_RefusalWritesNothing|RestoreFromSnapshot_UnselectedOriginalIsProtected|RestoreFromSnapshot_RerunIntoSameFolderRestores|OriginalsGuard_RecordedFormsAtVolumeRoot|OriginalsGuard_DestinationFollowsPlacement|OriginalsGuard_UnreadablePathFailsClosed|OriginalsGuard_OrdinaryRestoresAllowedOnWindows|OriginalsGuard_EntryPlacementSkipsIsExempt|OriginalsGuard_PlacementParity|OriginalsGuard_DestinationsStayUnderTarget|OriginalsGuard_TargetSpellingParity|OriginalsGuard_DestinationOutsideTargetFailsClosed|RestoreTargetVectors_GuardReading|RestoreTargetVectors_Placement|RestoreDestinationKey_VolumeRootTargets|OverwritesOriginals_DestinationIsAnotherOriginalOnWindows|RefuseRestoreOverOriginals_VSSOriginalPath|RefuseRestoreOverOriginals_CheckFailure|AcquireHivePrivileges_ScopesRelease|AcquirePrivileges_PartialFailureReleasesEarlier)$' -v 2>&1
+          $out = go test ./internal/backup -run '^Test(FileSecurityReturnsSelfRelativeSD|FileSecurityRoundTrip|ApplySecurityRefusesMalformedDescriptor|SDPrivilegeScopesRelease|Restore_AppliesSecurityDescriptor|Restore_AppliesDirectorySecurityDescriptor|Restore_InvalidSecurityDescriptorIsQuarantined|SecurityDescriptorPrincipalsFromRealDescriptor|SecurityDescriptorLocalKnownDomains|SecurityDescriptorQuarantineOnRealRestore|SecurityDescriptorSACLOnlyUnknownDropsTheSACL|RestoreFromSnapshot_RefusesInvalidWindowsNames|RestoreFromSnapshot_AlternateRootTargetKeepsOriginals|RestoreFromSnapshot_SubfolderTargetRestores|RestoreFromSnapshot_RefusalWritesNothing|RestoreFromSnapshot_UnselectedOriginalIsProtected|RestoreFromSnapshot_RerunIntoSameFolderRestores|OriginalsGuard_RecordedFormsAtVolumeRoot|OriginalsGuard_DestinationFollowsPlacement|OriginalsGuard_UnreadablePathFailsClosed|OriginalsGuard_OrdinaryRestoresAllowedOnWindows|OriginalsGuard_EntryPlacementSkipsIsExempt|OriginalsGuard_PlacementParity|OriginalsGuard_DestinationsStayUnderTarget|OriginalsGuard_TargetSpellingParity|OriginalsGuard_DestinationOutsideTargetFailsClosed|RestoreTargetVectors_GuardReading|RestoreTargetVectors_Placement|RestoreDestinationKey_VolumeRootTargets|OverwritesOriginals_DestinationIsAnotherOriginalOnWindows|RefuseRestoreOverOriginals_VSSOriginalPath|RefuseRestoreOverOriginals_CheckFailure|AcquireHivePrivileges_ScopesRelease|AcquirePrivileges_PartialFailureReleasesEarlier|VMLock_ExcludesASecondHolder|VMLock_ReleasedWhenTheHolderExits|TrustedStateDir_CreatesAMissingFolderPrivate|TrustedStateDir_VerifiesAnExistingPrivateFolder|TrustedStateDir_RefusesAFileAtTheFolderPath|TrustedStateDir_RefusesUserWritableDirOnWindows|TrustedStateDir_RefusesAJunctionOnWindows|LstatRegularOrMissing|LstatRegularOrMissing_RefusesAJunctionOnWindows|AcquireFileLock_RefusesANonRegularFile)$' -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the security-descriptor / hive-privilege tests SKIPPED - the HiveNightmare-class fix or the hive privilege scope has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 34) { throw "expected exactly 34 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 44) { throw "expected exactly 44 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Whole-machine Windows capture path. internal/backup and
       # internal/backup/systemstate are both excluded from the bare package
@@ -4775,6 +4826,17 @@ jobs:
               FAIL=1
             fi
           }
+          # A retired page must answer with a permanent redirect to its replacement.
+          smoke_redirect() {
+            local name=$1 path=$2 target=$3
+            RESULT=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:4321${path}")
+            if [ "${RESULT}" = "301 http://localhost:4321${target}" ]; then
+              echo "  PASS  ${name} (301 -> ${target})"
+            else
+              echo "  FAIL  ${name} — expected 301 to ${target}, got ${RESULT}"
+              FAIL=1
+            fi
+          }
 
           echo "=== Web Page Smoke Tests ==="
 
@@ -4785,7 +4847,8 @@ jobs:
           smoke_page "Scripts"       "/scripts"
           smoke_page "Jobs"          "/jobs"
           smoke_page "Patches"       "/patches"
-          smoke_page "Policies"      "/policies"
+          smoke_page "Policies"      "/configuration-policies"
+          smoke_redirect "Legacy policies" "/policies" "/configuration-policies"
           smoke_page "Discovery"     "/discovery"
           smoke_page "Reports"       "/reports"
           smoke_page "Settings"      "/settings"
@@ -5456,7 +5519,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [path-read-contracts, changes, workspace-runtime, docs-check, lint, release-ledger, typecheck, check-migrations, test-api, test-m365-graph-read-executor, test-m365-graph-actions-executor, test-m365-communications-executor, test-web, test-mobile, mobile-native-changes, build-mobile-ios, test-portal, test-viewer, test-shared, test-document-ui, test-office-addin-core, test-excel-addin, test-word-addin, test-powerpoint-addin, test-outlook-addin, security-audit, build-api, build-m365-graph-read-executor, build-m365-graph-actions-executor, build-m365-communications-executor, build-web, build-portal, build-agent, lint-agent, test-agent, agent-windows-manifest-guard, test-agent-windows, recovery-media-e2e, windows-runtime-smoke, integration-test, check-migrations-nonsuperuser, rust-check, build-smoke-images, smoke-test, guided-setup-smoke, auth-browser-transition-browser-contract, topology-browser-gate]
+    needs: [path-read-contracts, changes, workspace-runtime, docs-check, lint, release-ledger, typecheck, check-migrations, test-api, test-m365-graph-read-executor, test-m365-graph-actions-executor, test-m365-communications-executor, test-web, test-mobile, mobile-native-changes, build-mobile-ios, test-portal, test-viewer, test-helper, test-shared, test-document-ui, test-office-addin-core, test-excel-addin, test-word-addin, test-powerpoint-addin, test-outlook-addin, security-audit, build-api, build-m365-graph-read-executor, build-m365-graph-actions-executor, build-m365-communications-executor, build-web, build-portal, build-agent, lint-agent, test-agent, agent-windows-manifest-guard, test-agent-windows, recovery-media-e2e, windows-runtime-smoke, integration-test, check-migrations-nonsuperuser, rust-check, build-smoke-images, smoke-test, guided-setup-smoke, auth-browser-transition-browser-contract, topology-browser-gate]
     if: ${{ !cancelled() }}
     steps:
       # W02 (#10746): what this job saw as needs.<job>.result, for the gate's
@@ -5511,6 +5574,7 @@ jobs:
           BUILD_MOBILE_IOS_RESULT: ${{ needs.build-mobile-ios.result }}
           TEST_PORTAL_RESULT: ${{ needs.test-portal.result }}
           TEST_VIEWER_RESULT: ${{ needs.test-viewer.result }}
+          TEST_HELPER_RESULT: ${{ needs.test-helper.result }}
           TEST_SHARED_RESULT: ${{ needs.test-shared.result }}
           TEST_DOCUMENT_UI_RESULT: ${{ needs.test-document-ui.result }}
           TEST_OFFICE_ADDIN_CORE_RESULT: ${{ needs.test-office-addin-core.result }}
@@ -5587,6 +5651,7 @@ jobs:
               test-portal) [[ "${TEST_PORTAL_RESULT}" != "skipped" ]] || TEST_PORTAL_RESULT=success ;;
               test-mobile) [[ "${TEST_MOBILE_RESULT}" != "skipped" ]] || TEST_MOBILE_RESULT=success ;;
               test-viewer) [[ "${TEST_VIEWER_RESULT}" != "skipped" ]] || TEST_VIEWER_RESULT=success ;;
+              test-helper) [[ "${TEST_HELPER_RESULT}" != "skipped" ]] || TEST_HELPER_RESULT=success ;;
               test-shared) [[ "${TEST_SHARED_RESULT}" != "skipped" ]] || TEST_SHARED_RESULT=success ;;
               test-document-ui) [[ "${TEST_DOCUMENT_UI_RESULT}" != "skipped" ]] || TEST_DOCUMENT_UI_RESULT=success ;;
               test-office-addin-core) [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]] || TEST_OFFICE_ADDIN_CORE_RESULT=success ;;
@@ -5638,6 +5703,7 @@ jobs:
              { [[ "${PORTAL_CHANGED}" != "true" ]] && [[ "${PORTAL_CHANGED}" != "false" ]]; } || \
              { [[ "${PORTAL_CHANGED}" == "false" ]] && [[ "${TEST_PORTAL_RESULT}" != "skipped" ]]; } || \
              [[ "${TEST_VIEWER_RESULT}" != "success" ]] || \
+             [[ "${TEST_HELPER_RESULT}" != "success" ]] || \
              [[ "${TEST_SHARED_RESULT}" != "success" ]] || \
              [[ "${TEST_DOCUMENT_UI_RESULT}" != "success" ]] || \
              { [[ "${ADDINS_CHANGED}" == "true" ]] && [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "success" ]]; } || \
@@ -5725,6 +5791,7 @@ jobs:
              [[ "${BUILD_MOBILE_IOS_RESULT}" != "skipped" ]] || \
              [[ "${TEST_PORTAL_RESULT}" != "skipped" ]] || \
              [[ "${TEST_VIEWER_RESULT}" != "skipped" ]] || \
+             [[ "${TEST_HELPER_RESULT}" != "skipped" ]] || \
              [[ "${TEST_SHARED_RESULT}" != "skipped" ]] || \
              [[ "${TEST_DOCUMENT_UI_RESULT}" != "skipped" ]] || \
              [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]] || \

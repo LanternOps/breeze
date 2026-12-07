@@ -3,7 +3,7 @@ import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses } from '../../db/schema';
+import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
@@ -33,6 +33,8 @@ import { emitTicketTriageFeedback } from '../../services/mlFeedbackEmitters';
 import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/ticketAttachments';
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
+import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
+import { loadAssistBlocks, loadContinuedAs } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -439,7 +441,10 @@ ticketsRoutes.get(
       .offset(offset);
     // #8973 W4: business minutes remaining, server-side, only for rows on a
     // calendar (one batch load per page); with none the client counts wall-clock.
-    const data = await withBusinessMinutesRemaining(db, rows);
+    const withRemaining = await withBusinessMinutesRemaining(db, rows);
+    // #13240 W05: the Assist request block, one batched lookup for the page.
+    const assistBlocks = await loadAssistBlocks(withRemaining, auth);
+    const data = withRemaining.map((t) => ({ ...t, assist: assistBlocks.get(t.id)?.block ?? null }));
 
     const countRows = await db
       .select({ count: sql<number>`count(*)` })
@@ -482,7 +487,11 @@ ticketsRoutes.post(
     }
 
     try {
-      const ticket = await createTicket({ ...body, source: 'manual' }, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await createTicket(
+        { ...body, source: 'manual', deviceLinkSource: staffRouteDeviceLinkSource(auth) },
+        actorFrom(c),
+      );
       return c.json({ data: ticket }, 201);
     } catch (err) {
       return handleServiceError(c, err);
@@ -510,6 +519,40 @@ ticketsRoutes.get(
 );
 
 // GET /tickets/:id — full detail (ticket + comments + alert links)
+/**
+ * W03 (#4176): who confirmed the ticket's device, and whether its requester
+ * contact is requester-trusted (W00 C5). The other provenance columns ride on
+ * the ticket row itself. Each read runs only when the ticket names the row.
+ */
+async function loadTicketProvenanceDecoration(ticket: {
+  orgId: string;
+  deviceLinkConfirmedBy?: string | null;
+  requesterContactId?: string | null;
+}): Promise<{
+  deviceLinkConfirmedByName: string | null;
+  requesterContactTrust: { createdVia: string; confirmed: boolean } | null;
+}> {
+  let deviceLinkConfirmedByName: string | null = null;
+  if (ticket.deviceLinkConfirmedBy) {
+    const [confirmer] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, ticket.deviceLinkConfirmedBy))
+      .limit(1);
+    deviceLinkConfirmedByName = confirmer?.name ?? null;
+  }
+  let requesterContactTrust: { createdVia: string; confirmed: boolean } | null = null;
+  if (ticket.requesterContactId) {
+    const [contact] = await db
+      .select({ createdVia: contacts.createdVia, requesterConfirmedBy: contacts.requesterConfirmedBy })
+      .from(contacts)
+      .where(and(eq(contacts.id, ticket.requesterContactId), eq(contacts.orgId, ticket.orgId)))
+      .limit(1);
+    if (contact) requesterContactTrust = { createdVia: contact.createdVia, confirmed: contact.requesterConfirmedBy !== null };
+  }
+  return { deviceLinkConfirmedByName, requesterContactTrust };
+}
+
 ticketsRoutes.get(
   '/:id',
   requireScope('organization', 'partner', 'system'),
@@ -544,6 +587,13 @@ ticketsRoutes.get(
       .where(eq(tickets.id, ticket.id))
       .limit(1);
     const { orgName = null, deviceHostname = null, assigneeName = null, statusName = null, statusColor = null } = decorationRows[0] ?? {};
+    const { deviceLinkConfirmedByName, requesterContactTrust } = await loadTicketProvenanceDecoration(ticket);
+    // #13240 W05: present only for a ticket with an Assist request row.
+    // continuedAs names the live ticket only when this caller can open it.
+    const assistRow = (await loadAssistBlocks([ticket], auth)).get(ticket.id);
+    const continuedAs = assistRow?.folded
+      ? await loadContinuedAs(ticket, (headId) => getScopedTicketOr404(auth, headId))
+      : null;
 
     const commentRows = await db
       .select()
@@ -568,8 +618,28 @@ ticketsRoutes.get(
       else attachmentsByComment.set(row.commentId, [row as unknown as TicketAttachmentMeta]);
     }
 
+    // W07: who approved a reviewed AI reply. A second small query (not a join
+    // on the comment select) keyed by the page's reply_intent_ids and pinned to
+    // the ticket's org, returning only the decider's name, so the staff read
+    // never depends on the viewer being able to see the whole intent row.
+    const replyIntentIds = [...new Set(commentRows
+      .filter((row) => row.originPrincipalKind === 'ai_agent' && row.replyIntentId)
+      .map((row) => row.replyIntentId as string))];
+    const approverByIntent = new Map<string, string | null>();
+    if (replyIntentIds.length > 0) {
+      const approverRows = await db
+        .select({ id: actionIntents.id, name: users.name })
+        .from(actionIntents)
+        .leftJoin(users, eq(users.id, actionIntents.decidedByUserId))
+        .where(and(inArray(actionIntents.id, replyIntentIds), eq(actionIntents.orgId, ticket.orgId)));
+      for (const r of approverRows) approverByIntent.set(r.id, r.name ?? null);
+    }
+
     const comments = commentRows.map((row) => ({
       ...row,
+      replyApprovedByName: row.originPrincipalKind === 'ai_agent' && row.replyIntentId
+        ? (approverByIntent.get(row.replyIntentId) ?? null)
+        : null,
       // #8313: who wrote an imported comment in its source (display only).
       originalAuthor: row.originalAuthorKind
         ? { name: row.authorName ?? null, email: row.originalAuthorEmail ?? null, kind: row.originalAuthorKind }
@@ -596,7 +666,7 @@ ticketsRoutes.get(
 
     // #8973 W4: non-null only when the ticket carries a calendar revision.
     const [withRemaining] = await withBusinessMinutesRemaining(db, [ticket]);
-    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, comments, alertLinks } });
+    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, assist: assistRow?.block ?? null, continuedAs, comments, alertLinks } });
   }
 );
 
@@ -769,7 +839,10 @@ ticketsRoutes.patch(
     }
 
     try {
-      const ticket = await updateTicketFields(id, body, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await updateTicketFields(id, body, actorFrom(c), undefined, {
+        deviceLinkSource: staffRouteDeviceLinkSource(auth),
+      });
       return c.json({ data: ticket });
     } catch (err) {
       return handleServiceError(c, err);

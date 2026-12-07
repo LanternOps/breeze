@@ -212,16 +212,19 @@ function orgRow(supervisedActionKeys: string[], overrides: Record<string, unknow
 /**
  * Queues the reads the demote executor performs, in order:
  *   1 organization -> partner_id · 2 partner baseline -> kind
- *   [advisory lock] 3 ORG row FOR UPDATE
+ *   [advisory lock] 3 ORG row FOR UPDATE · 4 the intent's origin (only with
+ *   an intent id and a key to revoke)
  */
 function queueDemote(opts: {
   org?: unknown[];
   baseline?: unknown[];
   orgLocked?: unknown[];
+  origin?: unknown[];
 } = {}): void {
   state.selectQueue.push(opts.org ?? [{ partnerId: PARTNER_ID }]);
   state.selectQueue.push(opts.baseline ?? [{ kind: 'triage' }]);
   state.selectQueue.push(opts.orgLocked ?? [orgRow([OP_KEY, OTHER_KEY])]);
+  state.selectQueue.push(opts.origin ?? [{ triggerKind: null, decidedVia: 'session' }]);
 }
 
 const demote = (
@@ -401,8 +404,8 @@ describe('demoteSupervisedKey — serialization and tenancy', () => {
       'ai_agent_graduation',
       `${ORG_ID}:${AGENT_ID}:${OP_KEY}`,
     ]);
-    // Three selects: organization, baseline, then the LOCKED org row.
-    expect(state.selects).toHaveLength(3);
+    // Organization, baseline, the LOCKED org row, then the intent's origin.
+    expect(state.selects).toHaveLength(4);
     expect(state.selects[2]!.locked).toBe(true);
   });
 
@@ -457,7 +460,32 @@ describe('demoteSupervisedKey — serialization and tenancy', () => {
     // A statement issued through the AMBIENT `db` instead would be missing
     // from this list — which is exactly the bug that would abort the outer
     // terminal transaction instead of just the demote's savepoint.
-    expect(calls).toEqual(['select', 'select', 'execute', 'select', 'update', 'insert']);
+    expect(calls).toEqual(['select', 'select', 'execute', 'select', 'select', 'update', 'insert']);
+  });
+
+  // Wave map C12 (#12956 W03b): the ordinary lane is never written from an
+  // attempt Wisp's own policy authorised.
+  it('an attempt Wisp\'s policy authorised revokes nothing and writes nothing', async () => {
+    queueDemote({ origin: [{ triggerKind: 'wisp_assessment', decidedVia: 'policy' }] });
+
+    expect(await demote()).toEqual({ revoked: false, orgAgentId: null });
+    expectNoWrite();
+    const origin = state.selects[3]!;
+    expect(sqlParams(origin.where)).toEqual([INTENT_ID, ORG_ID]);
+  });
+
+  it('a person-approved Wisp attempt is demoted as before', async () => {
+    queueDemote({ origin: [{ triggerKind: 'wisp_assessment', decidedVia: 'session' }] });
+
+    expect(await demote()).toEqual({ revoked: true, orgAgentId: ORG_AGENT_ID });
+    expect(state.updates).toHaveLength(1);
+  });
+
+  it('without an intent the origin is not read', async () => {
+    queueDemote();
+
+    expect(await demote({ intentId: null })).toEqual({ revoked: true, orgAgentId: ORG_AGENT_ID });
+    expect(state.selects).toHaveLength(3);
   });
 });
 

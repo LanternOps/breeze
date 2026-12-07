@@ -260,7 +260,8 @@
     "network_check": "Verifica di rete",
     "hardware_health": "Stato hardware",
     "time_sync": "Sincronizzazione dell’ora",
-    "container_image_currency": "Aggiornamento delle immagini container"
+    "container_image_currency": "Aggiornamento delle immagini container",
+    "disk_runway": "Riempimento previsto del disco"
   },
   "fields": {
     "operator": "Confronto",
@@ -382,6 +383,10 @@
   },
   "deploy": {
     "title": "Distribuisci monitor",
+    "monitor": "Monitor da distribuire",
+    "selectMonitor": "Seleziona un monitor",
+    "noMonitorsForPartnerGroup": "Nessun monitor può controllare questo gruppo. Un gruppo a livello di partner accetta solo monitor a livello di partner, e non ce ne sono.",
+    "noMonitorsForOrganizationGroup": "Nessun monitor può controllare questo gruppo. Un gruppo dell’organizzazione accetta solo i monitor di quell’organizzazione e i monitor a livello di partner, e non ce ne sono.",
     "existingPolicy": "Collega a un criterio di configurazione esistente",
     "newPolicy": "Crea un criterio per",
     "levels": {
@@ -402,7 +407,8 @@
       "loadGroups": "Impossibile caricare i gruppi di dispositivi.",
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
-      "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra."
+      "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
+      "loadMonitors": "Impossibile caricare i monitor."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
     "organizationGroups": "Gruppi dell’organizzazione"
@@ -722,6 +728,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Giorni minimi di ritardo"
+      },
+      "disk_runway": {
+        "withinDays": "Riempimento previsto entro (giorni)",
+        "withinDaysHint": "Controllato una volta al giorno, dopo la previsione notturna dello spazio di archiviazione. Solo i volumi con circa tre settimane di cronologia registrata e una tendenza costante possono generare un avviso."
       }
     }
   },
@@ -739,5 +749,155 @@
     "CNAME": "CNAME (nome alternativo)",
     "TXT": "TXT (testo)",
     "NS": "NS (server dei nomi)"
+  },
+  "printers": {
+    "pages30dPartial": "Le letture non coprono tutti i 30 giorni",
+    "title": "Stampanti",
+    "subtitle": "Livelli del toner, stime di esaurimento e contatori di pagine delle tue stampanti.",
+    "loading": "Caricamento delle stampanti…",
+    "cards": {
+      "monitored": "Monitorate",
+      "low": "Materiali di consumo bassi",
+      "runsOutSoon": "Si esaurisce entro 14 giorni",
+      "notReporting": "Nessun dato",
+      "notMonitored": "Non monitorate"
+    },
+    "tabs": {
+      "supplies": "Materiali di consumo",
+      "usage": "Utilizzo"
+    },
+    "filters": {
+      "allSites": "Tutte le sedi",
+      "allStates": "Tutte le stampanti",
+      "search": "Cerca stampanti",
+      "clear": "Cancella filtri",
+      "site": "Filtra per sede",
+      "state": "Filtra per stato"
+    },
+    "columns": {
+      "printer": "Stampante",
+      "organization": "Organizzazione",
+      "site": "Sede",
+      "supplies": "Materiali di consumo",
+      "lowest": "Più basso",
+      "runsOut": "Esaurimento",
+      "pages30d": "Pagine, 30 giorni",
+      "lastReading": "Ultima lettura"
+    },
+    "state": {
+      "notMonitored": "Non monitorata",
+      "noSupplyData": "Nessun dato sui materiali",
+      "notReporting": "Nessun dato",
+      "paused": "Monitoraggio in pausa",
+      "notReportingSince": "Nessun dato dal {{date}}"
+    },
+    "reason": {
+      "failing": "Il polling non riesce",
+      "noAgent": "Nessun agente può raggiungerla",
+      "noTemplate": "Nessun modello SNMP",
+      "assetMoved": "Il dispositivo è stato spostato",
+      "neverPolled": "Non ancora interrogata"
+    },
+    "supply": {
+      "ok": "Ne resta ancora",
+      "unknown": "Livello sconosciuto",
+      "spaceLeft": "{{percent}} % di spazio libero",
+      "level": "{{label}}: resta il {{percent}} %"
+    },
+    "flags": {
+      "lowToner": "Toner in esaurimento",
+      "noToner": "Toner esaurito"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} giorno",
+      "days_other": "~{{count}} giorni",
+      "days_many": "~{{count}} di giorni",
+      "capped": "180+ giorni",
+      "basis": "Dal {{from}} % al {{to}} % in {{days}} giorni",
+      "learning": "Servono almeno 7 giorni di letture"
+    },
+    "actions": {
+      "setUp": "Configura il monitoraggio",
+      "exportCsv": "Esporta CSV",
+      "retry": "Riprova"
+    },
+    "empty": {
+      "noPrinters": "Nessuna stampante trovata finora",
+      "noPrintersHint": "Esegui un rilevamento di rete per trovare le stampanti",
+      "noMatch": "Nessuna stampante corrisponde a questi filtri"
+    },
+    "truncated": "Sono mostrate le prime {{count}} stampanti. Scegli un’organizzazione per vedere le altre.",
+    "error": "Impossibile caricare le stampanti",
+    "errors": {
+      "forbidden": "Non hai accesso alle stampanti in questo ambito."
+    },
+    "export": {
+      "truncated": "Questa esportazione contiene solo le prime {{count}} stampanti. Restringi l'organizzazione o la sede per esportare le altre."
+    },
+    "usage": {
+      "period": {
+        "label": "Periodo",
+        "last30": "Ultimi 30 giorni",
+        "thisMonth": "Questo mese",
+        "lastMonth": "Mese scorso",
+        "last90": "Ultimi 90 giorni",
+        "custom": "Personalizzato"
+      },
+      "from": "Dal",
+      "to": "Al",
+      "pickRange": "Scegli una data di inizio e una di fine, con l’inizio non successivo alla fine.",
+      "utcHint": "I giorni sono conteggiati in UTC.",
+      "columns": {
+        "serial": "Numero di serie",
+        "startCount": "Contatore iniziale",
+        "endCount": "Contatore finale",
+        "pages": "Pagine",
+        "perDay": "Al giorno",
+        "replaced": "Sostituiti",
+        "coverage": "Copertura"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} pagina",
+        "pages_other": "{{formatted}} pagine",
+        "pages_many": "{{formatted}} di pagine",
+        "printers_one": "{{formatted}} stampante",
+        "printers_other": "{{formatted}} stampanti",
+        "printers_many": "{{formatted}} di stampanti",
+        "replaced_one": "{{formatted}} materiale sostituito",
+        "replaced_other": "{{formatted}} materiali sostituiti",
+        "replaced_many": "{{formatted}} di materiali sostituiti"
+      },
+      "coverage": "{{covered}} giorni su {{days}}",
+      "partial": "Letture dal {{date}}",
+      "break": {
+        "reset": "Contatore azzerato il {{date}}",
+        "implausibleJump": "Salto del contatore il {{date}}, non conteggiato"
+      },
+      "empty": "Nessuna lettura in questo periodo",
+      "truncated": "È mostrata una parte di questo report. Scegli un’organizzazione per vedere il resto.",
+      "error": "Impossibile caricare il report di utilizzo"
+    },
+    "csv": {
+      "organization": "Organizzazione",
+      "site": "Sede",
+      "printer": "Stampante",
+      "model": "Modello",
+      "serial": "Numero di serie",
+      "state": "Stato",
+      "lowestSupply": "Materiale più basso",
+      "lowestPercent": "Percentuale più bassa",
+      "runsOutDays": "Esaurimento in giorni",
+      "pages30d": "Pagine, 30 giorni",
+      "lifeCount": "Contatore pagine totale",
+      "lastReading": "Ultima lettura",
+      "startCount": "Contatore iniziale",
+      "endCount": "Contatore finale",
+      "pages": "Pagine stampate",
+      "pagesPerDay": "Pagine al giorno",
+      "daysCovered": "Giorni con letture",
+      "partial": "Periodo parziale",
+      "replaced": "Materiali sostituiti",
+      "notes": "Note sul contatore"
+    }
   }
 }

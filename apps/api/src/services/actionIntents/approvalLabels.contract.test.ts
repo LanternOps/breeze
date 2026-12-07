@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { TIER3_ACTIONS, buildApprovalDescription } from '../aiGuardrails';
-import { getAllRegisteredToolNames, getToolTier } from '../aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolTier } from '../aiTools';
 
 // #9657: an approval card must never headline the raw tool identifier.
 describe('approval card labels (#9657)', () => {
-  const tier3Tools = getAllRegisteredToolNames().filter((n) => getToolTier(n) === 3);
+  const tier3Tools = getAllRegisteredToolNamesIncludingHidden().filter((n) => getToolTier(n) === 3);
 
   it('has tier-3 tools to check', () => {
     expect(tier3Tools.length).toBeGreaterThan(10);

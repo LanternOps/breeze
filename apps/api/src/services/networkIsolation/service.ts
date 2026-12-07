@@ -31,7 +31,9 @@ export type IsolationRefusalCode = IsolationStartRefusal
   | 'device_not_found' | 'isolation_not_found' | 'relay_unavailable' | 'invalid_allowlist'
   | 'isolation_conflict' | 'isolation_secret_unavailable' | 'approval_mismatch'
   | 'device_offline' | 'device_decommissioned' | 'device_pending_assignment' | 'backup_helper_update_required'
-  | 'release_token_unavailable' | 'break_glass_code_disabled';
+  | 'release_token_unavailable' | 'break_glass_code_disabled'
+  /** #12321: a containment payload never carries the BitLocker-suspend key; listed so the refusal maps. */
+  | 'bitlocker_suspend_not_allowed';
 /** Why the management-plane allowlist could not be built. Fixed vocabulary: never echoes a configured value. */
 export type AllowlistReason = 'server_url_missing' | 'server_url_invalid' | 'backup_url_invalid' | 'relay_config_invalid' | 'policy_invalid' | 'allowlist_invalid';
 export function allowlistReasonOf(error: IsolationAllowlistError, serverUrl: string): AllowlistReason {

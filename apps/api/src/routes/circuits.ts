@@ -24,6 +24,7 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { zValidator } from '../lib/validation';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { requireFeature } from '../middleware/requireFeature';
 import { db } from '../db';
 import { circuits as circuitsTable, topologyInterfaces } from '../db/schema';
 import { PERMISSIONS } from '../services/permissions';
@@ -57,6 +58,11 @@ import { resolveCallerPermissions, resolveCallerSiteScope } from './sitePermissi
 
 export const circuitRoutes = new Hono();
 
+// Asset circuits is a hidden feature (feature maturity registry): every /circuits route answers
+// like a path no router owns unless BREEZE_PREVIEW_FEATURES lists asset_circuits. Before
+// authentication, so a caller without credentials gets that same 404; once previewed, the normal
+// 401. This router owns the /circuits prefix alone (index.ts), so use('*') reaches nothing else.
+circuitRoutes.use('*', requireFeature('asset_circuits'));
 circuitRoutes.use('*', authMiddleware);
 
 const requireDevicesRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);

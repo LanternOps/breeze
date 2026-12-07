@@ -24,6 +24,14 @@ vi.mock('../services/pamActuationResult', async (importOriginal) => {
   return { ...original, recordPamActuationResult: recordPamActuationResultMock };
 });
 
+const { requestStatusTransitionReevaluationMock } = vi.hoisted(() => ({
+  requestStatusTransitionReevaluationMock: vi.fn(),
+}));
+vi.mock('../jobs/deviceGroupJobs', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../jobs/deviceGroupJobs')>();
+  return { ...original, requestStatusTransitionReevaluation: requestStatusTransitionReevaluationMock };
+});
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   db: {
@@ -1083,14 +1091,15 @@ describe('validateAgentToken — tenant-status gate', () => {
   // Pre-assignment — a device parked in its partner's
   // holding org gets credential rotation and nothing else, and a WS socket is a
   // fully-capable control channel. The upgrade is refused at authentication,
-  // with the same opaque refusal as a draining tenant.
+  // with its own reason (#8318 D-1a) so the route can answer the REST parked
+  // refusal instead of an opaque 401.
   it('refuses the upgrade for a device parked in a holding org', async () => {
     queueDeviceSelect({ ...deviceRow, organizationType: 'unassigned_pool' });
     const logSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const result = await validateAgentToken('agent-1', TOKEN);
 
-    expect(result).toEqual({ ok: false, reason: 'unauthorized' });
+    expect(result).toEqual({ ok: false, reason: 'pending_assignment' });
     expect(logSpy.mock.calls.some((call) => String(call[0]).includes('agent_ws_refused_pending_assignment'))).toBe(true);
     logSpy.mockRestore();
   });
@@ -1115,9 +1124,27 @@ describe('validateAgentToken — tenant-status gate', () => {
 
     const res = await app.request('/agent-1/ws', { headers: { Authorization: `Bearer ${TOKEN}` } });
 
-    expect(res.status).toBe(401);
+    // #8318 D-1a: the REST parked refusal, so the agent waits for assignment
+    // instead of redialing. An older agent treats any non-101 alike.
+    expect(res.status).toBe(403);
+    // The header is what survives a real upgrade (node-ws drops the body).
+    expect(res.headers.get('x-breeze-refusal')).toBe('device_pending_assignment');
+    expect(await res.json()).toEqual({ error: 'device_pending_assignment' });
     expect(upgradeHandler).not.toHaveBeenCalled();
     logSpy.mockRestore();
+  });
+
+  it('keeps the opaque 401 for a credential refusal (positive control for the parked 403)', async () => {
+    queueDeviceSelect({ ...deviceRow, status: 'quarantined' });
+    const upgradeHandler = vi.fn(async () => new Response('ws', { status: 101 }));
+    const app = createAgentWsRoutes((() => upgradeHandler) as any);
+
+    const res = await app.request('/agent-1/ws', { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get('x-breeze-refusal')).toBeNull();
+    expect(await res.json()).toEqual({ error: 'Unauthorized' });
+    expect(upgradeHandler).not.toHaveBeenCalled();
   });
 
   function queueRecheckSelect(orgType: string) {
@@ -1583,14 +1610,14 @@ describe('validateAgentToken — negative cache for terminal rejections (#8050)'
     expect((await validateAgentToken('agent-1', TOKEN)).ok).toBe(true);
   });
 
-  const nonTerminalCases: Array<{ name: string; row: unknown; certRows?: unknown[]; setup?: () => void }> = [
+  const nonTerminalCases: Array<{ name: string; row: unknown; certRows?: unknown[]; setup?: () => void; reason?: string }> = [
     { name: 'quarantined', row: { ...deviceRow, status: 'quarantined' } },
     {
       name: 'draining (offboarding) tenant',
       row: deviceRow,
       setup: () => vi.mocked(getAgentTenantState).mockResolvedValue('draining'),
     },
-    { name: 'parked (holding org)', row: { ...deviceRow, organizationType: 'unassigned_pool' } },
+    { name: 'parked (holding org)', row: { ...deviceRow, organizationType: 'unassigned_pool' }, reason: 'pending_assignment' },
     {
       // enforce mode, an active certificate on file, and no assertion
       // presented: the binding check fails closed.
@@ -1609,9 +1636,10 @@ describe('validateAgentToken — negative cache for terminal rejections (#8050)'
       tc.setup?.();
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason: 'unauthorized' });
+      const reason = tc.reason ?? 'unauthorized';
+      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason });
       const firstSelects = vi.mocked(db.select).mock.calls.length;
-      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason: 'unauthorized' });
+      expect(await validateAgentToken('agent-1', TOKEN)).toEqual({ ok: false, reason });
       expect(vi.mocked(db.select).mock.calls.length).toBe(firstSelects * 2);
       warnSpy.mockRestore();
     });
@@ -1908,6 +1936,26 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
       and(OWN_ROW('device-123', 'agent-test'), TERMINAL_GUARD)
     );
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"heartbeat_ack"'));
+    // The guarded write matched no row, so no status changed.
+    expect(requestStatusTransitionReevaluationMock).not.toHaveBeenCalled();
+  });
+
+  it('a WS heartbeat requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const whereMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ orgId: 'org-123', previousStatus: 'offline' }]),
+    });
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: whereMock }) } as any);
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+
+    const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+    await handlers.onMessage({
+      data: JSON.stringify({ type: 'heartbeat', timestamp: 1234567890 }),
+    } as any, wsMock() as any);
+
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-123', orgId: 'org-123', from: 'offline', to: 'online',
+    });
   });
 
   it('refuses a heartbeat whose ipHistoryUpdate.deviceId is longer than a device id, without logging it', async () => {
@@ -8471,6 +8519,17 @@ describe('update_status write coalescing', () => {
     expect(setMock).toHaveBeenCalledTimes(1);
     expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'updating' }));
     expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledTimes(1);
+  });
+
+  it('an update_status write requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    rigUpdate(async () => [{ orgId: 'org-123', previousStatus: 'online' }]);
+
+    const handlers = createAgentWsHandlers('agent-upd-status', preValidatedAgent);
+    await handlers.onMessage(frame('3.0.0'), wsMock() as any);
+
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-upd', orgId: 'org-123', from: 'online', to: 'updating',
+    });
   });
 
   it('sequential repeats of the same target version write once', async () => {

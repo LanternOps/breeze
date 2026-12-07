@@ -17,12 +17,12 @@
     "dashboard": "Painel",
     "devices": "Dispositivos e ativos",
     "alerts": "Alertas",
-    "approvals": "Aprovações",
+    "approvals": "Aprovações de ações",
     "pendingApprovals": "{{count}} aprovações pendentes",
     "pendingApprovals_one": "{{count}} aprovação pendente",
     "pendingApprovals_other": "{{count}} aprovações pendentes",
     "tickets": "Chamados",
-    "incidents": "Incidentes de segurança",
+    "incidents": "Resposta de segurança",
     "remoteAccess": "Acesso Remoto",
     "scripts": "Scripts",
     "patches": "Correções",
@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Rede",
+    "printers": "Impressoras",
     "jobs": "Jobs",
     "flows": "Fluxos",
     "previewTag": "Prévia",
@@ -71,7 +72,6 @@
     "toolSources": "Fontes de ferramentas",
     "aiAgents": "Agentes de IA",
     "customFields": "Campos Personalizados",
-    "savedFilters": "Filtros Salvos",
     "moreSettings": "Mais configurações",
     "users": "Usuários",
     "roles": "Funções",
@@ -99,7 +99,7 @@
     "softwareInventory": "Inventário de software",
     "softwarePolicies": "Políticas de software",
     "securityOverview": "Visão Geral",
-    "aiRisk": "Risco de IA",
+    "aiRisk": "Governança de IA",
     "deviceBackup": "Backup de Dispositivos",
     "sectionServiceDesk": "Central de serviços",
     "serviceManagement": "Gestão de serviços",
@@ -115,7 +115,7 @@
     "ticketsIncidents": "Incidentes",
     "ticketsServiceRequests": "Solicitações de serviço",
     "ticketsProblems": "Problemas",
-    "ticketsChanges": "Mudanças",
+    "ticketsChanges": "Solicitações de mudança",
     "endpointMessages": "Mensagens",
     "securityDetectionRules": "Regras de detecção",
     "planAndFeatures": "Plano e recursos",
@@ -240,10 +240,6 @@
     },
     "help": "Ajuda",
     "more": "Mais",
-    "alpha": {
-      "label": "Alfa",
-      "disclaimer": "Este recurso está em acesso antecipado. A funcionalidade pode mudar e algumas operações podem não funcionar como esperado. Não é recomendado para uso em produção sem testes."
-    },
     "mcp": {
       "connecting": "Conectando um agente de IA?",
       "title": "Direcione seu agente de IA para cá",
@@ -497,28 +493,6 @@
       "any": "Qualquer (OU)",
       "remove": "Remover grupo"
     },
-    "saved": {
-      "title": "Filtros salvos",
-      "edit": "Editar filtro",
-      "create": "Criar filtro",
-      "new": "Novo filtro",
-      "nameRequired": "O nome é obrigatório",
-      "namePlaceholder": "ex.: Servidores Windows",
-      "description": "Descrição (opcional)",
-      "descriptionPlaceholder": "Descreva o que este filtro corresponde",
-      "conditions": "Condições",
-      "saveChanges": "Salvar alterações",
-      "search": "Pesquisar filtros…",
-      "noMatches": "Nenhum filtro corresponde à pesquisa",
-      "empty": "Nenhum filtro salvo ainda. Crie um para reutilizar em grupos e implantações.",
-      "createFirst": "Crie seu primeiro filtro",
-      "created": "Criado em {{date}}",
-      "deleteConfirm": "Excluir este filtro?",
-      "duplicate": "Duplicar",
-      "saveFailed": "Não foi possível salvar o filtro",
-      "deleteFailed": "Não foi possível excluir o filtro",
-      "ownerOrgHint": "Os filtros salvos pertencem a uma organização. Escolha a qual organização este filtro pertence."
-    },
     "targets": {
       "modes": {
         "all": "Todos os dispositivos",
@@ -534,10 +508,9 @@
       "selectedGroups": "{{count}} grupos selecionados",
       "noGroups": "Nenhum grupo de dispositivos disponível",
       "deviceCount": "{{count}} dispositivos",
-      "loadSaved": "Carregar filtro salvo:",
-      "select": "Selecionar",
       "dynamic": "Dinâmico",
-      "refusedGroup": "Indisponível como alvo: as regras deste grupo usam campos que o próprio dispositivo informa ({{fields}})."
+      "refusedGroup": "Indisponível como alvo: as regras deste grupo usam campos que o próprio dispositivo informa ({{fields}}).",
+      "savedGroupNotSelected": "\"{{name}}\" foi salvo como grupo de dispositivos, mas não foi selecionado: o alvo continua sendo este filtro."
     },
     "preview": {
       "title": "Dispositivos correspondentes",
@@ -724,7 +697,8 @@
         "switched": "Alterado para {{name}}",
         "linkedOrgUnavailable": "A organização vinculada não está disponível. Mostrando sua seleção atual."
       },
-      "fleetView": "Visão de frota · {{count}} organizações",
+      "fleetView_one": "Visão de frota \u00b7 {{count}} organização",
+      "fleetView_other": "Visão de frota \u00b7 {{count}} organizações",
       "noSelection": "Selecionar organização",
       "searchOrganizations": "Buscar organizações…",
       "noMatches": "Nenhuma organização corresponde",
@@ -1259,11 +1233,7 @@
         "sections": {
           "basicInformation": "Informações básicas",
           "connectionDetails": "Detalhes da conexão",
-          "credentials": "Credenciais",
-          "syncSettings": "Sincronização de tickets"
-        },
-        "sync": {
-          "unavailable": "A sincronização de tickets ainda não está disponível. As conexões podem ser testadas e usadas para importar empresas como organizações; nenhum dado de ticket é trocado entre o Breeze e o seu PSA."
+          "credentials": "Credenciais"
         },
         "testDirtyHint": "Salve primeiro — o teste verifica as credenciais armazenadas, não suas edições não salvas.",
         "validation": {
@@ -2396,7 +2366,7 @@
         },
         "loading": "Carregando incidentes...",
         "tryAgain": "Tentar novamente",
-        "title": "Incidentes de segurança",
+        "title": "Resposta de segurança",
         "description": "Incidentes acompanhados e achados de EDR em todas as suas organizações.",
         "filters": {
           "tracked": "Acompanhados",

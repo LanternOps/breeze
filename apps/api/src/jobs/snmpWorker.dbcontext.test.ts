@@ -98,7 +98,11 @@ vi.mock('../db/schema', () => ({
     orgId: 'devices.orgId',
     isEphemeral: 'devices.isEphemeral',
     status: 'devices.status',
+    id: 'devices.id',
+    deviceRole: 'devices.deviceRole',
+    enrolledAt: 'devices.enrolledAt',
   },
+  deviceNetwork: { deviceId: 'deviceNetwork.deviceId', ipAddress: 'deviceNetwork.ipAddress' },
 }));
 
 vi.mock('../services/redis', () => ({
@@ -130,6 +134,28 @@ function selectLimitChain(rows: unknown[], label: string) {
           return rows;
         }),
       }),
+    }),
+  };
+}
+
+/**
+ * The agent-selection reads (#8950): `.from().where().orderBy().limit()` for
+ * the candidate list, and `.from().innerJoin().where().orderBy().limit()` for
+ * the on-subnet address rows. Both log the depth they ran at.
+ */
+function selectOrderedChain(rows: unknown[], label: string) {
+  const terminal = {
+    orderBy: vi.fn().mockReturnValue({
+      limit: vi.fn().mockImplementation(async () => {
+        ctxState.events.push(`${label}@depth${ctxState.depth}`);
+        return rows;
+      }),
+    }),
+  };
+  return {
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue(terminal),
+      innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(terminal) }),
     }),
   };
 }
@@ -263,12 +289,13 @@ describe('snmpWorker DB-context scoping (#3215)', () => {
       .mockReturnValueOnce(
         selectLimitChain([{ oids: [{ oid: '1.3.6.1.2.1.1.1.0' }] }], 'templateSelect') as never
       )
-      .mockReturnValueOnce(selectLimitChain([{ agentId: 'agent-1' }], 'agentSelect') as never);
+      .mockReturnValueOnce(selectOrderedChain([{ deviceId: 'dev-1', agentId: 'agent-1', deviceRole: 'server', enrolledAt: new Date(0) }], 'agentSelect') as never)
+      .mockReturnValueOnce(selectOrderedChain([], 'agentSubnetSelect') as never);
 
     const result = await runJob({ type: 'poll-device', deviceId: 'd1', orgId: 'o1' });
 
     expect(result).toEqual({ dispatched: true, agentId: 'agent-1' });
-    // The attempt stamp and all three reads share ONE context; the WS
+    // The attempt stamp and all the reads share ONE context; the WS
     // connectivity check and the socket write happen only after it closes.
     //
     // The dispatch counter (#3217) sits in its OWN short context between them:
@@ -284,6 +311,7 @@ describe('snmpWorker DB-context scoping (#3215)', () => {
       'deviceSelect@depth1',
       'templateSelect@depth1',
       'agentSelect@depth1',
+      'agentSubnetSelect@depth1',
       'ctx:exit',
       'isAgentConnected@depth0',
       'ctx:enter',

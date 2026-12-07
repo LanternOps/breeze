@@ -54,10 +54,12 @@ import {
   CUSTOM_RESOLVE_EXECUTORS,
   CUSTOM_WOULD_DROP_COUNTS,
   CUSTOM_WOULD_REVOKE_COUNTS,
+  CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS,
   type MergeTableOutcome,
 } from './orgMergeCustomExecutors';
 import { getOrgMergePolicies, type OrgMergePolicy } from './orgMergeRegistry';
 import { captureLoserContacts, finishBindingMerge } from './callerVerification/merge';
+import { detachLoserTicketScopedIntents } from './orgMergeIntentScope';
 import { applyTicketChildLockOrder } from './ticketOrgMoveLockOrder';
 import { acquirePartnerGroupRowLocks } from './deviceGroupOwnership';
 import { topologicalCascadeOrder } from './tenantCascade';
@@ -1543,6 +1545,12 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         const notes: string[] = [];
         const connectionDrops: Array<{ table: string; dropped: number }> = [];
 
+        // #13217: the loser's ticket-scoped intents stay with the loser while
+        // their tickets repoint, so clear their ticket pointer before any
+        // table moves. See orgMergeIntentScope.ts.
+        const intentScopes = await detachLoserTicketScopedIntents(loser.id);
+        notes.push(...intentScopes.notes);
+
         // Two passes, `resolve` before `move` — see MergePolicyPhase for why
         // one pass is not merely slower but wrong.
         for (const phase of ['resolve', 'move'] as const) {
@@ -1929,6 +1937,11 @@ export async function previewOrgMerge(
         notes.push(
           `this merge will EXPIRE ${expiredKeys} still-valid enrollment key belonging to the merged-away organization — pending installers using one will stop enrolling; mint a replacement under the surviving organization`,
         );
+      }
+      // Revocations on the SURVIVOR's side (today: its Wisp promotions).
+      for (const survivorRevoke of Object.values(CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS)) {
+        const revokedOnSurvivor = await scalarCount(survivorRevoke.count(survivorOrgId));
+        if (revokedOnSurvivor > 0) notes.push(survivorRevoke.note(revokedOnSurvivor));
       }
       const fencedTasks = await scalarCount(CUSTOM_WOULD_REVOKE_COUNTS.ai_operator_tasks!(loserOrgId));
       if (fencedTasks > 0) {

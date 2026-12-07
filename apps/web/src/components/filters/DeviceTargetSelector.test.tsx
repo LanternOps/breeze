@@ -2,9 +2,22 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { DeviceOptionPage } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
+import type { DeploymentTargetConfig, FilterConditionGroup } from '@breeze/shared';
 import { DeviceTargetSelector } from './DeviceTargetSelector';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../hooks/useFilterPreview', () => ({
+  useFilterPreview: () => ({ preview: null, loading: false, error: null, refresh: vi.fn() }),
+}));
+// The group dialog is exercised in DeviceGroupFormDialog.test.tsx; here it is
+// a stand-in that records its props and lets the test save a group.
+const dialogProps = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+vi.mock('../devices/DeviceGroupFormDialog', () => ({
+  DeviceGroupFormDialog: (props: Record<string, unknown>) => {
+    dialogProps.current = props;
+    return props.open ? <div data-testid="device-group-form-dialog-stub" /> : null;
+  },
+}));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (_key: string, options?: { defaultValue?: string; count?: number }) =>
@@ -47,6 +60,7 @@ function jsonResponse(body: unknown): Response {
 }
 
 beforeEach(() => {
+  dialogProps.current = null;
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(jsonResponse(optionPage(['device-a'])));
 });
@@ -63,7 +77,6 @@ describe('DeviceTargetSelector device options', () => {
         modes={['manual']}
         groups={[]}
         sites={[]}
-        showSavedFilters={false}
       />,
     );
 
@@ -89,7 +102,6 @@ describe('DeviceTargetSelector device options', () => {
         modes={['manual']}
         groups={[]}
         sites={[]}
-        showSavedFilters={false}
       />,
     );
 
@@ -115,7 +127,6 @@ describe('DeviceTargetSelector device options', () => {
         modes={['manual']}
         groups={[]}
         sites={[]}
-        showSavedFilters={false}
         requireCompleteSet
       />,
     );
@@ -124,5 +135,87 @@ describe('DeviceTargetSelector device options', () => {
     expect(screen.queryByRole('button', { name: /select all/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /load more/i }));
     await waitFor(() => expect(screen.getByRole('button', { name: /select all/i })).toBeInTheDocument());
+  });
+});
+
+/**
+ * Saved-filter requests the picker must no longer make. `POST /filters/preview`
+ * is the permanent preview route and is the only `/filters` path allowed.
+ */
+function savedFilterRequests() {
+  return fetchMock.mock.calls.filter(([url, init]) => {
+    const path = String(url).split('?')[0]!;
+    if (!path.startsWith('/filters')) return false;
+    return !(path === '/filters/preview' && init?.method === 'POST');
+  });
+}
+
+const webFilter: FilterConditionGroup = {
+  operator: 'AND',
+  conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }],
+};
+
+describe('DeviceTargetSelector saved filters retired (#13184)', () => {
+  it.each([
+    ['all', { type: 'all' }],
+    ['manual', { type: 'devices', deviceIds: [] }],
+    ['groups', { type: 'groups', groupIds: [] }],
+    ['filter', { type: 'filter', filter: webFilter }],
+  ] as const)('makes no saved-filter request in %s mode', async (_mode, value) => {
+    render(<DeviceTargetSelector value={value as DeploymentTargetConfig} onChange={vi.fn()} />);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/device-groups'))).toBe(true));
+    await act(async () => Promise.resolve());
+    expect(savedFilterRequests()).toEqual([]);
+  });
+
+  it('renders a stored filter target unchanged and keeps it editable as a filter', async () => {
+    const onChange = vi.fn();
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={onChange} />);
+    const input = await screen.findByDisplayValue('web');
+    fireEvent.change(input, { target: { value: 'web-2' } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'filter',
+      filter: expect.objectContaining({ conditions: [expect.objectContaining({ value: 'web-2' })] }),
+    }));
+  });
+});
+
+describe('DeviceTargetSelector Save as group (#13184)', () => {
+  it('opens the group dialog with the current filter, pinned to the picker org', async () => {
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={vi.fn()} orgId="org-1" />);
+    expect(screen.queryByTestId('device-group-form-dialog-stub')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    expect(screen.getByTestId('device-group-form-dialog-stub')).toBeInTheDocument();
+    expect(dialogProps.current).toMatchObject({
+      open: true,
+      mode: 'create',
+      initialFilter: webFilter,
+      organizationOnly: true,
+      ownerOrgId: 'org-1',
+    });
+  });
+
+  it('switches the target to the saved group by reference', async () => {
+    const onChange = vi.fn();
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={onChange} groups={[]} />);
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    const onSaved = dialogProps.current!.onSaved as (group: { id: string; name: string; type: string }) => void;
+    act(() => onSaved({ id: 'group-new', name: 'Web servers', type: 'dynamic' }));
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'groups', groupIds: ['group-new'] });
+    expect(screen.queryByTestId('device-group-form-dialog-stub')).not.toBeInTheDocument();
+    // The groups tab is shown with the new group listed and checked once the
+    // caller echoes the new value back.
+    expect(screen.getByTestId('group-checkbox-group-new')).toBeInTheDocument();
+  });
+
+  it('is disabled until the filter has a condition with a value', () => {
+    const empty: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] };
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: empty }} onChange={vi.fn()} />);
+    expect(screen.getByTestId('target-save-as-group')).toBeDisabled();
+  });
+
+  it('is not offered where the caller does not accept group targets', () => {
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={vi.fn()} modes={['all', 'filter']} />);
+    expect(screen.queryByTestId('target-save-as-group')).not.toBeInTheDocument();
   });
 });

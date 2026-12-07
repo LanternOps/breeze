@@ -17,12 +17,12 @@
     "dashboard": "Kontrol Paneli",
     "devices": "Cihazlar ve Varlıklar",
     "alerts": "Uyarılar",
-    "approvals": "Onaylar",
+    "approvals": "Eylem Onayları",
     "pendingApprovals": "{{count}} bekleyen onay",
     "pendingApprovals_one": "{{count}} bekleyen onay",
     "pendingApprovals_other": "{{count}} bekleyen onay",
     "tickets": "Biletler",
-    "incidents": "Güvenlik Olayları",
+    "incidents": "Güvenlik Müdahalesi",
     "remoteAccess": "Uzaktan Erişim",
     "scripts": "Komut Dosyaları",
     "patches": "Yamalar",
@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Ağ",
+    "printers": "Yazıcılar",
     "jobs": "İşler",
     "flows": "Akışlar",
     "previewTag": "Önizleme",
@@ -72,7 +73,6 @@
     "aiAgents": "Yapay Zeka Aracıları",
     "customFields": "Özel Alanlar",
     "variables": "Değişkenler",
-    "savedFilters": "Kayıtlı Filtreler",
     "moreSettings": "Diğer ayarlar",
     "users": "Kullanıcılar",
     "roles": "Roller",
@@ -99,7 +99,7 @@
     "softwareInventory": "Yazılım Envanteri",
     "softwarePolicies": "Yazılım Politikaları",
     "securityOverview": "Genel Bakış",
-    "aiRisk": "Yapay Zeka Riski",
+    "aiRisk": "Yapay Zeka Yönetişimi",
     "deviceBackup": "Cihaz Yedekleme",
     "sectionServiceDesk": "Servis masası",
     "serviceManagement": "Servis yönetimi",
@@ -115,7 +115,7 @@
     "ticketsIncidents": "Olaylar",
     "ticketsServiceRequests": "Hizmet talepleri",
     "ticketsProblems": "Sorunlar",
-    "ticketsChanges": "Değişiklikler",
+    "ticketsChanges": "Değişiklik Talepleri",
     "endpointMessages": "Mesajlar",
     "securityDetectionRules": "Tespit Kuralları",
     "planAndFeatures": "Plan ve özellikler",
@@ -240,10 +240,6 @@
     },
     "help": "Yardım",
     "more": "Daha Fazla",
-    "alpha": {
-      "label": "Alfa",
-      "disclaimer": "Bu özellik erken erişim aşamasındadır. İşlevsellik değişebilir ve bazı işlemler beklendiği gibi çalışmayabilir. Test edilmeden üretimde kullanılması önerilmez."
-    },
     "mcp": {
       "connecting": "Bir yapay zeka temsilcisine mi bağlanıyorsunuz?",
       "title": "AI temsilcinizi buraya yönlendirin",
@@ -497,28 +493,6 @@
       "any": "Herhangi biri (VEYA)",
       "remove": "Grubu kaldır"
     },
-    "saved": {
-      "title": "Kayıtlı Filtreler",
-      "edit": "Filtreyi Düzenle",
-      "create": "Filtre Oluştur",
-      "new": "Yeni Filtre",
-      "nameRequired": "İsim gerekli",
-      "namePlaceholder": "örneğin, Windows Sunucular",
-      "description": "Açıklama (isteğe bağlı)",
-      "descriptionPlaceholder": "Bu filtrenin neyle eşleştiğini açıklayın",
-      "conditions": "Koşullar",
-      "saveChanges": "Değişiklikleri Kaydet",
-      "search": "Arama filtreleri…",
-      "noMatches": "Aramanızla eşleşen filtre yok",
-      "empty": "Henüz kayıtlı filtre yok. Gruplar ve dağıtımlar arasında yeniden kullanılacak bir tane oluşturun.",
-      "createFirst": "İlk filtrenizi oluşturun",
-      "created": "Oluşturuldu {{date}}",
-      "deleteConfirm": "Bu filtre silinsin mi?",
-      "duplicate": "Çoğalt",
-      "saveFailed": "Filtre kaydedilemedi",
-      "deleteFailed": "Filtre silinemedi",
-      "ownerOrgHint": "Kayıtlı filtreler tek bir kuruluşa aittir. Bu filtrenin hangi kuruluşa ait olacağını seçin."
-    },
     "targets": {
       "modes": {
         "all": "Tüm Cihazlar",
@@ -534,10 +508,9 @@
       "selectedGroups": "{{count}} grup seçildi",
       "noGroups": "Kullanılabilir cihaz grubu yok",
       "deviceCount": "{{count}} cihazlar",
-      "loadSaved": "Kaydedilen filtreyi yükle:",
-      "select": "Seç",
       "dynamic": "Dinamik",
-      "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}})."
+      "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
+      "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre."
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
@@ -724,7 +697,8 @@
         "switched": "{{name}} olarak değiştirildi",
         "linkedOrgUnavailable": "Bağlantıdaki kuruluş kullanılamıyor. Bunun yerine geçerli seçiminiz gösteriliyor."
       },
-      "fleetView": "Filo görünümü · {{count}} kuruluş",
+      "fleetView_one": "Filo görünümü \u00b7 {{count}} kuruluş",
+      "fleetView_other": "Filo görünümü \u00b7 {{count}} kuruluş",
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",
@@ -1259,11 +1233,7 @@
         "sections": {
           "basicInformation": "Temel Bilgiler",
           "connectionDetails": "Bağlantı Detayları",
-          "credentials": "Kimlik Bilgileri",
-          "syncSettings": "Bilet Senkronizasyonu"
-        },
-        "sync": {
-          "unavailable": "Bilet senkronizasyonu henüz kullanılamıyor. Bağlantılar test edilebilir ve şirketleri kuruluş olarak içe aktarmak için kullanılabilir; Breeze ile PSA'nız arasında bilet verisi aktarılmaz."
+          "credentials": "Kimlik Bilgileri"
         },
         "testDirtyHint": "Önce kaydet — Test, kaydedilmemiş düzenlemelerinizi değil, depolanan kimlik bilgilerini kontrol eder.",
         "validation": {
@@ -2396,7 +2366,7 @@
         },
         "loading": "Olaylar yükleniyor...",
         "tryAgain": "Tekrar deneyin",
-        "title": "Güvenlik Olayları",
+        "title": "Güvenlik Müdahalesi",
         "description": "Kuruluşlarınız genelinde takip edilen olaylar ve EDR bulguları.",
         "filters": {
           "tracked": "Takip edildi",

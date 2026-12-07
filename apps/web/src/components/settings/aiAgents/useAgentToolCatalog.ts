@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AgentCeilingDto, AgentToolCatalogDto, AgentToolCatalogToolDto, AiAgentKind } from '@breeze/shared';
+import { AGENT_PICKER_FLOW_ENTRIES_MAX, type AgentCeilingDto, type AgentToolCatalogDto, type AgentToolCatalogToolDto, type AiAgentKind } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { listFlows } from '../../flows/api';
 
@@ -69,7 +69,7 @@ function parseCeilingBody(data: unknown): AgentCeilingDto | null | undefined {
  */
 async function loadFlowTools(): Promise<AgentToolCatalogToolDto[]> {
   try {
-    const { flows } = await listFlows({ status: 'enabled', limit: 100 });
+    const { flows } = await listFlows({ status: 'enabled', limit: AGENT_PICKER_FLOW_ENTRIES_MAX });
     return flows
       .filter((flow) => flow.triggerType === 'manual')
       .map((flow) => {

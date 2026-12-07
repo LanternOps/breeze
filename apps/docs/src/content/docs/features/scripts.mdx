@@ -143,7 +143,9 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 2. **Review script info.** The modal shows the script's language, category, target OS, and description.
 
-3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session).
+3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session). It starts at the context the script was saved with; a script saved as **Elevated**, or with no context, starts at **System**.
+
+   The **Run Script** picker on a device page and on the Devices list (row menu and bulk bar) follows the same rule. Its **Run as** starts at **Script default**, which runs each script in its saved context, and rows for scripts saved as **Logged-in user** are marked. Choose **System** or **Logged-in user** there to override the context for the script you pick, or change it on the parameter step. A script saved as **Logged-in user** fails on a device with no signed-in user session; it is not run as System instead.
 
    When you run a script from a single device — its **Scripts** tab, or the **Test Run** panel in the script editor — choosing **Logged-in user** on a device whose helper starts on demand also offers a **Target session** list: **Any active session**, or a specific signed-in user by name. Pick a session when a machine has more than one person signed in and it matters which desktop the script touches. Devices with an always-on helper own a single session, so there is nothing to choose and the list does not appear. Automation actions have a **Run as** setting but no session target — an automation fans out across a fleet, where a specific session has no meaning.
 
@@ -765,7 +767,7 @@ When the Breeze AI assistant needs to run a script on a device, it goes through 
 
 1. **AI proposes a script action.** During an AI chat session, the assistant may determine that running a script is necessary (for example, executing a disk cleanup or restarting a service). Rather than running it immediately, the action is flagged for approval.
 
-2. **Approval request appears.** A pending approval notification appears in the AI Risk Dashboard under the **Tier 3 Approval History** feed. The request shows the tool name, a description of the action, the target device, and the input parameters.
+2. **Approval request appears.** A pending approval notification appears on the AI governance page under the **Tier 3 Approval History** feed. The request shows the tool name, a description of the action, the target device, and the input parameters.
 
 3. **Review and decide.** An administrator reviews the proposed action and either:
    - **Approves** -- the AI proceeds with execution. The action is logged to the audit trail.
@@ -792,7 +794,7 @@ All script write and execute operations require an MFA-assured session, whether 
 
 ### Viewing approval history
 
-Navigate to the **AI Risk** section in the dashboard to see the full approval history. The **Tier 3 Approval History** feed shows all pending, approved, and rejected actions with timestamps, tool names, and who initiated the request. Use the status filter buttons (All, Pending, Approved, Rejected) to narrow the view.
+Open **AI → AI governance** to see the full approval history. The **Tier 3 Approval History** feed shows all pending, approved, and rejected actions with timestamps, tool names, and who initiated the request. Use the status filter buttons (All, Pending, Approved, Rejected) to narrow the view.
 
 ---
 

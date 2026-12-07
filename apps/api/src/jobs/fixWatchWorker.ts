@@ -46,7 +46,9 @@
  * watch that already has one in flight. Phase 1 self-reschedules every 5
  * minutes until the triggering alert resolves, is dismissed, or
  * `RECOVERY_TIMEOUT_HOURS` passes; phase 2 fires once, `FIX_HOLD_MINUTES`
- * after observed recovery, and is always terminal.
+ * after observed recovery, and is terminal — except a Wisp watch's `not_due`
+ * (before `due_at + WISP_VERDICT_SETTLE_SECONDS`), which re-delays the job
+ * by that margin the same way phase 1 re-delays itself.
  *
  * The phase-1 "still pending, check again in 5 minutes" case does NOT
  * re-`add()` a fresh job under the same `fix-watch-p1-<id>` — that jobId's
@@ -71,12 +73,18 @@ import {
   checkFixWatchPhase2,
   createFixWatchRow,
   FIX_HOLD_MINUTES,
+  listOverdueWispWatchingWatches,
   listPendingWatchesForRecovery,
+  OVERDUE_WATCHING_SWEEP_PAGE,
   STRANDED_WATCH_SWEEP_PAGE,
+  WISP_VERDICT_SETTLE_SECONDS,
   type FinishedRunForWatch,
   type FixWatchOutcomeInput,
+  type OverdueWatchingCursor,
   type PendingWatchCursor,
 } from '../services/aiAgents/fixWatch';
+import { sweepWispProofs } from '../services/wisp/serviceProof';
+import { reconcileWispActionReports } from '../services/wisp/actionReports';
 import { fixWatchQueueJobDataSchema, type FixWatchQueueJobData } from './queueSchemas';
 
 export const FIX_WATCH_QUEUE = 'fix-watch';
@@ -92,6 +100,15 @@ const PHASE2_DELAY_MS = FIX_HOLD_MINUTES * 60_000;
  * cadence, so a re-add is only ever a no-op or a genuine repair.
  */
 export const PENDING_RECOVERY_MS = 2 * 60 * 1000;
+
+/**
+ * Proof reads (#12956 W03a, `sweepWispProofs`) one `recover` tick may reserve
+ * and send. Reads run one at a time and each waits up to 30 s for the agent,
+ * so two keep a tick's worst case at a minute, half the 2-minute repeat; an
+ * answering agent takes about a second. A tick that does overlap the next is
+ * still safe: each read is reserved by a compare-and-set before it is sent.
+ */
+export const WISP_PROOF_SWEEP_BUDGET = 2;
 
 /** Stable, so re-registering the sweep on every boot replaces rather than
  *  duplicates it. '-' separator only (#1101). */
@@ -272,11 +289,25 @@ const STRANDED_WATCH_SWEEP_MAX_PAGES = 25;
 let recoveryCursor: PendingWatchCursor | null = null;
 
 /**
- * Re-enqueues phase 1 for every watch stranded in `pending` — see the module
- * header for the two ways that happens. Returns how many watches actually
- * got a NEW job, which is a repair count, not a candidate count: healthy
- * watches (the overwhelming majority of any `pending` page) are skipped by
- * `reviveStrandedPhase1`'s Redis probe and never counted or logged.
+ * The `recover` phase. Three steps:
+ *  1. re-enqueues phase 1 for every watch stranded in `pending` — see the
+ *     module header for the two ways that happens;
+ *  2. evaluates every Wisp watch stranded in `watching` well past its
+ *     `due_at` (#12956 W02, `evaluateOverdueWispWatches`);
+ *  3. sends the one read-only proof read for Wisp restarts graded `held`
+ *     (#12956 W03a, `sweepWispProofs`, gated inside by
+ *     BREEZE_WISP_EVIDENCE_ENABLED). It acts on nothing. A worker without
+ *     this step simply never reads;
+ *  4. reports the unattended Wisp attempts that still owe an audit row or an
+ *     after-action post (#12956 W03b, `reconcileWispActionReports`): a
+ *     bounded batch, each attempt in its own transaction, one failure logged
+ *     and the rest continuing. The reconciler is the backstop for the
+ *     immediate reports (the delivery, the claim and the intent reaper call
+ *     `reportWispAttemptNow`) and may race them; reporting is idempotent.
+ * Returns step 1's count: how many watches actually got a NEW job, which is a
+ * repair count, not a candidate count: healthy watches (the overwhelming
+ * majority of any `pending` page) are skipped by `reviveStrandedPhase1`'s
+ * Redis probe and never counted or logged.
  *
  * A failure PROPAGATES: this runs as a BullMQ job, so its own
  * attempts/backoff (and the next 2-minute tick) are the retry lane — and the
@@ -284,6 +315,100 @@ let recoveryCursor: PendingWatchCursor | null = null;
  * batch identically.
  */
 export async function recoverStrandedFixWatches(): Promise<number> {
+  // Four independent steps: a Redis failure on the pending page must not keep
+  // an overdue Wisp verdict from being rendered, a proof read from being
+  // sent or an attempt from being reported, nor the reverse. The first
+  // failure is rethrown after all four ran, so the job still fails loudly.
+  let failure: unknown = null;
+  let repaired = 0;
+  try {
+    repaired = await revivePendingFixWatches();
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await evaluateOverdueWispWatches();
+  } catch (error) {
+    failure ??= error;
+  }
+  try {
+    await sweepWispProofs(WISP_PROOF_SWEEP_BUDGET);
+  } catch (error) {
+    failure ??= error;
+  }
+  try {
+    await reconcileWispActionReports();
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure !== null) throw failure;
+  return repaired;
+}
+
+/** Overdue-watching pages one tick reads (#12956 W02); same resume-from-cursor
+ *  rule as the pending page budget. */
+const OVERDUE_WATCHING_SWEEP_MAX_PAGES = 4;
+
+/** Where the previous tick's overdue page stopped; same lifetime as `recoveryCursor`. */
+let overdueCursor: OverdueWatchingCursor | null = null;
+
+/**
+ * The second page of `recover` (#12956 W02, R5): every Wisp watch still
+ * `watching` well past its `due_at` is evaluated now. Its phase-2 job was
+ * lost (attempts exhausted, or the enqueue after phase 1 never landed), and
+ * nothing else would ever render the verdict its attempt's suspension and
+ * effect guard depend on. Phase 2 reads only the bounded window
+ * `(recovery, due_at]` plus the retention proof, so a late evaluation gives
+ * the same verdict an on-time one would have.
+ *
+ * Each page is read in its own system transaction, and each watch is
+ * evaluated by `checkFixWatchPhase2` in ITS own transaction — one watch per
+ * transaction. A watch that fails is reported and skipped, so one bad row
+ * cannot block the rest; the next pass over the set retries it. Budgeted per
+ * tick and resumed from the cursor. Returns how many watches were evaluated.
+ */
+export async function evaluateOverdueWispWatches(): Promise<number> {
+  let cursor = overdueCursor;
+  let pages = 0;
+  let evaluated = 0;
+
+  for (;;) {
+    const page = await listOverdueWispWatchingWatches(cursor);
+    for (const row of page) {
+      try {
+        const result = await checkFixWatchPhase2(row.id);
+        if (result.action !== 'not_found' && result.action !== 'not_due') evaluated += 1;
+      } catch (error) {
+        console.error('[fixWatchWorker] overdue Wisp watch evaluation failed — retried on a later pass', {
+          watchId: row.id, error,
+        });
+        captureException(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+    pages += 1;
+
+    if (page.length < OVERDUE_WATCHING_SWEEP_PAGE) {
+      cursor = null;
+      break;
+    }
+    cursor = page[page.length - 1] ?? null;
+    if (pages >= OVERDUE_WATCHING_SWEEP_MAX_PAGES) {
+      console.warn('[fixWatchWorker] overdue Wisp watch sweep hit its page budget — resuming from the cursor next tick', {
+        evaluated,
+      });
+      break;
+    }
+  }
+
+  overdueCursor = cursor;
+  if (evaluated > 0) {
+    console.warn('[fixWatchWorker] evaluated overdue Wisp fix watches', { evaluated });
+  }
+  return evaluated;
+}
+
+/** The pending page of `recover`: re-enqueues phase 1 for stranded `pending` watches. */
+async function revivePendingFixWatches(): Promise<number> {
   let cursor = recoveryCursor;
   let pages = 0;
   let scanned = 0;
@@ -322,8 +447,8 @@ export async function recoverStrandedFixWatches(): Promise<number> {
  * The job body, exported for unit tests — the Worker below is a thin
  * wrapper. `token` is BullMQ's own lock token for the ACTIVE job, passed by
  * the Worker as the processor's second argument — required to re-delay a
- * still-pending phase-1 check (see the module header); phase 2 and every
- * terminal phase-1 outcome never need it.
+ * still-pending phase-1 check or a not-yet-due Wisp phase-2 check (see the
+ * module header); every terminal outcome never needs it.
  */
 export async function processFixWatchJob(job: Job<FixWatchQueueJobData>, token?: string): Promise<void> {
   assertQueueJobName(FIX_WATCH_QUEUE, job, FIX_WATCH_JOB_NAME);
@@ -363,9 +488,28 @@ export async function processFixWatchJob(job: Job<FixWatchQueueJobData>, token?:
     return;
   }
 
-  // Phase 2 is always terminal — `checkFixWatchPhase2` writes 'recurred' or
-  // 'held_qualified' (or is a no-op on 'not_found') and there is no phase 3.
-  await checkFixWatchPhase2(data.watchId);
+  // Phase 2 is terminal — `checkFixWatchPhase2` writes 'recurred',
+  // 'held_qualified' or 'inconclusive' (or is a no-op on 'not_found') and
+  // there is no phase 3 — except `not_due`, which only a Wisp watch returns
+  // (#12956 W02): it decides only once `due_at + WISP_VERDICT_SETTLE_SECONDS`
+  // has passed, so a check-row stamped at or before `due_at` whose heartbeat
+  // transaction was still open at `due_at` is read. This job is enqueued
+  // `FIX_HOLD_MINUTES` after phase 1 recorded recovery, i.e. at or after
+  // `due_at`, so one re-delay by the margin brings it past `due_at + margin`
+  // (another round only if the worker's and the database's clocks disagree).
+  // Re-delayed in place under the job's own lock token, as phase 1's
+  // still-pending case; a watch left behind is evaluated by `recover` once
+  // overdue.
+  const result = await checkFixWatchPhase2(data.watchId);
+  if (result.action !== 'not_due') return;
+  if (!token) {
+    console.error('[fixWatchWorker] cannot re-delay a not-yet-due phase 2 check without a lock token', {
+      watchId: data.watchId,
+    });
+    return;
+  }
+  await job.moveToDelayed(Date.now() + WISP_VERDICT_SETTLE_SECONDS * 1000, token);
+  throw new DelayedError();
 }
 
 let fixWatchWorker: Worker<FixWatchQueueJobData> | null = null;
@@ -421,6 +565,7 @@ export async function initializeFixWatchWorker(): Promise<void> {
 
 export async function shutdownFixWatchWorker(): Promise<void> {
   recoveryCursor = null;
+  overdueCursor = null;
   if (fixWatchWorker) {
     await fixWatchWorker.close();
     fixWatchWorker = null;

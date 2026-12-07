@@ -54,18 +54,21 @@ vi.mock('../../services/portal/sessionRevocation', async (importOriginal) => ({
   revokePortalSessionDurably,
 }));
 
-vi.mock('../../db', () => ({
-  db: {
-    select: (columns: Record<string, unknown>) => ({
-      from: () => ({
-        where: () => ({ limit: () => Promise.resolve(project(columns)) }),
+vi.mock('../../db', () => {
+  const dbMock = {
+    db: {
+      select: (columns: Record<string, unknown>) => ({
+        from: () => ({
+          where: () => ({ limit: () => Promise.resolve(project(columns)) }),
+        }),
       }),
-    }),
-  },
-  withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  runOutsideDbContext: <T,>(fn: () => T) => fn(),
-}));
+    },
+    withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    runOutsideDbContext: <T,>(fn: () => T) => fn(),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 vi.mock('../../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: [] },
   portalUsers: {

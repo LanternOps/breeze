@@ -10,7 +10,9 @@ const {
   executeAutomationRunMock,
   getJobMock,
   selectMock,
+  targetIncludesMock,
 } = vi.hoisted(() => ({
+  targetIncludesMock: vi.fn(),
   addMock: vi.fn(),
   closeMock: vi.fn(),
   createAutomationRunRecordMock: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock('bullmq', () => ({
 vi.mock('../db', () => ({
   db: { select: selectMock },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -52,6 +55,7 @@ vi.mock('../services/eventBus', () => ({
 }));
 
 vi.mock('../services/automationRuntime', () => ({
+  automationTargetIncludesDevice: targetIncludesMock,
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: executeAutomationRunMock,
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -120,7 +124,7 @@ function mockAutomation(row: Record<string, unknown>) {
 }
 
 function mockUnmanagedAutomation(row: Record<string, unknown>, deviceSiteId?: string) {
-  const deviceRow = { orgId: row.orgId, partnerId: row.partnerId, siteId: deviceSiteId ?? null };
+  const deviceRow = { id: 'dev-1', orgId: row.orgId, partnerId: row.partnerId, siteId: deviceSiteId ?? null };
   for (const rows of [[row], [deviceRow]]) {
     selectMock.mockReturnValueOnce({
       from: vi.fn().mockReturnThis(),
@@ -136,6 +140,7 @@ describe('managed automation event-target binding (#3824)', () => {
     vi.clearAllMocks();
     getJobMock.mockResolvedValue(null);
     addMock.mockResolvedValue({ id: 'queue-job-1' });
+    targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [], targetNotes: [] });
     createAutomationRunRecordMock.mockResolvedValue({
       run: { id: 'run-1' },
       targetDeviceIds: ['configured-device-1', 'configured-device-2'],
@@ -150,6 +155,7 @@ describe('managed automation event-target binding (#3824)', () => {
 
   it('managed automation binds the run to the event device', async () => {
     mockAutomation(BASE_AUTOMATION);
+    // A managed row has no operator-set target: it is not checked against one.
 
     await __testOnly.processTriggerEvent({
       ...BASE_EVENT,
@@ -165,6 +171,7 @@ describe('managed automation event-target binding (#3824)', () => {
       automation: BASE_AUTOMATION,
       boundDeviceIds: ['dev-1'],
     }));
+    expect(targetIncludesMock).not.toHaveBeenCalled();
     expect(addMock).toHaveBeenCalledWith(
       'execute-run',
       expect.objectContaining({
@@ -232,6 +239,7 @@ describe('managed automation event-target binding (#3824)', () => {
     expect(createOptions).toEqual({
       automation,
       boundDeviceIds: ['dev-1'],
+      targetDiagnostics: { warnings: [], problems: [] },
       triggeredBy: 'event:alert.triggered',
       details: {
         eventId: 'evt-1',
@@ -244,6 +252,7 @@ describe('managed automation event-target binding (#3824)', () => {
     });
     expect(createOptions.boundDeviceIds).toEqual(['dev-1']);
     expect(selectMock).toHaveBeenCalledTimes(2);
+    expect(targetIncludesMock).toHaveBeenCalledExactlyOnceWith(automation, { deviceId: 'dev-1', orgId: 'org-1' });
     const jobData = addMock.mock.calls[0]?.[1];
     expect(jobData.targetDeviceIds).toEqual(['dev-1']);
     expect('triggerContext' in jobData).toBe(false);
@@ -262,6 +271,8 @@ describe('managed automation event-target binding (#3824)', () => {
 
     expect(result).toEqual({ skipped: 'event_device_outside_automation_site_ceiling' });
     expect(createAutomationRunRecordMock).not.toHaveBeenCalled();
+    // The creator's site ceiling is checked before the automation's own target.
+    expect(targetIncludesMock).not.toHaveBeenCalled();
   });
 
   it('binds an event-triggered run when the device is inside the creator\'s current site ceiling', async () => {

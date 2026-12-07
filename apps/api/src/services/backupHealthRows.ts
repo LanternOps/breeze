@@ -67,6 +67,10 @@ export interface BreezeLegRow {
   totalSize: number | string | null;
   errorsCount: number | null;
   hasJobs: boolean;
+  /** Newest non-simulated test_restore verification (coalesce(completed_at,
+   *  started_at)) and its status; null when the device was never test-restored. */
+  lastTestRestoreAt: Date | string | null;
+  lastTestRestoreStatus: string | null;
 }
 
 export interface ProviderLegRow {
@@ -263,6 +267,8 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     verifiedBootableAt: null,
     verifiedBootable: null,
     verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: toIso(row.lastTestRestoreAt),
+    lastTestRestoreStatus: row.lastTestRestoreStatus,
   };
 }
 
@@ -321,6 +327,9 @@ export function toProviderHealthRow(
     verifiedBootableAt: toIso(row.verifiedBootableAt),
     verifiedBootable: row.verifiedBootable,
     verifiedBootableFailedChecks: row.verifiedBootableFailedChecks,
+    // A vendor row has no Breeze test restore.
+    lastTestRestoreAt: null,
+    lastTestRestoreStatus: null,
   };
 }
 

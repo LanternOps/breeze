@@ -11,6 +11,13 @@ export const FLOW_TOOL_NAMES = [
 export type FlowToolName = (typeof FLOW_TOOL_NAMES)[number];
 
 /**
+ * The runtime exposure limit: at most this many allowlisted `flow__` names are
+ * resolved into tools for one agent run (`agentFlowTools.ts`). Here, in the
+ * leaf module, so contract tests can read it without importing the database.
+ */
+export const MAX_AGENT_FLOW_TOOLS = 20;
+
+/**
  * W5 PR C (#5220), Decision 7: an enabled manual flow is a tool named
  * `flow__<slug>`. `flow` is a reserved tool-source slug
  * (packages/shared/src/validators/toolSources.ts), so no tenant tool can carry

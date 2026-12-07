@@ -172,8 +172,8 @@ vi.mock('./AddDeviceModal', () => ({
 vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
-  DeviceFilterToolbar: ({ createGroupHref }: { createGroupHref?: string }) => (
-    <div data-testid="device-filter-toolbar-stub" data-create-group-href={createGroupHref ?? ''} />
+  DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
+    <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
   ),
 }));
 vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
@@ -476,17 +476,14 @@ describe('DevicesPage — optional warranty loading', () => {
   });
 });
 
-describe('DevicesPage — Add filter "New group…" shortcut (#9865)', () => {
-  // The page's own create modal made empty static groups with no org owner;
-  // the shortcut now links to the Device Groups page, which opens its create
-  // dialog on `#create` (DeviceGroupsPage CREATE_HASH).
-  it('links the toolbar shortcut to the Device Groups create flow', async () => {
+describe('DevicesPage — Save as group list state (#13184 W3b)', () => {
+  // New group and Save as group open the shared group dialog inside the
+  // toolbar; the page hands it the device class so the dialog can say the
+  // class is not saved with the group.
+  it('passes the list device class to the toolbar', async () => {
     render(<DevicesPage />);
 
-    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute(
-      'data-create-group-href',
-      '/devices/groups#create',
-    );
+    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute('data-device-class', 'all');
   });
 });
 
@@ -875,6 +872,32 @@ describe('DevicesPage — multi-select run script keeps its target devices', () 
     const toastTypes = vi.mocked(showToast).mock.calls.map(([toast]) => toast.type);
     expect(toastTypes).toContain('error');
     expect(toastTypes).not.toContain('success');
+  });
+
+  // #12887 review: the partial-success toast was a hardcoded English string.
+  it('toasts the translated partial-admission copy when some targets are refused', async () => {
+    const { executeScript } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'queued',
+      targets: [
+        { requestedDeviceId: DEV_1, admission: 'admitted', executionId: 'execution-1' },
+        { requestedDeviceId: DEV_2, admission: 'admitted', executionId: 'execution-2' },
+        { requestedDeviceId: DEV_3, admission: 'denied', reasonCode: 'site_access_denied' },
+      ],
+    } as never);
+
+    await renderAgentFleet();
+    fireEvent.click(screen.getByTestId('bulk-run-script'));
+    fireEvent.click(await screen.findByTestId('pick-script'));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^2 of 3 devices queued; 1 not admitted \(.+\)\.$/) }),
+    ));
+    const warning = vi.mocked(showToast).mock.calls.find(([toast]) => toast.type === 'warning')![0];
+    expect(warning.message).not.toContain('site_access_denied');
   });
 });
 

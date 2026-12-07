@@ -6,9 +6,12 @@ import { fetchWithAuth } from '@/stores/auth';
 import { CeremonyError, decideIntentApproval, isNoApproverDeviceError } from '@/lib/intentApprovals';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { downloadArtifact } from '@/lib/downloadArtifact';
 import { formatCurrency } from '@/lib/i18n/format';
 import type { ChatRunProgressEntry, ChatRunState } from '@/stores/processStreamEvent';
+import { ApprovalReauthEntry } from '../approvals/ApprovalReauthField';
+import { useApprovalReauth } from '../approvals/useApprovalReauth';
 
 /** Poll cadence, matching the run detail page's DETAIL_POLL_INTERVAL_MS. */
 const POLL_INTERVAL_MS = 5_000;
@@ -75,6 +78,8 @@ interface PolledIntent {
   actionLabel?: string | null;
   /** The CALLER's own pending approval_requests row; null when they cannot decide it. */
   approvalRequestId?: string | null;
+  /** That row's impact text, as the Approvals inbox shows it; null alongside approvalRequestId. */
+  riskSummary?: string | null;
 }
 
 interface AiRunCardProps {
@@ -88,6 +93,13 @@ interface AiRunCardProps {
    * message. Calls no API itself; the button renders only when provided.
    */
   onContinue?: (runId: string) => void;
+  /**
+   * Overrides the read path (default `/ai/agents/runs/:id`). Ticket-scoped
+   * callers pass their own, because the generic one needs ai_agents:read.
+   * When set, the "open the full run" link is hidden: that page needs the
+   * same permission.
+   */
+  pollPath?: string;
 }
 
 /**
@@ -160,13 +172,18 @@ function formatBytes(bytes: number): string {
  * name is rendered as a React text child, so an artifact called
  * `<img src=x onerror=…>` is escaped, never parsed.
  */
-export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiRunCardProps) {
+export default function AiRunCard({ runId, initialStatus, run, onContinue, pollPath }: AiRunCardProps) {
   const { t } = useTranslation('ai');
   const [polled, setPolled] = useState<PolledRun | null>(null);
   // Bumped after a decide so the poll effect restarts and re-reads at once
   // (it also revives a poll that had stopped).
   const [pollNonce, setPollNonce] = useState(0);
   const [decidingIds, setDecidingIds] = useState<ReadonlySet<string>>(new Set());
+  // #13279: the critical (L4) re-auth per step, asked for once the server
+  // answers that step's approve with `reauth_required`; and the step's last
+  // decide failure that has its own copy.
+  const reauth = useApprovalReauth();
+  const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
 
   // A live settled result beats a poll that predates it.
   const status = run && isSettled(run.status) && !isSettled(polled?.status)
@@ -208,7 +225,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
     const tick = async () => {
       if (cancelled || settled) return;
       try {
-        const res = await fetchWithAuth(`/ai/agents/runs/${runId}`);
+        const res = await fetchWithAuth(pollPath ?? `/ai/agents/runs/${runId}`);
         // A non-OK response falls THROUGH to the reschedule below, deliberately.
         // Returning here would exit before the `setTimeout` and stop polling
         // permanently on a single 500 — or on a 403 after an org-access change —
@@ -275,7 +292,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
     };
   // `liveSettled` restarts the poll when a live approval park arrives, so its
   // steps load at once instead of on the next 5 s tick.
-  }, [runId, liveSettled, deliveredLive, pollNonce]);
+  }, [runId, pollPath, liveSettled, deliveredLive, pollNonce]);
 
   const summary = polled?.summary ?? run?.summary ?? null;
   const polledArtifacts = polled?.artifacts;
@@ -304,12 +321,59 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
     (i): i is PolledIntent & { id: string } => i.status === 'pending_approval' && typeof i.id === 'string',
   );
 
+  // A step that left the pending list (decided anywhere, expired) takes its
+  // typed re-auth and error with it.
+  const pendingIdsKey = pendingIntents.map((i) => i.id).join(',');
+  const { retain: retainReauth } = reauth;
+  useEffect(() => {
+    const live = pendingIdsKey ? pendingIdsKey.split(',') : [];
+    retainReauth(live);
+    setStepErrors((cur) => {
+      const stale = Object.keys(cur).filter((id) => !live.includes(id));
+      if (stale.length === 0) return cur;
+      const next = { ...cur };
+      for (const id of stale) delete next[id];
+      return next;
+    });
+    // `retainReauth` is a fresh closure each render; the id list is the input.
+  }, [pendingIdsKey]);
+
+  const setStepError = (id: string, message: string | null) =>
+    setStepErrors((cur) => {
+      if (message === null) {
+        if (!(id in cur)) return cur;
+        const next = { ...cur };
+        delete next[id];
+        return next;
+      }
+      return { ...cur, [id]: message };
+    });
+
   const decide = async (intent: PolledIntent & { id: string }, decision: 'approve' | 'deny') => {
     const requestId = intent.approvalRequestId;
     if (!requestId || decidingIds.has(intent.id)) return;
+    if (decision === 'approve' && !reauth.ready(intent.id)) {
+      setStepError(intent.id, reauth.message('reauthRequired'));
+      return;
+    }
+    // Taken (and cleared) for this one approve; a deny never carries it.
+    const secret = decision === 'approve' ? reauth.take(intent.id) : undefined;
+    let secretSent = false;
+    setStepError(intent.id, null);
     setDecidingIds((cur) => new Set(cur).add(intent.id));
     try {
-      const outcome = await decideIntentApproval(requestId, decision, undefined, intent.approvalScope ?? null);
+      const scope = intent.approvalScope ?? null;
+      const outcome = decision === 'approve'
+        ? await decideIntentApproval(requestId, 'approve', undefined, scope,
+          reauth.decideOpts(secret, () => { secretSent = true; }))
+        : await decideIntentApproval(requestId, 'deny', undefined, scope);
+      // Retryable outcomes keep a secret no POST carried; anything else
+      // settles the step and drops its re-auth state.
+      if (outcome === 'needs_device' || outcome === 'fresh_factor_required') {
+        reauth.keepUnsent(intent.id, secret, secretSent);
+      } else {
+        reauth.forget(intent.id);
+      }
       const copy =
         outcome === 'needs_device' ? 'aiApprovalDialog.noApproverDevice'
           : outcome === 'not_sole_approver' ? 'aiApprovalDialog.notSoleApprover'
@@ -318,7 +382,25 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
       // `refused` was already shown as an error by decideIntentApproval.
       if (copy) showToast({ type: 'error', message: t(/* i18n-dynamic */ copy) });
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      // #13279: the critical re-auth's own failures, in the inbox's copy, on
+      // the step itself (runAction has already toasted the server's refusal).
+      const reauthKind = reauth.failure(intent.id, err, secret, secretSent);
+      if (reauthKind) {
+        setStepError(intent.id, reauth.message(reauthKind));
+        return;
+      }
+      if (err instanceof ActionError && err.status === 410) {
+        reauth.forget(intent.id);
+        setStepError(intent.id, t('approvals:errors.expired'));
+        return;
+      }
+      // This route's 401 is a refused proof, not a session expiry (no redirect;
+      // runAction has toasted it). If it spent a typed secret, say so on the
+      // step too, where the emptied field is.
+      if (err instanceof ActionError && err.status === 401) {
+        if (secretSent) setStepError(intent.id, t('aiApprovalDialog.decideFailed'));
+        return;
+      }
       if (!(err instanceof ActionError)) {
         showToast({
           type: 'error',
@@ -375,6 +457,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
           className={`h-3.5 w-3.5 ${status === 'failed' ? 'text-red-600' : status === 'completed' ? 'text-green-600' : spinning ? 'animate-spin text-gray-500' : 'text-gray-500'}`}
         />
         <span>{t('aiRunCard.title')}</span>
+        <MaturityBadge feature="ai_analysis_runs" />
         {inChain && (
           <span data-testid="ai-run-card-step" className="text-muted-foreground">
             · {t('aiRunCard.chainStep', { step: chainStep })}
@@ -438,12 +521,25 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
                   </span>
                 )}
               </div>
+              {intent.riskSummary && (
+                <p
+                  data-testid={`ai-run-card-step-impact-${intent.id}`}
+                  className="mt-1 whitespace-pre-wrap break-words text-foreground/80"
+                >
+                  {intent.riskSummary}
+                </p>
+              )}
+              {intent.approvalRequestId && reauth.required(intent.id) && (
+                <ApprovalReauthEntry
+                  {...reauth.entryProps(intent.id, decidingIds.has(intent.id), () => setStepError(intent.id, null))}
+                />
+              )}
               {intent.approvalRequestId ? (
                 <div className="mt-1.5 flex gap-1.5">
                   <button
                     type="button"
                     data-testid={`ai-run-card-step-approve-${intent.id}`}
-                    disabled={decidingIds.has(intent.id)}
+                    disabled={decidingIds.has(intent.id) || !reauth.ready(intent.id)}
                     onClick={() => void decide(intent, 'approve')}
                     className="rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-50"
                   >
@@ -461,6 +557,11 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
                 </div>
               ) : (
                 <p className="mt-1 text-muted-foreground">{t('aiRunCard.stepApprovals.waitingForApprover')}</p>
+              )}
+              {stepErrors[intent.id] && (
+                <p role="alert" data-testid={`ai-run-card-step-error-${intent.id}`} className="mt-1 text-red-600 dark:text-red-400">
+                  {stepErrors[intent.id]}
+                </p>
               )}
             </li>
           ))}
@@ -519,7 +620,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue }: AiR
         </button>
       )}
 
-      {(runIsTerminal || status === 'awaiting_approval') && (
+      {!pollPath && (runIsTerminal || status === 'awaiting_approval') && (
         <a
           data-testid="ai-run-card-open"
           href={`/ai-agents/runs/${runId}`}

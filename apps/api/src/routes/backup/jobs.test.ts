@@ -359,6 +359,27 @@ describe('backup jobs routes', () => {
     expect(body.failureCause).toBe('helper_stopped');
   });
 
+  it('GET /jobs/:id classifies a Hyper-V staging abort as staging_volume_low', async () => {
+    // The agent's live-abort message (agent/cmd/breeze-backup/exec_hyperv_guard.go).
+    const errorLog = String.raw`staging_volume_low: the Hyper-V export of VM "Accounting VM" was stopped because free space on D:\ fell to 3.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1234567890 needs about 41.0 GiB). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`;
+    selectMock.mockReturnValueOnce(makeSelectChain([
+      {
+        job: makeJob({ status: 'failed', backupMode: 'hyperv', errorLog }),
+        deviceName: 'Device',
+        deviceHostname: 'host',
+        siteId: null,
+        configName: 'Primary Backup',
+      },
+    ]));
+
+    const res = await app.request('/jobs/job-1');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.failureCategory).toBe('staging_volume_low');
+    expect(body.failureCause).toBeNull();
+  });
+
   it('GET /jobs/:id returns dataAccounting and resumedAt', async () => {
     selectMock
       .mockReturnValueOnce(makeSelectChain([
