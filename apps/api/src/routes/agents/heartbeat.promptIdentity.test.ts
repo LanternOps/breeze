@@ -644,6 +644,15 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     support: { phone: '555-0100', email: 'help@example.test', hours: { timezone: 'UTC', days: [{ day: 1, open: '08:00', close: '17:00' }] } },
   };
 
+  it.each([undefined, 0, '1', 1.5, 2, 1])('negotiates the tray icon independently for claim %s', async (version) => {
+    const trayIcon = { sha256: 'b'.repeat(64), bytes: 512 };
+    buildHeartbeatPromptIdentityMock.mockResolvedValue({ ...WITH_SUPPORT, trayIcon });
+    const body = await beat({ securityCapabilities: {
+      promptIdentityProtocolVersion: 1, promptIdentitySupportVersion: 1, promptIdentityTrayIconVersion: version,
+    } });
+    expect(body.promptIdentity).toEqual(version === 1 ? { ...WITH_SUPPORT, trayIcon } : WITH_SUPPORT);
+  });
+
   it('delivers support contacts and the Assist mint directive on the same heartbeat', async () => {
     vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
     buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);

@@ -130,10 +130,10 @@ type Session struct {
 	// prompt protocol, the granted "<kind>@<n>" entries, and the renderer
 	// build version. Read through PromptProtocol / PromptKindAds /
 	// PromptKindVersion / RendererVersion.
-	promptSupportContact bool // renderer advertised identity v2 at authentication
-	promptProtocol       int
-	promptKinds          []string
-	rendererVersion      string
+	promptIdentityVersion int // branding fields accepted by this renderer
+	promptProtocol        int
+	promptKinds           []string
+	rendererVersion       string
 	// uiLocale is the UI language the helper probed (AuthRequest.UILocale,
 	// sanitized by uiLocaleFromAuth); set once at auth, read through UILocale.
 	uiLocale string

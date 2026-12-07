@@ -119,15 +119,15 @@ describe('BadgeLegend', () => {
     expect(legend.textContent?.match(/Locks orgs/g)).toHaveLength(1);
   });
 
-  it('shows only the partner-wide badge kind in the Company legend', () => {
-    render(<BadgeLegend tab="company" />);
+  it.each(['company', 'branding'] as const)('shows the partner-wide badge kind in the %s legend', (tab) => {
+    render(<BadgeLegend tab={tab} />);
     expect(screen.getAllByText('Partner-wide')).toHaveLength(1);
     expect(screen.queryByText('Locks orgs')).toBeNull();
     expect(screen.queryByText('Org can override')).toBeNull();
   });
 
   it('renders nothing on a tab without badged fields', () => {
-    for (const tab of ['branding', 'knownGuests', 'modules'] as const) {
+    for (const tab of ['knownGuests', 'modules'] as const) {
       const { container, unmount } = render(<BadgeLegend tab={tab} />);
       expect(container).toBeEmptyDOMElement();
       unmount();

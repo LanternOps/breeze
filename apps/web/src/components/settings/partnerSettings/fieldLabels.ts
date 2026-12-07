@@ -4,6 +4,7 @@
  * Every classified field on a partner settings tab has an entry (tested).
  */
 export const FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
+  'branding.trayIconUrl': 'partnerBranding.trayIcon',
   'contact.supportEmail': 'orgPortalSettingsEditor.support.email',
   'contact.supportPhone': 'orgPortalSettingsEditor.support.phone',
   'regional.dateFormat': 'partner.regional.dateFormat',

@@ -512,6 +512,7 @@ export const heartbeatSchema = z.object({
     // persisted. Support contact is negotiated independently.
     promptIdentityProtocolVersion: z.number().int().positive().optional().catch(undefined),
     promptIdentitySupportVersion: z.number().int().positive().optional().catch(undefined),
+    promptIdentityTrayIconVersion: z.number().int().positive().optional().catch(undefined),
     // #13240 — the agent can deliver a per-person Assist credential to a
     // capable Assist build. Same tolerant contract; anything but exactly 1 is 0.
     assistPrincipalProtocolVersion: z.number().int().optional().catch(undefined),

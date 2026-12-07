@@ -103,7 +103,7 @@ describe('PartnerSettingsPage drill-down layout (#9790 W4, spec §5.5, §6)', ()
     expect(await within(panel).findByTestId('partner-settings-drilldown-row-o-1')).toBeInTheDocument();
   });
 
-  it.each(['#security', '#company'])('at 1920 the grid gains the third column on classified tab %s', async (hash) => {
+  it.each(['#security', '#company', '#branding'])('at 1920 the grid gains the third column on classified tab %s', async (hash) => {
     wide = true;
     await renderPage(hash);
     await screen.findByTestId('partner-settings-side-panel');
@@ -112,7 +112,7 @@ describe('PartnerSettingsPage drill-down layout (#9790 W4, spec §5.5, §6)', ()
     expect(grid.className).not.toContain('lg:grid-cols');
   });
 
-  it.each(['#modules', '#known-guests', '#branding', '#email-templates'])('no third column on %s', async (hash) => {
+  it.each(['#modules', '#known-guests', '#email-templates'])('no third column on %s', async (hash) => {
     wide = true;
     await renderPage(hash);
     await waitFor(() => expect(screen.getByTestId('partner-settings-panel-heading')).toBeInTheDocument());
