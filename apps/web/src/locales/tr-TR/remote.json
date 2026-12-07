@@ -53,6 +53,7 @@
       "providerUnavailable": "Bu uzaktan erişim aracı artık bu cihaz için kullanılamıyor. Sayfayı yenileyip tekrar deneyin."
     },
     "fallback": {
+      "linuxLimitation": "Linux görüntüleyici henüz aracısı hizmet olarak çalışan bir cihazda uzak masaüstü açamaz; tüm Windows cihazları bu kapsamdadır.",
       "linuxFirstRun": "Linux'ta indirmeyi yürütülebilir hale getirin (chmod +x) ve bir kez çalıştırın. Bu, izleyiciyi kaydeder, böylece oturumlar bundan sonra otomatik olarak açılır.",
       "linuxFuse": "Pencere açmadan kapanırsa FUSE 2 gerekir: Debian 13 / Ubuntu 24.04+ için libfuse2t64, eski sürümler için libfuse2 yükleyin ya da --appimage-extract-and-run ile çalıştırın.",
       "title": "Görüntüleyici açılmadı mı?",

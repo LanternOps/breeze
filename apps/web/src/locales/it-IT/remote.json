@@ -53,6 +53,7 @@
       "providerUnavailable": "Questo strumento remoto non è più disponibile per questo dispositivo. Aggiorna la pagina e riprova."
     },
     "fallback": {
+      "linuxLimitation": "Il viewer per Linux non può ancora aprire un desktop remoto su un dispositivo il cui agente viene eseguito come servizio, il che include tutti i dispositivi Windows.",
       "linuxFirstRun": "Su Linux, rendi eseguibile il file scaricato (chmod +x) ed eseguilo una volta. In questo modo il visualizzatore viene registrato e da quel momento le sessioni si apriranno automaticamente.",
       "linuxFuse": "Se si chiude senza aprire alcuna finestra, serve FUSE 2: installa libfuse2t64 (Debian 13 / Ubuntu 24.04+) oppure libfuse2 sulle versioni precedenti, o eseguilo con --appimage-extract-and-run.",
       "title": "Il visualizzatore non si è aperto?",

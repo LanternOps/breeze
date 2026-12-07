@@ -1158,6 +1158,10 @@ This feature is **off by default and safe to leave unset** — every variable be
 
 Customer Graph-read lets a customer administrator grant read-only Microsoft Graph consent to Breeze's dedicated multi-tenant application without handing you a reusable secret. The Entra certificate and Key Vault access live entirely inside an isolated [executor sidecar](/deploy/production/) — the API holds only an opaque, version-pinned reference and a private key it uses to sign short-lived internal requests to that sidecar. See [Customer Graph Read](/features/identity-integrations/#customer-graph-read-recommended-for-read-only-inventory) for the admin-facing side.
 
+<Aside type="caution" title="The Graph-read executor is not started by the bundled Compose files">
+  Neither `docker-compose.yml` nor `deploy/docker-compose.prod.yml` defines a service for the Graph-read executor. They only pass the API-side variables below and mount the API's signing key. Nothing starts by default, and there is no profile or flag that adds it. If you turn the feature on, deploy the separately published `ghcr.io/lanternops/breeze/m365-graph-read-executor` image yourself, with a workload identity, private ingress and controlled HTTPS egress, and point `M365_GRAPH_READ_EXECUTOR_URL` at it. Without it, Customer Graph-read consent and the `m365_query_*` tools cannot work.
+</Aside>
+
 | Variable | Required when enabled | Format / example | Meaning |
 |---|---|---|---|
 | `M365_CUSTOMER_GRAPH_READ_ONBOARDING_ENABLED` | — (the switch) | `true` / `false` (default `false`) | Master switch for **new** consent initiation only. Existing connection status, retest, and disconnect flows are independent of it. When `false` (and `M365_GRAPH_READ_TOOLS_ENABLED` is also off), none of the variables below are validated. |
@@ -1237,7 +1241,7 @@ It uses the same isolation model as Graph-read: the Entra certificate and Key Va
 | `M365_GRAPH_ACTIONS_EXECUTOR_SIGNING_PRIVATE_JWK_FILE` | Yes | Absolute path, e.g. `/run/secrets/m365_graph_actions_executor_signing_private_jwk` | The API's Ed25519 **private** signing JWK. Same rules as the Graph-read key: a regular file, mode `0600` or stricter, mounted read-only. Never inline the private JWK in an env var. |
 
 <Aside type="caution" title="The executor is not part of the bundled Compose stack">
-  The Graph-actions executor is **deliberately not deployed** by the generic Compose stack. Run its separately released, digest-pinned image (`ghcr.io/lanternops/breeze/m365-graph-actions-executor@sha256:<digest>`) in an environment that supplies a managed or workload identity, private authenticated ingress, and controlled HTTPS egress to Key Vault, Microsoft identity, and Graph. Never expose it through Caddy or a public tunnel, never publish its container port, and never configure a plaintext executor URL.
+  The Graph-actions executor is **deliberately not deployed** by the generic Compose stack: neither `docker-compose.yml` nor `deploy/docker-compose.prod.yml` defines a service for it, and no profile or flag adds one. Run its separately released, digest-pinned image (`ghcr.io/lanternops/breeze/m365-graph-actions-executor@sha256:<digest>`) in an environment that supplies a managed or workload identity, private authenticated ingress, and controlled HTTPS egress to Key Vault, Microsoft identity, and Graph. Never expose it through Caddy or a public tunnel, never publish its container port, and never configure a plaintext executor URL.
 </Aside>
 
 <Aside type="tip">
@@ -1264,6 +1268,10 @@ Off by default and safe to leave unset. This feature works per **user** rather t
 | `M365_COMMS_EXECUTOR_AUDIENCE` | Yes | Literal `m365-communications-executor` | JWT audience for the API→executor token. Must equal that exact string. |
 | `M365_COMMS_EXECUTOR_SIGNING_KID` | Yes | Non-empty string | Key ID of the API's signing JWK; must match the `kid` in the JWK file. |
 | `M365_COMMS_EXECUTOR_SIGNING_PRIVATE_JWK_FILE` | Yes | Absolute path, e.g. `/run/secrets/m365_comms_executor_signing_private_jwk` | The API's Ed25519 **private** signing JWK. Same file rules as Graph-read: a regular file, mode `0600` or stricter, mounted read-only; never inline the key in an env var. |
+
+<Aside type="caution" title="The communications executor is not started by the bundled Compose files">
+  Neither `docker-compose.yml` nor `deploy/docker-compose.prod.yml` defines a service for the communications executor, and no profile or flag adds one. The Compose files only pass the API-side variables above and mount the API's signing key. If you turn the feature on, deploy the separately published `ghcr.io/lanternops/breeze/m365-communications-executor` image yourself and point `M365_COMMS_EXECUTOR_URL` at it. Without it, delegated communications consent and tools cannot work.
+</Aside>
 
 With the stock Compose file, `M365_COMMS_EXECUTOR_SIGNING_PRIVATE_JWK_FILE` is the in-container mount path and is set for you; set `M365_COMMS_EXECUTOR_SIGNING_PRIVATE_JWK_SOURCE_FILE` in `.env` to the **host path** of the source JWK that feeds that secret (same ownership and mode rules as Graph-read). Leaving it unset mounts an empty placeholder and boot fails once the feature is enabled.
 
