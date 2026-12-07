@@ -135,6 +135,9 @@ export function DeviceTargetSelector({
   // Whether `groups` is the answer for the current owner scope (always so for
   // caller-provided groups): unavailable ids are only judged against a loaded list.
   const [groupsLoaded, setGroupsLoaded] = useState(Boolean(propGroups));
+  // The owner scope the fetched `groups` were listed for. After the owner
+  // changes, the previous owner's groups are not offered while the new list loads.
+  const [groupsScope, setGroupsScope] = useState(groupOwnerScope);
   const [saveAsGroupOpen, setSaveAsGroupOpen] = useState(false);
   // A group saved from the filter that this picker refuses as a target: the
   // target stays on the filter and the reason is shown here.
@@ -210,11 +213,14 @@ export function DeviceTargetSelector({
         const data = await res.json();
         if (!active) return;
         setGroups(asList(data, 'groups'));
+        setGroupsScope(partnerGroups ? 'partner' : 'organization');
         setGroupsLoaded(true);
       }
     }).catch(() => {});
     return () => { active = false; };
   }, [propGroups, orgId, partnerGroups]);
+
+  const listedGroups = propGroups || groupsScope === groupOwnerScope ? groups : [];
 
   // Selected ids the partner list does not hold. Never dropped silently: they
   // stay selected, are shown as not available, and are reported to the caller.
@@ -390,10 +396,10 @@ export function DeviceTargetSelector({
                   </p>
                 </label>
               ))}
-              {groups.length === 0 ? (
+              {listedGroups.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">{t('filters.targets.noGroups')}</p>
               ) : (
-                groups.map(group => {
+                listedGroups.map(group => {
                   const checked = value.groupIds?.includes(group.id) ?? false;
                   const refusedFields = refusedFieldsFor(group);
                   // A group that is already selected stays toggleable so it can be removed.

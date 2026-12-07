@@ -278,6 +278,28 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: 'groups', groupIds: ['p-1'] });
   });
 
+  it('does not offer the organization groups while the partner list loads after the owner changes', async () => {
+    let releasePartner: (response: Response) => void = () => {};
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url) === '/device-groups?ownerScope=partner') {
+        return new Promise<Response>((resolve) => { releasePartner = resolve; });
+      }
+      if (String(url).startsWith('/device-groups')) {
+        return Promise.resolve(jsonResponse({ data: [{ id: 'g-1', name: 'Front desk', type: 'static' }] }));
+      }
+      return Promise.resolve(jsonResponse(optionPage([])));
+    });
+    const value: DeploymentTargetConfig = { type: 'groups', groupIds: [] };
+    const { rerender } = render(<DeviceTargetSelector value={value} onChange={vi.fn()} orgId="org-1" />);
+    expect(await screen.findByTestId('group-checkbox-g-1')).toBeInTheDocument();
+
+    rerender(<DeviceTargetSelector value={value} onChange={vi.fn()} orgId="org-1" groupOwnerScope="partner" />);
+    expect(screen.queryByTestId('group-checkbox-g-1')).not.toBeInTheDocument();
+
+    await act(async () => releasePartner(jsonResponse({ data: [{ id: 'p-1', name: 'All web servers', type: 'dynamic' }] })));
+    expect(await screen.findByTestId('group-checkbox-p-1')).toBeInTheDocument();
+  });
+
   it('reports no unavailable group when every selected id is listed', async () => {
     serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
     const onUnavailable = vi.fn();
