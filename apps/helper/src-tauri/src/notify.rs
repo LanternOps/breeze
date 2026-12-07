@@ -3,7 +3,8 @@
 //! Text comes only from the shared catalog (`notify.*` in `common.json`),
 //! with typed parameters; no server text is ever shown. A notification
 //! never opens a window by itself: only the person's click on it may, which
-//! shows the main window on Welcome (`register_notice_click`).
+//! shows the main window on Welcome, or on Requests for a reply notice
+//! (`register_notice_click`).
 //!
 //! The first-run notice is raised once per OS account, when the policy turns
 //! it on (`first_run_notice` in `helper_config.yaml`). A marker file in the
@@ -24,10 +25,21 @@ pub(crate) const FIRST_RUN_MARKER: &str = "first-run-notice";
 /// the agent before it is raised with the generic title.
 pub(crate) const FIRST_RUN_IDENTITY_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// A notice Assist may raise. Request replies join with W08 (Task 35).
+/// A notice Assist may raise. A variant carries no data: the only free text
+/// a notice shows is the partner name (`notice_text`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
     FirstRun,
+    /// A technician replied to one of the person's requests (W08 Task 35).
+    RequestReply,
+}
+
+/// The id a notice is raised with, reported back on a click.
+pub(crate) fn notice_id(notice: Notice) -> i32 {
+    match notice {
+        Notice::FirstRun => 1,
+        Notice::RequestReply => 2,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,12 +52,21 @@ pub(crate) struct NoticeText {
 pub(crate) fn notice_text(notice: Notice, locale: &str, partner_name: Option<&str>) -> NoticeText {
     match notice {
         Notice::FirstRun => NoticeText {
-            title: match partner_name.map(str::trim).filter(|n| usable_partner_name(n)) {
-                Some(name) => chrome::chrome_string("notify.firstRun.title", locale, &[("name", name)]),
-                None => chrome::chrome_string("notify.firstRun.titleGeneric", locale, &[]),
-            },
+            title: named_title("notify.firstRun", locale, partner_name),
             body: chrome::chrome_string("notify.firstRun.body", locale, &[]),
         },
+        Notice::RequestReply => NoticeText {
+            title: named_title("notify.requestReply", locale, partner_name),
+            body: chrome::chrome_string("notify.requestReply.body", locale, &[]),
+        },
+    }
+}
+
+/// `<prefix>.title` naming a usable partner, else `<prefix>.titleGeneric`.
+fn named_title(prefix: &str, locale: &str, partner_name: Option<&str>) -> String {
+    match partner_name.map(str::trim).filter(|n| usable_partner_name(n)) {
+        Some(name) => chrome::chrome_string(&format!("{prefix}.title"), locale, &[("name", name)]),
+        None => chrome::chrome_string(&format!("{prefix}.titleGeneric"), locale, &[]),
     }
 }
 
@@ -92,7 +113,8 @@ pub(crate) fn claim_first_run(dir: &Path, enabled: bool) -> bool {
 /// Raise `notice` as an OS notification. Never shows or focuses a window.
 pub fn show_notice(app: &AppHandle, notice: Notice, partner_name: Option<&str>) {
     let text = notice_text(notice, crate::load_helper_config().ui_locale(), partner_name);
-    if let Err(e) = app.notification().builder().title(&text.title).body(&text.body).show() {
+    let builder = app.notification().builder().id(notice_id(notice));
+    if let Err(e) = builder.title(&text.title).body(&text.body).show() {
         eprintln!("[helper] notification not shown: {e}");
     }
 }
@@ -128,7 +150,7 @@ pub(crate) fn spawn_first_run_notice(app: &AppHandle, enabled: bool) {
 }
 
 /// The partner name from the agent's branding sync, when one has arrived.
-fn partner_name(app: &AppHandle) -> Option<String> {
+pub(crate) fn partner_name(app: &AppHandle) -> Option<String> {
     let bridge = app.try_state::<std::sync::Arc<crate::ipc::prompt::PromptBridge>>()?;
     let name = bridge.tracker().identity()?.partner_name.clone();
     name
@@ -142,6 +164,19 @@ fn partner_name(app: &AppHandle) -> Option<String> {
 /// The event that puts the main window on Welcome (`AppShell`).
 pub(crate) const SHOW_WELCOME_EVENT: &str = "show-welcome";
 
+/// The event that puts the main window on the Requests tab (`AppShell`).
+pub(crate) const SHOW_REQUESTS_EVENT: &str = "show-requests";
+
+/// Which view a click on the notice with `id` opens: Requests for a reply
+/// notice, Welcome for anything else (or a platform that reports no id).
+pub(crate) fn notice_click_event(id: Option<i32>) -> &'static str {
+    if id == Some(notice_id(Notice::RequestReply)) {
+        SHOW_REQUESTS_EVENT
+    } else {
+        SHOW_WELCOME_EVENT
+    }
+}
+
 /// Whether a notice action is the person's click on the notice itself. The
 /// plugin reports that click as `tap` on Windows (while the toast is on
 /// screen), macOS and Linux (the D-Bus `default` action).
@@ -149,7 +184,8 @@ pub(crate) fn notice_action_opens_window(action_id: &str) -> bool {
     action_id == "tap"
 }
 
-/// What a click on a notice does: shows the main window on Welcome. Register
+/// What a click on a notice does: shows the main window on Welcome, or on
+/// Requests for a reply notice (`notice_click_event`). Register
 /// once, before any notice is raised: the plugin reports nothing for a
 /// notification shown before a handler existed. The handler runs on a
 /// background thread, so the window work hops to the main thread.
@@ -161,10 +197,11 @@ pub(crate) fn register_notice_click(app: &AppHandle) {
             if !notice_action_opens_window(action.action_id()) {
                 return;
             }
+            let event = notice_click_event(action.notification().map(|n| n.id()));
             let main = handle.clone();
             let shown = handle.run_on_main_thread(move || {
-                if let Err(e) = main.emit(SHOW_WELCOME_EVENT, ()) {
-                    eprintln!("[helper] Failed to emit {SHOW_WELCOME_EVENT}: {e}");
+                if let Err(e) = main.emit(event, ()) {
+                    eprintln!("[helper] Failed to emit {event}: {e}");
                 }
                 crate::show_window(&main);
             });
@@ -248,6 +285,46 @@ mod tests {
                 assert!(!id.starts_with("notification:"), "{name} grants {id}");
             }
         }
+    }
+
+    #[test]
+    fn reply_notice_text_comes_from_the_catalog_with_the_partner_name() {
+        let t = notice_text(Notice::RequestReply, "en", Some("Northwind IT"));
+        assert_eq!(t.title, "Northwind IT replied to your request.");
+        assert_eq!(t.body, "Open it from the tray to read the reply.");
+        let generic = notice_text(Notice::RequestReply, "en", None);
+        assert_eq!(generic.title, "Your IT support team replied to your request.");
+        assert_eq!(notice_text(Notice::RequestReply, "en", Some(" ")).title, generic.title);
+        assert_eq!(notice_text(Notice::RequestReply, "en", Some("a\u{202E}b")).title, generic.title);
+        let de = notice_text(Notice::RequestReply, "de-DE", Some("Northwind IT"));
+        assert_eq!(de.title, "Northwind IT hat auf Ihre Anfrage geantwortet.");
+        assert_eq!(notice_text(Notice::RequestReply, "en", Some("{name}")).title, "{name} replied to your request.");
+    }
+
+    // No subject or message text can reach the OS: a notice is a variant
+    // with no data, and the builder's only free text is the partner name.
+    #[test]
+    fn reply_notice_text_has_no_request_content() {
+        let _builder: fn(Notice, &str, Option<&str>) -> NoticeText = notice_text;
+        let _raise: fn(&AppHandle, Notice, Option<&str>) = show_notice;
+        assert_eq!(std::mem::size_of::<Notice>(), 1, "Notice carries no payload");
+        let src = include_str!("notify.rs").split("\n#[cfg(test)]").next().unwrap();
+        let start = src.find("pub enum Notice {").unwrap();
+        let body = &src[start..start + src[start..].find('}').unwrap()];
+        for line in body.lines().skip(1).map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")) {
+            assert!(line.ends_with(',') && !line.contains('(') && !line.contains('{'), "a notice is a bare variant: {line}");
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_reply_notice_opens_requests_and_others_open_welcome() {
+        assert_eq!(notice_click_event(Some(notice_id(Notice::RequestReply))), SHOW_REQUESTS_EVENT);
+        assert_eq!(notice_click_event(Some(notice_id(Notice::FirstRun))), SHOW_WELCOME_EVENT);
+        assert_eq!(notice_click_event(None), SHOW_WELCOME_EVENT);
+        assert_eq!(notice_click_event(Some(12345)), SHOW_WELCOME_EVENT);
+        assert_ne!(notice_id(Notice::RequestReply), notice_id(Notice::FirstRun));
+        let src = include_str!("notify.rs").split("\n#[cfg(test)]").next().unwrap();
+        assert!(src.contains(".id(notice_id(notice))"), "every notice carries its id");
     }
 
     #[test]
