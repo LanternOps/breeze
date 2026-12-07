@@ -15,6 +15,12 @@ import HelperBrandingFields, {
   type BrandingField,
   type BrandingValues,
 } from "./HelperBrandingFields";
+import HelperCustomLinks, {
+  cleanCustomLinks,
+  readCustomLinks,
+  validateCustomLinks,
+  type CustomLinkValue,
+} from "./HelperCustomLinks";
 type HelperSettings = {
   enabled: boolean;
   showOpenPortal: boolean;
@@ -32,6 +38,8 @@ type HelperSettings = {
   // the tab Assist opens on (absent or unknown = Home).
   assistantEnabled: boolean;
   firstTab: AssistFirstTab;
+  // Extra links in the menu of the Assist icon (#13240 W03, #9849); absent = none.
+  customLinks?: CustomLinkValue[];
 };
 const ASSIST_FIRST_TABS = ["home", "assistant", "requests", "computer"] as const;
 type AssistFirstTab = (typeof ASSIST_FIRST_TABS)[number];
@@ -68,6 +76,7 @@ function storedSettings(raw: unknown): Partial<HelperSettings> {
   if (rest.branding !== undefined) rest.branding = readBranding(rest.branding);
   if (rest.assistantEnabled !== undefined) rest.assistantEnabled = rest.assistantEnabled !== false;
   if (rest.firstTab !== undefined && !ASSIST_FIRST_TABS.includes(rest.firstTab)) rest.firstTab = "home";
+  if (rest.customLinks !== undefined) rest.customLinks = readCustomLinks(rest.customLinks);
   return rest;
 }
 export default function HelperTab({
@@ -112,9 +121,15 @@ export default function HelperTab({
   const inheritedBranding = existingLink ? readBranding(parentLink?.inlineSettings?.branding) : {};
   const updateBranding = (field: BrandingField, value: string) =>
     setSettings((prev) => ({ ...prev, branding: { ...prev.branding, [field]: value } }));
+  const customLinks = settings.customLinks ?? [];
+  const linkErrors = validateCustomLinks(customLinks);
+  const linksInvalid = Object.keys(linkErrors).length > 0;
   const buildPayload = (): HelperSettings | null => {
-    if (brandingInvalid) return null; // errors are already shown inline
+    if (brandingInvalid || linksInvalid) return null; // errors are already shown inline
     const payload: HelperSettings = { ...settings };
+    const links = cleanCustomLinks(customLinks);
+    if (links) payload.customLinks = links;
+    else delete payload.customLinks;
     if (!payload.portalUrl) delete payload.portalUrl;
     if (payload.lifecycleMode === "auto") delete payload.lifecycleMode;
     const branding = cleanBranding(settings.branding ?? {});
@@ -398,6 +413,14 @@ export default function HelperTab({
                 {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabHelp")}
               </p>
             </div>
+
+            {/* Custom links (#9849): after Open portal in the tray menu. */}
+            <HelperCustomLinks
+              links={customLinks}
+              errors={linkErrors}
+              disabled={!settings.enabled}
+              onChange={(links) => update("customLinks", links)}
+            />
 
             {/* Portal URL */}
             <div>

@@ -47,7 +47,7 @@ pub struct HelperBranding {
 /// Characters the Agent rejects: control (Cc), the common format (Cf) and
 /// separator (Zl/Zp) code points, private use (Co) and tag characters. ZWNJ and
 /// ZWJ stay allowed (some scripts and emoji need them).
-fn forbidden_char(c: char) -> bool {
+pub(crate) fn forbidden_char(c: char) -> bool {
     if c == '\u{200C}' || c == '\u{200D}' {
         return false;
     }

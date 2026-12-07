@@ -75,7 +75,8 @@ export default function AppShell() {
   const current: ShellView =
     view === 'notifications' || tabs.some((tab) => tab.id === view) ? view : 'home';
 
-  // Tray "Device Info" and "Notifications (N)" (the tray shows the window).
+  // Tray "This computer", "Send a request" (the assistant until the
+  // Requests tab exists) and "Notifications (N)" (the tray shows the window).
   // Tray events only exist inside Tauri.
   useEffect(() => {
     if (!inTauri()) return;
@@ -84,6 +85,7 @@ export default function AppShell() {
     const on = (event: string, target: ShellView) =>
       listen(event, () => go(target)).then((stop) => (live ? stops.push(stop) : stop()));
     void on('show-device-info', 'computer');
+    void on('show-assistant', 'assistant');
     void on('show-notifications', 'notifications');
     return () => {
       live = false;

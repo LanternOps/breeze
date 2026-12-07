@@ -227,6 +227,13 @@ describe('tray events', () => {
     expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
   });
 
+  it('show-assistant (tray "Send a request") opens the assistant tab', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-assistant')!());
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('show-notifications opens the notifications list', async () => {
     promptList.entries = [{ promptId: 'notice:a:1' }];
     render(<AppShell />);

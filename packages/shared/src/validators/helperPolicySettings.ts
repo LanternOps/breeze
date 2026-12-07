@@ -17,13 +17,50 @@ export const ASSIST_MAX_CUSTOM_LINKS = 8;
 export const ASSIST_CUSTOM_LINK_LABEL_MAX = 40;
 export const ASSIST_CUSTOM_LINK_URL_MAX = 500;
 
+/**
+ * Control, format (bidi overrides, zero-width, BOM), surrogate, private-use and
+ * line/paragraph separator characters. A tray label shows exactly what it says.
+ */
+const LINK_LABEL_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u;
+
+/** A custom link label: no control, bidi-override or zero-width character. */
+export function isAssistCustomLinkLabel(label: string): boolean {
+  return !LINK_LABEL_FORBIDDEN.test(label);
+}
+
+/**
+ * A custom link opens only when it is `https://`, names a host, carries no
+ * credentials (no `@` before the host), fits the length limit and holds no
+ * whitespace, control character or backslash. Assist applies the same rule
+ * (`apps/helper/src-tauri/src/tray_menu.rs` `validate_custom_link_url`).
+ */
+export function isAssistCustomLinkUrl(url: string): boolean {
+  const prefix = 'https://';
+  if ([...url].length > ASSIST_CUSTOM_LINK_URL_MAX || !url.startsWith(prefix) || /[\s\p{Cc}\\]/u.test(url)) {
+    return false;
+  }
+  const authority = url.slice(prefix.length).split(/[/?#]/, 1)[0] ?? '';
+  if (authority === '' || authority.includes('@')) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === '' && parsed.hostname !== '';
+}
+
 export const assistCustomLinkSchema = z.object({
-  label: z.string().trim().min(1).max(ASSIST_CUSTOM_LINK_LABEL_MAX),
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(ASSIST_CUSTOM_LINK_LABEL_MAX)
+    .refine(isAssistCustomLinkLabel, { message: 'Labels must not contain control or invisible characters' }),
   url: z
     .string()
-    .url()
     .max(ASSIST_CUSTOM_LINK_URL_MAX)
-    .refine((u) => u.startsWith('https://'), { message: 'Links must start with https://' }),
+    .refine(isAssistCustomLinkUrl, { message: 'Links must be https:// with a host and no user name or password' }),
 });
 export type AssistCustomLink = z.infer<typeof assistCustomLinkSchema>;
 
