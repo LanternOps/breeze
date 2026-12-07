@@ -335,9 +335,9 @@ The tray menu has no **Exit** item. The agent restarts an exited Assist within a
 
 The tray menu lists, in order: **Open Breeze Assist** (or **Open** and the app name the policy sets), **Send a request** (the policy's **Requests in Assist** switch; until the Requests tab ships it opens the Assistant tab), **This computer** (the **This computer tab** switch), **Open Breeze Portal**, up to eight **custom links**, then **Notifications** and **Open chat** while they have something to show. The tooltip reads "*app name* Support", or "Breeze Assist" when the policy sets no name.
 
-Custom links come from the policy's Breeze Assist tab. Each needs a label of up to 40 characters and an `https://` address with a host name and no user name or password. Assist checks a link again when it is clicked and opens it in the default browser.
+Custom links come from the policy's Breeze Assist tab. Each needs a label of up to 40 characters and an `https://` address with a host name, no user name or password, and no spaces, quotes or `<` `>` `{` `}` `|` `^` `` ` `` characters (write a `%` only as part of a `%XX` escape). Assist checks a link again when it is clicked and opens it in the default browser.
 
-The policy's **First-run notice** switch (off by default) shows one OS notification the first time Assist starts for each person on the computer, naming your company and pointing to the tray. It never opens the Assist window.
+The policy's **First-run notice** switch (off by default) shows one OS notification the first time Assist starts for each person on the computer, naming your company and pointing to the tray. Turning the switch on while Assist runs shows it within a minute. The notice never opens the Assist window by itself; clicking it opens the window on the Welcome screen. The notice is shown once per account per computer, and an account whose notifications are turned off at that moment does not get it later.
 
 Policies saved before this change may still store `showTrayIcon` in the Breeze Assist inline settings. The key is ignored and dropped the next time the policy is saved.
 
