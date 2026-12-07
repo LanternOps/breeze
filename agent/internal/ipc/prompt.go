@@ -319,5 +319,28 @@ type PromptBrandingSync struct {
 	PartnerName  string      `json:"partnerName,omitempty"`
 	PrimaryColor string      `json:"primaryColor,omitempty"`
 	Logo         *PromptLogo `json:"logo,omitempty"`
-	Locale       string      `json:"locale"`
+	// Support is the partner's support contact; absent when the partner has
+	// none, so a sync without it encodes exactly as before.
+	Support *PromptSupport `json:"support,omitempty"`
+	Locale  string         `json:"locale"`
+}
+
+// PromptSupportDay is one day's support window ("HH:MM" open and close).
+type PromptSupportDay struct {
+	Day   int    `json:"day"`
+	Open  string `json:"open"`
+	Close string `json:"close"`
+}
+
+// PromptSupportHours are the support hours in an IANA timezone.
+type PromptSupportHours struct {
+	Timezone string             `json:"timezone"`
+	Days     []PromptSupportDay `json:"days"`
+}
+
+// PromptSupport is the partner's support contact.
+type PromptSupport struct {
+	Phone string              `json:"phone,omitempty"`
+	Email string              `json:"email,omitempty"`
+	Hours *PromptSupportHours `json:"hours,omitempty"`
 }

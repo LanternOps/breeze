@@ -1,8 +1,8 @@
 /**
  * Cloud Backup is a hidden feature (feature maturity registry, key `c2c_backup`): every /c2c
- * route answers like a missing path unless BREEZE_PREVIEW_FEATURES lists it. The gate is
- * attached once on `c2cRoutes` (index.ts), after authentication, so the sub-routers here are
- * stubs whose handlers record whether they ran.
+ * route answers like a missing path unless BREEZE_PREVIEW_FEATURES lists it, signed in or not.
+ * The gate is attached once on `c2cRoutes` (index.ts), before authentication, so the sub-routers
+ * here are stubs whose handlers record whether they ran.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -112,9 +112,10 @@ describe('c2c routes behind the c2c_backup feature', () => {
       expect({ ...hiddenBody, path: '<path>' }).toEqual({ ...missingBody, path: '<path>' });
     });
 
-    it('an unauthenticated request still gets 401 (authentication runs before the gate)', async () => {
+    it('an unauthenticated request answers like a path no route matches (the gate runs before authentication)', async () => {
       const res = await app.request('/api/v1/c2c/connections');
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Not Found', path: '/api/v1/c2c/connections' });
       expect(reached.listConnections).not.toHaveBeenCalled();
     });
   });

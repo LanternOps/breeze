@@ -14,6 +14,7 @@ import {
   overlongComplianceItemNameMessage,
   overlongComplianceItemNames,
   hardwareMonitoringInlineSettingsSchema,
+  helperInlineSettingsSchema,
   maintenanceInlineSettingsSchema,
   monitorsInlineSettingsSchema,
   onedriveHelperInlineSettingsSchema,
@@ -277,6 +278,12 @@ featureLinkRoutes.post(
         { error: `The "${data.featureType}" feature is not supported on partner-wide policies; it must be configured on an organization-scoped policy.` },
         400
       );
+    }
+
+    if (data.featureType === 'helper' && data.inlineSettings) {
+      const parsed = helperInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) return c.json(zodValidationErrorBody('Invalid helper settings', parsed.error), 400);
+      data.inlineSettings = parsed.data;
     }
 
     if (data.featureType === 'helper' && data.inlineSettings && 'branding' in data.inlineSettings) {
@@ -699,6 +706,11 @@ featureLinkRoutes.patch(
 
     // Helper branding (Phase 2): replacement blob, validated and partner/org-only.
     if (existingLink.featureType === 'helper' && data.inlineSettings !== undefined) {
+      if (data.inlineSettings !== null) {
+        const parsed = helperInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) return c.json(zodValidationErrorBody('Invalid helper settings', parsed.error), 400);
+        data.inlineSettings = parsed.data;
+      }
       const brandingErr = brandingWriteError(data.inlineSettings, (await listAssignments(id)).map((a) => a.level));
       if (brandingErr) return c.json({ error: brandingErr.error, details: brandingErr.details }, brandingErr.status);
     }

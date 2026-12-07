@@ -1,3 +1,5 @@
+import { promptIdentitySupportSchema } from './support';
+export { promptIdentitySupportSchema, promptIdentitySupportHoursSchema } from './support';
 import { z } from 'zod';
 import { PROMPT_LOGO_MAX_BYTES, PROMPT_LOGO_MIMES } from '../promptHost/schema';
 import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from './sanitize';
@@ -12,7 +14,7 @@ import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from '
  * ignores unknown keys (forward compatibility).
  *
  * - Sent only to agents whose `securityCapabilities.promptIdentityProtocolVersion`
- *   is PROMPT_IDENTITY_PROTOCOL_VERSION; an absent block keeps the agent's
+ *   is a positive safe integer; an absent block keeps the agent's
  *   last-known identity (resolution failure omits the block).
  * - `state: 'cleared'` deletes the cached identity.
  * - `partnerName` is already sanitized (sanitizePromptPartnerName); absent
@@ -26,6 +28,9 @@ import { PROMPT_PARTNER_NAME_MAX_CODE_POINTS, sanitizePromptPartnerName } from '
  *   else in that heartbeat is applied.
  */
 export const PROMPT_IDENTITY_PROTOCOL_VERSION = 1 as const;
+
+/** Independent heartbeat claim: securityCapabilities.promptIdentitySupportVersion. */
+export const PROMPT_IDENTITY_SUPPORT_VERSION = 1 as const;
 
 /** Agent-authenticated; answers only for the current sha256, else 404. */
 export const PROMPT_IDENTITY_LOGO_ROUTE = '/api/v1/agents/:id/prompt-identity/logo?sha256=<hex>' as const;
@@ -56,8 +61,10 @@ export const promptIdentityBlockSchema = z.discriminatedUnion('state', [
       .regex(/^#[0-9A-Fa-f]{6}$/)
       .optional(),
     logo: promptIdentityLogoMetaSchema.optional(),
+    support: promptIdentitySupportSchema.optional(),
   }),
 ]);
 
 export type PromptIdentityBlock = z.infer<typeof promptIdentityBlockSchema>;
+export type PromptIdentitySupport = z.infer<typeof promptIdentitySupportSchema>;
 export type PromptIdentityLogoMeta = z.infer<typeof promptIdentityLogoMetaSchema>;

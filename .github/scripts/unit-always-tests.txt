@@ -222,6 +222,7 @@ apps/api/src/config/composeAppVersion.test.ts
 apps/api/src/config/composeBindMounts.test.ts
 apps/api/src/config/composeConfigImportMounts.test.ts
 apps/api/src/config/composeLoopbackPorts.test.ts
+apps/api/src/config/composePreviewFeatures.test.ts
 apps/api/src/config/composeRedisPrivilege.test.ts
 apps/api/src/config/composeSecretFileDefaults.test.ts
 apps/api/src/config/composeWorkerService.test.ts
@@ -237,6 +238,7 @@ apps/api/src/config/envComposeParity.test.ts
 apps/api/src/config/envExampleS3Inactive.test.ts
 apps/api/src/config/executorApkPolicy.test.ts
 apps/api/src/config/extensionBundledDependencies.test.ts
+apps/api/src/config/monitoringAlertmanagerReceivers.test.ts
 apps/api/src/config/monitoringPrometheusScrapeConfig.test.ts
 apps/api/src/config/perfWorkflowContract.test.ts
 apps/api/src/config/portalDevE2eWorkflowContract.test.ts
@@ -825,6 +827,7 @@ apps/web/src/lib/auditResourceType.test.ts
 apps/web/src/lib/csp.test.ts
 apps/web/src/lib/decimalJsLightAlias.test.ts
 apps/web/src/lib/executionRefusedFields.test.ts
+apps/web/src/lib/extensions/workspaceManifestPaths.test.ts
 apps/web/src/lib/i18n/aiUsageByClientKeys.test.ts
 apps/web/src/lib/i18n/callerVerification.test.ts
 apps/web/src/lib/i18n/clientProfitabilityKeys.test.ts

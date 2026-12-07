@@ -218,6 +218,8 @@ const mapStartupType = (value: string): StartupType => {
       return 'Manual';
     case 'disabled':
       return 'Disabled';
+    case 'masked':
+      return 'Masked';
     default:
       return 'Manual';
   }

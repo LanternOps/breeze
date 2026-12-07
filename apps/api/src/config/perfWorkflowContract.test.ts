@@ -275,6 +275,7 @@ describe('perf-rules.yml — PR-triggered rules + comparator check (#8146)', () 
     expect(paths).toEqual([
       '.github/workflows/perf-rules.yml',
       'load-tests/perf/**',
+      'monitoring/alertmanager.yml',
       'monitoring/grafana/dashboards/**',
       'monitoring/rules/**',
     ]);

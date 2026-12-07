@@ -40,7 +40,7 @@ beforeEach(() => {
     isStreaming: false,
     error: null,
     username: null,
-    pendingApproval: null,
+    approvalNeeded: false,
   });
   useWorkspaceStore.setState({ available: null });
 });
@@ -65,6 +65,17 @@ describe('processSSELines — SSE baseline (regression)', () => {
     });
     await run([sse({ type: 'content_delta', delta: ' world' })], { value: 'a1' });
     expect(useChatStore.getState().messages[0].content).toBe('Hello world');
+  });
+
+  it('approval_required records that a step waits for approval', async () => {
+    await run([sse({ type: 'approval_required', executionId: 'e1', toolName: 'run_script', input: {}, description: 'x' })]);
+    expect(useChatStore.getState().approvalNeeded).toBe(true);
+  });
+
+  it('chatStore has no approveExecution', () => {
+    const state = useChatStore.getState() as unknown as Record<string, unknown>;
+    expect('approveExecution' in state).toBe(false);
+    expect('pendingApproval' in state).toBe(false);
   });
 
   it('clears isStreaming on the done event', async () => {
@@ -353,6 +364,29 @@ describe('initialize — helper token availability', () => {
   it('connects once the agent has delivered the helper token', async () => {
     await initializeWithTokenReady(true);
     expect(useChatStore.getState().connectionState).toBe('connected');
+  });
+
+  it('Assist no longer asks for a name: the username is the OS account and a typed one is deleted', async () => {
+    const getItem = vi.fn(() => 'Typed Name');
+    const removeItem = vi.fn();
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'read_agent_config') return TAURI_CONFIG;
+      if (cmd === 'helper_token_ready') return true;
+      if (cmd === 'restart_ipc_if_stopped') return false;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    vi.stubGlobal('localStorage', { getItem, setItem: vi.fn(), removeItem });
+    vi.mocked(getTauriInvoke).mockResolvedValue(invoke as never);
+    useChatStore.setState({ connectionState: 'disconnected', connectionError: null, username: null });
+    try {
+      await useChatStore.getState().initialize();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(useChatStore.getState().username).toBe('alice');
+    expect(getItem).not.toHaveBeenCalledWith('breeze-helper-username');
+    expect(removeItem).toHaveBeenCalledWith('breeze-helper-username');
+    expect('setUsername' in useChatStore.getState()).toBe(false);
   });
 
   // Retry re-runs initialize. If the IPC client stopped after a permanent

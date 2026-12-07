@@ -1275,6 +1275,46 @@ fn os_username() -> String {
     name
 }
 
+/// The signed-in OS account as Home and Welcome greet it (#13240 W01). Display
+/// text only: nothing on the server is keyed on it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OsAccount {
+    username: String,
+    real_name: Option<String>,
+}
+
+/// Longest real name kept (code points); longer ones are dropped, not cut.
+const MAX_REAL_NAME: usize = 120;
+
+/// The account with its real name, or `None` when the name is empty, equals
+/// the username, or is not plain single-line text.
+fn os_account_from(username: String, real_name: Option<String>) -> OsAccount {
+    let real_name = real_name
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty() && r.chars().count() <= MAX_REAL_NAME)
+        .filter(|r| !r.eq_ignore_ascii_case(&username))
+        .filter(|r| {
+            !r.chars().any(|c| {
+                c.is_control()
+                    || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+            })
+        });
+    OsAccount { username, real_name }
+}
+
+#[tauri::command]
+fn get_os_account(window: tauri::WebviewWindow) -> Result<OsAccount, String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    let username = os_username();
+    // The real name is read only for the account whoami itself reports: when
+    // Assist runs as SYSTEM and the name came from the environment, the
+    // process's own real name is not that person's.
+    let own = whoami::username().map(|u| u == username).unwrap_or(false);
+    let real_name = if own { whoami::realname().ok() } else { None };
+    Ok(os_account_from(username, real_name))
+}
+
 #[tauri::command]
 fn get_helper_config(window: tauri::WebviewWindow) -> Result<HelperConfig, String> {
     crate::ipc::message::deny_message_window(window.label())?;
@@ -1748,6 +1788,10 @@ fn uuid_v4() -> String {
 // Tray menu builder
 // ---------------------------------------------------------------------------
 
+fn tray_reload_baseline(rendered: &HelperConfig) -> String {
+    serde_norway::to_string(rendered).unwrap_or_default()
+}
+
 /// Tray menu item ids, in display order. The tray icon itself is always drawn
 /// (#8138) — it is the only way back to a window that starts hidden, and on
 /// Linux (appindicator) left-click does not fire, so "Open Breeze Assist" is
@@ -1963,6 +2007,7 @@ pub fn run() {
             hide_window,
             minimize_window,
             get_os_username,
+            get_os_account,
             get_helper_config,
             get_ui_context,
             update_chat_active,
@@ -2173,8 +2218,8 @@ pub fn run() {
             // Periodic config reload — rebuild tray menu every 60s on config change
             let reload_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                let mut last_config =
-                    serde_norway::to_string(&load_helper_config()).unwrap_or_default();
+                // Start from the snapshot used to build the menu above.
+                let mut last_config = tray_reload_baseline(&config);
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let new_config = load_helper_config();
@@ -2421,6 +2466,22 @@ mod tests {
         assert!(cfg.show_request_support);
     }
 
+    #[test]
+    fn tray_reload_uses_the_config_rendered_at_startup() {
+        let mut rendered = HelperConfig {
+            show_device_info: false,
+            portal_url: Some("https://before.example.test".into()),
+            ..HelperConfig::default()
+        };
+        let baseline = tray_reload_baseline(&rendered);
+        let snapshot: HelperConfig = serde_norway::from_str(&baseline).unwrap();
+        assert!(!snapshot.show_device_info);
+        assert_eq!(snapshot.portal_url, rendered.portal_url);
+
+        rendered.portal_url = Some("https://after.example.test".into());
+        assert_ne!(tray_reload_baseline(&rendered), baseline);
+    }
+
     // #8487: the YAML crate was swapped (serde_yaml -> serde_norway). Pin the
     // on-disk format the helper writes (status file) and the config it
     // re-serialises for change detection, so a future swap can't silently
@@ -2503,6 +2564,26 @@ mod tests {
         // No portal_label set: localized default, not the Breeze English one.
         assert_eq!(tray_menu_label("open_portal", &cfg), "Abrir o portal do Breeze");
         assert_eq!(tray_menu_label("device_info", &cfg), "Informações do dispositivo");
+    }
+
+    #[test]
+    fn os_account_drops_real_name_equal_to_username() {
+        let a = os_account_from("dana".into(), Some("Dana".into()));
+        assert_eq!(a.username, "dana");
+        assert_eq!(a.real_name, None, "case-insensitive match is the same name");
+        let b = os_account_from("dlopez".into(), Some("  Dana Lopez ".into()));
+        assert_eq!(b.real_name.as_deref(), Some("Dana Lopez"));
+        assert_eq!(os_account_from("dana".into(), Some("   ".into())).real_name, None);
+        assert_eq!(os_account_from("dana".into(), None).real_name, None);
+    }
+
+    #[test]
+    fn os_account_drops_a_real_name_that_is_not_plain_text() {
+        for bad in ["Dana\nLopez", "Dana\u{202E}Lopez", "Dana\u{0}", "Dana\u{061C}Lopez", "Dana\u{00AD}", "Dana\u{180E}", &"x".repeat(121)] {
+            assert_eq!(os_account_from("dana".into(), Some(bad.into())).real_name, None, "{bad:?}");
+        }
+        let json = serde_json::to_value(os_account_from("dlopez".into(), Some("Dana Lopez".into()))).unwrap();
+        assert_eq!(json, serde_json::json!({ "username": "dlopez", "realName": "Dana Lopez" }));
     }
 
     #[test]

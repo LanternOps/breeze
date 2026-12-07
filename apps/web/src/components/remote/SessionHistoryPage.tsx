@@ -11,6 +11,7 @@ import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
 import { endReasonLabelKey } from './sessionEndReason';
 import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 
 type SessionHistoryPageProps = {
   limit?: number;
@@ -23,7 +24,8 @@ function RecordingSection({ href }: { href: string }) {
     <FeatureGate feature="session_recording">
       <div>
         <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-          {t('sessionHistoryPage.sections.recording')}
+          {t('sessionHistoryPage.sections.recording')}{' '}
+          <MaturityBadge feature="session_recording" />
         </h4>
         <a
           href={href}

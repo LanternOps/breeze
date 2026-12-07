@@ -8,6 +8,7 @@ import { usePermissions } from '../../lib/permissions';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -203,6 +204,7 @@ function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       <Cable className="h-4 w-4" aria-hidden="true" />
       {t('assetCircuitCard.title')}
+      <MaturityBadge feature="asset_circuits" />
     </div>
   );
 

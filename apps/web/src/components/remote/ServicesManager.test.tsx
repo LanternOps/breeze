@@ -30,6 +30,49 @@ describe('ServicesManager headings', () => {
     expect(screen.getByTitle('Restart Service').hasAttribute('disabled')).toBe(blocked);
   });
 
+  // launchd refuses to bootstrap a disabled daemon, as Windows refuses a
+  // disabled service (#13357).
+  it('on macOS, a disabled startup type blocks Start', () => {
+    render(<ServicesManager deviceId="d1" deviceOs="macos" services={disabledService('Stopped')} />);
+    expect(screen.getByTitle('Start Service')).toBeDisabled();
+  });
+
+  // systemd refuses to start (or restart) a masked unit at all (#13357).
+  it.each(['Stopped', 'Running'] as const)('on linux, a masked %s unit offers neither Start nor Restart', (status) => {
+    render(
+      <ServicesManager
+        deviceId="d1"
+        deviceOs="linux"
+        services={[{ name: 'svc', displayName: 'svc', status, startupType: 'Masked', account: '' }]}
+      />,
+    );
+    const blocked = screen.getAllByTitle('Masked units cannot be started. Unmask the unit on the device first.');
+    // Start and Restart, both disabled and both saying why.
+    expect(blocked).toHaveLength(2);
+    blocked.forEach((button) => expect(button).toBeDisabled());
+    expect(screen.getByText('Masked')).toBeInTheDocument();
+  });
+
+  // The agent refuses Stop on its macOS watchdog job (#13357); Restart stays.
+  it.each([
+    ['macos', 'com.breeze.watchdog', true],
+    ['linux', 'breeze-watchdog', false],
+  ] as const)('on %s, Stop on %s is blocked: %s', (os, name, blocked) => {
+    render(
+      <ServicesManager
+        deviceId="d1"
+        deviceOs={os}
+        services={[{ name, displayName: name, status: 'Running', startupType: 'Automatic', account: '' }]}
+      />,
+    );
+    if (blocked) {
+      expect(screen.getByTitle('The Breeze watchdog cannot be stopped. Use Restart instead.')).toBeDisabled();
+    } else {
+      expect(screen.getByTitle('Stop Service')).toBeEnabled();
+    }
+    expect(screen.getByTitle('Restart Service')).toBeEnabled();
+  });
+
   it.each([
     ['linux', 'breeze-agent'],
     ['macos', 'com.breeze.agent'],
