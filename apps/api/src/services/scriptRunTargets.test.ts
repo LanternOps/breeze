@@ -412,11 +412,23 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
   });
 
   it('reads members only in owner organizations the caller can access', async () => {
-    mockPartner({ own: [PG1], ownerOrgIds: [O1, O2], members: [{ groupId: PG1, deviceId: id(1), orgId: O1 }] });
+    // The reader also hands back a row in O2, which the caller cannot access: it is not resolved.
+    mockPartner({
+      own: [PG1],
+      ownerOrgIds: [O1, O2],
+      members: [{ groupId: PG1, deviceId: id(1), orgId: O1 }, { groupId: PG1, deviceId: id(2), orgId: O2 }],
+    });
 
-    await resolveScriptRunTargets({ auth: authOnly(O1), permissions: undefined, target: target(PG1), partnerGroups: allowed });
+    const r = await resolveScriptRunTargets({ auth: authOnly(O1), permissions: undefined, target: target(PG1), partnerGroups: allowed });
 
     expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groupIds: [PG1], ownerOrgIds: [O1] });
+    expect(r).toEqual({
+      ok: true,
+      deviceIds: [id(1)],
+      warnings: [],
+      resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }],
+      byOrg: { [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] } },
+    });
   });
 
   it('lowercases ids before the owner check, so an owned id in uppercase resolves', async () => {

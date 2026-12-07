@@ -125,6 +125,9 @@ export async function readPartnerGroupMembers(input: {
       })
       .from(deviceGroupMemberships)
       .innerJoin(deviceGroups, and(eq(deviceGroupMemberships.groupId, deviceGroups.id), groupOwnerMatchesMembershipOrg()))
+      // Unreachable in committed data, kept explicit: device_group_memberships_device_org_fk
+      // ((device_id, org_id) -> devices(id, org_id)) refuses a row naming another organization
+      // (23503), and breeze_cascade_device_org_id deletes a moved device's memberships.
       .innerJoin(devices, and(eq(deviceGroupMemberships.deviceId, devices.id), eq(devices.orgId, deviceGroupMemberships.orgId)))
       .where(and(
         inArray(deviceGroupMemberships.groupId, groupIds),

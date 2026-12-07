@@ -102,6 +102,7 @@ export function scriptRunPartnerGroupAccess(
 ): ScriptRunPartnerGroupAccess | undefined {
   if (auth.scope !== 'partner' || !auth.partnerId) return undefined;
   if (!canManagePartnerWidePolicies(auth)) return { kind: 'denied', error: PARTNER_GROUP_SCRIPT_RUN_SELECTED_ACCESS_ERROR };
+  // Defensive: the partner permission axis sets no site list today (permissions.ts resolvePartnerAxis).
   if (permissions?.allowedSiteIds) return { kind: 'denied', error: PARTNER_GROUP_SCRIPT_RUN_SITE_LIST_ERROR };
   return { kind: 'allowed', partnerId: auth.partnerId };
 }
@@ -237,6 +238,8 @@ export async function resolveScriptRunTargets(input: {
         ownerOrgIds,
       });
       for (const member of members) {
+        // The read is already limited to these organizations; checked again per row.
+        if (!auth.canAccessOrg(member.orgId)) continue;
         resolved.add(member.deviceId);
         orgByDevice.set(member.deviceId, member.orgId);
         partnerMembershipRows.push({ groupId: member.groupId, deviceId: member.deviceId });

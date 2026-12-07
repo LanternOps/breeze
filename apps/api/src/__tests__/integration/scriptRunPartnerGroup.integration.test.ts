@@ -25,9 +25,9 @@
  */
 import './setup';
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,7 +68,8 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => {
   };
 });
 
-import { partners, scriptExecutionBatches, scriptExecutions, scripts } from '../../db/schema';
+import { apiKeys, partners, scriptExecutionBatches, scriptExecutions, scripts } from '../../db/schema';
+import { apiKeyAuthMiddleware } from '../../middleware/apiKeyAuth';
 import { scriptRoutes } from '../../routes/scripts';
 import { resetRefusedExecutionGroupAuditThrottle } from '../../services/executionTargetGating';
 import { createAccessToken } from '../../services/jwt';
@@ -538,17 +539,31 @@ describe('script runs on partner groups (#13193)', () => {
     expect(await auditRows('script.execute_group_target', f.scriptId, 0)).toEqual([]);
   });
 
-  it('takes a session token only: an API key is refused before the handler', async () => {
-    const bearer = await execute(target(f.gAccepted), `brz_${randomUUID().replaceAll('-', '')}`);
+  it('takes a session token only: a valid API key with scripts permissions is refused before the handler', async () => {
+    const rawKey = `brz_${randomBytes(24).toString('hex')}`;
+    await getTestDb().insert(apiKeys).values({
+      orgId: f.orgA, createdBy: f.env.user.id, name: 'scripts key',
+      keyHash: createHash('sha256').update(rawKey).digest('hex'), keyPrefix: rawKey.slice(0, 12),
+      scopes: ['scripts:read', 'scripts:execute'], status: 'active',
+    });
+    // Control: the key authenticates where API keys are accepted.
+    const keyApp = new Hono();
+    keyApp.use('*', apiKeyAuthMiddleware);
+    keyApp.get('/probe', (c) => c.json({ ok: true }));
+    expect((await keyApp.request('/probe', { headers: { 'X-API-Key': rawKey } })).status).toBe(200);
+
     const header = await Promise.resolve(app.request(`/api/v1/scripts/${f.scriptId}/execute`, {
       method: 'POST',
-      headers: { 'X-API-Key': `brz_${randomUUID().replaceAll('-', '')}`, 'Content-Type': 'application/json' },
+      headers: { 'X-API-Key': rawKey, 'Content-Type': 'application/json' },
       body: JSON.stringify(target(f.gAccepted)),
     }));
+    const bearer = await execute(target(f.gAccepted), rawKey);
 
-    expect(bearer.status).toBe(401);
     expect(header.status).toBe(401);
+    expect(bearer.status).toBe(401);
+    expect(hooks.contextAtExecute).toEqual([]);
     expect(await executedDeviceIds()).toEqual([]);
+    expect(await auditRows('script.execute_group_target', f.scriptId, 0)).toEqual([]);
   });
 
   it('refuses targetSessionId and runAs "elevated" with a group target before resolving', async () => {
@@ -559,13 +574,5 @@ describe('script runs on partner groups (#13193)', () => {
     expect(elevated.status).toBe(400);
     expect(hooks.contextAtExecute).toEqual([]);
     expect(await executedDeviceIds()).toEqual([]);
-  });
-
-  it('reads nothing of another partner: its members never appear in any row', async () => {
-    await execute(target(f.gAccepted));
-
-    const executed = await getTestDb().select({ deviceId: scriptExecutions.deviceId }).from(scriptExecutions)
-      .where(inArray(scriptExecutions.deviceId, [f.c1, f.qs1, f.a2]));
-    expect(executed).toEqual([]);
   });
 });
