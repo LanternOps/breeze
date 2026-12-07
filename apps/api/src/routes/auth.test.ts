@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 import { Hono } from 'hono';
+import Redis from 'ioredis';
+import * as redisService from '../services/redis';
+import * as anomalyMetrics from '../services/anomalyMetrics';
+import * as rateLimitService from '../services/rate-limit';
+import * as tokenRevocation from '../services/tokenRevocation';
+import { openApiSpec } from '../openapi';
 import { authRoutes } from './auth';
 
 // Mock all services
@@ -61,7 +67,7 @@ vi.mock('../services', () => {
   isTokenIssuedBeforePasswordChange: vi.fn(() => false),
   revokeAllUserTokens: vi.fn().mockResolvedValue(undefined),
   revokeAllRefreshTokenFamiliesForUser: vi.fn().mockResolvedValue(undefined),
-  isRefreshTokenJtiRevoked: vi.fn().mockResolvedValue(false),
+  lookupRefreshTokenJti: vi.fn(async (_jti: string) => 'clean' as const),
   revokeRefreshTokenJti: vi.fn().mockResolvedValue(true),
   // #1107: rotation-grace helpers. Default mock = "not recently rotated" so
   // existing reuse-detection tests keep exercising the family-kill path.
@@ -81,6 +87,7 @@ vi.mock('../services', () => {
   bindRefreshJtiToFamily,
   getUserEpochs,
   getRefreshFamily: vi.fn().mockResolvedValue({ revokedAt: null, absoluteExpiresAt: new Date(Date.now() + 86_400_000) }),
+  refundRateLimitEntries: vi.fn<typeof rateLimitService.refundRateLimitEntries>().mockResolvedValue(true),
   rateLimiter: vi.fn().mockResolvedValue({ allowed: true, remaining: 4, resetAt: new Date() }),
   loginLimiter: { limit: 5, windowSeconds: 300 },
   forgotPasswordLimiter: { limit: 3, windowSeconds: 3600 },
@@ -459,7 +466,7 @@ import {
   isTokenIssuedBeforePasswordChange,
   revokeAllUserTokens,
   revokeAllRefreshTokenFamiliesForUser,
-  isRefreshTokenJtiRevoked,
+  lookupRefreshTokenJti,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
   wasRefreshTokenJtiRecentlyRotated,
@@ -468,6 +475,7 @@ import {
   getFamilyForJti,
   getTrustedClientIp,
   rateLimiter,
+  refundRateLimitEntries,
   getRedis,
   getUserEpochs,
   reserveAccountAttempt,
@@ -586,7 +594,7 @@ describe('auth routes', () => {
     vi.mocked(isUserTokenRevoked).mockResolvedValue(false);
     vi.mocked(isTokenIssuedBeforePasswordChange).mockReturnValue(false);
     vi.mocked(revokeAllRefreshTokenFamiliesForUser).mockResolvedValue(undefined);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     // #1107: reset rotation-grace + family helpers to the happy-path baseline.
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(false);
@@ -2403,7 +2411,7 @@ describe('auth routes', () => {
   });
 
   describe('POST /auth/refresh', () => {
-    it('should refresh tokens successfully', async () => {
+    function arrangeValidRefresh() {
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123',
         email: 'test@example.com',
@@ -2453,8 +2461,10 @@ describe('auth routes', () => {
           })
         })
       } as any);
+    }
 
-      const res = await app.request('/auth/refresh', {
+    function requestRefresh() {
+      return app.request('/auth/refresh', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2462,7 +2472,136 @@ describe('auth routes', () => {
           Cookie: 'breeze_refresh_token=valid-refresh-token; breeze_csrf_token=test-csrf-token'
         }
       });
+    }
 
+    it('documents the retryable refresh response', () => {
+      expect(openApiSpec.paths['/auth/refresh'].post.responses['503']).toMatchObject({
+        headers: { 'Retry-After': { schema: { type: 'integer', example: 1 } } },
+      });
+    });
+
+    describe('refresh store availability', () => {
+      let redis: Redis;
+
+      beforeEach(({ onTestFinished }) => {
+        arrangeValidRefresh();
+        vi.stubEnv('E2E_MODE', 'false');
+        redis = new Redis({ lazyConnect: true });
+        const client = vi.spyOn(redisService, 'getRedis').mockReturnValue(redis);
+        const metric = vi.spyOn(anomalyMetrics, 'recordFailedLogin');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        onTestFinished(() => {
+          vi.unstubAllEnvs();
+          warn.mockRestore();
+          metric.mockRestore();
+          client.mockRestore();
+          redis.disconnect();
+        });
+        vi.mocked(lookupRefreshTokenJti).mockImplementation(tokenRevocation.lookupRefreshTokenJti);
+      });
+
+      async function expectStoreUnavailable(res: Response) {
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: 'Service temporarily unavailable' });
+        expect(res.headers.get('set-cookie')).toBeNull();
+        expect.soft(res.headers.get('retry-after')).toBe('1');
+        expect(anomalyMetrics.recordFailedLogin).toHaveBeenCalledExactlyOnceWith('refresh_store_unavailable');
+        expect(wasRefreshTokenJtiRecentlyRotated).not.toHaveBeenCalled();
+        expect(beginAuthIssuance).not.toHaveBeenCalled();
+        expect(issueUserSession).not.toHaveBeenCalled();
+        expect(createTokenPair).not.toHaveBeenCalled();
+        expect(revokeRefreshTokenJti).not.toHaveBeenCalled();
+        expect(markRefreshTokenJtiRotated).not.toHaveBeenCalled();
+        expect(revokeFamily).not.toHaveBeenCalled();
+        expect(createAuditLogAsync).not.toHaveBeenCalled();
+      }
+
+      it('answers a missing limiter client with a retryable store refusal', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(null);
+        await expectStoreUnavailable(await requestRefresh());
+        expect(lookupRefreshTokenJti).not.toHaveBeenCalled();
+        expect(refundRateLimitEntries).not.toHaveBeenCalled();
+      });
+
+      it('surfaces an unexpected refresh limiter error as HTTP 500', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.mocked(rateLimiter).mockRejectedValueOnce(new Error('Unexpected limiter failure'));
+
+        const res = await requestRefresh();
+        expect(rateLimiter).toHaveBeenCalledOnce();
+        expect(res.status).toBe(500);
+        expect(anomalyMetrics.recordFailedLogin).not.toHaveBeenCalledWith('refresh_store_unavailable');
+      });
+
+      it('answers a rejected limiter MULTI with a retryable store refusal', async () => {
+        const multi = redis.multi();
+        const exec = vi.spyOn(multi, 'exec').mockRejectedValue(new Error('Command timed out'));
+        vi.spyOn(redis, 'multi').mockReturnValue(multi);
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.mocked(rateLimiter).mockImplementationOnce(rateLimitService.rateLimiter);
+
+        const res = await requestRefresh();
+        expect(exec).toHaveBeenCalledOnce();
+        await expectStoreUnavailable(res);
+        expect(lookupRefreshTokenJti).not.toHaveBeenCalled();
+        expect(refundRateLimitEntries).not.toHaveBeenCalled();
+      });
+
+      it('refunds the admitted entries and accepts the same cookie after JTI read recovery', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        const entries = ['admitted-member'];
+        vi.mocked(rateLimiter).mockResolvedValueOnce({ allowed: true, remaining: 4, resetAt: new Date(), entries });
+        const read = vi.spyOn(redis, 'get').mockRejectedValueOnce(new Error('Command timed out')).mockResolvedValue(null);
+
+        const unavailable = await requestRefresh();
+        expect(rateLimiter).toHaveBeenCalledOnce();
+        expect(read).toHaveBeenCalledWith('token:refresh:revoked:refresh-jti-1');
+        expect(refundRateLimitEntries).toHaveBeenCalledExactlyOnceWith(redis, 'refresh:fam:family-id-mock', entries);
+        await expectStoreUnavailable(unavailable);
+        expect(vi.mocked(console.warn).mock.calls).toEqual([['[token-revocation] Refresh token lookup unavailable']]);
+
+        const retry = await requestRefresh();
+        expect(retry.status).toBe(200);
+        expect(await retry.json()).toHaveProperty('tokens.accessToken');
+        expect(retry.headers.get('set-cookie')).toContain('breeze_refresh_token=');
+        expect(refundRateLimitEntries).toHaveBeenCalledOnce();
+      });
+
+      it('returns 503 for an unavailable JTI with a grace marker and a rejected refund', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.mocked(rateLimiter).mockResolvedValueOnce({
+          allowed: true, remaining: 4, resetAt: new Date(), entries: ['refundable-member'],
+        });
+        vi.mocked(refundRateLimitEntries).mockRejectedValueOnce(new Error('Refund unavailable'));
+        vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockImplementation(tokenRevocation.wasRefreshTokenJtiRecentlyRotated);
+        const read = vi.spyOn(redis, 'get').mockImplementation(async (key) => {
+          if (key === 'refresh-rotated-grace:refresh-jti-1') return '1';
+          throw new Error('JTI read unavailable');
+        });
+
+        const res = await requestRefresh();
+        expect(read).toHaveBeenCalledExactlyOnceWith('token:refresh:revoked:refresh-jti-1');
+        expect(refundRateLimitEntries).toHaveBeenCalledExactlyOnceWith(redis, 'refresh:fam:family-id-mock', ['refundable-member']);
+        await expectStoreUnavailable(res);
+      });
+
+      it('answers a pending JTI read at the two-second deadline', async ({ onTestFinished }) => {
+        vi.useFakeTimers();
+        onTestFinished(() => { vi.useRealTimers(); });
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        const read = vi.spyOn(redis, 'get').mockReturnValue(new Promise(() => {}));
+
+        const response = requestRefresh();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(read).toHaveBeenCalledExactlyOnceWith('token:refresh:revoked:refresh-jti-1');
+        await vi.advanceTimersByTimeAsync(2_000);
+        await expectStoreUnavailable(await response);
+      });
+    });
+
+    it('should refresh tokens successfully', async () => {
+      arrangeValidRefresh();
+      const res = await requestRefresh();
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.tokens).toBeDefined();
@@ -2521,7 +2660,7 @@ describe('auth routes', () => {
     });
 
     it('should reject revoked refresh token sessions', async () => {
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123',
         email: 'test@example.com',
@@ -2709,10 +2848,7 @@ describe('auth routes', () => {
     });
 
     it('#1107: benign concurrent replay within the rotation-grace window is not treated as reuse', async () => {
-      // The same cookie is replayed seconds after its own legitimate rotation
-      // (multi-tab / heartbeat / reload-mid-flight). isRefreshTokenJtiRevoked is
-      // true, but wasRefreshTokenJtiRecentlyRotated is also true → benign race.
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(true);
       vi.mocked(getFamilyForJti).mockResolvedValue('fam-raced');
       vi.mocked(verifyToken).mockResolvedValue({
@@ -2751,7 +2887,7 @@ describe('auth routes', () => {
 
     it('#1107: a genuine replay outside the grace window still kills the family', async () => {
       // Revoked jti, NOT recently rotated → real token-reuse → family revoked.
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(false);
       vi.mocked(getFamilyForJti).mockResolvedValue('fam-attacked');
       vi.mocked(verifyToken).mockResolvedValue({
@@ -2787,7 +2923,7 @@ describe('auth routes', () => {
     it.each((['confirmed', 'unavailable', 'failed'] as const).flatMap((redis) =>
       (['confirmed', 'not_found', 'failed'] as const).map((database) => ({ redis, database })),
     ))('records bounded family outcomes redis=$redis database=$database without claiming complete containment', async (outcome) => {
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(false);
       vi.mocked(revokeFamily).mockResolvedValue(outcome);
       vi.mocked(verifyToken).mockResolvedValue({
@@ -2821,7 +2957,7 @@ describe('auth routes', () => {
         resourceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         details: {
           replayedJti: 'rejected-jti',
-          detection: 'revoked_or_unavailable',
+          detection: 'revoked',
           familyRevocation: outcome,
           reason: outcome.database === 'confirmed'
             ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'
