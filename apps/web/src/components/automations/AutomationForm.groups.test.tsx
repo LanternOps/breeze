@@ -104,3 +104,51 @@ describe('AutomationForm groups target mode (#8599)', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe('AutomationForm Save as group from the target picker (#13184)', () => {
+  const osFilter = { operator: 'AND' as const, conditions: [{ field: 'osType', operator: 'equals' as const, value: 'windows' }] };
+
+  function serveSave(saved: Record<string, unknown> | { status: number; body: unknown }) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/device-groups' && init?.method === 'POST') {
+        if ('status' in saved && typeof saved.status === 'number') {
+          return new Response(JSON.stringify(saved.body), { status: saved.status, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ data: saved }), { status: 201, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.startsWith('/device-groups')) return respond({ data: groups });
+      return respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } });
+    });
+  }
+
+  async function saveAsGroup(name: string) {
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    fireEvent.change(await screen.findByTestId('group-name-input'), { target: { value: name } });
+    fireEvent.click(screen.getByTestId('group-form-submit'));
+  }
+
+  // A bubbled submit runs the automation's async handleSubmit; give it time.
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it('saving the group does not submit the automation, and the target switches to the group by reference', async () => {
+    serveSave({ id: 'g-new', name: 'Windows fleet', type: 'dynamic', filterFieldsUsed: ['osType'], deviceCount: 4 });
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        onSubmit={onSubmit}
+        ownerOrgId={ORG}
+        defaultValues={{ name: 'Tidy', ownerScope: 'organization', targetConfig: { type: 'filter', filter: osFilter } }}
+      />,
+    );
+
+    await saveAsGroup('Windows fleet');
+    await waitFor(() => expect(screen.queryByTestId('device-group-form-dialog')).toBeNull());
+    await flush();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    expect((screen.getByTestId('group-checkbox-g-new') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['g-new'] });
+  });
+});
