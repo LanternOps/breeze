@@ -15,6 +15,7 @@ import { sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { deviceGroups, savedFilters } from '../../db/schema';
 import { runSavedFilterConversion } from '../../jobs/savedFilterConversion';
+import { decodeUnconvertedCursor, encodeUnconvertedCursor, listUnconvertedSavedFilters } from '../../routes/groupsUnconverted';
 import { groupRoutes } from '../../routes/groups';
 import { filterRoutes } from '../../routes/filters';
 import { createOrganization, setupTestEnvironment } from './db-utils';
@@ -148,11 +149,61 @@ describe('GET /groups/unconverted-saved-filters', () => {
     expect(await outside.json()).toEqual(await filtersOutside.json());
   });
 
+  runDb('pages with a cursor: page 1 is truncated with a nextCursor, page 2 holds the remaining problem rows; a cursor never widens the scope', async () => {
+    const f = await setup();
+    const other = await setup();
+    const orgId = f.env.organization.id;
+    const ids = Array.from({ length: 4 }, () => randomUUID()).sort();
+    for (const id of ids.slice(0, 3)) await savedFilter(orgId, { id, conditions: '{not json' });
+    await savedFilter(orgId, { id: ids[3] });
+    await savedFilter(other.env.organization.id, { conditions: '{not json' });
+
+    const page1 = await sys(() => listUnconvertedSavedFilters([orgId], { maxRows: 2 }));
+    expect(page1.truncated).toBe(true);
+    expect(page1.nextCursor).not.toBeNull();
+    expect(page1.data.map((row) => row.id)).toEqual(ids.slice(0, 2));
+
+    const page2 = await sys(() => listUnconvertedSavedFilters([orgId], { maxRows: 2, cursor: decodeUnconvertedCursor(page1.nextCursor!)! }));
+    expect(page2).toMatchObject({ truncated: false, nextCursor: null });
+    expect(page2.data.map((row) => row.id)).toEqual([ids[2]]);
+
+    // A cursor naming another organization is only a position inside the caller's own scope.
+    const foreign = encodeUnconvertedCursor({ orgId: '00000000-0000-0000-0000-000000000000', id: '00000000-0000-0000-0000-000000000000' });
+    const scoped = await sys(() => listUnconvertedSavedFilters([orgId], { cursor: decodeUnconvertedCursor(foreign)! }));
+    expect(scoped.data.map((row) => row.id)).toEqual(ids.slice(0, 3));
+
+    // Through the route: a cursor is honoured, a malformed one is a 400.
+    const viaRoute = await call(f, 'GET', `/groups/unconverted-saved-filters?cursor=${page1.nextCursor}`);
+    expect(viaRoute.status).toBe(200);
+    expect(viaRoute.body).toMatchObject({ truncated: false, nextCursor: null });
+    expect(viaRoute.body.data.map((row: { id: string }) => row.id)).toEqual([ids[2]]);
+    expect((await call(f, 'GET', '/groups/unconverted-saved-filters?cursor=not-a-cursor')).status).toBe(400);
+  });
+
+  runDb('a row whose classification throws a deterministic error is listed classification_failed through a real savepoint; the other rows are intact', async () => {
+    const f = await setup();
+    const orgId = f.env.organization.id;
+    // Stored as JSON text: parses, but nests deeper than the rule parser can walk (RangeError).
+    const depth = 3000;
+    const deep = '{"operator":"AND","conditions":['.repeat(depth) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(depth);
+    const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
+    await savedFilter(orgId, { id: ids[0], conditions: '{not json' });
+    await savedFilter(orgId, { id: ids[1], conditions: deep });
+    await savedFilter(orgId, { id: ids[2], conditions: { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] } });
+
+    const res = await call(f, 'GET', '/groups/unconverted-saved-filters');
+
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200);
+    const reasons = (res.body.data as Array<{ id: string; reason: string; details: string[] }>).map((row) => [row.id, row.reason]);
+    expect(reasons).toEqual([[ids[0], 'invalid_json'], [ids[1], 'classification_failed'], [ids[2], 'invalid_filter']]);
+    expect(res.body.data[1].details).toEqual(['Maximum call stack size exceeded']);
+  });
+
   runDb('is not taken for a group id', async () => {
     const f = await setup();
     const res = await call(f, 'GET', '/groups/unconverted-saved-filters');
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ data: [], truncated: false });
+    expect(res.body).toMatchObject({ data: [], truncated: false, nextCursor: null });
   });
 });
 

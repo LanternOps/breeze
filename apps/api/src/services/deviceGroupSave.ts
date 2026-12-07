@@ -74,7 +74,7 @@ import { parseGroupFilterShape } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
-import { deviceGroupIdsTaken, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
+import { deviceGroupIdsTakenByAnyOwner, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
 import { pgErrorCode } from '../utils/pgErrors';
 import { lockGroupRows } from './deviceGroupRowLocks';
 import type { AuthContext } from '../middleware/auth';
@@ -641,14 +641,14 @@ const refusedConversion = (reason: ConvertedGroupRefusalReason, details: string[
  *
  * A batch caller may pass what it already read for many rows: `orgRules`,
  * the organization's rule groups (one read per organization), and `idTaken`,
- * this id's answer from one `deviceGroupIdsTaken` call. Each is read here
+ * this id's answer from one `deviceGroupIdsTakenByAnyOwner` call. Each is read here
  * otherwise.
  */
 export async function checkConvertedOrgGroup(
   input: Pick<ConvertedOrgGroupInput, 'id' | 'orgId' | 'partnerId' | 'filterConditions'>,
   options: ConvertedOrgGroupCheckReads = {},
 ): Promise<ConvertedOrgGroupCheck> {
-  const idTaken = options.idTaken ?? (await deviceGroupIdsTaken([input.id])).has(input.id);
+  const idTaken = options.idTaken ?? (await deviceGroupIdsTakenByAnyOwner([input.id])).has(input.id);
   if (idTaken) return refusedConversion('id_conflict', ['A device group with this id already exists']);
 
   const shape = parseGroupFilterShape(input.filterConditions);

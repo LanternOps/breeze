@@ -49,7 +49,7 @@ vi.mock('../services/groupFilterRefs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/groupFilterRefs')>()),
   readOrgRuleGroups: vi.fn(async () => [{ id: 'rule-group', name: 'g', siteId: null, filterConditions: {} }]),
 }));
-vi.mock('../services/deviceGroupOwnership', () => ({ deviceGroupIdsTaken: vi.fn(async () => new Set<string>()) }));
+vi.mock('../services/deviceGroupOwnership', () => ({ deviceGroupIdsTakenByAnyOwner: vi.fn(async () => new Set<string>()) }));
 vi.mock('../services/deviceGroupSave', () => ({
   checkConvertedOrgGroup: vi.fn(async () => ({ ok: true, plan: {} })),
   createConvertedOrgDeviceGroup: vi.fn(),
@@ -63,7 +63,15 @@ import { db, withDbTransaction } from '../db';
 import { readOrgRuleGroups } from '../services/groupFilterRefs';
 import { checkConvertedOrgGroup } from '../services/deviceGroupSave';
 import { zValidator } from '../lib/validation';
-import { listUnconvertedSavedFilters, unconvertedListOrgIds, unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema, UNCONVERTED_LIST_MAX_ROWS } from './groupsUnconverted';
+import {
+  decodeUnconvertedCursor,
+  encodeUnconvertedCursor,
+  listUnconvertedSavedFilters,
+  unconvertedListOrgIds,
+  unconvertedSavedFiltersHandler,
+  unconvertedSavedFiltersQuerySchema,
+  UNCONVERTED_LIST_MAX_ROWS,
+} from './groupsUnconverted';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
@@ -114,6 +122,31 @@ describe('listUnconvertedSavedFilters', () => {
     expect(state.limits).toContain(UNCONVERTED_LIST_MAX_ROWS + 1);
     expect(page.truncated).toBe(true);
     expect(checkConvertedOrgGroup).toHaveBeenCalledTimes(UNCONVERTED_LIST_MAX_ROWS);
+  });
+
+  it('returns nextCursor naming the last examined row when truncated, null otherwise', async () => {
+    state.rows = [row(ORG_A), row(ORG_A), row(ORG_A)];
+
+    const page = await listUnconvertedSavedFilters(ALL, { maxRows: 2 });
+
+    expect(page.truncated).toBe(true);
+    expect(decodeUnconvertedCursor(page.nextCursor!)).toEqual({ orgId: ORG_A, id: state.rows[1]!.id });
+    expect(checkConvertedOrgGroup).toHaveBeenCalledTimes(2);
+
+    state.rows = [row(ORG_A)];
+    expect((await listUnconvertedSavedFilters(ALL)).nextCursor).toBeNull();
+  });
+
+  it('a classification that fails for a transient reason fails the request instead of returning a partial list', async () => {
+    state.rows = [row(ORG_A), row(ORG_A)];
+    for (const error of [
+      Object.assign(new Error('lock'), { code: '55P03' }),
+      Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+      Object.assign(new Error('write CONNECTION_CLOSED'), { code: 'CONNECTION_CLOSED' }),
+    ]) {
+      vi.mocked(checkConvertedOrgGroup).mockRejectedValueOnce(error);
+      await expect(listUnconvertedSavedFilters(ALL)).rejects.toBe(error);
+    }
   });
 
   it('is not truncated at or under the bound', async () => {
@@ -180,6 +213,24 @@ describe('listUnconvertedSavedFilters', () => {
   });
 });
 
+describe('the list cursor', () => {
+  it('round-trips an organization id and a row id', () => {
+    const cursor = encodeUnconvertedCursor({ orgId: ORG_A, id: ORG_B });
+    expect(typeof cursor).toBe('string');
+    expect(cursor).not.toContain(ORG_A);
+    expect(decodeUnconvertedCursor(cursor)).toEqual({ orgId: ORG_A, id: ORG_B });
+  });
+
+  it('refuses anything that is not a cursor it made', () => {
+    const valid = encodeUnconvertedCursor({ orgId: ORG_A, id: ORG_B });
+    const b64 = (text: string) => Buffer.from(text).toString('base64url');
+    for (const bad of ['', 'nope', `${valid}x`, `${valid}=`, b64(`${ORG_A}.${ORG_B}`), b64(`v1.${ORG_A}.not-a-uuid`),
+      b64(`v1.${ORG_A}.${ORG_B}.extra`), b64(`v2.${ORG_A}.${ORG_B}`), valid.toUpperCase()]) {
+      expect(decodeUnconvertedCursor(bad), bad).toBeNull();
+    }
+  });
+});
+
 describe('GET /groups/unconverted-saved-filters handler', () => {
   function app() {
     const hono = new Hono();
@@ -198,7 +249,7 @@ describe('GET /groups/unconverted-saved-filters handler', () => {
   it('answers data, truncated and retryStateAvailable', async () => {
     const res = await app().request('/unconverted');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: [], truncated: false, retryStateAvailable: false });
+    expect(await res.json()).toEqual({ data: [], truncated: false, nextCursor: null, retryStateAvailable: false });
   });
 
   it('answers 403 Forbidden, as POST /filters/preview does, for a pinned organization outside the caller\'s access', async () => {
@@ -206,6 +257,18 @@ describe('GET /groups/unconverted-saved-filters handler', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'Forbidden' });
     expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed cursor with 400 and reads nothing', async () => {
+    const res = await app().request('/unconverted?cursor=not-a-cursor');
+    expect(res.status).toBe(400);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('answers nextCursor: null when the list is complete', async () => {
+    const res = await app().request(`/unconverted?cursor=${encodeUnconvertedCursor({ orgId: ORG_A, id: ORG_A })}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [], truncated: false, nextCursor: null, retryStateAvailable: false });
   });
 
   it('refuses an orgId that is not a UUID with 400', async () => {

@@ -99,18 +99,22 @@ export async function findPartnerOwnedGroupIdsOfPartner(ids: readonly string[], 
 }
 
 /**
- * Which of `ids` any device group holds, whatever its owner (any organization
- * or partner). Existence only: no row data leaves the query, and values that
- * are not UUIDs are never taken.
+ * Which of `ids` any device group holds, whatever its owner.
  *
- * For the saved-filter conversion's id check (`checkConvertedOrgGroup`): the
- * job runs in system scope and reads straight through; the unconverted list
- * (a request) reaches it the way it reaches `findPartnerOwnedGroupIdsOfPartner`
- * above, in system scope, so the list, the report and the conversion agree on
- * an id another organization holds. The ids asked about are the caller's own
- * saved filter ids, which the server generates.
+ * UNSCOPED: the read runs in system scope across ALL owners (every
+ * organization and every partner), whatever the caller's scope, and returns
+ * existence only (no row data; values that are not UUIDs are never taken).
+ *
+ * Give it ONLY server-generated ids, never an id taken from a request. With
+ * caller-chosen ids it would tell the caller whether a device group exists in
+ * another tenant. Its callers pass saved filter ids, which the server
+ * generates: the saved-filter conversion's id check (`checkConvertedOrgGroup`,
+ * in the job's system scope) and the unconverted list (a request, which
+ * reaches it as it reaches `findPartnerOwnedGroupIdsOfPartner` above), so the
+ * list, the report and the conversion agree on an id another organization
+ * holds.
  */
-export async function deviceGroupIdsTaken(ids: readonly string[]): Promise<Set<string>> {
+export async function deviceGroupIdsTakenByAnyOwner(ids: readonly string[]): Promise<Set<string>> {
   const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
   if (uniqueIds.length === 0) return new Set();
   const ctx = getCurrentDbAccessContext();
