@@ -2523,6 +2523,16 @@ describe('auth routes', () => {
         expect(refundRateLimitEntries).not.toHaveBeenCalled();
       });
 
+      it('surfaces an unexpected refresh limiter error as HTTP 500', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.mocked(rateLimiter).mockRejectedValueOnce(new Error('Unexpected limiter failure'));
+
+        const res = await requestRefresh();
+        expect(rateLimiter).toHaveBeenCalledOnce();
+        expect(res.status).toBe(500);
+        expect(anomalyMetrics.recordFailedLogin).not.toHaveBeenCalledWith('refresh_store_unavailable');
+      });
+
       it('answers a rejected limiter MULTI with a retryable store refusal', async () => {
         const multi = redis.multi();
         const exec = vi.spyOn(multi, 'exec').mockRejectedValue(new Error('Command timed out'));

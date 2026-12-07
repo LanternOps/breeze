@@ -68,6 +68,8 @@ The `breeze-database-storage` group alerts on database storage headroom (percent
 | `CommandDispatchSpike` | warning | More than 200 commands dispatched in 5 minutes for one tenant — possible compromised account fanning out commands |
 | `AuthenticatorL4BasisDenied` | warning | A sustained non-zero rate of critical-tier (L4) approval denials on a given platform-bound basis for 15 minutes — technicians on that basis are stuck unable to approve privileged-access or destructive-action requests from mobile until they update the app and re-enroll. See [Approval Security](/features/approval-security/#enrolling-an-approver-device) for the "Not attested" badge this tracks. |
 
+The `refresh_store_unavailable` reason counts session refreshes refused during a store outage. It remains visible in `breeze_failed_logins_total` and the recording rule `breeze:failed_logins:increase5m`. `FailedLoginSpike` excludes this reason from its threshold.
+
 <Aside type="tip">
   These thresholds are deliberately coarse starting points — tune them once you have real production baselines. The `tenant` label collapses to a single series unless `METRICS_INCLUDE_ORG_ID` is enabled; the alerts still fire on the aggregate either way.
 </Aside>
