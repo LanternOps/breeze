@@ -54,8 +54,10 @@ async function openMenu(value: FilterConditionGroup | null = null, onApply = vi.
   return onApply;
 }
 
-function signInAsPartner() {
-  useAuthStore.setState({ user: { canManagePartnerWide: true } as never, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1' }))}.x` } as never });
+const DEVICES_WRITE = [{ resource: 'devices', action: 'write' }];
+
+function signInAsPartner({ permissions = DEVICES_WRITE }: { permissions?: unknown[] } = {}) {
+  useAuthStore.setState({ user: { canManagePartnerWide: true, permissions } as never, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1' }))}.x` } as never });
 }
 
 beforeEach(() => {
@@ -132,7 +134,7 @@ describe('DeviceGroupMenu', () => {
   });
 
   it('offers no Refresh on a partner group to a caller who cannot write partner groups', async () => {
-    useAuthStore.setState({ user: { canManagePartnerWide: false } as never });
+    useAuthStore.setState({ user: { canManagePartnerWide: false, permissions: DEVICES_WRITE } as never });
     await openMenu(groupRef('g-partner'));
     expect(within(screen.getByTestId('device-group-menu-active')).getByTestId('group-evaluation-g-partner')).toBeInTheDocument();
     expect(screen.queryByTestId('group-refresh-g-partner')).not.toBeInTheDocument();
@@ -268,6 +270,24 @@ describe('DeviceGroupMenu', () => {
     act(() => releaseOrgTwo!());
     expect(await screen.findByTestId('device-group-menu-item-g-org2')).toBeInTheDocument();
     expect(screen.queryByTestId('device-group-menu-item-g-mine')).not.toBeInTheDocument();
+  });
+
+  describe('a caller without devices.write', () => {
+    it('is offered no Save as group and no Refresh, which the server would refuse', async () => {
+      signInAsPartner({ permissions: [{ resource: 'devices', action: 'read' }] });
+      render(<DeviceGroupMenu value={groupRef('g-mine')} onApply={vi.fn()} onSaveAsGroup={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('device-group-menu-button'));
+      expect(await screen.findByTestId('group-evaluation-g-mine')).toBeInTheDocument();
+      expect(screen.queryByTestId('group-refresh-g-mine')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('device-group-menu-save-as-group')).not.toBeInTheDocument();
+      expect(screen.getByTestId('device-group-menu-manage')).toBeInTheDocument();
+    });
+
+    it('is offered Save as group with devices.write', async () => {
+      render(<DeviceGroupMenu value={windowsRule} onApply={vi.fn()} onSaveAsGroup={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('device-group-menu-button'));
+      expect(await screen.findByTestId('device-group-menu-save-as-group')).toBeEnabled();
+    });
   });
 
   it('says the groups could not be loaded and retries', async () => {

@@ -30,8 +30,9 @@ function groupRef(id: string): FilterConditionGroup {
   return { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: id }] };
 }
 
-function signIn({ partnerWide = true }: { partnerWide?: boolean } = {}) {
-  useAuthStore.setState({ user: { canManagePartnerWide: partnerWide } as never, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1' }))}.x` } as never });
+function signIn({ partnerWide = true, canWriteDevices = true }: { partnerWide?: boolean; canWriteDevices?: boolean } = {}) {
+  const permissions = canWriteDevices ? [{ resource: 'devices', action: 'write' }] : [{ resource: 'devices', action: 'read' }];
+  useAuthStore.setState({ user: { canManagePartnerWide: partnerWide, permissions } as never, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1' }))}.x` } as never });
 }
 
 function allOrganizationsView() {
@@ -79,6 +80,12 @@ describe('Make partner-wide', () => {
 
   it('is not offered to a caller who may not create partner groups', async () => {
     signIn({ partnerWide: false });
+    await openOn('g-org');
+    expect(screen.queryByTestId('device-group-menu-make-partner-wide')).not.toBeInTheDocument();
+  });
+
+  it('is not offered to a caller without devices.write', async () => {
+    signIn({ canWriteDevices: false });
     await openOn('g-org');
     expect(screen.queryByTestId('device-group-menu-make-partner-wide')).not.toBeInTheDocument();
   });

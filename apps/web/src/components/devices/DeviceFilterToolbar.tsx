@@ -32,6 +32,7 @@ import type { DeviceClassFilter } from "./deviceClassFilter";
 import type { ListFilters } from "./deviceListFilters";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { usePermissions } from "../../lib/permissions";
 
 type Org = { id: string; name: string };
 type Site = { id: string; name: string };
@@ -222,6 +223,8 @@ export function DeviceFilterToolbar({
   // starts from the list as it is then.
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
+  // Creating a group needs devices.write, as the group routes check.
+  const canCreateGroup = usePermissions().can("devices", "write");
   // #6594 — this toolbar, not <FilterChipBar>, is the surface actually
   // mounted on /devices (it composes Chip/FilterSentenceBuilder/
   // FilterAddDropdown directly). The sync must run here for custom.<key>
@@ -470,7 +473,7 @@ export function DeviceFilterToolbar({
         <div className="flex shrink-0 items-center gap-2">
           <FilterAddDropdown
             align="right"
-            onCreateGroup={openGroupDialog}
+            onCreateGroup={canCreateGroup ? openGroupDialog : undefined}
             onSelect={(field) => addCondition(defaultConditionForField(field))}
             renderTrigger={({ open, toggle }) => (
               <button
@@ -500,7 +503,7 @@ export function DeviceFilterToolbar({
             // reference, a group's rule, a saved filter) and the chip merge in
             // `normalizeGroup` would change what a stored rule matches.
             onApply={rawOnChange}
-            onSaveAsGroup={openGroupDialog}
+            onSaveAsGroup={canCreateGroup ? openGroupDialog : undefined}
             reloadKey={groupsReloadKey}
           />
 

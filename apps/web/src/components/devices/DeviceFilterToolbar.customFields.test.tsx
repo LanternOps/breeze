@@ -33,7 +33,10 @@ vi.mock('../../stores/auth', () => ({
       return { ok: true, status: 200, json: async () => ({ data: CUSTOM_DEFS, total: 1 }) };
     }
     return { ok: false, status: 404, json: async () => ({}) };
-  })
+  }),
+  // New group needs devices.write (lib/permissions reads the user's grants).
+  useAuthStore: (selector: (state: { user: { permissions: unknown[] } }) => unknown) =>
+    selector({ user: { permissions: [{ resource: 'devices', action: 'write' }] } }),
 }));
 
 vi.mock('../../stores/orgStore', () => ({

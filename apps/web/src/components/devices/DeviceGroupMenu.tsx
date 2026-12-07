@@ -26,6 +26,7 @@ import { AllOrgsBadge } from './PartnerGroupDetails';
 import { GroupEvaluationStatus, useGroupRefresh } from './GroupEvaluationStatus';
 import { partnerGroupFilterHasRefusedField, usePartnerGroupCapabilities } from './partnerGroups';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
+import { usePermissions } from '../../lib/permissions';
 import { DeviceGroupMenuConfirm, type GroupMenuConfirmation } from './DeviceGroupMenuConfirm';
 import { groupReference, referencedGroupId, sameFilter, type MenuGroup } from './deviceGroupMenuData';
 import { useMenuGroups } from './useMenuGroups';
@@ -70,6 +71,11 @@ function hasEditableRule(group: MenuGroup): boolean {
 export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }: DeviceGroupMenuProps) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
+  // The group routes' write check (devices.write): create, update, Refresh and
+  // Make partner-wide are offered only to a caller the server would let write.
+  const { can } = usePermissions();
+  const canWriteDevices = can('devices', 'write');
+  const saveAsGroup = canWriteDevices ? onSaveAsGroup : undefined;
   const orgScope = useOrgScope();
   const [confirmation, setConfirmation] = useState<GroupMenuConfirmation | null>(null);
   // Keyed on the organization switcher, as the Devices list is: the menu re-reads
@@ -141,7 +147,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   // The Device Groups page's rule for who may change a group: anyone who sees
   // an organization group's rule, and partner-group writers for a partner group.
   const canWriteGroup = (group: MenuGroup) =>
-    !group.redacted && (group.ownerScope !== 'partner' || canWritePartnerGroups);
+    canWriteDevices && !group.redacted && (group.ownerScope !== 'partner' || canWritePartnerGroups);
 
   const canRefresh = (group: MenuGroup) => hasEditableRule(group) && canWriteGroup(group);
 
@@ -153,6 +159,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
   // every organization.
   const canMakePartnerWide = (group: MenuGroup) =>
     orgScope.scope === 'all' &&
+    canWriteDevices &&
     canCreatePartnerGroup &&
     group.ownerScope === 'organization' &&
     group.siteId === null &&
@@ -273,13 +280,13 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                 <>
                   <p className="mt-0.5 text-xs text-muted-foreground">{t('deviceGroupMenu.ruleChanged')}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {onSaveAsGroup && (
+                    {saveAsGroup && (
                       <button
                         type="button"
                         data-testid="device-group-menu-save-as-new-group"
                         onClick={() => {
                           close();
-                          onSaveAsGroup();
+                          saveAsGroup();
                         }}
                         className="inline-flex h-7 items-center rounded-md border px-2 text-xs font-medium transition hover:bg-muted"
                       >
@@ -416,13 +423,13 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
           </div>
 
           <hr className="my-1" />
-          {onSaveAsGroup && (
+          {saveAsGroup && (
             <button
               type="button"
               data-testid="device-group-menu-save-as-group"
               onClick={() => {
                 close();
-                onSaveAsGroup();
+                saveAsGroup();
               }}
               // A bare group reference would save a group whose rule is "in
               // group X", a copy of X that drifts from it.

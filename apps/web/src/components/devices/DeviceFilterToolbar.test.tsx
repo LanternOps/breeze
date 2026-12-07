@@ -9,6 +9,9 @@ vi.mock('../../stores/auth', () => ({
     ok: true,
     json: async () => ({ data: [] }),
   })),
+  // New group needs devices.write (lib/permissions reads the user's grants).
+  useAuthStore: (selector: (state: { user: { permissions: unknown[] } }) => unknown) =>
+    selector({ user: { permissions: [{ resource: 'devices', action: 'write' }] } }),
 }));
 
 vi.mock('../../stores/orgStore', () => ({

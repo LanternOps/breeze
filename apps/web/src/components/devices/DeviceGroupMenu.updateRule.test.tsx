@@ -54,8 +54,9 @@ function Harness() {
   );
 }
 
-function signIn({ partnerWide = true }: { partnerWide?: boolean } = {}) {
-  useAuthStore.setState({ user: { canManagePartnerWide: partnerWide } as never, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1' }))}.x` } as never });
+function signIn({ partnerWide = true, canWriteDevices = true }: { partnerWide?: boolean; canWriteDevices?: boolean } = {}) {
+  const permissions = canWriteDevices ? [{ resource: 'devices', action: 'write' }] : [{ resource: 'devices', action: 'read' }];
+  useAuthStore.setState({ user: { canManagePartnerWide: partnerWide, permissions } as never, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1' }))}.x` } as never });
 }
 
 async function editRuleThenChange(groupId: string, change = true) {
@@ -196,6 +197,14 @@ describe('changing an opened group\'s rule', () => {
     await editRuleThenChange('g-partner');
     expect(screen.getByTestId('device-group-menu-save-as-new-group')).toBeInTheDocument();
     expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
+  });
+
+  it('offers neither Update group nor Save as new group to a caller without devices.write', async () => {
+    signIn({ canWriteDevices: false });
+    await editRuleThenChange('g-org');
+    expect(screen.getByTestId('device-group-menu-editing')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('device-group-menu-save-as-new-group')).not.toBeInTheDocument();
   });
 
   it('stops naming the group once a saved filter replaces the rule, so Update group cannot write the saved filter into it', async () => {

@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { DeviceFilterToolbar } from './DeviceFilterToolbar';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { i18n } from '@/lib/i18n';
 import { writeColumnVisibility } from './columnVisibility';
 import { writePageSizePreference } from './pageSizePreference';
@@ -58,8 +58,11 @@ async function saveAsGroupFromMenu() {
   await screen.findByTestId('group-dialog-stub');
 }
 
+const DEVICES_WRITE = [{ resource: 'devices', action: 'write' }];
+
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuthStore.setState({ user: { permissions: DEVICES_WRITE } as never });
   dialogProps.current = null;
   window.localStorage.clear();
   window.history.replaceState(null, '', '/devices');
@@ -171,6 +174,16 @@ describe('New group', () => {
     fireEvent.click(screen.getByTestId('filter-add-new-group'));
     await screen.findByTestId('group-dialog-stub');
     expect(dialogProps.current!.initialFilter ?? null).toBeNull();
+  });
+
+  it('is not offered to a caller without devices.write, nor is Save as group', async () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'read' }] } as never });
+    renderToolbar();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(screen.queryByTestId('filter-add-new-group')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    await screen.findByTestId('device-group-menu');
+    expect(screen.queryByTestId('device-group-menu-save-as-group')).not.toBeInTheDocument();
   });
 
   it('opens an empty create dialog when no filter is active', async () => {
