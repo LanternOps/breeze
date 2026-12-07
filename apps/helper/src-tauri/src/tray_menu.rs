@@ -115,16 +115,45 @@ pub(crate) fn tray_tooltip(config: &HelperConfig, unread_chat: u32) -> String {
     }
 }
 
-/// The URL to open for a `link_N` click, re-checked against the config as it
-/// is now (the agent may have rewritten it since the menu was built). `None`
-/// for an unknown id, a slot that no longer exists or a link that fails.
-pub(crate) fn custom_link_target(config: &HelperConfig, id: &str) -> Option<String> {
-    let slot = LINK_IDS.iter().position(|l| *l == id)?;
-    let link = config.custom_links.iter().filter(|l| l.valid()).nth(slot)?;
-    if !validate_custom_link_url(&link.url) {
+/// A custom link item as the menu was built with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LinkSnapshot {
+    pub id: &'static str,
+    pub label: String,
+    pub url: String,
+}
+
+/// The custom link items of a menu built from `config`, in slot order; the
+/// labels match `tray_menu_entries`.
+pub(crate) fn custom_link_snapshot(config: &HelperConfig) -> Vec<LinkSnapshot> {
+    LINK_IDS
+        .iter()
+        .zip(config.custom_links.iter().filter(|l| l.valid()))
+        .map(|(id, link)| LinkSnapshot { id, label: link.label.trim().to_string(), url: link.url.clone() })
+        .collect()
+}
+
+/// The URL to open for a `link_N` click: the link the item was labelled with
+/// when the menu was built (`snapshot`), and only while that exact label and
+/// URL are still a valid link of the config as it is now. `None` for an id
+/// the menu did not have, or a link that was changed or removed since.
+pub(crate) fn custom_link_target(snapshot: &[LinkSnapshot], config: &HelperConfig, id: &str) -> Option<String> {
+    let item = snapshot.iter().find(|s| s.id == id)?;
+    let current = config
+        .custom_links
+        .iter()
+        .any(|l| l.valid() && l.label.trim() == item.label && l.url == item.url);
+    if !current || !validate_custom_link_url(&item.url) {
         return None;
     }
-    serialized_link_target(&link.url)
+    serialized_link_target(&item.url)
+}
+
+/// A label as the native menu shows it as written. The menu library reads
+/// `&` as a mnemonic marker on every platform (Windows underlines the next
+/// letter, macOS drops the `&`, GTK turns it into `_`); `&&` is a literal `&`.
+pub(crate) fn menu_label(label: &str) -> String {
+    label.replace('&', "&&")
 }
 
 /// The WHATWG serialization of `url`, which is what the OS opener receives,
@@ -207,6 +236,10 @@ mod tests {
 
     fn link(label: &str, url: &str) -> CustomLink {
         CustomLink { label: label.into(), url: url.into() }
+    }
+
+    fn open_target(cfg: &HelperConfig, id: &str) -> Option<String> {
+        custom_link_target(&custom_link_snapshot(cfg), cfg, id)
     }
 
     fn en() -> HelperConfig {
@@ -300,10 +333,10 @@ mod tests {
             .filter(|(id, _)| id.starts_with("link_"))
             .collect();
         assert_eq!(links, vec![("link_0", "Status".to_string())]);
-        assert_eq!(custom_link_target(&cfg, "link_0").as_deref(), Some("https://status.example.com/x"));
-        assert_eq!(custom_link_target(&cfg, "link_1"), None);
-        assert_eq!(custom_link_target(&cfg, "link_9"), None);
-        assert_eq!(custom_link_target(&cfg, "open_portal"), None);
+        assert_eq!(open_target(&cfg, "link_0").as_deref(), Some("https://status.example.com/x"));
+        assert_eq!(open_target(&cfg, "link_1"), None);
+        assert_eq!(open_target(&cfg, "link_9"), None);
+        assert_eq!(open_target(&cfg, "open_portal"), None);
     }
 
     #[test]
@@ -381,15 +414,15 @@ mod tests {
     fn custom_link_target_is_the_serialized_url() {
         let mut cfg = en();
         cfg.custom_links = vec![link("Docs", "https://a.example/caf\u{e9}?q=\u{e9}#\u{e9}")];
-        let target = custom_link_target(&cfg, "link_0").unwrap();
+        let target = open_target(&cfg, "link_0").unwrap();
         assert_eq!(target, "https://a.example/caf%C3%A9?q=%C3%A9#%C3%A9");
         let mut idn = en();
         idn.custom_links = vec![link("Docs", "https://B\u{FC}cher.example/x")];
-        assert_eq!(custom_link_target(&idn, "link_0").as_deref(), Some("https://xn--bcher-kva.example/x"));
+        assert_eq!(open_target(&idn, "link_0").as_deref(), Some("https://xn--bcher-kva.example/x"));
         // What reaches the opener is never the author's raw string.
         let mut quoted = en();
         quoted.custom_links = vec![link("Docs", "https://a.example/x\"&y")];
-        assert_eq!(custom_link_target(&quoted, "link_0"), None);
+        assert_eq!(open_target(&quoted, "link_0"), None);
     }
 
     #[test]
@@ -409,6 +442,55 @@ mod tests {
         for bad in ["a\u{0007}b", "a\nb", "\u{202E}gnp.exe", "a\u{2066}b", "a\u{200B}b", "a\u{200D}b", "a\u{FEFF}b", "a\u{2028}b"] {
             assert!(!valid_custom_link_label(bad), "{bad:?} must be refused");
         }
+    }
+
+    #[test]
+    fn a_menu_item_opens_only_the_link_it_was_labelled_with() {
+        let mut built = en();
+        built.custom_links = vec![
+            link("Bad", "http://bad.example"),
+            link(" Status ", "https://status.example/s"),
+            link("Docs", "https://docs.example/d"),
+        ];
+        let snap = custom_link_snapshot(&built);
+        assert_eq!(
+            snap,
+            vec![
+                LinkSnapshot { id: "link_0", label: "Status".into(), url: "https://status.example/s".into() },
+                LinkSnapshot { id: "link_1", label: "Docs".into(), url: "https://docs.example/d".into() },
+            ]
+        );
+        // Unchanged config: each item opens its own link.
+        assert_eq!(custom_link_target(&snap, &built, "link_0").as_deref(), Some("https://status.example/s"));
+        // Status removed after the menu was built: "Status" opens nothing
+        // (not Docs, now the first link), and "Docs" still opens Docs.
+        let mut removed = en();
+        removed.custom_links = vec![link("Docs", "https://docs.example/d")];
+        assert_eq!(custom_link_target(&snap, &removed, "link_0"), None);
+        assert_eq!(custom_link_target(&snap, &removed, "link_1").as_deref(), Some("https://docs.example/d"));
+        // Reordered: still the labelled link.
+        let mut reordered = en();
+        reordered.custom_links = vec![link("Docs", "https://docs.example/d"), link("Status", "https://status.example/s")];
+        assert_eq!(custom_link_target(&snap, &reordered, "link_0").as_deref(), Some("https://status.example/s"));
+        // Same label, new address; same address, new label: nothing opens.
+        let mut moved = en();
+        moved.custom_links = vec![link("Status", "https://other.example/s"), link("Help", "https://docs.example/d")];
+        assert_eq!(custom_link_target(&snap, &moved, "link_0"), None);
+        assert_eq!(custom_link_target(&snap, &moved, "link_1"), None);
+        // An id the menu never had.
+        assert_eq!(custom_link_target(&snap, &built, "link_2"), None);
+        assert_eq!(custom_link_target(&[], &built, "link_0"), None);
+    }
+
+    #[test]
+    fn ampersands_in_menu_labels_show_as_written() {
+        assert_eq!(menu_label("R&D"), "R&&D");
+        assert_eq!(menu_label("A && B"), "A &&&& B");
+        assert_eq!(menu_label("Status page"), "Status page");
+        let lib = include_str!("lib.rs");
+        let build = &lib[lib.find("fn build_tray_menu(").unwrap()..];
+        let build = &build[..build.find("\n}\n").unwrap()];
+        assert!(build.contains("tray_menu::menu_label("), "every native tray label is escaped");
     }
 
     #[test]

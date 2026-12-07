@@ -2017,29 +2017,50 @@ fn tray_extras(app: &AppHandle) -> tray_menu::TrayExtras {
     }
 }
 
+/// The custom links of the tray menu as it was last built, so a click opens
+/// the link its item was labelled with (`tray_menu::custom_link_target`).
+#[derive(Default)]
+struct TrayLinks(std::sync::Mutex<Vec<tray_menu::LinkSnapshot>>);
+
 fn build_tray_menu(
     app: &AppHandle,
     config: &HelperConfig,
 ) -> Result<tauri::menu::Menu<tauri::Wry>, tauri::Error> {
     let mut builder = MenuBuilder::new(app);
     for (id, label) in tray_menu::tray_menu_entries(config, &tray_extras(app)) {
-        let item = MenuItemBuilder::with_id(id, label).build(app)?;
+        let item = MenuItemBuilder::with_id(id, tray_menu::menu_label(&label)).build(app)?;
         builder = builder.item(&item);
     }
-    builder.build()
+    let menu = builder.build()?;
+    if app.try_state::<TrayLinks>().is_none() {
+        app.manage(TrayLinks::default());
+    }
+    if let Some(links) = app.try_state::<TrayLinks>() {
+        *links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = tray_menu::custom_link_snapshot(config);
+    }
+    Ok(menu)
 }
 
-/// A custom tray link (#9849): the user's own click. The link is re-read and
-/// re-checked now, since the agent may have rewritten the config after the
-/// menu was built, and opens only through the shell `open` call.
+/// A custom tray link (#9849): the user's own click. It opens only when the
+/// link its item was labelled with is still a valid link of the config as it
+/// is now (the agent may have rewritten it since the menu was built), and
+/// only through the shell `open` call. Otherwise nothing opens and the menu
+/// is rebuilt from the current config.
 fn open_custom_link(app: &AppHandle, id: &str) {
-    match tray_menu::custom_link_target(&load_helper_config(), id) {
+    let snapshot = app
+        .try_state::<TrayLinks>()
+        .map(|links| links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
+        .unwrap_or_default();
+    match tray_menu::custom_link_target(&snapshot, &load_helper_config(), id) {
         Some(url) => {
             if let Err(e) = tauri_plugin_shell::ShellExt::shell(app).open(&url, None::<open::Program>) {
                 log_helper_error(&format!("[helper] Custom link could not be opened: {}", e));
             }
         }
-        None => log_helper_error(&format!("[helper] Refusing to open custom link {}: not a valid link now", id)),
+        None => {
+            log_helper_error(&format!("[helper] Custom link {} is not in the current config; menu rebuilt", id));
+            refresh_tray_menu(app);
+        }
     }
 }
 
