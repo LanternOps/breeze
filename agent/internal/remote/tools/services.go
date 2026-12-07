@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/branding"
 )
 
 func validateServiceName(name string) (string, error) {
@@ -27,12 +29,30 @@ func validateServiceName(name string) (string, error) {
 // macOSWatchdogLabel is the Breeze watchdog's launchd job.
 const macOSWatchdogLabel = "com.breeze.watchdog"
 
-// stopProtectedService refuses Stop on the Breeze watchdog launchd job. It
-// is a KeepAlive job in /Library/LaunchDaemons, so Stop would now boot it out;
-// before, launchd undid the stop at once and the watchdog kept running. Keep
-// that outcome. Restart stays allowed. Linux and Windows are unchanged.
+// linuxWatchdogUnit is the Breeze watchdog's systemd unit (watchdogServiceName
+// in cmd/breeze-watchdog/service_cmd_linux.go, which this package cannot
+// import). The Windows name is branding.WatchdogServiceName.
+const linuxWatchdogUnit = "breeze-watchdog"
+
+// stopProtectedService refuses Stop on the Breeze watchdog service: the
+// launchd job on macOS, the systemd unit on Linux (with or without the
+// .service suffix) and the Windows service. The watchdog restarts the agent
+// when the agent stops responding, so a stopped watchdog leaves the device
+// without that recovery. On macOS it is a KeepAlive job, so Stop would boot it
+// out. Each platform matches only its own name, case-insensitively like
+// isAgentService. Start and Restart stay allowed: RestartService goes straight
+// to restartServiceOS and never through StopService.
 func stopProtectedService(goos, name string) error {
-	if goos == "darwin" && strings.EqualFold(name, macOSWatchdogLabel) {
+	var protected bool
+	switch goos {
+	case "darwin":
+		protected = strings.EqualFold(name, macOSWatchdogLabel)
+	case "linux":
+		protected = strings.EqualFold(name, linuxWatchdogUnit) || strings.EqualFold(name, linuxWatchdogUnit+".service")
+	case "windows":
+		protected = strings.EqualFold(name, branding.WatchdogServiceName)
+	}
+	if protected {
 		return fmt.Errorf("cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead")
 	}
 	return nil

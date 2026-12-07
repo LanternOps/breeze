@@ -464,7 +464,8 @@ func TestLaunchdDaemonDisabled(t *testing.T) {
 
 // Stop on the Breeze watchdog launchd job used to be undone by launchd at
 // once; now that Stop boots KeepAlive jobs out, it is refused instead so the
-// watchdog keeps watching. Linux and Windows are unchanged.
+// watchdog keeps watching. Linux and Windows refuse it too (#13428): a stopped
+// watchdog cannot restart a hung agent. Each platform matches only its own name.
 func TestStopProtectedService(t *testing.T) {
 	tests := []struct {
 		goos, name string
@@ -473,9 +474,23 @@ func TestStopProtectedService(t *testing.T) {
 		{"darwin", "com.breeze.watchdog", true},
 		{"darwin", "COM.BREEZE.WATCHDOG", true},
 		{"darwin", "com.breezelab.keepalive", false},
-		{"linux", "breeze-watchdog", false},
+		{"darwin", "breeze-watchdog", false},
+		{"darwin", "BreezeWatchdog", false},
+		{"linux", "breeze-watchdog", true},
+		{"linux", "breeze-watchdog.service", true},
+		{"linux", "Breeze-Watchdog.SERVICE", true},
+		{"linux", "breeze-watchdog-helper.service", false},
+		{"linux", "breeze-watchdog.socket", false},
+		{"linux", "breeze-watchdog.service.d", false},
 		{"linux", "com.breeze.watchdog", false},
-		{"windows", "BreezeWatchdog", false},
+		{"linux", "BreezeWatchdog", false},
+		{"windows", "BreezeWatchdog", true},
+		{"windows", "breezewatchdog", true},
+		{"windows", "BreezeWatchdogSvc", false},
+		{"windows", "breeze-watchdog", false},
+		{"windows", "breeze-watchdog.service", false},
+		{"windows", "com.breeze.watchdog", false},
+		{"freebsd", "breeze-watchdog", false},
 	}
 	for _, tt := range tests {
 		err := stopProtectedService(tt.goos, tt.name)
