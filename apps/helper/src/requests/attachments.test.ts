@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import attachmentFetchRs from '../../src-tauri/src/attachment_fetch.rs?raw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const bridge = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -20,6 +21,7 @@ import {
   noteThumbnailOwner,
   retryThumbnail,
   parseRetryAfter,
+  REDIRECT_REFUSED,
   resetThumbnailsForTests,
   toBase64,
   uploadScreenshot,
@@ -106,6 +108,15 @@ describe('uploadScreenshot', () => {
         stream: false,
       },
     });
+  });
+
+  it('an upload the server redirected is the generic not-sent failure, and a redirected download is not shown', async () => {
+    expect(attachmentFetchRs).toContain(`"${REDIRECT_REFUSED}"`);
+    const redirected = new Error(REDIRECT_REFUSED);
+    bridge.invoke.mockRejectedValueOnce(redirected);
+    expect(await uploadScreenshot(R, image())).toEqual({ ok: false, error: 'failed', retryAt: null, moved: null });
+    bridge.invoke.mockRejectedValueOnce(redirected);
+    expect(await downloadScreenshot(R, X)).toBeNull();
   });
 
   it('a slow upload that succeeds is a success: the window waits for the real outcome, and uploads once', async () => {

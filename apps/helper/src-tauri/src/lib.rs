@@ -549,8 +549,9 @@ fn write_status_file(chat_active: bool) {
 
 struct HttpClientState {
     client: Client,
-    /// The same client with no redirects, for `requests_unread` (W08).
-    unread_client: Client,
+    /// The same client with no redirects: the unread fetch (W08) and the
+    /// screenshot routes (W06) answer any 3xx as a failure.
+    no_redirect_client: Client,
     config: AgentConfigFull,
 }
 
@@ -645,9 +646,10 @@ fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
     build_client_with(cfg, reqwest::redirect::Policy::default)
 }
 
-/// [`build_client`] that follows no redirect: the unread fetch (W08) answers
-/// any 3xx as a failure and makes no second request.
-fn build_unread_client(cfg: &AgentConfigFull) -> Result<Client, String> {
+/// [`build_client`] that follows no redirect: the unread fetch (W08) and the
+/// screenshot routes (W06) answer any 3xx as a failure and make no second
+/// request.
+fn build_no_redirect_client(cfg: &AgentConfigFull) -> Result<Client, String> {
     build_client_with(cfg, reqwest::redirect::Policy::none)
 }
 
@@ -734,14 +736,34 @@ async fn ensure_http_state() -> Result<(), String> {
     let lock = get_http_state_lock();
     let mut guard = lock.lock().await;
     if guard.is_none() {
-        let cfg = load_agent_config_full()?;
-        let client = build_client(&cfg)?;
-        let unread_client = build_unread_client(&cfg)?;
-        *guard = Some(HttpClientState {
-            client,
-            unread_client,
-            config: cfg,
-        });
+        *guard = Some(build_http_state(load_agent_config_full()?)?);
+    }
+    Ok(())
+}
+
+/// Both clients for `cfg`, and the config they were built from.
+fn build_http_state(cfg: AgentConfigFull) -> Result<HttpClientState, String> {
+    Ok(HttpClientState {
+        client: build_client(&cfg)?,
+        no_redirect_client: build_no_redirect_client(&cfg)?,
+        config: cfg,
+    })
+}
+
+/// The client a `helper_fetch` call is sent with: the shared one, or for the
+/// screenshot routes the one that follows no redirect.
+fn client_for(state: &HttpClientState, follow_redirects: bool) -> Client {
+    if follow_redirects {
+        state.client.clone()
+    } else {
+        state.no_redirect_client.clone()
+    }
+}
+
+/// A call sent without following redirects takes a 3xx answer as its failure.
+fn refuse_redirect(follow_redirects: bool, status: u16) -> Result<(), String> {
+    if !follow_redirects && (300..400).contains(&status) {
+        return Err(attachment_fetch::ERR_REDIRECT.to_string());
     }
     Ok(())
 }
@@ -1687,6 +1709,9 @@ struct PreparedFetch {
     response_base64: bool,
     /// Set for a screenshot upload only (`attachment_fetch::UPLOAD_TIMEOUT`).
     timeout: Option<std::time::Duration>,
+    /// False for the screenshot routes, which are sent with the client that
+    /// follows no redirect.
+    follow_redirects: bool,
 }
 
 /// After a transport error, `helper_fetch` re-reads the agent config and
@@ -1777,6 +1802,7 @@ fn prepare_fetch(
         body,
         response_base64: binary.response_base64,
         timeout,
+        follow_redirects: !binary_ask,
     })
 }
 
@@ -1801,6 +1827,29 @@ async fn helper_fetch(
     // Prefer the IPC-delivered token; fall back to the token the agent left
     // on disk (see select_bearer_token).
     let ipc_token = helper_token().get().await;
+    // Every check on the call runs first, before anything is sent.
+    let api_url = {
+        let lock = get_http_state_lock();
+        let guard = lock.lock().await;
+        guard
+            .as_ref()
+            .ok_or_else(|| "HTTP state not initialized".to_string())?
+            .config
+            .api_url
+            .clone()
+    };
+    let PreparedFetch {
+        method,
+        relative_path,
+        query: request_query,
+        headers: header_map,
+        body: request_body,
+        response_base64,
+        timeout,
+        follow_redirects,
+    } = prepare_fetch(&api_url, &request, window.label())?;
+    let is_upload = timeout.is_some();
+
     let (client, file_token, api_url) = {
         let lock = get_http_state_lock();
         let mut guard = lock.lock().await;
@@ -1811,23 +1860,11 @@ async fn helper_fetch(
             refresh_missing_file_token(&mut state.config, &agent_config_path());
         }
         (
-            state.client.clone(),
+            client_for(state, follow_redirects),
             state.config.file_token.clone(),
             state.config.api_url.clone(),
         )
     };
-
-    // Every check on the call runs here, before anything is sent.
-    let PreparedFetch {
-        method,
-        relative_path,
-        query: request_query,
-        headers: header_map,
-        body: request_body,
-        response_base64,
-        timeout,
-    } = prepare_fetch(&api_url, &request, window.label())?;
-    let is_upload = timeout.is_some();
 
     use HelperSendError as SendError;
 
@@ -1888,7 +1925,7 @@ async fn helper_fetch(
                     .as_ref()
                     .ok_or_else(|| "HTTP state not initialized".to_string())?;
                 (
-                    state.client.clone(),
+                    client_for(state, follow_redirects),
                     state.config.file_token.clone(),
                     state.config.api_url.clone(),
                 )
@@ -1915,6 +1952,7 @@ async fn helper_fetch(
     };
 
     let status = response.status().as_u16();
+    refuse_redirect(follow_redirects, status)?;
 
     // Collect response headers
     let mut resp_headers = HashMap::new();

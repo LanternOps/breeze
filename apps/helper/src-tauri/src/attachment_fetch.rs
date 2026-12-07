@@ -95,6 +95,8 @@ pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
 /// request is cancelled and not sent again.
 pub(crate) const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
+pub(crate) const ERR_REDIRECT: &str =
+    "Screenshots are sent to and fetched from the configured server address only";
 pub(crate) const ERR_WINDOW: &str = "Screenshots are sent and shown in the main window only";
 pub(crate) const ERR_UPLOAD_ROUTE: &str =
     "Binary request bodies are accepted only for a screenshot upload";
@@ -1039,5 +1041,135 @@ mod tests {
         assert!(crate::retry_after_transport_error(false, true, false));
         assert!(!crate::retry_after_transport_error(false, true, true));
         assert!(!crate::retry_after_transport_error(false, false, false));
+    }
+
+    // --- the binary routes follow no redirect ---
+
+    /// Answers every request with `status` and a `Location` of `location`, counting requests.
+    async fn redirect_server(status: u16, location: String) -> (String, Arc<Mutex<usize>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(Mutex::new(0usize));
+        let count = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = Vec::new();
+                let mut chunk = vec![0u8; 64 * 1024];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                *count.lock().unwrap() += 1;
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        (format!("http://{addr}"), hits)
+    }
+
+    /// The HTTP state as production builds it, for `base`.
+    fn http_state(base: &str) -> crate::HttpClientState {
+        crate::build_http_state(crate::AgentConfigFull {
+            api_url: base.to_string(),
+            file_token: None,
+            agent_id: "agent".to_string(),
+            mtls_cert_pem: None,
+            mtls_key_pem: None,
+        })
+        .expect("the HTTP state builds")
+    }
+
+    /// Send `prepared` the way `helper_fetch` does: with the client it calls
+    /// for, then the redirect check on the answer.
+    async fn send_as_helper_fetch(
+        prepared: crate::PreparedFetch,
+        base: &str,
+    ) -> Result<u16, String> {
+        let state = http_state(base);
+        let client = crate::client_for(&state, prepared.follow_redirects);
+        let follow = prepared.follow_redirects;
+        let url = reqwest::Url::parse(&format!("{base}{}", prepared.relative_path)).unwrap();
+        let response = crate::send_helper_request(
+            client,
+            prepared.method,
+            url,
+            prepared.headers,
+            prepared.body,
+            prepared.timeout,
+            credential_for_path(&prepared.relative_path),
+            &live_principal(),
+            || Ok("brz_device".to_string()),
+        )
+        .await
+        .map_err(|e| match e {
+            crate::HelperSendError::Url(m) | crate::HelperSendError::NoToken(m) => m,
+            crate::HelperSendError::Request { error, .. } => error.to_string(),
+        })?;
+        let status = response.status().as_u16();
+        crate::refuse_redirect(follow, status)?;
+        Ok(status)
+    }
+
+    #[tokio::test]
+    async fn an_upload_answered_with_a_redirect_goes_nowhere_else_and_fails() {
+        for status in [307u16, 302] {
+            let (target, target_seen) = capture_server(201, "application/json", b"{}".to_vec(), false).await;
+            let (base, hits) = redirect_server(status, format!("http://{target}{}", upload_path())).await;
+            let mut request = fetch_request(format!("{base}{}", upload_path()), "POST", &[]);
+            request.body_base64 = Some(STANDARD.encode(b"png"));
+            request.body_content_type = Some("image/png".into());
+            let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
+            assert!(!prepared.follow_redirects);
+            assert_eq!(send_as_helper_fetch(prepared, &base).await, Err(ERR_REDIRECT.to_string()), "{status}");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert_eq!(*hits.lock().unwrap(), 1, "{status}: one request");
+            assert!(target_seen.lock().unwrap().is_empty(), "{status}: nothing reaches the target");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_download_answered_with_a_redirect_is_refused() {
+        let (target, target_seen) = capture_server(200, "image/png", b"png".to_vec(), false).await;
+        let (base, hits) = redirect_server(302, format!("http://{target}{}", download_path())).await;
+        let mut request = fetch_request(format!("{base}{}", download_path()), "GET", &[]);
+        request.response_base64 = Some(true);
+        let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
+        assert!(!prepared.follow_redirects);
+        assert_eq!(send_as_helper_fetch(prepared, &base).await, Err(ERR_REDIRECT.to_string()));
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(*hits.lock().unwrap(), 1);
+        assert!(target_seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_json_call_keeps_the_shared_client() {
+        let (target, target_seen) = capture_server(200, "application/json", b"{}".to_vec(), false).await;
+        let (base, _) = redirect_server(302, format!("http://{target}/api/v1/helper/requests")).await;
+        let request = fetch_request(format!("{base}/api/v1/helper/requests"), "GET", &[]);
+        let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
+        assert!(prepared.follow_redirects);
+        assert_eq!(send_as_helper_fetch(prepared, &base).await, Ok(200));
+        assert_eq!(target_seen.lock().unwrap().len(), 1, "the shared client follows as before");
+    }
+
+    #[test]
+    fn helper_fetch_sends_with_the_client_the_call_needs_and_checks_for_redirects() {
+        let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
+        let f = &lib[lib.find("async fn helper_fetch(").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert_eq!(f.matches("client_for(state, follow_redirects)").count(), 2, "first send and the retry");
+        assert!(!f.contains("state.client.clone()"), "{f}");
+        assert!(f.contains("refuse_redirect(follow_redirects, status)?;"), "{f}");
+        let state = &lib[lib.find("fn build_http_state(").unwrap()..];
+        let state = &state[..state.find("\n}\n").unwrap()];
+        assert!(state.contains("build_no_redirect_client(&cfg)"), "{state}");
+        let ensure = &lib[lib.find("async fn ensure_http_state(").unwrap()..];
+        let ensure = &ensure[..ensure.find("\n}\n").unwrap()];
+        assert!(ensure.contains("build_http_state("), "{ensure}");
     }
 }

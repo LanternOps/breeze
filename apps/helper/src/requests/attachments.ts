@@ -44,6 +44,8 @@ const UPLOAD_CODES: readonly ShotErrorKind[] = [
 ];
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 const PRINCIPAL_UNAVAILABLE = 'principal_unavailable';
+/** Rust's answer when a screenshot route was answered with a redirect (`attachment_fetch::ERR_REDIRECT`). */
+export const REDIRECT_REFUSED = 'Screenshots are sent to and fetched from the configured server address only';
 
 interface RawAnswer {
   status: number;
@@ -203,7 +205,8 @@ export async function uploadScreenshot(requestId: string, image: PreparedImage):
     res = await upload(cfg, requestsUrl(cfg, `/${encodeURIComponent(requestId)}/attachments`), image);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const error: ShotErrorKind = message === PRINCIPAL_UNAVAILABLE ? 'reconnecting' : 'network';
+    const error: ShotErrorKind =
+      message === PRINCIPAL_UNAVAILABLE ? 'reconnecting' : message === REDIRECT_REFUSED ? 'failed' : 'network';
     console.warn(`[assist] requests: screenshot not sent (${error})`);
     return { ok: false, error, retryAt: null, moved: null };
   }

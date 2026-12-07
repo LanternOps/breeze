@@ -918,7 +918,7 @@ async fn fetch_once() -> Outcome {
         let lock = crate::get_http_state_lock();
         let guard = lock.lock().await;
         match guard.as_ref() {
-            Some(state) => (state.unread_client.clone(), state.config.api_url.clone()),
+            Some(state) => (state.no_redirect_client.clone(), state.config.api_url.clone()),
             None => return Outcome::Failed,
         }
     };
