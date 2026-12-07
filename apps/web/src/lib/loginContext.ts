@@ -42,7 +42,10 @@ async function fetchLoginContext(partnerSlug?: string): Promise<{ context: Login
     const res = await fetch(`${apiHost}${path}`, {
       signal: AbortSignal.timeout(4000)
     });
-    if (!res.ok) return { context: EMPTY, ok: false };
+    if (!res.ok) {
+      console.warn(`[login] login-context answered ${res.status}; falling back to stock branding`);
+      return { context: EMPTY, ok: false };
+    }
     const body = (await res.json()) as Partial<LoginContext>;
     return { context: { branding: body.branding ?? null, partnerSso: body.partnerSso ?? null }, ok: true };
   } catch (err) {

@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getLoginContext } from '../../lib/loginContext';
 import type { LoginContext } from '../../lib/loginContext';
@@ -97,6 +98,31 @@ describe('AuthPanelBranding', () => {
     expect(screen.queryByText('10,000+ endpoints')).not.toBeInTheDocument();
     expect((container.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(17, 34, 51)');
     expect(mockedGetLoginContext).not.toHaveBeenCalled();
+  });
+
+  // RTL's render() flushes effects, so it cannot tell a first render from one
+  // corrected by an effect. renderToString is the server render: what the
+  // browser paints before hydration. This is the #13209 flash itself.
+  it('server-renders the partner branding into the HTML (first paint)', () => {
+    const html = renderToString(
+      <AuthPanelBranding
+        tagline="t"
+        ssrBranding={{ logoUrl: 'https://x/logo.png', accentColor: '#112233', headline: 'Acme IT' }}
+      />
+    );
+
+    expect(html).toContain('Acme IT');
+    expect(html).toContain('https://x/logo.png');
+    expect(html).toContain('background-color:#112233');
+    expect(html).not.toContain('10,000+ endpoints');
+    expect(html).not.toContain('Breeze');
+  });
+
+  it('server-renders the stock panel when the server resolved no branding', () => {
+    const html = renderToString(<AuthPanelBranding tagline="t" ssrBranding={null} />);
+
+    expect(html).toContain('10,000+ endpoints');
+    expect(html).toContain('Breeze');
   });
 
   it('renders the stock panel without fetching when the server resolved no branding', async () => {
