@@ -9,6 +9,8 @@ import ChatFileCard, {
 import { productName, useT, useUiContext } from '../../i18n/uiContext';
 import { SafeMarkdownImage, SafeMarkdownLink } from '../../lib/safeMarkdown';
 import { SuggestedPrompts } from '../../assistant/SuggestedPrompts';
+import { RequestProposalCard } from '../../assistant/RequestProposalCard';
+import { useCapabilitiesStore } from '../../shell/capabilitiesStore';
 import { usePartnerName } from '../../shell/identity';
 import { greetingName, useOsAccount } from '../../home/osAccount';
 
@@ -226,9 +228,12 @@ export default function ChatView({
   // username) is the last fallback, while the account is still loading.
   const greetName = greetingName(useOsAccount()) ?? username;
   const partner = usePartnerName();
+  // Request proposals show only while requests are on (the Requests tab's rule).
+  const requestsOn = useCapabilitiesStore((s) => s.server?.requests === 'on');
   const t = useT();
   const uiContext = useUiContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileResolutionMap = useMemo(() => buildFileResolutionMap(messages), [messages]);
   const toolCallStates = useMemo(
     () => buildToolCallStates(messages, isStreaming),
@@ -270,6 +275,16 @@ export default function ChatView({
         )}
 
         {messages.map((msg) => {
+          if (msg.role === 'request_proposal') {
+            return requestsOn && msg.proposalId ? (
+              <RequestProposalCard
+                key={msg.id}
+                proposalId={msg.proposalId}
+                onDismissed={() => composerRef.current?.focus()}
+              />
+            ) : null;
+          }
+
           if (msg.role === 'tool_use') {
             return (
               <ToolCallIndicator
@@ -338,6 +353,7 @@ export default function ChatView({
       {/* Input */}
       <form onSubmit={handleSubmit} className="helper-input-form bg-ws-surface border-ws-border-subtle">
         <textarea
+          ref={composerRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}

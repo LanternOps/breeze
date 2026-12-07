@@ -67,6 +67,8 @@ export interface RequestDraft {
   blocking: boolean | null;
   contactHint: string;
   clientNonce: string;
+  /** The person asked for a person (a draft started from an assistant proposal). */
+  wantsPerson?: boolean;
 }
 
 export interface ReplyDraft {
@@ -100,6 +102,18 @@ export type RequestErrorKind =
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 export type RequestsView = { kind: 'list' } | { kind: 'form' } | { kind: 'thread'; id: string };
+
+/** A request the assistant proposed and the person sent from the chat (#13240 W07). */
+export interface ChatRequestInput {
+  subject: string;
+  text: string;
+  wantsPerson: boolean;
+  /** The chat the request attaches; always the one that produced it. */
+  sessionId: string;
+  clientNonce: string;
+}
+
+export type CreateOutcome = { ok: true; request: RequestSummary } | { ok: false; error: RequestErrorKind };
 
 /** What `helper_fetch` answers for a personal route it sent nothing on (Rust `PRINCIPAL_UNAVAILABLE`). */
 const PRINCIPAL_UNAVAILABLE = 'principal_unavailable';
@@ -229,6 +243,7 @@ function readDraft(): RequestDraft {
     blocking: typeof raw.blocking === 'boolean' ? raw.blocking : null,
     contactHint: typeof raw.contactHint === 'string' ? raw.contactHint.slice(0, CONTACT_HINT_MAX) : '',
     clientNonce: raw.clientNonce,
+    ...(raw.wantsPerson === true ? { wantsPerson: true } : {}),
   };
 }
 
@@ -251,7 +266,13 @@ export function canSend(draft: RequestDraft): boolean {
 
 
 function sameDraft(a: RequestDraft, b: RequestDraft): boolean {
-  return a.text === b.text && a.blocking === b.blocking && a.contactHint === b.contactHint && a.clientNonce === b.clientNonce;
+  return (
+    a.text === b.text &&
+    a.blocking === b.blocking &&
+    a.contactHint === b.contactHint &&
+    a.clientNonce === b.clientNonce &&
+    !!a.wantsPerson === !!b.wantsPerson
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -286,6 +307,12 @@ export interface RequestsState {
   setDraft: (patch: Partial<Omit<RequestDraft, 'clientNonce'>>) => void;
   discardDraft: () => void;
   send: () => Promise<void>;
+  /**
+   * Create a request from the chat with the caller's nonce. Same transport,
+   * timeout and error rules as the form's Send; the caller keeps the text
+   * and nonce on failure and decides what to show.
+   */
+  sendFromChat: (input: ChatRequestInput) => Promise<CreateOutcome>;
   setReplyDraft: (id: string, body: string) => void;
   reply: (id: string) => Promise<void>;
   markRead: (id: string, throughSeq: string) => Promise<void>;
@@ -319,6 +346,19 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
   const putReplyDrafts = (replyDrafts: Record<string, ReplyDraft>) => {
     set({ replyDrafts });
     writeJson(REPLY_DRAFTS_KEY, Object.keys(replyDrafts).length ? replyDrafts : null);
+  };
+
+  /**
+   * The one create path (form and chat): POST, then put the new request at
+   * the top of the list. A nonce the server has seen with other content
+   * answers `nonce_conflict`: the request may already exist.
+   */
+  const create = async (payload: Record<string, unknown>): Promise<CreateOutcome> => {
+    const res = await call<unknown>('', 'POST', payload);
+    if (!res.ok) return { ok: false, error: codeOf(res.body) === 'nonce_conflict' ? 'maybe_sent' : res.error };
+    if (!isSummary(res.body)) return { ok: false, error: 'failed' };
+    upsert(res.body);
+    return { ok: true, request: res.body };
   };
 
   const setReplyState = (id: string, state: ReplyState) =>
@@ -501,16 +541,17 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       if (sending || !canSend(sent)) return;
       set({ sending: true, sendError: null });
       const hint = sent.contactHint.trim();
-      const res = await call<unknown>('', 'POST', {
+      const res = await create({
         entryPoint: 'form',
         text: sent.text.trim(),
         blocking: sent.blocking === true,
         ...(hint ? { contactHint: hint } : {}),
+        ...(sent.wantsPerson ? { wantsPerson: true } : {}),
         clientNonce: sent.clientNonce,
       });
       const current = get().draft;
       const edited = !sameDraft(current, sent);
-      if (!res.ok || !isSummary(res.body)) {
+      if (!res.ok) {
         // The draft and its nonce stay, so sending again cannot make a second
         // request. Text changed meanwhile is new text and gets its own nonce.
         if (edited) {
@@ -518,10 +559,10 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
           set({ draft: kept });
           writeJson(REQUEST_DRAFT_KEY, kept);
         }
-        set({ sending: false, sendError: res.ok ? 'failed' : res.error });
+        set({ sending: false, sendError: res.error });
         return;
       }
-      const request = res.body;
+      const request = res.request;
       if (edited) {
         // What was sent is done; what the person added meanwhile stays.
         const kept = { ...current, clientNonce: newNonce() };
@@ -532,10 +573,19 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         set({ draft: emptyDraft() });
       }
       set({ sending: false });
-      upsert(request);
       // Land in the new thread when the person is still on the form.
       if (get().view.kind === 'form') await get().open(request.id);
     },
+
+    sendFromChat: (input) =>
+      create({
+        entryPoint: 'chat',
+        subject: input.subject.trim(),
+        text: input.text.trim(),
+        wantsPerson: input.wantsPerson,
+        sessionId: input.sessionId,
+        clientNonce: input.clientNonce,
+      }),
 
     setReplyDraft: (id, body) => {
       const current = get().replyDrafts[id];
