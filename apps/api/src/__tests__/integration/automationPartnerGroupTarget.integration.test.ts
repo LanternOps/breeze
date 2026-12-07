@@ -379,4 +379,10 @@ describe('save-time validation in the partner caller\'s own context', () => {
   it('refuses an organization group, steering to all devices or a filter', async () => {
     await expect(validate([f.gOrgA])).resolves.toMatchObject({ ok: false, code: 'INVALID_TARGET', groupIds: [f.gOrgA] });
   });
+
+  it('beside an unknown id, an organization group is checked first and named alone', async () => {
+    const unknownId = randomUUID();
+    await expect(validate([unknownId, f.gOrgA])).resolves.toMatchObject({ ok: false, code: 'INVALID_TARGET', groupIds: [f.gOrgA] });
+    await expect(validate([unknownId])).resolves.toMatchObject({ ok: false, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [unknownId] });
+  });
 });
