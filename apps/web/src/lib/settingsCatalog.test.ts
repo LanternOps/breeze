@@ -117,8 +117,17 @@ describe('settings catalogue (#6220)', () => {
     const hrefs = SETTINGS_CATALOG.map((e) => e.href);
     for (const h of [
       '/settings/roles', '/settings/sso', '/settings/access-reviews', '/settings/enrollment-keys',
-      '/settings/custom-fields', '/settings/variables', '/settings/filters',
+      '/settings/custom-fields', '/settings/variables',
     ]) expect(hrefs).toContain(h);
+  });
+
+  // #13184 W3c: saved filters are device groups now; the settings page is a
+  // permanent redirect to the Device Groups page and has no catalog entry.
+  it('has no Saved Filters entry; /settings/filters redirects to the Device Groups page', () => {
+    expect(SETTINGS_CATALOG.map((e) => e.href)).not.toContain('/settings/filters');
+    expect(SETTINGS_CATALOG.map((e) => e.id)).not.toContain('filters');
+    const page = readFileSync(join(PAGES, 'filters.astro'), 'utf-8');
+    expect(page).toMatch(/Astro\.redirect\(\s*['"]\/devices\/groups['"]\s*,\s*301\s*\)/);
   });
 
   // W04 (#10135): Settings → AI is a hub page, reached from the sidebar only.

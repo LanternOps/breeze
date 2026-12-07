@@ -2548,7 +2548,6 @@ export default function DevicesPage() {
         <DeviceFilterBar
           value={advancedFilter}
           onChange={setAdvancedFilter}
-          showSavedFilters={true}
           collapsible={true}
         />
       )}

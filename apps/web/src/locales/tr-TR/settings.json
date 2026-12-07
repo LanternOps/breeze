@@ -6195,10 +6195,6 @@
     "failedToDeleteRole": "Rol silinemedi",
     "anErrorOccurred": "Bir hata oluştu"
   },
-  "savedFiltersPage": {
-    "savedFilters": "Kayıtlı Filtreler",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Cihazlar için yeniden kullanılabilir filtreler oluşturun ve yönetin. Bu filtreler cihaz listelerinde, dinamik gruplarda ve dağıtım hedeflemede kullanılabilir."
-  },
   "settingsSectionNav": {
     "settingsSection": "Ayarlar bölümü",
     "settingsSections": "Ayarlar bölümleri",
