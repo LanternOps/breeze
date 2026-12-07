@@ -115,7 +115,7 @@ The countdown (30 seconds by default) starts when the prompt is confirmed on scr
 **Session indicator.** While a session runs, a small pill shows who is connected ("*Jordan Lee* is connected") with a live timer.
 
 - On Assist the pill expands to show the technician, their organization, your MSP name and when it started, with **End session** (when your policy allows it) and **Report a problem**.
-- **End session** always asks first ("End this remote session? The technician will be disconnected.") and its default is **Keep session**. Your policy's **Let the user end the session** controls whether it is offered; it is on by default. **Report a problem** opens Assist's Request Support flow with the session filled in.
+- **End session** always asks first ("End this remote session? The technician will be disconnected.") and its default is **Keep session**. Your policy's **Let the user end the session** controls whether it is offered; it is on by default. **Report a problem** opens Assist's request form where [requests are available](/agents/helper/#what-requests-need), and the Assistant tab otherwise.
 - On Windows without Assist, the pill is the native one. It lets clicks through unless End session is allowed, in which case a click asks the same confirmation.
 - **On macOS and Linux without Assist there is no indicator.** The user still gets the start and end notices.
 
@@ -151,6 +151,10 @@ Without Assist in the session (an RDP session on a Windows client edition, a rem
 *Needs the `notice.info` kind and Breeze Assist 0.1.1 for the Assist card.*
 
 Short, one-button cards (**OK**) with a list entry: "Your computer will restart in safe mode", "Remote session ended", and, on macOS, "Permission required" (the agent needs Full Disk Access, Screen Recording or Accessibility; the card has **Open Settings**). Endpoint messages from technicians use the same card style and appear in the same list.
+
+## The Breeze Assist window
+
+Besides these prompts, a person can open Assist from the tray at any time to ask the assistant, send a request to your team, follow their requests and read your replies, or look up the computer's details. Assist never opens its window by itself; a reply from your team is announced by a dot on the tray icon and one notification that names your company and carries no ticket text. What the person sees is on [Your IT team's app](/features/breeze-assist-for-end-users/), and how to set it up on [Breeze Assist](/agents/helper/#the-assist-window).
 
 ## Breeze never asks for your password
 
