@@ -159,6 +159,14 @@ describe('ticket Assist presence', () => {
     expect(await conflict.json()).toEqual(taken);
   });
 
+  it.each(['Microsoft Support', 'P\u0430t', '\u202e'])('joins with an empty public name for a refused or empty display name (%#)', async raw => {
+    auth.user.name = raw;
+    const res = await send('PUT');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ live: { name: '' }, previous: null, expiresInMs: 45000 });
+    expect(join).toHaveBeenCalledWith(ticketId, userId, '', 'join');
+  });
+
   it.each(['?renew=2', '?renew=', '?renew=true', '?renew=1&renew=2'])('validates the literal renew query for %s', async query => {
     expect((await send('PUT', ticketId, query)).status).toBe(400);
     expect(join).not.toHaveBeenCalled();

@@ -47,6 +47,12 @@ function presence(token: string, ticketId: string, method: 'PUT' | 'DELETE', ren
   });
 }
 
+async function expectPresenceExpiry(key: string) {
+  const ttl = await getTestRedis().pttl(key);
+  expect(ttl).toBeGreaterThan(0);
+  expect(ttl).toBeLessThanOrEqual(45000);
+}
+
 describe('technician presence on an Assist ticket', () => {
   it('serves the ticket writer inside their site and returns the common missing response outside their site or org', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
@@ -98,11 +104,13 @@ describe('technician presence on an Assist ticket', () => {
     const redis = getTestRedis();
     const join = await presence(env.token, ticketId, 'PUT');
     expect(join.status).toBe(200);
+    await expectPresenceExpiry(key);
     expect(await join.json()).toEqual({
       live: { name: 'Pat' }, previous: null, expiresInMs: 45000,
     });
     const takeover = await presence(secondToken, ticketId, 'PUT');
     expect(takeover.status).toBe(200);
+    await expectPresenceExpiry(key);
     expect(await takeover.json()).toEqual({
       live: { name: 'Lee' }, previous: { name: 'Pat' }, expiresInMs: 45000,
     });
@@ -129,6 +137,30 @@ describe('technician presence on an Assist ticket', () => {
     expect(await readAssistPresence(ticketId)).toBeNull();
   });
 
+  it('a renewal on an empty ticket sets an expiring presence for an unnamed technician', async () => {
+    const env = await setupTestEnvironment({ userOptions: { name: 'Microsoft Support' } });
+    const { ticketId } = await openRequest(env.partner.id, env.organization.id, env.site.id);
+    const key = `assist:presence:${ticketId}`;
+    const other = randomUUID();
+    const redis = getTestRedis();
+    expect(await redis.exists(key)).toBe(0);
+    const renewal = await presence(env.token, ticketId, 'PUT', true);
+    expect(renewal.status).toBe(200);
+    await expectPresenceExpiry(key);
+    expect(await renewal.json()).toEqual({
+      live: { name: '' }, previous: null, expiresInMs: 45000,
+    });
+    expect(JSON.parse((await redis.get(key))!)).toEqual({ userId: env.user.id, name: '' });
+    expect(await readAssistPresence(ticketId)).toEqual({ name: '' });
+    expect(await setAssistPresence(ticketId, other, 'Pat', 'renew')).toEqual({
+      code: 'presence_taken', live: { name: '' },
+    });
+    expect(await setAssistPresence(ticketId, other, 'Pat', 'join')).toEqual({
+      live: { name: 'Pat' }, previous: { name: '' }, expiresInMs: 45000,
+    });
+    await expectPresenceExpiry(key);
+  });
+
   it('claims malformed Redis entries on both join and renewal', async () => {
     const ticketId = randomUUID();
     const userId = randomUUID();
@@ -139,10 +171,12 @@ describe('technician presence on an Assist ticket', () => {
       for (const raw of ['{', 'null', '{}', JSON.stringify({ userId: 'other', name: 'Lee\u202e' })]) {
         await redis.set(key, raw);
         expect(await setAssistPresence(ticketId, userId, 'Pat', mode)).toEqual(expected);
+        await expectPresenceExpiry(key);
       }
       await redis.del(key);
       await redis.lpush(key, 'malformed');
       expect(await setAssistPresence(ticketId, userId, 'Pat', mode)).toEqual(expected);
+      await expectPresenceExpiry(key);
       expect(await readAssistPresence(ticketId)).toEqual(expected.live);
     }
   });

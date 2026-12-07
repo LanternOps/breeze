@@ -6,7 +6,7 @@ import { assistStaffName } from './staffName';
 const PRESENCE_TTL_SECONDS = 45;
 const storedPresence = z.object({
   userId: z.string().trim().min(1),
-  name: z.string().min(1).refine(name => assistStaffName(name) === name),
+  name: z.string().refine(name => name === '' || assistStaffName(name) === name),
 });
 
 function presenceKey(ticketId: string): string {
@@ -27,7 +27,7 @@ const CLAIM_PRESENCE = String.raw`
       return nil
     end
     local name = row.name
-    if type(name) ~= 'string' or name == '' or name:find('^ ') or name:find(' $') or
+    if type(name) ~= 'string' or name:find('^ ') or name:find(' $') or
        name:find('  ') or name:find('%c') or
        name:find('\194[\128-\159]') or name:find('\226\128[\170-\174]') or name:find('\226\129[\166-\169]') then
       return nil
@@ -67,7 +67,7 @@ export async function setAssistPresence(
     const [status, storedName] = result;
     if (status === 'joined') return { live: { name }, previous: null, expiresInMs };
     if (typeof storedName !== 'string') return null;
-    const holder = { name: assistStaffName(storedName) };
+    const holder = { name: assistStaffName(storedName) ?? '' };
     if (status === 'taken') return { code: 'presence_taken', live: holder };
     if (status === 'renewed') return { live: holder, previous: null, expiresInMs };
     if (status === 'takeover') return { live: { name }, previous: holder, expiresInMs };

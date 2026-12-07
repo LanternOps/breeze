@@ -74,6 +74,12 @@ it('preserves an unnamed reply for the localized thread label', async () => {
   expect((await view())?.messages[0]?.authorName).toBeNull();
 });
 
+it.each(['Microsoft Support', 'P\u0430t', '\u202e'])('serves a staff reply with a refused or empty display name as unnamed (%#)', async authorName => {
+  execute.mockResolvedValue([{ id: 'reply', from: 'staff', authorName, body: 'Reply',
+    attachments: [], createdAt: '2026-12-01' }]);
+  expect((await view())?.messages[0]?.authorName).toBeNull();
+});
+
 it('reads presence only for an owned head with a visible ticket', async () => {
   head.mockResolvedValueOnce(null);
   expect(await view()).toBeNull();
@@ -117,5 +123,12 @@ describe('GET /helper/requests/:id', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ live: null, request, messages: [{ body: 'Hello' }] });
     expect(get).toHaveBeenCalledExactlyOnceWith('assist:presence:ticket');
+  });
+
+  it('shows an unnamed live technician in the thread', async () => {
+    get.mockResolvedValueOnce(JSON.stringify({ userId: 'tech', name: '' }));
+    const response = await app.request('/api/v1/helper/requests/' + request.id);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ live: { name: '' } });
   });
 });

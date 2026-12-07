@@ -58,7 +58,7 @@ ticketAssistPresenceRoutes.put('/:id/assist-presence', staffScope, ticketWrite, 
     throw error;
   }
 
-  const name = assistStaffName(actor.name);
+  const name = assistStaffName(actor.name) ?? '';
   const mode = c.req.valid('query').renew === '1' ? 'renew' : 'join';
   const result = await setAssistPresence(target.ticketId, actor.userId, name, mode);
   if (!result) return unavailable(c);

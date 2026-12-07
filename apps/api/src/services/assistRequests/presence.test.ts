@@ -84,6 +84,18 @@ it('renew claims an empty ticket and a join over self reports no previous techni
   expect(await readAssistPresence(ticket)).toEqual(expected.live);
 });
 
+it('keeps an unnamed holder identifiable through renewals and takeover', async () => {
+  const live = { name: '' };
+  const joined = { live, previous: null, expiresInMs: 45000 };
+  expect(await setAssistPresence(ticket, 'tech-a', '', 'join')).toEqual(joined);
+  expect(JSON.parse((await redis.get(key))!)).toEqual({ userId: 'tech-a', name: '' });
+  expect(await setAssistPresence(ticket, 'tech-a', '', 'renew')).toEqual(joined);
+  expect(await setAssistPresence(ticket, 'tech-b', 'Lee', 'renew')).toEqual({ code: 'presence_taken', live });
+  expect(await setAssistPresence(ticket, 'tech-b', 'Lee', 'join')).toEqual({
+    live: { name: 'Lee' }, previous: live, expiresInMs: 45000,
+  });
+});
+
 it.each(['join', 'renew'] as const)('%s replaces a malformed entry as an empty ticket', async mode => {
   entries.set(key, { value: '{', expires: Date.now() + 1000 });
   expect(await setAssistPresence(ticket, 'tech-a', 'Tess', mode)).toEqual({
