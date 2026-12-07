@@ -3,11 +3,14 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useT, useUiContext } from '../i18n/uiContext';
 import { MessageMarkdown } from '../lib/messageMarkdown';
 import { usePartnerName } from '../shell/identity';
+import { useFollowScroll } from './followScroll';
+import { LiveLine } from './LiveLine';
 import { RequestError } from './RequestError';
 import { REQUEST_TEXT_MAX, useRequestsStore, type RequestMessage } from './requestsStore';
 import { ScreenshotPicker } from './ScreenshotPicker';
 import { MessageShots, ShotNotMoved, ShotProblem, ShotRetry, useWaitUntil } from './ThreadScreenshots';
 import { stateClass, stateLabelKey } from './stateLabel';
+import { useThreadPoll } from './threadPoll';
 import { onWindowShown, windowFocused } from './windowShowing';
 
 /** "10:09" today, else "7 Dec, 10:09", in the session locale. */
@@ -48,6 +51,9 @@ export function RequestThread({ id }: { id: string }) {
   const [visible, setVisible] = useState(isVisible);
   // Bumped when the native window is shown again, to re-run the read check.
   const [shownTick, setShownTick] = useState(0);
+  // Fresh while on screen: every 3 s while a technician is here, else 20 s (W08).
+  useThreadPoll(id);
+  const follow = useFollowScroll(thread?.messages[thread.messages.length - 1]?.id ?? null);
 
   // On screen = this view is mounted and the page is visible (the store adds
   // the native window check when it acknowledges).
@@ -127,7 +133,14 @@ export function RequestThread({ id }: { id: string }) {
         </h2>
         <span className={stateClass(request.state)}>{t(stateLabelKey(request.state))}</span>
       </header>
-      <div className="ws-request-log" role="log" aria-label={request.subject} data-testid="request-thread">
+      <div
+        className="ws-request-log"
+        role="log"
+        aria-label={request.subject}
+        data-testid="request-thread"
+        ref={follow.ref}
+        onScroll={follow.onScroll}
+      >
         {opening && (
           <>
             <p className="ws-request-sys">
@@ -143,6 +156,22 @@ export function RequestThread({ id }: { id: string }) {
         {threadError === 'moved' && <RequestError kind="moved" />}
         <ShotRetry id={request.id} />
       </div>
+      {follow.cue && (
+        <button
+          type="button"
+          className="ws-request-new-message"
+          onClick={(e) => {
+            // The cue goes away: keep a keyboard user in the reply box rather than on the page.
+            const reply = e.currentTarget.closest('section')?.querySelector<HTMLElement>('textarea');
+            const hadFocus = document.activeElement === e.currentTarget;
+            follow.toBottom();
+            if (hadFocus) reply?.focus({ preventScroll: true });
+          }}
+        >
+          {t('requests.thread.newMessage')}
+        </button>
+      )}
+      <LiveLine live={thread.live ?? null} closed={request.state === 'done'} />
       <ShotNotMoved id={request.id} />
       <ReplyBox id={request.id} />
     </section>
