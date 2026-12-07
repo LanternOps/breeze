@@ -2336,6 +2336,11 @@ pub fn run() {
                 let mut last_first_run_notice = config.first_run_notice;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    // The partner's tray icon gives way to the Breeze icon once
+                    // the agent connection has been away for five minutes.
+                    if let Some(prompts) = reload_handle.try_state::<std::sync::Arc<crate::ipc::prompt::PromptBridge>>() {
+                        prompts.lapse_tray_icon(std::time::Instant::now());
+                    }
                     let new_config = load_helper_config();
                     // The first-run notice follows the setting: turned on while
                     // Assist runs, it is raised now (still once per account).
@@ -3522,6 +3527,8 @@ mod tests {
         let lib = prod_of(include_str!("lib.rs"));
         let setup = &lib[lib.find("let prompts = std::sync::Arc::new(crate::ipc::prompt::PromptBridge::default());").unwrap()..];
         let setup = &setup[..setup.find("app.manage(prompts.clone());").unwrap()];
+        // Code only: a name in a comment does not count as wiring.
+        let setup: String = setup.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n");
         assert!(setup.contains("set_identity_notifier(") && setup.contains("publish_prompt_identity("));
         // ... and its tray-icon notifier to the tray (#13240 W03).
         assert!(setup.contains("set_tray_icon_notifier(") && setup.contains("tray_icon::apply_tray_icon("));

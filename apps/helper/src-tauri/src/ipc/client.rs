@@ -302,6 +302,7 @@ pub struct DesktopCtx {
 /// The testable core — generic over any duplex byte stream so tests can drive a
 /// fake broker over [`tokio::io::duplex`]. Taking the identity explicitly lets
 /// tests avoid relying on process-global state.
+#[cfg(test)]
 pub async fn run_session_with_identity<S>(
     stream: S,
     token: &HelperToken,

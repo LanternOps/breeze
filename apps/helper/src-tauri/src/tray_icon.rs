@@ -10,12 +10,24 @@
 //!   4. the PNG signature is present;
 //!   5. IHDR declares a square image, each side 64-1,024 px.
 //!
-//! Only then does it decode, with explicit limits: the decoder may allocate no
-//! more than a 1,024 x 1,024 RGBA image needs. Any refusal restores the Breeze
-//! icon (`icons/icon.png`, as a template image) and logs one line naming the
-//! step, never the bytes. Steps 1-3 run when the sync frame arrives
-//! ([`verify_frame`]); steps 4-5 and the decode run when the icon is applied
-//! ([`decode_png`]), so every path to the tray passes both.
+//! Only then does it decode. The output buffer is at most what a 1,024 x 1,024
+//! RGBA image needs (4 MiB), and `png::Limits` holds the decoder's own
+//! accounted buffers (line buffer, ancillary chunks, ICC profile, text) to the
+//! same 4 MiB. The decoder's unfiltering window and inflate state are outside
+//! that accounting; they are a few rows of a 1,024 px image. Any refusal
+//! restores the Breeze icon (`icons/icon.png`, as a template image) and logs
+//! one line naming the step, never the bytes. Steps 1-3 run when the sync
+//! frame arrives ([`verify_frame`]); steps 4-5 and the decode run when the
+//! icon is applied ([`decode_png`]), so every path to the tray passes both.
+//!
+//! Applying runs on the main thread ([`apply_tray_icon`] schedules it and
+//! returns), in sync order: [`TrayIconQueue`] numbers each change and the main
+//! thread applies a change only while it is the latest, so two syncs in a row
+//! always end on the later one. An icon equal to the one last requested is not
+//! decoded or set again.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
@@ -36,6 +48,75 @@ const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// The tray's id (tauri.conf.json `app.trayIcon`, the only tray).
 const TRAY_ID: &str = "main";
+
+/// How long the agent connection may be away, continuously, before the tray
+/// goes back to the Breeze icon. Longer than an agent restart or upgrade, so
+/// those keep the partner's icon.
+pub const TRAY_ICON_AWAY_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// Whether the partner icon gives way to the Breeze icon: the connection has
+/// been away since `away_since` (`None` = connected) for the whole limit.
+pub fn tray_icon_lapsed(away_since: Option<Instant>, now: Instant) -> bool {
+    away_since.is_some_and(|since| now.saturating_duration_since(since) >= TRAY_ICON_AWAY_LIMIT)
+}
+
+/// What the tray shows: the PNG's SHA-256, or `None` for the Breeze icon.
+pub type IconKey = Option<[u8; 32]>;
+
+pub fn icon_key(png: Option<&[u8]>) -> IconKey {
+    use sha2::{Digest, Sha256};
+    png.map(|p| Sha256::digest(p).into())
+}
+
+/// Numbers tray icon changes in the order they are requested and skips a
+/// request for the icon already requested last.
+#[derive(Debug)]
+pub struct TrayIconQueue {
+    latest: u64,
+    /// The icon last requested; `None` when it is not known to be on the
+    /// tray (a change could not be scheduled), so the next request applies.
+    requested: Option<IconKey>,
+}
+
+impl Default for TrayIconQueue {
+    /// The tray starts on the Breeze icon (tauri.conf.json `app.trayIcon`).
+    fn default() -> Self {
+        Self { latest: 0, requested: Some(None) }
+    }
+}
+
+impl TrayIconQueue {
+    /// The ticket for a change to `key`, or `None` when `key` is what was
+    /// requested last (nothing to decode or set).
+    pub fn request(&mut self, key: IconKey) -> Option<u64> {
+        if self.requested == Some(key) {
+            return None;
+        }
+        self.requested = Some(key);
+        self.latest += 1;
+        Some(self.latest)
+    }
+
+    /// Whether `ticket` is still the latest change: only then is it applied.
+    pub fn is_current(&self, ticket: u64) -> bool {
+        ticket == self.latest
+    }
+
+    /// The change for `ticket` did not reach the tray: the next request
+    /// applies whatever it asks for.
+    pub fn unknown(&mut self, ticket: u64) {
+        if self.is_current(ticket) {
+            self.requested = None;
+        }
+    }
+}
+
+/// One tray per process: its change queue.
+static QUEUE: Mutex<TrayIconQueue> = Mutex::new(TrayIconQueue { latest: 0, requested: Some(None) });
+
+fn queue() -> std::sync::MutexGuard<'static, TrayIconQueue> {
+    QUEUE.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 /// Why an icon was refused. The log line names the variant, never the bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,16 +224,17 @@ pub fn decode_png(png: &[u8]) -> Result<TrayImage, Refusal> {
 
 /// The icon the tray shows for a frame's `trayIcon`: `None` (absent, or any
 /// refusal) is the Breeze icon.
-pub fn icon_for_frame(icon: Option<&PromptTrayIcon>) -> Option<TrayImage> {
+#[cfg(test)]
+fn icon_for_frame(icon: Option<&PromptTrayIcon>) -> Option<TrayImage> {
     let png = icon.map(verify_frame)?.ok()?;
     decode_png(&png).ok()
 }
 
-/// Set the tray icon: a custom icon in full colour, or (`None`, or a PNG that
-/// fails [`decode_png`]) the Breeze icon as a template image, so macOS tints
-/// it for a light or dark menu bar.
-pub fn apply_tray_icon(app: &AppHandle, png: Option<&[u8]>) {
-    let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
+/// The image to set and its template flag: a custom icon in full colour
+/// (`false`), or, for `None` or a PNG that fails [`decode_png`], the Breeze
+/// icon as a template image (`true`), so macOS tints it for a light or dark
+/// menu bar.
+fn tray_image(png: Option<&[u8]>) -> (tauri::image::Image<'static>, bool) {
     let custom = png.and_then(|p| match decode_png(p) {
         Ok(img) => Some(img),
         Err(why) => {
@@ -160,16 +242,32 @@ pub fn apply_tray_icon(app: &AppHandle, png: Option<&[u8]>) {
             None
         }
     });
-    let result = match custom {
-        Some(img) => tray
-            .set_icon(Some(tauri::image::Image::new_owned(img.rgba, img.side, img.side)))
-            .and_then(|_| tray.set_icon_as_template(false)),
-        None => tray
-            .set_icon(Some(tauri::include_image!("icons/icon.png")))
-            .and_then(|_| tray.set_icon_as_template(true)),
-    };
-    if let Err(e) = result {
-        eprintln!("[helper] Failed to set the tray icon: {e}");
+    match custom {
+        Some(img) => (tauri::image::Image::new_owned(img.rgba, img.side, img.side), false),
+        None => (tauri::include_image!("icons/icon.png"), true),
+    }
+}
+
+/// Set the tray icon to `png` (`None` = the Breeze icon). Returns at once: the
+/// decode and the set run on the main thread, in request order, and only the
+/// latest request is applied. An unchanged icon is skipped.
+pub fn apply_tray_icon(app: &AppHandle, png: Option<&[u8]>) {
+    let Some(ticket) = queue().request(icon_key(png)) else { return };
+    let png = png.map(<[u8]>::to_vec);
+    let handle = app.clone();
+    let scheduled = app.run_on_main_thread(move || {
+        if !queue().is_current(ticket) {
+            return;
+        }
+        let Some(tray) = handle.tray_by_id(TRAY_ID) else { return };
+        let (image, template) = tray_image(png.as_deref());
+        if let Err(e) = tray.set_icon_with_as_template(Some(image), template) {
+            eprintln!("[helper] Failed to set the tray icon: {e}");
+        }
+    });
+    if let Err(e) = scheduled {
+        queue().unknown(ticket);
+        eprintln!("[helper] Failed to schedule the tray icon: {e}");
     }
 }
 
@@ -372,9 +470,14 @@ mod tests {
     }
 
     /// No other code sets the tray icon: the chat badge and the menu rebuilds
-    /// leave it as the last sync set it (custom or Breeze).
+    /// leave it as the last sync set it (custom or Breeze). This module sets
+    /// the image and the template flag in one call.
     #[test]
     fn only_this_module_sets_the_tray_icon() {
+        let own = include_str!("tray_icon.rs");
+        let own = own.split("\nmod tests {").next().unwrap();
+        assert!(own.contains(".set_icon_with_as_template("), "the icon and its template flag change together");
+        assert!(!own.contains(".set_icon(") && !own.contains(".set_icon_as_template("));
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut stack = vec![src];
         while let Some(dir) = stack.pop() {
@@ -384,11 +487,197 @@ mod tests {
                     stack.push(path);
                 } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("tray_icon.rs") {
                     let text = std::fs::read_to_string(&path).unwrap();
-                    for needle in [".set_icon(", ".set_icon_as_template(", "icon_as_template("] {
+                    for needle in [".set_icon(", "set_icon_with_as_template(", "as_template("] {
                         assert!(!text.contains(needle), "{} calls {needle}", path.display());
                     }
                 }
             }
         }
     }
+
+    // --- PNG building blocks for hand-made files -------------------------
+
+    fn chunk(ty: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut c = (data.len() as u32).to_be_bytes().to_vec();
+        c.extend_from_slice(ty);
+        c.extend_from_slice(data);
+        let mut t = ty.to_vec();
+        t.extend_from_slice(data);
+        c.extend_from_slice(&crc32(&t).to_be_bytes());
+        c
+    }
+
+    fn ihdr(w: u32, h: u32, depth: u8, color: u8, interlace: u8) -> Vec<u8> {
+        let mut d = w.to_be_bytes().to_vec();
+        d.extend_from_slice(&h.to_be_bytes());
+        d.extend_from_slice(&[depth, color, 0, 0, interlace]);
+        chunk(b"IHDR", &d)
+    }
+
+    /// A zlib stream of stored (uncompressed) deflate blocks.
+    fn zlib_stored(raw: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x78, 0x01];
+        let blocks: Vec<&[u8]> = if raw.is_empty() { vec![&[][..]] } else { raw.chunks(65_535).collect() };
+        for (i, block) in blocks.iter().enumerate() {
+            out.push(u8::from(i + 1 == blocks.len()));
+            let len = block.len() as u16;
+            out.extend(len.to_le_bytes());
+            out.extend((!len).to_le_bytes());
+            out.extend_from_slice(block);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in raw {
+            a = (a + u32::from(x)) % 65_521;
+            b = (b + a) % 65_521;
+        }
+        out.extend(((b << 16) | a).to_be_bytes());
+        out
+    }
+
+    fn build(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut p = PNG_SIGNATURE.to_vec();
+        for c in chunks {
+            p.extend_from_slice(c);
+        }
+        p
+    }
+
+    /// `rows` scanlines of `row_bytes` bytes, filter type 0, every byte `fill`.
+    fn rows(row_bytes: usize, rows: usize, fill: u8) -> Vec<u8> {
+        let mut v = Vec::with_capacity((row_bytes + 1) * rows);
+        for _ in 0..rows {
+            v.push(0);
+            v.extend(std::iter::repeat_n(fill, row_bytes));
+        }
+        v
+    }
+
+    fn png_with(header: Vec<u8>, before_idat: Vec<Vec<u8>>, raw: &[u8]) -> Vec<u8> {
+        let mut c = vec![header];
+        c.extend(before_idat);
+        c.push(chunk(b"IDAT", &zlib_stored(raw)));
+        c.push(chunk(b"IEND", &[]));
+        build(&c)
+    }
+
+    fn plain_64(before_idat: Vec<Vec<u8>>) -> Vec<u8> {
+        png_with(ihdr(64, 64, 8, 6, 0), before_idat, &rows(256, 64, 0x40))
+    }
+
+    #[test]
+    fn tray_icon_accepts_palette_16_bit_interlaced_and_low_bit_gray() {
+        // Palette without tRNS: opaque.
+        let palette = png_with(
+            ihdr(64, 64, 8, 3, 0),
+            vec![chunk(b"PLTE", &[10, 20, 30, 40, 50, 60])],
+            &rows(64, 64, 1),
+        );
+        assert_eq!(decode_png(&palette).map(|i| i.rgba[..4].to_vec()), Ok(vec![40, 50, 60, 0xFF]));
+        // Palette with tRNS: alpha from tRNS.
+        let trns = png_with(
+            ihdr(64, 64, 8, 3, 0),
+            vec![chunk(b"PLTE", &[10, 20, 30, 40, 50, 60]), chunk(b"tRNS", &[0x80, 0x20])],
+            &rows(64, 64, 1),
+        );
+        assert_eq!(decode_png(&trns).map(|i| i.rgba[..4].to_vec()), Ok(vec![40, 50, 60, 0x20]));
+        // 16 bits per channel, stripped to 8.
+        let rgba16 = png_with(ihdr(64, 64, 16, 6, 0), vec![], &rows(512, 64, 0xAB));
+        assert_eq!(decode_png(&rgba16).map(|i| (i.side, i.rgba[..4].to_vec())), Ok((64, vec![0xAB; 4])));
+        // 1-, 2- and 4-bit gray, expanded to 8 bits.
+        for (depth, row_bytes) in [(1u8, 8usize), (2, 16), (4, 32)] {
+            let gray = png_with(ihdr(64, 64, depth, 0, 0), vec![], &rows(row_bytes, 64, 0xFF));
+            let img = decode_png(&gray).unwrap_or_else(|e| panic!("{depth}-bit gray: {e:?}"));
+            assert_eq!(&img.rgba[..4], &[0xFF, 0xFF, 0xFF, 0xFF], "{depth}-bit gray");
+        }
+        // Adam7 interlaced 8-bit gray.
+        let mut raw = Vec::new();
+        for (x0, y0, dx, dy) in [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)] {
+            let (w, h) = ((64usize - x0).div_ceil(dx), (64usize - y0).div_ceil(dy));
+            raw.extend(rows(w, h, 0x33));
+        }
+        let interlaced = png_with(ihdr(64, 64, 8, 0, 1), vec![], &raw);
+        let img = decode_png(&interlaced).expect("an interlaced PNG is accepted");
+        assert!(img.rgba.chunks_exact(4).all(|p| p == [0x33, 0x33, 0x33, 0xFF]));
+    }
+
+    #[test]
+    fn tray_icon_refuses_a_second_ihdr_and_an_apng_frame_larger_than_ihdr() {
+        assert!(decode_png(&plain_64(vec![])).is_ok(), "the base file is valid");
+        assert_eq!(decode_png(&plain_64(vec![ihdr(2048, 2048, 8, 6, 0)])), Err(Refusal::Decode));
+        let actl = [1u32.to_be_bytes(), 0u32.to_be_bytes()].concat();
+        let fctl = |side: u32| {
+            let mut f = 0u32.to_be_bytes().to_vec();
+            f.extend(side.to_be_bytes());
+            f.extend(side.to_be_bytes());
+            f.extend([0u8; 8]);
+            f.extend([0, 1, 0, 1, 0, 0]);
+            f
+        };
+        assert!(decode_png(&plain_64(vec![chunk(b"acTL", &actl), chunk(b"fcTL", &fctl(64))])).is_ok(), "a matching APNG frame");
+        assert_eq!(decode_png(&plain_64(vec![chunk(b"acTL", &actl), chunk(b"fcTL", &fctl(1024))])), Err(Refusal::Decode));
+    }
+
+    /// The decoder's own buffers are held to [`MAX_RGBA_BYTES`]: an ancillary
+    /// chunk larger than that is refused, one well under it is not. (With the
+    /// crate's default limit of 64 MiB the large chunk would be read in.)
+    #[test]
+    fn tray_icon_decoder_limits_bound_ancillary_chunks() {
+        let text = |len: usize| {
+            let mut t = b"k\0".to_vec();
+            t.extend(std::iter::repeat_n(b'a', len));
+            chunk(b"tEXt", &t)
+        };
+        assert!(decode_png(&plain_64(vec![text(64 * 1024)])).is_ok());
+        assert_eq!(decode_png(&plain_64(vec![text(MAX_RGBA_BYTES + 1024 * 1024)])), Err(Refusal::Decode));
+    }
+
+    #[test]
+    fn tray_image_sets_the_template_flag_for_the_breeze_icon_only() {
+        let (custom, template) = tray_image(Some(&rgba_png(64)));
+        assert!(!template, "a partner icon is drawn in its own colours");
+        assert_eq!((custom.width(), custom.height()), (64, 64));
+        let (breeze, template) = tray_image(None);
+        assert!(template, "the Breeze icon is a template image");
+        assert_eq!((breeze.width(), breeze.height()), (512, 512));
+        let (refused, template) = tray_image(Some(b"not a png"));
+        assert!(template);
+        assert_eq!(refused.rgba(), breeze.rgba(), "a refused icon falls back to the Breeze icon");
+    }
+
+    #[test]
+    fn tray_icon_queue_orders_and_skips_unchanged_icons() {
+        let a = rgba_png(64);
+        let b = rgba_png(65);
+        let mut q = TrayIconQueue::default();
+        assert_eq!(q.request(icon_key(None)), None, "none -> none: the tray starts on the Breeze icon");
+        let first = q.request(icon_key(Some(&a))).expect("a new icon is applied");
+        assert_eq!(q.request(icon_key(Some(&a))), None, "the same sha is not applied twice");
+        let second = q.request(icon_key(Some(&b))).expect("a different icon is applied");
+        assert!(second > first);
+        // Whatever order the main thread runs them in, only the later one applies.
+        assert!(!q.is_current(first));
+        assert!(q.is_current(second));
+        let third = q.request(icon_key(None)).expect("back to the Breeze icon");
+        assert!(!q.is_current(second) && q.is_current(third));
+        // A change that could not be scheduled is retried by the next request.
+        q.unknown(third);
+        assert!(q.request(icon_key(None)).is_some());
+        assert_eq!(icon_key(Some(&a)), icon_key(Some(&a.clone())));
+        assert_ne!(icon_key(Some(&a)), icon_key(None));
+    }
+
+    #[test]
+    fn tray_icon_lapses_after_five_minutes_away() {
+        let t0 = std::time::Instant::now();
+        let at = |secs: u64| t0 + std::time::Duration::from_secs(secs);
+        assert_eq!(TRAY_ICON_AWAY_LIMIT, std::time::Duration::from_secs(300));
+        // (away since, now) -> restore the Breeze icon?
+        assert!(!tray_icon_lapsed(None, at(10_000)), "connected");
+        assert!(!tray_icon_lapsed(Some(t0), t0), "just disconnected");
+        assert!(!tray_icon_lapsed(Some(t0), at(299)), "a short disconnect keeps the icon");
+        assert!(tray_icon_lapsed(Some(t0), at(300)), "five continuous minutes away");
+        assert!(tray_icon_lapsed(Some(t0), at(3_600)));
+        assert!(!tray_icon_lapsed(Some(at(200)), at(400)), "the clock restarts at each disconnect");
+    }
+
 }
