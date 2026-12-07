@@ -2,33 +2,16 @@ import type { AssistReply, AssistRequestSummary } from '@breeze/shared';
 import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
 import { and, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
-import { assistRequests, ticketComments, tickets } from '../../db/schema';
+import { assistRequests, ticketAttachments, ticketComments, tickets } from '../../db/schema';
+import { sqlUuidArray } from '../../db/sqlValues';
 import { emitTicketEvent, type TicketEventInput } from '../ticketEvents';
 import { isMergedTombstone } from '../ticketMerge/errors';
-import { lockTicketForWrite } from '../ticketRowLock';
+import { owned, lockOwnedRequest, lookupTicket, movedRequest } from './ownedTicket';
 import { changeTicketStatus, TicketServiceError, type PendingTicketCreateAudit, writeTicketCommentedOutbox } from '../ticketService';
-import { assistDeviceBinding, ownedRequestConditions, readAssistDeviceBinding, resolveOwnedRequestHead, type RequestDevice, type RequestPrincipal } from './access';
+import { assistDeviceBinding, ownedRequestConditions, readAssistDeviceBinding, type RequestDevice, type RequestPrincipal } from './access';
 import { insertAssistRequest, lockRequestNonce } from './create';
 import { assistDisplayName, assistTicketActor } from './displayName';
 import { getOwnedRequestSummary } from './list';
-
-function owned(device: RequestDevice, principal: RequestPrincipal, id: string) {
-  return and(ownedRequestConditions(device, principal), eq(assistRequests.id, id));
-}
-
-async function lookupTicket(device: RequestDevice, principal: RequestPrincipal, id: string) {
-  const [row] = await db.select({ ticketId: assistRequests.ticketId }).from(assistRequests)
-    .where(owned(device, principal, id)).limit(1);
-  return row?.ticketId;
-}
-
-async function lockOwnedRequest(device: RequestDevice, principal: RequestPrincipal, id: string, ticketId: string) {
-  const ticket = await lockTicketForWrite(db, ticketId);
-  if (!ticket || ticket.deletedAt || ticket.orgId !== device.orgId) return null;
-  const [row] = await db.select().from(assistRequests)
-    .where(and(owned(device, principal, id), eq(assistRequests.ticketId, ticketId))).for('update');
-  return row && { ticket, row };
-}
 
 export async function readAssistRequest(device: RequestDevice, principal: RequestPrincipal, id: string, through: string,
   inHelper: <T>(fn: () => Promise<T>) => Promise<T> = fn => fn()) {
@@ -51,15 +34,45 @@ export async function readAssistRequest(device: RequestDevice, principal: Reques
   });
 }
 
-async function movedRequest(device: RequestDevice, principal: RequestPrincipal, id: string) {
-  const head = await resolveOwnedRequestHead(device, principal, id);
-  if (!head || head === id) return null;
-  const request = await getOwnedRequestSummary(device, principal, head);
-  return request && { code: 'request_moved' as const, request };
-}
-
 type ReplyBody = { comment: { id: string } } | { request: AssistRequestSummary } | { code: 'attachments_unavailable' | 'nonce_conflict' | 'service_management_off' };
 type ReplyResult = { status: 200 | 201 | 400 | 409; body: ReplyBody; audit?: PendingTicketCreateAudit; event?: TicketEventInput };
+
+type UploadSource = Pick<typeof assistRequests.$inferSelect, 'id' | 'orgId' | 'ticketId'>;
+
+export function pendingReplyAttachments(ids: string[], source: UploadSource) {
+  return and(
+    sql`${ticketAttachments.id} = ANY(${sqlUuidArray(ids)})`,
+    eq(ticketAttachments.assistRequestId, source.id),
+    eq(ticketAttachments.ticketId, source.ticketId),
+    eq(ticketAttachments.orgId, source.orgId),
+    isNull(ticketAttachments.commentId),
+  )!;
+}
+
+class AttachmentsUnavailable extends Error {}
+
+async function insertReplyComment(
+  source: UploadSource, ticket: { id: string; partnerId: string | null }, principal: RequestPrincipal, input: AssistReply,
+) {
+  const ticketId = ticket.id;
+  const orgId = source.orgId;
+  const [comment] = await db.insert(ticketComments).values({
+    ticketId, authorName: assistDisplayName(principal.displayUsername), authorType: 'assist', isPublic: true,
+    originPrincipalKind: 'user', content: input.body, clientNonce: input.clientNonce,
+  }).returning({ id: ticketComments.id });
+  if (!comment) throw new Error('Assist reply insert returned no comment');
+  if (input.attachmentIds.length) {
+    // A continuation claims from its source ticket and publishes on its own comment.
+    const claimed = await db.update(ticketAttachments).set({ ticketId, commentId: comment.id, attachedAt: sql`now()` })
+      .where(pendingReplyAttachments(input.attachmentIds, source)).returning({ id: ticketAttachments.id });
+    if (claimed.length !== input.attachmentIds.length) throw new AttachmentsUnavailable();
+  }
+  await writeTicketCommentedOutbox({ ticketId, orgId, commentId: comment.id, isPublic: true,
+    originPrincipalKind: 'user', originPrincipalId: null });
+  const event: TicketEventInput = { type: 'ticket.commented', ticketId, orgId, partnerId: ticket.partnerId,
+    actorUserId: null, payload: { commentId: comment.id, inbound: true, isPublic: true } };
+  return { comment, event };
+}
 
 async function writeReply(
   device: RequestDevice, principal: RequestPrincipal, id: string, ticketId: string, input: AssistReply,
@@ -70,7 +83,6 @@ async function writeReply(
   const { ticket, row } = locked;
   if (isMergedTombstone(ticket)) return row.foldedIntoRequestId ? { continuationId: null } : null;
   if (row.foldedIntoRequestId) return { continuationId: row.foldedIntoRequestId };
-  if (input.attachmentIds.length) return { status: 400, body: { code: 'attachments_unavailable' } };
   const byNonce = and(eq(ticketComments.ticketId, ticket.id), eq(ticketComments.clientNonce, input.clientNonce),
     eq(ticketComments.authorType, 'assist'));
   const existing = async () => {
@@ -85,14 +97,25 @@ async function writeReply(
       return { status: 409, body: { code: 'nonce_conflict' } };
     }
     try {
-      const { request, audit } = await withDbTransaction(async () => {
+      return await withDbTransaction(async () => {
+        const subject = input.body ? undefined : (await getOwnedRequestSummary(device, principal, id))?.subject;
         const continuation = await insertAssistRequest(device, principal, {
-          entryPoint: 'form', text: input.body, blocking: row.blocking, wantsPerson: row.wantsPerson, clientNonce: input.clientNonce,
+          entryPoint: 'form', text: input.body, subject, blocking: row.blocking, wantsPerson: row.wantsPerson,
+          clientNonce: input.clientNonce,
         }, ticket.id);
         await db.update(assistRequests).set({ foldedIntoRequestId: continuation.request.id }).where(owned(device, principal, id));
-        return continuation;
+        let request = continuation.request;
+        let event: TicketEventInput | undefined;
+        if (input.attachmentIds.length) {
+          const posted = await insertReplyComment(row, { id: continuation.ticketId, partnerId: ticket.partnerId },
+            principal, { ...input, body: '' });
+          event = posted.event;
+          const summary = await getOwnedRequestSummary(device, principal, request.id);
+          if (!summary) throw new Error('Created Assist continuation is missing');
+          request = summary;
+        }
+        return { status: 201 as const, body: { request }, audit: continuation.audit, event };
       });
-      return { status: 201, body: { request }, audit };
     } catch (error) {
       if (error instanceof TicketServiceError && error.code === 'service_management_off') {
         return { status: 409, body: { code: 'service_management_off' } };
@@ -102,25 +125,19 @@ async function writeReply(
     }
   }
 
-  const actor = assistTicketActor(principal.displayUsername);
-  let comment: { id: string } | undefined;
+  let posted: Awaited<ReturnType<typeof insertReplyComment>>;
   try {
-    [comment] = await withDbTransaction(() => db.insert(ticketComments).values({
-      ticketId, authorName: assistDisplayName(principal.displayUsername), authorType: 'assist', isPublic: true, originPrincipalKind: 'user',
-      content: input.body, clientNonce: input.clientNonce,
-    }).returning({ id: ticketComments.id }));
+    posted = await withDbTransaction(() => insertReplyComment(row, ticket, principal, input));
   } catch (error) {
     if (!isPgUniqueViolation(error, 'ticket_comments_client_nonce_uq')) throw error;
     const replay = await existing();
     if (replay) return replay;
     throw error;
   }
-  if (!comment) throw new Error('Assist reply insert returned no comment');
-  await writeTicketCommentedOutbox({ ticketId, orgId: ticket.orgId, commentId: comment.id, isPublic: true,
-    originPrincipalKind: 'user', originPrincipalId: null });
-  if (ticket.status === 'resolved') await changeTicketStatus(ticketId, { status: 'open' }, {}, actor);
-  return { status: 201, body: { comment }, event: { type: 'ticket.commented', ticketId, orgId: ticket.orgId,
-    partnerId: ticket.partnerId, actorUserId: null, payload: { commentId: comment.id, inbound: true, isPublic: true } } };
+  if (ticket.status === 'resolved') {
+    await changeTicketStatus(ticketId, { status: 'open' }, {}, assistTicketActor(principal.displayUsername));
+  }
+  return { status: 201, body: { comment: posted.comment }, event: posted.event };
 }
 
 /** Closed continuations retain comments on the source. A merge moves them and records the original ticket ID. */
@@ -141,7 +158,13 @@ export async function replyToAssistRequest(device: RequestDevice, principal: Req
   inHelper: <T>(fn: () => Promise<T>) => Promise<T> = fn => fn()) {
   const ticketId = await inHelper(() => lookupTicket(device, principal, id));
   if (!ticketId) return null;
-  const result = await runOutsideDbContext(() => withSystemDbAccessContext(() => writeReply(device, principal, id, ticketId, input)));
+  let result: Awaited<ReturnType<typeof writeReply>>;
+  try {
+    result = await runOutsideDbContext(() => withSystemDbAccessContext(() => writeReply(device, principal, id, ticketId, input)));
+  } catch (error) {
+    if (error instanceof AttachmentsUnavailable) return { status: 400 as const, body: { code: 'attachments_unavailable' as const } };
+    throw error;
+  }
   if (!result) return null;
   if ('continuationId' in result) {
     return inHelper(async () => {

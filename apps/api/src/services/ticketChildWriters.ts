@@ -93,7 +93,7 @@ export const TICKET_LOCK_PRIMITIVES = ['lockTicketForWrite', 'lockTicketsForWrit
  * wrapper here can never stand in for a lock.
  */
 export const TICKET_LOCK_WRAPPERS: Record<string, string> = {
-  'services/assistRequests/reply.ts::lockOwnedRequest':
+  'services/assistRequests/ownedTicket.ts::lockOwnedRequest':
     'locks the ticket before checking the request owner and locking its row',
   'services/ticketApproval/decisions.ts::lockRequestScope':
     '#4617 approval decision order: org SHARE, the ticket via lockTicketForWrite (SKIP LOCKED for the sweep), then the request',
@@ -195,7 +195,11 @@ const PRE = (tables: readonly TicketChildTable[], extra: Partial<TicketChildWrit
 export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/assistRequests/create.ts::insertAssistRequest': TF(['assist_requests']),
   'services/assistRequests/activity.ts::noteAssistStaffActivity': TF(['assist_requests'], { lockHeldByCaller: true }),
-  'services/assistRequests/reply.ts::writeReply': TF(['assist_requests', 'ticket_comments'], { assistActivity: 'none' }),
+  'services/assistRequests/attachments.ts::uploadAssistAttachment': TF(['ticket_attachments']),
+  'services/assistRequests/reply.ts::writeReply': TF(['assist_requests']),
+  'services/assistRequests/reply.ts::insertReplyComment': TF(['ticket_comments', 'ticket_attachments'], {
+    assistActivity: 'none', lockHeldByCaller: true,
+  }),
   'services/assistRequests/reply.ts::readAssistRequest': {
     tables: ['assist_requests'], lock: 'maintenance', tombstoneGuard: false,
     reason: 'Updates only the owned, active request cursor. Its ticket visibility check is a plain read, and the transaction then ends.',

@@ -741,7 +741,8 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/client-ai\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/helper\/chat\/sessions\/[^/]+\/messages\/?$/ },
   // Assist mutations finish their credential-scoped read before opening the writing transaction.
-  { method: 'POST', pattern: /^\/api\/v1\/helper\/requests(?:\/[^/]+\/(?:read|replies))?\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/helper\/requests(?:\/[^/]+\/(?:read|replies|attachments))?\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[^/]+\/attachments\/[^/]+\/?$/ },
   // #10190 W04: the helper config names the caller-verify logo by the sha the
   // heartbeat's promptIdentity block carries, through the heartbeat's own
   // resolver. On a device-cache miss that resolver opens a short system read

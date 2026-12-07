@@ -1054,7 +1054,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // set only on an imported row. Tenant identifiers and a resume key, exactly
   // like ticket_comments' import columns; nothing secret, nothing open.
   "ticket_attachments": tablePolicy("org_id", {
-    included: ["id", "org_id", "ticket_id", "comment_id", "uploaded_by_user_id", "storage_backend", "storage_key", "content_type", "byte_size", "original_filename", "sha256", "created_at", "attached_at", "artifact_id", "migration_window_id", "origin_principal_id", "import_source_id"],
+    included: ["id", "org_id", "ticket_id", "comment_id", "assist_request_id", "uploaded_by_user_id", "storage_backend", "storage_key", "content_type", "byte_size", "original_filename", "sha256", "created_at", "attached_at", "artifact_id", "migration_window_id", "origin_principal_id", "import_source_id"],
     reviewedIncluded: [],
     excludedSensitive: [],
     excludedOpen: ["data"],

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TICKET_ATTACHMENT_LIMITS } from '../constants/ticketAttachments';
 import { stripAssistSubjectBidi } from '../utils/assistRequestSubject';
 
 // PostgreSQL text accepts tabs and line breaks, and refuses NUL. Preserve the
@@ -42,7 +43,10 @@ export interface AssistRequestSummary {
 
 export const assistReplySchema = z.object({
   body: assistText(10_000).default(''),
-  attachmentIds: z.array(z.string().uuid()).max(5).default([]),
+  attachmentIds: z.array(z.string().uuid()).max(TICKET_ATTACHMENT_LIMITS.maxPerComment)
+    .refine(ids => new Set(ids.map(id => id.toLowerCase())).size === ids.length, {
+      message: 'Each attachment ID must be unique',
+    }).default([]),
   clientNonce: z.string().uuid(),
 }).refine((reply) => reply.body.length > 0 || reply.attachmentIds.length > 0, {
   message: 'A reply requires text or an attachment',
@@ -50,13 +54,27 @@ export const assistReplySchema = z.object({
 
 export type AssistReply = z.infer<typeof assistReplySchema>;
 
+export type AssistAttachmentUploadErrorCode =
+  | 'too_large'
+  | 'dimensions_too_large'
+  | 'unsupported_type'
+  | 'rate_limited'
+  | 'storage_unavailable';
+
+export interface AssistRequestAttachment {
+  id: string;
+  filename: string;
+  contentType: string;
+  byteSize: number;
+}
+
 export interface AssistThreadMessage {
   id: string;
   from: 'you' | 'staff';
   authorName: string | null;
   body: string;
   createdAt: string;
-  attachments: Array<{ id: string; filename: string; contentType: string; byteSize: number }>;
+  attachments: AssistRequestAttachment[];
 }
 
 export interface AssistRequestThread {
