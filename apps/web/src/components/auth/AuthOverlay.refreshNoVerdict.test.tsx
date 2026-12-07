@@ -153,3 +153,94 @@ describe('AuthOverlay on reload', () => {
     expect(screen.queryByTestId('auth-reconnecting-overlay')).not.toBeInTheDocument();
   });
 });
+
+// Sign out on a waiting mask signs out on the server too when it can: one
+// refresh for a bearer, then the header's own sign-out path (apiLogout).
+// When that cannot be confirmed, the copy says so, as the header does.
+describe('Sign out from a waiting mask', () => {
+  const isLogout = (url: unknown) => String(url).endsWith('/api/v1/auth/logout');
+  const logoutCalls = () => fetchMock.mock.calls.filter(([url]) => isLogout(url));
+
+  function routeLogout() {
+    fetchMock.mockImplementation(async (url: unknown) => {
+      if (isRefresh(url)) return refreshAnswer();
+      if (isLogout(url)) return res(200, { success: true });
+      return res(200, { data: {} });
+    });
+  }
+
+  it('reconnecting mask: signs out on the server with a fresh bearer, then goes to sign in', async () => {
+    let down = true;
+    refreshAnswer = () => (down ? res(503) : res(200, { tokens: newTokens }));
+    routeLogout();
+    render(<AuthOverlay />);
+    await advance(1_500);
+    screen.getByTestId('auth-reconnecting-overlay');
+
+    down = false;
+    fireEvent.click(screen.getByTestId('auth-reconnecting-signout'));
+    await advance(500);
+
+    expect(logoutCalls()).toHaveLength(1);
+    const headers = new Headers((logoutCalls()[0]![1] as RequestInit).headers);
+    expect(headers.get('Authorization')).toBe(`Bearer ${newTokens.accessToken}`);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true });
+    expect(screen.queryByTestId('mask-signout-partial')).not.toBeInTheDocument();
+  });
+
+  it('reconnecting mask: when the server cannot be reached, says the sign-out was only local', async () => {
+    refreshAnswer = () => res(503);
+    routeLogout();
+    render(<AuthOverlay />);
+    await advance(1_500);
+    const attemptsBefore = fetchMock.mock.calls.filter(([url]) => isRefresh(url)).length;
+
+    fireEvent.click(screen.getByTestId('auth-reconnecting-signout'));
+    await advance(500);
+
+    // One refresh for a bearer (no ladder), and no bearer-less logout request.
+    expect(fetchMock.mock.calls.filter(([url]) => isRefresh(url)).length).toBe(attemptsBefore + 1);
+    expect(logoutCalls()).toHaveLength(0);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    const partial = screen.getByTestId('mask-signout-partial');
+    expect(partial).toHaveTextContent('Signed out on this device');
+    expect(partial).toHaveTextContent(/server sign-out could not be confirmed/i);
+    // No automatic redirect hides that message.
+    await advance(15_000);
+    expect(navigateTo).not.toHaveBeenCalled();
+    // And the reconnect loop stopped.
+    expect(fetchMock.mock.calls.filter(([url]) => isRefresh(url)).length).toBe(attemptsBefore + 1);
+
+    fireEvent.click(screen.getByTestId('mask-signout-continue'));
+    expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true });
+  });
+
+  it('throttle mask: the same server sign-out path', async () => {
+    let throttled = true;
+    refreshAnswer = () => (throttled ? res(429, { retryAfter: 30 }, { 'Retry-After': '30' }) : res(200, { tokens: newTokens }));
+    routeLogout();
+    render(<AuthOverlay />);
+    await advance(2_000);
+    screen.getByTestId('auth-throttled-overlay');
+
+    throttled = false;
+    fireEvent.click(screen.getByTestId('auth-throttled-signout'));
+    await advance(500);
+    expect(logoutCalls()).toHaveLength(1);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true });
+  });
+
+  it('throttle mask: says the sign-out was only local when it cannot reach the server', async () => {
+    refreshAnswer = () => res(429, { retryAfter: 30 }, { 'Retry-After': '30' });
+    routeLogout();
+    render(<AuthOverlay />);
+    await advance(2_000);
+    fireEvent.click(screen.getByTestId('auth-throttled-signout'));
+    await advance(500);
+    expect(logoutCalls()).toHaveLength(0);
+    expect(screen.getByTestId('mask-signout-partial')).toHaveTextContent('Signed out on this device');
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+});

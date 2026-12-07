@@ -1327,6 +1327,27 @@ export function stopSessionReconnect(): void {
 }
 // ----------------------------------------------------------------------------
 
+/**
+ * For "Sign out" on a waiting mask (reconnecting or throttled), which shows
+ * only when the page holds no access token, while /auth/logout needs one.
+ * Stops the reconnect loop and any throttle-recovery reload, then makes ONE
+ * refresh attempt (no ladder, no throttle wait) and returns the token if one
+ * was minted. The caller hands it to apiLogout / apiPrepareCfTerminalLogout,
+ * which evict locally either way. Not stored: the session is ending.
+ */
+export async function mintBearerForSignOut(): Promise<string | undefined> {
+  stopSessionReconnect();
+  cancelThrottleReload();
+  const held = useAuthStore.getState().tokens?.accessToken;
+  if (held) return held;
+  try {
+    const result = await withRefreshLock(() => refreshFetchOnce());
+    return result.tokens?.accessToken ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function restoreAccessTokenFromCookie(): Promise<boolean> {
   return (await restoreAccessTokenFromCookieDetailed()) === 'restored';
 }
