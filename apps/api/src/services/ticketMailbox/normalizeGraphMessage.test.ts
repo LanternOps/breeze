@@ -736,7 +736,7 @@ describe('normalizeGraphMessage', () => {
         });
 
         it('still verifies a sealed result with no DMARC clause and a quoted envelope sender', () => {
-          const n = sealed('mx.gw.test; dkim=pass header.d=mg.x.com; spf=pass smtp.mailfrom="bounce@mg.x.com"');
+          const n = sealed('mx.gw.test; dkim=pass header.d=mg.x.com; spf=pass smtp.mailfrom="b@x.com"');
           expect(n.senderAuth).toMatchObject({ verified: true, source: 'trusted-arc-sealer', authenticatedDomain: 'x.com' });
         });
 
