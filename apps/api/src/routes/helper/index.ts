@@ -10,7 +10,7 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { streamSSE } from 'hono/streaming';
-import { eq, and, desc, sql, asc, isNull } from 'drizzle-orm';
+import { eq, and, desc, sql, asc } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import { aiSessions, aiMessages, deviceHardware, devices } from '../../db/schema';
 import { streamingSessionManager } from '../../services/streamingSessionManager';
@@ -37,6 +37,9 @@ import { aiDenialClientCode, type AiDenialClientCode } from '../../services/aiDe
 import { getEffectiveAiBudget } from '../../services/effectiveSettings';
 import { getRedis, rateLimiter } from '../../services';
 import { createSessionPreToolUse, createSessionPostToolUse, settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
+import { helperRequestRoutes } from './requests';
+import { assistRequestsAvailability } from '../../services/assistRequests/availability';
+import { helperOwnedSessionConditions } from '../../services/assistRequests/access';
 import { principalRateLimitSuffix } from '../../services/helperPrincipalTokens';
 import { allowAssistPrincipal, requireAssistPrincipal } from '../../middleware/helperPrincipalAuth';
 import { helperAuth, helperDbAccessContext, type HelperDevice } from '../../middleware/helperAuth';
@@ -77,8 +80,12 @@ export const helperRoutes = new Hono();
 
 const personalPaths = ['/chat/*', '/screenshots'];
 for (const path of personalPaths) helperRoutes.use(path, allowAssistPrincipal);
+helperRoutes.use('/requests/*', allowAssistPrincipal);
+helperRoutes.use('/config', allowAssistPrincipal);
 helperRoutes.use('*', helperAuth);
 for (const path of personalPaths) helperRoutes.use(path, requireAssistPrincipal);
+
+helperRoutes.route('/requests', helperRequestRoutes);
 
 // #13240: a policy that turns the assistant off is enforced here, not only by
 // the tabs Assist shows. The routes that start or drive an assistant turn
@@ -101,31 +108,6 @@ function clientToolsFromSession(session: typeof aiSessions.$inferSelect): Client
   const raw = snapshot?.clientTools;
   return Array.isArray(raw) ? (raw as ClientToolDeclaration[]) : [];
 }
-
-/**
- * Ownership predicate every helper session route must apply in addition to
- * `deviceId = <this device>`: `ai_sessions` is org-axis scoped only, so a
- * device-id match alone still reaches a technician's device-bound session (or
- * an agent run) for the SAME device — those have a `userId`/`agentId` set and
- * never carry `contextSnapshot.source = 'helper'`. Sessions this route itself
- * creates always set `userId: null` and `contextSnapshot.source: 'helper'`
- * (see the POST /chat/sessions handler below), so this predicate limits every
- * helper-token read/write to sessions the helper itself created. Portal-client
- * and AI-agent sessions keep `userId` null (single-principal check), so their
- * principal columns are excluded explicitly rather than trusting the stamp.
- */
-function helperOwnedSessionConditions(principalKey?: string) {
-  return [
-    isNull(aiSessions.userId),
-    isNull(aiSessions.clientUserId),
-    isNull(aiSessions.agentId),
-    sql`${aiSessions.contextSnapshot}->>'source' = 'helper'`,
-    principalKey === undefined
-      ? sql`${aiSessions.contextSnapshot}->>'principalKey' IS NULL`
-      : sql`${aiSessions.contextSnapshot}->>'principalKey' = ${principalKey}`,
-  ];
-}
-
 
 /**
  * A-W04 (#6151): the device-scoped Breeze server for a session without client
@@ -797,7 +779,7 @@ helperRoutes.get('/config', async (c) => {
   }
   const capabilities: AssistCapabilitiesWire = {
     assistant: { state: assistantState },
-    requests: { state: 'off' },
+    requests: { state: assistRequestsAvailability(device, partnerId, settings, c.get('helperPrincipal')) },
     firstTab: assistFirstTab(settings),
   };
 

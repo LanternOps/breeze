@@ -279,6 +279,10 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'PATCH /api/v1/devices/:id/custom-fields': 'equivalent check: dualAuth with devices:write permission (+MFA) in-route',
   // routes/externalServices.ts
   'POST /api/v1/support': 'own account: emails support as caller; rate limited, no tenant data written',
+  // routes/helper/requests.ts
+  'POST /api/v1/helper/requests': 'device credential: Assist per-person credential and install ownership',
+  'POST /api/v1/helper/requests/:id/read': 'device credential: Assist per-person credential and install ownership',
+  'POST /api/v1/helper/requests/:id/replies': 'device credential: Assist per-person credential and install ownership',
   // routes/helper/index.ts
   'POST /api/v1/helper/chat/sessions': 'device credential: helperAuth device credential',
   'POST /api/v1/helper/chat/sessions/:id/messages': 'device credential: helperAuth device credential',

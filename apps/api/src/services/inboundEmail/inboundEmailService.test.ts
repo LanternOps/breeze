@@ -278,6 +278,7 @@ const { createTicketMock, changeStatusMock, assignTicketMock, TicketServiceError
   createTicketMock: vi.fn(),
   changeStatusMock: vi.fn()
 }));
+vi.mock('../assistRequests/activity', () => ({ noteAssistStaffActivity: vi.fn() }));
 vi.mock('../ticketService', () => ({
   createTicket: createTicketMock,
   changeTicketStatus: changeStatusMock,

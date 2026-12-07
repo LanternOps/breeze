@@ -18,7 +18,6 @@ export interface AssistCapabilitiesWire {
    * used up for now.
    */
   assistant: { state: 'on' | 'off' | 'paused' };
-  /** Requests arrive in #13240 W05; until then always `off`. */
   requests: { state: 'on' | 'off' };
   firstTab: AssistFirstTab;
 }

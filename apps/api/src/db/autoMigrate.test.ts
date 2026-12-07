@@ -721,6 +721,20 @@ describe('migration filename conventions', () => {
     for (const n of names) expect(body(n)).not.toMatch(/^\s*(INSERT\s+INTO|UPDATE\s+\w|DELETE\s+FROM)\b/im);
   });
 
+  it('bounds the column lock wait and resets it before building the Assist reply nonce index', () => {
+    const filename = listMigrationFilenames().find((name) => name.endsWith('-ticket-comments-client-nonce.sql'));
+    expect(filename).toBeDefined();
+    const migration = readFileSync(path.join(__dirname, '../../migrations', filename!), 'utf8');
+    const statements = splitSqlStatements(migration);
+    expect(hasNoTransactionDirective(migration)).toBe(true);
+    expect(statements.slice(0, 4)).toEqual([
+      "SET lock_timeout = '5s'",
+      expect.stringMatching(/^ALTER TABLE public\.ticket_comments ADD COLUMN IF NOT EXISTS client_nonce uuid$/i),
+      'RESET lock_timeout',
+      expect.stringMatching(/^CREATE UNIQUE INDEX CONCURRENTLY/i),
+    ]);
+  });
+
   it('adds no new migration to the closed 2026-08-06 reserved block', () => {
     const onDisk = listMigrationFilenames().filter((filename) =>
       filename.startsWith(RESERVED_MIGRATION_DATE),

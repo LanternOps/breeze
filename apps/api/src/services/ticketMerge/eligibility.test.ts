@@ -24,7 +24,7 @@ const base = (over: Partial<MergeTicketRow> = {}): MergeTicketRow => ({
 const SRC = base();
 const DST = base({ id: 'dst', internalNumber: 'T-2026-0002', ticketNumber: 'TKT-2' });
 const facts = (over: Partial<MergeEligibilityFacts> = {}): MergeEligibilityFacts => ({
-  assistOwners: new Map(), orgStatus: 'active', ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
+  assistReplyNonceConflict: false, assistOwners: new Map(), orgStatus: 'active', ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
   openOrHiddenWindowIds: new Set(), pendingSourceIntents: 0, ...over,
 });
 const ok = { sourceAccessible: true, survivorAccessible: true };
@@ -62,6 +62,12 @@ describe('evaluateMergeEligibility (#8972 W1, spec §3.1)', () => {
   it('allows two requests of one owner on one device, install and ownership epoch', () => {
     const assistOwners = new Map([[SRC.id, owner], [DST.id, { ...owner }]]);
     expect(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok)).toEqual([]);
+  });
+
+  it('preserves both replies when the source and survivor carry the same client nonce', () => {
+    const assistOwners = new Map([[SRC.id, owner], [DST.id, owner]]);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners, assistReplyNonceConflict: true }), ok)))
+      .toEqual(['MERGE_ASSIST_REPLY_NONCE_CONFLICT:both']);
   });
 
   it('MERGE_SAME_TICKET', () => {

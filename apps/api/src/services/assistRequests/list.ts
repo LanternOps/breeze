@@ -1,0 +1,51 @@
+import type { AssistRequestSummary } from '@breeze/shared';
+import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { db } from '../../db';
+import { assistRequests, ticketComments, tickets, users } from '../../db/schema';
+import { ownedRequestConditions, type RequestDevice, type RequestPrincipal } from './access';
+
+async function summaries(device: RequestDevice, principal: RequestPrincipal, condition: SQL, limit: number) {
+  const latest = db.select({
+    authorName: sql<string | null>`coalesce(${ticketComments.authorName}, ${users.name})`.as('reply_author'),
+    createdAt: ticketComments.createdAt,
+  }).from(ticketComments)
+    .leftJoin(users, eq(users.id, ticketComments.userId))
+    .where(and(eq(ticketComments.ticketId, tickets.id), eq(ticketComments.commentType, 'comment'),
+      eq(ticketComments.isPublic, true), isNull(ticketComments.deletedAt)))
+    .orderBy(desc(ticketComments.createdAt), desc(ticketComments.id)).limit(1).as('latest_public_reply');
+  const lastActivity = sql`greatest(${tickets.updatedAt}, ${latest.createdAt}, ${assistRequests.createdAt})`;
+  const rows = await db.select({
+    id: assistRequests.id, number: sql<string>`coalesce(${tickets.internalNumber}, ${tickets.ticketNumber})`,
+    subject: tickets.subject, status: tickets.status, createdAt: assistRequests.createdAt,
+    lastActivityAt: lastActivity.mapWith(assistRequests.createdAt), lastReplyBy: latest.authorName,
+    activitySeq: assistRequests.staffActivitySeq, unread: sql<boolean>`${assistRequests.staffActivitySeq} > ${assistRequests.readSeq}`,
+  }).from(assistRequests).innerJoin(tickets, eq(tickets.id, assistRequests.ticketId))
+    .leftJoinLateral(latest, sql`true`)
+    .where(and(ownedRequestConditions(device, principal), condition, isNull(tickets.deletedAt)))
+    .orderBy(desc(lastActivity), desc(assistRequests.id)).limit(limit);
+  return rows.map((row): AssistRequestSummary & { activitySeq: string } => ({
+    activitySeq: row.activitySeq.toString(),
+    id: row.id, number: row.number, subject: row.subject,
+    state: row.status === 'pending' ? 'waiting' : row.status === 'resolved' || row.status === 'closed' ? 'done' : 'open',
+    createdAt: row.createdAt.toISOString(), lastActivityAt: row.lastActivityAt.toISOString(),
+    unread: row.unread, lastReplyBy: row.lastReplyBy,
+  }));
+}
+
+function publicSummary({ activitySeq: _sequence, ...summary }: AssistRequestSummary & { activitySeq: string }) {
+  return summary;
+}
+
+export async function listAssistRequests(device: RequestDevice, principal: RequestPrincipal) {
+  return (await summaries(device, principal, isNull(assistRequests.foldedIntoRequestId), 50)).map(publicSummary);
+}
+
+export async function getOwnedRequestDetail(device: RequestDevice, principal: RequestPrincipal, id: string) {
+  const [summary] = await summaries(device, principal, eq(assistRequests.id, id), 1);
+  return summary ?? null;
+}
+
+export async function getOwnedRequestSummary(device: RequestDevice, principal: RequestPrincipal, id: string) {
+  const detail = await getOwnedRequestDetail(device, principal, id);
+  return detail && publicSummary(detail);
+}

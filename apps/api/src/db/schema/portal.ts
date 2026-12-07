@@ -450,6 +450,8 @@ export const ticketComments = pgTable('ticket_comments', {
   ticketId: uuid('ticket_id').notNull().references(() => tickets.id, { onDelete: 'cascade' }),
   portalUserId: uuid('portal_user_id').references(() => portalUsers.id, { onDelete: 'set null' }),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  // The SQL migration enforces uniqueness per ticket for non-null reply nonces.
+  clientNonce: uuid('client_nonce'),
   authorName: varchar('author_name', { length: 255 }),
   authorType: varchar('author_type', { length: 50 }),
   content: text('content').notNull(),

@@ -677,3 +677,9 @@ describe('analyzeRouteSource — comments cannot change the answer (#4019)', () 
     expect(route.permsSiteGateBeyondWindow).toBe(false);
   });
 });
+
+it('detects the device lookup delegated to Assist request creation', () => {
+  const source = "routes.post('/', async c => c.json(await createAssistRequest(device, principal, input)));";
+  const [route] = analyzeRouteSource('routes/helper/requests.ts', source, DEVICE_TABLES);
+  expect(route?.touchesDeviceData).toBe(true);
+});
