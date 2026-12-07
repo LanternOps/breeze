@@ -1,0 +1,110 @@
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { db } from '../../db';
+import { assistRequests, devices } from '../../db/schema';
+
+/**
+ * The technician's view of a Breeze Assist request (#13240 W05, plan Task 27).
+ *
+ * Every field comes from the `assist_requests` row, except `deviceHostname`,
+ * which is the origin device's current hostname. The row is matched on
+ * `ticket_id` AND `org_id` and read in the request's DB context, so RLS is the
+ * floor under the route's own ticket checks. The owner key, the nonce and the
+ * read cursor are never selected.
+ */
+export interface TicketAssistBlock {
+  entryPoint: 'form' | 'chat';
+  wantsPerson: boolean;
+  blocking: boolean;
+  ownerDisplayName: string | null;
+  deviceHostname: string | null;
+  contactHint: string | null;
+  hasConversation: boolean;
+}
+
+/** Where the conversation of a continued or merged request carries on. */
+export interface TicketContinuedAs {
+  ticketId: string;
+  ticketNumber: string | null;
+}
+
+interface TicketKey { id: string; orgId: string }
+
+function assistBlocksQuery(tickets: readonly TicketKey[]) {
+  const ticketIds = [...new Set(tickets.map((t) => t.id))];
+  const orgIds = [...new Set(tickets.map((t) => t.orgId))];
+  return db
+    .select({
+      ticketId: assistRequests.ticketId,
+      orgId: assistRequests.orgId,
+      entryPoint: assistRequests.entryPoint,
+      wantsPerson: assistRequests.wantsPerson,
+      blocking: assistRequests.blocking,
+      ownerDisplayName: assistRequests.ownerDisplayName,
+      contactHint: assistRequests.contactHint,
+      aiSessionId: assistRequests.aiSessionId,
+      foldedIntoRequestId: assistRequests.foldedIntoRequestId,
+      deviceHostname: devices.hostname,
+    })
+    .from(assistRequests)
+    .leftJoin(devices, and(eq(devices.id, assistRequests.originDeviceId), eq(devices.orgId, assistRequests.orgId)))
+    .where(and(inArray(assistRequests.ticketId, ticketIds), inArray(assistRequests.orgId, orgIds)));
+}
+
+/**
+ * One batched lookup for a page of tickets (never a query per row). `folded`
+ * stays server-side: it only says whether `loadContinuedAs` has work to do.
+ */
+export async function loadAssistBlocks(
+  tickets: readonly TicketKey[],
+): Promise<Map<string, { block: TicketAssistBlock; folded: boolean }>> {
+  const out = new Map<string, { block: TicketAssistBlock; folded: boolean }>();
+  if (tickets.length === 0) return out;
+  const orgByTicket = new Map(tickets.map((t) => [t.id, t.orgId]));
+  const rows = await assistBlocksQuery(tickets);
+  for (const row of rows) {
+    // The batch filters ticket ids and org ids separately; keep only the pair.
+    if (orgByTicket.get(row.ticketId) !== row.orgId) continue;
+    out.set(row.ticketId, {
+      block: {
+        entryPoint: row.entryPoint,
+        wantsPerson: row.wantsPerson,
+        blocking: row.blocking,
+        ownerDisplayName: row.ownerDisplayName,
+        deviceHostname: row.deviceHostname,
+        contactHint: row.contactHint,
+        hasConversation: row.aiSessionId !== null,
+      },
+      folded: row.foldedIntoRequestId !== null,
+    });
+  }
+  return out;
+}
+
+/** Matches the helper side's bound on a fold chain (services/assistRequests/access.ts). */
+const MAX_FOLD_HOPS = 64;
+
+/**
+ * For the old ticket of a continued or merged request: the live ticket at the
+ * head of its fold chain. `canSee` applies the ticket route's own access
+ * checks, so a head the caller cannot open is reported as null.
+ */
+export async function loadContinuedAs(
+  ticket: TicketKey,
+  canSee: (ticketId: string) => Promise<{ id: string; internalNumber: string | null; ticketNumber: string | null } | null>,
+): Promise<TicketContinuedAs | null> {
+  const [head] = await db.execute<{ ticket_id: string }>(sql`
+    WITH RECURSIVE chain(id, ticket_id, parent, depth) AS (
+      SELECT id, ticket_id, folded_into_request_id, 0 FROM assist_requests
+        WHERE ticket_id = ${ticket.id} AND org_id = ${ticket.orgId}
+      UNION ALL
+      SELECT ar.id, ar.ticket_id, ar.folded_into_request_id, chain.depth + 1
+        FROM chain JOIN assist_requests ar ON ar.id = chain.parent
+        WHERE chain.depth < ${MAX_FOLD_HOPS}
+    )
+    SELECT ticket_id FROM chain WHERE parent IS NULL AND depth > 0 LIMIT 1
+  `);
+  if (!head || head.ticket_id === ticket.id) return null;
+  const visible = await canSee(head.ticket_id);
+  if (!visible) return null;
+  return { ticketId: visible.id, ticketNumber: visible.internalNumber ?? visible.ticketNumber ?? null };
+}

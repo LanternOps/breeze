@@ -58,6 +58,16 @@ vi.mock('../../services/ticketService', async () => {
 
 vi.mock('../../services/ticketTriage', () => ticketTriageMocks);
 
+// #13240 W05: the Assist projection is one batched lookup per page; its SQL is
+// pinned in assistProjection.test.ts. Here: how the routes call it.
+const { assistMocks } = vi.hoisted(() => ({
+  assistMocks: {
+    loadAssistBlocks: vi.fn(async (): Promise<Map<string, unknown>> => new Map()),
+    loadContinuedAs: vi.fn(async (): Promise<unknown> => null),
+  },
+}));
+vi.mock('./assistProjection', () => assistMocks);
+
 // #9180 — the queue's checklist progress comes from ONE grouped count.
 vi.mock('../../services/ticketChecklistService', async () => {
   const actual = await vi.importActual<typeof import('../../services/ticketChecklistService')>('../../services/ticketChecklistService');
@@ -2709,5 +2719,80 @@ describe('slaBusinessMinutesRemaining (#8973 W4)', () => {
     dbSelectMock.mockResolvedValue([row('t-1', 'rev-gone')]);
     const res = await makeApp().request('/tickets');
     expect((await res.json()).data[0].slaBusinessMinutesRemaining).toBeNull();
+  });
+});
+
+describe('Assist requests in the technician view (#13240 W05)', () => {
+  const ASSIST_BLOCK = {
+    entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
+    deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map());
+    assistMocks.loadContinuedAs.mockResolvedValue(null);
+  });
+
+  it('ticket detail returns the assist block only for a ticket with a request row', async () => {
+    dbSelectMock.mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: false }]]));
+    const withRow = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
+    expect(withRow.data.assist).toEqual(ASSIST_BLOCK);
+    expect(withRow.data.continuedAs).toBeNull();
+    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: 'org-1' })]);
+    expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();
+
+    dbSelectMock.mockReset();
+    dbSelectMock.mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
+    const without = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
+    expect(without.data.assist).toBeNull();
+    expect(without.data.continuedAs).toBeNull();
+    expect(JSON.stringify(without.data)).not.toContain('ownerKey');
+  });
+
+  it('a folded request names the ticket it continues on, through the scoped ticket lookup', async () => {
+    const HEAD_ID = '3f2f1d8e-9999-4222-8333-444455556666';
+    dbSelectMock
+      .mockResolvedValueOnce([STUB_TICKET]) // scoped lookup of this ticket
+      .mockResolvedValue([]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: true }]]));
+    assistMocks.loadContinuedAs.mockImplementationOnce(async (_ticket: unknown, canSee: (id: string) => Promise<unknown>) => {
+      dbSelectMock.mockResolvedValueOnce([{ id: HEAD_ID, orgId: 'org-1', internalNumber: 'T-2026-0042', ticketNumber: 'ABCDEFGHJK' }]);
+      const head = (await canSee(HEAD_ID)) as { id: string; internalNumber: string } | null;
+      return head ? { ticketId: head.id, ticketNumber: head.internalNumber } : null;
+    });
+
+    const body = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
+    expect(body.data.continuedAs).toEqual({ ticketId: HEAD_ID, ticketNumber: 'T-2026-0042' });
+    // canSee went through getScopedTicketOr404: the head lookup carries the partner's org list.
+    const headLookup = lastWhereArgs.map((w) => { try { return JSON.stringify(w.conditions); } catch { return ''; } })
+      .find((text) => text.includes(HEAD_ID));
+    expect(headLookup).toBeDefined();
+    expect(headLookup).toContain('org-1');
+  });
+
+  it('the list attaches assist from ONE batched lookup for the whole page', async () => {
+    dbSelectMock.mockResolvedValue([{ id: 't-1', orgId: 'org-1' }, { id: 't-2', orgId: 'org-1' }, { id: 't-3', orgId: 'org-2' }]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([['t-2', { block: ASSIST_BLOCK, folded: true }]]));
+
+    const body = await (await makeApp().request('/tickets')).json();
+    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledTimes(1);
+    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 't-1', orgId: 'org-1' }),
+      expect.objectContaining({ id: 't-2', orgId: 'org-1' }),
+      expect.objectContaining({ id: 't-3', orgId: 'org-2' }),
+    ]);
+    expect(body.data.map((r: { assist: unknown }) => r.assist)).toEqual([null, ASSIST_BLOCK, null]);
+    expect(body.data[1]).not.toHaveProperty('folded');
+    expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();
+  });
+
+  it('an organization-scoped list also carries assist', async () => {
+    authRef.current = { ...DEFAULT_AUTH, scope: 'organization', partnerId: null, orgId: 'org-1', canAccessOrg: () => true };
+    dbSelectMock.mockResolvedValue([{ id: 't-1', orgId: 'org-1' }]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([['t-1', { block: ASSIST_BLOCK, folded: false }]]));
+    const body = await (await makeApp().request('/tickets')).json();
+    expect(body.data[0].assist).toEqual(ASSIST_BLOCK);
   });
 });
