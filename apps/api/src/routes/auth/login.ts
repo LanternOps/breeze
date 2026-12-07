@@ -12,7 +12,7 @@ import {
   getRefreshRateLimit,
   getRefreshRateWindowSeconds,
   getRedis,
-  isRefreshTokenJtiRevoked,
+  lookupRefreshTokenJti,
   revokeAllUserTokens,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
@@ -967,12 +967,11 @@ loginRoutes.post('/refresh', async (c) => {
   // carries a family and the Redis jti→family fallback is no longer needed.
   const familyId: string = payload.fam;
 
-  // Reuse detection also fails closed when the JTI lookup is unavailable.
-  // Outside rotation grace, attempt family revocation, audit the per-store
-  // acknowledgements, and deny this refresh. Do not equate denial of this
-  // request with durable family containment after failed writes.
-  const jtiAlreadyRevoked = await isRefreshTokenJtiRevoked(payload.jti);
-  if (jtiAlreadyRevoked) {
+  const jtiStatus = await lookupRefreshTokenJti(payload.jti);
+  if (jtiStatus === 'unavailable') {
+    return c.json({ error: 'Service temporarily unavailable' }, 503);
+  }
+  if (jtiStatus === 'revoked') {
     // Distinguish a benign concurrent/double-fired refresh from a true
     // token-reuse attack. The same cookie replayed within seconds of its own
     // legitimate rotation (multiple tabs sharing the cookie jar, the periodic
@@ -996,9 +995,7 @@ loginRoutes.post('/refresh', async (c) => {
       resourceId: familyId,
       details: {
         replayedJti: payload.jti,
-        // Preserve the established action/JTI fields for audit consumers, but
-        // the fail-closed JTI lookup also returns true on an unavailable store.
-        detection: 'revoked_or_unavailable',
+        detection: jtiStatus,
         familyRevocation,
         reason: familyRevocation.database === 'confirmed'
           ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'

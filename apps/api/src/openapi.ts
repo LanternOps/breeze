@@ -1259,7 +1259,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
-          '403': { description: 'CSRF validation failed' }
+          '403': { description: 'CSRF validation failed' },
+          '503': { description: 'Service temporarily unavailable. Retry with the same session cookie.' }
         }
       }
     },

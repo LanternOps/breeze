@@ -99,7 +99,7 @@ vi.mock('../../services', () => {
   getRedis: vi.fn(() => ({
     setex: vi.fn(async () => 'OK'),
   })),
-  isRefreshTokenJtiRevoked: vi.fn(async () => false),
+  lookupRefreshTokenJti: vi.fn(async (_jti: string) => 'clean' as const),
   revokeAllUserTokens: vi.fn(async () => undefined),
   revokeRefreshTokenJti: vi.fn(async () => true),
   markRefreshTokenJtiRotated: vi.fn(async () => undefined),
@@ -353,7 +353,7 @@ import {
   createTokenPair,
   verifyToken,
   verifyPassword,
-  isRefreshTokenJtiRevoked,
+  lookupRefreshTokenJti,
   revokeFamily,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
@@ -1249,7 +1249,7 @@ describe('POST /refresh — hard-reject fam-less legacy tokens (#917 L-1)', () =
       status: 'active',
       isPlatformAdmin: false,
     }]) as any);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(getUserEpochs).mockResolvedValue({ authEpoch: 1, mfaEpoch: 1 });
     vi.mocked(resolveCurrentUserTokenContext).mockResolvedValue({
@@ -1280,7 +1280,7 @@ describe('POST /refresh — hard-reject fam-less legacy tokens (#917 L-1)', () =
     expect(recordFailedLogin).toHaveBeenCalledWith('refresh_fam_missing');
     // Must bail before reuse-detection / minting — no family work, no new pair,
     // no Redis jti mutation (guards against a refactor reordering the fam check).
-    expect(isRefreshTokenJtiRevoked).not.toHaveBeenCalled();
+    expect(lookupRefreshTokenJti).not.toHaveBeenCalled();
     expect(revokeRefreshTokenJti).not.toHaveBeenCalled();
     expect(createTokenPair).not.toHaveBeenCalled();
   });
@@ -1359,7 +1359,7 @@ describe('POST /refresh — hard-reject fam-less legacy tokens (#917 L-1)', () =
     );
     expect(revokeFamily).toHaveBeenCalledWith('family-blocked', 'mobile-device-blocked');
     expect(clearRefreshTokenCookie).toHaveBeenCalled();
-    expect(isRefreshTokenJtiRevoked).not.toHaveBeenCalled();
+    expect(lookupRefreshTokenJti).not.toHaveBeenCalled();
     expect(createTokenPair).not.toHaveBeenCalled();
   });
 
@@ -1436,7 +1436,7 @@ describe('POST /refresh — epoch and absolute-expiry gates', () => {
       authEpoch: 3,
       mfaEpoch: 1,
     }]) as any);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(getUserEpochs).mockResolvedValue({ authEpoch: 3, mfaEpoch: 1 });
     vi.mocked(resolveCurrentUserTokenContext).mockResolvedValue({
@@ -1701,7 +1701,7 @@ describe('POST /refresh — mfa assurance source is carried forward, never eleva
       authEpoch: 3,
       mfaEpoch: 1,
     }]) as any);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(getUserEpochs).mockResolvedValue({ authEpoch: 3, mfaEpoch: 1 });
     vi.mocked(resolveCurrentUserTokenContext).mockResolvedValue({
@@ -1776,7 +1776,7 @@ describe('POST /refresh — re-issues the session\'s own tenant scope', () => {
       authEpoch: 3,
       mfaEpoch: 1,
     }]) as any);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(getUserEpochs).mockResolvedValue({ authEpoch: 3, mfaEpoch: 1 });
     vi.mocked(getRefreshFamily).mockResolvedValue({
@@ -1931,7 +1931,7 @@ describe('POST /refresh — mfa assurance is carried forward, never elevated', (
       authEpoch: 3,
       mfaEpoch: 1,
     }]) as any);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(getUserEpochs).mockResolvedValue({ authEpoch: 3, mfaEpoch: 1 });
     vi.mocked(resolveCurrentUserTokenContext).mockResolvedValue({
@@ -1996,7 +1996,7 @@ describe('POST /refresh — per-family rate limiting (#3696)', () => {
       authEpoch: 1,
       mfaEpoch: 1,
     }]) as any);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(resolveCurrentUserTokenContext).mockResolvedValue({
       roleId: 'role-1',
@@ -2484,7 +2484,7 @@ describe('authenticatorRegisterGrantId login mint (#2707)', () => {
       authEpoch: 1,
       mfaEpoch: 1,
     }]) as any);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(resolveCurrentUserTokenContext).mockResolvedValue({
       roleId: 'role-1',

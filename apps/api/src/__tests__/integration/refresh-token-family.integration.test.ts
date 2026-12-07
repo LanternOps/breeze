@@ -14,13 +14,14 @@
  *
  * See Task 7 of the launch-readiness fixes plan.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { generate, generateSecret } from 'otplib';
 import { authRoutes } from '../../routes/auth';
 import { encryptMfaTotpSecret } from '../../services/mfaSecretCrypto';
 import { users } from '../../db/schema';
+import { getRedis } from '../../services/redis';
 import { bootstrapAuthBinding, createPartner, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -117,6 +118,33 @@ describe('Refresh-Token Family Revocation (Task 7)', () => {
   afterEach(() => {
     if (prevGrace === undefined) delete process.env.REFRESH_ROTATION_GRACE_SECONDS;
     else process.env.REFRESH_ROTATION_GRACE_SECONDS = prevGrace;
+  });
+
+  it('preserves the family through a JTI read outage and rotates on retry', async () => {
+    const email = 'refresh-retry@example.com';
+    const password = 'FamilyPass123!';
+    await createUser({ partnerId: testPartnerId, withMembership: true, email, password });
+    const cookies = await loginAndExtractCookies(app, email, password, binding);
+    const redis = getRedis();
+    if (!redis) throw new Error('A Redis client is required for the refresh test');
+
+    const get = redis.get.bind(redis);
+    const read = vi.spyOn(redis, 'get').mockImplementation((key, callback) => {
+      if (String(key).startsWith('token:refresh:revoked:')) {
+        return Promise.reject(new Error('Command timed out'));
+      }
+      return get(key, callback);
+    });
+    try {
+      expect((await refreshWithCookies(app, cookies, binding)).status).toBe(503);
+      expect(read).toHaveBeenCalledWith(expect.stringMatching(/^token:refresh:revoked:/));
+    } finally {
+      read.mockRestore();
+    }
+
+    const retry = await refreshWithCookies(app, cookies, binding);
+    expect(retry.status).toBe(200);
+    expect(retry.nextCookies).toBeTruthy();
   });
 
   it('revokes the entire family when a revoked jti is replayed (reuse detected)', async () => {
