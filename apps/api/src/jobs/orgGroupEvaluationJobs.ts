@@ -14,7 +14,9 @@
  * the group's row lock, the evaluation and its stamp in one fresh system
  * transaction. When the members changed, the org groups whose rules reference
  * the group directly are enqueued (not evaluated here), and a chain follows by
- * the same rule. Nothing is enqueued when nothing changed.
+ * the same rule. Nothing is enqueued when nothing changed, unless an earlier
+ * attempt of the same job changed the members and failed before enqueueing
+ * them (`fanOutOwed`).
  */
 import { Queue, Worker, type Job } from 'bullmq';
 import { and, isNotNull, isNull, eq } from 'drizzle-orm';
@@ -44,6 +46,13 @@ export interface OrgGroupEvaluationJobData {
   groupId: string;
   reason: OrgGroupEvaluationReason;
   queuedAt: string;
+  /**
+   * Set before the evaluation, cleared once the referencing groups are all
+   * enqueued: an attempt that starts with it set owes their fan-out even when
+   * its own evaluation changes nothing (an earlier attempt committed the
+   * change and failed before enqueueing them).
+   */
+  fanOutOwed?: boolean;
 }
 
 export function orgGroupEvaluationJobId(groupId: string): string {
@@ -114,34 +123,77 @@ export function requestOrgGroupEvaluationAfterCommit(groupId: string, reason: Or
 
 export interface OrgGroupEvaluationDeps {
   enqueue?: (groupId: string, reason: OrgGroupEvaluationReason) => Promise<void>;
+  /**
+   * Persists the fan-out mark on the job (the worker passes BullMQ's
+   * `job.updateData`). A direct call without it still fans out and throws on
+   * a failure, but a retry of that caller does not know a fan-out is owed.
+   */
+  setFanOutOwed?: (owed: boolean) => Promise<void>;
 }
 
 export type OrgGroupEvaluationResult = OrgGroupWholeEvaluation & { referencingEnqueued: number };
 
+/**
+ * Evaluates one org group, then enqueues the org groups whose rules reference
+ * it when its members changed, at least once: the job is marked as owing that
+ * fan-out before the evaluation, a failed read or enqueue fails the job so
+ * BullMQ retries it, and the retry fans out from the mark even though its own
+ * evaluation finds nothing left to change.
+ */
 export async function processOrgGroupEvaluation(
-  data: Pick<OrgGroupEvaluationJobData, 'groupId' | 'reason'>,
+  data: Pick<OrgGroupEvaluationJobData, 'groupId' | 'reason' | 'fanOutOwed'>,
   deps: OrgGroupEvaluationDeps = {},
 ): Promise<OrgGroupEvaluationResult> {
   const enqueue = deps.enqueue ?? requestOrgGroupEvaluation;
+  const owedAtStart = data.fanOutOwed === true;
+  if (!owedAtStart) await deps.setFanOutOwed?.(true);
   const evaluation = await evaluateOrgGroupUnderRowLock(data.groupId);
-  if (evaluation.status !== 'evaluated' || evaluation.orgId === null || evaluation.added + evaluation.removed === 0) {
+  const changed = evaluation.status === 'evaluated' && evaluation.added + evaluation.removed > 0;
+  if (evaluation.orgId === null || (!changed && !owedAtStart)) {
+    await clearFanOutMark(data.groupId, deps);
     return { ...evaluation, referencingEnqueued: 0 };
   }
-  // The members changed and are committed: the groups that reference this one
-  // read stale members until they are evaluated too.
-  const referencing = await orgGroupsReferencing(evaluation.orgId, data.groupId);
+  // The members changed and are committed (now or in an earlier attempt): the
+  // groups that reference this one read stale members until they are
+  // evaluated too. A failure here throws, and the mark stays for the retry.
+  const referencing = (await orgGroupsReferencing(evaluation.orgId, data.groupId)).filter((id) => id !== data.groupId);
   let referencingEnqueued = 0;
+  const failures: unknown[] = [];
   for (const id of referencing) {
     try {
       await enqueue(id, 'referenced_group_changed');
       referencingEnqueued += 1;
     } catch (error) {
-      // The evaluation itself committed; a retry of this job would find no
-      // change and enqueue nothing, so log what was missed.
       console.error(`[OrgGroupEvaluation] Failed to enqueue referencing group ${id} of ${data.groupId}:`, error);
+      failures.push(error);
     }
   }
+  if (failures.length > 0) {
+    throw new AggregateError(failures,
+      `org group ${data.groupId}: ${failures.length} of ${referencing.length} referencing-group enqueues failed`);
+  }
+  await clearFanOutMark(data.groupId, deps);
   return { ...evaluation, referencingEnqueued };
+}
+
+/** The fan-out is done; a failure to clear only costs a redundant fan-out if this job runs again. */
+async function clearFanOutMark(groupId: string, deps: OrgGroupEvaluationDeps): Promise<void> {
+  try {
+    await deps.setFanOutOwed?.(false);
+  } catch (error) {
+    console.warn(`[OrgGroupEvaluation] could not clear the fan-out mark of ${groupId}:`, error);
+  }
+}
+
+/** The worker's processor: the fan-out mark lives on the job's data. */
+export function processOrgGroupEvaluationJob(
+  job: Pick<Job<OrgGroupEvaluationJobData>, 'data' | 'updateData'>,
+  deps: Omit<OrgGroupEvaluationDeps, 'setFanOutOwed'> = {},
+): Promise<OrgGroupEvaluationResult> {
+  return processOrgGroupEvaluation(job.data, {
+    ...deps,
+    setFanOutOwed: (owed) => job.updateData({ ...job.data, fanOutOwed: owed }),
+  });
 }
 
 /** Redis marker: the one-time stamp of groups evaluated before evaluation state existed has run. */
@@ -189,7 +241,7 @@ export async function runOrgGroupInitialStamp(deps: OrgGroupEvaluationDeps = {})
 export function createOrgGroupEvaluationWorker(): Worker<OrgGroupEvaluationJobData> {
   return new Worker<OrgGroupEvaluationJobData>(
     ORG_GROUP_EVALUATION_QUEUE,
-    (job: Job<OrgGroupEvaluationJobData>) => processOrgGroupEvaluation(job.data),
+    (job: Job<OrgGroupEvaluationJobData>) => processOrgGroupEvaluationJob(job),
     { connection: getBullMQConnection(), concurrency: WORKER_CONCURRENCY },
   );
 }

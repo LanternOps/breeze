@@ -484,7 +484,7 @@ Unreleased: group responses include `evaluation` with `state`, `evaluatedAt` and
 | `429` | The group was refreshed within the last minute. The response includes code `GROUP_REFRESH_RATE_LIMITED`, a `retryAfterSeconds` field and a `Retry-After` header. |
 | `503` | Refresh is unavailable: Redis is unavailable, or the evaluation could not be queued within 5 seconds. Nothing was queued and the one-minute limit was not used, so you can try again at once. |
 
-Refresh, sweeps and the one-time upgrade job all queue evaluations. When one of these evaluations changes an organization group's membership, Breeze queues every dynamic group in that organization that references it directly through the **Device Group** field. The same rule applies at each step in a chain. If membership stays the same, Breeze queues no referencing groups.
+Refresh, sweeps and the one-time upgrade job all queue evaluations. When one of these evaluations changes an organization group's membership, Breeze queues every dynamic group in that organization that references it directly through the **Device Group** field. The same rule applies at each step in a chain. If membership stays the same, Breeze queues no referencing groups. If Breeze cannot queue a referencing group after a membership change, it retries the evaluation, and the retry queues the referencing groups again even though the group's own membership is now unchanged.
 
 **Status** changes, such as a device going online or offline, trigger a membership check for that device within seconds. Changes close together are combined into one check per device. A status-only check selects groups whose stored field list includes **Status**, along with eligible groups whose list is empty.
 

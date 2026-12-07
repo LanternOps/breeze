@@ -224,7 +224,10 @@ The reason union adds `'referenced_group_changed'`. The processor is
 the save path's `lockGroupRows` (moved to `services/deviceGroupRowLocks.ts`), then evaluates and
 stamps. When the members changed it enqueues `requestOrgGroupEvaluation(id, 'referenced_group_changed')`
 for each org group whose rule references the group directly (`orgGroupsReferencing`); nothing when
-nothing changed. The 6-hourly software sweep (`runPartnerGroupSweep`) evaluates org groups through
+nothing changed. The fan-out is at least once: the worker (`processOrgGroupEvaluationJob`) sets
+`fanOutOwed` on the job's data (`job.updateData`) before evaluating and clears it once every
+referencing group is enqueued; a failed read or enqueue throws (`AggregateError` for enqueues), and a
+retry that starts with the mark set fans out even when its own evaluation changes nothing. The 6-hourly software sweep (`runPartnerGroupSweep`) evaluates org groups through
 `processOrgGroupEvaluation(..., 'periodic_sweep')`. `initial_stamp` runs at worker init, guarded by
 the Redis marker `device-groups:org-initial-stamp:done:v1`, set only when every enqueue succeeded.
 Dispatcher for callers that hold either owner kind, `apps/api/src/services/groupEvaluationRequests.ts`:
