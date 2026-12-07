@@ -20,14 +20,14 @@ export interface FilterAddDropdownProps {
   // trigger sits near the right edge (the Devices toolbar) so the 320px menu
   // doesn't spill off-screen.
   align?: 'left' | 'right';
-  // Optional footer link to create a new device group. Shown only when
-  // provided. It navigates to the Device Groups page create flow rather than
-  // running a create form of its own: an inline modal here once made empty
-  // static groups with no org owner (#9865), so groups have one create path.
-  createGroupHref?: string;
+  // Optional footer action to create a new device group. Shown only when
+  // provided. The caller opens the shared DeviceGroupFormDialog (#13184 W3b),
+  // the one create form for groups (an inline form here once made empty
+  // static groups with no org owner, #9865).
+  onCreateGroup?: () => void;
 }
 
-export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', createGroupHref }: FilterAddDropdownProps) {
+export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onCreateGroup }: FilterAddDropdownProps) {
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -122,15 +122,20 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', cre
               </div>
             ))}
           </div>
-          {createGroupHref && (
-            <a
-              href={createGroupHref}
+          {onCreateGroup && (
+            <button
+              type="button"
               data-testid="filter-add-new-group"
+              onClick={() => {
+                setOpen(false);
+                setQ('');
+                onCreateGroup();
+              }}
               className="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
               {t('filterAddDropdown.newGroup')}
-            </a>
+            </button>
           )}
         </div>
       )}

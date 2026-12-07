@@ -74,3 +74,13 @@ export function getOrgScope(): OrgScopeState {
     org,
   });
 }
+
+/**
+ * A string that changes exactly when the scope does, for effect dependencies
+ * and request keys. Prefixed so an org id can never collide with a
+ * status/fleet sentinel.
+ */
+export function orgScopeKey(state: OrgScopeState): string {
+  if (state.status !== 'resolved') return `status:${state.status}`;
+  return state.scope === 'all' ? 'scope:all' : `org:${state.orgId}`;
+}

@@ -69,8 +69,8 @@ vi.mock('../../services/eventBus', async (importOriginal) => ({
   publishEvent: vi.fn(async () => randomUUID()),
 }));
 
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { automationOccurrenceClaims, automationRuns, automations } from '../../db/schema';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { auditLogs, automationOccurrenceClaims, automationRuns, automations } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
 import * as runtime from '../../services/automationRuntime';
 import type { BreezeEvent } from '../../services/eventBus';
@@ -132,6 +132,36 @@ async function seedGroup(orgId: string, siteId: string, opts: {
     `);
   }
   return row!.id;
+}
+
+/** A partner group as its write path leaves it: dynamic rules, members stored per organization. */
+async function seedPartnerGroup(partnerId: string, filter: unknown, fieldsUsed: string[], members: Array<{ deviceId: string; orgId: string }>): Promise<string> {
+  const [row] = await getTestDb().execute<{ id: string }>(sql`
+    INSERT INTO device_groups (org_id, partner_id, name, type, filter_conditions, filter_fields_used, filter_revision, evaluated_revision)
+    VALUES (NULL, ${partnerId}, ${`partner-target-${randomUUID().slice(0, 8)}`}, 'dynamic', ${JSON.stringify(filter)}::jsonb,
+      ${`{${fieldsUsed.join(',')}}`}::text[], 1, 1)
+    RETURNING id
+  `);
+  for (const member of members) {
+    await getTestDb().execute(sql`
+      INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
+      VALUES (${member.deviceId}, ${row!.id}, ${member.orgId}, 'dynamic_rule')
+    `);
+  }
+  return row!.id;
+}
+
+/** The partner's groups: one accepted as a target (members a1, b1), one the gate refuses (same members), and another partner's. */
+async function seedPartnerGroups(fx: Fixture) {
+  const members = [{ deviceId: fx.a1, orgId: fx.orgA }, { deviceId: fx.b1, orgId: fx.orgB }];
+  const [other] = await getTestDb().execute<{ partner_id: string }>(sql`SELECT partner_id FROM organizations WHERE id = ${fx.orgOther}`);
+  return {
+    gPartner: await seedPartnerGroup(fx.partnerId, { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] }, ['osType'], members),
+    gPartnerRefused: await seedPartnerGroup(fx.partnerId, { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'host' }] }, ['hostname'], members),
+    gOtherPartner: await seedPartnerGroup(other!.partner_id, { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] }, ['osType'], [
+      { deviceId: fx.o1, orgId: fx.orgOther },
+    ]),
+  };
 }
 
 async function setOs(deviceId: string, osType: 'windows' | 'macos' | 'linux') {
@@ -487,6 +517,86 @@ describe('event-triggered automation — partner-wide owner', () => {
   });
 });
 
+describe('event-triggered automation — partner-wide owner on a partner group', () => {
+  const partnerGroupAutomation = (groupId: string) =>
+    insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [groupId] } });
+
+  it('a stored member runs, in either organization of the partner, for that device only', async () => {
+    const { gPartner } = await seedPartnerGroups(f);
+    const automation = await partnerGroupAutomation(gPartner);
+
+    const delivered = await deliver(automation.id, { type: 'device.online', orgId: f.orgB, payload: { deviceId: f.b1 } });
+
+    expect(delivered).toMatchObject({ fannedOut: true, result: { runId: expect.any(String) } });
+    const runs = await runsOf(automation.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.devicesTargeted).toBe(1);
+    expect(executeJobs()).toEqual([expect.objectContaining({ data: expect.objectContaining({ targetDeviceIds: [f.b1] }) })]);
+    expect(await admit(triggerJob(automation.id, f.a1))).toMatchObject({ runId: expect.any(String) });
+  });
+
+  it('a device of the partner that is not a stored member is skipped with the existing reason', async () => {
+    const { gPartner } = await seedPartnerGroups(f);
+    const automation = await partnerGroupAutomation(gPartner);
+
+    // a2 is windows, as the group's rule asks, but holds no membership row.
+    expect(await admit(triggerJob(automation.id, f.a2))).toEqual({ skipped: OUTSIDE });
+    expect(await runsOf(automation.id)).toHaveLength(0);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(OUTSIDE));
+  });
+
+  it('a group the gate refuses is skipped as unresolvable, even for a member, and the refusal is audited to the partner once', async () => {
+    const { gPartnerRefused } = await seedPartnerGroups(f);
+    const automation = await partnerGroupAutomation(gPartnerRefused);
+
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
+    expect(await runsOf(automation.id)).toHaveLength(0);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${UNRESOLVABLE}.*refused as an execution target`)));
+    // A scheduled run's resolution, in the worker's system context, inside the same window.
+    const scheduled = await system(() => runtime.resolveAutomationTargetsDetailed(automation));
+    expect(scheduled.problems).toEqual([expect.stringMatching(/refused as an execution target/)]);
+
+    await expectAuditCountSettles(gPartnerRefused, 1);
+    const rows = await getTestDb().execute<{ org_id: string | null; partner_id: string | null }>(sql`
+      SELECT org_id, partner_id FROM audit_logs WHERE action = ${REFUSED_GROUP_AUDIT_ACTION} AND resource_id = ${gPartnerRefused}::uuid
+    `);
+    expect(rows.map((row) => ({ orgId: row.org_id, partnerId: row.partner_id }))).toEqual([{ orgId: null, partnerId: f.partnerId }]);
+
+    const readAs = (ctx: DbAccessContext) => runOutsideDbContext(() => withDbAccessContext(ctx, () => db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, REFUSED_GROUP_AUDIT_ACTION), eq(auditLogs.resourceId, gPartnerRefused)))));
+    const partnerReader: DbAccessContext = {
+      scope: 'partner', orgId: null, accessibleOrgIds: [f.orgA, f.orgB], accessiblePartnerIds: [f.partnerId],
+      currentPartnerId: f.partnerId, userId: null,
+    };
+    const orgReader: DbAccessContext = {
+      scope: 'organization', orgId: f.orgA, accessibleOrgIds: [f.orgA], accessiblePartnerIds: [],
+      currentPartnerId: f.partnerId, userId: null,
+    };
+    expect(await readAs(partnerReader)).toHaveLength(1);
+    expect(await readAs(orgReader)).toHaveLength(0);
+  });
+
+  it('another partner\'s group is skipped as unresolvable, naming it', async () => {
+    const { gOtherPartner } = await seedPartnerGroups(f);
+    const automation = await partnerGroupAutomation(gOtherPartner);
+
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(gOtherPartner));
+    expect(await runsOf(automation.id)).toHaveLength(0);
+  });
+
+  it('a device of another partner keeps the owner skip, before the target is checked', async () => {
+    const { gPartner } = await seedPartnerGroups(f);
+    const automation = await partnerGroupAutomation(gPartner);
+    const calls = targetCheckFailures.calls;
+
+    expect(await admit(triggerJob(automation.id, f.o1))).toEqual({ skipped: 'event_device_outside_automation_scope' });
+    expect(targetCheckFailures.calls).toBe(calls);
+  });
+});
+
 describe('event-triggered automation — the existing checks still come first', () => {
   it('a device of another organization keeps its own skip reason', async () => {
     const automation = await insertAutomation({ orgId: f.orgA, conditions: { type: 'groups', groupIds: [f.gStatic] } });
@@ -707,6 +817,7 @@ describe('the single-device answer equals membership in the full resolution', ()
   it('for every fixture target and device', async () => {
     const all = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
     await getTestDb().execute(sql`UPDATE devices SET tags = ARRAY['kiosk'] WHERE id IN (${f.a1}, ${f.b1})`);
+    const pg = await seedPartnerGroups(f);
     const fixtures = await Promise.all([
       insertAutomation({ orgId: f.orgA, conditions: null }),
       insertAutomation({ orgId: f.orgA, conditions: { type: 'all' } }),
@@ -728,6 +839,10 @@ describe('the single-device answer equals membership in the full resolution', ()
       insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'devices', deviceIds: [f.a1, f.b1, f.o1] } }),
       insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'filter', filter: all({ field: 'osType', operator: 'equals', value: 'windows' }) } }),
       insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [f.gStatic] } }),
+      insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [pg.gPartner] } }),
+      insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [pg.gPartnerRefused] } }),
+      insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [pg.gPartner, pg.gPartnerRefused] } }),
+      insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [pg.gPartner, pg.gOtherPartner] } }),
       insertAutomation({ orgId: f.orgA, conditions: [{ type: 'tag', operator: 'is', value: 'kiosk' }] }),
       insertAutomation({ orgId: f.orgA, conditions: [{ type: 'tag', operator: 'is_not', value: 'kiosk' }] }),
       insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: [{ type: 'tag', operator: 'contains', value: 'kio' }] }),

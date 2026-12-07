@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { useOrgScope, getOrgScope } from './useOrgScope';
+import { useOrgScope, getOrgScope, orgScopeKey } from './useOrgScope';
 import { useOrgStore, type Organization } from '../stores/orgStore';
 
 const acme: Organization = {
@@ -101,5 +101,13 @@ describe('useOrgScope / getOrgScope', () => {
     expect(scope.ready).toBe(true);
     expect(scope.scope).toBe('org');
     expect(scope.org).toBeNull();
+  });
+});
+
+describe('orgScopeKey', () => {
+  it('names the status, the fleet view, or the selected org, never colliding', () => {
+    expect(orgScopeKey({ ready: false, status: 'loading', scope: null, orgId: null, org: null, error: null })).toBe('status:loading');
+    expect(orgScopeKey({ ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null })).toBe('scope:all');
+    expect(orgScopeKey({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null })).toBe('org:org-1');
   });
 });
