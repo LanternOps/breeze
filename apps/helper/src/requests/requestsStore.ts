@@ -317,6 +317,11 @@ export interface RequestsState {
   reply: (id: string) => Promise<void>;
   markRead: (id: string, throughSeq: string) => Promise<void>;
   setThreadOnScreen: (onScreen: boolean) => void;
+  /**
+   * After Rust reports a new unread count (W08): reload the list and, when a
+   * thread is on screen, show its newest state and acknowledge it once.
+   */
+  syncFromUnread: () => Promise<void>;
 }
 
 /** The highest sequence acknowledged (or being acknowledged) per request in this window. */
@@ -633,6 +638,15 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     markRead: (id, throughSeq) => acknowledge(id, throughSeq, false),
 
     setThreadOnScreen: (threadOnScreen) => set({ threadOnScreen }),
+
+    syncFromUnread: async () => {
+      await get().load();
+      const id = viewingId();
+      if (!id || !get().threadOnScreen) return;
+      const shown = await refreshShown(id, id);
+      // `acknowledge` sends each sequence once, so a repeated update sends nothing.
+      if (shown?.request.unread) await acknowledge(shown.request.id, shown.request.activitySeq, false);
+    },
   };
 });
 
@@ -643,9 +657,9 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
 /** Rust's event after each change of the unread count (`requests_unread.rs`). */
 export const UNREAD_UPDATED_EVENT = 'requests-unread-updated';
 
-/** The list follows the count, but only while the window is showing. */
+/** The list (and an open thread) follow the count, but only while the window is showing. */
 async function reloadIfShowing(): Promise<void> {
-  if (await windowShowing()) await useRequestsStore.getState().load();
+  if (await windowShowing()) await useRequestsStore.getState().syncFromUnread();
 }
 
 /**

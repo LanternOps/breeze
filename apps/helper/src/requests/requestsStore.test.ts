@@ -659,6 +659,32 @@ describe('the unread count from Rust (#13240 W08)', () => {
     off();
   });
 
+  it('one update on an open thread with a newer reply acknowledges once and refreshes once', async () => {
+    const { handlers, invoke } = inTauri();
+    useRequestsStore.setState({
+      view: { kind: 'thread', id: A },
+      threadOnScreen: true,
+      thread: thread({ id: A, unread: false, activitySeq: '5' }),
+    });
+    vi.mocked(helperRequest).mockImplementation((async (_cfg: unknown, url: string, opts: { method?: string }) => {
+      if (opts.method === 'POST') return reply(200, { readSeq: '7' });
+      if (url === API) return reply(200, { requests: [summary({ id: A, unread: true })] });
+      return reply(200, thread({ id: A, unread: true, activitySeq: '7' }));
+    }) as never);
+    const off = listenForUnreadUpdates();
+    await flush();
+    handlers['requests-unread-updated']!({ payload: { count: 1 } });
+    for (let i = 0; i < 6; i++) await flush();
+    // Rust answers the refresh with another update: no second round.
+    handlers['requests-unread-updated']!({ payload: { count: 0 } });
+    for (let i = 0; i < 6; i++) await flush();
+    const posts = calls().filter((c) => c.method === 'POST');
+    expect(posts).toEqual([{ url: `${API}/${A}/read`, method: 'POST', body: { throughSeq: '7' } }]);
+    expect(invoke.mock.calls).toEqual([['requests_unread_refresh']]);
+    expect(useRequestsStore.getState().thread?.request.activitySeq).toBe('7');
+    off();
+  });
+
   it('asks Rust to refresh the count after marking a thread read', async () => {
     const { invoke } = inTauri();
     useRequestsStore.setState({ threadOnScreen: true });
