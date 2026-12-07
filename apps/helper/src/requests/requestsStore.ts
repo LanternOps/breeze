@@ -117,6 +117,17 @@ export interface ChatRequestInput {
 
 export type CreateOutcome = { ok: true; request: RequestSummary } | { ok: false; error: RequestErrorKind };
 
+/**
+ * One poll of the thread on screen (#13240 W08, `threadPoll.ts`): `ok` also
+ * covers an answer no longer wanted; `stop` means the request is gone or
+ * requests are off (handled as `open` handles them).
+ */
+export type PollOutcome =
+  | { kind: 'ok' }
+  | { kind: 'rate_limited'; retryAfterMs: number | null }
+  | { kind: 'failed' }
+  | { kind: 'stop' };
+
 /** What `helper_fetch` answers for a personal route it sent nothing on (Rust `PRINCIPAL_UNAVAILABLE`). */
 const PRINCIPAL_UNAVAILABLE = 'principal_unavailable';
 
@@ -124,7 +135,9 @@ const PRINCIPAL_UNAVAILABLE = 'principal_unavailable';
 // Transport
 // ---------------------------------------------------------------------------
 
-type Outcome<T> = { ok: true; status: number; body: T } | { ok: false; error: RequestErrorKind; body: unknown };
+type Outcome<T> =
+  | { ok: true; status: number; body: T }
+  | { ok: false; error: RequestErrorKind; body: unknown; headers?: Record<string, string> };
 
 function baseUrl(): string | null {
   const config = useChatStore.getState().agentConfig;
@@ -177,7 +190,7 @@ async function call<T>(path: string, method: 'GET' | 'POST', payload?: unknown):
     const error = errorFor(res.status, body);
     // The status and the kind only: never the URL (it carries the id) or the body.
     console.warn(`[assist] requests: ${method} refused (${res.status}, ${error})`);
-    return { ok: false, error, body };
+    return { ok: false, error, body, headers: res.headers };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const error: RequestErrorKind = message === PRINCIPAL_UNAVAILABLE ? 'reconnecting' : 'network';
@@ -328,6 +341,12 @@ export interface RequestsState {
    * thread is on screen, show its newest state and acknowledge it once.
    */
   syncFromUnread: () => Promise<void>;
+  /**
+   * Fetch what changed in the thread on screen since its cursor and show it,
+   * without touching the loading or error state unless the request is gone
+   * or requests are off (#13240 W08, `threadPoll.ts`).
+   */
+  pollThread: (id: string) => Promise<PollOutcome>;
 }
 
 /** The highest sequence acknowledged (or being acknowledged) per request in this window. */
@@ -335,6 +354,40 @@ let acknowledged = new Map<string, bigint>();
 let loading: Promise<void> | null = null;
 /** Bumped by every navigation; a thread answer for an older one is not shown. */
 let viewToken = 0;
+/** The thread a running poll keeps fresh (`threadPoll.ts`), or null. */
+let polledId: string | null = null;
+/** While a live poll owns the thread, unread updates reload the list at most this often. */
+export const LIVE_LIST_RELOAD_MS = 5_000;
+let lastLiveListLoad = Number.NEGATIVE_INFINITY;
+let trailingListLoad: ReturnType<typeof setTimeout> | null = null;
+
+/** Called by the thread poll: it is (or no longer is) keeping `id` fresh. */
+export function setPolledThread(id: string, active: boolean): void {
+  if (active) polledId = id;
+  else if (polledId === id) polledId = null;
+}
+
+/** Seconds or an HTTP date in `Retry-After`, as milliseconds; null when absent or unreadable. */
+export function retryAfterMs(headers: Record<string, string> | undefined, now = Date.now()): number | null {
+  const raw = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1]?.trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) return Number(raw) * 1000;
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? null : Math.max(0, at - now);
+}
+
+/**
+ * A poll answer onto the thread shown. A matching cursor returns only the
+ * messages after it; anything else returns the whole window. The two are told
+ * apart by identity: a whole window repeats messages already shown, a delta
+ * never does.
+ */
+export function mergeThread(shown: RequestThreadView | null, next: RequestThreadView): RequestThreadView {
+  if (!shown || shown.request.id !== next.request.id) return next;
+  const known = new Set(shown.messages.map((m) => m.id));
+  if (next.messages.some((m) => known.has(m.id))) return next;
+  return { ...next, messages: next.messages.length ? [...shown.messages, ...next.messages] : shown.messages };
+}
 
 function seq(value: string): bigint | null {
   return /^\d{1,19}$/.test(value) ? BigInt(value) : null;
@@ -390,13 +443,32 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     }
     const thread = res.body;
     set({ thread, threadLoading: false, view: { kind: 'thread', id: thread.request.id } });
+    syncListLine(thread);
+    return thread;
+  };
+
+  /** Keep the list's line for this request in step without reordering it. */
+  const syncListLine = (thread: RequestThreadView) => {
     const { activitySeq: _seq, ...summary } = thread.request;
-    // Keep the list's line for this request in step without reordering it.
     const list = get().requests;
     if (list?.some((r) => r.id === summary.id)) {
       set({ requests: list.map((r) => (r.id === summary.id ? summary : r)) });
     }
-    return thread;
+  };
+
+  /** The list reload for unread updates while a live poll owns the thread: at most once per window, the last one trailing. */
+  const loadThrottled = async () => {
+    const wait = lastLiveListLoad + LIVE_LIST_RELOAD_MS - Date.now();
+    if (wait <= 0) {
+      lastLiveListLoad = Date.now();
+      await get().load();
+      return;
+    }
+    trailingListLoad ??= setTimeout(() => {
+      trailingListLoad = null;
+      lastLiveListLoad = Date.now();
+      void get().load();
+    }, wait);
   };
 
   /**
@@ -653,6 +725,14 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     setThreadOnScreen: (threadOnScreen) => set({ threadOnScreen }),
 
     syncFromUnread: async () => {
+      // A live poll already fetches the thread on screen every few seconds and
+      // the thread view marks what it shows read; only the list is reloaded.
+      const shownId = viewingId();
+      const shownThread = get().thread;
+      if (shownId && polledId === shownId && shownThread?.request.id === shownId && shownThread.live) {
+        await loadThrottled();
+        return;
+      }
       await get().load();
       const id = viewingId();
       if (!id || !get().threadOnScreen) return;
@@ -662,6 +742,36 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       // `acknowledge` sends each sequence once, so a repeated update sends nothing.
       if (shown?.request.unread && (await windowFocused()))
         await acknowledge(shown.request.id, shown.request.activitySeq, false);
+    },
+
+    pollThread: async (id) => {
+      if (viewingId() !== id || get().threadLoading) return { kind: 'ok' };
+      const shown = get().thread?.request.id === id ? get().thread : null;
+      const token = viewToken;
+      const since = shown ? `?since=${encodeURIComponent(shown.cursor)}` : '';
+      const res = await call<unknown>(`/${encodeURIComponent(id)}${since}`, 'GET');
+      // Not shown when the person moved on, or when another fetch replaced the
+      // thread meanwhile (its cursor is no longer the one this answer follows).
+      const now = get().thread;
+      const stillShown = now?.request.id === shown?.request.id && now?.cursor === shown?.cursor;
+      if (token !== viewToken || viewingId() !== id || !stillShown || get().threadLoading) return { kind: 'ok' };
+      if (!res.ok) {
+        if (res.error === 'rate_limited') return { kind: 'rate_limited', retryAfterMs: retryAfterMs(res.headers) };
+        if (res.error === 'gone' || res.error === 'unavailable') {
+          set({ threadError: res.error });
+          return { kind: 'stop' };
+        }
+        return { kind: 'failed' };
+      }
+      if (!isThread(res.body)) return { kind: 'failed' };
+      const thread = mergeThread(now, res.body);
+      set({
+        thread,
+        ...(now ? {} : { threadError: null }),
+        ...(thread.request.id === id ? {} : { view: { kind: 'thread', id: thread.request.id } }),
+      });
+      syncListLine(thread);
+      return { kind: 'ok' };
     },
   };
 });
@@ -731,6 +841,10 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
   acknowledged = new Map();
   loading = null;
   viewToken = 0;
+  polledId = null;
+  lastLiveListLoad = Number.NEGATIVE_INFINITY;
+  if (trailingListLoad) clearTimeout(trailingListLoad);
+  trailingListLoad = null;
   useRequestsStore.setState({
     requests: null,
     listLoading: false,

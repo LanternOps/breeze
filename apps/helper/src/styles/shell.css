@@ -1029,6 +1029,33 @@
   margin-bottom: 0;
 }
 
+/* A technician is here live (W08): the line above the reply box. */
+.ws-request-live:empty {
+  display: none;
+}
+
+.ws-request-live-line {
+  margin: 0;
+  padding: 6px var(--ws-shell-gutter);
+  border-top: 1px solid var(--ws-border-subtle);
+  font-size: var(--ws-text-13);
+  color: var(--ws-text-secondary);
+}
+
+.ws-request-live-dot {
+  color: var(--ws-success);
+}
+
+.ws-request-live-name {
+  display: inline-block;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-weight: 600;
+}
+
 .ws-request-reply {
   padding: 10px var(--ws-shell-gutter) 12px;
   border-top: 1px solid var(--ws-border-subtle);
