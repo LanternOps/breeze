@@ -59,6 +59,8 @@ describe('TicketAssistConversation', () => {
     expect(items).toHaveLength(3);
     expect(screen.getByTestId('ticket-assist-conversation-provenance'))
       .toHaveTextContent('Written by the end user and the assistant on the device.');
+    expect(screen.getByTestId('ticket-assist-conversation-scope'))
+      .toHaveTextContent('Shows the conversation up to when the request was sent.');
 
     expect(items[0]).toHaveTextContent('End user');
     expect(items[0]).toHaveTextContent('My printer is offline');
@@ -75,14 +77,22 @@ describe('TicketAssistConversation', () => {
     expect(items[0]!.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-07T10:00:01.000Z');
   });
 
-  it('shows loading, then the truncated note', async () => {
+  it('shows loading, then the truncated note alone when older messages were left out', async () => {
     let resolve!: (r: Response) => void;
     fetchMock.mockReturnValue(new Promise<Response>((r) => { resolve = r; }));
     openDrawer();
     expect(screen.getByTestId('ticket-assist-conversation-loading')).toHaveTextContent('Loading the conversation');
-    await act(async () => { resolve(res({ messages: MESSAGES, truncated: true })); });
+    await act(async () => { resolve(res({ messages: MESSAGES, truncated: true, shortened: false })); });
     expect(await screen.findByTestId('ticket-assist-conversation-truncated')).toHaveTextContent('Showing the most recent messages.');
+    expect(screen.queryByTestId('ticket-assist-conversation-shortened')).toBeNull();
     expect(screen.queryByTestId('ticket-assist-conversation-loading')).toBeNull();
+  });
+
+  it('says long messages are shortened when one was cut, without claiming older ones were left out', async () => {
+    fetchMock.mockResolvedValue(res({ messages: MESSAGES, truncated: false, shortened: true }));
+    openDrawer();
+    expect(await screen.findByTestId('ticket-assist-conversation-shortened')).toHaveTextContent('Long messages are shortened.');
+    expect(screen.queryByTestId('ticket-assist-conversation-truncated')).toBeNull();
   });
 
   it('shows the empty state for a conversation with no messages, and no truncated note', async () => {

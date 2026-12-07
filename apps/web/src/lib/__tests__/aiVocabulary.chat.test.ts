@@ -42,6 +42,8 @@ const ALLOW = new Set<string>([
   // say whose words the technician is reading.
   'tickets:ticketFocus.requester.assist.conversation.open',
   'tickets:ticketFocus.requester.assist.conversation.provenance',
+  // The audit label for opening that conversation names it the same way.
+  'admin:audit.actions.ticket.assist_conversation.view',
 ]);
 
 describe('AI vocabulary — chat family', () => {

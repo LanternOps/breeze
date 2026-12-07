@@ -969,6 +969,7 @@
       "automation.create": "Otomasyon oluşturuldu",
       "automation.update": "Otomasyon güncellendi",
       "automation.delete": "Otomasyon silindi",
+      "ticket.assist_conversation.view": "Asistan görüşmesini açtı",
       "unifi.controller.register": "UniFi denetleyicisi kaydedildi",
       "unifi.controller.remove": "UniFi denetleyicisi kaldırıldı",
       "unifi.site.map": "UniFi sitesi eşlendi",
