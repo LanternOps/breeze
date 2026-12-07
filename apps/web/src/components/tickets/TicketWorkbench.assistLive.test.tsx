@@ -119,12 +119,23 @@ const comment = (id: string, content: string) => ({
 });
 
 let detail: TicketDetail;
+let others: Record<string, TicketDetail> = {};
+// A GET for an id in `holdNext` is held (answered with the copy at request time) until released.
+const holdNext = new Set<string>();
+let held: Array<() => void> = [];
+const presenceOk = () => makeJsonResponse({ live: { name: 'Test Agent' }, previous: null, expiresInMs: 45_000 });
 function mockApi() {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
-    if (url === `/tickets/${detail.id}` && method === 'GET') return makeJsonResponse({ data: structuredClone(detail) });
-    if (url.endsWith('/assist-presence') && method === 'PUT') return makeJsonResponse({ live: { name: 'Test Agent' } });
+    const match = url.match(/^\/tickets\/([^/?]+)$/);
+    if (match && method === 'GET') {
+      const id = match[1];
+      const copy = structuredClone(id === detail.id ? detail : others[id]);
+      if (holdNext.delete(id)) return new Promise<Response>((resolve) => { held.push(() => resolve(makeJsonResponse({ data: copy }))); });
+      return makeJsonResponse({ data: copy });
+    }
+    if (url.includes('/assist-presence') && method === 'PUT') return presenceOk();
     if (url.endsWith('/assist-presence') && method === 'DELETE') return { ok: true, status: 204, json: vi.fn().mockResolvedValue(null) } as unknown as Response;
     return makeJsonResponse({ success: true });
   });
@@ -143,6 +154,9 @@ beforeEach(() => {
   clearTicketComposerDrafts();
   authState.permissions = [];
   detail = makeTicket({ source: 'assist' as never, assist });
+  others = {};
+  holdNext.clear();
+  held = [];
   mockApi();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -210,4 +224,55 @@ describe('TicketWorkbench Join live', () => {
     const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([u]) => String(u));
     expect(deletes).toEqual(['/tickets/tk-1/assist-presence']);
   });
+
+  it('a response for one ticket never paints another', async () => {
+    grantWrite();
+    others['tk-2'] = makeTicket({ id: 'tk-2', subject: 'Mail is down', comments: [comment('c-b', 'B conversation')] });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    holdNext.add('tk-1');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(held).toHaveLength(1);
+
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+    await screen.findByTestId('ticket-comment-c-b');
+    await act(async () => { held.forEach((release) => release()); await vi.advanceTimersByTimeAsync(0); });
+
+    expect(screen.getByTestId('ticket-focus-header')).toHaveTextContent('Mail is down');
+    expect(screen.getByTestId('ticket-comment-c-b')).toBeInTheDocument();
+    const box = document.querySelector<HTMLTextAreaElement>('[data-testid="ticket-composer"] textarea')!;
+    fireEvent.change(box, { target: { value: 'On it' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-composer-send')); });
+    const posts = fetchMock.mock.calls.filter(([u, init]) => init?.method === 'POST' && String(u).endsWith('/comments')).map(([u]) => String(u));
+    expect(posts).toEqual(['/tickets/tk-2/comments']);
+    expect(screen.getByTestId('ticket-focus-header')).toHaveTextContent('Mail is down');
+  });
+
+  it('a reload never overwrites a newer local change', async () => {
+    grantWrite();
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    holdNext.add('tk-1');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(held).toHaveLength(1); // the live reload, carrying priority "normal"
+
+    detail = { ...detail, priority: 'high' };
+    await act(async () => { fireEvent.change(screen.getByTestId('ticket-workbench-priority'), { target: { value: 'high' } }); });
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('high');
+    await act(async () => { held.forEach((release) => release()); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('high');
+  });
+
+  it('a reload whose only difference is the recomputed SLA minutes keeps the ticket as it is', async () => {
+    grantWrite();
+    detail = { ...detail, slaBusinessMinutesRemaining: { response: 30, resolution: 300 } };
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    const triageBefore = gets(`/tickets/${detail.id}/triage-suggestion`);
+    detail = { ...detail, slaBusinessMinutesRemaining: { response: 29, resolution: 299 } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(gets(`/tickets/${detail.id}/triage-suggestion`)).toBe(triageBefore);
+  });
 });
+
