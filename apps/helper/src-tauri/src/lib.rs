@@ -1174,7 +1174,9 @@ fn request_support_script(session_id: &str, locale: &str) -> Option<String> {
 }
 
 /// Open the main window's Request Support flow pre-filled for the remote
-/// session (#10190 W06, OD-6 (b)). The ONE prompt path to the main window
+/// session (#10190 W06, OD-6 (b)). The shell opens the send form with the
+/// draft when requests are on, and the assistant when they are off
+/// (#13240 W05). The ONE prompt path to the main window
 /// besides the tray (#8138): called only from the IPC loop's
 /// `prompt_action_result` handler, with what the tracker hands out once after
 /// the agent `accepted` the person's own "Report a problem" click
@@ -2274,11 +2276,11 @@ pub fn run() {
                 "open_assist" | "my_requests" => {
                     show_window(&menu_handle);
                 }
-                // Until the Requests tab exists (W05 Task 26), "Send a
-                // request" opens the assistant.
+                // "Send a request" (#13240 W05): the shell opens the send
+                // form, or the assistant when requests are off.
                 "send_request" => {
-                    if let Err(e) = menu_handle.emit("show-assistant", ()) {
-                        eprintln!("[helper] Failed to emit show-assistant: {}", e);
+                    if let Err(e) = menu_handle.emit("show-send-request", ()) {
+                        eprintln!("[helper] Failed to emit show-send-request: {}", e);
                     }
                     show_window(&menu_handle);
                 }
@@ -3196,6 +3198,22 @@ mod tests {
     // window's hash (AppShell reads `#request-support/<sessionId>`). Only a
     // session id of the prompt-id charset gets a script, and the script only
     // sets the hash: the id is a JSON string literal, never spliced code.
+    // #13240 W05 Task 26: the tray's "Send a request" asks the shell for the
+    // send form (the shell opens the assistant instead when requests are
+    // off), and shows the window as the person's own click.
+    #[test]
+    fn send_request_menu_emits_show_send_request() {
+        let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
+        let start = lib.find("\"send_request\" => {").expect("the send_request menu arm");
+        let arm = &lib[start..];
+        let arm = &arm[..arm.find("\n                }").expect("end of the arm")];
+        assert!(arm.contains("menu_handle.emit(\"show-send-request\", ())"), "{arm}");
+        assert!(arm.contains("show_window(&menu_handle)"), "{arm}");
+        assert!(!arm.contains("show-assistant"), "{arm}");
+        let shell = include_str!("../../src/components/shell/AppShell.tsx");
+        assert!(shell.contains("listen('show-send-request'"), "the shell listens for it");
+    }
+
     #[test]
     fn request_support_script_sets_only_a_validated_hash() {
         let id = "8d1f6c2e-0b5a-4f7e-9a3c-2e4b6d8f0a1c";

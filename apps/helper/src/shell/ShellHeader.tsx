@@ -76,7 +76,7 @@ export function ShellHeader({
   onSelect,
   band,
 }: {
-  tabs: { key: string; label: string }[];
+  tabs: { key: string; label: string; badge?: { count: number; label: string } }[];
   value: string;
   onSelect: (key: string) => void;
   band?: ReactNode;
