@@ -4,6 +4,8 @@ import { db } from '../../db';
 import { assistRequests, ticketComments, tickets, users } from '../../db/schema';
 import { ownedRequestConditions, type RequestDevice, type RequestPrincipal } from './access';
 
+type RequestDetail = AssistRequestSummary & { activitySeq: string; ticketId: string };
+
 async function summaries(device: RequestDevice, principal: RequestPrincipal, condition: SQL, limit: number) {
   const providerReplyAt = sql`case when ${ticketComments.authorType} is distinct from 'assist' then ${ticketComments.createdAt} end`;
   const latest = db.select({
@@ -18,7 +20,7 @@ async function summaries(device: RequestDevice, principal: RequestPrincipal, con
     .orderBy(sql`${providerReplyAt} desc nulls last`, desc(ticketComments.id)).limit(1).as('latest_public_reply');
   const lastActivity = sql`greatest(${tickets.updatedAt}, ${latest.activityAt}, ${assistRequests.createdAt})`;
   const rows = await db.select({
-    id: assistRequests.id, number: sql<string>`coalesce(${tickets.internalNumber}, ${tickets.ticketNumber})`,
+    id: assistRequests.id, ticketId: assistRequests.ticketId, number: sql<string>`coalesce(${tickets.internalNumber}, ${tickets.ticketNumber})`,
     subject: tickets.subject, status: tickets.status, createdAt: assistRequests.createdAt,
     lastActivityAt: lastActivity.mapWith(assistRequests.createdAt), lastReplyAt: latest.replyAt,
     lastReplyBy: sql<string | null>`case when ${latest.replyAt} is not null then coalesce(${latest.authorName}, ${users.name}) end`,
@@ -28,8 +30,8 @@ async function summaries(device: RequestDevice, principal: RequestPrincipal, con
     .leftJoin(users, eq(users.id, latest.userId))
     .where(and(ownedRequestConditions(device, principal), condition, isNull(tickets.deletedAt)))
     .orderBy(desc(lastActivity), desc(assistRequests.id)).limit(limit);
-  return rows.map((row): AssistRequestSummary & { activitySeq: string } => ({
-    activitySeq: row.activitySeq.toString(),
+  return rows.map((row): RequestDetail => ({
+    ticketId: row.ticketId, activitySeq: row.activitySeq.toString(),
     id: row.id, number: row.number, subject: row.subject,
     state: row.status === 'pending' ? 'waiting' : row.status === 'resolved' || row.status === 'closed' ? 'done' : 'open',
     createdAt: row.createdAt.toISOString(), lastActivityAt: row.lastActivityAt.toISOString(),
@@ -37,7 +39,7 @@ async function summaries(device: RequestDevice, principal: RequestPrincipal, con
   }));
 }
 
-function publicSummary({ activitySeq: _sequence, ...summary }: AssistRequestSummary & { activitySeq: string }) {
+function publicSummary({ activitySeq: _sequence, ticketId: _ticketId, ...summary }: RequestDetail) {
   return summary;
 }
 
