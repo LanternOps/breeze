@@ -13,7 +13,7 @@ import { ShellIdentityContext } from '../../shell/identity';
 import { ShellNavContext, type ShellView } from '../../shell/nav';
 import { ShellHeader } from '../../shell/ShellHeader';
 import { availableTabs, firstTabFor } from '../../shell/tabs';
-import { useWelcome, Welcome } from '../../welcome/Welcome';
+import { showWelcome, useWelcome, Welcome } from '../../welcome/Welcome';
 
 /**
  * The session prompt's locale and the remote session id in
@@ -76,17 +76,20 @@ export default function AppShell() {
     view === 'notifications' || tabs.some((tab) => tab.id === view) ? view : 'home';
 
   // Tray "This computer", "Send a request" (the assistant until the
-  // Requests tab exists) and "Notifications (N)" (the tray shows the window).
-  // Tray events only exist inside Tauri.
+  // Requests tab exists) and "Notifications (N)" (the tray shows the window),
+  // and a click on the first-run notice (`show-welcome`: Rust shows the
+  // window on Welcome, notify.rs `register_notice_click`).
+  // These events only exist inside Tauri.
   useEffect(() => {
     if (!inTauri()) return;
     const stops: (() => void)[] = [];
     let live = true;
-    const on = (event: string, target: ShellView) =>
-      listen(event, () => go(target)).then((stop) => (live ? stops.push(stop) : stop()));
+    const keep = (p: Promise<() => void>) => p.then((stop) => (live ? stops.push(stop) : stop()));
+    const on = (event: string, target: ShellView) => keep(listen(event, () => go(target)));
     void on('show-device-info', 'computer');
     void on('show-assistant', 'assistant');
     void on('show-notifications', 'notifications');
+    void keep(listen('show-welcome', () => showWelcome()));
     return () => {
       live = false;
       stops.forEach((stop) => stop());

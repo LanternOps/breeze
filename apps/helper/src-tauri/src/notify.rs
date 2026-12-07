@@ -2,7 +2,8 @@
 //!
 //! Text comes only from the shared catalog (`notify.*` in `common.json`),
 //! with typed parameters; no server text is ever shown. A notification
-//! never opens a window by itself: only the person's click on it may.
+//! never opens a window by itself: only the person's click on it may, which
+//! shows the main window on Welcome (`register_notice_click`).
 //!
 //! The first-run notice is raised once per OS account, when the policy turns
 //! it on (`first_run_notice` in `helper_config.yaml`). A marker file in the
@@ -11,10 +12,10 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::chrome;
+use crate::{chrome, ui_context};
 
 /// The marker file name in the per-user app data directory.
 pub(crate) const FIRST_RUN_MARKER: &str = "first-run-notice";
@@ -39,13 +40,31 @@ pub(crate) struct NoticeText {
 pub(crate) fn notice_text(notice: Notice, locale: &str, partner_name: Option<&str>) -> NoticeText {
     match notice {
         Notice::FirstRun => NoticeText {
-            title: match partner_name.map(str::trim).filter(|n| !n.is_empty()) {
+            title: match partner_name.map(str::trim).filter(|n| usable_partner_name(n)) {
                 Some(name) => chrome::chrome_string("notify.firstRun.title", locale, &[("name", name)]),
                 None => chrome::chrome_string("notify.firstRun.titleGeneric", locale, &[]),
             },
             body: chrome::chrome_string("notify.firstRun.body", locale, &[]),
         },
     }
+}
+
+/// The longest partner name the notice title shows (the agent's limit).
+pub(crate) const MAX_NOTICE_PARTNER_NAME: usize = 120;
+
+/// A partner name the title may show: 1-`MAX_NOTICE_PARTNER_NAME` characters
+/// with none of the characters display names refuse (`ui_context::forbidden_char`).
+/// Anything else falls back to the generic title.
+fn usable_partner_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= MAX_NOTICE_PARTNER_NAME
+        && !name.chars().any(ui_context::forbidden_char)
+}
+
+/// Whether the reload loop should raise the first-run notice: the setting
+/// went from off to on while Assist runs. The marker keeps it once per account.
+pub(crate) fn first_run_notice_turned_on(was: bool, now: bool) -> bool {
+    !was && now
 }
 
 /// Whether to raise the first-run notice now, recording it in `dir` so it is
@@ -78,7 +97,7 @@ pub fn show_notice(app: &AppHandle, notice: Notice, partner_name: Option<&str>) 
     }
 }
 
-/// The first-run notice, from app setup: waits off the main thread for the
+/// The first-run notice, from app setup or when the setting turns on: waits off the main thread for the
 /// MSP's name (or `FIRST_RUN_IDENTITY_WAIT`), then raises it once.
 pub(crate) fn spawn_first_run_notice(app: &AppHandle, enabled: bool) {
     if !enabled {
@@ -113,6 +132,50 @@ fn partner_name(app: &AppHandle) -> Option<String> {
     let bridge = app.try_state::<std::sync::Arc<crate::ipc::prompt::PromptBridge>>()?;
     let name = bridge.tracker().identity()?.partner_name.clone();
     name
+}
+
+// ---- A click on a notice ----
+// Everything above raises notices and never touches a window (pinned by
+// `notices_never_open_a_window`). Only this section may show one, and only
+// for the person's click (`the_tap_arm_is_the_only_path_that_shows_the_window`).
+
+/// The event that puts the main window on Welcome (`AppShell`).
+pub(crate) const SHOW_WELCOME_EVENT: &str = "show-welcome";
+
+/// Whether a notice action is the person's click on the notice itself. The
+/// plugin reports that click as `tap` on Windows (while the toast is on
+/// screen), macOS and Linux (the D-Bus `default` action).
+pub(crate) fn notice_action_opens_window(action_id: &str) -> bool {
+    action_id == "tap"
+}
+
+/// What a click on a notice does: shows the main window on Welcome. Register
+/// once, before any notice is raised: the plugin reports nothing for a
+/// notification shown before a handler existed. The handler runs on a
+/// background thread, so the window work hops to the main thread.
+pub(crate) fn register_notice_click(app: &AppHandle) {
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| {
+        let handle = app.clone();
+        let registered = app.notification().on_action(move |action| {
+            if !notice_action_opens_window(action.action_id()) {
+                return;
+            }
+            let main = handle.clone();
+            let shown = handle.run_on_main_thread(move || {
+                if let Err(e) = main.emit(SHOW_WELCOME_EVENT, ()) {
+                    eprintln!("[helper] Failed to emit {SHOW_WELCOME_EVENT}: {e}");
+                }
+                crate::show_window(&main);
+            });
+            if let Err(e) = shown {
+                eprintln!("[helper] notice click not handled: {e}");
+            }
+        });
+        if let Err(e) = registered {
+            eprintln!("[helper] notice click handler not registered: {e}");
+        }
+    });
 }
 
 #[cfg(test)]
@@ -187,12 +250,76 @@ mod tests {
         }
     }
 
+    #[test]
+    fn notice_title_drops_an_unusable_partner_name() {
+        let generic = notice_text(Notice::FirstRun, "en", None).title;
+        for bad in ["\u{202E}Northwind", "North\u{200B}wind", "a\nb", "North\u{0890}wind"] {
+            assert_eq!(notice_text(Notice::FirstRun, "en", Some(bad)).title, generic, "{bad:?}");
+        }
+        let long = "x".repeat(MAX_NOTICE_PARTNER_NAME + 1);
+        assert_eq!(notice_text(Notice::FirstRun, "en", Some(&long)).title, generic);
+        let max = "x".repeat(MAX_NOTICE_PARTNER_NAME);
+        assert_eq!(notice_text(Notice::FirstRun, "en", Some(&max)).title, format!("{max} Support is on this computer"));
+        // ZWJ stays allowed, as in display names.
+        assert_ne!(notice_text(Notice::FirstRun, "en", Some("A\u{200D}B")).title, generic);
+    }
+
+    #[test]
+    fn the_notice_is_raised_when_the_setting_turns_on() {
+        assert!(first_run_notice_turned_on(false, true));
+        assert!(!first_run_notice_turned_on(true, true));
+        assert!(!first_run_notice_turned_on(true, false));
+        assert!(!first_run_notice_turned_on(false, false));
+    }
+
+    #[test]
+    fn only_a_tap_opens_the_window() {
+        assert!(notice_action_opens_window("tap"));
+        for other in ["", "default", "dismiss", "Tap", "tap ", "open"] {
+            assert!(!notice_action_opens_window(other), "{other:?}");
+        }
+    }
+
+    /// The source of notify.rs without its tests, split at the click section.
+    fn sections() -> (&'static str, &'static str) {
+        let src = include_str!("notify.rs").split("\n#[cfg(test)]").next().unwrap();
+        let at = src.find(CLICK_SECTION).expect("notify.rs has a click section");
+        (&src[..at], &src[at..])
+    }
+
+    const CLICK_SECTION: &str = "// ---- A click on a notice ----";
+
     // Spec §2: Assist never opens itself. Raising a notice touches no window.
     #[test]
     fn notices_never_open_a_window() {
-        let src = include_str!("notify.rs").split("\n#[cfg(test)]").next().unwrap();
-        for forbidden in ["show_window(", "get_webview_window", "set_focus", "unminimize", "WebviewWindowBuilder"] {
-            assert!(!src.contains(forbidden), "notify.rs must not call {forbidden}");
+        let (raise, _) = sections();
+        assert!(raise.contains("pub fn show_notice"), "the raise path is in the scanned section");
+        for forbidden in ["show_window(", "get_webview_window", "set_focus", "unminimize", "WebviewWindowBuilder", ".emit("] {
+            assert!(!raise.contains(forbidden), "the raise path must not call {forbidden}");
+        }
+    }
+
+    #[test]
+    fn setup_registers_the_click_before_raising_and_the_reload_loop_follows_the_setting() {
+        let lib = include_str!("lib.rs");
+        let register = lib.find("notify::register_notice_click(").expect("setup registers the click");
+        let raise = lib.find("notify::spawn_first_run_notice(app.handle()").expect("setup raises the notice");
+        assert!(register < raise, "the click handler exists before the notice is raised");
+        assert!(lib.contains("notify::first_run_notice_turned_on("), "the reload loop follows the setting");
+    }
+
+    // The person's click is the only notice path that may show the window.
+    #[test]
+    fn the_tap_arm_is_the_only_path_that_shows_the_window() {
+        let (_, click) = sections();
+        assert_eq!(click.matches("show_window(").count(), 1, "one call, in the tap arm");
+        let gate = click.find("notice_action_opens_window(").expect("the handler checks the action");
+        let call = click.find("crate::show_window(").expect("the tap arm shows the window");
+        assert!(gate < call, "the window is shown only after the tap check");
+        assert!(click.contains("on_action("), "the click handler is registered");
+        assert!(click.contains("run_on_main_thread("), "the window is shown on the main thread");
+        for forbidden in ["get_webview_window", "WebviewWindowBuilder"] {
+            assert!(!click.contains(forbidden), "the click path must not call {forbidden}");
         }
     }
 }

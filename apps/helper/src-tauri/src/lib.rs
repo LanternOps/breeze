@@ -2311,9 +2311,16 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 // Start from the snapshot used to build the menu above.
                 let mut last_config = tray_reload_baseline(&config);
+                let mut last_first_run_notice = config.first_run_notice;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let new_config = load_helper_config();
+                    // The first-run notice follows the setting: turned on while
+                    // Assist runs, it is raised now (still once per account).
+                    if notify::first_run_notice_turned_on(last_first_run_notice, new_config.first_run_notice) {
+                        notify::spawn_first_run_notice(&reload_handle, true);
+                    }
+                    last_first_run_notice = new_config.first_run_notice;
                     let new_yaml = serde_norway::to_string(&new_config).unwrap_or_default();
                     if new_yaml != last_config {
                         eprintln!("[helper] Config changed, rebuilding tray menu");
@@ -2372,6 +2379,9 @@ pub fn run() {
             let identity_app = app.handle().clone();
             prompts.set_identity_notifier(move || crate::ipc::desktop::publish_prompt_identity(&identity_app));
             app.manage(prompts.clone());
+            // A click on a notice shows the main window on Welcome. Registered
+            // before any notice is raised, or the click is not reported.
+            notify::register_notice_click(app.handle());
             // Once per OS account, when the policy turns it on; it waits for
             // the MSP's name and never opens a window (#13240 W03).
             notify::spawn_first_run_notice(app.handle(), load_helper_config().first_run_notice);
