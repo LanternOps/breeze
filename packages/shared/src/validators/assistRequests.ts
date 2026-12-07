@@ -1,12 +1,21 @@
 import { z } from 'zod';
+import { stripAssistSubjectBidi } from '../utils/assistRequestSubject';
+
+// PostgreSQL text accepts tabs and line breaks, and refuses NUL. Preserve the
+// input limit while counting required content after stripping control bytes.
+function assistText(max: number) {
+  return z.string().trim().max(max)
+    .refine((text) => !text.includes('\0'), { message: 'NUL characters are invalid in request text' })
+    .overwrite((text) => text.replace(/[\x01-\x08\x0b\x0c\x0e-\x1f]/g, '').trim());
+}
 
 export const assistRequestCreateSchema = z.object({
   entryPoint: z.enum(['form', 'chat']),
-  text: z.string().trim().min(1).max(10_000),
-  subject: z.string().trim().min(1).max(120).optional(),
+  text: assistText(10_000).min(1),
+  subject: assistText(120).overwrite(stripAssistSubjectBidi).min(1).optional(),
   blocking: z.boolean().default(false),
   wantsPerson: z.boolean().default(false),
-  contactHint: z.string().trim().max(200).optional(),
+  contactHint: assistText(200).optional(),
   sessionId: z.string().uuid().optional(),
   clientNonce: z.string().uuid(),
 }).refine(
@@ -29,7 +38,7 @@ export interface AssistRequestSummary {
 }
 
 export const assistReplySchema = z.object({
-  body: z.string().trim().max(10_000).default(''),
+  body: assistText(10_000).default(''),
   attachmentIds: z.array(z.string().uuid()).max(5).default([]),
   clientNonce: z.string().uuid(),
 }).refine((reply) => reply.body.length > 0 || reply.attachmentIds.length > 0, {
@@ -50,6 +59,7 @@ export interface AssistThreadMessage {
 export interface AssistRequestThread {
   request: AssistRequestSummary & { activitySeq: string };
   messages: AssistThreadMessage[];
+  truncated: boolean;
   live: { name: string } | null;
   cursor: string;
 }

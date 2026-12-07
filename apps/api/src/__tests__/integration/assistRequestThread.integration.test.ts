@@ -163,36 +163,83 @@ describe('Assist staff activity', () => {
     expect((await seq(ticketId)).staff).toBeGreaterThan(email.staff);
   });
 
-  it('orders concurrent technician replies for one owner by commit across two requests', async () => {
-    const { makeRequest, asTech, actor, seq, ctx, partnerId } = await setupWriters();
-    const other = await createUser({ partnerId, withMembership: true });
-    const first = await makeRequest();
-    const second = await makeRequest();
-    let secondWriter: Promise<unknown> | undefined;
-    try {
-      await asTech(async () => {
-        await addTicketComment(first.ticketId, { isPublic: true, content: 'First' }, actor);
-        const [backend] = await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
-        secondWriter = runOutsideDbContext(() => withDbAccessContext({ ...ctx, userId: other.id }, () =>
-          addTicketComment(second.ticketId, { isPublic: true, content: 'Second' },
-            { kind: 'user', userId: other.id, name: other.name })));
-        // The outer writer owns its transaction until Postgres reports a blocked advisory lock.
+  async function twoWriters() {
+    const f = await setupWriters();
+    const other = await createUser({ partnerId: f.partnerId, withMembership: true });
+    const otherActor = { kind: 'user' as const, userId: other.id, name: other.name };
+    const first = await f.makeRequest();
+    const second = await f.makeRequest();
+    const onSecondConnection = <T>(work: () => Promise<T>) => runOutsideDbContext(() =>
+      withDbAccessContext({ ...f.ctx, userId: other.id }, async () => {
+        await db.execute(sql`SET LOCAL lock_timeout = '3s'`);
+        return work();
+      }));
+    return { ...f, first, second, otherActor, onSecondConnection };
+  }
+
+  it('commits a two-ticket status change and a concurrent public comment on the second ticket', async () => {
+    const { first, second, asTech, actor, otherActor, onSecondConnection } = await twoWriters();
+    await asTech(async () => {
+      const [bulk] = await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+      await changeTicketStatus(first.ticketId, { status: 'pending' }, {}, actor);
+
+      let notifyCommentWritten!: () => void;
+      const commentWritten = new Promise<void>((resolve) => { notifyCommentWritten = resolve; });
+      const comment = onSecondConnection(async () => {
+        await addTicketComment(second.ticketId, { isPublic: true, content: 'Public update' }, otherActor);
+        notifyCommentWritten();
+        // Commit once Postgres sees the bulk writer waiting for our second ticket.
         await vi.waitFor(async () => {
-          const waiting = await getTestDb().execute(sql`
-            SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-            AND ${backend!.pid}::int = ANY(pg_blocking_pids(pid))`);
-          expect(waiting.length).toBeGreaterThan(0);
-        }, { timeout: 8000, interval: 30 });
+          const [lock] = await db.execute<{ waiting: boolean }>(sql`
+            SELECT pg_backend_pid() = ANY(pg_blocking_pids(${bulk!.pid})) AS waiting`);
+          expect(lock?.waiting).toBe(true);
+        }, { timeout: 8000, interval: 25 });
       });
-    } finally {
-      await secondWriter;
-    }
+      try {
+        await Promise.race([commentWritten, comment]);
+        await changeTicketStatus(second.ticketId, { status: 'pending' }, {}, actor);
+      } finally {
+        await comment;
+      }
+    });
+    const updated = await getTestDb().execute(sql`SELECT id, status FROM tickets
+      WHERE id IN (${first.ticketId}, ${second.ticketId})`);
+    expect(updated).toEqual(expect.arrayContaining([
+      { id: first.ticketId, status: 'pending' }, { id: second.ticketId, status: 'pending' },
+    ]));
+    expect(await getTestDb().execute(sql`SELECT content FROM ticket_comments WHERE ticket_id = ${second.ticketId}
+      AND is_public AND comment_type = 'comment'`)).toEqual([{ content: 'Public update' }]);
+  }, 30_000);
+
+  it('keeps both requests unread when the larger activity sequence commits first', async () => {
+    const { first, second, asTech, actor, otherActor, onSecondConnection, seq } = await twoWriters();
+    await asTech(async () => {
+      await addTicketComment(first.ticketId, { isPublic: true, content: 'Allocated first' }, actor);
+      await onSecondConnection(() =>
+        addTicketComment(second.ticketId, { isPublic: true, content: 'Committed first' }, otherActor));
+      // The observer reads committed state before the first connection may commit.
+      expect(await seq(first.ticketId)).toEqual({ staff: 0n, read: 0n });
+      const committed = await seq(second.ticketId);
+      expect(committed.staff).toBeGreaterThan(committed.read);
+    });
     const a = await seq(first.ticketId);
     const b = await seq(second.ticketId);
     expect(a.staff).toBeGreaterThan(a.read);
     expect(b.staff).toBeGreaterThan(b.read);
     expect(b.staff).toBeGreaterThan(a.staff);
   }, 30_000);
+
+  it('preserves staff activity when a technician relabels the same core status', async () => {
+    const { makeRequest, asTech, actor, partnerId, seq } = await setupWriters();
+    const { ticketId } = await makeRequest();
+    await asTech(() => changeTicketStatus(ticketId, { status: 'open' }, {}, actor));
+    const before = await seq(ticketId);
+    const [custom] = await getTestDb().execute<{ id: string }>(sql`INSERT INTO ticket_statuses
+      (partner_id, name, core_status) VALUES (${partnerId}, 'Assigned to desktop', 'open') RETURNING id`);
+    const updated = await asTech(() => changeTicketStatus(ticketId, { statusId: custom!.id }, {}, actor));
+    expect(updated).toMatchObject({ status: 'open', statusId: custom!.id });
+    expect(await seq(ticketId)).toEqual(before);
+  });
 
   it.each([false, true])('advances merged activity only for public conversation messages (public %s)', async (isPublic) => {
     const { makeRequest, asTech, actor, seq } = await setupWriters();
@@ -365,4 +412,277 @@ it('refuses an already-used continuation nonce before allocating a ticket or aud
   const logs = await getTestDb().select({ id: auditLogs.id }).from(auditLogs)
     .where(and(eq(auditLogs.orgId, f.device.orgId), eq(auditLogs.action, 'ticket.create')));
   expect(logs).toHaveLength(1);
+});
+
+describe('Assist request redirects and write bindings', () => {
+  async function anotherRequest(f: Awaited<ReturnType<typeof activeRequest>>) {
+    const created = await createAssistRequest(f.device, f.principal, { ...f.input, clientNonce: randomUUID() }, f.inHelper);
+    const [row] = await getTestDb().select().from(assistRequests).where(eq(assistRequests.id, created!.request.id));
+    return row!;
+  }
+
+  it('redirects the second of two distinct concurrent closed-ticket replies to the owned head', async () => {
+    const { readAssistRequest, replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const f = await activeRequest();
+    await getTestDb().update(tickets).set({ status: 'closed' }).where(eq(tickets.id, f.ticketId));
+    const drafts = ['First window', 'Second window'].map(body => ({ body, attachmentIds: [], clientNonce: randomUUID() }));
+    const send = (id: string, draft: typeof drafts[number]) => replyToAssistRequest(f.device, f.principal, id, draft, f.inHelper);
+    const responses = await Promise.all(drafts.map(draft => send(f.id, draft)));
+    const [head] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(responses).toEqual(expect.arrayContaining([
+      { status: 201, body: { request: head } }, { status: 409, body: { code: 'request_moved', request: head } },
+    ]));
+    expect(await getTestDb().select({ id: tickets.id }).from(tickets).where(eq(tickets.orgId, f.device.orgId))).toHaveLength(2);
+    const pending = drafts[responses.findIndex(r => r?.status === 409)]!;
+    expect(await send(f.id, pending)).toEqual({ status: 409, body: { code: 'request_moved', request: head } });
+    await getTestDb().update(assistRequests).set({ staffActivitySeq: 17n }).where(eq(assistRequests.id, head!.id));
+    expect(await readAssistRequest(f.device, f.principal, f.id, '17', f.inHelper))
+      .toMatchObject({ code: 'request_moved', request: { id: head!.id, unread: true } });
+    expect(await getTestDb().select({ read: assistRequests.readSeq }).from(assistRequests).where(eq(assistRequests.id, head!.id)))
+      .toEqual([{ read: 0n }]);
+    const delivered = await send(head!.id, pending);
+    expect(delivered?.status).toBe(201);
+    expect(await send(head!.id, pending)).toEqual({ status: 200, body: delivered!.body });
+    expect(await getTestDb().execute(sql`SELECT content FROM ticket_comments WHERE client_nonce=${pending.clientNonce}`))
+      .toEqual([{ content: pending.body }]);
+  });
+
+  it('redirects a fresh reply on a merged source to the current head across a later continuation', async () => {
+    const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const f = await activeRequest();
+    const dst = await anotherRequest(f);
+    const user = await createUser({ partnerId: f.partner.id, withMembership: true });
+    await withDbAccessContext({ ...f.ctx, userId: user.id }, () => mergeTickets({
+      sourceTicketId: f.ticketId, intoTicketId: dst.ticketId,
+    }, { kind: 'user', userId: user.id, name: user.name }));
+    await getTestDb().update(tickets).set({ status: 'closed' }).where(eq(tickets.id, dst.ticketId));
+    const send = (id: string, nonce: string = randomUUID()) => replyToAssistRequest(f.device, f.principal, id,
+      { body: 'Follow-up', clientNonce: nonce, attachmentIds: [] }, f.inHelper);
+    expect(await send(dst.id)).toMatchObject({ status: 201 });
+    const [head] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    for (const nonce of [randomUUID(), dst.clientNonce]) {
+      expect(await send(f.id, nonce)).toEqual({ status: 409, body: { code: 'request_moved', request: head } });
+    }
+  });
+
+  it.each(['device', 'agent', 'epoch', 'org', 'owner'] as const)(
+    'requires the stored %s for thread, reply and read', async changed => {
+      const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+      const { readAssistRequest, replyToAssistRequest } = await import('../../services/assistRequests/reply');
+      const f = await activeRequest();
+      const other = await requestFixture();
+      await getTestDb().transaction(async tx => {
+        // Keep the ticket and device unchanged to isolate the request's own org check.
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx.update(assistRequests).set({
+          ...(changed === 'device' && { originDeviceId: other.device.id }),
+          ...(changed === 'agent' && { originAgentId: other.device.agentId }),
+          ...(changed === 'epoch' && { originOwnershipEpoch: f.device.ownershipEpoch + 1 }),
+          ...(changed === 'org' && { orgId: other.device.orgId }),
+          ...(changed === 'owner' && { ownerKey: 'win:S-1-5-21-109' }),
+        }).where(eq(assistRequests.id, f.id));
+      });
+      // System visibility isolates the service's ownership predicate from the database RLS policy.
+      expect.soft(await withSystemDbAccessContext(() => getAssistRequestThread(f.device, f.principal, f.id))).toBeNull();
+      expect.soft(await replyToAssistRequest(f.device, f.principal, f.id, {
+        body: 'Follow-up', clientNonce: randomUUID(), attachmentIds: [],
+      }, withSystemDbAccessContext)).toBeNull();
+      expect.soft(await readAssistRequest(f.device, f.principal, f.id, '3', withSystemDbAccessContext)).toBeNull();
+    },
+  );
+
+  it('requires an owned path through every intermediate fold', async () => {
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const { readAssistRequest, replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const f = await activeRequest();
+    const middle = await anotherRequest(f);
+    const head = await anotherRequest(f);
+    await getTestDb().update(assistRequests).set({ foldedIntoRequestId: middle.id }).where(eq(assistRequests.id, f.id));
+    await getTestDb().update(assistRequests).set({ ownerKey: 'win:S-1-5-21-109', foldedIntoRequestId: head.id })
+      .where(eq(assistRequests.id, middle.id));
+    expect(await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id))).toBeNull();
+    expect(await readAssistRequest(f.device, f.principal, f.id, '1', f.inHelper)).toBeNull();
+    expect(await replyToAssistRequest(f.device, f.principal, f.id, {
+      body: 'Follow-up', clientNonce: randomUUID(), attachmentIds: [],
+    }, f.inHelper)).toBeNull();
+    const visible = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, head.id));
+    expect(visible?.messages.map(m => m.id)).toEqual([head.id]);
+  });
+
+  it.each(['reply', 'read'] as const)('rechecks the current install before the %s write', async method => {
+    const { readAssistRequest, replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const f = await activeRequest();
+    await getTestDb().update(assistRequests).set({ staffActivitySeq: 9n }).where(eq(assistRequests.id, f.id));
+    const afterPreflight = async <T>(read: () => Promise<T>) => {
+      const result = await f.inHelper(read);
+      // Isolate the epoch check from agent-id and org changes.
+      await getTestDb().transaction(async tx => {
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx.update(devices).set({ ownershipEpoch: f.device.ownershipEpoch + 1 }).where(eq(devices.id, f.device.id));
+      });
+      return result;
+    };
+    const result = method === 'reply'
+      ? await replyToAssistRequest(f.device, f.principal, f.id, { body: 'Stale', clientNonce: randomUUID(), attachmentIds: [] }, afterPreflight)
+      : await readAssistRequest(f.device, f.principal, f.id, '9', afterPreflight);
+    expect(result).toBeNull();
+    expect(await getTestDb().execute(sql`SELECT read_seq::text AS read FROM assist_requests WHERE id=${f.id}`)).toEqual([{ read: '0' }]);
+    expect(await getTestDb().execute(sql`SELECT id FROM ticket_comments WHERE ticket_id=${f.ticketId} AND author_type='assist'`)).toEqual([]);
+  });
+
+  it.each(['ticket', 'device'])('advances the read cursor while a technician holds the %s row lock', async resource => {
+    const { readAssistRequest } = await import('../../services/assistRequests/reply');
+    const f = await activeRequest();
+    await getTestDb().update(assistRequests).set({ staffActivitySeq: 11n }).where(eq(assistRequests.id, f.id));
+    let result: Awaited<ReturnType<typeof readAssistRequest>> | undefined;
+    let operation: Promise<void> | undefined;
+    const outcome = await getTestDb().transaction(async tx => {
+      const [holder] = await tx.execute<{ pid: number }>(resource === 'ticket'
+        ? sql`SELECT pg_backend_pid() AS pid FROM tickets WHERE id=${f.ticketId} FOR UPDATE`
+        : sql`SELECT pg_backend_pid() AS pid FROM devices WHERE id=${f.device.id} FOR UPDATE`);
+      operation = readAssistRequest(f.device, f.principal, f.id, '11', f.inHelper).then(value => { result = value; });
+      let state = 'waiting';
+      await vi.waitFor(async () => {
+        const blocked = await getTestDb().execute(sql`SELECT 1 FROM pg_stat_activity
+          WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`);
+        state = blocked.length ? 'blocked on holder' : result !== undefined ? 'finished' : 'waiting';
+        expect(state).not.toBe('waiting');
+      }, { timeout: 8000, interval: 30 });
+      return state;
+    });
+    await operation;
+    expect(outcome).toBe('finished');
+    expect(result).toEqual({ readSeq: '11' });
+  });
+});
+
+describe('Assist conversation history', () => {
+  it('keeps the description and newest messages within a 500-message thread', async () => {
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const f = await activeRequest();
+    const view = (since?: string) => f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id, since));
+    await getTestDb().execute(sql`INSERT INTO ticket_comments(ticket_id, content, created_at)
+      SELECT ${f.ticketId}, 'Reply ' || i, now() + i * interval '1 second' FROM generate_series(1, 499) i`);
+    const full = await view();
+    expect(full?.messages).toHaveLength(500);
+    expect(full?.truncated).toBe(false);
+    await getTestDb().execute(sql`INSERT INTO ticket_comments(ticket_id, content, created_at)
+      VALUES (${f.ticketId}, 'Newest', now() + interval '1 day')`);
+    const trimmed = await view(full!.cursor);
+    expect(trimmed?.truncated).toBe(true);
+    expect(trimmed?.messages).toHaveLength(500);
+    expect(trimmed?.messages[0]?.body).toBe(f.input.text);
+    expect(trimmed?.messages[1]?.body).toBe('Reply 2');
+    expect(trimmed?.messages.at(-1)?.body).toBe('Newest');
+    expect(await view(trimmed!.cursor)).toMatchObject({ truncated: true, messages: [] });
+  });
+
+  it('opens the owned family at its head from the original request', async () => {
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const f = await activeRequest();
+    await getTestDb().execute(sql`UPDATE tickets SET status='closed' WHERE id=${f.ticketId}`);
+    const next = await replyToAssistRequest(f.device, f.principal, f.id, {
+      body: 'Second opening', clientNonce: randomUUID(), attachmentIds: [],
+    }, f.inHelper);
+    const foreign = await createAssistRequest(f.device, { ...f.principal, principalKey: 'win:another' },
+      { ...f.input, text: 'Another conversation', clientNonce: randomUUID() }, f.inHelper);
+    await getTestDb().update(assistRequests).set({ foldedIntoRequestId: f.id }).where(eq(assistRequests.id, foreign!.request.id));
+    const head = next && 'request' in next.body ? next.body.request.id : undefined;
+    const view = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id));
+    expect(view?.request.id).toBe(head);
+    expect(view?.messages.map(message => message.body)).toEqual([f.input.text, 'Second opening']);
+  });
+
+  it('checks service management before numbering or publishing a closed-ticket continuation', async () => {
+    const f = await activeRequest();
+    const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    await getTestDb().update(tickets).set({ status: 'closed' }).where(eq(tickets.id, f.ticketId));
+    const afterPreflight = async <T>(read: () => Promise<T>) => {
+      const value = await f.inHelper(read);
+      await getTestDb().update(partners).set({ serviceManagementMode: 'off' }).where(eq(partners.id, f.partner.id));
+      return value;
+    };
+    const snapshot = () => getTestDb().execute(sql`SELECT
+      (SELECT counter FROM partner_ticket_sequences WHERE partner_id=${f.partner.id}) AS counter,
+      (SELECT count(*)::int FROM tickets WHERE org_id=${f.device.orgId}) AS tickets,
+      (SELECT count(*)::int FROM ticket_outbox WHERE org_id=${f.device.orgId}) AS events,
+      (SELECT count(*)::int FROM audit_logs WHERE org_id=${f.device.orgId} AND action='ticket.create') AS audits`);
+    const before = await snapshot();
+    expect(await replyToAssistRequest(f.device, f.principal, f.id, {
+      body: 'New details', clientNonce: randomUUID(), attachmentIds: [],
+    }, afterPreflight)).toEqual({ status: 409, body: { code: 'service_management_off' } });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('publishes a continuation audit and creation event only for a committed ticket', async () => {
+    const f = await activeRequest();
+    await getTestDb().execute(sql`UPDATE tickets SET status='closed' WHERE id=${f.ticketId}`);
+    const ticketService = await import('../../services/ticketService');
+    const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const events = await import('../../services/ticketEvents');
+    const create = ticketService.createTicket;
+    const publish = vi.spyOn(events, 'emitTicketEvent');
+    let attemptedId: string | undefined;
+    const failAfterInsert = vi.spyOn(ticketService, 'createTicket').mockImplementationOnce(async (...args) => {
+      const ticket = await create(...args);
+      attemptedId = ticket.id;
+      throw new Error('Continuation transaction cancelled');
+    });
+    try {
+      await expect(replyToAssistRequest(f.device, f.principal, f.id, {
+        body: 'Follow-up', clientNonce: randomUUID(), attachmentIds: [],
+      }, f.inHelper)).rejects.toThrow('Continuation transaction cancelled');
+      expect(attemptedId).toBeDefined();
+      const snapshot = await getTestDb().execute(sql`SELECT
+        (SELECT count(*)::int FROM tickets WHERE id=${attemptedId}) AS tickets,
+        (SELECT count(*)::int FROM ticket_outbox WHERE ticket_id=${attemptedId}) AS events,
+        (SELECT count(*)::int FROM audit_logs WHERE resource_id=${attemptedId} AND action='ticket.create') AS audits`);
+      expect(snapshot).toEqual([{ tickets: 0, events: 0, audits: 0 }]);
+      expect(publish).not.toHaveBeenCalled();
+    } finally {
+      failAfterInsert.mockRestore();
+      publish.mockRestore();
+    }
+  });
+});
+
+it('applies each request ownership column and the ticket org to folded thread messages', async () => {
+  const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+  const f = await activeRequest();
+  const other = await requestFixture();
+  const positive: string[] = [f.id];
+  for (const field of ['own', 'device', 'agent', 'epoch', 'org', 'owner', 'ticketOrg'] as const) {
+    const created = await createAssistRequest(f.device, f.principal, { ...f.input, text: field, clientNonce: randomUUID() }, f.inHelper);
+    const id = created!.request.id;
+    if (field === 'own') positive.push(id);
+    // Treat the request org and ticket org as independent test inputs. This isolates the
+    // message query's ticket-org predicate from the production composite FK and its RLS floor.
+    await getTestDb().transaction(async tx => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      const [child] = await tx.update(assistRequests).set({
+        foldedIntoRequestId: f.id,
+        ...(field === 'device' && { originDeviceId: other.device.id }),
+        ...(field === 'agent' && { originAgentId: other.device.agentId }),
+        ...(field === 'epoch' && { originOwnershipEpoch: f.device.ownershipEpoch + 1 }),
+        ...(field === 'org' && { orgId: other.device.orgId }),
+        ...(field === 'owner' && { ownerKey: 'win:S-1-5-21-109' }),
+      }).where(eq(assistRequests.id, id)).returning({ ticketId: assistRequests.ticketId });
+      if (field === 'ticketOrg') {
+        await tx.update(tickets).set({ orgId: other.device.orgId }).where(eq(tickets.id, child!.ticketId));
+      }
+    });
+  }
+  const thread = await withSystemDbAccessContext(() => getAssistRequestThread(f.device, f.principal, f.id));
+  expect(thread?.messages.map(m => m.id).sort()).toEqual(positive.sort());
+});
+
+it('only acknowledges activity on a visible ticket', async () => {
+  const { readAssistRequest } = await import('../../services/assistRequests/reply');
+  const f = await activeRequest();
+  await getTestDb().update(assistRequests).set({ staffActivitySeq: 19n }).where(eq(assistRequests.id, f.id));
+  await getTestDb().update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, f.ticketId));
+  expect(await readAssistRequest(f.device, f.principal, f.id, '19', f.inHelper)).toBeNull();
+  expect(await getTestDb().select({ read: assistRequests.readSeq }).from(assistRequests).where(eq(assistRequests.id, f.id)))
+    .toEqual([{ read: 0n }]);
 });

@@ -1,7 +1,9 @@
 -- @no-transaction
 -- The nullable column keeps existing comments unchanged. Build the partial
 -- index concurrently so technicians and requesters can post during the scan.
+SET lock_timeout = '5s';
 ALTER TABLE public.ticket_comments ADD COLUMN IF NOT EXISTS client_nonce uuid;
+RESET lock_timeout;
 
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ticket_comments_client_nonce_uq
   ON public.ticket_comments (ticket_id, client_nonce)

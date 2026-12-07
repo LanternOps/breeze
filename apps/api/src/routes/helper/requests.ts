@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { assistReplySchema, assistRequestCreateSchema } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
@@ -55,7 +55,20 @@ helperRequestRoutes.post('/', zValidator('json', assistRequestCreateSchema), asy
   }
 });
 
-helperRequestRoutes.get('/', async c => {
+function perOwnerMinute(bucket: 'view' | 'read', limit: number): MiddlewareHandler {
+  return async (c, next) => {
+    const device = c.get('helperDevice');
+    const owner = principalRateLimitSuffix(c.get('helperPrincipal')!.principalKey);
+    if (!await spendFromBucket(c, `assist_req_${bucket}:${device.id}:${owner}`, limit, 60, { refundOnReject: true })) {
+      return c.json({ error: TOO_MANY_REQUESTS }, 429);
+    }
+    return next();
+  };
+}
+
+const viewBudget = perOwnerMinute('view', 120);
+
+helperRequestRoutes.get('/', viewBudget, async c => {
   const requests = await listAssistRequests(c.get('helperDevice'), c.get('helperPrincipal')!);
   return c.json({ requests });
 });
@@ -64,7 +77,7 @@ const idParam = zValidator('param', z.object({ id: z.uuid() }));
 const readBody = z.object({
   throughSeq: z.string().regex(/^\d{1,19}$/).refine(value => value.length < 19 || value <= '9223372036854775807'),
 });
-helperRequestRoutes.get('/:id', idParam, zValidator('query', z.object({ since: z.string().max(128).optional() })), async c => {
+helperRequestRoutes.get('/:id', viewBudget, idParam, zValidator('query', z.object({ since: z.string().max(128).optional() })), async c => {
   const thread = await getAssistRequestThread(c.get('helperDevice'), c.get('helperPrincipal')!,
     c.req.valid('param').id, c.req.valid('query').since);
   return thread ? c.json(thread) : c.json(missing, 404);
@@ -82,8 +95,9 @@ helperRequestRoutes.post('/:id/replies', idParam, zValidator('json', assistReply
   return c.json(result.body, result.status);
 });
 
-helperRequestRoutes.post('/:id/read', idParam, zValidator('json', readBody), async c => {
+helperRequestRoutes.post('/:id/read', perOwnerMinute('read', 60), idParam, zValidator('json', readBody), async c => {
   const result = await readAssistRequest(c.get('helperDevice'), c.get('helperPrincipal')!,
     c.req.valid('param').id, c.req.valid('json').throughSeq, helperRead(c));
-  return result ? c.json(result) : c.json(missing, 404);
+  if (!result) return c.json(missing, 404);
+  return 'code' in result ? c.json(result, 409) : c.json(result);
 });

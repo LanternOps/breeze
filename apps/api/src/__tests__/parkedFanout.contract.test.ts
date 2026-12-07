@@ -230,7 +230,7 @@ function exemptByPattern(file: string): boolean {
 
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
-  'services/assistRequests/create.ts': 'Creation checks the current install of the single assigned device admitted by helperAuth.',
+  'services/assistRequests/access.ts': 'Assist mutations check the current install of the single assigned device admitted by helperAuth.',
   'services/ticketDeviceConfirm.ts': 'reads one device by id for the confirm feed line, after the ticket row (and so its org) is locked; selects no targets',
   'services/ticketReply/replyLimits.ts': "AI reply screen (W07 #4176): single-ticket read keyed by the merge set's own device ids, pinned to the ticket org; selects no fleet",
   'services/aiAgents/ticketWorkAdmission.ts': "reads the one device a ticket names (or its requester's single checkout) and compares its org with the ticket org, refusing any other; a parked device sits in the holding org and cannot match; selects no targets",

@@ -1221,18 +1221,25 @@ export type CreateTicketInput =
   | (BaseCreateTicketInput & { source: 'email'; submitterEmail: string; submitterName?: string; submittedBy?: string })
   | (BaseCreateTicketInput & { source: Exclude<TicketSource, 'portal' | 'email'>; submittedBy?: string; submitterEmail?: string; submitterName?: string });
 
+/** Assist publishes this audit after the ticket, request and fold have committed together. */
+export interface PendingTicketCreateAudit {
+  publish?: () => Promise<void>;
+}
+
 // NOTE: createAuditLogAsync below is called while the surrounding request
 // transaction is still open. If the transaction later rolls back, a phantom
 // audit row survives — this is an accepted codebase pattern (see
 // auditService.ts). The `ticket.created` job is NOT queued here any more: it is
 // queued from the committed outbox row (see the note at writeTicketOutbox).
+// A caller that passes `pendingAudit` publishes the audit itself, after commit.
 //
 // Import mode (#8313 §4.2): created_at = updated_at = the source's time; null
 // SLA targets with both SLA fields' provenance 'service_principal', so the
 // restamp never gives them a clock (§4.3); the number takes the UTC year of
 // that time; the assignee check is the relaxed import one; the window id is
 // stamped; no outbox or audit row.
-export async function createTicket(input: CreateTicketInput, actor: TicketActor, mode: TicketWriteMode = LIVE_TICKET_WRITE) {
+export async function createTicket(input: CreateTicketInput, actor: TicketActor, mode: TicketWriteMode = LIVE_TICKET_WRITE,
+  pendingAudit?: PendingTicketCreateAudit) {
   const fx = ticketSideEffects(mode);
   const importMode = isImportWrite(mode) ? mode : null;
   const orgRows = await db
@@ -1572,7 +1579,7 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     ...actorEventIdentity(actor),
     partnerId: org.partnerId ?? null,
   });
-  await fx.createAuditLogAsync({
+  const publishAudit = () => fx.createAuditLogAsync({
     orgId: input.orgId,
     ...actorAuditIdentity(actor),
     action: 'ticket.create',
@@ -1586,6 +1593,8 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     },
     result: 'success'
   });
+  if (pendingAudit) pendingAudit.publish = publishAudit;
+  else await publishAudit();
   return ticket;
 }
 

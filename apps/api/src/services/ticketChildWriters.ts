@@ -156,7 +156,6 @@ export const TICKET_LOCK_HELD_FUNCTIONS: Record<string, string> = {
  * guarded.
  */
 export const TICKET_GUARDING_LOCK_WRAPPERS: Record<string, string> = {
-  'services/assistRequests/reply.ts::lockOwnedRequest': 'checks isMergedTombstone on the locked ticket',
   'services/ticketService.ts::lockTicketOrThrow': 'assertTicketNotMerged on the locked row (every ticketService writer that locks through it)',
   'services/ticketService.ts::lockCommentForWrite': 'assertTicketNotMerged before the comment row lock (a merge note on a tombstone is read-only)',
   'services/ticketChecklistService.ts::lockItemTicket': 'assertTicketNotMerged on the item\'s ticket',
@@ -197,7 +196,10 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/assistRequests/create.ts::insertAssistRequest': TF(['assist_requests']),
   'services/assistRequests/activity.ts::noteAssistStaffActivity': TF(['assist_requests'], { lockHeldByCaller: true }),
   'services/assistRequests/reply.ts::writeReply': TF(['assist_requests', 'ticket_comments'], { assistActivity: 'none' }),
-  'services/assistRequests/reply.ts::readAssistRequest': TF(['assist_requests']),
+  'services/assistRequests/reply.ts::readAssistRequest': {
+    tables: ['assist_requests'], lock: 'maintenance', tombstoneGuard: false,
+    reason: 'Updates only the owned, active request cursor. Its ticket visibility check is a plain read, and the transaction then ends.',
+  },
   // ── Comments (services/ticketService.ts) ────────────────────────────────
   'services/ticketService.ts::addTicketComment': TF(['ticket_comments', 'ticket_attachments'], { assistActivity: 'bump' }),
   'services/ticketService.ts::editTicketComment': TF(['ticket_comments'], { assistActivity: 'none' }),

@@ -58,3 +58,35 @@ describe('assistReplySchema', () => {
     expect(assistReplySchema.safeParse({ clientNonce, body: 'Hello', ...fields }).success).toBe(false);
   });
 });
+
+describe('Assist request text validation', () => {
+  it.each(['text', 'subject', 'contactHint'] as const)('refuses NUL in %s on create', (field) => {
+    expect(assistRequestCreateSchema.safeParse({ ...form, entryPoint: 'chat', [field]: 'A\0B' }).success).toBe(false);
+  });
+
+  it('refuses NUL in the reply body even alongside an attachment', () => {
+    expect(assistReplySchema.safeParse({ clientNonce, body: 'A\0B', attachmentIds: [clientNonce] }).success).toBe(false);
+  });
+
+  it('strips nonprinting C0 controls and preserves tabs and line breaks in user text', () => {
+    const raw = 'A\x01\x08B\tC\nD\rE\x0b\x0c\x0e\x1fF';
+    const clean = 'AB\tC\nD\rEF';
+    const result = assistRequestCreateSchema.parse({
+      ...form, entryPoint: 'chat', text: raw, subject: raw, contactHint: raw,
+    });
+    expect(result).toMatchObject({ text: clean, subject: clean, contactHint: clean });
+    expect(assistReplySchema.parse({ clientNonce, body: raw }).body).toBe(clean);
+  });
+
+  it('keeps visible text in the explicit ticket subject', () => {
+    const chat = { ...form, entryPoint: 'chat', subject: '\u2067 אב \u2069\u202e' };
+    expect(assistRequestCreateSchema.parse(chat).subject).toBe('אב');
+    expect(assistRequestCreateSchema.safeParse({ ...chat, subject: '\u202e' }).success).toBe(false);
+  });
+
+  it('requires nonempty sanitized request text, explicit subject and text-only reply', () => {
+    expect(assistRequestCreateSchema.safeParse({ ...form, text: '\x1f' }).success).toBe(false);
+    expect(assistRequestCreateSchema.safeParse({ ...form, entryPoint: 'chat', subject: '\x1f' }).success).toBe(false);
+    expect(assistReplySchema.safeParse({ clientNonce, body: '\x1f' }).success).toBe(false);
+  });
+});

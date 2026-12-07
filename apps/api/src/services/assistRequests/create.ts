@@ -2,12 +2,12 @@ import { subjectFromText, type AssistRequestCreate } from '@breeze/shared';
 import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
-import { aiSessions, assistRequests, devices, organizations } from '../../db/schema';
+import { aiSessions, assistRequests } from '../../db/schema';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
 import { lockTicketForWrite } from '../ticketRowLock';
 import { assertTicketCreationAllowed } from '../serviceManagement';
-import { createTicket } from '../ticketService';
-import { helperOwnedSessionConditions, ownedRequestConditions, type RequestDevice, type RequestPrincipal } from './access';
+import { createTicket, type PendingTicketCreateAudit } from '../ticketService';
+import { helperOwnedSessionConditions, ownedRequestConditions, readAssistDeviceBinding, type RequestDevice, type RequestPrincipal } from './access';
 import { assistDisplayName, assistTicketActor } from './displayName';
 import { getOwnedRequestSummary } from './list';
 
@@ -16,11 +16,12 @@ export async function insertAssistRequest(
   device: RequestDevice, principal: RequestPrincipal, input: AssistRequestCreate, continuationOfTicketId?: string,
 ) {
   const actor = assistTicketActor(principal.displayUsername);
+  const audit: PendingTicketCreateAudit = {};
   const ticket = await createTicket({
     orgId: device.orgId, deviceId: device.id, source: 'assist', deviceLinkSource: 'assist',
     subject: input.subject ?? subjectFromText(input.text), description: input.text,
     priority: input.blocking ? 'high' : 'normal', submitterName: assistDisplayName(principal.displayUsername) ?? undefined, continuationOfTicketId,
-  }, actor);
+  }, actor, undefined, audit);
   const locked = await lockTicketForWrite(db, ticket.id);
   assertTicketNotMerged(locked);
   const [row] = await db.insert(assistRequests).values({
@@ -31,14 +32,14 @@ export async function insertAssistRequest(
   }).returning({ id: assistRequests.id });
   const request = row && await getOwnedRequestSummary(device, principal, row.id);
   if (!request) throw new Error('Created Assist request is missing');
-  return { request, ticketId: ticket.id };
+  return { request, audit };
 }
 
 async function replay(device: RequestDevice, principal: RequestPrincipal, clientNonce: string) {
   const [row] = await db.select({ id: assistRequests.id }).from(assistRequests)
     .where(and(ownedRequestConditions(device, principal), eq(assistRequests.clientNonce, clientNonce))).limit(1);
   const request = row && await getOwnedRequestSummary(device, principal, row.id);
-  return request ? { request, created: false } : null;
+  return request ? { request, created: false as const } : null;
 }
 
 /** Serialize the independent ticket number and audit effects before allocating either one. */
@@ -50,11 +51,7 @@ export async function lockRequestNonce(device: RequestDevice, principal: Request
 }
 
 async function readCreateBinding(device: RequestDevice, principal: RequestPrincipal, input: AssistRequestCreate, lock: boolean) {
-  const binding = db.select({ partnerId: organizations.partnerId }).from(devices)
-    .innerJoin(organizations, eq(organizations.id, devices.orgId))
-    .where(and(eq(devices.id, device.id), eq(devices.agentId, device.agentId),
-      eq(devices.ownershipEpoch, device.ownershipEpoch), eq(devices.orgId, device.orgId)));
-  const [live] = await (lock ? binding.for('share', { of: devices }) : binding);
+  const live = await readAssistDeviceBinding(device, lock);
   if (!live) return null;
   if (input.entryPoint === 'chat') {
     if (!input.sessionId) return null;
@@ -73,7 +70,7 @@ export async function createAssistRequest(
 ) {
   if (!await inHelper(() => readCreateBinding(device, principal, input, false))) return null;
 
-  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+  const result = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     // Bind the write to the install and chat owner the helper context authorized.
     const live = await readCreateBinding(device, principal, input, true);
     if (!live) return null;
@@ -84,11 +81,16 @@ export async function createAssistRequest(
       return alreadyCreated;
     }
     try {
-      const { request } = await withDbTransaction(() => insertAssistRequest(device, principal, input));
-      return { request, created: true };
+      const { request, audit } = await withDbTransaction(() => insertAssistRequest(device, principal, input));
+      return { request, created: true as const, audit };
     } catch (error) {
       if (!isPgUniqueViolation(error, 'assist_requests_nonce_uq')) throw error;
       return replay(device, principal, input.clientNonce);
     }
   }));
+  if (result?.created) {
+    await result.audit.publish?.();
+    return { request: result.request, created: result.created };
+  }
+  return result;
 }

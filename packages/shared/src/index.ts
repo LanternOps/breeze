@@ -22,4 +22,4 @@ export * from './settings';
 // Feature maturity registry: Beta labels and hidden features.
 export * from './featureMaturity';
 export * from './validators/assistRequests';
-export * from './utils/assistRequestSubject';
+export { subjectFromText } from './utils/assistRequestSubject';

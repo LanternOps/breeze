@@ -3,15 +3,16 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { helperRoutes } from './index';
 import { __resetInMemoryCountersForTests } from '../../middleware/rateLimitBudget';
 
-const { authenticate, create, list, reply } = vi.hoisted(() => ({
-  authenticate: vi.fn<MiddlewareHandler>(), create: vi.fn(), list: vi.fn(), reply: vi.fn(),
+const { authenticate, create, list, reply, thread, read } = vi.hoisted(() => ({
+  authenticate: vi.fn<MiddlewareHandler>(), create: vi.fn(), list: vi.fn(), reply: vi.fn(), thread: vi.fn(), read: vi.fn(),
 }));
 vi.mock('../../middleware/helperAuth', async original => ({
   ...await original<typeof import('../../middleware/helperAuth')>(), helperAuth: authenticate,
 }));
 vi.mock('../../services/assistRequests/create', () => ({ createAssistRequest: create }));
 vi.mock('../../services/assistRequests/list', () => ({ listAssistRequests: list }));
-vi.mock('../../services/assistRequests/reply', () => ({ replyToAssistRequest: reply }));
+vi.mock('../../services/assistRequests/reply', () => ({ replyToAssistRequest: reply, readAssistRequest: read }));
+vi.mock('../../services/assistRequests/thread', () => ({ getAssistRequestThread: thread }));
 vi.mock('../../services/redis', async original => ({
   ...await original<typeof import('../../services/redis')>(), getRedis: () => null,
 }));
@@ -111,4 +112,64 @@ it('meters thirty replies per owner and device over ten minutes', async () => {
   expect(await limited.json()).toEqual({ error: 'Too many requests' });
   auth({ ...principal, principalKey: 'win:other' });
   expect((await send()).status).toBe(201);
+});
+
+it('refuses NUL in create text with a validation response', async () => {
+  expect((await post({ text: 'A\0B' })).status).toBe(400);
+});
+
+it('refuses NUL in a reply body with a validation response', async () => {
+  reply.mockResolvedValue({ status: 201, body: { comment: { id: request.id } } });
+  const res = await app.request('/helper/requests/' + request.id + '/replies', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: 'A\0B', clientNonce: crypto.randomUUID() }),
+  });
+  expect(res.status).toBe(400);
+});
+
+it.each(['-1', '1e3', '1'.repeat(20), '9223372036854775808'])(
+  'requires throughSeq within the nonnegative bigint range (%s)', async throughSeq => {
+    const res = await app.request('/helper/requests/' + request.id + '/read', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ throughSeq }),
+    });
+    expect(res.status).toBe(400);
+  },
+);
+
+it('shares 120 views per minute between the owner’s list and threads', async () => {
+  thread.mockResolvedValue({ request });
+  for (let i = 0; i < 120; i++) {
+    const path = i % 2 === 0 ? '/helper/requests' : '/helper/requests/' + request.id;
+    expect((await app.request(path)).status).toBe(200);
+  }
+  for (const path of ['/helper/requests', '/helper/requests/' + request.id]) {
+    const response = await app.request(path);
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({ error: 'Too many requests' });
+  }
+  auth({ ...principal, principalKey: 'win:other' });
+  expect((await app.request('/helper/requests')).status).toBe(200);
+});
+
+it('meters 60 read acknowledgments per owner per minute', async () => {
+  read.mockResolvedValue({ readSeq: '1' });
+  const mark = () => app.request('/helper/requests/' + request.id + '/read', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ throughSeq: '1' }),
+  });
+  for (let i = 0; i < 60; i++) expect((await mark()).status).toBe(200);
+  const response = await mark();
+  expect(response.status).toBe(429);
+  expect(await response.json()).toEqual({ error: 'Too many requests' });
+  auth({ ...principal, principalKey: 'win:other' });
+  expect((await mark()).status).toBe(200);
+});
+
+it('returns the current request to a reader of a folded request', async () => {
+  const moved = { code: 'request_moved', request };
+  read.mockResolvedValue(moved);
+  const response = await app.request('/helper/requests/' + crypto.randomUUID() + '/read', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ throughSeq: '1' }),
+  });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual(moved);
 });
