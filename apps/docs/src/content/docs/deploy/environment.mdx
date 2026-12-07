@@ -870,7 +870,7 @@ The four `OFFLINE_DETECTOR_REEVAL_*` variables were removed in v0.118.0. The job
 | `ASSIST_REQUESTS_ROLLOUT` | `off` | Requests in Breeze Assist. `off`, `canary` (only the partners in `ASSIST_REQUESTS_PARTNER_IDS`) or `on`. Requests are on for a partner only where `ASSIST_IDENTITY_ROLLOUT` is also on for it, because a request belongs to a person. Lowering it hides requests in Assist again; the tickets stay. |
 | `ASSIST_REQUESTS_PARTNER_IDS` | empty | Comma-separated partner IDs (UUIDs) for `ASSIST_REQUESTS_ROLLOUT=canary`. |
 
-- A change takes effect when the API restarts with the new value. No agent release is needed.
+- A change takes effect when the API restarts with the new value. No further agent release is needed once devices run this release's agent and Assist.
 - The rollout values are `off`, `canary` and `on`, in lower case, and a partner list holds UUIDs only. Any other value stops the API from booting. A blank value means `off` or an empty list.
 - Each switch also needs this release's agent and Breeze Assist on the device; see [What requests need](/agents/helper/#what-requests-need) and the [upgrade notes](/deploy/upgrades/#unreleased--breeze-assist-requests-and-per-person-sign-in).
 

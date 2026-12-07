@@ -11,13 +11,13 @@ sub_issue: LanternOps/breeze#13249
 
 The record of the lab legs for #13240. Run every leg on **Windows first, then macOS, then Linux**, on release builds of the agent and Assist from the release that carries the feature. Fill in the result table under each leg as you go: **Result** is Pass, Fail (with an issue number) or N/A (with the reason); **Build** is the agent and Assist versions.
 
-Items marked **MUST-PASS** gate moving any partner to `canary`. The rollout switches stay `off` in every region until every MUST-PASS row passes on all three operating systems.
+Items marked **MUST-PASS** gate moving any partner to `canary`. The rollout switches stay `off` on our own servers until every MUST-PASS row passes on all three operating systems.
 
 ## Set-up
 
 1. A lab server on the release build, with a test partner and one organization with Service Management on.
 2. `ASSIST_IDENTITY_ROLLOUT=canary`, `ASSIST_IDENTITY_PARTNER_IDS=<test partner>`; for legs 5 to 10 also `ASSIST_REQUESTS_ROLLOUT=canary`, `ASSIST_REQUESTS_PARTNER_IDS=<test partner>`. Restart the API.
-3. The agent's `minPrincipalCapableAssistVersion` is set to the release's Assist version (release to-do in `docs/release-notes/next-release-draft.md`).
+3. The agent's constant `minPrincipalCapableAssistVersion` (`agent/internal/heartbeat/principal_tokens.go`) is set in source, before the rc tag, to the release's Breeze version without any `-rc` suffix, and is higher than every Assist version already shipped (release to-do in `docs/release-notes/next-release-draft.md`). Use release builds of the agent and Assist for every leg: a build from source carries its own version, which never qualifies.
 4. A configuration policy at the partner with the **Breeze Assist** feature: **Deploy Breeze Assist to devices** on, **Requests in Assist** on, **This computer tab** on, **Assistant** on, two custom links (one with `&` in its label), **First-run notice** on, and an **Assist branding** display name of 60 characters.
 5. Under **Settings → Partner**: a company name, a logo, a brand colour that passes contrast and (for one run) a mid-grey one that does not, a support phone and email, a default business calendar, and an Assist tray icon (square PNG, 256 px).
 6. Test computers: Windows 11, macOS (current release, Apple Silicon), Ubuntu LTS with GNOME (X11 and Wayland sessions). Each has two local accounts, **A** and **B**, with notifications allowed.
@@ -61,7 +61,7 @@ Steps:
 
 Expected:
 - Home shows the computer card and the support phone from the last-known identity. **This computer** shows name, account, IP addresses, serial, model, system, last restart, storage and memory, with **Offline** in the footer.
-- Serial and model are real values on Windows and Linux hardware (on Linux, from the server record where the account cannot read them).
+- Serial and model are real values on Windows and Linux hardware: the serial comes from the server record on both, and so does the model where the OS does not expose it.
 - **Copy all details** holds local facts only.
 - On reconnect the footer reads **Connected** with a fresh check-in time.
 
@@ -257,6 +257,17 @@ Expected:
 | macOS | | | |
 | Linux | | | |
 
+## Further checks
+
+Fill in the same way.
+
+| Item | OS | Result | Date | Build |
+|---|---|---|---|---|
+| Windows second session: in a Remote Desktop session or a second signed-in session (not the console), Assist does not connect, and no per-person credential or Requests tab appears there | Windows | | | |
+| Tray left-click: record whether a left-click on the icon shows the menu, the window, or both, and that the end-user page's wording ("If a menu appears, choose **Open**") fits | Windows, macOS, Linux | | | |
+| An Assist install that was present before **Deploy Breeze Assist to devices** was turned on: no per-person credential is issued until the agent reinstalls or updates Assist; after it does, per-person sign-in starts | Windows, macOS, Linux | | | |
+| **Settings → AI Usage** for an Assist session: record what a staff member with the AI sessions read-all permission sees (first line of the conversation, turn count, flag) and confirm it matches the Welcome privacy line | n/a (browser) | | | |
+
 ## Also owed (from the merged pull requests)
 
 Each item below was named as a lab check in a merged pull request and is not covered by a leg above. Fill in the same way.
@@ -268,6 +279,7 @@ Each item below was named as a lab check in a merged pull request and is not cov
 | The Files tab beside the assistant at 720 px | #13401 | Windows, macOS, Linux | | | |
 | A full name read from the OS on a domain-joined Windows account and on macOS and Linux accounts without a full name | #13401 | Windows, macOS, Linux | | | |
 | Join live with `keepalive`: close the browser tab while joined and confirm presence ends at once | #13486 | n/a (browser) | | | |
+| The ticket queue and focus header at 320 px, and the **Wants a person** chip's tone on the selected row and in the header, in light and dark | #13458 | n/a (browser) | | | |
 
 Not a lab item: the presence store's behaviour when it accepts connections and never answers (#13488) is a repository-wide client timeout follow-up.
 

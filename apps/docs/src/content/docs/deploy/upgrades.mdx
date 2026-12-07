@@ -735,10 +735,10 @@ Breeze Assist becomes the app a person uses to reach your team: a Home screen, a
 
 #### Rollout order
 
-Roll out per partner, starting with your own, and identity before requests:
+After the server is on this release, roll out per partner, starting with your own, and identity before requests:
 
 <Steps>
-1. **Update agents and Breeze Assist** to this release on the devices you will start with, with **Deploy Breeze Assist to devices** on, so the agent installs Assist itself. Per-person sign-in starts only on a device whose agent and Assist both come from this release.
+1. **Update agents and Breeze Assist** to this release on the devices you will start with, with **Deploy Breeze Assist to devices** on, so the agent installs or updates Assist itself. Per-person sign-in starts only on a device whose agent comes from this release and whose Assist was installed or updated by that agent.
 2. **Per-person sign-in.** Set `ASSIST_IDENTITY_ROLLOUT=canary` and add your partner ID to `ASSIST_IDENTITY_PARTNER_IDS`, then restart the API. Check on a test computer that the Assistant tab works for two accounts and that each sees only its own conversations. A device that has started keeps per-person sign-in from then on, even if you lower the switch.
 3. **Requests, a release later.** Once per-person sign-in has run cleanly for a release, set `ASSIST_REQUESTS_ROLLOUT=canary` and add the same partner to `ASSIST_REQUESTS_PARTNER_IDS`. Requests also need the policy's **Requests in Assist** switch (on by default) and Service Management on for the partner.
 4. **Widen** by adding partners to the lists, then by setting each switch to `on`, one at a time.

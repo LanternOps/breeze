@@ -49,7 +49,7 @@ The window has up to five tabs: **Home**, **Assistant**, **Requests**, **This co
 - **Welcome** opens the first time each operating-system account opens the window, and again from **What is this app?** on Home. It explains the app in three rows (the assistant, reaching a person, messages from your company) and shows where the tray icon lives on that operating system. Your policy's **Welcome title** and **Welcome message** replace its first lines. Assist never opens itself to show it.
 - **Assistant** is Breeze AI for the person at the computer (see [AI Chat](#ai-chat)). An empty chat suggests four starting questions. While requests are available it has **Talk to a person**, and it can suggest a request (see [Requests from the assistant](#requests-from-the-assistant)).
 - **Requests** lists the person's own requests and their conversations (see [Requests](#requests)).
-- **This computer** shows the computer name with **Copy name** and **Copy all details**, the signed-in account, IP addresses, serial number, model, system version, last restart, storage and memory, read on the computer itself so it works offline. Beside it is your contact card, and at the bottom the connection state, last check-in and Assist version.
+- **This computer** shows the computer name with **Copy name** and **Copy all details**, the signed-in account, IP addresses, serial number, model, system version, last restart, storage and memory, read on the computer itself, with the serial number on Windows and Linux and the last check-in taken from Breeze's last answer, so it works offline. Beside it is your contact card, and at the bottom the connection state, last check-in and Assist version.
 
 ### Which name, logo and colour appear where
 
@@ -164,7 +164,7 @@ Assist provides a conversational AI interface for end users. Chat sessions are p
 
 1. Click the Breeze tray icon and select **Chat** (or open the Assist window).
 
-2. Assist authenticates to the API and creates a new AI session. Where [per-person sign-in](#per-person-sign-in) is on, the session belongs to the signed-in account and only that account sees it.
+2. Assist authenticates to the API and creates a new AI session. Where [per-person sign-in](#per-person-sign-in) is on, the session belongs to the signed-in account and only that account sees it in Assist. Staff with the AI sessions read-all permission see each session's first line, turn count and flag in **Settings → AI Usage**.
 
 3. Type a question or describe an issue. The AI responds using real device data from the tools available at your permission level.
 
@@ -231,6 +231,8 @@ Assist uses a tiered tool whitelist that controls which AI tools are available. 
 </Aside>
 
 Where [requests are available](#what-requests-need), every level also gets `propose_request`, which shows a request card in the chat and files nothing (see [Requests from the assistant](#requests-from-the-assistant)). When a step needs approval, the chat shows "This step needs approval from *your company*."
+
+The screen tools (`take_screenshot`, `analyze_screen` and `computer_control`) are refused on a device whose remote-access policy requires user consent.
 
 The default permission level is `basic`. Organizations can raise it via a configuration policy's **Breeze Assist** feature link, applied at the partner, organization, site, device-group, or device level (most specific wins). There is no way to set it directly through Assist configuration endpoint — `GET /helper/config` reports the resolved level but does not accept writes.
 
@@ -432,7 +434,7 @@ A person can send a request to your team from Assist, follow it, read your publi
 Requests appear in Assist when all of these are true for the device:
 
 1. **The server has the rollout on for your partner.** `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` are `on`, or `canary` with your partner listed. Both are `off` by default. See [Environment Variables](/deploy/environment/#breeze-assist-rollout).
-2. **The agent and Assist are from the release that carries requests**, and Assist was installed by the Breeze agent (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
+2. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
 3. **The policy's Requests in Assist switch is on.**
 4. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
 5. **The person is signed in at the computer.** On Windows that is the console session.
@@ -570,7 +572,7 @@ Assist communicates with the agent service over a local IPC connection (Unix dom
 | `disconnect` | Either | Graceful shutdown signal |
 
 <Aside type="note" title="Restart prompts on Linux do not use Assist">
-  The end-user restart prompt described in [Patch Management](/features/patch-management/) is drawn by Assist on Windows and macOS, through the `notify` message above. There is no Assist binary for Linux — on a Linux endpoint the agent itself draws the dialog in the signed-in user's graphical session using `zenity`, and falls back to a plain `notify-send` notification (which the user cannot postpone from) when `zenity` is not installed.
+  The end-user restart prompt described in [Patch Management](/features/patch-management/) is drawn by Assist on Windows and macOS, through the `notify` message above. On Linux the restart prompt is drawn by the agent, not Assist: the agent draws the dialog in the signed-in user's graphical session using `zenity`, and falls back to a plain `notify-send` notification (which the user cannot postpone from) when `zenity` is not installed.
 </Aside>
 
 ### Session Security
