@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { useChatStore } from '../stores/chatStore';
-import { windowShowing } from './windowShowing';
+import { windowFocused, windowShowing } from './windowShowing';
 
 /*
  * Requests in Assist (#13240 W05, spec §3.3, §3.5, §5): the person's own
@@ -644,8 +644,11 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       const id = viewingId();
       if (!id || !get().threadOnScreen) return;
       const shown = await refreshShown(id, id);
+      // Marked read only while the window is in front; otherwise the thread
+      // view marks it read when the person brings the window forward.
       // `acknowledge` sends each sequence once, so a repeated update sends nothing.
-      if (shown?.request.unread) await acknowledge(shown.request.id, shown.request.activitySeq, false);
+      if (shown?.request.unread && (await windowFocused()))
+        await acknowledge(shown.request.id, shown.request.activitySeq, false);
     },
   };
 });

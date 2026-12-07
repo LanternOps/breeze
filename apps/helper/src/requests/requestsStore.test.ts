@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/helperFetch', () => ({ helperRequest: vi.fn(), getTauriInvoke: vi.fn(async () => null) }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
-vi.mock('./windowShowing', () => ({ windowShowing: vi.fn(async () => true), onWindowShown: vi.fn(() => () => {}) }));
+vi.mock('./windowShowing', () => ({
+  windowShowing: vi.fn(async () => true),
+  windowFocused: vi.fn(async () => true),
+  onWindowShown: vi.fn(() => () => {}),
+}));
 vi.mock('../stores/chatStore', () => {
   const state = { agentConfig: { api_url: 'https://api.example.test/', agent_id: 'a1' } };
   return { useChatStore: Object.assign(() => state, { getState: () => state }) };
@@ -11,7 +15,7 @@ vi.mock('../stores/chatStore', () => {
 
 import { listen } from '@tauri-apps/api/event';
 import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
-import { windowShowing } from './windowShowing';
+import { windowFocused, windowShowing } from './windowShowing';
 import { summary, thread } from './testFixtures';
 import {
   listenForUnreadUpdates,
@@ -42,6 +46,7 @@ beforeEach(() => {
   resetRequestsForTests();
   vi.mocked(helperRequest).mockReset();
   vi.mocked(windowShowing).mockReset().mockResolvedValue(true);
+  vi.mocked(windowFocused).mockReset().mockResolvedValue(true);
   vi.mocked(getTauriInvoke).mockReset().mockResolvedValue(null);
   vi.mocked(listen).mockReset();
 });
@@ -682,6 +687,50 @@ describe('the unread count from Rust (#13240 W08)', () => {
     expect(posts).toEqual([{ url: `${API}/${A}/read`, method: 'POST', body: { throughSeq: '7' } }]);
     expect(invoke.mock.calls).toEqual([['requests_unread_refresh']]);
     expect(useRequestsStore.getState().thread?.request.activitySeq).toBe('7');
+    off();
+  });
+
+  it('an update while the window shows but is not in front refreshes the thread and marks nothing read', async () => {
+    const { handlers, invoke } = inTauri();
+    vi.mocked(windowFocused).mockResolvedValue(false);
+    useRequestsStore.setState({
+      view: { kind: 'thread', id: A },
+      threadOnScreen: true,
+      thread: thread({ id: A, unread: false, activitySeq: '5' }),
+    });
+    vi.mocked(helperRequest).mockImplementation((async (_cfg: unknown, url: string, opts: { method?: string }) => {
+      if (opts.method === 'POST') return reply(200, { readSeq: '7' });
+      if (url === API) return reply(200, { requests: [summary({ id: A, unread: true })] });
+      return reply(200, thread({ id: A, unread: true, activitySeq: '7' }));
+    }) as never);
+    const off = listenForUnreadUpdates();
+    await flush();
+    handlers['requests-unread-updated']!({ payload: { count: 1 } });
+    for (let i = 0; i < 6; i++) await flush();
+    expect(calls().map((c) => `${c.method} ${c.url}`)).toEqual([`GET ${API}`, `GET ${API}/${A}`]);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(useRequestsStore.getState().thread?.request).toMatchObject({ activitySeq: '7', unread: true });
+    off();
+  });
+
+  it('an update on an open thread that is already read sends no read and asks for no refresh', async () => {
+    const { handlers, invoke } = inTauri();
+    useRequestsStore.setState({
+      view: { kind: 'thread', id: A },
+      threadOnScreen: true,
+      thread: thread({ id: A, unread: false, activitySeq: '5' }),
+    });
+    vi.mocked(helperRequest).mockImplementation((async (_cfg: unknown, url: string, opts: { method?: string }) => {
+      if (opts.method === 'POST') return reply(200, { readSeq: '5' });
+      if (url === API) return reply(200, { requests: [summary({ id: A, unread: false })] });
+      return reply(200, thread({ id: A, unread: false, activitySeq: '5' }));
+    }) as never);
+    const off = listenForUnreadUpdates();
+    await flush();
+    handlers['requests-unread-updated']!({ payload: { count: 0 } });
+    for (let i = 0; i < 6; i++) await flush();
+    expect(calls().filter((c) => c.method === 'POST')).toEqual([]);
+    expect(invoke).not.toHaveBeenCalled();
     off();
   });
 
