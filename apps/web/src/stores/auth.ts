@@ -24,6 +24,7 @@ import { totpEnrolledAfterPrimaryChange } from '@/lib/mfaFactorState';
 import { getSafeNext, loginPathWithNext } from '@/lib/authNext';
 import { isGlobalScopeRoute } from '@/lib/routeScope';
 import { throttleRetryDelayMs } from '@/lib/throttleRetry';
+import { classifyRefreshStatus, reconnectDelayMs, verdictOfRefreshOutcome } from '@/lib/refreshVerdict';
 import {
   parseMfaChallengeResponse,
   type MfaChallenge,
@@ -152,6 +153,12 @@ interface AuthState {
   // never paint as an empty-but-loaded page. NOT persisted: a stale throttle
   // must never survive a reload.
   authThrottledUntil: number | null;
+  // Epoch ms of the next attempt to renew the session while POST /auth/refresh
+  // gives no verdict (a 503, a network failure: #13507) and the page has no
+  // access token. Like authThrottledUntil it means "the session is fine";
+  // AuthOverlay shows a "reconnecting" mask while it is set and the boot guards
+  // do not redirect. NOT persisted.
+  authReconnectAt: number | null;
   sessionGeneration: number;
 
   // Actions
@@ -187,6 +194,7 @@ export const useAuthStore = create<AuthState>()(
       mfaTempToken: null,
       sessionExpiredReason: null,
       authThrottledUntil: null,
+      authReconnectAt: null,
       sessionGeneration: 0,
 
       setUser: (user) => set((state) => ({
@@ -218,6 +226,7 @@ export const useAuthStore = create<AuthState>()(
         // A fresh login makes any pending throttle-recovery reload stale —
         // the session is already restored, don't reload out from under it.
         cancelThrottleReload();
+        stopSessionReconnect();
         set((state) => ({
           user,
           tokens,
@@ -227,6 +236,7 @@ export const useAuthStore = create<AuthState>()(
           mfaTempToken: null,
           sessionExpiredReason: null,
           authThrottledUntil: null,
+          authReconnectAt: null,
           sessionGeneration: state.sessionGeneration + 1,
         }));
       },
@@ -260,6 +270,8 @@ export const useAuthStore = create<AuthState>()(
         // An evicted session must never come back via a stray throttle-recovery
         // reload — the redirect to /login owns navigation from here.
         cancelThrottleReload();
+        // Nor via a reconnect attempt that was waiting to run (#13507).
+        stopSessionReconnect();
         set((state) => ({
           user: null,
           tokens: null,
@@ -269,6 +281,7 @@ export const useAuthStore = create<AuthState>()(
           // An evicted session is not "waiting out a throttle" — drop the mask
           // so the expiry overlay/redirect is what the user sees (#3696).
           authThrottledUntil: null,
+          authReconnectAt: null,
           sessionGeneration: state.sessionGeneration + 1,
         }));
       },
@@ -708,7 +721,13 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
     clearTimeout(timeout);
   }
 
-  if (refreshResponse.ok) {
+  // Every status goes through the one shared classification (#13507), so the
+  // heartbeat, foreground requests and the boot guards cannot drift apart.
+  // The body-based sub-cases below (a lost race, a rate limit's wait, an
+  // origin refusal) only refine it.
+  const verdict = classifyRefreshStatus(refreshResponse.status);
+
+  if (verdict === 'refreshed') {
     const { tokens } = await refreshResponse.json().catch(() => ({ tokens: undefined })) as { tokens?: Tokens };
     return { tokens: tokens?.accessToken ? tokens : null, raced: false, transient: false };
   }
@@ -733,10 +752,7 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
 
   // 429 means the rate limiter rejected the request before the refresh cookie
   // was ever evaluated, so no verdict was reached and the session is very
-  // likely still valid. Classifying it as a hard failure evicted people whose
-  // session was fine — a runaway remote-desktop viewer poll exhausting the
-  // shared per-IP budget (#3041), and normal sidebar navigation exhausting the
-  // per-USER budget (#3696, one refresh per full page load in an MPA).
+  // likely still valid (#3041, #3696).
   //
   // Reported as its own kind rather than folded into `transient`: the server
   // told us exactly how long to wait, and an immediate retry both cannot
@@ -754,6 +770,13 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
     };
   }
 
+  // Any other answer without a verdict (a 503 while the store behind refresh
+  // is unavailable, a gateway 502/504, a 408): retryable, not an auth failure.
+  // The cookie is kept and presented again on the next attempt.
+  if (verdict === 'no_verdict') {
+    return { tokens: null, raced: false, transient: true };
+  }
+
   // A 403 "Invalid request origin" is a CONFIGURATION verdict, not a session
   // verdict: the request was rejected on its Origin header before the refresh
   // cookie was evaluated, so retrying (from this address) can only fail again.
@@ -767,15 +790,9 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
     if (body?.error === ORIGIN_REJECTED_ERROR) {
       return { tokens: null, raced: false, transient: false, originRejected: true };
     }
-    return { tokens: null, raced: false, transient: false };
   }
 
-  // 5xx (typically a 502/503/504 from the gateway) means the request never
-  // reached a verdict on the refresh cookie — retryable, not an auth failure.
-  if (refreshResponse.status >= 500) {
-    return { tokens: null, raced: false, transient: true };
-  }
-
+  // 'refused': a definitive answer about the session.
   return { tokens: null, raced: false, transient: false };
 }
 
@@ -1145,6 +1162,126 @@ export async function restoreAccessTokenFromCookieDetailed(): Promise<'restored'
   }
 }
 
+// ---- Reconnect while refresh gives no verdict (#13507) ---------------------
+//
+// A page that has no access token (a boot or a reload) and whose refresh gave
+// no verdict keeps the session and keeps trying: attempt N waits
+// reconnectDelayMs(N) (1s doubling, capped at 30s), only while the tab is
+// visible, and resumes at once when it becomes visible again. A restored
+// token ends it; a definitive refusal evicts; a rate limit hands over to the
+// throttle recovery above, which owns that wait. Each attempt is one call to
+// requestTokenRefreshShared, so it shares the bounded in-attempt retries, the
+// cross-tab lock and the in-flight refresh with every other caller.
+let reconnectActive = false;
+let reconnectAttempt = 0;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectRunning = false;
+let reconnectVisibilityListener: (() => void) | null = null;
+
+function documentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function scheduleReconnectAttempt(): void {
+  if (!reconnectActive) return;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  const delay = reconnectDelayMs(reconnectAttempt);
+  useAuthStore.setState({ authReconnectAt: Date.now() + delay });
+  // Hidden: wait for the visibility listener instead of spending attempts on
+  // a tab nobody is looking at.
+  if (documentHidden()) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    void runReconnectAttempt();
+  }, delay);
+}
+
+async function runReconnectAttempt(): Promise<void> {
+  if (!reconnectActive || reconnectRunning) return;
+  reconnectRunning = true;
+  let outcome: RefreshOutcome;
+  try {
+    outcome = await requestTokenRefreshShared();
+  } catch (err) {
+    console.warn('[auth] reconnect attempt failed unexpectedly; retrying later', err);
+    outcome = { kind: 'transient' };
+  } finally {
+    reconnectRunning = false;
+  }
+  if (!reconnectActive) return;
+
+  if (outcome.kind === 'restored') {
+    stopSessionReconnect();
+    useAuthStore.getState().setTokens(outcome.tokens);
+    return;
+  }
+  if (outcome.kind === 'throttled') {
+    // requestTokenRefreshWaitingOutThrottle has published authThrottledUntil
+    // and scheduled its recovery; one owner per wait.
+    stopSessionReconnect();
+    return;
+  }
+  if (verdictOfRefreshOutcome(outcome.kind) === 'refused') {
+    stopSessionReconnect();
+    handleSessionExpired(expiryReasonFor(outcome));
+    return;
+  }
+  reconnectAttempt += 1;
+  scheduleReconnectAttempt();
+}
+
+/**
+ * Keep trying to renew a session whose refresh gave no verdict. Idempotent:
+ * every guard that sees the same outcome may call it.
+ */
+export function beginSessionReconnect(): void {
+  if (reconnectActive) return;
+  const state = useAuthStore.getState();
+  if (!state.isAuthenticated || state.tokens?.accessToken) return;
+  reconnectActive = true;
+  reconnectAttempt = 0;
+  if (typeof document !== 'undefined') {
+    reconnectVisibilityListener = () => {
+      if (!reconnectActive) return;
+      if (documentHidden()) {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        return;
+      }
+      if (!reconnectTimer && !reconnectRunning) void runReconnectAttempt();
+    };
+    document.addEventListener('visibilitychange', reconnectVisibilityListener);
+  }
+  scheduleReconnectAttempt();
+}
+
+/** The "Retry now" action on the reconnecting mask: attempt at once. */
+export function retrySessionReconnectNow(): void {
+  if (!reconnectActive || reconnectRunning) return;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  void runReconnectAttempt();
+}
+
+/** Stop reconnecting and drop the mask. Called on success, verdict, login and logout. */
+export function stopSessionReconnect(): void {
+  reconnectActive = false;
+  reconnectAttempt = 0;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  if (reconnectVisibilityListener && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', reconnectVisibilityListener);
+  }
+  reconnectVisibilityListener = null;
+  // Called from inside the store's own login()/logout() too, which set the
+  // field themselves; the store exists by the time anything can call this.
+  if (typeof useAuthStore !== 'undefined' && useAuthStore.getState().authReconnectAt !== null) {
+    useAuthStore.setState({ authReconnectAt: null });
+  }
+}
+// ----------------------------------------------------------------------------
+
 export async function restoreAccessTokenFromCookie(): Promise<boolean> {
   return (await restoreAccessTokenFromCookieDetailed()) === 'restored';
 }
@@ -1328,9 +1465,31 @@ export class AuthThrottledError extends Error {
 }
 
 /**
- * Reason code for an eviction caused by a failed refresh. Everything except an
- * origin rejection is reported as a plain expiry — including 'transient', where
- * the bounded retries were exhausted without a verdict.
+ * Thrown by `fetchWithAuth` when the session could not be renewed because
+ * POST /auth/refresh gave no verdict: it answered 503 (or another 5xx), or no
+ * answer arrived at all, through every bounded retry (#13507). The session and
+ * its cookie are kept and the next request tries the refresh again, so the
+ * failure is temporary.
+ *
+ * Carries `status = 503` so error UIs that read a status (`lib/errorMessages`,
+ * `runAction`, which toasts its `errorFallback` for any thrown error) present
+ * it as a temporary server-side condition, never as an expired session.
+ * Deliberately NOT a subclass of `AuthSessionExpiredError`, for the same
+ * reason as `AuthThrottledError`: callers that return early on that type would
+ * swallow the failure silently.
+ */
+export class AuthRefreshUnavailableError extends Error {
+  readonly status = 503;
+  constructor(message = 'Could not renew the session right now. You are still signed in; try again in a moment.') {
+    super(message);
+    this.name = 'AuthRefreshUnavailableError';
+  }
+}
+
+/**
+ * Reason code for an eviction caused by a failed refresh: an origin rejection
+ * has its own notice, every other refusal is a plain expiry. Only a refusal
+ * evicts (#13507).
  */
 function expiryReasonFor(outcome: RefreshOutcome): SessionExpiredReason {
   return outcome.kind === 'auth-failed' && outcome.originRejected
@@ -1519,9 +1678,15 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         );
       }
 
-      // This evicts on 'transient' too (bounded retries exhausted), unlike the
-      // background heartbeat which can wait forever: a foreground fetch needs a
-      // verdict now — bounded retries, then evict.
+      // No verdict either (#13507): the bounded retries ended without one (a
+      // 503 while the store behind refresh is unavailable, or no answer at
+      // all). Keep the session, keep reconnecting in the background (the
+      // AuthOverlay mask shows it), and fail this one request as temporary.
+      if (verdictOfRefreshOutcome(outcome.kind) === 'no_verdict') {
+        beginSessionReconnect();
+        throw new AuthRefreshUnavailableError();
+      }
+
       handleSessionExpired(expiryReasonFor(outcome));
       throw new AuthSessionExpiredError();
     }
@@ -1587,13 +1752,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         headers.set('Authorization', `Bearer ${latestToken}`);
         response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
       } else {
-        // Refresh failed and no newer token exists; the session is
-        // unrecoverable. Still return the 401 below — callers may inspect it,
-        // and the page is navigating away.
-        //
-        // Also reached on 'transient' (bounded retries exhausted), unlike the
-        // background heartbeat which can wait forever: a foreground fetch needs
-        // a verdict now — bounded retries, then evict.
+        // Refresh failed and no newer token exists.
         //
         // A THROTTLE is not an expiry (#3696): the server never judged the
         // refresh cookie, so there is nothing to evict on. Throw rather than
@@ -1607,6 +1766,14 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
             useAuthStore.getState().authThrottledUntil ?? Date.now() + outcome.retryAfterMs
           );
         }
+        // No verdict at all (#13507): same reasoning. The session and the
+        // access token in memory stay; the next request tries the refresh
+        // again. Thrown, not the 401, for the same copy reason as above.
+        if (verdictOfRefreshOutcome(outcome.kind) === 'no_verdict') {
+          throw new AuthRefreshUnavailableError();
+        }
+        // A refusal: the session is over. Still return the 401 below —
+        // callers may inspect it, and the page is navigating away.
         handleSessionExpired(expiryReasonFor(outcome));
       }
     }

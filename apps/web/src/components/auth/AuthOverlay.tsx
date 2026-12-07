@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { bootstrapFromCfAccessRedirect, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { beginSessionReconnect, bootstrapFromCfAccessRedirect, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { Loader2 } from 'lucide-react';
 import { navigateTo } from '../../lib/navigation';
 import * as Sentry from '@sentry/astro';
@@ -118,7 +119,7 @@ async function redirectToSsoExchangeFailed(): Promise<void> {
 
 export default function AuthOverlay() {
   const { t } = useTranslation('auth');
-  const { isAuthenticated, isLoading, tokens, sessionExpiredReason, authThrottledUntil } = useAuthStore();
+  const { isAuthenticated, isLoading, tokens, sessionExpiredReason, authThrottledUntil, authReconnectAt } = useAuthStore();
   const permissionsUnknown = useAuthStore((s) => !!s.user && !Array.isArray(s.user.permissions));
   const sessionGeneration = useAuthStore((s) => s.sessionGeneration);
   const [isChecking, setIsChecking] = useState(true);
@@ -152,6 +153,9 @@ export default function AuthOverlay() {
       // reflects the wait; the auth store (not this timer) owns automatic
       // recovery (#3984).
       if (state.authThrottledUntil && state.authThrottledUntil > Date.now()) return;
+      // Same for a refresh that gave no verdict (#13507): the store keeps
+      // reconnecting for as long as the tab is visible.
+      if (state.authReconnectAt !== null) return;
       if (!state.isAuthenticated || !state.tokens?.accessToken) {
         redirectToLogin();
       }
@@ -268,7 +272,12 @@ export default function AuthOverlay() {
       setIsRecovering(true);
 
       void restoreAccessTokenFromCookieDetailed().then((outcome) => {
-        if (cancelled) return;
+        // Not gated on `cancelled`: the setRecoverAttempted/setIsRecovering
+        // calls above re-run this effect at once, which flips `cancelled` on
+        // this closure long before the refresh settles (the SSO branch has the
+        // same note). Gating here made every outcome but a restored token a
+        // no-op until a safety timer fired (#13507). Setting state after an
+        // unmount is a no-op.
         setIsRecovering(false);
 
         // 'throttled' (#3696) is NOT a dead session — the server rate-limited
@@ -277,7 +286,16 @@ export default function AuthOverlay() {
         // why the page is waiting and retries when the window elapses.
         if (outcome === 'throttled') return;
 
-        if (outcome !== 'restored') {
+        // Any other answer without a verdict (a 503, no answer at all: #13507)
+        // keeps the session too. The store reconnects with capped backoff and
+        // the reconnecting mask below shows it.
+        const verdict = verdictOfRefreshOutcome(outcome);
+        if (verdict === 'no_verdict') {
+          beginSessionReconnect();
+          return;
+        }
+
+        if (verdict === 'refused') {
           redirectToLogin();
         }
       });
@@ -375,6 +393,13 @@ export default function AuthOverlay() {
   // this branch must stay in sync with it regardless.) See #3696 review.
   if (authThrottledUntil !== null && !tokens?.accessToken) {
     return <AuthThrottledMask retryAt={authThrottledUntil} />;
+  }
+
+  // Reconnecting mask (#13507): refresh gave no verdict and the page has no
+  // access token. Same placement and gate as the throttle mask, for the same
+  // reasons; the store owns the attempts.
+  if (authReconnectAt !== null && !tokens?.accessToken) {
+    return <AuthReconnectingMask nextAttemptAt={authReconnectAt} />;
   }
 
   if (fadeState === 'hidden') {
@@ -486,6 +511,70 @@ function AuthThrottledMask({ retryAt }: { retryAt: number }) {
           <button
             type="button"
             data-testid="auth-throttled-signout"
+            className="text-sm text-muted-foreground underline underline-offset-4"
+            onClick={() => {
+              useAuthStore.getState().logout();
+              void navigateTo('/login', { replace: true });
+            }}
+          >
+            {t('common.signOut', { defaultValue: 'Sign Out' })}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shown while POST /auth/refresh gives no verdict (a 503 while the store behind
+ * it is unavailable, or no answer at all: #13507) and the page has no access
+ * token. The session is fine, so the copy says so. Pure display: the auth
+ * store schedules every attempt (capped backoff, paused while the tab is
+ * hidden); "Retry now" asks it to attempt at once.
+ */
+function AuthReconnectingMask({ nextAttemptAt }: { nextAttemptAt: number }) {
+  const { t } = useTranslation('auth');
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    Math.max(0, Math.ceil((nextAttemptAt - Date.now()) / 1000))
+  );
+
+  useEffect(() => {
+    const tick = () => setSecondsLeft(Math.max(0, Math.ceil((nextAttemptAt - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [nextAttemptAt]);
+
+  return (
+    <div
+      data-testid="auth-reconnecting-overlay"
+      role="status"
+      aria-live="polite"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background"
+    >
+      <div className="max-w-sm text-center">
+        <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
+        <p className="mt-4 text-sm font-medium">
+          {t('common.reconnectingTitle', { defaultValue: 'Reconnecting to the server' })}
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t('common.reconnectingBody', {
+            count: secondsLeft,
+            defaultValue: "You're still signed in. Trying again in {{count}}s…",
+          })}
+        </p>
+        <div className="mt-4 flex items-center justify-center gap-4">
+          <button
+            type="button"
+            data-testid="auth-reconnecting-retry"
+            className="text-sm text-primary underline underline-offset-4"
+            onClick={() => retrySessionReconnectNow()}
+          >
+            {t('common.refreshThrottledRetry', { defaultValue: 'Retry now' })}
+          </button>
+          <button
+            type="button"
+            data-testid="auth-reconnecting-signout"
             className="text-sm text-muted-foreground underline underline-offset-4"
             onClick={() => {
               useAuthStore.getState().logout();

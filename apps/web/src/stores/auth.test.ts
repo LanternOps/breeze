@@ -18,6 +18,7 @@ import {
   apiVerifyEmail,
   apiVerifyMFA,
   apiVerifyPasskeyMFA,
+  AuthRefreshUnavailableError,
   AuthSessionExpiredError,
   AuthThrottledError,
   fetchAndApplyPreferences,
@@ -27,6 +28,7 @@ import {
   restoreAccessTokenFromCookie,
   restoreAccessTokenFromCookieDetailed,
   setThrottleMaskMounted,
+  stopSessionReconnect,
   useAuthStore,
   waitForPendingRefresh,
   validateCfTerminalNavigationUrl,
@@ -1132,11 +1134,14 @@ describe('auth store fetchWithAuth', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await pending;
 
-      // A sustained 5xx is still a bounded-retries-then-evict path (unchanged
-      // by #3696) — what must NOT happen is the throttle mask being left up.
-      expect(result).toBeInstanceOf(AuthSessionExpiredError);
+      // A sustained 5xx gives no verdict either (#13507): the request fails as
+      // temporary and the session stays. What must NOT happen is the throttle
+      // mask being left up — the reconnecting state takes over instead.
+      expect(result).toBeInstanceOf(AuthRefreshUnavailableError);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
       expect(useAuthStore.getState().authThrottledUntil).toBeNull();
     } finally {
+      stopSessionReconnect();
       restore();
       vi.useRealTimers();
     }
@@ -1200,9 +1205,10 @@ describe('auth store fetchWithAuth', () => {
     }
   });
 
-  // The retry is bounded: a sustained gateway outage still evicts once the
-  // backoff attempts are exhausted (no infinite hang).
-  it('logs out when refresh 5xx persists past the retry budget', async () => {
+  // The retry is bounded, and a sustained gateway outage is still no verdict
+  // (#13507): once the backoff attempts are exhausted the request fails as
+  // temporary and the session stays. Only a refusal evicts.
+  it('keeps the session when refresh 5xx persists past the retry budget', async () => {
     useAuthStore.getState().login(baseUser, baseTokens);
 
     const fetchMock = vi
@@ -1213,18 +1219,21 @@ describe('auth store fetchWithAuth', () => {
 
     // Mocked so handleSessionExpired's redirect (fired via the same Path B
     // eviction as the test above) doesn't attempt a real jsdom navigation.
-    const { restore } = mockLocation('/devices');
+    const { replace, restore } = mockLocation('/devices');
+    let result: unknown;
     try {
-      await fetchWithAuth('/devices');
+      result = await fetchWithAuth('/devices').catch((err: unknown) => err);
     } finally {
       restore();
     }
 
-    // Initial attempt + MAX_TRANSIENT_REFRESH_RETRIES (2) = 3 refresh calls, then evict.
+    // Initial attempt + MAX_TRANSIENT_REFRESH_RETRIES (2) = 3 refresh calls.
     const refreshCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/auth/refresh'));
     expect(refreshCalls).toHaveLength(3);
-    expect(useAuthStore.getState().isAuthenticated).toBe(false);
-    expect(useAuthStore.getState().tokens).toBeNull();
+    expect(result).toBeInstanceOf(AuthRefreshUnavailableError);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().tokens).toEqual(baseTokens);
+    expect(replace).not.toHaveBeenCalled();
   });
 
   // Regression (0.83.1 forced-MFA enrollment hotfix): when the store is

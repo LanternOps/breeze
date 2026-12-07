@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { restoreAccessTokenFromCookieDetailed, useAuthStore } from '../../stores/auth';
+import { beginSessionReconnect, restoreAccessTokenFromCookieDetailed, useAuthStore } from '../../stores/auth';
+import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { Loader2 } from 'lucide-react';
 import Sidebar from './Sidebar';
 import Header from './Header';
@@ -13,7 +14,7 @@ interface DashboardWrapperProps {
 
 export default function DashboardWrapper({ children, currentPath }: DashboardWrapperProps) {
   const { t } = useTranslation('common');
-  const { isAuthenticated, isLoading, tokens, authThrottledUntil } = useAuthStore();
+  const { isAuthenticated, isLoading, tokens, authThrottledUntil, authReconnectAt } = useAuthStore();
   const [isChecking, setIsChecking] = useState(true);
   const [isRecovering, setIsRecovering] = useState(false);
   const [recoverAttempted, setRecoverAttempted] = useState(false);
@@ -40,12 +41,22 @@ export default function DashboardWrapper({ children, currentPath }: DashboardWra
         // the redirect-to-login below must stay dormant. AuthOverlay's throttle
         // mask owns that state.
         void restoreAccessTokenFromCookieDetailed().then((outcome) => {
-          if (cancelled) return;
+          // Not gated on `cancelled`: the setRecoverAttempted/setIsRecovering
+          // calls above re-run this effect at once, which flips `cancelled` on
+          // this closure long before the refresh settles (the SSO branch has the
+          // same note). Gating here made every outcome but a restored token a
+          // no-op until a safety timer fired (#13507). Setting state after an
+          // unmount is a no-op.
           setIsRecovering(false);
           // 'throttled' (#3696) is NOT a dead session: the server rate-limited
           // /auth/refresh and never judged the cookie. Keep rendering the
           // spinner rather than redirecting; the store retries on its own.
           if (outcome === 'throttled') return;
+          // Any other answer without a verdict (#13507): keep the session and
+          // reconnect; the redirect below stays dormant while that runs.
+          if (verdictOfRefreshOutcome(outcome) === 'no_verdict') {
+            beginSessionReconnect();
+          }
         });
         return () => {
           cancelled = true;
@@ -66,6 +77,13 @@ export default function DashboardWrapper({ children, currentPath }: DashboardWra
         };
       }
 
+      // Nor while reconnecting after a refresh with no verdict (#13507).
+      if (authReconnectAt !== null) {
+        return () => {
+          cancelled = true;
+        };
+      }
+
       // Check if we have valid auth
       const hasValidAuth = isAuthenticated && tokens?.accessToken;
 
@@ -76,10 +94,10 @@ export default function DashboardWrapper({ children, currentPath }: DashboardWra
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, isLoading, isChecking, tokens, currentPath, recoverAttempted, isRecovering, authThrottledUntil]);
+  }, [isAuthenticated, isLoading, isChecking, tokens, currentPath, recoverAttempted, isRecovering, authThrottledUntil, authReconnectAt]);
 
-  // Show loading while checking auth
-  if (isChecking || isLoading || isRecovering) {
+  // Show loading while checking auth, and while reconnecting (#13507)
+  if (isChecking || isLoading || isRecovering || authReconnectAt !== null) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="text-center">
