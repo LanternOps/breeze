@@ -1,0 +1,129 @@
+/**
+ * A partner-wide automation's `groups` target: groups of its own partner,
+ * resolved per owner organization from stored membership.
+ *
+ * Order, each step before the next:
+ *  1. Owner check. Every requested id must name a group with no owning
+ *     organization whose `partner_id` is the automation's. Any other id
+ *     (another partner's group, an organization's group, an unknown id) is a
+ *     problem naming it, and the target resolves no devices. No membership is
+ *     read.
+ *  2. The execution-target gate (`executionTargetGating.ts`, judged by
+ *     `deviceGroupTargetJudge.ts`), unchanged. It is called without a root
+ *     organization: the ids are already pinned to the automation's partner,
+ *     and a partner group belongs to no organization. A group its rules
+ *     reference must have the same owner, so a partner group that references
+ *     any group is refused. Whole-group member check, one scan for the
+ *     resolution (shared by every group and every organization). The judgement
+ *     does not depend on the organizations resolved, so the problems and
+ *     warnings of a resolution restricted to one device equal those of the
+ *     full resolution. Each refusal is audited against every organization
+ *     resolved, under the same action an organization group's refusal uses.
+ *  3. Members, organization by organization: the stored
+ *     `device_group_memberships` rows of the accepted groups in that
+ *     organization, whose group owner matches the membership's organization
+ *     (`groupOwnerMatchesMembershipOrg`) and whose device still sits in it. A
+ *     device that moved to an organization of another partner drops out. Rules
+ *     are not evaluated here.
+ *
+ * Reads in the caller's DB context.
+ */
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { db } from '../db';
+import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
+import { groupOwnerMatchesMembershipOrg } from './deviceGroupOwnership';
+import {
+  auditRefusedExecutionGroups,
+  createExecutionTargetScan,
+  isMissingRequestedGroup,
+  resolveExecutionSafeGroupIds,
+  warningsForRefusedExecutionGroups,
+  type ExecutionTargetScan,
+} from './executionTargetGating';
+
+/** The audit action every refused group target is recorded under, as for an organization's `groups` target. */
+const REFUSED_GROUP_AUDIT_ACTION = 'device_group.execution_target_refused_agent_reported_fields';
+
+const NO_MEMBERS_WARNING = 'The target device group(s) currently have no members; nothing to run';
+
+export interface PartnerGroupTargetResolution {
+  deviceIds: string[];
+  warnings: string[];
+  problems: string[];
+}
+
+export function partnerWideGroupOwnerProblem(ids: string[]): string {
+  return `Target device group(s) ${ids.join(', ')} no longer exist or are not device groups of this automation's partner; organization device groups and other partners' groups are not supported on partner-wide automations`;
+}
+
+export async function resolvePartnerAutomationGroupTargets(input: {
+  partnerId: string;
+  groupIds: string[];
+  /**
+   * Reads the automation's owner organizations (narrowed to the device's
+   * organization for a one-device resolution). Called after the owner check.
+   */
+  loadOwnerOrgIds: () => Promise<string[]>;
+  onlyDeviceId?: string;
+  /** The resolution's scan; one is created when the caller has none. Never one per organization or group. */
+  scan?: ExecutionTargetScan;
+}): Promise<PartnerGroupTargetResolution> {
+  const { partnerId, onlyDeviceId } = input;
+  const requested = [...new Set(input.groupIds)];
+  if (requested.length === 0) {
+    return { deviceIds: [], warnings: onlyDeviceId === undefined ? [NO_MEMBERS_WARNING] : [], problems: [] };
+  }
+
+  // 1. Owner check, before any membership is read.
+  const rows = await db
+    .select({ id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId })
+    .from(deviceGroups)
+    .where(inArray(deviceGroups.id, requested));
+  const own = new Set(rows.filter((row) => row.orgId === null && row.partnerId === partnerId).map((row) => row.id));
+  const notOwn = requested.filter((id) => !own.has(id));
+  if (notOwn.length > 0) {
+    return { deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(notOwn)] };
+  }
+
+  const ownerOrgIds = await input.loadOwnerOrgIds();
+
+  // 2. The gate, unchanged, with one scan for the whole resolution.
+  const scan = input.scan ?? createExecutionTargetScan();
+  const judged = await resolveExecutionSafeGroupIds(requested, { members: { scope: 'group', scan } });
+  const missing = judged.refusedGroups.filter(isMissingRequestedGroup);
+  const refused = judged.refusedGroups.filter((group) => !isMissingRequestedGroup(group));
+  for (const orgId of ownerOrgIds) auditRefusedExecutionGroups(orgId, REFUSED_GROUP_AUDIT_ACTION, refused);
+
+  const problems: string[] = [];
+  if (missing.length > 0) problems.push(partnerWideGroupOwnerProblem(missing.map((group) => group.id)));
+  const refusedIds = new Set(refused.map((group) => group.id));
+  if (requested.every((id) => refusedIds.has(id))) {
+    problems.push('Every target device group was refused as an execution target; nothing was run');
+  }
+  const warnings = warningsForRefusedExecutionGroups(refused);
+  if (problems.length > 0) return { deviceIds: [], warnings, problems };
+
+  // 3. Stored members, organization by organization.
+  const merged = new Set<string>();
+  for (const orgId of ownerOrgIds) {
+    const members = await db
+      .select({ deviceId: deviceGroupMemberships.deviceId })
+      .from(deviceGroupMemberships)
+      .innerJoin(deviceGroups, and(eq(deviceGroupMemberships.groupId, deviceGroups.id), groupOwnerMatchesMembershipOrg()))
+      .innerJoin(devices, and(eq(deviceGroupMemberships.deviceId, devices.id), eq(devices.orgId, deviceGroupMemberships.orgId)))
+      .where(and(
+        inArray(deviceGroupMemberships.groupId, judged.allowedGroupIds),
+        eq(deviceGroupMemberships.orgId, orgId),
+        isNull(deviceGroups.orgId),
+        eq(deviceGroups.partnerId, partnerId),
+        onlyDeviceId === undefined ? undefined : eq(devices.id, onlyDeviceId),
+      ));
+    for (const member of members) merged.add(member.deviceId);
+  }
+
+  // Restricted to one device, no ids means "not a member", not "no members".
+  if (merged.size === 0 && onlyDeviceId === undefined) {
+    warnings.push(NO_MEMBERS_WARNING);
+  }
+  return { deviceIds: [...merged], warnings, problems };
+}

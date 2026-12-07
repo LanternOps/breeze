@@ -23,6 +23,8 @@ import type { NotificationChannelWithConfig } from './notificationChannelConfig'
 import { resolveDeploymentTargets } from './deploymentEngine';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
 import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
+import { resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
+import type { ExecutionTargetScan } from './executionTargetGating';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
@@ -1090,8 +1092,9 @@ async function resolveLegacyConditionTargets(
  * - `warnings`: the run proceeds; each is written to the run log (a refused
  *   group, a valid group that currently has no members).
  * - `problems`: the configured target is broken (a group that was deleted or
- *   is not in the owner org, every target group refused, a group target on a
- *   partner-wide automation). The run is recorded `failed` with these as its
+ *   is not in the owner org, every target group refused, a partner-wide
+ *   automation's group that is not one of its partner's groups, or a group in
+ *   a partner-wide automation's condition array). The run is recorded `failed` with these as its
  *   reasons and dispatches nothing — never a quiet zero-device "completed".
  */
 export interface AutomationTargetDiagnostics {
@@ -1129,8 +1132,19 @@ export interface AutomationTargetResolutionOptions {
    * `warnings`, which run diagnostics carry.
    */
   deploymentWarnings?: string[];
+  /**
+   * The whole-group member reads of this resolution (`executionTargetGating.ts`),
+   * for a partner-wide `groups` target. Created per resolution when absent:
+   * one resolution is one scan, shared by every group and owner organization.
+   */
+  scan?: ExecutionTargetScan;
 }
 
+/**
+ * A partner-wide automation's condition array that names a group, or a
+ * partner-wide owner with no partner id. A `groups` target of a partner-wide
+ * automation resolves its partner's groups instead (`automationRuntimePartnerGroups.ts`).
+ */
 export const PARTNER_WIDE_GROUP_TARGET_PROBLEM =
   'Device group targets are not supported on partner-wide automations (a group belongs to a single organization); change the target to all devices or a filter';
 
@@ -1197,7 +1211,18 @@ export async function resolveAutomationTargetsDetailed(
 ): Promise<AutomationTargetResolution> {
   if (isDeploymentTargetConfig(automation.conditions) && automation.conditions.type === 'groups') {
     if (!automation.orgId) {
-      return { deviceIds: [], warnings: [], problems: [PARTNER_WIDE_GROUP_TARGET_PROBLEM] };
+      // Groups of the automation's own partner only, per owner org from
+      // stored membership (`automationRuntimePartnerGroups.ts`).
+      if (!automation.partnerId) {
+        return { deviceIds: [], warnings: [], problems: [PARTNER_WIDE_GROUP_TARGET_PROBLEM] };
+      }
+      return resolvePartnerAutomationGroupTargets({
+        partnerId: automation.partnerId,
+        groupIds: automation.conditions.groupIds ?? [],
+        loadOwnerOrgIds: () => automationOwnerOrgIds(automation, options.onlyDevice?.orgId),
+        onlyDeviceId: options.onlyDevice?.deviceId,
+        scan: options.scan,
+      });
     }
     return resolveAutomationGroupTargets(automation.orgId, automation.conditions.groupIds ?? [], options);
   }
