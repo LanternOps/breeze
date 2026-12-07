@@ -365,9 +365,9 @@ type SecurityCapabilities struct {
 	RebindProtocolVersion int `json:"rebindProtocolVersion,omitempty"`
 	// PromptIdentityProtocolVersion (#10190 W03) declares that this build
 	// caches HeartbeatResponse.PromptIdentity and fetches its logo from
-	// /agents/:id/prompt-identity/logo. The API sends the block only to a
-	// beat declaring exactly 1.
+	// /agents/:id/prompt-identity/logo. Keep the base claim at 1 for older APIs.
 	PromptIdentityProtocolVersion int `json:"promptIdentityProtocolVersion,omitempty"`
+	PromptIdentitySupportVersion  int `json:"promptIdentitySupportVersion,omitempty"`
 	// PamUserNotifyProtocolVersion (#8928) declares that this build claims
 	// pam_request_notify and shows the end-user PAM outcome notices. Windows
 	// builds only (PAM interception is Windows-only); the API normalizes any
@@ -453,6 +453,11 @@ type HelperSettings struct {
 	// Branding is the partner/organization runtime branding decision (OD3);
 	// nil = not sent (older server), the Agent keeps its last-known branding.
 	Branding *helper.BrandingDecision `json:"branding,omitempty"`
+	// Breeze Assist fields (#13240); absent from an older server.
+	AssistantEnabled *bool               `json:"assistantEnabled,omitempty"`
+	FirstTab         string              `json:"firstTab,omitempty"`
+	FirstRunNotice   bool                `json:"firstRunNotice,omitempty"`
+	CustomLinks      []helper.CustomLink `json:"customLinks,omitempty"`
 }
 
 type Command struct {
@@ -9624,6 +9629,7 @@ func compiledSecurityCapabilities() SecurityCapabilities {
 		RetainStateProtocolVersion:            retainStateProtocolVersion,
 		RebindProtocolVersion:                 rebindProtocolVersion,
 		PromptIdentityProtocolVersion:         promptidentity.ProtocolVersion,
+		PromptIdentitySupportVersion:          promptidentity.SupportVersion,
 		PamUserNotifyProtocolVersion:          pamUserNotifyProtocolVersion(),
 	}
 	containmentCapabilities(&caps)

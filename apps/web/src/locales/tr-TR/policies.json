@@ -117,6 +117,7 @@
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
     },
     "featureTabs": {
+      "featureHidden": "Bu seçenek bu sunucuda kullanılamıyor.",
       "automationTab": {
         "schedule": "Program",
         "event": "Etkinlik",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Bir değişiklikle kopyalandı",
       "notices": {
-        "consent_required": "“HP garantisini cihazdan topla” kapalı olarak kopyalanır: bir kopya HP lisansını hiç kimse adına kabul etmez. Lisansı yeniden kabul etmek için kopyada bunu işaretleyin."
+        "consent_required": "“HP garantisini cihazdan topla” kapalı olarak kopyalanır: bir kopya HP lisansını hiç kimse adına kabul etmez. Lisansı yeniden kabul etmek için kopyada bunu işaretleyin.",
+        "consent_required_not_offered": "“HP garantisini cihazdan topla” kapalı olarak kopyalanır: bir kopya hiç kimse adına HP lisansını kabul etmez."
       },
       "confirm": "Politikayı kopyala",
       "copying": "Kopyalanıyor…",

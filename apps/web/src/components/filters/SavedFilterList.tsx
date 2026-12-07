@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { Plus, Pencil, Trash2, Copy, Search, Filter, MoreVertical } from 'lucide-react';
 import type { SavedFilter, FilterConditionGroup } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -23,6 +23,7 @@ export function SavedFilterList({
   timezone
 }: SavedFilterListProps) {
   const { t } = useTranslation('common');
+  const uid = useId();
   const [filters, setFilters] = useState<SavedFilter[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -237,8 +238,9 @@ export function SavedFilterList({
           )}
 
           <div>
-            <label className="text-sm font-medium">{t('labels.name')}</label>
+            <label className="text-sm font-medium" htmlFor={`${uid}-name`}>{t('labels.name')}</label>
             <input
+              id={`${uid}-name`}
               type="text"
               value={formName}
               onChange={(e) => setFormName(e.target.value)}
@@ -248,8 +250,9 @@ export function SavedFilterList({
           </div>
 
           <div>
-            <label className="text-sm font-medium">{t('filters.saved.description')}</label>
+            <label className="text-sm font-medium" htmlFor={`${uid}-description`}>{t('filters.saved.description')}</label>
             <textarea
+              id={`${uid}-description`}
               value={formDescription}
               onChange={(e) => setFormDescription(e.target.value)}
               className="mt-1 u-min-h-px-80 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"

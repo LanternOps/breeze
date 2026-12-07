@@ -91,7 +91,8 @@ export default function AgentVersionPinSelectors({
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         <RefreshCcw className="h-4 w-4" />
         {t('agentVersionPins.title')}
-        <MaturityBadge feature="agent_update_policy" />
+        {/* The partner screen badges the update policy field above; only the organization screen has no other marker. */}
+        {context === 'organization' && <MaturityBadge feature="agent_update_policy" />}
       </h3>
       <p className="text-xs text-muted-foreground">
         <Trans i18nKey="agentVersionPins.description" t={t} components={{ strong: <strong /> }} />

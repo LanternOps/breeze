@@ -14,10 +14,11 @@ import { MessageCardWindow } from './components/MessageCard';
 import { EndpointChatWindow } from './components/EndpointChat';
 import { PromptCardWindow } from './prompt/PromptCardWindow';
 import { initTheme } from './lib/theme';
-import { loadUiContext, useUiContext } from './i18n/uiContext';
+import { loadUiContext, reapplyBrandingColors, useUiContext } from './i18n/uiContext';
 
-// Initialize theme before rendering
-initTheme();
+// Follow the OS light/dark setting from before the first render, for the
+// life of the window; branding colours are re-checked on each flip.
+initTheme(reapplyBrandingColors);
 
 // Locale + runtime branding of this session (never throws; defaults stay on
 // failure). Cards that render technician or agent text (message, chat,

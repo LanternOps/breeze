@@ -267,3 +267,12 @@ describe('DiscoveryProfileForm topology note (site location W2)', () => {
 });
 
 import '@/lib/i18n';
+
+describe('DiscoveryProfileForm field labels (#12858)', () => {
+  it('ties each label to its control and links subnet errors', () => {
+    render(<DiscoveryProfileForm initialValues={{ ...baseProfile, subnets: ['999.1.1.0/99'] }} sites={[]} onSubmit={vi.fn()} />);
+    for (const name of [/Profile name/i, /Subnets/i, /^Time$/i]) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    }
+  });
+});

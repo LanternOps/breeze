@@ -26,6 +26,7 @@ import {
 } from '../validators/enrollmentDefaults';
 
 export const CATALOG_TAB_KEYS = [
+  'company',
   'regional',
   'defaults',
   'eventLogs',
@@ -237,6 +238,11 @@ const ENTRIES: CatalogEntry[] = [
   { id: 'regional.timeFormat', tab: 'regional', paths: ['timeFormat'], kind: 'partnerOnly', secret: false, projection: ENUM, orgSettingsHash: null },
   unclassified('regional', 'regional.language', ['language']),
   { id: 'regional.businessHours', tab: 'regional', paths: ['businessHours.preset', 'businessHours.custom'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+
+  // Support contact: what a device shows a person to call or write. Partner-wide;
+  // no org value reaches the device (an org's portal contact is a separate field).
+  { id: 'contact.supportPhone', tab: 'company', paths: ['contact.supportPhone'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+  { id: 'contact.supportEmail', tab: 'company', paths: ['contact.supportEmail'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
 
   // Security
   unclassified('security', 'security.minLength', ['security.minLength']),

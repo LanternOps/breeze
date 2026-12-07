@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
@@ -691,5 +691,74 @@ describe('DR plan tools match the route', () => {
     }, makeAuth()));
     expect(foreign.error).toBe('One or more devices do not belong to this organization');
     expect(db.update).not.toHaveBeenCalled();
+  });
+  // Two DR step types belong to features the feature maturity registry hides by default.
+  // manage_dr_plan follows the REST rule: adding a group with one, or changing a group to one,
+  // is refused while the feature is not previewed; a group that already stores one stays editable.
+  describe('manage_dr_plan step types of features hidden by default', () => {
+    const plan = { id: PLAN_ID, orgId: ORG_ID, name: 'Primary DR Plan', status: 'active' };
+    const group = { id: GROUP_ID, orgId: ORG_ID, devices: [] };
+    const locked = [{ id: PLAN_ID, orgId: ORG_ID }];
+
+    beforeEach(() => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      vi.mocked(db.update).mockImplementation((() => createUpdateChain([{ id: GROUP_ID }])) as any);
+      vi.mocked(db.insert).mockImplementation((() => createInsertChain([{ id: GROUP_ID }])) as any);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const run = (input: Record<string, unknown>) =>
+      toolMap.get('manage_dr_plan')!.handler(input, makeAuth()).then((r) => JSON.parse(r));
+
+    it('add_group refuses a hidden step type while not previewed', async () => {
+      mockSelectSequence([[plan], locked, []]);
+      const result = await run({ action: 'add_group', planId: PLAN_ID, name: 'g', restoreConfig: { commandType: 'vm_instant_boot' } });
+      expect(result).toEqual({ error: 'step_type_unavailable' });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('add_group adds the group when the feature is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_instant_boot');
+      mockSelectSequence([[plan], locked, []]);
+      const result = await run({ action: 'add_group', planId: PLAN_ID, name: 'g', restoreConfig: { commandType: 'vm_instant_boot' } });
+      expect(result.success).toBe(true);
+    });
+
+    it('update_group refuses changing a group to a hidden step type', async () => {
+      mockSelectSequence([[group], locked, [], [{ restoreConfig: { commandType: 'hyperv_restore' } }]]);
+      const result = await run({
+        action: 'update_group', planId: PLAN_ID, groupId: GROUP_ID, restoreConfig: { commandType: 'vm_restore_from_backup' },
+      });
+      expect(result).toEqual({ error: 'step_type_unavailable' });
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('update_group keeps a group editable when it already stores the hidden step type', async () => {
+      mockSelectSequence([[group], locked, [], [{ restoreConfig: { commandType: 'vm_restore_from_backup' } }]]);
+      const result = await run({
+        action: 'update_group', planId: PLAN_ID, groupId: GROUP_ID, name: 'renamed',
+        restoreConfig: { commandType: 'vm_restore_from_backup', payload: { note: 'edited' } },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('update_group moving to a visible step type is allowed', async () => {
+      mockSelectSequence([[group], locked, []]);
+      const result = await run({
+        action: 'update_group', planId: PLAN_ID, groupId: GROUP_ID, restoreConfig: { commandType: 'mssql_restore' },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('update_group to a hidden step type succeeds when previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+      mockSelectSequence([[group], locked, [], [{ restoreConfig: { commandType: 'hyperv_restore' } }]]);
+      const result = await run({
+        action: 'update_group', planId: PLAN_ID, groupId: GROUP_ID, restoreConfig: { commandType: 'vm_restore_from_backup' },
+      });
+      expect(result.success).toBe(true);
+    });
   });
 });

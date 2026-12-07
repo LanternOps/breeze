@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import MaturityBadge from './MaturityBadge';
 
 interface McpUrlCardProps {
   /** Full card with title + description (default) or compact one-liner */
@@ -79,12 +78,7 @@ export default function McpUrlCard({ variant = 'card', className, requireOAuth =
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">
-            {t('shared.mcp.title')}{' '}
-            {requireOAuth && (
-              <span className="ml-2 align-middle">
-                <MaturityBadge feature="mcp_oauth" />
-              </span>
-            )}
+            {t('shared.mcp.title')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {t('shared.mcp.description')}

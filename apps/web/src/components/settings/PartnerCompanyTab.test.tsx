@@ -81,6 +81,13 @@ describe('PartnerCompanyTab', () => {
     );
   });
 
+  it('shows the company contact as the fallback when a support field is blank', () => {
+    renderTab({ contact: { phone: '555-0100', email: 'office@example.test' } });
+    expect(screen.getByLabelText(/^support phone$/i)).toHaveAccessibleDescription(/on their devices and in the customer portal.*devices show the company/i);
+    expect(screen.getByLabelText(/^support phone$/i)).toHaveAttribute('placeholder', '555-0100');
+    expect(screen.getByLabelText(/^support email$/i)).toHaveAttribute('placeholder', 'office@example.test');
+  });
+
   it('renders the saved email signature and fires onEmailSignatureChange', () => {
     const { onEmailSignatureChange } = renderTab({
       emailSignature: 'Best regards,\nAcme MSP',

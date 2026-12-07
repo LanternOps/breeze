@@ -407,7 +407,7 @@ To change retention, edit the relevant configuration and restart the container.
 
 1. Confirm Alertmanager is receiving alerts: visit `http://localhost:9093/#/alerts` and check for active alerts.
 2. If no alerts appear, verify Prometheus is configured to send to Alertmanager. Check `alerting.alertmanagers` in `monitoring/prometheus.yml`.
-3. If alerts appear but notifications are not sent, check the receiver configuration in `monitoring/alertmanager.yml`. Look for commented-out sections that need to be enabled.
+3. If alerts appear but notifications are not sent, check the receiver configuration in `monitoring/alertmanager.yml`. **The stock config has no notification integration at all**: every receiver is empty until you uncomment and fill in an email, Slack, PagerDuty or webhook block. See [Configuring Infrastructure Notification Channels](/monitoring/alerts/#configuring-infrastructure-notification-channels), then confirm delivery with the `Watchdog` alert and an `amtool alert add` test ([Check that a notification arrives](/monitoring/alerts/#check-that-a-notification-arrives)).
 4. Check Alertmanager logs for delivery errors: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml logs alertmanager --tail 50`
 5. Verify webhook URLs, API keys, and SMTP credentials are correct. Test Slack webhooks with `curl` to rule out network issues.
 

@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowFormAction, FlowFormTarget, FlowFormTrigger, FlowFormValues, FlowIssue } from '@breeze/shared';
-import { fetchWithAuth } from '../../../stores/auth';
-import { fetchAllScripts } from '../../../lib/scriptsFetch';
-import { ActionsSection, type ChannelOption, type ScriptOption } from './ActionsSection';
+import { useFlowLookup } from '../flowLookups';
+import { ActionsSection } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
 import { TargetSection } from './TargetSection';
 import { TriggerSection } from './TriggerSection';
@@ -33,14 +32,7 @@ export function targetForTrigger(trigger: FlowFormTrigger, target: FlowFormTarge
   return target.kind === 'trigger_device' ? { kind: 'target', target: { type: 'all' } } : target;
 }
 
-/** A picker list; throws on a failed or unrecognized response, so an empty picker always means "none". */
-async function readList<T>(path: string, keys: string[]): Promise<T[]> {
-  const res = await fetchWithAuth(path);
-  if (!res.ok) throw new Error(`${path} answered ${res.status}`);
-  const body = (await res.json()) as Record<string, unknown>;
-  for (const k of keys) if (Array.isArray(body[k])) return body[k] as T[];
-  throw new Error(`${path} returned an unexpected shape`);
-}
+const logPickerError = (reason: unknown) => console.error('[FlowFormView] could not load picker lists', reason);
 
 /**
  * The guided form (spec §3.1): one trigger, one target, an ordered list of
@@ -50,31 +42,11 @@ async function readList<T>(path: string, keys: string[]): Promise<T[]> {
 export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId }: FlowFormViewProps) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
-  const [scripts, setScripts] = useState<ScriptOption[]>([]);
-  const [channels, setChannels] = useState<ChannelOption[]>([]);
-  const [listsFailed, setListsFailed] = useState(false);
+  const { rows: scripts, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError);
+  const { rows: channels, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError);
+  const listsFailed = scriptsFailed || channelsFailed;
   // Set when a device action is added to a flow that had none: the target shown is only a default.
   const [targetNeedsChoice, setTargetNeedsChoice] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.allSettled([
-      fetchAllScripts<ScriptOption>({ includeSystem: true }).then((r) => r.data),
-      readList<ChannelOption>('/alerts/channels', ['data', 'channels']),
-    ]).then(([s, c]) => {
-      if (cancelled) return;
-      if (s.status === 'fulfilled') setScripts(s.value);
-      if (c.status === 'fulfilled') setChannels(c.value);
-      const failures = [s, c].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
-      if (failures.length > 0) {
-        console.error('[FlowFormView] could not load picker lists', failures.map((f) => f.reason));
-        setListsFailed(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const hasDeviceAction = values.actions.some(isDeviceAction);
 

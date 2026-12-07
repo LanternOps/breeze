@@ -1,5 +1,6 @@
 import '../validators/topologyZod';
 import { z } from 'zod';
+import { promptIdentitySupportSchema } from '../promptCatalog/support';
 import {
   PROMPT_ACTION_RESULTS,
   PROMPT_ACTION_ROLES,
@@ -314,6 +315,7 @@ export const promptBrandingSyncSchema = z.discriminatedUnion('cleared', [
       .regex(/^#[0-9A-Fa-f]{6}$/)
       .optional(),
     logo: promptLogoSchema.optional(),
+    support: promptIdentitySupportSchema.optional(),
     locale: localeSchema,
   }),
 ]);
@@ -327,6 +329,7 @@ export const promptAuthRequestSchema = z.looseObject({
   protocolVersion: z.literal(1),
   helperRole: z.string().optional(),
   promptProtocolVersion: z.number().int().min(0).max(16).optional(),
+  promptIdentityProtocolVersion: z.number().int().nonnegative().optional(),
   promptKinds: z.array(promptKindAdSchema).max(16).optional(),
   rendererVersion: z.string().max(32).optional(),
 });

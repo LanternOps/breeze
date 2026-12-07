@@ -525,7 +525,10 @@ export default function VMRestoreWizard() {
       <div>
         <h2 className="text-xl font-semibold text-foreground">{t('vMRestoreWizard.vmRestoreWizard')}</h2>
         <p className="text-sm text-muted-foreground">
-          {t('vMRestoreWizard.restoreABackupAsAHyperVVirtual')} </p>
+          {instantMode.available
+            ? t('vMRestoreWizard.restoreABackupAsAHyperVVirtual')
+            : t('vMRestoreWizard.restoreABackupAsAHyperVVirtualMachine')}
+        </p>
       </div>
 
       {error && (

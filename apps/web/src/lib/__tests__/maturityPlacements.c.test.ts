@@ -83,4 +83,9 @@ describe('Beta placements (integrations, remote access, settings)', () => {
       /badge=\{desktopMaturity \? <MaturityBadge feature=\{desktopMaturity\}/,
     );
   });
+
+  it('PurposeStep labels the help desk kind card with the ai_helpdesk badge', () => {
+    const src = read('settings/aiAgents/steps/PurposeStep.tsx');
+    expect(src).toMatch(/kind === 'helpdesk' && <MaturityBadge feature="ai_helpdesk" \/>/);
+  });
 });

@@ -16,7 +16,7 @@ function renderCard() {
 describe('McpUrlCard', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('the OAuth card heading carries the mcp_oauth Beta badge', async () => {
+  it('the OAuth card heading carries no Beta badge: the page heading owns it', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
     render(
       <I18nextProvider i18n={i18n}>
@@ -24,7 +24,8 @@ describe('McpUrlCard', () => {
       </I18nextProvider>,
     );
     const heading = await screen.findByRole('heading', { level: 2 });
-    expect(heading).toContainElement(screen.getByTestId('maturity-badge-mcp_oauth'));
+    expect(heading).toBeTruthy();
+    expect(screen.queryByTestId('maturity-badge-mcp_oauth')).toBeNull();
   });
 
   it('shows no Beta badge when OAuth is not required', async () => {
