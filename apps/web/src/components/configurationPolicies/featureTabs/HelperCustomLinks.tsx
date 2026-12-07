@@ -5,7 +5,7 @@ import {
   ASSIST_MAX_CUSTOM_LINKS,
   isAssistCustomLinkLabel,
   isAssistCustomLinkUrl,
-} from "@breeze/shared/validators";
+} from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 
 // Custom links in the menu of the Assist icon (#13240 W03, #9849). The rules
