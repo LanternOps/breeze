@@ -954,6 +954,7 @@
     "country": "País",
     "contact": "Contacto",
     "contactDescription": "Contacto principal para su MSP.",
+    "supportFallback": "Los usuarios finales ven el teléfono y el correo electrónico de soporte en sus dispositivos y en el portal de clientes. Si un campo de soporte está en blanco, los dispositivos muestran el teléfono o el correo electrónico de la empresa para ese campo.",
     "contactName": "Nombre de contacto",
     "email": "Correo electrónico",
     "phone": "Teléfono",
@@ -1014,6 +1015,7 @@
     "readError": "No se pudo leer la imagen. Pruebe con un archivo diferente.",
     "blobError": "Las URL de blobs son temporales y no se pueden guardar. Suba el archivo en su lugar.",
     "urlError": "URL no es compatible. Utilice https:// URL o cargue un archivo.",
+    "colorError": "Ingrese un color hexadecimal como #2563eb (3 o 6 dígitos) o deje el campo vacío.",
     "primaryColor": "Color primario",
     "secondaryColor": "Color secundario",
     "theme": "Tema",
@@ -2408,6 +2410,8 @@
       "email": "Correo electrónico de soporte",
       "phone": "Teléfono de soporte",
       "welcomeMessage": "Mensaje de bienvenida",
+      "deviceContact": "Los dispositivos muestran el contacto de soporte de {{partnerName}} definido en la configuración del socio.",
+      "deviceContactGeneric": "Los dispositivos muestran el contacto de soporte definido en la configuración del socio.",
       "welcomeMessageHelp": "Se muestra en la parte superior de la página de inicio del cliente en el portal y en la página de inicio de sesión del portal cuando la organización usa un dominio personalizado verificado. Texto sin formato; se conservan los saltos de línea.",
       "footerText": "Texto de pie de página",
       "footerTextHelp": "Se muestra al pie del portal de clientes y se imprime en las cotizaciones y facturas de esta organización, en lugar del pie de página de documentos del socio. Déjelo en blanco para imprimir el pie de página del socio.",
@@ -3159,6 +3163,7 @@
         "needs_attention": "Requiere atención",
         "partial": "Parcial",
         "no_action": "Sin acción necesaria",
+        "none": "Sin veredicto",
         "pending": "Pendiente"
       },
       "triggers": {

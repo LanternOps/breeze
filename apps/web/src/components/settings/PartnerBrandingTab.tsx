@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import type { InheritableBrandingSettings } from '@breeze/shared';
+import { PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl, type InheritableBrandingSettings } from '@breeze/shared';
 import { sanitizeImageSrc } from '../../lib/safeImageSrc';
 import { MAX_LOGO_BYTES, LOGO_ACCEPT, resizeToDataUrl } from '../../lib/logoDataUrl';
 import { useTranslation } from 'react-i18next';
@@ -62,7 +62,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
       setLogoError(t('partnerBranding.blobError'));
       return;
     }
-    if (!sanitizeImageSrc(val)) {
+    if (!sanitizeImageSrc(val) || !isPortalLogoUrl(val)) {
       setLogoError(t('partnerBranding.urlError'));
       return;
     }
@@ -70,6 +70,9 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
     set({ logoUrl: val });
   };
 
+  // #11823: the same rules the API enforces; an invalid colour blocks Save (usePartnersMeUnit).
+  const primaryColorInvalid = !!data.primaryColor && !PORTAL_PRIMARY_COLOR_PATTERN.test(data.primaryColor);
+  const secondaryColorInvalid = !!data.secondaryColor && !PORTAL_PRIMARY_COLOR_PATTERN.test(data.secondaryColor);
   const safeLogo = sanitizeImageSrc(data.logoUrl);
   const lowRes = useLowResLogo(safeLogo);
   // A data URI was saved but fails sanitization (e.g., corrupted or truncated in DB).
@@ -97,9 +100,16 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               value={data.primaryColor ?? ''}
               onChange={e => set({ primaryColor: e.target.value || undefined })}
               placeholder={t('partnerBranding.notSet')}
+              aria-invalid={primaryColorInvalid || undefined}
+              aria-describedby={primaryColorInvalid ? 'partner-branding-primary-color-error' : undefined}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
           </div>
+          {primaryColorInvalid && (
+            <p id="partner-branding-primary-color-error" data-testid="partner-branding-primary-color-error" className="text-xs text-destructive">
+              {t('partnerBranding.colorError')}
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -119,9 +129,16 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               value={data.secondaryColor ?? ''}
               onChange={e => set({ secondaryColor: e.target.value || undefined })}
               placeholder={t('partnerBranding.notSet')}
+              aria-invalid={secondaryColorInvalid || undefined}
+              aria-describedby={secondaryColorInvalid ? 'partner-branding-secondary-color-error' : undefined}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
           </div>
+          {secondaryColorInvalid && (
+            <p id="partner-branding-secondary-color-error" data-testid="partner-branding-secondary-color-error" className="text-xs text-destructive">
+              {t('partnerBranding.colorError')}
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">

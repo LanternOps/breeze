@@ -954,6 +954,7 @@
     "country": "Land",
     "contact": "Kontakt",
     "contactDescription": "Hauptansprechpartner für Ihre MSP.",
+    "supportFallback": "Endnutzer sehen die Support-Telefonnummer und die Support-E-Mail-Adresse auf ihren Geräten und im Kundenportal. Bleibt ein Supportfeld leer, zeigen die Geräte dafür die Telefonnummer oder E-Mail-Adresse des Unternehmens an.",
     "contactName": "Kontaktname",
     "email": "E-Mail",
     "phone": "Telefon",
@@ -1014,6 +1015,7 @@
     "readError": "Bild konnte nicht gelesen werden. Bitte versuchen Sie es mit einer anderen Datei.",
     "blobError": "Blob-URLs sind temporär und können nicht gespeichert werden. Laden Sie stattdessen die Datei hoch.",
     "urlError": "URL nicht unterstützt. Verwenden Sie ein https:// URL oder laden Sie eine Datei hoch.",
+    "colorError": "Geben Sie eine Hex-Farbe wie #2563eb ein (3 oder 6 Ziffern) oder leeren Sie das Feld.",
     "primaryColor": "Primärfarbe",
     "secondaryColor": "Sekundärfarbe",
     "theme": "Thema",
@@ -2408,6 +2410,8 @@
       "email": "Support-E-Mail",
       "phone": "Support-Telefon",
       "welcomeMessage": "Willkommensnachricht",
+      "deviceContact": "Auf Geräten wird der Supportkontakt für {{partnerName}} aus den Partnereinstellungen angezeigt.",
+      "deviceContactGeneric": "Auf Geräten wird der Supportkontakt aus den Partnereinstellungen angezeigt.",
       "welcomeMessageHelp": "Wird oben auf der Startseite des Kunden im Portal angezeigt und auf der Anmeldeseite des Portals, wenn die Organisation eine verifizierte eigene Domain nutzt. Nur Text; Zeilenumbrüche bleiben erhalten.",
       "footerText": "Fußzeilentext",
       "footerTextHelp": "Wird unten im Kundenportal angezeigt und auf die Angebote und Rechnungen dieser Organisation gedruckt – anstelle der Partner-Dokumentfußzeile. Leer lassen, um die Partner-Fußzeile zu drucken.",
@@ -3159,6 +3163,7 @@
         "needs_attention": "Erfordert Aufmerksamkeit",
         "partial": "Teilweise",
         "no_action": "Keine Maßnahme nötig",
+        "none": "Kein Urteil",
         "pending": "Ausstehend"
       },
       "triggers": {

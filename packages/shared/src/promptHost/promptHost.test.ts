@@ -117,6 +117,11 @@ describe('prompt-host golden fixtures', () => {
     expect(show.defaultActionId).toBe(safe[0]!.id);
   });
 
+  it('round-trips the v2 support fixture', () => {
+    const sync = fixture('v2/branding_sync.support.json');
+    expect(promptBrandingSyncSchema.parse(sync)).toEqual(sync);
+  });
+
   it('branding_sync.set logo bytes and sha256 describe the embedded data', () => {
     const sync = promptBrandingSyncSchema.parse(fixture('branding_sync.set.json'));
     if (sync.cleared) throw new Error('expected a set identity');

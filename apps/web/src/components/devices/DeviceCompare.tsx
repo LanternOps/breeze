@@ -31,6 +31,7 @@ import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
 import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 import Breadcrumbs from '../layout/Breadcrumbs';
 
 type SoftwareItem = {
@@ -1161,7 +1162,8 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">
-            {t("deviceCompare.deviceComparison")}
+            {t("deviceCompare.deviceComparison")}{" "}
+            <MaturityBadge feature="device_compare" />
           </h1>
           <p className="text-muted-foreground">
             {t(

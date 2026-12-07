@@ -954,6 +954,7 @@
     "country": "Pays",
     "contact": "Contact",
     "contactDescription": "Contact principal pour votre MSP.",
+    "supportFallback": "Les utilisateurs voient le numéro de téléphone et l’adresse e-mail de l’assistance sur leurs appareils et dans le portail client. Si un champ d’assistance est vide, les appareils affichent le numéro de téléphone ou l’adresse e-mail de l’entreprise pour ce champ.",
     "contactName": "Nom du contact",
     "email": "E-mail",
     "phone": "Téléphone",
@@ -1014,6 +1015,7 @@
     "readError": "Impossible de lire l’image. Veuillez essayer un autre fichier.",
     "blobError": "Les URL de blob sont temporaires et ne peuvent pas être enregistrées. Télécharge le fichier à la place.",
     "urlError": "URL non supporté. Utilisez un https:// URL ou téléchargez un fichier.",
+    "colorError": "Saisissez une couleur hexadécimale comme #2563eb (3 ou 6 chiffres) ou videz le champ.",
     "primaryColor": "Couleur primaire",
     "secondaryColor": "Couleur secondaire",
     "theme": "Thème",
@@ -2408,6 +2410,8 @@
       "email": "Email de support",
       "phone": "Téléphone d’assistance",
       "welcomeMessage": "Message de bienvenue",
+      "deviceContact": "Les appareils affichent les coordonnées d’assistance de {{partnerName}} définies dans les paramètres du partenaire.",
+      "deviceContactGeneric": "Les appareils affichent les coordonnées d’assistance définies dans les paramètres du partenaire.",
       "welcomeMessageHelp": "Affiché en haut de la page d'accueil du client dans le portail, et sur la page de connexion du portail lorsque l'organisation utilise un domaine personnalisé vérifié. Texte brut ; les sauts de ligne sont conservés.",
       "footerText": "Texte du bas de page",
       "footerTextHelp": "Affiché en bas du portail client et imprimé sur les devis et factures de cette organisation, à la place du pied de page des documents du partenaire. Laissez vide pour imprimer le pied de page du partenaire.",
@@ -3159,6 +3163,7 @@
         "needs_attention": "Nécessite une attention",
         "partial": "Partiel",
         "no_action": "Aucune action requise",
+        "none": "Aucun verdict",
         "pending": "En attente"
       },
       "triggers": {

@@ -1,4 +1,16 @@
 groups:
+  # Dead-man's switch (#13320). Always firing by design: a notification that
+  # STOPS arriving means the Prometheus -> Alertmanager -> receiver path is
+  # broken. Routed to its own `watchdog` receiver (monitoring/alertmanager.yml).
+  - name: breeze-watchdog
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Alerting pipeline heartbeat"
+          description: "Always firing. If a heartbeat service wired to the watchdog receiver stops hearing it, alert delivery is broken."
   - name: breeze-api-alerts
     interval: 30s
     rules:

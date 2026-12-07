@@ -117,6 +117,7 @@
       "deleteBlockedByChildren": "Supprimez d'abord les politiques qui héritent de celle-ci :"
     },
     "featureTabs": {
+      "featureHidden": "Cette option n’est pas offerte sur ce serveur.",
       "automationTab": {
         "schedule": "Calendrier",
         "event": "Événement",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Copié avec un changement",
       "notices": {
-        "consent_required": "« Recueillir la garantie HP à partir de l'appareil » est copié désactivé : une copie n'accepte jamais la licence HP au nom de quiconque. Cochez-le dans la copie pour accepter de nouveau la licence."
+        "consent_required": "« Recueillir la garantie HP à partir de l'appareil » est copié désactivé : une copie n'accepte jamais la licence HP au nom de quiconque. Cochez-le dans la copie pour accepter de nouveau la licence.",
+        "consent_required_not_offered": "« Recueillir la garantie HP à partir de l’appareil » est copié désactivé : une copie n’accepte jamais la licence de HP pour qui que ce soit."
       },
       "confirm": "Copier la politique",
       "copying": "Copie en cours…",

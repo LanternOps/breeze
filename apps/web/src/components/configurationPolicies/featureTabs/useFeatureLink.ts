@@ -83,6 +83,10 @@ export function useFeatureLink(policyId: string) {
             if (code === 'YARA_RULE_SET_NOT_ATTACHABLE') {
               return i18n.t('policies:configurationPolicies.featureTabs.securityTab.ruleSets.errors.notAttachable');
             }
+            // A save that would newly switch on a hidden, un-previewed feature answers 404-shaped 403.
+            if (code === 'FEATURE_HIDDEN') {
+              return i18n.t('policies:configurationPolicies.featureTabs.featureHidden');
+            }
             return undefined;
           },
           ...(opts.successMessage === null

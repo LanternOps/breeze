@@ -179,3 +179,42 @@ describe('endpointMessaging.allowUserReply chat toggle (#8743)', () => {
       .toBe(false);
   });
 });
+
+describe('Assist policy fields (#13240 W02)', () => {
+  const ASSIST = {
+    assistantEnabled: false,
+    firstTab: 'requests',
+    firstRunNotice: true,
+    customLinks: [{ label: 'Status', url: 'https://status.example.test' }],
+  };
+
+  it('helperSettingsFromRows resolves the four new fields by level then priority', () => {
+    const resolved = helperSettingsFromRows([
+      { level: 'partner', assignmentPriority: 0, inlineSettings: { enabled: true, assistantEnabled: true, firstTab: 'computer' } },
+      { level: 'organization', assignmentPriority: 5, inlineSettings: { enabled: true, firstTab: 'assistant' } },
+      { level: 'organization', assignmentPriority: 1, inlineSettings: { enabled: true, ...ASSIST } },
+    ]);
+    expect(resolved).toMatchObject(ASSIST);
+  });
+
+  it('defaults when the winning policy is silent: assistant on, Home first, no notice, no links', () => {
+    expect(helperSettingsFromRows([{ level: 'organization', assignmentPriority: 0, inlineSettings: { enabled: true } }]))
+      .toMatchObject({ assistantEnabled: true, firstTab: 'home', firstRunNotice: false, customLinks: [] });
+  });
+
+  it('drops stored values Assist must not receive (wrong types, unknown tab, unsafe or excess links)', () => {
+    const links = Array.from({ length: 9 }, (_, i) => ({ label: `L${i}`, url: `https://example.test/${i}` }));
+    const resolved = helperSettingsFromRows([{
+      level: 'organization',
+      assignmentPriority: 0,
+      inlineSettings: {
+        assistantEnabled: 'no',
+        firstTab: 'files',
+        firstRunNotice: 'yes',
+        customLinks: [{ label: 'Bad', url: 'javascript:alert(1)' }, { label: 'Old', url: 'http://example.test' }, ...links],
+      },
+    }]);
+    expect(resolved).toMatchObject({ assistantEnabled: true, firstTab: 'home', firstRunNotice: false });
+    expect(resolved?.customLinks).toEqual(links.slice(0, 8));
+  });
+});

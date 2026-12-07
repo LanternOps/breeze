@@ -954,6 +954,7 @@
     "country": "Ülke",
     "contact": "İletişim",
     "contactDescription": "MSP için birincil iletişim kişisi.",
+    "supportFallback": "Son kullanıcılar destek telefon numarasını ve e-posta adresini cihazlarında ve müşteri portalında görür. Bir destek alanı boş bırakıldığında cihazlarda o alan için şirketin telefon numarası veya e-posta adresi gösterilir.",
     "contactName": "Kişi Adı",
     "email": "E-posta",
     "phone": "Telefon",
@@ -1014,6 +1015,7 @@
     "readError": "Resim okunamadı. Lütfen farklı bir dosya deneyin.",
     "blobError": "Blob URL'leri geçicidir ve kaydedilemez. Bunun yerine dosyayı yükleyin.",
     "urlError": "URL desteklenmiyor. Bir https:// URL'si kullanın veya bir dosya yükleyin.",
+    "colorError": "#2563eb gibi bir onaltılık renk girin (3 veya 6 hane) ya da alanı boşaltın.",
     "primaryColor": "Ana Renk",
     "secondaryColor": "İkincil Renk",
     "theme": "Tema",
@@ -2408,6 +2410,8 @@
       "email": "Destek e-postası",
       "phone": "Destek telefonu",
       "welcomeMessage": "Hoş geldiniz mesajı",
+      "deviceContact": "Cihazlarda {{partnerName}} için iş ortağı ayarlarında tanımlanan destek iletişim bilgileri gösterilir.",
+      "deviceContactGeneric": "Cihazlarda iş ortağı ayarlarında tanımlanan destek iletişim bilgileri gösterilir.",
       "welcomeMessageHelp": "Portalda müşterinin ana sayfasının üstünde ve kuruluş doğrulanmış bir özel alan adı kullandığında portal oturum açma sayfasında gösterilir. Düz metin; satır sonları korunur.",
       "footerText": "Altbilgi metni",
       "footerTextHelp": "Müşteri portalının altında gösterilir ve bu kuruluşun fiyat tekliflerine ve faturalarına iş ortağı belge altbilgisi yerine basılır. İş ortağı altbilgisini basmak için boş bırakın.",
@@ -3159,6 +3163,7 @@
         "needs_attention": "Dikkat gerektiriyor",
         "partial": "Kısmi",
         "no_action": "Eylem gerekmiyor",
+        "none": "Karar yok",
         "pending": "Bekliyor"
       },
       "triggers": {

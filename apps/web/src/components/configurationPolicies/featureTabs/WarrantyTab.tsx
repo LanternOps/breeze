@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { useFeatureAvailable } from "@/lib/featureMaturity";
 import { i18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import MaturityBadge from "../../shared/MaturityBadge";
 import {
   HP_CMSL_EULA_ID,
   readRecordedWarrantyHpCmslConsent,
@@ -238,10 +239,11 @@ export default function WarrantyTab({
         {showsHpSwitch && (
         <div className="space-y-3 rounded-md border bg-background px-4 py-3">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">
+            <p className="flex items-center gap-2 text-sm font-medium">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.warrantyTab.collectHpWarrantyFromTheDevice",
               )}
+              <MaturityBadge feature="hp_warranty_collection" />
             </p>
             <button
               type="button"

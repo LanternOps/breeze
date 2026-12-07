@@ -629,7 +629,7 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
   });
 
   it.each([
-    ['version 2 (a future protocol)', 2],
+    ['a fractional version', 2.5],
     ['version 0', 0],
     ['a string', '1'],
     ['an object', { v: 1 }],
@@ -637,6 +637,31 @@ describe('POST /agents/:id/heartbeat — promptIdentity (#10190 W03)', () => {
     const body = await beat({ securityCapabilities: { promptIdentityProtocolVersion: value } });
     expect(body).not.toHaveProperty('promptIdentity');
     expect(buildHeartbeatPromptIdentityMock).not.toHaveBeenCalled();
+  });
+
+  const WITH_SUPPORT = {
+    ...SET_BLOCK,
+    support: { phone: '555-0100', email: 'help@example.test', hours: { timezone: 'UTC', days: [{ day: 1, open: '08:00', close: '17:00' }] } },
+  };
+
+  it('no support block for an agent at protocol version 1', async () => {
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat(CAPABLE);
+    expect(body.promptIdentity).toEqual(SET_BLOCK);
+    expect(body.promptIdentity).not.toHaveProperty('support');
+  });
+
+  it.each([
+    [1, undefined, SET_BLOCK], [2, undefined, SET_BLOCK], [3, undefined, SET_BLOCK],
+    [1, 1, WITH_SUPPORT], [2, 2, WITH_SUPPORT], [1, '1', SET_BLOCK],
+    [2, 0, SET_BLOCK], [2, 1.5, SET_BLOCK], [2, Number.MAX_SAFE_INTEGER + 1, SET_BLOCK],
+    [undefined, 1, undefined], [0, 1, undefined], ['1', 1, undefined],
+  ] as const)('additive identity claims base=%s support=%s', async (protocol, support, expected) => {
+    buildHeartbeatPromptIdentityMock.mockResolvedValue(WITH_SUPPORT);
+    const body = await beat({ securityCapabilities: {
+      promptIdentityProtocolVersion: protocol, promptIdentitySupportVersion: support,
+    } });
+    expect(body.promptIdentity).toEqual(expected);
   });
 
   it('capability 1: carries the resolved block, which parses with the shared contract', async () => {

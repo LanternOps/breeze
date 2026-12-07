@@ -1029,6 +1029,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #8318 wave D-2: daily in-app warning to full partner admins 30 days
+    // before a holding-area deploy key expires. `global`: its closure is db,
+    // Redis and the notification service, never routes/agentWs.ts.
+    name: 'deployKeyExpiryWarning',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/deployKeyExpiryWarning');
+      return { init: m.initializeDeployKeyExpiryWarning, shutdown: m.shutdownDeployKeyExpiryWarning };
+    },
+  },
+  {
     // #8318 reinstall reattach: every minute, expires reattach intents past
     // their deadline (discarding the staged set, revoking the pending
     // certificate) and prunes terminal ones older than 30 days. `global`: its

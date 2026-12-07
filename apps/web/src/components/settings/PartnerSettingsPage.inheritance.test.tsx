@@ -54,6 +54,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = (init?.method ?? 'GET').toUpperCase();
     if (url === '/orgs/partners/me') return json(PARTNERS_ME_FIXTURE);
+    if (url === '/orgs/partners/me/settings-inheritance?tab=company') return json({ data: { tab: 'company', orgCount: 0, fields: [] } });
     if (url === INHERITANCE && method === 'GET') return inheritance();
     return json({ data: [] });
   });
@@ -95,9 +96,17 @@ describe('PartnerSettingsPage inheritance (#9790 W4)', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
-  it('a tab without classified fields does not fetch', async () => {
+  it('fetches Company inheritance once for its partner-wide support contact', async () => {
     await renderPage('#company');
-    await screen.findByLabelText('City');
+    expect(screen.getByTestId('partner-settings-badge-contact.supportPhone')).toHaveTextContent('Partner-wide');
+    expect(screen.getByTestId('partner-settings-badge-contact.supportEmail')).toHaveTextContent('Partner-wide');
+    expect(inheritanceCalls()).toEqual([['/orgs/partners/me/settings-inheritance?tab=company',
+      expect.objectContaining({ skipOrgIdInjection: true, signal: expect.any(AbortSignal) })]]);
+  });
+
+  it('a tab without classified fields does not fetch', async () => {
+    await renderPage('#modules');
+    expect(screen.getByTestId('partner-settings-panel-heading')).toHaveTextContent('Modules');
     expect(inheritanceCalls()).toHaveLength(0);
   });
 
@@ -131,7 +140,7 @@ describe('PartnerSettingsPage inheritance (#9790 W4)', () => {
     const user = await renderPage('#security');
     await waitFor(() => expect(inheritanceCalls()).toHaveLength(1));
     inheritance = () => json({ data: SECURITY });
-    await user.click(screen.getByTestId('partner-settings-tab-company'));
+    await user.click(screen.getByTestId('partner-settings-tab-modules'));
     await user.click(screen.getByTestId('partner-settings-tab-security'));
     expect(await screen.findByTestId('partner-settings-line-security.requireMfa')).toHaveTextContent('Applies to all 12 orgs');
     expect(inheritanceCalls()).toHaveLength(2);

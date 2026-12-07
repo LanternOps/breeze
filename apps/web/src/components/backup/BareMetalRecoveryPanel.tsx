@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import MaturityBadge from '../shared/MaturityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import {
@@ -283,7 +282,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     <div className="space-y-4 rounded-lg border p-4" data-testid="bare-metal-recovery-panel">
       <div>
         <h3 className="text-sm font-semibold">
-          {t('bareMetalRecovery.title')} <MaturityBadge feature="backup_bare_metal" />
+          {t('bareMetalRecovery.title')}
         </h3>
         <p className="text-xs text-muted-foreground">{t('bareMetalRecovery.description')}</p>
       </div>

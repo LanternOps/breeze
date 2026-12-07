@@ -954,6 +954,7 @@
     "country": "País",
     "contact": "Contato",
     "contactDescription": "Contato principal do seu MSP.",
+    "supportFallback": "Os usuários veem o telefone e o e-mail do suporte nos dispositivos e no portal do cliente. Quando um campo de suporte está em branco, os dispositivos mostram o telefone ou o e-mail da empresa nesse campo.",
     "contactName": "Nome do contato",
     "email": "E-mail",
     "phone": "Telefone",
@@ -1014,6 +1015,7 @@
     "readError": "Não foi possível ler a imagem. Tente outro arquivo.",
     "blobError": "URLs blob são temporárias e não podem ser salvas. Envie o arquivo.",
     "urlError": "URL não compatível. Use uma URL https:// ou envie um arquivo.",
+    "colorError": "Informe uma cor hexadecimal como #2563eb (3 ou 6 dígitos) ou limpe o campo.",
     "primaryColor": "Cor primária",
     "secondaryColor": "Cor secundária",
     "theme": "Tema",
@@ -2408,6 +2410,8 @@
       "email": "E-mail de suporte",
       "phone": "Telefone de suporte",
       "welcomeMessage": "Mensagem de boas-vindas",
+      "deviceContact": "Os dispositivos mostram o contato de suporte de {{partnerName}} definido nas configurações do parceiro.",
+      "deviceContactGeneric": "Os dispositivos mostram o contato de suporte definido nas configurações do parceiro.",
       "welcomeMessageHelp": "Exibido no topo da página inicial do cliente no portal e na página de login do portal quando a organização usa um domínio personalizado verificado. Texto simples; as quebras de linha são mantidas.",
       "footerText": "Texto do rodapé",
       "footerTextHelp": "Exibido no fim do portal do cliente e impresso nas cotações e faturas desta organização, no lugar do rodapé dos documentos do parceiro. Deixe em branco para imprimir o rodapé do parceiro.",
@@ -3159,6 +3163,7 @@
         "needs_attention": "Requer atenção",
         "partial": "Parcial",
         "no_action": "Nenhuma ação necessária",
+        "none": "Sem veredito",
         "pending": "Pendente"
       },
       "triggers": {

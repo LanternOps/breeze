@@ -4308,7 +4308,11 @@
   },
   "unassignedDevices": {
     "title": "Dispositivi non assegnati",
-    "description": "I dispositivi registrati con una chiave di distribuzione del partner attendono qui finché non li assegni a un'organizzazione cliente.",
+    "description": "Questa è la tua area di attesa. I dispositivi registrati con una chiave di distribuzione del partner attendono qui finché non li assegni a un'organizzazione cliente.",
+    "tabs": {
+      "devices": "Dispositivi in attesa",
+      "deployKeys": "Chiavi di distribuzione"
+    },
     "refresh": "Aggiorna",
     "bulkAssign": "Assegna selezionati ({{count}})",
     "reportedCaption": "Nome host, sistema operativo, numero di serie, indirizzo MAC e modello sono dichiarati da ciascun dispositivo e non sono verificati.",
@@ -4329,6 +4333,119 @@
       "lastSeen": "Ultimo contatto"
     },
     "selectionCap": "Si possono assegnare al massimo {{max}} dispositivi per lotto."
+  },
+  "deployKeys": {
+    "title": "Chiavi di distribuzione",
+    "description": "Queste sono le impostazioni delle chiavi immagine dell'area di attesa. Una chiave di distribuzione si inserisce in un'immagine macchina. Una macchina installata con essa si registra con <cmd>{{command}}</cmd> e attende qui finché non la assegni. Considera ogni chiave pubblica: chi ha l'immagine ha la chiave.",
+    "usage": "{{active}} chiavi attive su {{maxActive}} · {{parked}} dispositivi in attesa su {{cap}}",
+    "loading": "Caricamento delle chiavi di distribuzione…",
+    "loadFailed": "Impossibile caricare le chiavi di distribuzione.",
+    "rotatedSuccessor": "Successore di rotazione",
+    "neverUsed": "Mai usata",
+    "anySource": "Qualsiasi rete",
+    "state": {
+      "active": "Attiva",
+      "expired": "Scaduta",
+      "revoked": "Revocata"
+    },
+    "columns": {
+      "name": "Nome",
+      "imageLabel": "Etichetta immagine",
+      "status": "Stato",
+      "expires": "Scade il",
+      "uses": "Registrazioni",
+      "parked": "In attesa",
+      "lastUsed": "Ultimo utilizzo",
+      "sources": "Reti di origine",
+      "actions": "Azioni"
+    },
+    "actions": {
+      "mint": "Nuova chiave di distribuzione",
+      "rotate": "Ruota",
+      "rotateDescription": "Emette un successore per un'immagine ricostruita; questa chiave continua a funzionare finché non la revochi.",
+      "revoke": "Revoca",
+      "expireRemaining": "Fai scadere i dispositivi rimanenti",
+      "menu": "Azioni per {{name}}"
+    },
+    "empty": {
+      "title": "Ancora nessuna chiave di distribuzione",
+      "description": "Crea una chiave di distribuzione, inseriscila nell'immagine delle macchine e le nuove macchine attenderanno qui l'assegnazione."
+    },
+    "switch": {
+      "title": "Registrazione con chiave di distribuzione",
+      "description": "Finché è disattivata, nessuna chiave di distribuzione registra macchine e non si possono creare nuove chiavi. Attivarla richiede un secondo fattore; disattivarla ha effetto immediato.",
+      "on": "Attivata",
+      "off": "Disattivata",
+      "turnOn": "Attiva",
+      "turnOff": "Disattiva",
+      "turnedOn": "La registrazione con chiave di distribuzione è attivata.",
+      "turnedOff": "La registrazione con chiave di distribuzione è disattivata. Nessuna chiave di distribuzione registra macchine.",
+      "failed": "Impossibile modificare la registrazione con chiave di distribuzione."
+    },
+    "revoke": {
+      "title": "Revocare {{name}}?",
+      "retryTitle": "Far scadere i dispositivi che {{name}} trattiene ancora?",
+      "messageNone": "La chiave smette subito di funzionare. Nessun dispositivo che ha parcheggiato è in attesa ora. Le macchine installate con questa immagine non potranno più registrarsi. L'operazione è irreversibile.",
+      "message_one": "La chiave smette subito di funzionare e il dispositivo che ha parcheggiato ed è ancora in attesa scade e riceve l'ordine di disinstallare l'agente. Le macchine installate con questa immagine non potranno più registrarsi. L'operazione è irreversibile.",
+      "message_other": "La chiave smette subito di funzionare e i {{count}} dispositivi che ha parcheggiato e sono ancora in attesa scadono e ricevono l'ordine di disinstallare l'agente. Le macchine installate con questa immagine non potranno più registrarsi. L'operazione è irreversibile.",
+      "done_one": "{{name}} revocata; {{count}} dispositivo in attesa scaduto.",
+      "done_other": "{{name}} revocata; {{count}} dispositivi in attesa scaduti.",
+      "partial_one": "Impossibile far scadere {{count}} dispositivo. Revoca di nuovo la chiave per riprovare.",
+      "partial_other": "Impossibile far scadere {{count}} dispositivi. Revoca di nuovo la chiave per riprovare.",
+      "failed": "Impossibile revocare la chiave di distribuzione. Riprova per completare la scadenza dei suoi dispositivi."
+    },
+    "issue": {
+      "mintTitle": "Nuova chiave di distribuzione",
+      "rotateTitle": "Ruota {{name}}",
+      "mintDescription": "Scegli i limiti entro cui questa chiave registra le macchine. Crearla richiede un secondo fattore.",
+      "rotateDescription": "Il successore mantiene l'etichetta dell'immagine. Inseriscilo nell'immagine ricostruita; la vecchia chiave continua a funzionare finché non la revochi.",
+      "revealTitle": "Copia ora la chiave di distribuzione",
+      "revealWarning": "È l'unica volta in cui la chiave viene mostrata. Salvala subito nell'immagine; non potrà essere mostrata di nuovo. Se la perdi, ruota la chiave.",
+      "copied": "Copiata",
+      "copyFailed": "Impossibile copiare automaticamente. Seleziona la chiave e copiala a mano.",
+      "revealUsage": "L'immagine si registra con:",
+      "imageLabelHelp": "L'immagine in cui va questa chiave. Un'immagine ha al massimo {{max}} chiavi attive: quella corrente e il suo successore di rotazione.",
+      "lifetime": "Validità (giorni)",
+      "maxUsage": "Registrazioni consentite",
+      "maxParked": "Dispositivi in attesa contemporaneamente",
+      "atMost": "Al massimo {{max}}",
+      "sourceCidrs": "Reti di origine (facoltativo)",
+      "sourceCidrsHelp": "Indirizzi o intervalli CIDR, uno per riga. Se indicati, sono accettate solo le macchine che si registrano da lì. Lascia vuoto per qualsiasi rete.",
+      "rotateNote": "La validità riparte da oggi. Gli altri limiti partono da quelli della chiave corrente.",
+      "mintSubmit": "Crea chiave",
+      "rotateSubmit": "Ruota chiave",
+      "mintFailed": "Impossibile creare la chiave di distribuzione.",
+      "rotateFailed": "Impossibile ruotare la chiave di distribuzione.",
+      "minted": "Chiave di distribuzione {{name}} creata.",
+      "rotated": "Successore di {{name}} creato."
+    },
+    "ineligible": {
+      "platformDisabled": "La registrazione con chiave di distribuzione non è abilitata su questa istanza di Breeze.",
+      "partnerNotTrusted": "Le chiavi di distribuzione richiedono un account partner in regola.",
+      "enrollmentSwitchOff": "Attiva la registrazione con chiave di distribuzione per creare o ruotare chiavi.",
+      "paymentMethodMissing": "Le chiavi di distribuzione richiedono un metodo di pagamento registrato.",
+      "billingStatus": "Le chiavi di distribuzione non sono disponibili finché l'abbonamento non è in regola.",
+      "unknown": "Le chiavi di distribuzione non sono disponibili per questo partner al momento."
+    },
+    "errors": {
+      "activeKeyLimit": "Questa immagine ha già le sue due chiavi attive: quella corrente e il suo successore di rotazione. Revocane una prima di crearne o ruotarne un'altra.",
+      "partnerActiveKeyLimit": "Il tuo partner ha raggiunto il limite di chiavi di distribuzione attive. Revoca le chiavi che nessuna immagine usa prima di crearne un'altra.",
+      "keyRevoked": "Una chiave revocata non può essere ruotata. Creane una nuova.",
+      "keyNotFound": "Questa chiave di distribuzione non esiste più. Aggiorna l'elenco.",
+      "platformDisabled": "La registrazione con chiave di distribuzione non è abilitata su questa istanza di Breeze, quindi non può essere attivata."
+    },
+    "stepUp": {
+      "heading": "Conferma la tua identità",
+      "intro": "Questa azione apre una via di registrazione per le macchine, quindi richiede il tuo secondo fattore.",
+      "code": "Codice dell'autenticatore",
+      "passkey": "Usa la tua passkey per continuare.",
+      "noFactor": "Configura una passkey o un'app di autenticazione per farlo.",
+      "confirm": "Verifica e continua",
+      "failed": "Verifica non riuscita.",
+      "retry": "La verifica è scaduta. Verifica di nuovo.",
+      "unavailable": "Impossibile avviare la verifica. Riprova.",
+      "twoFactorUnavailable": "L'autenticazione a due fattori è disattivata su questo server, quindi questa azione non può essere verificata."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "Assegna {{hostname}}",

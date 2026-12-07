@@ -954,6 +954,7 @@
     "country": "Paese",
     "contact": "Contatto",
     "contactDescription": "Contatto principale per il tuo MSP.",
+    "supportFallback": "Gli utenti vedono il numero di telefono e l’indirizzo email dell’assistenza sui loro dispositivi e nel portale clienti. Se un campo di assistenza è vuoto, i dispositivi mostrano il numero di telefono o l’indirizzo email aziendale per quel campo.",
     "contactName": "Nome contatto",
     "email": "email",
     "phone": "Telefono",
@@ -1014,6 +1015,7 @@
     "readError": "Impossibile leggere l'immagine. Prova con un file diverso.",
     "blobError": "Gli URL blob sono temporanei e non possono essere salvati. Carica invece il file.",
     "urlError": "URL non supportato. Usa un URL https:// o carica un file.",
+    "colorError": "Inserisci un colore esadecimale come #2563eb (3 o 6 cifre) oppure svuota il campo.",
     "primaryColor": "Colore primario",
     "secondaryColor": "Colore secondario",
     "theme": "Tema",
@@ -2408,6 +2410,8 @@
       "email": "email assistenza",
       "phone": "Telefono assistenza",
       "welcomeMessage": "Messaggio di benvenuto",
+      "deviceContact": "I dispositivi mostrano il contatto di assistenza di {{partnerName}} definito nelle impostazioni del partner.",
+      "deviceContactGeneric": "I dispositivi mostrano il contatto di assistenza definito nelle impostazioni del partner.",
       "welcomeMessageHelp": "Mostrato in cima alla pagina iniziale del cliente nel portale e nella pagina di accesso del portale quando l'organizzazione usa un dominio personalizzato verificato. Solo testo; gli a capo vengono mantenuti.",
       "footerText": "Testo footer",
       "footerTextHelp": "Mostrato in fondo al portale clienti e stampato su preventivi e fatture di questa organizzazione, al posto del piè di pagina dei documenti del partner. Lascia vuoto per stampare il piè di pagina del partner.",
@@ -3159,6 +3163,7 @@
         "needs_attention": "Richiede attenzione",
         "partial": "Parziale",
         "no_action": "Nessuna azione necessaria",
+        "none": "Nessun verdetto",
         "pending": "In sospeso"
       },
       "triggers": {

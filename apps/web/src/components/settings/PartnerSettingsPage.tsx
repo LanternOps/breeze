@@ -360,7 +360,7 @@ export default function PartnerSettingsPage() {
                   onEmailSignatureChange={v => update('emailSignature', v)}
                   onNameChange={v => update('companyName', v)}
                   onAddressChange={v => update('address', v)}
-                  onContactChange={c => update('contact', { name: c.name || '', email: c.email || '', phone: c.phone || '', website: c.website || '' })}
+                  onContactChange={c => update('contact', c)}
                 />, 'space-y-6'
             )}
 

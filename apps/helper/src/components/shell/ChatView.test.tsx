@@ -13,7 +13,12 @@ vi.mock('../../lib/helperFetch', () => ({
   requireDevBearerToken: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }));
+
+import { invoke as coreInvoke } from '@tauri-apps/api/core';
 import ChatView from './ChatView';
+import { resetOsAccountForTests } from '../../home/osAccount';
+import { ShellIdentityContext } from '../../shell/identity';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 
@@ -29,7 +34,7 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
     username: 'todd',
     sessions: [],
     sessionsLoading: false,
-    pendingApproval: null,
+    approvalNeeded: false,
     isFlagged: false,
     sendMessage: vi.fn(),
     ...overrides,
@@ -397,5 +402,72 @@ describe('tool-call indicator status (#11727)', () => {
     const { container } = renderChatView();
     expect(indicators()[0]).toHaveAttribute('data-state', 'done');
     expect(spinners(container)).toHaveLength(0);
+  });
+});
+
+// #13240 W01 Task 6: the approve route is gone, so the popup is too.
+describe('approval_required', () => {
+  it('approval_required shows the approval line and no Allow or Deny button', () => {
+    useChatStore.setState(baseChatState({ approvalNeeded: true, messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: new Date() }] }));
+    renderChatView();
+    expect(screen.getByText('This step needs approval from your IT team.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /allow|deny/i })).toBeNull();
+  });
+
+  it('names the partner when there is one', () => {
+    useChatStore.setState(baseChatState({ approvalNeeded: true }));
+    render(
+      <ShellIdentityContext.Provider value={{ identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null }, logoUrl: null, locale: 'en' }}>
+        <ChatView draft="" setDraft={() => {}} />
+      </ShellIdentityContext.Provider>,
+    );
+    expect(screen.getByText('This step needs approval from Northwind IT.')).toBeInTheDocument();
+  });
+});
+
+describe('empty chat', () => {
+  it('the empty chat shows four suggested prompts and sends the one pressed', () => {
+    const sendMessage = vi.fn();
+    useChatStore.setState(baseChatState({ sendMessage }));
+    renderChatView();
+    for (const text of ['My computer is slow', "I can't print", 'I need to reset a password', 'The Wi-Fi keeps dropping']) {
+      expect(screen.getByRole('button', { name: text })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: "I can't print" }));
+    expect(sendMessage).toHaveBeenCalledWith("I can't print");
+  });
+
+  it('suggested prompts are gone once the chat has a message', () => {
+    useChatStore.setState(baseChatState({ messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: new Date() }] }));
+    renderChatView();
+    expect(screen.queryByRole('button', { name: 'My computer is slow' })).toBeNull();
+  });
+});
+
+// The empty chat greets the person the same way Home and Welcome do: the
+// first name from the OS account's real name, the username only as the last
+// fallback.
+describe('greeting', () => {
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    resetOsAccountForTests();
+    vi.mocked(coreInvoke).mockReset();
+  });
+
+  it('greets by the first name of the OS account, not the username', async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    vi.mocked(coreInvoke).mockImplementation(async (cmd: string) =>
+      cmd === 'get_os_account' ? { username: 'dlopez', realName: 'Dana Lopez' } : undefined,
+    );
+    useChatStore.setState(baseChatState({ username: 'dlopez' }));
+    renderChatView();
+    expect(await screen.findByText("Hi, Dana! I'm Breeze Assist.")).toBeInTheDocument();
+    expect(screen.queryByText(/dlopez/)).toBeNull();
+  });
+
+  it('falls back to the username when the account has no real name', () => {
+    useChatStore.setState(baseChatState({ username: 'dlopez' }));
+    renderChatView();
+    expect(screen.getByText("Hi, dlopez! I'm Breeze Assist.")).toBeInTheDocument();
   });
 });

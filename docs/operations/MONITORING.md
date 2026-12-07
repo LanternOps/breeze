@@ -266,9 +266,8 @@ route:
       receiver: 'slack'
 
 receivers:
+  # Empty: delivers nothing. Breeze does not receive Alertmanager webhooks.
   - name: 'default'
-    webhook_configs:
-      - url: 'http://api:3001/webhooks/alerts'
 
   - name: 'slack'
     slack_configs:

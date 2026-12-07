@@ -117,6 +117,7 @@
       "deleteBlockedByChildren": "Exclua primeiro as políticas que herdam desta:"
     },
     "featureTabs": {
+      "featureHidden": "Esta opção não está disponível neste servidor.",
       "automationTab": {
         "schedule": "Agendamento",
         "event": "Evento",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Copiado com uma alteração",
       "notices": {
-        "consent_required": "“Coletar a garantia HP do dispositivo” é copiado desativado: uma cópia nunca aceita a licença da HP em nome de ninguém. Marque-o na cópia para aceitar a licença novamente."
+        "consent_required": "“Coletar a garantia HP do dispositivo” é copiado desativado: uma cópia nunca aceita a licença da HP em nome de ninguém. Marque-o na cópia para aceitar a licença novamente.",
+        "consent_required_not_offered": "“Coletar a garantia da HP do dispositivo” é copiado desativado: uma cópia nunca aceita a licença da HP em nome de ninguém."
       },
       "confirm": "Copiar política",
       "copying": "Copiando…",

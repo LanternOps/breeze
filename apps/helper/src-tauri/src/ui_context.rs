@@ -160,7 +160,28 @@ pub fn resolve_locale(configured: Option<&str>, os_tag: &str) -> &'static str {
 }
 
 const EN: &str = include_str!("../../src/locales/en.json");
+const DE_DE: &str = include_str!("../../src/locales/de-DE.json");
+const ES_419: &str = include_str!("../../src/locales/es-419.json");
+const FR_FR: &str = include_str!("../../src/locales/fr-FR.json");
+const FR_CA: &str = include_str!("../../src/locales/fr-CA.json");
+const IT_IT: &str = include_str!("../../src/locales/it-IT.json");
 const PT_BR: &str = include_str!("../../src/locales/pt-BR.json");
+const TR_TR: &str = include_str!("../../src/locales/tr-TR.json");
+
+/// The catalog file for one of the eight shared locales (`chrome::PROMPT_LOCALES`).
+fn embedded_catalog(locale: &str) -> Option<&'static str> {
+    Some(match locale {
+        "en" => EN,
+        "de-DE" => DE_DE,
+        "es-419" => ES_419,
+        "fr-FR" => FR_FR,
+        "fr-CA" => FR_CA,
+        "it-IT" => IT_IT,
+        "pt-BR" => PT_BR,
+        "tr-TR" => TR_TR,
+        _ => return None,
+    })
+}
 
 fn catalog_lookup(raw: &str, key: &str) -> Option<String> {
     let map: std::collections::HashMap<String, String> = serde_json::from_str(raw).ok()?;
@@ -171,8 +192,8 @@ fn catalog_lookup(raw: &str, key: &str) -> Option<String> {
 /// reads) in `locale`, falling back to `en`, then to the key.
 pub fn catalog_string(key: &str, locale: &str) -> String {
     let localized = match crate::chrome::negotiate(locale) {
-        "pt-BR" => catalog_lookup(PT_BR, key),
-        _ => None,
+        "en" => None,
+        other => embedded_catalog(other).and_then(|raw| catalog_lookup(raw, key)),
     };
     localized.or_else(|| catalog_lookup(EN, key)).unwrap_or_else(|| key.to_string())
 }
@@ -260,9 +281,30 @@ mod tests {
     fn catalogs_parse_and_fall_back_to_english() {
         assert_eq!(catalog_string("native.consent.title", "en"), "Remote Session Request");
         assert_eq!(catalog_string("native.consent.title", "pt-BR"), "Solicitação de sessão remota");
-        // No de-DE catalog yet: deterministic English.
-        assert_eq!(catalog_string("native.consent.title", "de-DE"), "Remote Session Request");
+        assert_eq!(catalog_string("native.consent.title", "xx-YY"), "Remote Session Request");
         assert_eq!(catalog_string("no.such.key", "pt-BR"), "no.such.key");
+    }
+
+    #[test]
+    fn every_shared_locale_has_an_embedded_catalog() {
+        for locale in crate::chrome::PROMPT_LOCALES {
+            let raw = embedded_catalog(locale).unwrap_or_else(|| panic!("{locale}: no embedded catalog"));
+            let en: std::collections::HashMap<String, String> = serde_json::from_str(EN).unwrap();
+            let map: std::collections::HashMap<String, String> =
+                serde_json::from_str(raw).unwrap_or_else(|e| panic!("{locale}: {e}"));
+            let mut a: Vec<_> = en.keys().collect();
+            let mut b: Vec<_> = map.keys().collect();
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "{locale}: keys differ from en.json");
+            if locale != "en" {
+                assert_ne!(
+                    catalog_string("native.consent.title", locale),
+                    "Remote Session Request",
+                    "{locale} falls back to English"
+                );
+            }
+        }
     }
 
     #[test]

@@ -845,6 +845,10 @@ export interface PartnerSettings {
     email?: string;
     phone?: string;
     website?: string;
+    /** Shown to a person on their device; blank uses `phone`. Max 50. */
+    supportPhone?: string;
+    /** Shown to a person on their device; blank uses `email`. Max 255. */
+    supportEmail?: string;
   };
   address?: {
     street1?: string;

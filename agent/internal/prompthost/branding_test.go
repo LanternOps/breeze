@@ -68,6 +68,55 @@ func fixtureIdentity(t *testing.T) (*promptidentity.Identity, []byte) {
 	}, raw
 }
 
+func TestBrandingSync_CarriesSupport(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(fixtureDir, "v2", "branding_sync.support.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx ipc.PromptBrandingSync
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	data, err := base64.StdEncoding.DecodeString(fx.Logo.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hbRaw, err := os.ReadFile(filepath.Join(fixtureDir, "..", "prompt-catalog", "heartbeat-identity.support.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, err := promptidentity.DecodeBlock(hbRaw)
+	if err != nil || blk == nil {
+		t.Fatal(err)
+	}
+	store := promptidentity.Open(t.TempDir(), promptidentity.Options{})
+	if _, _, err := store.Apply(blk); err != nil {
+		t.Fatal(err)
+	}
+	id, ok := store.Current()
+	if !ok || id.Support == nil {
+		t.Fatalf("store lost support: %+v", id)
+	}
+	id.Logo = &promptidentity.Logo{Sha256: fx.Logo.Sha256, Mime: fx.Logo.Mime, Data: data}
+
+	a := assistRenderer("assist-1", "notice.info@1")
+	a.UILocale = "de-DE"
+	dir := &fakeDir{renderers: []RendererSession{a}}
+	ident := &fakeIdentity{}
+	ident.set(&id)
+	h := newBrandingHost(dir, ident, nil)
+	h.RendererConnected(a)
+	h.Tick()
+	got := brandingSent(dir.take())["assist-1"]
+	if len(got) != 1 {
+		t.Fatalf("syncs = %+v", got)
+	}
+	out, _ := json.Marshal(got[0])
+	if canonicalJSON(t, out) != canonicalJSON(t, raw) {
+		t.Fatalf("branding sync\n got %s\nwant %s", out, raw)
+	}
+}
+
 func newBrandingHost(dir *fakeDir, ident IdentitySource, osLocale func() string) *Host {
 	return New(Deps{Broker: dir, Inbox: newFakeInbox(), Clock: &fakeClock{t: t0}, Identity: ident, OSLocale: osLocale})
 }
