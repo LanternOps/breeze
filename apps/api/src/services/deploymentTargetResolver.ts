@@ -6,6 +6,7 @@ import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
 import { evaluateFilter } from './filterEngine';
 import {
   auditRefusedExecutionGroups,
+  claimRefusalAuditWindow,
   isMissingRequestedGroup,
   resolveExecutionSafeGroupIds,
   warningForRefusedInlineFilter,
@@ -186,16 +187,36 @@ export async function resolveDeploymentTargets(
   return deviceIds;
 }
 
+/**
+ * Records a refused inline filter at most once per window
+ * (`claimRefusalAuditWindow`). Everything else in the row is fixed, so two
+ * refusals write different rows exactly when their org or details differ; the
+ * key is built from the whole details object, with its keys and the refused
+ * fields in a stable order.
+ */
 function auditRefusedInlineFilter(orgId: string, details: Record<string, unknown>): void {
+  const action = 'deployment_target.filter_refused_agent_reported_fields';
+  if (!claimRefusalAuditWindow([orgId, action, refusalDetailsKey(details)])) return;
   writeAuditEvent(requestLikeFromSnapshot({}), {
     orgId,
-    action: 'deployment_target.filter_refused_agent_reported_fields',
+    action,
     resourceType: 'deployment_target',
     resourceId: null,
     result: 'success',
     actorType: 'system',
     details,
   });
+}
+
+/** `details` as [name, value] pairs sorted by name, `refusedFields` sorted, undefined values left out (as the stored row leaves them). */
+function refusalDetailsKey(details: Record<string, unknown>): Array<[string, unknown]> {
+  return Object.keys(details)
+    .sort()
+    .filter((name) => details[name] !== undefined)
+    .map((name) => {
+      const value = details[name];
+      return [name, name === 'refusedFields' && Array.isArray(value) ? [...value].sort() : value];
+    });
 }
 
 /**
