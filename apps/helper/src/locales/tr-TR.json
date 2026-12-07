@@ -241,6 +241,7 @@
   "requests.shot.whoGeneric": "Teknisyen ve BT ekibinin diğer üyeleri bu ekran görüntüsünü görebilir.",
   "requests.shot.onlyOne": "Her mesaja bir ekran görüntüsü ekleyebilirsiniz. Başka bir tane seçmek için bunu kaldırın.",
   "requests.shot.notSent": "Talebiniz gönderildi. Ekran görüntüsü gönderilmedi.",
+  "requests.shot.notMoved": "Bir ekran görüntüsü taşınmadı. Hâlâ ihtiyacınız varsa yeniden ekleyin.",
   "requests.shot.sending": "Ekran görüntüsü gönderiliyor…",
   "requests.shot.sent": "Ekran görüntüsü gönderildi.",
   "requests.shot.retry": "Tekrar dene",

@@ -6,7 +6,7 @@ import { usePartnerName } from '../shell/identity';
 import { RequestError } from './RequestError';
 import { REQUEST_TEXT_MAX, useRequestsStore, type RequestMessage } from './requestsStore';
 import { ScreenshotPicker } from './ScreenshotPicker';
-import { MessageShots, ShotProblem, ShotRetry, useWaitUntil } from './ThreadScreenshots';
+import { MessageShots, ShotNotMoved, ShotProblem, ShotRetry, useWaitUntil } from './ThreadScreenshots';
 import { stateClass, stateLabelKey } from './stateLabel';
 import { onWindowShown } from './windowShowing';
 
@@ -140,6 +140,7 @@ export function RequestThread({ id }: { id: string }) {
         {threadError === 'moved' && <RequestError kind="moved" />}
         <ShotRetry id={request.id} />
       </div>
+      <ShotNotMoved id={request.id} />
       <ReplyBox id={request.id} />
     </section>
   );

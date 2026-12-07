@@ -134,6 +134,24 @@ describe('the send form', () => {
   });
 });
 
+describe('a screenshot that could not move with its request', () => {
+  const LINE = 'One screenshot was not moved. Attach it again if you still need it.';
+
+  it('shows one polite line on the head, which can be dismissed; the head keeps its own screenshot', async () => {
+    useRequestsStore.setState({ shots: { [A]: shotState({ followUp: false, error: null }) }, shotsNotMoved: { [A]: true } });
+    await showThread();
+    const line = screen.getByText(LINE);
+    expect(line.closest('[role="status"]')).not.toBeNull();
+    expect(screen.getAllByText(LINE)).toHaveLength(1);
+    expect(screen.getByAltText(/screenshot/i)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(within(line.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Close' }));
+    });
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(useRequestsStore.getState().shots[A]).toBeDefined();
+  });
+});
+
 describe('the retry line', () => {
   it.each([
     ['too_large', 'This screenshot is too large to send. The limit is 10 MB.', false],

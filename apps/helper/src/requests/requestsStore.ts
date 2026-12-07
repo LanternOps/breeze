@@ -337,6 +337,8 @@ export interface RequestsState {
   draftImage: PreparedImage | null;
   /** Screenshots per request: approved in a reply box, or waiting to be sent after the form. */
   shots: Record<string, Shot>;
+  /** Heads that a moving screenshot could not join because they hold one already. */
+  shotsNotMoved: Record<string, true>;
 
   load: () => Promise<void>;
   open: (id: string) => Promise<void>;
@@ -359,6 +361,8 @@ export interface RequestsState {
   setShot: (id: string, image: PreparedImage | null) => void;
   /** Send a follow-up screenshot again: the upload when there is no ID yet, then the reply. */
   retryShot: (id: string) => Promise<void>;
+  /** Close the "one screenshot was not moved" line on a request. */
+  dismissShotNotMoved: (id: string) => void;
 }
 
 /** The highest sequence acknowledged (or being acknowledged) per request in this window. */
@@ -506,20 +510,21 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
   /**
    * Take a request's screenshot to the request it moved into. An attachment
    * ID belongs to the request it was uploaded to, so the screenshot arrives
-   * with none and is uploaded to the head when it is next sent. When the
-   * head already holds a screenshot, this one stays where it is.
+   * with none and is uploaded to the head when it is next sent. A head
+   * holds one screenshot: when it has its own, that one stays, the moving
+   * one is let go, and the head shows a line saying so.
    */
   const moveShot = (from: string, to: string, error: ShotErrorKind | null) => {
     const shot = get().shots[from];
     if (!shot) return;
     const shots = { ...get().shots };
+    delete shots[from];
     if (!shots[to]) {
-      delete shots[from];
       shots[to] = { ...shot, attachmentId: null, nonce: null, busy: false, error, retryAt: null };
+      set({ shots });
     } else {
-      shots[from] = { ...shot, busy: false };
+      set({ shots, shotsNotMoved: { ...get().shotsNotMoved, [to]: true } });
     }
-    set({ shots });
   };
 
   /**
@@ -637,6 +642,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     replyState: {},
     draftImage: null,
     shots: {},
+    shotsNotMoved: {},
 
     load: () => {
       if (loading) return loading;
@@ -864,6 +870,12 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       });
     },
 
+    dismissShotNotMoved: (id) => {
+      const shotsNotMoved = { ...get().shotsNotMoved };
+      delete shotsNotMoved[id];
+      set({ shotsNotMoved });
+    },
+
     retryShot: async (id) => {
       const { sent, head } = await deliverFollowUp(id);
       if (sent) await refreshShown(id, head ? head.id : id);
@@ -905,5 +917,6 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     replyState: {},
     draftImage: null,
     shots: {},
+    shotsNotMoved: {},
   });
 }

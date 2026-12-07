@@ -241,6 +241,7 @@
   "requests.shot.whoGeneric": "The technician and other IT staff can see this screenshot.",
   "requests.shot.onlyOne": "You can attach one screenshot to each message. Remove this one to choose another.",
   "requests.shot.notSent": "Your request was sent. The screenshot was not.",
+  "requests.shot.notMoved": "One screenshot was not moved. Attach it again if you still need it.",
   "requests.shot.sending": "Sending the screenshot…",
   "requests.shot.sent": "Screenshot sent.",
   "requests.shot.retry": "Try again",

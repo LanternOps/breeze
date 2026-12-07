@@ -108,6 +108,24 @@ export function ShotRetry({ id }: { id: string }) {
   );
 }
 
+/** A polite line on a request whose moving screenshot was let go, with Close. */
+export function ShotNotMoved({ id }: { id: string }) {
+  const t = useT();
+  const shown = useRequestsStore((s) => !!s.shotsNotMoved[id]);
+  return (
+    <div role="status" className="ws-shot-not-moved">
+      {shown && (
+        <p>
+          {t('requests.shot.notMoved')}{' '}
+          <button type="button" className="ws-link" onClick={() => useRequestsStore.getState().dismissShotNotMoved(id)}>
+            {t('requests.shot.close')}
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * A message's screenshots. Each one is downloaded once per session through
  * the head's request ID (`requestId`) and shown from a `blob:` URL this view

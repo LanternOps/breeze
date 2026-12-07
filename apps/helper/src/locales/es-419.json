@@ -241,6 +241,7 @@
   "requests.shot.whoGeneric": "El técnico y el resto del personal de TI pueden ver esta captura de pantalla.",
   "requests.shot.onlyOne": "Puedes adjuntar una captura de pantalla a cada mensaje. Quita esta para elegir otra.",
   "requests.shot.notSent": "Tu solicitud se envió. La captura de pantalla no.",
+  "requests.shot.notMoved": "Una captura de pantalla no se movió. Vuelve a adjuntarla si todavía la necesitas.",
   "requests.shot.sending": "Enviando la captura de pantalla…",
   "requests.shot.sent": "Captura de pantalla enviada.",
   "requests.shot.retry": "Intentar de nuevo",

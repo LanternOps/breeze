@@ -412,4 +412,25 @@ describe('a request that moves keeps the text and the screenshot together', () =
     expect(postsTo(B)[0]!.body).toMatchObject({ body: '', attachmentIds: [Y] });
     expect(shot(B)).toBeUndefined();
   });
+
+  it('when the head already holds a screenshot, the moving one is dropped and the head says so once', async () => {
+    api({
+      [`POST /${A}/replies`]: [moved],
+      [`GET /${B}`]: [json(200, thread({ id: B }))],
+    });
+    bridge.invoke.mockResolvedValueOnce(uploaded(X));
+    const headsOwn = image();
+    state().setShot(B, headsOwn);
+    state().setReplyDraft(A, 'Here it is');
+    state().setShot(A, image());
+    await state().reply(A);
+    expect(shot(A)).toBeUndefined();
+    expect(shot(B)?.image).toBe(headsOwn);
+    expect(shot(B)).toMatchObject({ attachmentId: null, error: null });
+    expect(state().shotsNotMoved).toEqual({ [B]: true });
+    expect(state().replyDrafts[B]?.body).toBe('Here it is');
+    expect(postsTo(B)).toHaveLength(0);
+    state().dismissShotNotMoved(B);
+    expect(state().shotsNotMoved).toEqual({});
+  });
 });

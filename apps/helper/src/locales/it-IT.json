@@ -241,6 +241,7 @@
   "requests.shot.whoGeneric": "Il tecnico e gli altri collaboratori IT possono vedere questo screenshot.",
   "requests.shot.onlyOne": "Puoi allegare uno screenshot a ogni messaggio. Rimuovi questo per sceglierne un altro.",
   "requests.shot.notSent": "La tua richiesta è stata inviata. Lo screenshot no.",
+  "requests.shot.notMoved": "Uno screenshot non è stato spostato. Allegalo di nuovo se ti serve ancora.",
   "requests.shot.sending": "Invio dello screenshot…",
   "requests.shot.sent": "Screenshot inviato.",
   "requests.shot.retry": "Riprova",

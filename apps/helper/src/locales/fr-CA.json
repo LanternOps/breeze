@@ -241,6 +241,7 @@
   "requests.shot.whoGeneric": "Le technicien et les autres membres de l’équipe TI peuvent voir cette capture d’écran.",
   "requests.shot.onlyOne": "Vous pouvez joindre une capture d’écran par message. Supprimez celle-ci pour en choisir une autre.",
   "requests.shot.notSent": "Votre demande a été envoyée. La capture d’écran, non.",
+  "requests.shot.notMoved": "Une capture d’écran n’a pas été déplacée. Joignez-la de nouveau si vous en avez encore besoin.",
   "requests.shot.sending": "Envoi de la capture d’écran…",
   "requests.shot.sent": "Capture d’écran envoyée.",
   "requests.shot.retry": "Réessayer",
