@@ -911,7 +911,9 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         properties: {
           securityCapabilities: {
             type: 'object',
+            description: 'Partial listing of the protocol versions an agent can advertise on this check-in.',
             properties: {
+              assistPrincipalProtocolVersion: { type: 'integer', description: 'Advertise version 1 to deliver per-person Assist credentials.' },
               assistRevisionsProtocolVersion: { type: 'integer', description: 'Advertise version 1 to receive Assist owner revisions.' }
             }
           },

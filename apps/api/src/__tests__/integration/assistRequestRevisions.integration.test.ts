@@ -1,8 +1,9 @@
 import './setup';
 import { createHash, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
-import { runOutsideDbContext, withDbAccessContext } from '../../db';
+import { eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
+import { db, runOutsideDbContext, withDbAccessContext } from '../../db';
 import { assistRequests, devices, tickets } from '../../db/schema';
 import { readAssistRequest, replyToAssistRequest } from '../../services/assistRequests/reply';
 import { mergeTickets } from '../../services/ticketMerge';
@@ -31,7 +32,7 @@ async function fixture() {
   const revisions = (scope = device) => inHelper(() => deviceAssistRevisions(scope));
   const unread = (owner = principal, scope = device) => inHelper(() => getAssistRequestsUnread(scope, owner));
 
-  async function seed(owners: string[]) {
+  async function seed(owners: string[], activitySeq: (index: number) => bigint = () => 0n) {
     const ticketRows = owners.map(() => ({
       id: randomUUID(), orgId: org.id, partnerId: partner.id, deviceId: enrolled.id, source: 'assist' as const,
       deviceLinkSource: 'assist' as const, subject: 'Printer is offline', ticketNumber: randomUUID(),
@@ -40,7 +41,7 @@ async function fixture() {
     const rows = owners.map((ownerKey, index) => ({
       id: randomUUID(), ticketId: ticketRows[index]!.id, orgId: org.id, originDeviceId: enrolled.id,
       originAgentId: device!.agentId, originOwnershipEpoch: device!.ownershipEpoch, ownerKey,
-      ownerKind: principal.principalKind, entryPoint: 'form' as const, clientNonce: randomUUID(),
+      ownerKind: principal.principalKind, entryPoint: 'form' as const, clientNonce: randomUUID(), staffActivitySeq: activitySeq(index),
     }));
     await getTestDb().insert(assistRequests).values(rows);
     return rows;
@@ -61,10 +62,53 @@ async function fixture() {
     return summary;
   }
 
-  return { device, inHelper, seed, revisions, unread, snapshot, technician };
+  return { device, partnerId: partner.id, inHelper, seed, revisions, unread, snapshot, technician };
 }
 
 describe('Assist request revisions', () => {
+  it('commits the heartbeat device update when its revision lookup fails', async ({ onTestFinished }) => {
+    const f = await fixture();
+    const [agent] = await getTestDb().update(devices).set({
+      assistIdentityEnforcedAt: new Date(), agentVersion: '2.0.0', lastSeenAt: null,
+    }).where(eq(devices.id, f.device.id)).returning({
+      deviceId: devices.id, agentId: devices.agentId, orgId: devices.orgId,
+      siteId: devices.siteId, installIncarnation: devices.installIncarnation,
+    });
+    if (!agent) throw new Error('Missing enrolled device');
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+    const revisions = await import('../../services/assistRequests/revisions');
+    const lookup = vi.spyOn(revisions, 'deviceAssistRevisions').mockImplementationOnce(async () => {
+      await db.execute(sql`SELECT 1 / 0`);
+      return [];
+    });
+    onTestFinished(() => {
+      lookup.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    const { heartbeatRoutes } = await import('../../routes/agents/heartbeat');
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('agent', { ...agent, role: 'agent', partnerId: f.partnerId });
+      await next();
+    });
+    app.route('/agents', heartbeatRoutes);
+    const version = '2.0.1';
+    const response = await app.request(`/agents/${agent.agentId}/heartbeat`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'ok', agentVersion: version, metricsAvailable: false,
+        securityCapabilities: { assistPrincipalProtocolVersion: 1, assistRevisionsProtocolVersion: 1 } }),
+    });
+
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty('assistRevisions');
+    const [committed] = await getTestDb().select({ agentVersion: devices.agentVersion, lastSeenAt: devices.lastSeenAt })
+      .from(devices).where(eq(devices.id, f.device.id));
+    expect(committed).toEqual({ agentVersion: version, lastSeenAt: expect.any(Date) });
+  });
+
   it('unread returns the unread request IDs and sequences, and the count of requests that are still open', async () => {
     const f = await fixture();
     const other = { ...principal, principalKey: 'win:S-1-5-21-202' };
@@ -168,13 +212,28 @@ describe('Assist request revisions', () => {
     expect(await f.unread()).toEqual(empty);
   });
 
-  it('the first 64 owners in key order receive a heartbeat revision, and every owner can refresh unread', async () => {
+  it('the 64 most recently active owners receive a heartbeat revision, and every owner can refresh unread', async () => {
     const f = await fixture();
     expect(await f.revisions()).toEqual([]);
     const owners = Array.from({ length: 65 }, (_, i) => `win:S-1-5-21-${100 + i}`);
-    await f.seed([...owners].reverse());
-    const revision = digest('0:0');
-    expect(await f.revisions()).toEqual(owners.slice(0, 64).map(ownerKey => ({ ownerKey, revision })));
-    expect(await f.unread({ ...principal, principalKey: owners[64]! })).toEqual({ count: 0, open: 1, unread: [], revision });
+    // The first owner has one read request. The middle owners tie, and the last owner was active most recently.
+    await f.seed(owners, index => index === 0 ? 0n : index === 64 ? 2n : 1n);
+    await f.seed([owners[64]!]);
+    expect(await f.revisions()).toEqual([
+      { ownerKey: owners[64], revision: digest('0:0,2:0') },
+      ...owners.slice(1, 64).map(ownerKey => ({ ownerKey, revision: digest('1:0') })),
+    ]);
+    expect(await f.unread({ ...principal, principalKey: owners[0]! })).toEqual({ count: 0, open: 1, unread: [], revision: digest('0:0') });
+  });
+
+  it('counts every unread request and returns the 200 highest activity sequences', async () => {
+    const f = await fixture();
+    const rows = await f.seed(Array<string>(201).fill(principal.principalKey), index => BigInt(index + 1));
+    const summary = await f.snapshot();
+    expect(summary.count).toBe(201);
+    expect(summary.open).toBe(201);
+    expect(summary.unread).toEqual(rows.slice(1).reverse().map(({ id, staffActivitySeq }) => ({
+      id, activitySeq: staffActivitySeq.toString(),
+    })));
   });
 });

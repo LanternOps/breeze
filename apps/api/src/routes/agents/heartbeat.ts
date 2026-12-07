@@ -42,6 +42,7 @@ import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
 import { notePromptHostReportDropped, recordPromptHostObservation } from '../../services/promptHostObservation';
 import { enabledPromptKinds } from '../../services/promptHostConfig';
+import { pgErrorCode } from '../../utils/pgErrors';
 import { deviceAssistRevisions } from '../../services/assistRequests/revisions';
 import { assistRequestsStage, deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
 import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
@@ -2713,8 +2714,13 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     try {
       const rows = await withDbTransaction(() => deviceAssistRevisions(device));
       if (rows.length > 0) assistRevisions = rows.map(({ ownerKey, revision }) => ({ ownerKey, revision }));
-    } catch {
-      console.warn('[heartbeat] Assist revisions lookup failed', { deviceId: device.id });
+    } catch (err) {
+      const rawCode = pgErrorCode(err);
+      const code = rawCode && /^[A-Z0-9_]{1,64}$/.test(rawCode) ? rawCode : undefined;
+      const name = err instanceof Error && /^[A-Za-z]{1,64}$/.test(err.name) ? err.name : 'Error';
+      console.warn('[heartbeat] Assist revisions lookup failed', { deviceId: device.id, code, name });
+      const failure = Object.assign(new Error('Assist revisions lookup failed'), { code, name });
+      captureException(failure, undefined, { phase: 'assist_revisions', deviceId: device.id });
     }
   }
 

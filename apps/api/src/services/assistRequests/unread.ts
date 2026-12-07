@@ -5,20 +5,34 @@ import { assistRequests, tickets } from '../../db/schema';
 import { ownedRequestConditions, type RequestDevice, type RequestPrincipal } from './access';
 import { assistRevisionSql } from './revisions';
 
+const UNREAD_LIST_LIMIT = 200;
+
 export async function getAssistRequestsUnread(device: RequestDevice, principal: RequestPrincipal): Promise<AssistRequestsUnread> {
-  // Keep all owned rows in the digest. Only visible heads have a matching ticket for the badge and list.
-  const [summary] = await db.select({
-    revision: assistRevisionSql(),
-    open: sql<number>`count(*) filter (where ${tickets.status} in ('new', 'open', 'on_hold', 'pending'))::int`,
-    unread: sql<AssistRequestsUnread['unread']>`coalesce(jsonb_agg(
-      jsonb_build_object('id', ${assistRequests.id}, 'activitySeq', ${assistRequests.staffActivitySeq}::text)
-      order by ${assistRequests.id}
-    ) filter (where ${tickets.id} is not null and ${assistRequests.staffActivitySeq} > ${assistRequests.readSeq}), '[]'::jsonb)`,
+  const isUnread = sql`${tickets.id} is not null and ${assistRequests.staffActivitySeq} > ${assistRequests.readSeq}`;
+  // All owned rows contribute to the digest. A visible ticket supplies the state for counts and list membership.
+  const owned = db.select({
+    id: assistRequests.id,
+    ownerKey: assistRequests.ownerKey,
+    staffActivitySeq: assistRequests.staffActivitySeq,
+    foldedIntoRequestId: assistRequests.foldedIntoRequestId,
+    status: tickets.status,
+    isUnread: sql<boolean>`${isUnread}`.as('is_unread'),
+    activityRank: sql`row_number() over (partition by (${isUnread})
+      order by ${assistRequests.staffActivitySeq} desc, ${assistRequests.id})`.as('activity_rank'),
   }).from(assistRequests).leftJoin(tickets, and(
     eq(tickets.id, assistRequests.ticketId), eq(tickets.orgId, assistRequests.orgId),
     isNull(assistRequests.foldedIntoRequestId), isNull(tickets.deletedAt), isNull(tickets.mergedIntoTicketId),
-  )).where(ownedRequestConditions(device, principal)).groupBy(assistRequests.ownerKey);
+  )).where(ownedRequestConditions(device, principal)).as('owned_requests');
 
-  if (!summary) return { count: 0, open: 0, unread: [] };
-  return { ...summary, count: summary.unread.length };
+  const [summary] = await db.select({
+    revision: assistRevisionSql(owned),
+    count: sql<number>`count(*) filter (where ${owned.isUnread})::int`,
+    open: sql<number>`count(*) filter (where ${owned.status} in ('new', 'open', 'on_hold', 'pending'))::int`,
+    unread: sql<AssistRequestsUnread['unread']>`coalesce(jsonb_agg(
+      jsonb_build_object('id', ${owned.id}, 'activitySeq', ${owned.staffActivitySeq}::text)
+      order by ${owned.activityRank}
+    ) filter (where ${owned.isUnread} and ${owned.activityRank} <= ${UNREAD_LIST_LIMIT}), '[]'::jsonb)`,
+  }).from(owned).groupBy(owned.ownerKey);
+
+  return summary ?? { count: 0, open: 0, unread: [] };
 }

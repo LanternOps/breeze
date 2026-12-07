@@ -1072,9 +1072,10 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - Consumes: `staff_activity_seq` and `read_seq`, kept by Task 25.
-- `GET /helper/requests/unread` returns `{ count: number; open: number; revision?: string; unread: Array<{ id: string; activitySeq: string }> }` over principal-authenticated HTTPS. For an owner with rows, `revision` is the same digest carried in the heartbeat. Count the owner's unfolded requests with `staff_activity_seq > read_seq` and return their IDs and decimal activity sequences. `open` counts the owner's unfolded requests whose state is Open or Waiting on you.
-- `deviceAssistRevisions(device)` groups requests by owner for the current device ID, agent ID, org ID and ownership epoch. Include folded rows and rows whose sequence is zero. For each owner compute the lowercase hex revision with `md5(string_agg(staff_activity_seq::text || ':' || (folded_into_request_id IS NOT NULL)::int::text, ',' ORDER BY staff_activity_seq, id))`. A group disappears when its last request is removed. Run this one grouped query for an enforced device in a partner where requests are on.
-- The heartbeat carries `assistRevisions?: Array<{ ownerKey: string; revision: string }>` when at least one owner has requests. Request IDs, ticket IDs and ticket content stay on the authenticated request path (§5.5).
+- `GET /helper/requests/unread` returns `{ count: number; open: number; revision?: string; unread: Array<{ id: string; activitySeq: string }> }` over principal-authenticated HTTPS. For an owner with rows, `revision` is the same digest used for check-in. `count` includes every visible, unfolded request with `staff_activity_seq > read_seq`. `unread` contains the newest 200 of those requests, ordered by activity sequence descending, with IDs and decimal sequence strings. `open` counts visible, unfolded requests whose state is Open or Waiting on you.
+- The unread endpoint shares the list and thread budget of 120 views per device and owner per minute. When the device's Assist policy turns requests off, the endpoint returns `403 requests_unavailable`.
+- `deviceAssistRevisions(device)` groups requests by owner for the current device ID, agent ID, org ID and ownership epoch. Include folded rows and rows whose sequence is zero. For each owner compute the lowercase hex revision with `md5(string_agg(staff_activity_seq::text || ':' || (folded_into_request_id IS NOT NULL)::int::text, ',' ORDER BY staff_activity_seq, id))`. A group disappears when its last request is removed. Return up to 64 owners by `max(staff_activity_seq) DESC, owner_key`.
+- Run the grouped query for an enforced device in a partner where requests are on when the agent advertises `securityCapabilities.assistRevisionsProtocolVersion: 1`, independent of the device's Assist policy. The heartbeat carries `assistRevisions?: Array<{ ownerKey: string; revision: string }>` when the query returns owners. Request IDs, ticket IDs and ticket content stay on the authenticated request path (§5.5).
 - Compare revisions by equality. Each committed bump adds or replaces a sequence with a globally fresh value. If sequence 11 commits before sequence 10 on a different request, a check-in between the commits and another after them observe two changes. Folding changes the digest even when no public comment moved.
 - A ticket soft-delete or a `read_seq` change from another Assist window leaves the digest unchanged. Assist refreshes its list on focus to pick up both changes.
 
@@ -1096,8 +1097,10 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 
 **Interfaces:**
 - Consumes: the session-to-owner map Task 18 keeps.
+- The agent advertises `securityCapabilities.assistRevisionsProtocolVersion: 1` under the same condition as `assistPrincipalProtocolVersion` and omits both claims otherwise. A check-in without `assistRevisions` means “no news”. The agent retains its per-session state and forwards nothing.
 - IPC agent → Assist: `ipc.TypeAssistRequestsChanged = "assist_requests_changed"`, payload `{ Revision string }`. Sent only to sessions whose owner key matches, only when the revision differs from the last one forwarded to that session, and only to a session that advertised `principalTokenProtocolVersion >= 1`.
 - A new session gets the current revision once, after its credential is delivered.
+- Agent logs keep owner keys and revisions private by omitting both fields.
 
 - [ ] **Red:** `TestAssistRevisions_ForwardsOnlyOnChange`; `TestAssistRevisions_TargetsOnlyTheOwningSession`; `TestAssistRevisions_NothingForOwnersWithoutASession`; `TestAssistRevisions_NewSessionGetsCurrentRevisionOnce`.
 - [ ] **Run:** `cd agent && go test -race ./internal/heartbeat/... -run AssistRevisions` → FAIL.
@@ -1111,10 +1114,11 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - Modify: `apps/helper/src-tauri/src/ipc/client.rs:538-796` (new arm), `apps/helper/src-tauri/src/tray_icon.rs` (badge), `apps/helper/src-tauri/src/notify.rs`, `apps/helper/src-tauri/src/lib.rs:1756-1902` (`my_requests`), `common.json` and the agent copy, `apps/helper/src/requests/requestsStore.ts`
 
 **Interfaces:**
-- On `assist_requests_changed`, on credential arrival and on window show, **Rust** calls `GET /helper/requests/unread` with the credential. The webview is not involved, so this works with the window closed.
+- On `assist_requests_changed`, on credential arrival and on window show, **Rust** calls `GET /helper/requests/unread` with the credential. Window-show refreshes are debounced and fetch the revision even for owners outside the check-in's 64-owner limit. Rust can refresh while the window is closed.
+- The full `count` drives the badge. The `unread` list contains up to 200 requests with the newest activity. The endpoint shares 120 views per minute with the list and thread. On `429`, keep the last badge and retry on the next trigger. On `403 requests_unavailable`, clear the badge, hide “My requests” and end the refresh without retrying.
 - `pub fn badge_rgba(rgba: &mut [u8], width: u32, height: u32)` draws a filled dot in the top-right quarter. `apply_tray_icon` composes it when the unread count is above zero.
 - The tray's `my_requests` item shows `My requests ({open})` when `open` is above zero (§7) and opens the Requests tab.
-- Raise `show_notice(Notice::RequestReply, partner)` when an unread request's activity sequence exceeds the last notified sequence for that request ID. Persist the per-request high-water marks in the per-user app data directory (`requests-notified`), scoped to the owner and install. Text: `notify.requestReply.title` = `{name} replied to your request.` No subject and no message text. A click opens the Requests tab.
+- Parse the decimal `activitySeq` as a 64-bit integer, including values above 2^53. Raise `show_notice(Notice::RequestReply, partner)` when the sequence exceeds the last notified sequence for that request ID. Persist the per-request high-water marks in the per-user app data directory (`requests-notified`), scoped to the owner and install. The notice uses `notify.requestReply.title` = `{name} replied to your request.` A click opens the Requests tab. Assist keeps owner keys and revisions out of logs.
 - Rust emits `requests-unread-updated { count }`; `requestsStore` reloads the list when the window is open.
 
 - [ ] **Red:**
@@ -1276,3 +1280,14 @@ Not adopted: stronger continuity evidence, or no history, for Linux accounts. Re
 3. Each activity bump uses the ticket's existing row lock. One request belongs to each ticket, so its row lock orders updates to that request while other tickets can commit independently. Task 33 compares the ordered digest over request sequences and fold flags by equality. Task 35 persists the last notified sequence for each request ID.
 4. Task 25 resolves a folded reply's accepted nonce before directing fresh replies to the current owned head with `409 request_moved`. Task 26 preserves the body and nonce across this retry. A folded read uses the same redirect and Assist acknowledges the head after displaying it.
 5. Each thread view retains its opening description and the newest other 499 visible messages. List and thread reads share 120 views per minute per device and owner. Read acknowledgements use their own 60 per minute allowance.
+
+### Plan calls made during W08 (2026-12-07)
+
+1. The API sends `assistRevisions` only to an agent advertising `securityCapabilities.assistRevisionsProtocolVersion: 1`. The agent advertises it alongside `assistPrincipalProtocolVersion` under the same condition and omits it otherwise (Tasks 33 and 34).
+2. A check-in without the block means “no news”. The agent keeps each session's state and forwards nothing (Task 34).
+3. Each check-in carries up to 64 owners, ordered by their latest staff activity sequence descending and then by owner key. Other owners pick up their revision from `GET /helper/requests/unread` when Assist is shown (Tasks 33 and 35).
+4. The unread list contains up to 200 requests with the newest staff activity. The count covers all unread requests (Tasks 33 and 35).
+5. An enforced device in a partner where requests are on receives revisions independently of its Assist policy. When that policy turns requests off, `/unread` returns `403 requests_unavailable`. Assist clears its badge, hides “My requests” and ends the refresh without retrying (Tasks 33 and 35).
+6. The unread endpoint shares the list and thread budget of 120 views per minute per device and owner. Assist debounces window-show refreshes. On `429` it keeps the last badge and retries on the next trigger (Tasks 33 and 35).
+7. Each `activitySeq` is a decimal string that can exceed 2^53. Assist compares these sequences as 64-bit integers (Task 35).
+8. The agent and Assist keep owner keys and revisions out of logs (Tasks 34 and 35).

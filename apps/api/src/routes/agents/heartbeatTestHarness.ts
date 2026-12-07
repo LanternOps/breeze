@@ -425,6 +425,7 @@ const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolved
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
   requestStatusTransitionReevaluation: vi.fn(),
+  previousDeviceStatus: vi.fn(() => ({ previousStatusSql: true })),
 }));
 
 vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));

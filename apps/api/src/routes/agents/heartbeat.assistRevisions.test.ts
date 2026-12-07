@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { inspect } from 'node:util';
 import type { RequestDevice } from '../../services/assistRequests/access';
-import { beat, heartbeatSavepointDepth, resetSelects, setupHeartbeatHarness } from './heartbeatTestHarness';
+import { beat, claimPendingCommandsForDeviceMock, heartbeatSavepointDepth, resetSelects, setupHeartbeatHarness } from './heartbeatTestHarness';
+import { captureException } from '../../services/sentry';
 
 const lookup = vi.hoisted(() => vi.fn<(
   device: RequestDevice,
@@ -70,15 +72,43 @@ describe('Assist revisions on the agent heartbeat', () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
-  it('completes the heartbeat and logs one device-scoped warning on a revision lookup failure', async () => {
+  it('reserves the revision lookup for an identified partner even in a global rollout', async () => {
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+    const response = await beat({ securityCapabilities }, { partnerId: null });
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty('assistRevisions');
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: 'watchdog', isPreAssignment: false },
+    { role: 'agent', isPreAssignment: true },
+  ])('keeps the $role heartbeat with isPreAssignment=$isPreAssignment on its dedicated response path', async ({ role, isPreAssignment }) => {
+    const response = await beat({ role, securityCapabilities }, { role, partnerId, isPreAssignment });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(expect.objectContaining({ deviceId: binding.id }),
+      10, role, isPreAssignment ? expect.any(Array) : undefined);
+    if (isPreAssignment) expect(body).toHaveProperty('parked', true);
+    expect(body).not.toHaveProperty('assistRevisions');
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('completes the heartbeat and reports a revision lookup failure with structural diagnostics', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    lookup.mockRejectedValueOnce(new Error(ownerKey));
+    const cause = Object.assign(new Error(ownerKey), { code: '42P01' });
+    const error = Object.assign(new Error(ownerKey, { cause }), { name: 'DrizzleQueryError' });
+    lookup.mockRejectedValueOnce(error);
     const response = await beat({ securityCapabilities }, { partnerId });
     expect(response.status).toBe(200);
     expect(await response.json()).not.toHaveProperty('assistRevisions');
     expect(lookup).toHaveBeenCalledTimes(1);
+
     const warnings = warning.mock.calls.filter(([message]) => String(message).includes('Assist revisions'));
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toEqual([expect.any(String), { deviceId: binding.id }]);
+    expect(warnings).toEqual([[expect.any(String), { deviceId: binding.id, code: '42P01', name: 'DrizzleQueryError' }]]);
+    const captures = vi.mocked(captureException).mock.calls.filter(([, , tags]) => tags?.phase === 'assist_revisions');
+    expect(captures).toEqual([[expect.any(Error), undefined, { deviceId: binding.id, phase: 'assist_revisions' }]]);
+    // Include Error.message, the stack, and nested causes in the privacy assertion.
+    expect(inspect([warning.mock.calls, vi.mocked(captureException).mock.calls], { depth: null })).not.toContain(ownerKey);
   });
 });

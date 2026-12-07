@@ -516,6 +516,8 @@ export const heartbeatSchema = z.object({
     // #13240 — the agent can deliver a per-person Assist credential to a
     // capable Assist build. Same tolerant contract; anything but exactly 1 is 0.
     assistPrincipalProtocolVersion: z.number().int().optional().catch(undefined),
+    // #13240 W08: the agent forwards assistRevisions to the owning Assist sessions.
+    // Parse-only, never persisted. Exactly 1 requests the revision block.
     assistRevisionsProtocolVersion: z.number().int().optional().catch(undefined),
     // #8318 wave 1b — the bounded rebind (reinstall reattach, §6.2). Recorded
     // non-sticky on every main and parked beat; 1 makes the device eligible to

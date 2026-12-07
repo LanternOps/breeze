@@ -35,9 +35,11 @@ export interface AssistOwnerRevision {
 }
 
 export interface AssistRequestsUnread {
+  /** Total number of visible unread requests for this owner. */
   count: number;
   open: number;
   revision?: string;
+  /** Up to 200 unread requests, newest staff activity first. Sequences are decimal 64-bit integers. */
   unread: Array<{ id: string; activitySeq: string }>;
 }
 
