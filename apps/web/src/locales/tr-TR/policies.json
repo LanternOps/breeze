@@ -673,7 +673,7 @@
         "customLinkLabelRequired": "Bir etiket girin.",
         "customLinkLabelTooLong": "En fazla {{max}} karakter kullanın.",
         "customLinkLabelInvisible": "Etiketteki denetim ve görünmez karakterleri kaldırın.",
-        "customLinkUrlRule": "Ana bilgisayar adı içeren, kullanıcı adı veya parola içermeyen bir https:// adresi kullanın.",
+        "customLinkUrlRule": "Ana bilgisayar adı içeren; kullanıcı adı, parola, boşluk, tırnak işareti veya < > { } | ^ ` karakterleri içermeyen bir https:// adresi kullanın.",
         "addCustomLink": "Bağlantı ekle",
         "removeCustomLinkNamed": "{{label}} kaldır",
         "removeCustomLinkNumbered": "{{n}}. bağlantıyı kaldır",

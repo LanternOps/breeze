@@ -673,7 +673,7 @@
         "customLinkLabelRequired": "Geben Sie eine Beschriftung ein.",
         "customLinkLabelTooLong": "Verwenden Sie höchstens {{max}} Zeichen.",
         "customLinkLabelInvisible": "Entfernen Sie Steuer- und unsichtbare Zeichen aus der Beschriftung.",
-        "customLinkUrlRule": "Verwenden Sie eine https://-Adresse mit Hostnamen und ohne Benutzername oder Passwort.",
+        "customLinkUrlRule": "Verwenden Sie eine https://-Adresse mit Hostnamen, ohne Benutzername oder Passwort und ohne Leerzeichen, Anführungszeichen oder die Zeichen < > { } | ^ `.",
         "addCustomLink": "Link hinzufügen",
         "removeCustomLinkNamed": "{{label}} entfernen",
         "removeCustomLinkNumbered": "Link {{n}} entfernen",

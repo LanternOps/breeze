@@ -67,8 +67,11 @@ const (
 // assistFirstTabs are the tabs Assist may open on.
 var assistFirstTabs = map[string]bool{"home": true, "assistant": true, "requests": true, "computer": true}
 
-// validCustomLinks keeps the well-formed https links, at most MaxCustomLinks.
-// The server validates the same rules; this keeps a bad value off the device.
+// validCustomLinks keeps at most MaxCustomLinks links whose trimmed label is
+// 1-40 characters and whose URL is at most 500 characters, starts with
+// https:// and parses with a host. The server and Assist apply the full rule
+// (credentials, label and URL characters); Assist checks it again on the
+// device before a link is shown or opened.
 func validCustomLinks(in []CustomLink) []CustomLink {
 	var out []CustomLink
 	for _, l := range in {

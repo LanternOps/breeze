@@ -29,14 +29,29 @@ export function isAssistCustomLinkLabel(label: string): boolean {
 }
 
 /**
+ * Characters a custom link URL may not hold: whitespace, control and format
+ * characters (BOM, bidi, zero-width), the backslash and the characters a
+ * browser would percent-encode (`"` `<` `>` `` ` `` `{` `}` `|` `^`).
+ */
+const LINK_URL_FORBIDDEN = /[\s\p{Cc}\p{Cf}\\"<>`{}|^]/u;
+/** A `%` that does not start a two-hex-digit escape. */
+const LINK_URL_STRAY_PERCENT = /%(?![0-9A-Fa-f]{2})/;
+
+/**
  * A custom link opens only when it is `https://`, names a host, carries no
- * credentials (no `@` before the host), fits the length limit and holds no
- * whitespace, control character or backslash. Assist applies the same rule
+ * credentials (no `@` before the host), fits the length limit, holds none of
+ * `LINK_URL_FORBIDDEN`, writes every `%` as a two-hex-digit escape and parses
+ * as a URL. Assist applies the same rule
  * (`apps/helper/src-tauri/src/tray_menu.rs` `validate_custom_link_url`).
  */
 export function isAssistCustomLinkUrl(url: string): boolean {
   const prefix = 'https://';
-  if ([...url].length > ASSIST_CUSTOM_LINK_URL_MAX || !url.startsWith(prefix) || /[\s\p{Cc}\\]/u.test(url)) {
+  if (
+    [...url].length > ASSIST_CUSTOM_LINK_URL_MAX ||
+    !url.startsWith(prefix) ||
+    LINK_URL_FORBIDDEN.test(url) ||
+    LINK_URL_STRAY_PERCENT.test(url)
+  ) {
     return false;
   }
   const authority = url.slice(prefix.length).split(/[/?#]/, 1)[0] ?? '';
@@ -60,7 +75,7 @@ export const assistCustomLinkSchema = z.object({
   url: z
     .string()
     .max(ASSIST_CUSTOM_LINK_URL_MAX)
-    .refine(isAssistCustomLinkUrl, { message: 'Links must be https:// with a host and no user name or password' }),
+    .refine(isAssistCustomLinkUrl, { message: 'Links must be https:// with a host, no user name or password, and no quotes, spaces or brackets' }),
 });
 export type AssistCustomLink = z.infer<typeof assistCustomLinkSchema>;
 

@@ -673,7 +673,7 @@
         "customLinkLabelRequired": "Saisissez un libellé.",
         "customLinkLabelTooLong": "Utilisez au plus {{max}} caractères.",
         "customLinkLabelInvisible": "Retirez les caractères de contrôle et invisibles du libellé.",
-        "customLinkUrlRule": "Utilisez une adresse https:// avec un nom d’hôte, sans nom d’utilisateur ni mot de passe.",
+        "customLinkUrlRule": "Utilisez une adresse https:// avec un nom d’hôte, sans nom d’utilisateur ni mot de passe, et sans espaces, guillemets ni caractères < > { } | ^ `.",
         "addCustomLink": "Ajouter un lien",
         "removeCustomLinkNamed": "Retirer {{label}}",
         "removeCustomLinkNumbered": "Retirer le lien {{n}}",

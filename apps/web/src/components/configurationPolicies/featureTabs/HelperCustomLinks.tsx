@@ -10,7 +10,8 @@ import { i18n } from "@/lib/i18n";
 
 // Custom links in the menu of the Assist icon (#13240 W03, #9849). The rules
 // are the shared validator's, which the API and Assist apply too: https only,
-// a host, no user name or password; a visible label of 1-40 characters.
+// a host, no user name or password, no quotes, spaces or brackets; a visible
+// label of 1-40 characters.
 
 export type CustomLinkValue = { label: string; url: string };
 export type CustomLinkErrors = Record<number, { label?: "required" | "tooLong" | "invisible"; url?: "url" }>;

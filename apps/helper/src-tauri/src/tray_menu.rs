@@ -121,18 +121,56 @@ pub(crate) fn tray_tooltip(config: &HelperConfig, unread_chat: u32) -> String {
 pub(crate) fn custom_link_target(config: &HelperConfig, id: &str) -> Option<String> {
     let slot = LINK_IDS.iter().position(|l| *l == id)?;
     let link = config.custom_links.iter().filter(|l| l.valid()).nth(slot)?;
-    validate_custom_link_url(&link.url).then(|| link.url.clone())
+    if !validate_custom_link_url(&link.url) {
+        return None;
+    }
+    serialized_link_target(&link.url)
+}
+
+/// The WHATWG serialization of `url`, which is what the OS opener receives,
+/// checked again after serialization: https, a host, no credentials, and
+/// only printable ASCII outside the characters `validate_custom_link_url`
+/// refuses.
+pub(crate) fn serialized_link_target(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    let out = parsed.as_str();
+    let reparsed = reqwest::Url::parse(out).ok()?;
+    let ok = out.starts_with("https://")
+        && reparsed.scheme() == "https"
+        && reparsed.username().is_empty()
+        && reparsed.password().is_none()
+        && reparsed.host_str().is_some_and(|h| !h.is_empty())
+        && out.chars().all(|c| c.is_ascii_graphic() && !URL_REFUSED.contains(&c));
+    ok.then(|| out.to_string())
+}
+
+/// Characters a custom link URL may not hold besides whitespace, control and
+/// format characters: the backslash and the characters a browser would
+/// percent-encode.
+const URL_REFUSED: [char; 9] = ['\\', '"', '<', '>', '`', '{', '}', '|', '^'];
+
+/// Whether every `%` in `url` starts a two-hex-digit escape.
+fn percent_escapes_are_whole(url: &str) -> bool {
+    let b = url.as_bytes();
+    b.iter().enumerate().all(|(i, &c)| {
+        c != b'%' || (b.len() > i + 2 && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit())
+    })
 }
 
 /// A custom link opens only when it is `https://`, names a host, carries no
-/// credentials (no `@` before the host), fits the length limit (characters)
-/// and holds no whitespace, control character or backslash. The console
-/// applies the same rule (`packages/shared` `isAssistCustomLinkUrl`).
+/// credentials (no `@` before the host), fits the length limit (characters),
+/// holds no whitespace, control or format character (BOM, bidi, zero-width)
+/// nor any of `URL_REFUSED`, writes every `%` as a two-hex-digit escape and
+/// parses as a URL. The console applies the same rule (`packages/shared`
+/// `isAssistCustomLinkUrl`).
 pub(crate) fn validate_custom_link_url(url: &str) -> bool {
     const PREFIX: &str = "https://";
     if url.chars().count() > crate::MAX_CUSTOM_LINK_URL
         || !url.starts_with(PREFIX)
-        || url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+        || url.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || ui_context::is_format_char(c) || URL_REFUSED.contains(&c)
+        })
+        || !percent_escapes_are_whole(url)
     {
         return false;
     }
@@ -297,6 +335,69 @@ mod tests {
         for good in ["https://status.example.com/x", "https://a.example", "https://a.example:8443/p?q=1#f"] {
             assert!(validate_custom_link_url(good), "{good} must be accepted");
         }
+    }
+
+    #[test]
+    fn custom_link_refuses_characters_a_browser_would_encode() {
+        for bad in [
+            "https://a.example/x\"&y",
+            "https://a.example/<x>",
+            "https://a.example/`x",
+            "https://a.example/{x}",
+            "https://a.example/x|y",
+            "https://a.example/x^y",
+            "https://a.example/100%",
+            "https://a.example/%zz",
+            "https://a.example/%4",
+            "https://a.example\\x",
+        ] {
+            assert!(!validate_custom_link_url(bad), "{bad} must be refused");
+        }
+        assert!(validate_custom_link_url("https://a.example/a%20b%2Fc"));
+    }
+
+    #[test]
+    fn custom_link_refuses_what_the_url_parser_rejects() {
+        for bad in ["https://a.example:99999", "https://[::1"] {
+            assert!(!validate_custom_link_url(bad), "{bad} must be refused");
+        }
+    }
+
+    #[test]
+    fn custom_link_refuses_bom_bidi_and_zero_width_anywhere() {
+        for bad in [
+            "https://a.example/\u{FEFF}x",
+            "https://a.example/\u{202E}x",
+            "https://a.example/x\u{200B}y",
+            "https://a.example/x\u{200D}y",
+            "https://a.example/?q=\u{2066}x",
+            "https://a.example/#\u{0890}",
+        ] {
+            assert!(!validate_custom_link_url(bad), "{bad:?} must be refused");
+        }
+    }
+
+    #[test]
+    fn custom_link_target_is_the_serialized_url() {
+        let mut cfg = en();
+        cfg.custom_links = vec![link("Docs", "https://a.example/caf\u{e9}?q=\u{e9}#\u{e9}")];
+        let target = custom_link_target(&cfg, "link_0").unwrap();
+        assert_eq!(target, "https://a.example/caf%C3%A9?q=%C3%A9#%C3%A9");
+        let mut idn = en();
+        idn.custom_links = vec![link("Docs", "https://B\u{FC}cher.example/x")];
+        assert_eq!(custom_link_target(&idn, "link_0").as_deref(), Some("https://xn--bcher-kva.example/x"));
+        // What reaches the opener is never the author's raw string.
+        let mut quoted = en();
+        quoted.custom_links = vec![link("Docs", "https://a.example/x\"&y")];
+        assert_eq!(custom_link_target(&quoted, "link_0"), None);
+    }
+
+    #[test]
+    fn serialized_target_is_checked_again() {
+        assert_eq!(serialized_link_target("https://a.example/x").as_deref(), Some("https://a.example/x"));
+        assert_eq!(serialized_link_target("https://u:p@a.example/"), None);
+        assert_eq!(serialized_link_target("http://a.example/"), None);
+        assert_eq!(serialized_link_target("https://a.example/x\"y").as_deref(), Some("https://a.example/x%22y"));
     }
 
     #[test]

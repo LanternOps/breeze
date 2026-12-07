@@ -40,13 +40,14 @@ describe('HelperCustomLinks (#13240 W03, #9849)', () => {
   it('shows the https rule and refuses an http link', () => {
     render(<Harness initial={[{ label: 'Old', url: 'http://a.example' }]} />);
     expect(screen.getByText(/Links must start with https:\/\/ and open in the default browser/)).toBeTruthy();
-    expect(screen.getByText('Use an https:// address with a host name and no user name or password.')).toBeTruthy();
+    expect(screen.getByText('Use an https:// address with a host name, no user name or password, and no spaces, quotes or < > { } | ^ ` characters.')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Link 1 address' }).getAttribute('aria-invalid')).toBe('true');
   });
 
   it('refuses credentials in the address and invisible characters in the label', () => {
     expect(validateCustomLinks([{ label: 'A', url: 'https://u:p@a.example' }])).toEqual({ 0: { url: 'url' } });
     expect(validateCustomLinks([{ label: 'A', url: 'https://x@a.example' }])).toEqual({ 0: { url: 'url' } });
+    expect(validateCustomLinks([{ label: 'A', url: 'https://a.example/x"&y' }])).toEqual({ 0: { url: 'url' } });
     expect(validateCustomLinks([{ label: '\u202Eexe', url: 'https://a.example' }])).toEqual({ 0: { label: 'invisible' } });
     expect(validateCustomLinks([{ label: 'a\u200Bb', url: 'https://a.example' }])).toEqual({ 0: { label: 'invisible' } });
     expect(validateCustomLinks([{ label: ' ', url: 'https://a.example' }])).toEqual({ 0: { label: 'required' } });

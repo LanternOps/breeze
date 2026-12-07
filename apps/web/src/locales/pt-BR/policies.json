@@ -673,7 +673,7 @@
         "customLinkLabelRequired": "Insira um rótulo.",
         "customLinkLabelTooLong": "Use no máximo {{max}} caracteres.",
         "customLinkLabelInvisible": "Remova caracteres de controle e invisíveis do rótulo.",
-        "customLinkUrlRule": "Use um endereço https:// com um nome de host e sem nome de usuário ou senha.",
+        "customLinkUrlRule": "Use um endereço https:// com um nome de host, sem nome de usuário ou senha e sem espaços, aspas ou os caracteres < > { } | ^ `.",
         "addCustomLink": "Adicionar link",
         "removeCustomLinkNamed": "Remover {{label}}",
         "removeCustomLinkNumbered": "Remover o link {{n}}",

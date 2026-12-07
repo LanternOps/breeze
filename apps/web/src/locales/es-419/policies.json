@@ -673,7 +673,7 @@
         "customLinkLabelRequired": "Ingrese una etiqueta.",
         "customLinkLabelTooLong": "Use como máximo {{max}} caracteres.",
         "customLinkLabelInvisible": "Quite los caracteres de control e invisibles de la etiqueta.",
-        "customLinkUrlRule": "Use una dirección https:// con un nombre de host y sin nombre de usuario ni contraseña.",
+        "customLinkUrlRule": "Use una dirección https:// con un nombre de host, sin nombre de usuario ni contraseña, y sin espacios, comillas ni los caracteres < > { } | ^ `.",
         "addCustomLink": "Agregar enlace",
         "removeCustomLinkNamed": "Quitar {{label}}",
         "removeCustomLinkNumbered": "Quitar el enlace {{n}}",
