@@ -34,6 +34,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 import {
   CAPABILITIES_CACHE_KEY,
+  CAPABILITIES_JITTER_MS,
   CAPABILITIES_REFRESH_MS,
   composeCapabilities,
   parseServerCapabilities,
@@ -148,26 +149,85 @@ describe('capabilities store', () => {
     expect(useCapabilitiesStore.getState().local).toEqual({ assistantEnabled: false, firstTab: 'computer', computer: false });
   });
 
-  it('refreshes on start, every five minutes and on reconnect', async () => {
+  it('refreshes on start, every five minutes and on reconnect, with jitter after the start', async () => {
     vi.useFakeTimers();
     mockDevice({ assistant: { state: 'on' }, requests: { state: 'off' }, firstTab: 'home' });
     const fetches = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'helper_fetch').length;
-    const stop = startCapabilitiesRefresh();
+    // The injected random source: half of the 60 s jitter window.
+    const stop = startCapabilitiesRefresh({ random: () => 0.5 });
     await vi.advanceTimersByTimeAsync(0);
     expect(fetches()).toBe(1);
-    await vi.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MS);
-    expect(fetches()).toBe(2);
     expect(CAPABILITIES_REFRESH_MS).toBe(5 * 60 * 1000);
+    expect(CAPABILITIES_JITTER_MS).toBe(60 * 1000);
+    // The first interval tick waits five minutes plus the jitter.
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MS);
+    expect(fetches()).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetches()).toBe(2);
+    // ...then every five minutes.
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MS);
+    expect(fetches()).toBe(3);
+    // A reconnect refreshes after the jitter, not in the same second as the fleet.
     chat.set({ connectionState: 'error' });
     chat.set({ connectionState: 'connected' });
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(29_999);
     expect(fetches()).toBe(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetches()).toBe(4);
     stop();
     await vi.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MS * 2);
-    expect(fetches()).toBe(3);
+    expect(fetches()).toBe(4);
     // A refresh reads; it never surfaces the window.
     const commands = new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd));
     expect([...commands].sort()).toEqual(['get_helper_config', 'helper_fetch']);
+  });
+
+  it('a connection that flaps schedules one reconnect refresh, and stop cancels it', async () => {
+    vi.useFakeTimers();
+    mockDevice({ assistant: { state: 'on' }, requests: { state: 'off' }, firstTab: 'home' });
+    const fetches = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'helper_fetch').length;
+    const stop = startCapabilitiesRefresh({ random: () => 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches()).toBe(1);
+    stop();
+    const stop2 = startCapabilitiesRefresh({ random: () => 0.99 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches()).toBe(2);
+    for (let i = 0; i < 3; i++) {
+      chat.set({ connectionState: 'error' });
+      chat.set({ connectionState: 'connected' });
+    }
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_JITTER_MS);
+    expect(fetches()).toBe(3);
+    chat.set({ connectionState: 'error' });
+    chat.set({ connectionState: 'connected' });
+    stop2();
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_JITTER_MS);
+    expect(fetches()).toBe(3);
+  });
+
+  it('never runs two refreshes at once', async () => {
+    let release: (v: unknown) => void = () => {};
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'helper_fetch') {
+        await new Promise((r) => (release = r));
+        return { status: 200, body: JSON.stringify({ assistant: { state: 'off' } }) };
+      }
+      return {};
+    });
+    const fetches = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'helper_fetch').length;
+    const a = useCapabilitiesStore.getState().refresh();
+    const b = useCapabilitiesStore.getState().refresh();
+    await Promise.resolve();
+    expect(fetches()).toBe(1);
+    release(undefined);
+    await Promise.all([a, b]);
+    expect(useCapabilitiesStore.getState().server?.assistant).toBe('off');
+    // Once it has settled, the next refresh fetches again.
+    const c = useCapabilitiesStore.getState().refresh();
+    await vi.waitFor(() => expect(fetches()).toBe(2));
+    release(undefined);
+    await c;
   });
 
   it('never fetches outside Tauri or before the agent config is known', async () => {

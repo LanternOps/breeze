@@ -10,7 +10,9 @@ import type { AssistCapabilities } from './tabs';
  *  - the server (`GET /helper/config`: assistant on/off/paused, requests,
  *    first tab). Its last answer is kept in localStorage so the window opens
  *    right with no connection; refreshed on start, on reconnect and every
- *    five minutes;
+ *    five minutes (the reconnect and the first interval wait a random 0-60 s,
+ *    so a fleet that reconnects together does not refresh in the same
+ *    seconds), with at most one refresh in flight;
  *  - the policy the agent wrote to helper_config.yaml (`get_helper_config`):
  *    the assistant switch and the device-info switch, which hold offline.
  * The assistant switch on the device always wins; nothing here opens a window.
@@ -33,6 +35,8 @@ export interface LocalAssistConfig {
 
 export const CAPABILITIES_CACHE_KEY = 'breeze-assist-capabilities';
 export const CAPABILITIES_REFRESH_MS = 5 * 60 * 1000;
+/** The random spread on the reconnect refresh and the first interval tick. */
+export const CAPABILITIES_JITTER_MS = 60 * 1000;
 
 const FIRST_TABS: readonly FirstTab[] = ['home', 'assistant', 'requests', 'computer'];
 const ASSISTANT_STATES: readonly ServerCapabilities['assistant'][] = ['on', 'off', 'paused'];
@@ -102,30 +106,19 @@ interface CapabilitiesState {
   loadLocal: () => Promise<void>;
 }
 
+/** The refresh in flight, shared by every caller until it settles. */
+let refreshing: Promise<void> | null = null;
+
 export const useCapabilitiesStore = create<CapabilitiesState>((set) => ({
   server: readCache(),
   local: null,
 
-  refresh: async () => {
-    const config = useChatStore.getState().agentConfig;
-    if (!inTauri() || !config) return;
-    try {
-      const res = await helperRequest(config, `${config.api_url.replace(/\/$/, '')}/api/v1/helper/config`, {
-        method: 'GET',
-      });
-      if (!res.ok) throw new Error(`helper config ${res.status}`);
-      const server = parseServerCapabilities(JSON.parse(res.body));
-      if (!server) return; // an older server: keep what is known
-      set({ server });
-      try {
-        localStorage.setItem(CAPABILITIES_CACHE_KEY, JSON.stringify(server));
-      } catch (err) {
-        console.warn('[assist] could not keep the capabilities', err);
-      }
-    } catch (err) {
-      // Keep the last-known answer: a dropped connection must not change the tabs.
-      console.warn('[assist] could not refresh the capabilities', err);
-    }
+  refresh: () => {
+    if (refreshing) return refreshing;
+    refreshing = fetchServerCapabilities(set).finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
   },
 
   loadLocal: async () => {
@@ -138,24 +131,60 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set) => ({
   },
 }));
 
+async function fetchServerCapabilities(set: (partial: Partial<CapabilitiesState>) => void): Promise<void> {
+  const config = useChatStore.getState().agentConfig;
+  if (!inTauri() || !config) return;
+  try {
+    const res = await helperRequest(config, `${config.api_url.replace(/\/$/, '')}/api/v1/helper/config`, {
+      method: 'GET',
+    });
+    if (!res.ok) throw new Error(`helper config ${res.status}`);
+    const server = parseServerCapabilities(JSON.parse(res.body));
+    if (!server) return; // an older server: keep what is known
+    set({ server });
+    try {
+      localStorage.setItem(CAPABILITIES_CACHE_KEY, JSON.stringify(server));
+    } catch (err) {
+      console.warn('[assist] could not keep the capabilities', err);
+    }
+  } catch (err) {
+    // Keep the last-known answer: a dropped connection must not change the tabs.
+    console.warn('[assist] could not refresh the capabilities', err);
+  }
+}
+
 /**
- * Refresh now, every five minutes, and whenever the connection to the agent
- * comes back. Returns the stop function.
+ * Refresh now, then every five minutes from a jittered first tick, and a
+ * jittered moment after the connection to the agent comes back (one pending
+ * reconnect refresh at a time). `random` is the source for the jitter
+ * (0 <= r < 1). Returns the stop function.
  */
-export function startCapabilitiesRefresh(): () => void {
+export function startCapabilitiesRefresh({ random = Math.random }: { random?: () => number } = {}): () => void {
+  const jitter = () => Math.floor(Math.min(Math.max(random(), 0), 1) * CAPABILITIES_JITTER_MS);
   const tick = () => {
     const { refresh, loadLocal } = useCapabilitiesStore.getState();
     void loadLocal();
     void refresh();
   };
   tick();
-  const timer = setInterval(tick, CAPABILITIES_REFRESH_MS);
+  let interval: ReturnType<typeof setInterval> | undefined;
+  const first = setTimeout(() => {
+    tick();
+    interval = setInterval(tick, CAPABILITIES_REFRESH_MS);
+  }, CAPABILITIES_REFRESH_MS + jitter());
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
   const subscribe = (useChatStore as { subscribe?: typeof useChatStore.subscribe }).subscribe;
   const unsubscribe = subscribe?.((state, prev) => {
-    if (state.connectionState === 'connected' && prev.connectionState !== 'connected') tick();
+    if (state.connectionState !== 'connected' || prev.connectionState === 'connected' || reconnect) return;
+    reconnect = setTimeout(() => {
+      reconnect = undefined;
+      tick();
+    }, jitter());
   });
   return () => {
-    clearInterval(timer);
+    clearTimeout(first);
+    clearInterval(interval);
+    clearTimeout(reconnect);
     unsubscribe?.();
   };
 }
