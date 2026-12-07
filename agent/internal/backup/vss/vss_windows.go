@@ -985,9 +985,12 @@ func (p *WindowsProvider) getSnapshotDeviceName(bc uintptr, snapID windows.GUID)
 	// A nil device and a non-nil pointer to an empty string are equally
 	// unusable: the caller prefixes paths with this, so "" would turn C:\Users
 	// into a bogus drive-relative path and the walk would silently find
-	// nothing. Windows 11 returns S_OK with an all-zero VSS_SNAPSHOT_PROP here
-	// (#12295) while Query reports the same snapshot correctly, so both cases
-	// ask Query; it returns an error, never "", when it cannot resolve one.
+	// nothing. The QEMU guest agent's VSS provider answers S_OK for any
+	// snapshot ID without filling it in (QEMU 374f4676788c, fixed in 11.1.4 by
+	// e8953bf0be), and VSS asks it first after a boot, so the system
+	// provider's snapshots come back all-zero (#12295). Query reports them
+	// correctly, so both cases ask Query; it returns an error, never "", when
+	// it cannot resolve one.
 	if name := utf16PtrToString(prop.SnapshotDeviceObject); name != "" {
 		return name, nil
 	}
