@@ -213,8 +213,8 @@
     "empty": {
       "noActions": "Nessuna azione definita. Fai clic su \"Aggiungi azione\" per crearne una."
     },
-    "partnerGroupsNote": "Le automazioni a livello di partner non possono avere come destinazione gruppi di dispositivi o dispositivi specifici, perché ciascuno appartiene a una sola organizzazione. Usa Tutti i dispositivi o un filtro avanzato.",
-    "partnerTargetBlocked": "Questa automazione a livello di partner ha come destinazione gruppi di dispositivi o dispositivi specifici, il che non è supportato. Cambia la destinazione in Tutti i dispositivi o in un filtro avanzato prima di salvare."
+    "partnerTargetBlocked": "Questa automazione a livello di partner ha come destinazione dispositivi specifici o gruppi di dispositivi di un'organizzazione, il che non è supportato. Rimuovili o cambia la destinazione in Tutti i dispositivi, nei gruppi di dispositivi del partner o in un filtro avanzato prima di salvare.",
+    "groupsTargetEmpty": "Seleziona almeno un gruppo di dispositivi o cambia la destinazione in Tutti i dispositivi o in un filtro avanzato prima di salvare."
   },
   "automationList": {
     "elevated": "Privilegi elevati",

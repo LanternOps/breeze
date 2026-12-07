@@ -213,8 +213,8 @@
     "empty": {
       "noActions": "Aucune action définie. Cliquez sur \"Ajouter une action\" pour en créer une."
     },
-    "partnerGroupsNote": "Les automatisations à l'échelle du partenaire ne peuvent pas cibler des groupes d'appareils ou des appareils précis, car chacun appartient à une seule organisation. Utilisez Tous les appareils ou un filtre avancé.",
-    "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des groupes d'appareils ou des appareils précis, ce qui n'est pas pris en charge. Remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer."
+    "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des appareils précis ou des groupes d'appareils d'une organisation, ce qui n'est pas pris en charge. Retirez-les ou remplacez la cible par Tous les appareils, les groupes d'appareils du partenaire ou un filtre avancé avant d'enregistrer.",
+    "groupsTargetEmpty": "Sélectionnez au moins un groupe d'appareils ou remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer."
   },
   "automationList": {
     "elevated": "Privilèges élevés",

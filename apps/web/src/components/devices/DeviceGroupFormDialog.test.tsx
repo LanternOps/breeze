@@ -255,6 +255,81 @@ describe('DeviceGroupFormDialog from a target picker (organizationOnly)', () => 
   });
 });
 
+describe('DeviceGroupFormDialog from a partner-wide target picker (partnerOnly)', () => {
+  it('creates a partner-wide dynamic group with no owner choice and no organization picker', async () => {
+    serve({ id: 'p-new', name: 'Web', ownerScope: 'partner' });
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true, organizationsLoaded: true,
+      organizations: [{ id: 'org-1', partnerId: 'partner-1', name: 'Customer One' } as never],
+    });
+    const onSaved = vi.fn();
+    render(<DeviceGroupFormDialog open mode="create" partnerOnly initialFilter={webFilter} devices={[]} onClose={vi.fn()} onSaved={onSaved} />);
+    await settle();
+    expect(screen.queryByTestId('group-owner-scope')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('group-form-owner-org')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Static$/i })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ id: 'p-new', name: 'Web', ownerScope: 'partner' }));
+    const [, init] = savedCall('POST')!;
+    expect(JSON.parse(String(init?.body))).toEqual({ ownerScope: 'partner', name: 'Web', type: 'dynamic', filterConditions: webFilter });
+  });
+
+  it('starts partner-wide even where the default owner is the focused organization', async () => {
+    serve();
+    render(<DeviceGroupFormDialog open mode="create" partnerOnly initialFilter={webFilter} devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await waitFor(() => expect(savedCall('POST')).toBeDefined());
+    const body = JSON.parse(String(savedCall('POST')![1]?.body));
+    expect(body.ownerScope).toBe('partner');
+    expect(body.orgId).toBeUndefined();
+  });
+
+  it('disables Save and says why when the rule names a field a partner-wide group refuses', async () => {
+    serve();
+    const groupRule: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-1' }] };
+    render(<DeviceGroupFormDialog open mode="create" partnerOnly initialFilter={groupRule} devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Group members');
+    expect(screen.getByTestId('group-form-submit')).toBeDisabled();
+    const reason = screen.getByTestId('group-form-partner-refused');
+    expect(reason.textContent).toBe(i18n.t('devices:deviceGroupForm.partnerRefusedReason'));
+    // The reason describes the disabled Save button, in the warning ink token.
+    expect(reason.id).not.toBe('');
+    expect(screen.getByTestId('group-form-submit').getAttribute('aria-describedby')?.split(' ')).toContain(reason.id);
+    expect(reason.className).toContain('text-warning-ink');
+    expect(reason.className).not.toMatch(/amber-/);
+    expect(savedCall('POST')).toBeUndefined();
+  });
+
+  it('enables Save once the refused condition is removed from the rule inside the dialog', async () => {
+    serve();
+    const mixedRule: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [
+        { field: 'hostname', operator: 'contains', value: 'web' },
+        { field: 'groupId', operator: 'equals', value: 'g-1' },
+      ],
+    };
+    render(<DeviceGroupFormDialog open mode="create" partnerOnly initialFilter={mixedRule} devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Web servers');
+    expect(screen.getByTestId('group-form-submit')).toBeDisabled();
+    expect(screen.getByTestId('group-form-partner-refused')).toBeInTheDocument();
+
+    const removeButtons = screen.getAllByTitle(i18n.t('common:filters.removeCondition'));
+    expect(removeButtons).toHaveLength(2);
+    await userEvent.click(removeButtons[1]!);
+
+    expect(screen.queryByTestId('group-form-partner-refused')).not.toBeInTheDocument();
+    expect(screen.getByTestId('group-form-submit')).toBeEnabled();
+    expect(screen.getByTestId('group-form-submit').getAttribute('aria-describedby') ?? '').toBe('');
+  });
+});
+
 describe('filterWindowShorterThanLag', () => {
   const at = (operator: string, value: unknown) => ({ operator: 'AND' as const, conditions: [{ field: 'lastSeenAt', operator, value }] }) as FilterConditionGroup;
   it.each([

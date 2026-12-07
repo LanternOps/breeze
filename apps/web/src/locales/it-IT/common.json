@@ -510,7 +510,9 @@
       "deviceCount": "{{count}} dispositivi",
       "dynamic": "Dinamico",
       "refusedGroup": "Non disponibile come destinazione: le regole di questo gruppo si basano su campi che il dispositivo stesso segnala ({{fields}}).",
-      "savedGroupNotSelected": "\"{{name}}\" è stato salvato come gruppo di dispositivi ma non selezionato: la destinazione resta questo filtro."
+      "savedGroupNotSelected": "\"{{name}}\" è stato salvato come gruppo di dispositivi ma non selezionato: la destinazione resta questo filtro.",
+      "unavailableGroup": "Non disponibile come destinazione qui (gruppo {{id}}). Deselezionalo per rimuoverlo.",
+      "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni."
     },
     "preview": {
       "title": "Dispositivi corrispondenti",

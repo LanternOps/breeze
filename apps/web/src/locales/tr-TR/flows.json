@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Tüm kuruluşlar işi gruplara hedefliyor",
-        "line": "Cihaz grupları tek bir kuruluşa aittir, bu yüzden tüm kuruluşlar işi onları hedefleyemez."
+        "line": "Tüm kuruluşlar için akışlar henüz cihaz gruplarını hedefleyemez, bu nedenle bu iş bir akışa dönüştürülemez."
       },
       "run_as_elevated": {
         "title": "Yükseltilmiş olarak çalışıyor",

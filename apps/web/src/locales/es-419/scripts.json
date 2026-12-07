@@ -213,8 +213,8 @@
     "empty": {
       "noActions": "No hay acciones definidas. Haga clic en \"Agregar acción\" para crear una."
     },
-    "partnerGroupsNote": "Las automatizaciones de todo el socio no pueden apuntar a grupos de dispositivos ni a dispositivos específicos, porque cada uno pertenece a una sola organización. Use Todos los dispositivos o un filtro avanzado.",
-    "partnerTargetBlocked": "Esta automatización de todo el socio apunta a grupos de dispositivos o dispositivos específicos, lo cual no es compatible. Cambie el destino a Todos los dispositivos o a un filtro avanzado antes de guardar."
+    "partnerTargetBlocked": "Esta automatización de todo el socio apunta a dispositivos específicos o a grupos de dispositivos de una organización, lo cual no es compatible. Quítelos o cambie el destino a Todos los dispositivos, a los grupos de dispositivos del socio o a un filtro avanzado antes de guardar.",
+    "groupsTargetEmpty": "Seleccione al menos un grupo de dispositivos o cambie el destino a Todos los dispositivos o a un filtro avanzado antes de guardar."
   },
   "automationList": {
     "elevated": "Privilegios elevados",
