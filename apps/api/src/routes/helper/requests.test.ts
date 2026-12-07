@@ -236,3 +236,11 @@ it('budgets upload attempts per device and owner before consuming the body', asy
   auth({ ...principal, principalKey: 'win:another' });
   expect((await send()).status).toBe(413);
 });
+
+it('returns the owned head and public messages for a folded thread GET', async () => {
+  const family = { request: { ...request, activitySeq: '5' }, messages: [{ body: 'Public reply' }], live: { name: 'Pat' } };
+  thread.mockResolvedValue(family);
+  const res = await app.request('/helper/requests/' + crypto.randomUUID());
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual(family);
+});

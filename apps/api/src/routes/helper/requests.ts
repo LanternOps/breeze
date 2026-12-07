@@ -112,7 +112,7 @@ const readBody = z.object({
 });
 helperRequestRoutes.get('/:id', viewBudget, idParam, zValidator('query', z.object({ since: z.string().max(128).optional() })), async c => {
   const thread = await getAssistRequestThread(c.get('helperDevice'), c.get('helperPrincipal')!,
-    c.req.valid('param').id, c.req.valid('query').since);
+    c.req.valid('param').id, c.req.valid('query').since, helperRead(c));
   return thread ? c.json(thread) : c.json(missing, 404);
 });
 
