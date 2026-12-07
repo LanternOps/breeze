@@ -213,7 +213,6 @@
     "empty": {
       "noActions": "Tanımlanmış eylem yok. Bir tane oluşturmak için \"Eylem Ekle\"yi tıklayın."
     },
-    "partnerGroupsNote": "Ortak geneli otomasyonlar belirli cihaz gruplarını veya cihazları hedefleyemez, çünkü her biri tek bir kuruluşa aittir. Tüm Cihazlar veya Gelişmiş Filtre kullanın.",
     "partnerTargetBlocked": "Bu ortak geneli otomasyon belirli cihazları veya bir kuruluşun cihaz gruplarını hedefliyor; bu desteklenmez. Kaydetmeden önce bunları kaldırın ya da hedefi Tüm Cihazlar, ortağın cihaz grupları veya Gelişmiş Filtre olarak değiştirin."
   },
   "automationList": {

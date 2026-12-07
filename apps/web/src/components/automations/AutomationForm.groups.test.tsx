@@ -108,6 +108,8 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     expect(screen.queryByRole('checkbox', { name: /Front desk/ })).toBeNull();
     expect(groupRequests()).toEqual(['/device-groups?ownerScope=partner']);
     expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
+    // The note that partner-wide automations cannot target groups is retired.
+    expect(screen.queryByTestId('automation-target-partner-note')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());

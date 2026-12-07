@@ -728,11 +728,6 @@ export default function AutomationForm({
                   onUnavailableGroupsChange={setUnavailableGroupIds}
                   flagRefusedGroups
                 />
-                {partnerWide && (
-                  <p data-testid="automation-target-partner-note" className="text-xs text-muted-foreground">
-                    {t('automationForm.partnerGroupsNote')}
-                  </p>
-                )}
                 {partnerIdTargetBlocked && (
                   <div
                     role="alert"
