@@ -7,7 +7,8 @@
 //!
 //! **Triggers** ([`Trigger`]): the agent's `assist_requests_changed` hint, a
 //! credential arriving, the main window gaining focus (at most one fetch per
-//! [`WINDOW_SHOW_DEBOUNCE`]) and the Requests tab after it marks a thread read.
+//! [`WINDOW_SHOW_DEBOUNCE`]) and the Requests tab after it marks a thread read
+//! (at most one fetch per [`AFTER_READ_FLOOR`]; one more waits for the floor).
 //! The hint is never proof: it can repeat or be absent, so every decision is
 //! made from the unread list itself. One fetch runs at a time; triggers that
 //! arrive meanwhile schedule exactly one follow-up ([`Scheduler`]). Nothing
@@ -16,8 +17,10 @@
 //! **Outcomes** ([`Outcome`]): `200` updates the badge, the tray and the
 //! high-water marks; `401` waits for the next credential, then fetches once;
 //! `429` keeps the last badge until the next trigger; `403 requests_unavailable`
-//! clears the badge and hides "My requests"; a network failure or `5xx` keeps
-//! the last badge and the next trigger retries.
+//! clears the badge and hides "My requests"; a network failure, a `3xx` (no
+//! redirect is followed), a `5xx` or an answer over 1 MiB keeps the last badge
+//! and the next trigger retries. Only a connect or timeout error rebuilds the
+//! cached HTTP state. A panic in the driver is logged and it starts again.
 //!
 //! **Notices**: one OS notice per fetch in which at least one request's
 //! activity sequence passed its stored mark, never while the main window is
@@ -51,6 +54,12 @@ pub(crate) const MARKS_LOCK_FILE: &str = "requests-notified.lock";
 pub(crate) const MAX_MARKS: usize = 500;
 /// A window shown again within this long does not fetch again.
 pub(crate) const WINDOW_SHOW_DEBOUNCE: Duration = Duration::from_secs(5);
+/// A thread read asks for at most one fetch per this long.
+pub(crate) const AFTER_READ_FLOOR: Duration = Duration::from_secs(2);
+/// How long the marks lock is waited for before merging without it.
+const MARKS_LOCK_WAIT: Duration = Duration::from_secs(2);
+/// A temp file of the marks older than this is a leftover and is removed.
+const STALE_TEMP_AGE: Duration = Duration::from_secs(60);
 /// The event the main window hears after each change.
 pub(crate) const UNREAD_UPDATED_EVENT: &str = "requests-unread-updated";
 
@@ -63,21 +72,21 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 // ---- logging -------------------------------------------------------------
 
 #[cfg(test)]
-static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+thread_local! {
+    /// Each test thread sees only its own lines.
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 /// The one way this module logs. Callers pass counts and classes only.
 fn log(line: &str) {
     #[cfg(test)]
-    LOGGED
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .push(line.to_string());
+    LOGGED.with(|l| l.borrow_mut().push(line.to_string()));
     eprintln!("{line}");
 }
 
 #[cfg(test)]
 pub(crate) fn take_logged() -> Vec<String> {
-    std::mem::take(&mut *LOGGED.lock().unwrap_or_else(|p| p.into_inner()))
+    LOGGED.with(|l| std::mem::take(&mut *l.borrow_mut()))
 }
 
 // ---- shapes --------------------------------------------------------------
@@ -233,6 +242,10 @@ pub(crate) struct Scheduler {
     /// The revision the last successful fetch returned.
     last_revision: Option<String>,
     last_window_fetch: Option<Instant>,
+    /// When a thread read last started a fetch.
+    last_after_read: Option<Instant>,
+    /// A thread read inside `AFTER_READ_FLOOR`: one fetch once it passes.
+    deferred_after_read: bool,
     follow_credential: bool,
     follow_other: bool,
     follow_hint: Option<String>,
@@ -270,6 +283,13 @@ impl Scheduler {
         }
         if trigger == Trigger::WindowShown {
             self.last_window_fetch = Some(now);
+        }
+        if trigger == Trigger::AfterRead {
+            if self.after_read_floor_holds(now) {
+                self.deferred_after_read = true;
+                return false;
+            }
+            self.last_after_read = Some(now);
         }
         if self.in_flight {
             match trigger {
@@ -317,6 +337,36 @@ impl Scheduler {
         let start = start && has_credential;
         self.in_flight = start;
         start
+    }
+
+    fn after_read_floor_holds(&self, now: Instant) -> bool {
+        self.last_after_read
+            .is_some_and(|at| now.saturating_duration_since(at) < AFTER_READ_FLOOR)
+    }
+
+    /// When the deferred thread-read fetch may run, if one is waiting.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        if !self.deferred_after_read {
+            return None;
+        }
+        Some(
+            self.last_after_read
+                .map_or(Instant::now(), |at| at + AFTER_READ_FLOOR),
+        )
+    }
+
+    /// True when the deferred thread-read fetch should start now.
+    pub(crate) fn due(&mut self, now: Instant, has_credential: bool) -> bool {
+        if !self.deferred_after_read || self.in_flight || self.after_read_floor_holds(now) {
+            return false;
+        }
+        self.deferred_after_read = false;
+        if !has_credential || self.awaiting_credential {
+            return false;
+        }
+        self.last_after_read = Some(now);
+        self.in_flight = true;
+        true
     }
 }
 
@@ -477,6 +527,42 @@ pub(crate) fn write_marks_atomically(
     Ok(())
 }
 
+/// Take `file`'s advisory lock, trying for up to `wait`; never blocks longer.
+fn lock_within(file: &std::fs::File, wait: Duration) -> bool {
+    let until = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return true,
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Remove this file's temp files older than `STALE_TEMP_AGE` (a writer that
+/// stopped between create and rename). Called with the lock held.
+fn remove_stale_temp_files(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let prefix = format!("{MARKS_FILE}.tmp-");
+    for entry in entries.flatten() {
+        let stale = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(&prefix))
+            && entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > STALE_TEMP_AGE));
+        if stale && std::fs::remove_file(entry.path()).is_err() {
+            log("[helper] requests unread: an old temp file could not be removed");
+        }
+    }
+}
+
 /// Under the advisory lock: read the marks, decide, write the per-request
 /// maximum back. Returns how many requests passed their marks; zero when the
 /// marks cannot be kept, so a broken file never raises a notice per fetch.
@@ -491,14 +577,11 @@ pub(crate) fn update_marks_file(dir: &Path, scope: &str, unread: &[(String, u64)
         .write(true)
         .open(dir.join(MARKS_LOCK_FILE));
     let _lock = match lock {
-        Ok(f) => match f.lock() {
-            Ok(()) => Some(f),
-            Err(_) => {
-                log("[helper] requests unread: marks lock unavailable; merging without it");
-                None
-            }
-        },
-        Err(_) => {
+        Ok(f) if lock_within(&f, MARKS_LOCK_WAIT) => {
+            remove_stale_temp_files(dir);
+            Some(f)
+        }
+        _ => {
             log("[helper] requests unread: marks lock unavailable; merging without it");
             None
         }
@@ -617,14 +700,26 @@ fn apply_with(
 /// `GET` the unread summary with the per-person credential only. Without one
 /// nothing is sent ([`Outcome::Skipped`]): the device credential is never
 /// used here.
+#[cfg(test)]
 pub(crate) async fn fetch_unread(
     client: &reqwest::Client,
     api_url: &str,
     principal: &PrincipalToken,
 ) -> Outcome {
+    fetch_unread_reporting(client, api_url, principal).await.0
+}
+
+/// [`fetch_unread`], also telling whether it ended in a transport error
+/// (connect or timeout), as apart from any HTTP answer. Redirects are
+/// answered like any other non-200: the caller's client follows none.
+pub(crate) async fn fetch_unread_reporting(
+    client: &reqwest::Client,
+    api_url: &str,
+    principal: &PrincipalToken,
+) -> (Outcome, bool) {
     let Ok(token) = select_credential(CredentialKind::Principal, principal, || Err(String::new()))
     else {
-        return Outcome::Skipped;
+        return (Outcome::Skipped, false);
     };
     let url = format!("{}{UNREAD_PATH}", api_url.trim_end_matches('/'));
     let sent = client
@@ -636,25 +731,47 @@ pub(crate) async fn fetch_unread(
     drop(token);
     let response = match sent {
         Ok(r) => r,
-        Err(_) => {
+        Err(e) => {
             log("[helper] requests unread: network error");
-            return Outcome::Failed;
+            return (Outcome::Failed, e.is_connect() || e.is_timeout());
         }
     };
     let status = response.status().as_u16();
-    let body = match response.bytes().await {
-        Ok(b) if b.len() <= MAX_BODY_BYTES => String::from_utf8_lossy(&b).into_owned(),
-        _ => {
+    let body = match read_capped(response, MAX_BODY_BYTES).await {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(transport) => {
             log(&format!(
-                "[helper] requests unread: answer {status} unreadable"
+                "[helper] requests unread: answer {status} unreadable or too large"
             ));
-            return Outcome::Failed;
+            return (Outcome::Failed, transport);
         }
     };
     if status != 200 {
         log(&format!("[helper] requests unread: answered {status}"));
     }
-    classify(status, &body)
+    (classify(status, &body), false)
+}
+
+/// The body, at most `cap` bytes: an answer announced larger is refused
+/// before reading, and reading stops as soon as the total passes the cap.
+/// `Err(true)` is a timeout while reading.
+async fn read_capped(mut response: reqwest::Response, cap: usize) -> Result<Vec<u8>, bool> {
+    if response.content_length().is_some_and(|n| n > cap as u64) {
+        return Err(false);
+    }
+    let mut body = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(piece)) => {
+                if body.len() + piece.len() > cap {
+                    return Err(false);
+                }
+                body.extend_from_slice(&piece);
+            }
+            Ok(None) => return Ok(body),
+            Err(e) => return Err(e.is_timeout()),
+        }
+    }
 }
 
 // ---- the driver -----------------------------------------------------------
@@ -672,8 +789,20 @@ fn shown() -> std::sync::MutexGuard<'static, Shown> {
 
 /// Hand a trigger to the driver (dropped before it starts).
 pub(crate) fn trigger(trigger: Trigger) {
+    static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if let Some(tx) = SENDER.get() {
-        let _ = tx.send(trigger);
+        deliver(tx, trigger, &REPORTED);
+    }
+}
+
+/// Send `trigger`; the first one that cannot be delivered is logged.
+fn deliver(
+    tx: &tokio::sync::mpsc::UnboundedSender<Trigger>,
+    trigger: Trigger,
+    reported: &std::sync::atomic::AtomicBool,
+) {
+    if tx.send(trigger).is_err() && !reported.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        log("[helper] requests unread: a refresh request was not delivered");
     }
 }
 
@@ -688,30 +817,92 @@ pub(crate) fn start(app: &AppHandle) {
     if SENDER.set(tx).is_err() {
         return;
     }
-    tauri::async_runtime::spawn(run(app.clone(), rx));
+    let app = app.clone();
+    tauri::async_runtime::spawn(supervise(rx, has_credential, fetch_once, move |outcome| {
+        publish(app.clone(), outcome)
+    }));
 }
 
 fn has_credential() -> bool {
     crate::principal_token().state().status == PrincipalStatus::Ready
 }
 
-async fn run(app: AppHandle, mut rx: tokio::sync::mpsc::UnboundedReceiver<Trigger>) {
+/// Run the driver until the trigger channel closes. A panic inside it is
+/// logged as an outcome class and the driver starts again with a clean
+/// scheduler, so the next trigger fetches.
+pub(crate) async fn supervise<H, F, FFut, P, PFut>(
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<Trigger>,
+    has_credential: H,
+    mut fetch: F,
+    mut publish: P,
+) where
+    H: Fn() -> bool,
+    F: FnMut() -> FFut,
+    FFut: std::future::Future<Output = Outcome>,
+    P: FnMut(Outcome) -> PFut,
+    PFut: std::future::Future<Output = ()>,
+{
+    use futures_util::FutureExt;
+    loop {
+        let run =
+            std::panic::AssertUnwindSafe(drive(&mut rx, &has_credential, &mut fetch, &mut publish))
+                .catch_unwind()
+                .await;
+        match run {
+            Ok(()) => return,
+            Err(_) => {
+                log("[helper] requests unread: the refresh loop stopped unexpectedly and restarted")
+            }
+        }
+    }
+}
+
+/// One fetch at a time; triggers during a fetch go to the scheduler, which
+/// decides the one follow-up. A deferred thread-read fetch waits for its
+/// deadline. Ends when the channel closes.
+async fn drive<H, F, FFut, P, PFut>(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Trigger>,
+    has_credential: &H,
+    fetch: &mut F,
+    publish: &mut P,
+) where
+    H: Fn() -> bool,
+    F: FnMut() -> FFut,
+    FFut: std::future::Future<Output = Outcome>,
+    P: FnMut(Outcome) -> PFut,
+    PFut: std::future::Future<Output = ()>,
+{
     let mut scheduler = Scheduler::default();
-    while let Some(t) = rx.recv().await {
-        let mut go = scheduler.trigger(t, Instant::now(), has_credential());
+    loop {
+        let mut go = match scheduler.deadline() {
+            Some(at) => tokio::select! {
+                t = rx.recv() => match t {
+                    Some(t) => scheduler.trigger(t, Instant::now(), has_credential()),
+                    None => return,
+                },
+                _ = tokio::time::sleep_until(tokio::time::Instant::from_std(at)) => {
+                    scheduler.due(Instant::now(), has_credential())
+                }
+            },
+            None => match rx.recv().await {
+                Some(t) => scheduler.trigger(t, Instant::now(), has_credential()),
+                None => return,
+            },
+        };
         while go {
-            let fetch = fetch_once();
-            tokio::pin!(fetch);
+            let pending = fetch();
+            tokio::pin!(pending);
             let outcome = loop {
                 tokio::select! {
-                    outcome = &mut fetch => break outcome,
+                    outcome = &mut pending => break outcome,
                     Some(t) = rx.recv() => {
                         scheduler.trigger(t, Instant::now(), has_credential());
                     }
                 }
             };
-            publish(app.clone(), &outcome).await;
-            go = scheduler.finish(&outcome, Instant::now(), has_credential());
+            publish(outcome.clone()).await;
+            go = scheduler.finish(&outcome, Instant::now(), has_credential())
+                || scheduler.due(Instant::now(), has_credential());
         }
     }
 }
@@ -725,12 +916,13 @@ async fn fetch_once() -> Outcome {
         let lock = crate::get_http_state_lock();
         let guard = lock.lock().await;
         match guard.as_ref() {
-            Some(state) => (state.client.clone(), state.config.api_url.clone()),
+            Some(state) => (state.unread_client.clone(), state.config.api_url.clone()),
             None => return Outcome::Failed,
         }
     };
-    let outcome = fetch_unread(&client, &api_url, crate::principal_token()).await;
-    if outcome == Outcome::Failed {
+    let (outcome, transport) =
+        fetch_unread_reporting(&client, &api_url, crate::principal_token()).await;
+    if transport {
         // The agent may have moved the server: re-read agent.yaml next time.
         crate::invalidate_http_state().await;
     }
@@ -767,7 +959,7 @@ struct UnreadUpdated {
     count: u64,
 }
 
-async fn publish(app: AppHandle, outcome: &Outcome) {
+async fn publish(app: AppHandle, outcome: Outcome) {
     let dir = app.path().app_local_data_dir().ok();
     let scope = current_scope().await;
     let showing = main_window_showing(&app);

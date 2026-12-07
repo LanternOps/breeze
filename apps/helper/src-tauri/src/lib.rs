@@ -546,6 +546,8 @@ fn write_status_file(chat_active: bool) {
 
 struct HttpClientState {
     client: Client,
+    /// The same client with no redirects, for `requests_unread` (W08).
+    unread_client: Client,
     config: AgentConfigFull,
 }
 
@@ -637,6 +639,19 @@ fn start_ipc_driver() -> bool {
 /// case fall back to the bundled roots alone (the pre-#7550 behavior) rather
 /// than taking Assist offline, and log why.
 fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
+    build_client_with(cfg, reqwest::redirect::Policy::default)
+}
+
+/// [`build_client`] that follows no redirect: the unread fetch (W08) answers
+/// any 3xx as a failure and makes no second request.
+fn build_unread_client(cfg: &AgentConfigFull) -> Result<Client, String> {
+    build_client_with(cfg, reqwest::redirect::Policy::none)
+}
+
+fn build_client_with(
+    cfg: &AgentConfigFull,
+    redirect: fn() -> reqwest::redirect::Policy,
+) -> Result<Client, String> {
     let identity = match (&cfg.mtls_cert_pem, &cfg.mtls_key_pem) {
         (Some(cert_pem), Some(key_pem)) => {
             // reqwest Identity expects PEM with both cert and key concatenated.
@@ -652,7 +667,8 @@ fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
     let builder = |native_roots: bool| {
         let mut b = Client::builder()
             .use_rustls_tls()
-            .tls_built_in_native_certs(native_roots);
+            .tls_built_in_native_certs(native_roots)
+            .redirect(redirect());
         if let Some(identity) = identity.clone() {
             b = b.identity(identity);
         }
@@ -717,8 +733,10 @@ async fn ensure_http_state() -> Result<(), String> {
     if guard.is_none() {
         let cfg = load_agent_config_full()?;
         let client = build_client(&cfg)?;
+        let unread_client = build_unread_client(&cfg)?;
         *guard = Some(HttpClientState {
             client,
+            unread_client,
             config: cfg,
         });
     }

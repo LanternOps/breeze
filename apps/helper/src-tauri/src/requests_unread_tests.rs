@@ -185,7 +185,7 @@ fn triggers_during_a_fetch_coalesce_into_one_follow_up() {
     );
     assert!(!s.finish(&fetched(Some(REV_1)), t0, true), "and no more");
     assert!(
-        s.trigger(Trigger::AfterRead, t0, true),
+        s.trigger(Trigger::AfterRead, t0 + AFTER_READ_FLOOR, true),
         "idle again: the next trigger starts"
     );
 }
@@ -1011,4 +1011,402 @@ fn the_window_and_frontend_triggers_are_wired() {
     let menu = &lib[lib.find("\"my_requests\" =>").expect("its own arm")..];
     let menu = &menu[..menu.find("show_window(").unwrap()];
     assert!(menu.contains("SHOW_REQUESTS_EVENT"), "{menu}");
+}
+
+// ---- hardening (W08 follow-up) --------------------------------------------
+
+/// A server that answers every request with `raw` (a whole HTTP response),
+/// recording each request line, and how many bytes of the answer it wrote.
+async fn raw_server(raw: Vec<u8>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match sock.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+            }
+            log.lock().unwrap().push(
+                String::from_utf8_lossy(&buf)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string(),
+            );
+            let _ = sock.write_all(&raw).await;
+        }
+    });
+    (format!("http://{addr}"), seen)
+}
+
+fn live_principal() -> crate::ipc::token::PrincipalToken {
+    let p = crate::ipc::token::PrincipalToken::new();
+    p.set("brz_p_live".into(), "2999-01-01T00:00:00Z", "Dana".into());
+    p
+}
+
+#[tokio::test]
+async fn an_answer_larger_than_the_cap_is_refused() {
+    let client = reqwest::Client::new();
+    // Announced too large: refused from the header, before any read.
+    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", MAX_BODY_BYTES + 1);
+    let (api, _) = raw_server(head.into_bytes()).await;
+    let (outcome, transport) = fetch_unread_reporting(&client, &api, &live_principal()).await;
+    assert_eq!((outcome, transport), (Outcome::Failed, false));
+    // Not announced (chunked): reading stops once the total passes the cap.
+    let mut raw = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".to_vec();
+    let piece = vec![b' '; 64 * 1024];
+    for _ in 0..(MAX_BODY_BYTES / piece.len() + 2) {
+        raw.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
+        raw.extend_from_slice(&piece);
+        raw.extend_from_slice(b"\r\n");
+    }
+    raw.extend_from_slice(b"0\r\n\r\n");
+    let (api, _) = raw_server(raw).await;
+    let (outcome, transport) = fetch_unread_reporting(&client, &api, &live_principal()).await;
+    assert_eq!((outcome, transport), (Outcome::Failed, false));
+    // The reader stops at the cap rather than buffering the whole answer.
+    let src = include_str!("requests_unread.rs");
+    let body = &src[src.find("async fn read_capped(").expect("a capped reader")..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(
+        body.contains("content_length()")
+            && body.contains(".chunk()")
+            && !body.contains(".bytes()"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_at_the_cap_is_read() {
+    let mut json = String::from(r#"{"count":0,"open":0,"unread":[]}"#);
+    json.push_str(&" ".repeat(MAX_BODY_BYTES - json.len()));
+    let raw = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}", json.len());
+    let (api, _) = raw_server(raw.into_bytes()).await;
+    let (outcome, _) =
+        fetch_unread_reporting(&reqwest::Client::new(), &api, &live_principal()).await;
+    assert!(matches!(outcome, Outcome::Fetched(_)), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn a_redirect_is_not_followed_and_fails() {
+    let (api, seen) = raw_server(Vec::new()).await;
+    let raw = format!("HTTP/1.1 302 Found\r\nLocation: {api}/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    let (api, seen_302) = raw_server(raw.into_bytes()).await;
+    drop(seen);
+    let cfg = crate::AgentConfigFull {
+        api_url: api.clone(),
+        file_token: None,
+        agent_id: "agent".to_string(),
+        mtls_cert_pem: None,
+        mtls_key_pem: None,
+    };
+    let client = crate::build_unread_client(&cfg).expect("the unread client builds");
+    let (outcome, transport) = fetch_unread_reporting(&client, &api, &live_principal()).await;
+    assert_eq!((outcome, transport), (Outcome::Failed, false));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(seen_302.lock().unwrap().len(), 1, "no second request");
+    // Production fetches with that client.
+    let src = include_str!("requests_unread.rs");
+    let once = &src[src.find("async fn fetch_once(").unwrap()..];
+    let once = &once[..once.find("\n}\n").unwrap()];
+    assert!(once.contains("state.unread_client.clone()"), "{once}");
+    let lib = include_str!("lib.rs")
+        .split("\nmod tests {")
+        .next()
+        .unwrap();
+    let build = &lib[lib.find("fn build_unread_client(").unwrap()..];
+    let build = &build[..build.find("\n}\n").unwrap()];
+    assert!(build.contains("redirect::Policy::none)"), "{build}");
+}
+
+#[tokio::test]
+async fn only_a_transport_error_rebuilds_the_http_state() {
+    let client = reqwest::Client::new();
+    for (status, body) in [(500u16, ""), (404, ""), (200, "not json")] {
+        let raw = format!(
+            "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (api, _) = raw_server(raw.into_bytes()).await;
+        let (outcome, transport) = fetch_unread_reporting(&client, &api, &live_principal()).await;
+        assert_eq!((outcome, transport), (Outcome::Failed, false), "{status}");
+    }
+    let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let (outcome, transport) =
+        fetch_unread_reporting(&client, &format!("http://{closed}"), &live_principal()).await;
+    assert_eq!((outcome, transport), (Outcome::Failed, true));
+    let src = include_str!("requests_unread.rs");
+    let once = &src[src.find("async fn fetch_once(").unwrap()..];
+    let once = &once[..once.find("\n}\n").unwrap()];
+    assert!(
+        once.contains("if transport {") && !once.contains("== Outcome::Failed"),
+        "{once}"
+    );
+}
+
+#[test]
+fn after_read_fetches_at_most_once_per_two_seconds() {
+    let t0 = Instant::now();
+    let mut s = Scheduler::default();
+    let mut fetches = 0;
+    for _ in 0..100 {
+        if s.trigger(Trigger::AfterRead, t0, true) {
+            fetches += 1;
+        }
+    }
+    if s.finish(&fetched(None), t0, true) || s.due(t0, true) {
+        fetches += 1;
+    }
+    assert_eq!(fetches, 1, "inside the floor nothing more starts");
+    assert_eq!(
+        s.deadline(),
+        Some(t0 + AFTER_READ_FLOOR),
+        "one deferred fetch waits for the floor"
+    );
+    assert!(!s.due(t0 + Duration::from_millis(1_999), true));
+    assert!(s.due(t0 + AFTER_READ_FLOOR, true), "then exactly one more");
+    fetches += 1;
+    assert!(!s.finish(&fetched(None), t0 + AFTER_READ_FLOOR, true));
+    assert!(!s.due(t0 + Duration::from_secs(10), true));
+    assert_eq!(s.deadline(), None);
+    assert_eq!(fetches, 2);
+    // Outside the floor, an AfterRead starts at once again.
+    assert!(s.trigger(Trigger::AfterRead, t0 + Duration::from_secs(10), true));
+}
+
+#[test]
+fn a_deferred_after_read_is_dropped_without_a_credential() {
+    let t0 = Instant::now();
+    let mut s = Scheduler::default();
+    assert!(s.trigger(Trigger::AfterRead, t0, true));
+    assert!(!s.finish(&fetched(None), t0, true));
+    assert!(!s.trigger(Trigger::AfterRead, t0, true));
+    assert!(!s.due(t0 + AFTER_READ_FLOOR, false));
+    assert_eq!(s.deadline(), None);
+}
+
+#[test]
+fn a_held_marks_lock_delays_at_most_about_two_seconds() {
+    let dir = scratch("held-lock");
+    let scope = marks_scope("agent-1", "account-1");
+    update_marks_file(&dir, &scope, &unread(&[(ID_A, 5)]));
+    let holder = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.join(MARKS_LOCK_FILE))
+        .unwrap();
+    holder.lock().unwrap();
+    take_logged();
+    let started = Instant::now();
+    assert_eq!(
+        update_marks_file(&dir, &scope, &unread(&[(ID_A, 6)])),
+        1,
+        "merged without the lock"
+    );
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_millis(1_500) && waited < Duration::from_secs(4),
+        "{waited:?}"
+    );
+    assert!(take_logged()
+        .iter()
+        .any(|l| l.contains("marks lock unavailable")));
+    drop(holder);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn stale_temp_files_are_removed_under_the_lock() {
+    let dir = scratch("stale-tmp");
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = dir.join(format!("{MARKS_FILE}.tmp-1-2-3"));
+    let fresh = dir.join(format!("{MARKS_FILE}.tmp-4-5-6"));
+    let other = dir.join("unrelated.tmp-1");
+    for p in [&old, &fresh, &other] {
+        std::fs::write(p, b"x").unwrap();
+    }
+    let two_minutes_ago = std::time::SystemTime::now() - Duration::from_secs(120);
+    for p in [&old, &other] {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(two_minutes_ago)
+            .unwrap();
+    }
+    update_marks_file(
+        &dir,
+        &marks_scope("agent-1", "account-1"),
+        &unread(&[(ID_A, 5)]),
+    );
+    assert!(!old.exists(), "an old temp file is removed");
+    assert!(
+        fresh.exists(),
+        "a recent one may belong to a writer in progress"
+    );
+    assert!(other.exists(), "only this file's temp files");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn unread_keeps_at_most_200_entries() {
+    let entries: Vec<String> = (0..250)
+        .map(|i| {
+            format!(
+                r#"{{"id":"0b9f3c1e-0000-4000-8000-{i:012}","activitySeq":"{}"}}"#,
+                i + 1
+            )
+        })
+        .collect();
+    let body = format!(
+        r#"{{"count":250,"open":1,"unread":[{}]}}"#,
+        entries.join(",")
+    );
+    let u = parse_unread(&body).unwrap();
+    assert_eq!(u.count, 250, "the count is the true count");
+    assert_eq!(u.unread.len(), 200);
+    assert_eq!(u.unread[199].1, 200, "the first 200, in the server's order");
+}
+
+#[test]
+fn activity_seq_accepts_digits_only() {
+    // Digits only: no sign, no spaces, not empty. Leading zeros are accepted
+    // as the same number ("05" is 5): the value, not the spelling, is compared.
+    let parse = |seq: &str| {
+        let body =
+            format!(r#"{{"count":1,"open":1,"unread":[{{"id":"{ID_A}","activitySeq":"{seq}"}}]}}"#);
+        parse_unread(&body).unwrap().unread.first().map(|(_, s)| *s)
+    };
+    for bad in ["+5", " 5", "5 ", "", "-0", "5.0", "٥"] {
+        assert_eq!(parse(bad), None, "{bad:?}");
+    }
+    assert_eq!(parse("05"), Some(5));
+    assert_eq!(parse("0"), Some(0));
+}
+
+// ---- the driver ---------------------------------------------------------------
+
+#[tokio::test]
+async fn the_driver_runs_one_fetch_and_one_follow_up_for_triggers_during_a_slow_fetch() {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let fetches = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (r, e, f) = (release.clone(), events.clone(), fetches.clone());
+    let fetch = move || {
+        let (r, e, f) = (r.clone(), e.clone(), f.clone());
+        async move {
+            let n = f.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            e.lock().unwrap().push(format!("fetch {n}"));
+            if n == 1 {
+                r.notified().await;
+            }
+            Outcome::Fetched(summary(n as u64, 0, None, &[]))
+        }
+    };
+    let e2 = events.clone();
+    let publish = move |o: Outcome| {
+        let e = e2.clone();
+        async move {
+            if let Outcome::Fetched(u) = o {
+                e.lock().unwrap().push(format!("publish {}", u.count));
+            }
+        }
+    };
+    let driver = tokio::spawn(supervise(rx, || true, fetch, publish));
+    tx.send(Trigger::Credential).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    for _ in 0..20 {
+        tx.send(Trigger::Hint(REV_1.into())).unwrap();
+        tx.send(Trigger::WindowShown).unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    release.notify_one();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(2), driver)
+        .await
+        .expect("the loop ends when the channel closes")
+        .unwrap();
+    assert_eq!(fetches.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec!["fetch 1", "publish 1", "fetch 2", "publish 2"]
+    );
+}
+
+#[tokio::test]
+async fn the_driver_restarts_after_a_panic_and_fetches_on_the_next_trigger() {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let published = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u64>::new()));
+    let c = calls.clone();
+    let fetch = move || {
+        let c = c.clone();
+        async move {
+            if c.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                panic!("injected");
+            }
+            Outcome::Fetched(summary(7, 0, None, &[]))
+        }
+    };
+    let p = published.clone();
+    let publish = move |o: Outcome| {
+        let p = p.clone();
+        async move {
+            if let Outcome::Fetched(u) = o {
+                p.lock().unwrap().push(u.count);
+            }
+        }
+    };
+    take_logged();
+    let driver = tokio::spawn(supervise(rx, || true, fetch, publish));
+    tx.send(Trigger::AfterRead).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tx.send(Trigger::Credential).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(2), driver)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        *published.lock().unwrap(),
+        vec![7],
+        "the fetch after the restart works"
+    );
+    let logged = take_logged();
+    let restarts: Vec<_> = logged.iter().filter(|l| l.contains("restarted")).collect();
+    assert_eq!(restarts.len(), 1, "{logged:?}");
+    assert!(
+        !restarts[0].contains("injected"),
+        "no panic payload in the log"
+    );
+}
+
+#[test]
+fn an_undeliverable_trigger_is_logged_once() {
+    take_logged();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Trigger>();
+    drop(rx);
+    let reported = std::sync::atomic::AtomicBool::new(false);
+    for _ in 0..3 {
+        deliver(&tx, Trigger::AfterRead, &reported);
+    }
+    let lines: Vec<_> = take_logged()
+        .into_iter()
+        .filter(|l| l.contains("not delivered"))
+        .collect();
+    assert_eq!(lines.len(), 1);
 }
