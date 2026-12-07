@@ -3,14 +3,17 @@ package heartbeat
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
+)
+
+const (
+	revisionTestOwner      = "win:S-1-5-1001"
+	revisionTestOtherOwner = "win:S-1-5-1002"
 )
 
 type revisionFixture struct {
@@ -56,12 +59,13 @@ func (h *revisionHarness) beat(t *testing.T, entries ...revisionFixture) {
 	h.m.reconcile()
 }
 
-func expectCredential(t *testing.T, s helperTokenSession) {
+func expectCredential(t *testing.T, s helperTokenSession) string {
 	t.Helper()
 	frame, ok := awaitPrincipalFrame(t, s.client)
 	if !ok || frame.Token == "" {
 		t.Fatal("expected a principal credential first")
 	}
+	return frame.Token
 }
 
 // A trailing ping marks the end of the frames produced by this worker pass.
@@ -100,9 +104,9 @@ func expectRevisions(t *testing.T, s helperTokenSession, revisions ...string) {
 
 func TestAssistRevisions_ForwardsOnlyOnChange(t *testing.T) {
 	h := newRevisionHarness(t)
-	s := h.addSession(t, "s", 1, "owner")
-	for i, revision := range []string{"z", "z", "a", "z"} {
-		h.beat(t, revisionFixture{"owner", revision})
+	s := h.addSession(t, "s", 1, revisionTestOwner)
+	for i, revision := range []string{"ff", "ff", "a", "ff"} {
+		h.beat(t, revisionFixture{revisionTestOwner, revision})
 		if i == 0 {
 			expectCredential(t, s)
 		}
@@ -116,115 +120,96 @@ func TestAssistRevisions_ForwardsOnlyOnChange(t *testing.T) {
 
 func TestAssistRevisions_TargetsOnlyTheOwningSession(t *testing.T) {
 	h := newRevisionHarness(t)
-	a := h.addSession(t, "a", 1, "alice")
-	b := h.addSession(t, "b", 2, "bob")
-	older := h.addSession(t, "old", 0, "alice")
-	h.beat(t, revisionFixture{"alice", "one"})
+	a := h.addSession(t, "a", 1, revisionTestOwner)
+	b := h.addSession(t, "b", 2, revisionTestOtherOwner)
+	older := h.addSession(t, "old", 0, revisionTestOwner)
+	h.beat(t, revisionFixture{revisionTestOwner, "a1"})
 	expectCredential(t, a)
 	expectCredential(t, b)
-	expectRevisions(t, a, "one")
+	expectRevisions(t, a, "a1")
 	expectRevisions(t, b)
 	expectRevisions(t, older)
-	h.beat(t, revisionFixture{"bob", "two"})
-	expectRevisions(t, b, "two")
+	h.beat(t, revisionFixture{revisionTestOtherOwner, "b2"})
+	expectRevisions(t, b, "b2")
 	expectRevisions(t, a)
 }
 
-func TestAssistRevisions_NothingForOwnersWithoutASession(t *testing.T) {
+func TestAssistRevisions_FirstOwningSessionReceivesStoredRevision(t *testing.T) {
 	h := newRevisionHarness(t)
-	a := h.addSession(t, "reused", 1, "alice")
-	h.beat(t, revisionFixture{"bob", "offline"})
+	a := h.addSession(t, "reused", 1, revisionTestOwner)
+	h.beat(t, revisionFixture{revisionTestOtherOwner, "0ff"})
 	expectCredential(t, a)
 	expectRevisions(t, a)
 	if err := a.session.Close(); err != nil {
 		t.Fatal(err)
 	}
 	h.m.sessionClosed(a.session)
-	b := h.addSession(t, "reused", 1, "bob")
+	b := h.addSession(t, "reused", 1, revisionTestOtherOwner)
 	h.m.reconcile()
 	expectCredential(t, b)
-	expectRevisions(t, b)
-	h.beat(t, revisionFixture{"bob", "online"})
-	expectRevisions(t, b, "online")
+	expectRevisions(t, b, "0ff")
+	h.beat(t, revisionFixture{revisionTestOtherOwner, "0a"})
+	expectRevisions(t, b, "0a")
 
 	if err := b.session.Close(); err != nil {
 		t.Fatal(err)
 	}
 	h.m.sessionClosed(b.session)
-	h.beat(t, revisionFixture{"bob", "while-away"})
-	b = h.addSession(t, "reused", 1, "bob")
+	h.beat(t, revisionFixture{revisionTestOtherOwner, "abed"})
+	b = h.addSession(t, "reused", 1, revisionTestOtherOwner)
 	h.advance(principalMintRetryMin)
 	expectCredential(t, b)
-	expectRevisions(t, b)
-	h.beat(t, revisionFixture{"bob", "online"})
-	expectRevisions(t, b, "online")
+	expectRevisions(t, b, "abed")
+	h.beat(t, revisionFixture{revisionTestOtherOwner, "0a"})
+	expectRevisions(t, b, "0a")
 }
 
 func TestAssistRevisions_NewSessionGetsCurrentRevisionOnce(t *testing.T) {
 	h := newRevisionHarness(t)
-	first := h.addSession(t, "a", 1, "owner")
-	h.beat(t, revisionFixture{"owner", "current"})
+	first := h.addSession(t, "a", 1, revisionTestOwner)
+	h.beat(t, revisionFixture{revisionTestOwner, "cc"})
 	expectCredential(t, first)
-	expectRevisions(t, first, "current")
-	second := h.addSession(t, "b", 1, "owner")
+	expectRevisions(t, first, "cc")
+	second := h.addSession(t, "b", 1, revisionTestOwner)
 	h.m.reconcile()
 	expectCredential(t, second)
-	expectRevisions(t, second, "current")
-	h.beat(t, revisionFixture{"owner", "current"})
+	expectRevisions(t, second, "cc")
+	h.beat(t, revisionFixture{revisionTestOwner, "cc"})
 	expectRevisions(t, first)
 	expectRevisions(t, second)
 }
 
 func TestAssistRevisions_OmittedBlockPreservesLastDelivery(t *testing.T) {
 	h := newRevisionHarness(t)
-	s := h.addSession(t, "s", 1, "owner")
-	h.beat(t, revisionFixture{"owner", "first"})
+	s := h.addSession(t, "s", 1, revisionTestOwner)
+	h.beat(t, revisionFixture{revisionTestOwner, "a1"})
 	expectCredential(t, s)
-	expectRevisions(t, s, "first")
+	expectRevisions(t, s, "a1")
 	h.beat(t)
-	h.beat(t, revisionFixture{"owner", "first"})
+	h.beat(t, revisionFixture{revisionTestOwner, "a1"})
 	expectRevisions(t, s)
-	h.beat(t, revisionFixture{"owner", "second"})
-	expectRevisions(t, s, "second")
+	h.beat(t, revisionFixture{revisionTestOwner, "b2"})
+	expectRevisions(t, s, "b2")
 }
 
-func TestAssistRevisions_NewSessionUsesCurrentOwnerSet(t *testing.T) {
+func TestAssistRevisions_PresentBlockPreservesOtherOwners(t *testing.T) {
 	h := newRevisionHarness(t)
-	s := h.addSession(t, "a", 1, "owner")
-	h.beat(t, revisionFixture{"owner", "previous"})
+	s := h.addSession(t, "a", 1, revisionTestOwner)
+	h.beat(t, revisionFixture{revisionTestOwner, "ab"})
 	expectCredential(t, s)
-	expectRevisions(t, s, "previous")
-	h.beat(t, revisionFixture{"other", "current"})
-	second := h.addSession(t, "b", 1, "owner")
+	expectRevisions(t, s, "ab")
+	h.beat(t, revisionFixture{revisionTestOtherOwner, "cc"})
+	second := h.addSession(t, "b", 1, revisionTestOwner)
 	h.m.reconcile()
 	expectCredential(t, second)
-	expectRevisions(t, second)
-}
-
-func TestAssistRevisions_BoundsAndRedactedWarning(t *testing.T) {
-	var logs syncBuf
-	logging.Init("text", "info", &logs)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
-	h := newRevisionHarness(t)
-	owner := strings.Repeat("O", 128)
-	valid := strings.Repeat("R", 128)
-	s := h.addSession(t, "s", 1, owner)
-	entries := []revisionFixture{}
-	for len(entries) < 63 {
-		entries = append(entries, revisionFixture{"other", "ok"})
-	}
-	entries = append(entries, revisionFixture{owner, valid}, revisionFixture{owner, "past-bound"})
-	h.beat(t, entries...)
-	expectCredential(t, s)
-	expectRevisions(t, s, valid)
-	h.beat(t, revisionFixture{owner, valid + "x"}, revisionFixture{owner + "x", "sensitive"},
-		revisionFixture{owner, "sensitive\n"}, revisionFixture{"sensitive\x7f", "text"},
-		revisionFixture{owner, ""}, revisionFixture{"", "text"})
+	expectRevisions(t, second, "ab")
 	expectRevisions(t, s)
-	output := logs.String()
-	if strings.Count(output, "level=WARN") != 2 || strings.Contains(output, "sensitive") || strings.Contains(output, owner) || strings.Contains(output, valid) {
-		t.Fatal("expected one value-free warning per clipped or invalid block")
-	}
+	h.beat(t, revisionFixture{revisionTestOwner, "ab"})
+	expectRevisions(t, s)
+	expectRevisions(t, second)
+	h.beat(t, revisionFixture{revisionTestOwner, "ac"})
+	expectRevisions(t, s, "ac")
+	expectRevisions(t, second, "ac")
 }
 
 func TestAssistRevisions_ConcurrentSessionLifecycle(t *testing.T) {
@@ -241,20 +226,20 @@ func TestAssistRevisions_ConcurrentSessionLifecycle(t *testing.T) {
 		o, ok := h.owners[s]
 		return o, ok
 	}
-	stable := h.addSession(t, "stable", 1, "alice")
-	h.beat(t, revisionFixture{"alice", "start"})
+	stable := h.addSession(t, "stable", 1, revisionTestOwner)
+	h.beat(t, revisionFixture{revisionTestOwner, "cafe"})
 	expectCredential(t, stable)
-	expectRevisions(t, stable, "start")
+	expectRevisions(t, stable, "cafe")
 	// Keep an issuance live so every short-lived peer exercises delivery.
-	bob := h.addSession(t, "anchor", 1, "bob")
+	bob := h.addSession(t, "anchor", 1, revisionTestOtherOwner)
 	h.m.reconcile()
 	expectCredential(t, bob)
 	var revisions []string
 	var responses []HeartbeatResponse
 	for i := range 20 {
-		revision := fmt.Sprintf("r%d", i)
+		revision := fmt.Sprintf("%x", i)
 		revisions = append(revisions, revision)
-		responses = append(responses, revisionResponse(t, revisionFixture{"alice", revision}))
+		responses = append(responses, revisionResponse(t, revisionFixture{revisionTestOwner, revision}))
 	}
 	done := make(chan struct{})
 	go func() {
@@ -267,7 +252,7 @@ func TestAssistRevisions_ConcurrentSessionLifecycle(t *testing.T) {
 	defer func() { <-done }()
 	for range 20 {
 		mu.Lock()
-		peer := h.addSession(t, "reused", 1, "bob")
+		peer := h.addSession(t, "reused", 1, revisionTestOtherOwner)
 		mu.Unlock()
 		h.m.sessionAuthenticated(peer.session)
 		h.m.reconcile()

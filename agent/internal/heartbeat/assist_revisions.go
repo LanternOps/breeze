@@ -3,73 +3,119 @@ package heartbeat
 import (
 	"bytes"
 	"encoding/json"
-	"unicode"
+	"regexp"
+	"slices"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 )
 
 const maxAssistRevisionEntries = 64
 
-func validAssistRevisionField(s string) bool {
-	if len(s) == 0 || len(s) > 128 {
-		return false
-	}
-	for _, r := range s {
-		if !unicode.IsPrint(r) {
-			return false
-		}
-	}
-	return true
+// The three account-key formats use hex, the win/mac/lin prefixes, SID's S,
+// colons and hyphens. Preserve the exact spelling used for the account binding.
+var assistRevisionOwnerKey = regexp.MustCompile(`^[0-9A-Fa-fSilmnw:-]{1,128}$`)
+var assistRevisionDigest = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
+
+type assistRevision struct {
+	OwnerKey string
+	Revision string
 }
 
-type assistRevisionBlock struct {
-	byOwner  map[string]string
-	complete bool
-}
-
-// A complete snapshot also identifies owners whose last request was removed.
-func (b *assistRevisionBlock) update(l *principalLease) {
-	if revision, present := b.byOwner[l.owner.key]; present || b.complete {
-		l.revision = revision
+func readAssistRevision(dec *json.Decoder) (assistRevision, bool) {
+	// Validate each field's final JSON value when an object repeats a key.
+	var fields struct {
+		OwnerKey json.RawMessage `json:"ownerKey"`
+		Revision json.RawMessage `json:"revision"`
 	}
+	var entry assistRevision
+	valid := dec.Decode(&fields) == nil &&
+		json.Unmarshal(fields.OwnerKey, &entry.OwnerKey) == nil && assistRevisionOwnerKey.MatchString(entry.OwnerKey) &&
+		json.Unmarshal(fields.Revision, &entry.Revision) == nil && assistRevisionDigest.MatchString(entry.Revision)
+	return entry, valid
 }
 
-// Decode at most the first 64 entries. The optional block has its own
-// validation so the rest of the heartbeat can be processed independently.
-func decodeAssistRevisions(raw json.RawMessage) assistRevisionBlock {
+// Keep the server's newest-first order and the last digest supplied for an owner.
+func decodeAssistRevisions(raw json.RawMessage) (entries []assistRevision, warn bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil, false
+	}
+	if raw[0] != '[' || !json.Valid(raw) {
+		return nil, true
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	if token, err := dec.Token(); err != nil || token != json.Delim('[') {
-		return assistRevisionBlock{}
+	if _, err := dec.Token(); err != nil {
+		return nil, true
 	}
-	revisions := make(map[string]string)
-	valid := true
+	positions := make(map[string]int)
 	for i := 0; i < maxAssistRevisionEntries && dec.More(); i++ {
-		var entry struct {
-			OwnerKey string `json:"ownerKey"`
-			Revision string `json:"revision"`
-		}
-		if err := dec.Decode(&entry); err != nil || !validAssistRevisionField(entry.OwnerKey) || !validAssistRevisionField(entry.Revision) {
-			valid = false
+		entry, ok := readAssistRevision(dec)
+		if !ok {
+			warn = true
 			continue
 		}
-		revisions[entry.OwnerKey] = entry.Revision
+		if pos, ok := positions[entry.OwnerKey]; ok {
+			entries[pos] = entry
+		} else {
+			positions[entry.OwnerKey] = len(entries)
+			entries = append(entries, entry)
+		}
 	}
-	return assistRevisionBlock{byOwner: revisions, complete: valid && !dec.More()}
+	return entries, warn || dec.More()
 }
 
 func (m *principalTokenManager) applyAssistRevisions(raw json.RawMessage) {
 	if m == nil || len(raw) == 0 {
 		return
 	}
-	block := decodeAssistRevisions(raw)
-	if !block.complete {
-		log.Warn("Assist request revisions exceeded limits or contained invalid entries")
-		if len(block.byOwner) == 0 {
-			return
+	entries, invalid := decodeAssistRevisions(raw)
+	if len(entries) == 0 && !invalid {
+		return
+	}
+
+	m.mu.Lock()
+	warn := false
+	if invalid {
+		now := m.now()
+		if !now.Before(m.nextRevisionWarning) {
+			m.nextRevisionWarning = now.Add(10 * time.Minute)
+			warn = true
 		}
 	}
-	m.syncConnections(&block)
-	m.poke()
+	record := m.mintAllowed && len(entries) > 0
+	if record {
+		for _, entry := range slices.Backward(entries) {
+			m.recordRevisionLocked(entry)
+		}
+	}
+	m.mu.Unlock()
+	if warn {
+		log.Warn("Assist request revisions exceeded limits or contained invalid entries")
+	}
+	if record {
+		m.poke()
+	}
+}
+
+// revisionOwners orders the bounded cache from oldest update to newest.
+func (m *principalTokenManager) recordRevisionLocked(entry assistRevision) {
+	if pos := slices.Index(m.revisionOwners, entry.OwnerKey); pos >= 0 {
+		m.revisionOwners = slices.Delete(m.revisionOwners, pos, pos+1)
+	} else if len(m.revisionOwners) == maxAssistRevisionEntries {
+		delete(m.latestRevisions, m.revisionOwners[0])
+		m.revisionOwners = slices.Delete(m.revisionOwners, 0, 1)
+	}
+	m.latestRevisions[entry.OwnerKey] = entry.Revision
+	m.revisionOwners = append(m.revisionOwners, entry.OwnerKey)
+}
+
+func (m *principalTokenManager) updateLeaseRevisionLocked(l *principalLease) {
+	if l != nil {
+		if revision, ok := m.latestRevisions[l.owner.key]; ok {
+			l.revision = revision
+		}
+	}
 }
 
 // Called with c.delivery held. The credential frame and revision frame share
@@ -77,7 +123,7 @@ func (m *principalTokenManager) applyAssistRevisions(raw json.RawMessage) {
 func (m *principalTokenManager) forwardAssistRevision(c *principalConnection) {
 	m.mu.Lock()
 	l := c.lease
-	if l == nil || l.revision == "" || l.revision == c.lastRevision || !m.mintAllowed ||
+	if l == nil || l.inflight || l.revision == "" || l.revision == c.lastRevision || !m.mintAllowed ||
 		c.delivered == "" || c.delivered != l.issuance || !m.now().Before(l.expiresAt) || !eligibleForPrincipalToken(c.session) {
 		m.mu.Unlock()
 		return

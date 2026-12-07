@@ -57,6 +57,9 @@ type principalTokenManager struct {
 	generation           uint64
 	connections          map[*sessionbroker.Session]*principalConnection
 	leases               map[string]*principalLease
+	latestRevisions      map[string]string
+	revisionOwners       []string
+	nextRevisionWarning  time.Time
 	attempts             []time.Time
 	ownerStates          map[string]*principalOwnerState
 	// Retirements are registered under the same lock that forgets the token.
@@ -70,10 +73,11 @@ func newPrincipalTokenManager(api principalTokenAPI, sessions func() []*sessionb
 		api: api, sessions: sessions, owner: owner, now: time.Now,
 		async: func(f func()) { go f() }, wake: make(chan struct{}, 1),
 		ctx: ctx, cancel: cancel,
-		connections: make(map[*sessionbroker.Session]*principalConnection),
-		leases:      make(map[string]*principalLease),
-		ownerStates: make(map[string]*principalOwnerState),
-		revokes:     make(map[string]bool),
+		connections:     make(map[*sessionbroker.Session]*principalConnection),
+		leases:          make(map[string]*principalLease),
+		latestRevisions: make(map[string]string),
+		ownerStates:     make(map[string]*principalOwnerState),
+		revokes:         make(map[string]bool),
 	}
 }
 
@@ -99,6 +103,8 @@ func (m *principalTokenManager) setMintAllowedLocked(allowed bool) {
 	m.generation++
 	m.mintAllowed = allowed
 	if !allowed {
+		clear(m.latestRevisions)
+		m.revisionOwners = nil
 		for _, l := range m.leases {
 			m.retireLocked(l)
 			l.revision = ""
@@ -183,7 +189,7 @@ func (m *principalTokenManager) sessionClosed(s *sessionbroker.Session) {
 // Synchronize membership and clear expired frames before scheduling one
 // request per owner. The worker rechecks the budget immediately before HTTP.
 func (m *principalTokenManager) reconcile() {
-	m.syncConnections(nil)
+	m.syncConnections()
 	m.mu.Lock()
 	var due []*principalLease
 	generation := m.generation
@@ -212,7 +218,7 @@ func (m *principalTokenManager) reconcile() {
 	m.flushRevokes()
 }
 
-func (m *principalTokenManager) syncConnections(revisions *assistRevisionBlock) {
+func (m *principalTokenManager) syncConnections() {
 	for _, s := range m.sessions() {
 		if !eligibleForPrincipalToken(s) {
 			continue
@@ -223,20 +229,14 @@ func (m *principalTokenManager) syncConnections(revisions *assistRevisionBlock) 
 			c = &principalConnection{session: s}
 			m.connections[s] = c
 		}
-		// The heartbeat records the latest revision under the membership lock.
-		// A fresh connection takes the usual binding path first.
-		if revisions != nil && c != nil && c.lease != nil {
-			if m.mintAllowed && !s.IsClosed() {
-				revisions.update(c.lease)
-			}
-			m.mu.Unlock()
-			continue
+		if c != nil {
+			m.updateLeaseRevisionLocked(c.lease)
 		}
 		quiet := c != nil && c.lease != nil && c.lease.token != nil && c.delivered == c.lease.issuance &&
 			(c.lease.revision == "" || c.lastRevision == c.lease.revision) && m.now().Before(c.lease.refreshAt)
 		m.mu.Unlock()
 		if c != nil && !quiet {
-			m.syncConnection(c, revisions)
+			m.syncConnection(c)
 		}
 	}
 }
@@ -245,7 +245,7 @@ func (m *principalTokenManager) syncConnections(revisions *assistRevisionBlock) 
 // before copying an owner credential into its frame. It serializes writes
 // for that connection, including clears, without holding the manager lock
 // across directory, file or IPC operations.
-func (m *principalTokenManager) syncConnection(c *principalConnection, revisions *assistRevisionBlock) {
+func (m *principalTokenManager) syncConnection(c *principalConnection) {
 	c.delivery.Lock()
 	defer c.delivery.Unlock()
 	s := c.session
@@ -277,11 +277,7 @@ func (m *principalTokenManager) syncConnection(c *principalConnection, revisions
 		l.members[c] = true
 	}
 	l := c.lease
-	if revisions != nil && valid {
-		revisions.update(l)
-		m.mu.Unlock()
-		return
-	}
+	m.updateLeaseRevisionLocked(l)
 	if l != nil && l.token != nil && !m.now().Before(l.expiresAt) {
 		m.retireLocked(l)
 	}
@@ -376,7 +372,7 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 		members = leaseMembers(l)
 		m.mu.Unlock()
 		for _, c := range members {
-			m.syncConnection(c, nil)
+			m.syncConnection(c)
 		}
 		m.flushRevokes()
 		return
@@ -431,7 +427,7 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 	members = leaseMembers(l)
 	m.mu.Unlock()
 	for _, c := range members {
-		m.syncConnection(c, nil)
+		m.syncConnection(c)
 	}
 	m.flushRevokes()
 }
@@ -497,11 +493,7 @@ func (m *principalTokenManager) shutdown(parent context.Context) {
 	defer cancel()
 	m.mu.Lock()
 	m.stopped = true
-	m.mintAllowed = false
-	m.generation++
-	for _, l := range m.leases {
-		m.retireLocked(l)
-	}
+	m.setMintAllowedLocked(false)
 	m.mu.Unlock()
 	// Launch independently even if an HTTP operation stalls. Already-running
 	// mints and their late issuance revokes are included in the same drain.
