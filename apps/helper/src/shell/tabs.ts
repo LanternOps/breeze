@@ -17,6 +17,8 @@ export interface AssistCapabilities {
   assistant: 'on' | 'off' | 'paused';
   requests: 'on' | 'off';
   files: boolean;
+  /** The This computer tab: the policy's device-info switch (default on). */
+  computer: boolean;
   firstTab: Exclude<TabId, 'files'>;
 }
 
@@ -49,7 +51,7 @@ export const TABS: readonly TabDef[] = [
     badge: (state) => state.openRequests,
     Component: RequestsUnavailable,
   },
-  { id: 'computer', labelKey: 'shell.tab.computer', available: () => true, Component: ComputerTab },
+  { id: 'computer', labelKey: 'shell.tab.computer', available: (caps) => caps.computer, Component: ComputerTab },
   { id: 'files', labelKey: 'shell.tab.files', available: (caps) => caps.files, Component: FilesTab },
 ];
 

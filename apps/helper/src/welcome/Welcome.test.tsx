@@ -16,11 +16,11 @@ import { TrayHint, trayOsFor } from './TrayHint';
 import { resetWelcomeForTests, useWelcome, Welcome, WELCOME_SEEN_KEY } from './Welcome';
 
 const NORTHWIND: ShellIdentity = {
-  identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null },
+  identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null, support: null },
   logoUrl: null,
   locale: 'en',
 };
-const CAPS: AssistCapabilities = { assistant: 'on', requests: 'off', files: false, firstTab: 'home' };
+const CAPS: AssistCapabilities = { assistant: 'on', requests: 'off', files: false, computer: true, firstTab: 'home' };
 
 function wrap(node: ReactNode, caps: AssistCapabilities = CAPS, identity: ShellIdentity = NORTHWIND) {
   return (

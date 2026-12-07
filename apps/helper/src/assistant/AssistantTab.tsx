@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 
 import ChatView from '../components/shell/ChatView';
 import { useT } from '../i18n/uiContext';
+import { useCapabilities } from '../shell/capabilities';
+import { useShellNav } from '../shell/nav';
 import { usePartnerName } from '../shell/identity';
 import { Reconnecting } from '../shell/Reconnecting';
 import { usePrincipal } from '../shell/usePrincipal';
@@ -17,6 +19,32 @@ const RECONNECT_RETRY_MS = 30_000;
  * side panel beside Files on wide windows; the draft is the shell's.
  */
 export function AssistantTab() {
+  // A paused assistant keeps its tab and says so (#13240 W02, spec §3.1), as
+  // does one the server has just refused as turned off (until the refreshed
+  // capabilities remove the tab).
+  const paused = useCapabilities().assistant === 'paused';
+  const off = useChatStore((s) => s.assistantOff);
+  if (paused || off) return <AssistantUnavailable />;
+  return <AssistantChat />;
+}
+
+function AssistantUnavailable() {
+  const t = useT();
+  const caps = useCapabilities();
+  const { go } = useShellNav();
+  return (
+    <div className="ws-assistant ws-assistant-unavailable" data-testid="assistant-tab">
+      <p role="status">{t('assistant.unavailable')}</p>
+      {caps.requests === 'on' && (
+        <button type="button" className="ws-button-primary" onClick={() => go('requests')}>
+          {t('assistant.sendRequest')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AssistantChat() {
   const t = useT();
   const { draft, setDraft } = useChatDraft();
   const { sessionId, error, isFlagged, clearMessages, flagSession } = useChatStore();

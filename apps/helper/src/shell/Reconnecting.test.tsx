@@ -36,14 +36,14 @@ import { Reconnecting } from './Reconnecting';
 import { resetPrincipalForTests } from './usePrincipal';
 
 const NORTHWIND: ShellIdentity = {
-  identity: { partnerName: 'Northwind IT', primaryColor: '#1D4ED8', logo: null },
+  identity: { partnerName: 'Northwind IT', primaryColor: '#1D4ED8', logo: null, support: null },
   logoUrl: null,
   locale: 'en',
 };
 
 function wrap(node: ReactNode, identity: ShellIdentity = NORTHWIND) {
   return (
-    <CapabilitiesContext.Provider value={{ assistant: 'on', requests: 'off', files: false, firstTab: 'home' }}>
+    <CapabilitiesContext.Provider value={{ assistant: 'on', requests: 'off', files: false, computer: true, firstTab: 'home' }}>
       <ShellIdentityContext.Provider value={identity}>
         <ShellNavContext.Provider value={{ tab: 'assistant', go: vi.fn() }}>
           <ChatDraftContext.Provider value={{ draft: '', setDraft: () => {} }}>{node}</ChatDraftContext.Provider>

@@ -6,13 +6,13 @@
  * Sessions are scoped to the device (no user ID required).
  */
 
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { streamSSE } from 'hono/streaming';
 import { eq, and, desc, sql, asc, isNull } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
-import { aiSessions, aiMessages, devices } from '../../db/schema';
+import { aiSessions, aiMessages, deviceHardware, devices } from '../../db/schema';
 import { streamingSessionManager } from '../../services/streamingSessionManager';
 import { buildHelperSystemPrompt } from '../../services/helperAiAgent';
 import {
@@ -51,6 +51,7 @@ import { turnBindingFrom } from '../../services/aiModels/turnBinding';
 import { captureException } from '../../services/sentry';
 import { persistAutoSessionTitle } from '../../services/aiSessionTitle';
 import { callerVerificationEnabled } from '../../config/env';
+import { assistFirstTab, resolveAssistantState, type AssistCapabilitiesWire } from './assistCapabilities';
 import {
   callerHelperBranding,
   callerHelperLogo,
@@ -78,6 +79,17 @@ const personalPaths = ['/chat/*', '/screenshots'];
 for (const path of personalPaths) helperRoutes.use(path, allowAssistPrincipal);
 helperRoutes.use('*', helperAuth);
 for (const path of personalPaths) helperRoutes.use(path, requireAssistPrincipal);
+
+// #13240: a policy that turns the assistant off is enforced here, not only by
+// the tabs Assist shows. The routes that start or drive an assistant turn
+// refuse (each lists it first in its own chain); Assist itself, the session
+// list, history, close and flag still work.
+const requireAssistant: MiddlewareHandler = async (c, next) => {
+  if (c.get('helperSettings')?.assistantEnabled === false) {
+    return c.json({ error: 'The assistant is turned off for this device.', code: 'assistant_off' }, 403);
+  }
+  await next();
+};
 
 // ============================================
 // Helper Pre-flight Checks
@@ -275,6 +287,7 @@ function generateSessionTitle(content: string): string {
 
 helperRoutes.post(
   '/chat/sessions',
+  requireAssistant,
   zValidator('json', z.object({
     helperUser: z.string().max(100).optional(),
     clientTools: clientToolsSchema.optional(),
@@ -370,6 +383,7 @@ helperRoutes.post(
 
 helperRoutes.post(
   '/chat/sessions/:id/messages',
+  requireAssistant,
   zValidator('json', z.object({
     content: z.string().min(1).max(10000),
   })),
@@ -595,6 +609,7 @@ helperRoutes.post(
 
 helperRoutes.post(
   '/chat/sessions/:id/tool-results',
+  requireAssistant,
   zValidator('json', z.object({
     toolUseId: z.string().min(1).max(200),
     output: z.unknown().optional(),
@@ -667,8 +682,14 @@ helperRoutes.get('/device-info', async (c) => {
       status: devices.status,
       lastSeenAt: devices.lastSeenAt,
       agentVersion: devices.agentVersion,
+      // #13240 W02: what the device page shows, for values the OS does not
+      // let a normal account read (This computer keeps the local ones).
+      serialNumber: deviceHardware.serialNumber,
+      model: deviceHardware.model,
+      manufacturer: deviceHardware.manufacturer,
     })
     .from(devices)
+    .leftJoin(deviceHardware, eq(deviceHardware.deviceId, devices.id))
     .where(eq(devices.id, device.id))
     .limit(1);
 
@@ -684,6 +705,9 @@ helperRoutes.get('/device-info', async (c) => {
     status: row.status,
     lastSeenAt: row.lastSeenAt,
     agentVersion: row.agentVersion,
+    serialNumber: row.serialNumber ?? null,
+    model: row.model ?? null,
+    manufacturer: row.manufacturer ?? null,
   });
 });
 
@@ -750,7 +774,35 @@ helperRoutes.get('/config', async (c) => {
     branding = { ...baseBranding, logo };
   }
 
+  // #13240 W02: what Assist may offer. Its own short reads, after the
+  // transaction above; a failed check keeps the assistant on (never hides
+  // the tab on a blip) and is reported.
+  const settings = c.get('helperSettings');
+  let assistantState: AssistCapabilitiesWire['assistant']['state'] = 'on';
+  try {
+    assistantState = await resolveAssistantState({
+      settings,
+      partnerId,
+      orgId: device.orgId,
+      inDeviceContext: (fn) =>
+        runOutsideDbContext(() => withDbAccessContext(helperDbAccessContext({ orgId: device.orgId, partnerId }), fn)),
+    });
+  } catch (err) {
+    console.warn('[helper] assistant availability unknown', {
+      deviceId: device.id,
+      orgId: device.orgId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err, c, { service: 'helperRoutes', orgId: device.orgId });
+  }
+  const capabilities: AssistCapabilitiesWire = {
+    assistant: { state: assistantState },
+    requests: { state: 'off' },
+    firstTab: assistFirstTab(settings),
+  };
+
   return c.json({
+    ...capabilities,
     // Resolved by helperAuth (services/helperSettings — same resolver as the
     // agent heartbeat); helperAuth refuses a disabled device before this runs.
     enabled: c.get('helperEnabled') === true,
@@ -767,6 +819,7 @@ helperRoutes.get('/config', async (c) => {
 
 helperRoutes.post(
   '/screenshots',
+  requireAssistant,
   zValidator('json', z.object({
     imageBase64: z.string().max(2_000_000),
     width: z.number().int().min(1).max(10000),

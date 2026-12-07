@@ -3,6 +3,7 @@ mod chrome;
 mod ipc;
 mod requirements;
 mod single_instance;
+mod this_computer;
 mod timestamp;
 mod ui_context;
 mod workspace_open;
@@ -288,10 +289,53 @@ struct HelperConfig {
     /// Runtime branding (BRZ-7567); absent = Breeze defaults. Validated on load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     branding: Option<ui_context::HelperBranding>,
+    /// Breeze Assist policy fields (#13240 W02), written by the agent
+    /// (agent/internal/helper/manager.go `Config`). Absent keys keep today's
+    /// behaviour: the assistant on, Home first, no notice, no links.
+    /// `assistant_enabled: false` turns off the assistant inside Assist only.
+    #[serde(default = "default_true")]
+    assistant_enabled: bool,
+    /// The tab the window opens on; anything Assist does not know reads as `home`.
+    #[serde(default = "default_first_tab")]
+    first_tab: String,
+    #[serde(default)]
+    first_run_notice: bool,
+    #[serde(default)]
+    custom_links: Vec<CustomLink>,
 }
+
+/// One extra tray link from the policy (https only; shown by #13240 W03).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CustomLink {
+    label: String,
+    url: String,
+}
+
+/// Tabs the window may open on (`packages/shared` `ASSIST_FIRST_TABS`).
+const ASSIST_FIRST_TABS: [&str; 4] = ["home", "assistant", "requests", "computer"];
+const MAX_CUSTOM_LINKS: usize = 8;
+const MAX_CUSTOM_LINK_LABEL: usize = 40;
+const MAX_CUSTOM_LINK_URL: usize = 500;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_first_tab() -> String {
+    "home".to_string()
+}
+
+impl CustomLink {
+    fn valid(&self) -> bool {
+        let label = self.label.trim();
+        !label.is_empty()
+            && label.chars().count() <= MAX_CUSTOM_LINK_LABEL
+            && !label.chars().any(char::is_control)
+            && self.url.len() <= MAX_CUSTOM_LINK_URL
+            && self.url.starts_with("https://")
+            && self.url.len() > "https://".len()
+            && !self.url.chars().any(|c| c.is_control() || c.is_whitespace())
+    }
 }
 
 impl Default for HelperConfig {
@@ -306,6 +350,10 @@ impl Default for HelperConfig {
             last_checkin: None,
             locale: None,
             branding: None,
+            assistant_enabled: true,
+            first_tab: default_first_tab(),
+            first_run_notice: false,
+            custom_links: Vec::new(),
         }
     }
 }
@@ -315,6 +363,11 @@ impl HelperConfig {
     fn sanitized(mut self) -> Self {
         self.branding = self.branding.take().and_then(ui_context::HelperBranding::sanitized);
         self.locale = self.locale.take().map(|l| chrome::sanitize_locale_tag(&l)).filter(|l| !l.is_empty());
+        if !ASSIST_FIRST_TABS.contains(&self.first_tab.as_str()) {
+            self.first_tab = default_first_tab();
+        }
+        self.custom_links.retain(CustomLink::valid);
+        self.custom_links.truncate(MAX_CUSTOM_LINKS);
         self
     }
 
@@ -1290,7 +1343,7 @@ fn os_username() -> String {
 /// text only: nothing on the server is keyed on it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OsAccount {
+pub(crate) struct OsAccount {
     username: String,
     real_name: Option<String>,
 }
@@ -1317,13 +1370,18 @@ fn os_account_from(username: String, real_name: Option<String>) -> OsAccount {
 #[tauri::command]
 fn get_os_account(window: tauri::WebviewWindow) -> Result<OsAccount, String> {
     crate::ipc::message::deny_message_window(window.label())?;
+    Ok(current_os_account())
+}
+
+/// The signed-in account (shared by Home's greeting and This computer).
+pub(crate) fn current_os_account() -> OsAccount {
     let username = os_username();
     // The real name is read only for the account whoami itself reports: when
     // Assist runs as SYSTEM and the name came from the environment, the
     // process's own real name is not that person's.
     let own = whoami::username().map(|u| u == username).unwrap_or(false);
     let real_name = if own { whoami::realname().ok() } else { None };
-    Ok(os_account_from(username, real_name))
+    os_account_from(username, real_name)
 }
 
 #[tauri::command]
@@ -2081,6 +2139,7 @@ pub fn run() {
             minimize_window,
             get_os_username,
             get_os_account,
+            this_computer::get_this_computer,
             get_helper_config,
             get_ui_context,
             update_chat_active,
@@ -2693,6 +2752,41 @@ mod tests {
         assert!(cfg.show_request_support);
     }
 
+    // #13240 W02: the Assist policy fields the agent writes
+    // (agent/internal/helper/manager.go `Config`). A config without them
+    // (an older agent or server) keeps today's behaviour.
+    #[test]
+    fn helper_config_defaults_new_fields() {
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>("portal_url: https://p.example\n")
+            .expect("parse a config without the Assist fields")
+            .sanitized();
+        assert!(cfg.assistant_enabled, "the assistant is on by default");
+        assert_eq!(cfg.first_tab, "home");
+        assert!(!cfg.first_run_notice, "the first-run notice is off by default");
+        assert!(cfg.custom_links.is_empty());
+        assert_eq!(HelperConfig::default().first_tab, "home");
+        assert!(HelperConfig::default().assistant_enabled);
+
+        let yaml = "assistant_enabled: false\nfirst_tab: computer\nfirst_run_notice: true\ncustom_links:\n  - label: Portal\n    url: https://portal.example.test\n";
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>(yaml).unwrap().sanitized();
+        assert!(!cfg.assistant_enabled);
+        assert_eq!(cfg.first_tab, "computer");
+        assert!(cfg.first_run_notice);
+        assert_eq!(cfg.custom_links.len(), 1);
+        assert_eq!(cfg.custom_links[0].label, "Portal");
+
+        // A value Assist does not know falls back to its default; a bad link is dropped.
+        let yaml = "first_tab: files\ncustom_links:\n  - label: Bad\n    url: http://plain.example.test\n  - label: ''\n    url: https://x.example.test\n";
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>(yaml).unwrap().sanitized();
+        assert_eq!(cfg.first_tab, "home");
+        assert!(cfg.custom_links.is_empty());
+
+        // The webview reads these keys from get_helper_config.
+        let json = serde_json::to_value(HelperConfig::default()).unwrap();
+        assert_eq!(json["assistant_enabled"], true);
+        assert_eq!(json["first_tab"], "home");
+    }
+
     #[test]
     fn tray_reload_uses_the_config_rendered_at_startup() {
         let mut rendered = HelperConfig {
@@ -3175,6 +3269,7 @@ mod tests {
             ("chrome.rs", prod_of(include_str!("chrome.rs"))),
             ("requirements.rs", prod_of(include_str!("requirements.rs"))),
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
+            ("this_computer.rs", prod_of(include_str!("this_computer.rs"))),
             ("timestamp.rs", prod_of(include_str!("timestamp.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
@@ -3567,6 +3662,7 @@ mod tests {
                 Some(("workspace_open", name)) => {
                     (prod_of(include_str!("workspace_open.rs")), name)
                 }
+                Some(("this_computer", name)) => (prod_of(include_str!("this_computer.rs")), name),
                 Some((module, _)) => panic!(
                     "{cmd}: command module `{module}` is unknown to this test; add its source here"
                 ),

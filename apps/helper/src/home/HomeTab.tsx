@@ -5,11 +5,14 @@ import { useShellNav } from '../shell/nav';
 import { useWelcome } from '../welcome/Welcome';
 import { ActionTile, TileIcons } from './ActionTile';
 import { ComputerCard } from './ComputerCard';
+import { ContactCard } from '../computer/ContactCard';
 
 /**
  * Home (spec §3.1): what this is and whose it is. The band (greeting and the
  * partner line) sits in the shell header; this is the body: a tile for each
- * thing that is available, the computer card, and who provides the app.
+ * thing that is available, the computer card, the MSP's contact card when
+ * requests are unavailable, and who provides the app. The computer card and
+ * the contact card work with no connection (#13240 W02).
  */
 export function HomeTab() {
   const t = useT();
@@ -43,7 +46,11 @@ export function HomeTab() {
             </>
           )}
         </div>
-        <ComputerCard />
+        <div className="ws-home-side">
+          <ComputerCard />
+          {/* With requests unavailable, the MSP's contact card takes their place (§5.6). */}
+          {caps.requests !== 'on' && <ContactCard />}
+        </div>
       </div>
       <footer className="ws-home-footer">
         <span>{partner ? t('home.providedBy', { partnerName: partner }) : t('home.providedByGeneric')}</span>

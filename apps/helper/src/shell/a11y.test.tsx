@@ -20,7 +20,7 @@ import { availableTabs, type AssistCapabilities } from './tabs';
  * listed in the PR as not verified here.
  */
 
-const CAPS: AssistCapabilities = { assistant: 'on', requests: 'on', files: true, firstTab: 'home' };
+const CAPS: AssistCapabilities = { assistant: 'on', requests: 'on', files: true, computer: true, firstTab: 'home' };
 
 function Shell() {
   const [tab, setTab] = useState<ShellView>('home');

@@ -13,7 +13,7 @@ const withIdentity = (identity: ShellIdentity, node: ReactNode) => (
   <ShellIdentityContext.Provider value={identity}>{node}</ShellIdentityContext.Provider>
 );
 const northwind = (over: Partial<NonNullable<ShellIdentity['identity']>> = {}, logoUrl: string | null = null) => ({
-  identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null, ...over },
+  identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null, support: null, ...over },
   logoUrl,
   locale: 'en',
 });

@@ -313,6 +313,86 @@
   color: var(--ws-ink);
 }
 
+/* This computer (#13240 W02): facts beside the contact card on wide windows. */
+.ws-computer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .ws-computer-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.ws-computer-name-large {
+  margin: 0;
+  font-size: var(--ws-text-20);
+}
+
+.ws-computer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ws-computer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ws-border-subtle);
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-tertiary);
+}
+
+.ws-home-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ws-contact-name {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+
+.ws-contact-hours {
+  margin-top: 9px;
+  font-size: var(--ws-text-12);
+  color: var(--ws-ink);
+}
+
+.ws-contact-today {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.ws-contact-week {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-selectable {
+  user-select: text;
+}
+
+.ws-assistant-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--ws-shell-gutter);
+}
+
 .ws-kv {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -517,3 +597,7 @@
   font-size: var(--ws-text-12);
   color: var(--ws-text-secondary);
 }
+
+/* Read by assistive technology only (live-region confirmations). */
+.ws-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

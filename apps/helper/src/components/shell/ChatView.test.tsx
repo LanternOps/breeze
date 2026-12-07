@@ -417,7 +417,7 @@ describe('approval_required', () => {
   it('names the partner when there is one', () => {
     useChatStore.setState(baseChatState({ approvalNeeded: true }));
     render(
-      <ShellIdentityContext.Provider value={{ identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null }, logoUrl: null, locale: 'en' }}>
+      <ShellIdentityContext.Provider value={{ identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null, support: null }, logoUrl: null, locale: 'en' }}>
         <ChatView draft="" setDraft={() => {}} />
       </ShellIdentityContext.Provider>,
     );

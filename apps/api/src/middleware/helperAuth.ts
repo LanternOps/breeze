@@ -17,7 +17,7 @@ import { matchAgentTokenHash } from './agentAuth';
 import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
 import { PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
-import { buildHelperConfigUpdate } from '../services/helperSettings';
+import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
 import { isPrincipalToken, lookupLivePrincipalToken } from '../services/helperPrincipalTokens';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 
@@ -38,6 +38,8 @@ declare module 'hono' {
     helperDevice: HelperDevice;
     /** Effective Helper enabled setting for the device, resolved by helperAuth. */
     helperEnabled: boolean;
+    /** The device's effective Helper settings (#13240: the Assist fields for /helper/config). */
+    helperSettings: HelperSettings;
   }
 }
 
@@ -166,8 +168,9 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   // Principal requests resolve the authenticated device's effective policy
   // afresh so a cached enable cannot extend access after Assist is disabled.
   let helperEnabled: boolean;
+  let settings: HelperSettings;
   try {
-    const settings = principal
+    settings = principal
       ? await withDbAccessContext(helperDbAccessContext(device), () => withDbTransaction(
         () => buildHelperConfigUpdate(device.id, device.orgId, { skipCacheRead: true, skipCacheWrite: true, revokeOnDisable: true }),
       ))
@@ -182,6 +185,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     return c.json(HELPER_DISABLED_REFUSAL, 403);
   }
   c.set('helperEnabled', helperEnabled);
+  c.set('helperSettings', settings);
   c.set('helperPrincipal', principal && {
     id: principal.id, principalKey: principal.principalKey,
     principalKind: principal.principalKind, displayUsername: principal.displayUsername,

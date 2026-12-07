@@ -13,6 +13,11 @@ export interface ShellIdentity {
   logoUrl: string | null;
   /** The locale of the last branding sync (catalog chrome such as Notifications). */
   locale: string | null;
+  /**
+   * The agent synced that it has no identity for this device (re-enrolment,
+   * another partner), as opposed to no connection. Absent means false.
+   */
+  cleared?: boolean;
 }
 
 const EMPTY: ShellIdentity = { identity: null, logoUrl: null, locale: null };
