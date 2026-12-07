@@ -33,7 +33,7 @@ vi.mock('./csrfToken', () => ({
 }));
 
 import { getCurrentUser } from './api';
-import { AUTH_TOKEN_KEY } from './authSessionKeys';
+import { AUTH_TOKEN_KEY, NATIVE_AUTH_BINDING_KEY } from './authSessionKeys';
 import { createSessionRevalidator, MAX_AUTOMATIC_REVALIDATION_ATTEMPTS, type RevalidationState } from './sessionRevalidation';
 
 function response(status: number, body: unknown = {}): Response {
@@ -82,6 +82,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   secureValues.clear();
   secureValues.set(AUTH_TOKEN_KEY, 'stale-token');
+  secureValues.set(NATIVE_AUTH_BINDING_KEY, 'binding-1');
   fetchWithTimeout.mockReset();
   secureStore.deleteItemAsync.mockClear();
   onUser = vi.fn();
@@ -125,6 +126,8 @@ describe('cold start revalidation when refresh gives no verdict (#13507)', () =>
     expect(onRefused).not.toHaveBeenCalled();
     expect(onUser).not.toHaveBeenCalled();
     expect(secureValues.get(AUTH_TOKEN_KEY)).toBe('stale-token');
+    // The device binding that pairs with the refresh credential stays too.
+    expect(secureValues.get(NATIVE_AUTH_BINDING_KEY)).toBe('binding-1');
     expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
 
     // Manual Retry after recovery: the same stored token refreshes and the user loads.
@@ -190,5 +193,62 @@ describe('cold start revalidation when refresh gives no verdict (#13507)', () =>
     await vi.advanceTimersByTimeAsync(60_000);
     expect(refreshBearers()).toHaveLength(1);
     expect(onRefused).not.toHaveBeenCalled();
+  });
+});
+
+describe('the banner follows reality (#13507)', () => {
+  it('returning to the foreground while paused tries again at once', async () => {
+    let down = true;
+    refreshAnswer = () => (down ? Promise.resolve(response(503)) : Promise.resolve(response(200, { tokens: { accessToken: 'fresh-token' } })));
+    const revalidator = start();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(states.at(-1)).toEqual({ status: 'paused' });
+    const before = refreshBearers().length;
+
+    down = false;
+    revalidator.onAppActive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshBearers()).toHaveLength(before + 1);
+    expect(states.at(-1)).toEqual({ status: 'ok' });
+    expect(onUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('returning to the foreground while retrying tries at once instead of waiting', async () => {
+    refreshAnswer = () => Promise.resolve(response(503));
+    const revalidator = start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(refreshBearers()).toHaveLength(3);
+    expect(states.at(-1)).toMatchObject({ status: 'retrying', attempt: 3 });
+    revalidator.onAppActive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshBearers()).toHaveLength(4);
+  });
+
+  it('returning to the foreground does nothing when the session was confirmed', async () => {
+    refreshAnswer = () => Promise.resolve(response(200, { tokens: { accessToken: 'fresh-token' } }));
+    const revalidator = start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states.at(-1)).toEqual({ status: 'ok' });
+    const calls = fetchWithTimeout.mock.calls.length;
+    revalidator.onAppActive();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchWithTimeout.mock.calls.length).toBe(calls);
+  });
+
+  it('a refresh elsewhere that succeeds clears the banner and cancels the schedule', async () => {
+    refreshAnswer = () => Promise.resolve(response(503));
+    const revalidator = start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states.at(-1)).toMatchObject({ status: 'retrying' });
+    revalidator.noteRefreshed();
+    expect(states.at(-1)).toEqual({ status: 'ok' });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(refreshBearers()).toHaveLength(1);
+    // Nothing to do once confirmed or stopped.
+    const n = states.length;
+    revalidator.noteRefreshed();
+    expect(states.length).toBe(n);
   });
 });

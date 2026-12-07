@@ -27,6 +27,30 @@ export type RefreshResult =
   | { kind: 'refused' }
   | { kind: 'superseded' };
 
+const refreshedListeners = new Set<() => void>();
+
+/**
+ * Be told whenever any refresh mints a token (#13507): the session is alive,
+ * so a "reconnecting" banner can clear even when the refresh came from an
+ * unrelated request. Returns the unsubscribe.
+ */
+export function subscribeRefreshed(listener: () => void): () => void {
+  refreshedListeners.add(listener);
+  return () => {
+    refreshedListeners.delete(listener);
+  };
+}
+
+function notifyRefreshed(): void {
+  for (const listener of Array.from(refreshedListeners)) {
+    try {
+      listener();
+    } catch (e) {
+      Sentry.captureException(e, { tags: { area: 'token-refresh' }, extra: { stage: 'refreshed-listener' } });
+    }
+  }
+}
+
 export function createDetailedTokenRefresher(
   refresh: () => Promise<{ token: string }>
 ): () => Promise<RefreshResult> {
@@ -65,6 +89,7 @@ export function createDetailedTokenRefresher(
           if (generation !== currentSessionGeneration()) return { kind: 'superseded' };
         }
         if (generation !== currentSessionGeneration()) return { kind: 'superseded' };
+        notifyRefreshed();
         return { kind: 'refreshed', token };
       } catch (e) {
         const verdict = classifyRefreshFailure(e);

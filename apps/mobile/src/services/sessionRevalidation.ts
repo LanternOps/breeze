@@ -49,6 +49,11 @@ export function createSessionRevalidator(deps: SessionRevalidatorDeps) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
   let stopped = false;
+  let last: RevalidationState['status'] | null = null;
+  const emit = (state: RevalidationState) => {
+    last = state.status;
+    deps.onState(state);
+  };
 
   const clearTimer = () => {
     if (timer) clearTimeout(timer);
@@ -74,22 +79,22 @@ export function createSessionRevalidator(deps: SessionRevalidatorDeps) {
     switch (outcome) {
       case 'user':
         deps.onUser(user!);
-        deps.onState({ status: 'ok' });
+        emit({ status: 'ok' });
         return;
       case 'refused':
         stopped = true;
         deps.onRefused();
         return;
       case 'other':
-        deps.onState({ status: 'stopped' });
+        emit({ status: 'stopped' });
         return;
       case 'no_verdict': {
         if (attempts >= MAX_AUTOMATIC_REVALIDATION_ATTEMPTS) {
-          deps.onState({ status: 'paused' });
+          emit({ status: 'paused' });
           return;
         }
         const delay = revalidationDelayMs(attempts - 1);
-        deps.onState({ status: 'retrying', attempt: attempts, nextAttemptAt: Date.now() + delay });
+        emit({ status: 'retrying', attempt: attempts, nextAttemptAt: Date.now() + delay });
         clearTimer();
         timer = setTimeout(() => {
           timer = null;
@@ -99,18 +104,36 @@ export function createSessionRevalidator(deps: SessionRevalidatorDeps) {
     }
   }
 
+  function retryNow(): void {
+    if (stopped || running) return;
+    clearTimer();
+    attempts = 0;
+    emit({ status: 'checking' });
+    void attempt();
+  }
+
   return {
     start(): void {
-      deps.onState({ status: 'checking' });
+      emit({ status: 'checking' });
       void attempt();
     },
     /** The banner's Retry: attempt now and give the automatic schedule a fresh budget. */
-    retryNow(): void {
-      if (stopped || running) return;
+    retryNow,
+    /**
+     * The app came back to the foreground. While the banner is up (retrying
+     * or paused), the network may well be back: try at once.
+     */
+    onAppActive(): void {
+      if (last === 'retrying' || last === 'paused') retryNow();
+    },
+    /**
+     * Some refresh minted a token: the session is alive. Clear the banner and
+     * cancel the schedule; the next request uses the fresh token.
+     */
+    noteRefreshed(): void {
+      if (stopped || (last !== 'retrying' && last !== 'paused' && last !== 'checking')) return;
       clearTimer();
-      attempts = 0;
-      deps.onState({ status: 'checking' });
-      void attempt();
+      emit({ status: 'ok' });
     },
     stop(): void {
       stopped = true;

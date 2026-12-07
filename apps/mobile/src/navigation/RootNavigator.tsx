@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavigationContainer, DefaultTheme as NavDefaultTheme } from '@react-navigation/native';
-import { Alert, Platform, Pressable, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Platform, Pressable, Text, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Sentry from '@sentry/react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,12 @@ import {
   createSessionRevalidator,
   type RevalidationState,
 } from '../services/sessionRevalidation';
+import {
+  createBannerAnnouncer,
+  isReconnectBannerVisible,
+  wireRevalidatorLifecycle,
+} from '../services/sessionLifecycle';
+import { subscribeRefreshed } from '../services/tokenRefresh';
 import { resetTruncationTracking } from '../services/truncationReporting';
 import { spacing, type } from '../theme';
 import { identify as analyticsIdentify, reset as analyticsReset } from '../lib/analytics';
@@ -55,6 +61,14 @@ export function RootNavigator() {
   // server" banner; the ref lets the banner's Retry reach the running instance.
   const [revalidation, setRevalidation] = useState<RevalidationState>({ status: 'ok' });
   const revalidatorRef = useRef<ReturnType<typeof createSessionRevalidator> | null>(null);
+  // Removes the revalidator's AppState and refreshed-token listeners.
+  const revalidatorLifecycleRef = useRef<(() => void) | null>(null);
+  const stopRevalidator = useCallback(() => {
+    revalidatorRef.current?.stop();
+    revalidatorRef.current = null;
+    revalidatorLifecycleRef.current?.();
+    revalidatorLifecycleRef.current = null;
+  }, []);
 
   useEffect(() => {
     // Single global listener: any API call that comes back with the
@@ -191,7 +205,12 @@ export function RootNavigator() {
      * surfaces (approvals via push, cached state).
      */
     function revalidate(storedToken: string) {
-      revalidatorRef.current?.stop();
+      stopRevalidator();
+      // Screen readers hear the banner once when it appears, not every retry.
+      const announceBanner = createBannerAnnouncer(
+        (message) => AccessibilityInfo.announceForAccessibility(message),
+        "Can't reach your server. You're still signed in.",
+      );
       const revalidator = createSessionRevalidator({
         fetchUser: getCurrentUser,
         // Refresh the cached user with whatever the server returned
@@ -200,9 +219,22 @@ export function RootNavigator() {
         // The synchronous logout action advances generation and enqueues the
         // complete secure wipe before publishing signed-out Redux state.
         onRefused: () => dispatch(logout()),
-        onState: setRevalidation,
+        onState: (next) => {
+          announceBanner(next);
+          // A check between retries keeps the banner up instead of flashing it.
+          setRevalidation((prev) =>
+            next.status === 'checking' && isReconnectBannerVisible(prev) ? prev : next,
+          );
+        },
       });
       revalidatorRef.current = revalidator;
+      // The banner follows reality: back in the foreground it tries at once,
+      // and any refresh that mints a token clears it.
+      revalidatorLifecycleRef.current = wireRevalidatorLifecycle({
+        revalidator,
+        addAppStateListener: (handler) => AppState.addEventListener('change', handler),
+        subscribeRefreshed,
+      });
       revalidator.start();
     }
 
@@ -238,16 +270,15 @@ export function RootNavigator() {
     }
 
     checkAuth();
-    return () => revalidatorRef.current?.stop();
-  }, [dispatch]);
+    return stopRevalidator;
+  }, [dispatch, stopRevalidator]);
 
   // Signed out (by any path): stop retrying and drop the banner.
   useEffect(() => {
     if (token) return;
-    revalidatorRef.current?.stop();
-    revalidatorRef.current = null;
+    stopRevalidator();
     setRevalidation({ status: 'ok' });
-  }, [token]);
+  }, [token, stopRevalidator]);
 
   // Boot gate: local storage reads only, so this clears in milliseconds.
   // `auth.isLoading` is deliberately NOT part of it — it is also true during an
@@ -427,7 +458,6 @@ function ReconnectBanner({
   return (
     <View
       testID="session-reconnect-banner"
-      accessibilityRole="alert"
       style={{
         paddingTop: insets.top + spacing[2],
         paddingBottom: spacing[3],
