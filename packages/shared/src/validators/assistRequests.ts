@@ -37,6 +37,7 @@ export interface AssistRequestSummary {
   lastActivityAt: string;
   unread: boolean;
   lastReplyBy: string | null;
+  lastReplyAt: string | null;
 }
 
 export const assistReplySchema = z.object({
