@@ -1410,3 +1410,30 @@ fn an_undeliverable_trigger_is_logged_once() {
         .collect();
     assert_eq!(lines.len(), 1);
 }
+
+#[test]
+fn a_deferred_read_is_dropped_when_the_server_asks_for_a_pause() {
+    for pause in [Outcome::RateLimited, Outcome::Unavailable] {
+        let t0 = Instant::now();
+        let mut s = Scheduler::default();
+        assert!(s.trigger(Trigger::AfterRead, t0, true), "the read fetches");
+        assert!(!s.trigger(Trigger::AfterRead, t0, true), "a second read inside the floor waits");
+        assert!(!s.finish(&pause, t0, true), "{pause:?}");
+        assert_eq!(s.deadline(), None, "{pause:?}: nothing waits");
+        assert!(!s.due(t0 + AFTER_READ_FLOOR, true), "{pause:?}: no fetch after the floor");
+        assert!(s.trigger(Trigger::AfterRead, t0 + AFTER_READ_FLOOR, true), "{pause:?}: a new trigger fetches");
+    }
+}
+
+#[test]
+fn a_deferred_read_waits_for_the_next_credential_after_unauthorized() {
+    let t0 = Instant::now();
+    let mut s = Scheduler::default();
+    assert!(s.trigger(Trigger::AfterRead, t0, true));
+    assert!(!s.trigger(Trigger::AfterRead, t0, true));
+    assert!(!s.finish(&Outcome::Unauthorized, t0, true));
+    assert!(!s.due(t0 + AFTER_READ_FLOOR, true), "dropped while the credential is refused");
+    assert_eq!(s.deadline(), None);
+    assert!(!s.trigger(Trigger::AfterRead, t0 + AFTER_READ_FLOOR * 2, true));
+    assert!(s.trigger(Trigger::Credential, t0 + AFTER_READ_FLOOR * 2, true), "the next credential fetches");
+}

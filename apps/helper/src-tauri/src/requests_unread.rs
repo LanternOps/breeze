@@ -318,6 +318,8 @@ impl Scheduler {
         match outcome {
             Outcome::Fetched(unread) => self.last_revision = unread.revision.clone(),
             Outcome::Unauthorized => self.awaiting_credential = true,
+            // The server asked for a pause: the next trigger fetches.
+            Outcome::RateLimited | Outcome::Unavailable => self.deferred_after_read = false,
             _ => {}
         }
         let start = if credential {
