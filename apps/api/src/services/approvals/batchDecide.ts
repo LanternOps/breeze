@@ -226,7 +226,7 @@ export async function loadHomogeneousBatch(
       // action-and-target pool branch.
       (intent.requestingAgentRunId == null && intent.requestingFlowRunId == null) ||
       // Live authorization, the SAME rule every other read surface applies
-      // (`isIntentRowLiveAuthorized` in routes/approvals.ts), specialised to
+      // (`isIntentRowLiveAuthorized` in services/approvals/liveAuthorization.ts), specialised to
       // the one shape a batch member can have. Row ownership alone is a
       // durable bearer capability: the row was fanned out to a user who held
       // action-and-target authority at creation time, and nothing else

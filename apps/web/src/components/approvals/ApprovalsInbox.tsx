@@ -1527,7 +1527,7 @@ export default function ApprovalsInbox() {
               </a>
             )}
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-semibold text-foreground">
+              <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
                 {approval.actionLabel}
               </h2>
               <span
@@ -1592,7 +1592,7 @@ export default function ApprovalsInbox() {
             {isDiagnosticAccessApproval(approval.actionToolName) ? (
               <DiagnosticAccessApprovalDetails args={approval.actionArguments} approvalId={approval.id} />
             ) : approval.riskSummary && (
-              <p className="mt-3 max-w-3xl text-sm text-foreground/80">
+              <p className="mt-3 max-w-3xl break-words text-sm text-foreground/80">
                 {approval.riskSummary}
               </p>
             )}

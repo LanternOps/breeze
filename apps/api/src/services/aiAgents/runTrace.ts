@@ -343,6 +343,8 @@ export interface RunTraceIntentRowInput {
   /** W2 #11085 — the caller's own pending approval row, when the route joined one. */
   actionLabel?: string | null;
   approvalRequestId?: string | null;
+  /** That row's impact text (`approval_requests.risk_summary`), as the Approvals inbox shows it. */
+  riskSummary?: string | null;
 }
 
 /**
@@ -546,6 +548,7 @@ function mapIntentRow(row: RunTraceIntentRowInput): AiAgentRunIntentSummaryDto {
     decidedVia: row.decidedVia,
     actionLabel: row.actionLabel ?? null,
     approvalRequestId: row.approvalRequestId ?? null,
+    riskSummary: row.riskSummary ?? null,
   };
 }
 

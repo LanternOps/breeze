@@ -38,6 +38,8 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: mockSelect,
     insert: mockInsert,
@@ -607,7 +609,8 @@ describe('Device Groups routes — multi-tenant isolation', () => {
         SITE_ID,
         ORG_A,
         expect.anything(),
-        { deferPeripheralReconciliation: true },
+        // The updated row is passed along, so the prune does not re-read it.
+        { deferPeripheralReconciliation: true, group: expect.objectContaining({ id: GROUP_ID, siteId: SITE_ID, orgId: ORG_A }) },
       );
       expect(mockSchedulePeripheralPolicyDevice).toHaveBeenCalledWith(
         DEVICE_1,
