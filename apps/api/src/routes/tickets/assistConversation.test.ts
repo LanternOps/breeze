@@ -1,18 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
+import type { AuthContext } from '../../middleware/auth';
+
+import type { TicketFamilyScope } from '../../services/assistRequests/family';
+
+type FamilyConversation = {
+  rootTicketId: string;
+  requestId: string;
+  ticketId: string;
+  ticketNumber: string | null;
+  conversationSessionId: string | null;
+  startedAt: string | null;
+  sentAt: string;
+  depth: number;
+};
 
 const {
-  authRef, permsRef, captured, rowsQueue, getScopedTicketOr404Mock, writeAuditStrictMock, rateLimitBuckets, deviceInSiteScopeMock,
+  authRef, permsRef, captured, rowsQueue, getScopedTicketOr404Mock, writeAuditStrictMock, rateLimitBuckets, familyLookup,
 } = vi.hoisted(() => ({
   authRef: { current: null as Record<string, unknown> | null },
   permsRef: { current: [{ resource: '*', action: '*' }] as Array<{ resource: string; action: string }> },
   captured: [] as unknown[],
   rowsQueue: [] as unknown[][],
-  getScopedTicketOr404Mock: vi.fn(),
+  getScopedTicketOr404Mock: vi.fn<(_auth: AuthContext, _id: string) => Promise<{ id: string; orgId: string; deviceId: string | null } | null>>(),
   writeAuditStrictMock: vi.fn(async (_c: unknown, _event: unknown): Promise<void> => undefined),
   rateLimitBuckets: [] as Array<{ bucket: string; limit: number; windowSeconds: number }>,
-  deviceInSiteScopeMock: vi.fn(async (_auth: unknown, _deviceId: string): Promise<boolean> => true),
+  familyLookup: vi.fn<(
+    tickets: readonly { id: string; orgId: string }[], axes: TicketFamilyScope,
+  ) => Promise<FamilyConversation[]>>(),
 }));
 
 // The real query builder, so each test reads the SQL the route would send.
@@ -56,7 +72,7 @@ vi.mock('../../middleware/userRateLimit', () => ({
 }));
 
 vi.mock('./tickets', () => ({ getScopedTicketOr404: getScopedTicketOr404Mock }));
-vi.mock('./siteScope', () => ({ deviceInSiteScope: deviceInSiteScopeMock }));
+vi.mock('../../services/assistRequests/family', () => ({ loadTicketRequestFamilies: familyLookup }));
 vi.mock('../../services/auditEvents', () => ({ writeAuditEventStrict: writeAuditStrictMock }));
 vi.mock('../../services/sentry', () => ({ captureException: vi.fn() }));
 
@@ -68,7 +84,7 @@ const TICKET_ID = '3f2f1d8e-1111-4222-8333-444455556666';
 const ORG_ID = '9a8b7c6d-1111-4222-8333-444455556666';
 const SESSION_ID = 'cccccccc-0000-4000-8000-000000000001';
 const OTHER_SESSION_ID = 'cccccccc-0000-4000-8000-000000000999';
-const ORIGIN_DEVICE_ID = 'dddddddd-0000-4000-8000-000000000001';
+const OTHER_TICKET_ID = '3f2f1d8e-1111-4222-8333-444455556667';
 /** The request's creation time as UTC wall-clock text, as the route selects it. */
 const SENT_AT = '2026-12-07T10:00:05.123456';
 
@@ -108,13 +124,18 @@ function msg(over: Record<string, unknown> = {}) {
   };
 }
 
-/** Queue the request row, the session row and the messages (newest first). */
-function linked(messages: unknown[], request: Record<string, unknown> = {}) {
-  rowsQueue.push(
-    [{ aiSessionId: SESSION_ID, originDeviceId: ORIGIN_DEVICE_ID, sentAt: SENT_AT, ...request }],
-    [{ id: SESSION_ID }],
-    messages,
-  );
+function familyConversation(over: Partial<FamilyConversation> = {}): FamilyConversation {
+  return {
+    rootTicketId: TICKET_ID, requestId: 'a1000000-0000-4000-8000-000000000001',
+    ticketId: TICKET_ID, ticketNumber: 'T-100', depth: 0, conversationSessionId: SESSION_ID,
+    startedAt: '2026-12-07T09:58:12.000Z', sentAt: SENT_AT, ...over,
+  };
+}
+
+/** Queue the readable family and the chosen session's messages in newest-first order. */
+function linked(messages: unknown[], family = [familyConversation()]) {
+  familyLookup.mockResolvedValueOnce(family);
+  rowsQueue.push(messages);
 }
 
 beforeEach(() => {
@@ -124,7 +145,8 @@ beforeEach(() => {
   permsRef.current = [{ resource: '*', action: '*' }];
   authRef.current = session();
   getScopedTicketOr404Mock.mockResolvedValue({ id: TICKET_ID, orgId: ORG_ID, deviceId: null });
-  deviceInSiteScopeMock.mockResolvedValue(true);
+  familyLookup.mockReset();
+  familyLookup.mockResolvedValue([]);
   // clearAllMocks keeps implementations: reset the audit mock to success.
   writeAuditStrictMock.mockReset();
   writeAuditStrictMock.mockResolvedValue(undefined);
@@ -200,25 +222,61 @@ describe('GET /tickets/:id/assist-conversation', () => {
       ],
       truncated: false,
       shortened: false,
+      related: [],
     });
   });
 
-  it('reads the request by ticket and org, the session by org and origin device, and only user and assistant rows', async () => {
+  it('serves the ticket’s own conversation and lists related conversations newest first', async () => {
+    const earlier = familyConversation({
+      ticketId: OTHER_TICKET_ID, ticketNumber: 'T-097', requestId: 'a1000000-0000-4000-8000-000000000002',
+      conversationSessionId: OTHER_SESSION_ID, depth: 1, startedAt: '2026-12-07T09:00:00.000Z',
+    });
+    const later = familyConversation({
+      ticketId: '3f2f1d8e-1111-4222-8333-444455556668', ticketNumber: 'T-098',
+      requestId: 'a1000000-0000-4000-8000-000000000003', depth: 2,
+      conversationSessionId: 'cccccccc-0000-4000-8000-000000000003', startedAt: '2026-12-07T10:00:00.000Z',
+    });
+    linked([], [later, familyConversation(), earlier]);
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      messages: [], truncated: false, shortened: false,
+      related: [
+        { ticketId: later.ticketId, ticketNumber: 'T-098', requestId: later.requestId, startedAt: later.startedAt },
+        { ticketId: earlier.ticketId, ticketNumber: 'T-097', requestId: earlier.requestId, startedAt: earlier.startedAt },
+      ],
+    });
+    expect(compiled(captured[0]).params[0]).toBe(SESSION_ID);
+  });
+
+  it('serves the nearest conversation at its own hand-off cutoff', async () => {
+    const nearest = familyConversation({
+      requestId: 'a1000000-0000-4000-8000-000000000002', ticketId: OTHER_TICKET_ID,
+      depth: 1, conversationSessionId: OTHER_SESSION_ID,
+      startedAt: '2026-12-06T08:00:00.000Z', sentAt: '2026-12-06T08:03:27.456789',
+    });
+    const farther = familyConversation({
+      depth: 2, requestId: 'a1000000-0000-4000-8000-000000000003',
+      ticketId: '3f2f1d8e-1111-4222-8333-444455556668', ticketNumber: 'T-096',
+    });
+    linked([], [farther, familyConversation({ conversationSessionId: null, startedAt: null }), nearest]);
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      related: [{ ticketId: farther.ticketId, requestId: farther.requestId, ticketNumber: 'T-096', startedAt: farther.startedAt }],
+    });
+    const messages = compiled(captured[0]);
+    expect(messages.params[0]).toBe(OTHER_SESSION_ID);
+    expect(messages.params).toContain('2026-12-06T08:03:27.456789');
+  });
+
+  it('loads messages for the scoped family with the selected hand-off cutoff and text allowlist', async () => {
     linked([]);
     await get();
 
-    expect(captured).toHaveLength(3);
-    const [request, sessionQ, messages] = captured.map(compiled);
-    expect(request!.sql).toMatch(/from "assist_requests" where \("assist_requests"\."ticket_id" = \$1 and "assist_requests"\."org_id" = \$2\)/);
-    expect(request!.params).toEqual([TICKET_ID, ORG_ID, 1]);
-    // The send time is selected as UTC wall-clock text with microseconds, so the
-    // bound below does not depend on the connection's time zone.
-    expect(request!.sql).toContain(`to_char("created_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`);
-    expect(request!.sql).not.toContain('owner_key');
-
-    expect(sessionQ!.sql).toMatch(/from "ai_sessions" where \("ai_sessions"\."id" = \$1 and "ai_sessions"\."org_id" = \$2 and "ai_sessions"\."device_id" = \$3\)/);
-    expect(sessionQ!.params).toEqual([SESSION_ID, ORG_ID, ORIGIN_DEVICE_ID, 1]);
-
+    expect(familyLookup).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: ORG_ID })], authRef.current);
+    expect(captured).toHaveLength(1);
+    const [messages] = captured.map(compiled);
     expect(messages!.sql).toMatch(/"ai_messages"\."session_id" = \$1/);
     expect(messages!.sql).toMatch(/"ai_messages"\."role" in \(\$2, \$3\)/);
     expect(messages!.sql).toMatch(/"ai_messages"\."tool_name" is null/);
@@ -231,22 +289,14 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(messages!.params.at(-1)).toBe(ASSIST_CONVERSATION_LIMITS.messages + 1);
   });
 
-  it('a request whose origin device is gone returns 404 without reading a session', async () => {
-    rowsQueue.push([{ aiSessionId: SESSION_ID, originDeviceId: null }]);
-    const res = await get();
-    expect(res.status).toBe(404);
-    expect(captured).toHaveLength(1);
-  });
-
-  it('a caller whose site or device axes exclude the origin device gets 404, even when it can open the ticket', async () => {
-    authRef.current = { ...session(), allowedSiteIds: ['site-a'] };
-    deviceInSiteScopeMock.mockResolvedValue(false);
-    rowsQueue.push([{ aiSessionId: SESSION_ID, originDeviceId: ORIGIN_DEVICE_ID }]);
+  it('applies the caller’s site and device axes to the family before reading messages', async () => {
+    authRef.current = { ...session(), allowedSiteIds: ['site-a'], allowedDeviceIds: [] };
+    linked([], [familyConversation({ conversationSessionId: null, startedAt: null })]);
     const res = await get();
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
-    expect(deviceInSiteScopeMock).toHaveBeenCalledWith(authRef.current, ORIGIN_DEVICE_ID);
-    expect(captured).toHaveLength(1);
+    expect(familyLookup).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: ORG_ID })], authRef.current);
+    expect(captured).toHaveLength(0);
     expect(writeAuditStrictMock).not.toHaveBeenCalled();
   });
 
@@ -255,8 +305,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     const res = await get(`?sessionId=${OTHER_SESSION_ID}&aiSessionId=${OTHER_SESSION_ID}`);
     expect(res.status).toBe(200);
     const all = captured.map(compiled);
-    expect(all[1]!.params[0]).toBe(SESSION_ID);
-    expect(all[2]!.params[0]).toBe(SESSION_ID);
+    expect(all[0]!.params[0]).toBe(SESSION_ID);
     expect(JSON.stringify(all.map((q) => q.params))).not.toContain(OTHER_SESSION_ID);
   });
 
@@ -266,6 +315,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
     expect(captured).toHaveLength(0);
+    expect(familyLookup).not.toHaveBeenCalled();
     expect(writeAuditStrictMock).not.toHaveBeenCalled();
   });
 
@@ -289,36 +339,17 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(getScopedTicketOr404Mock).toHaveBeenCalledWith(authRef.current, TICKET_ID);
   });
 
-  it('a ticket with no request row returns 404', async () => {
-    rowsQueue.push([]);
+  it('uses the common 404 for an empty family', async () => {
     const res = await get();
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
-    expect(captured).toHaveLength(1);
-  });
-
-  it('a ticket with no linked session returns 404', async () => {
-    rowsQueue.push([{ aiSessionId: null, originDeviceId: ORIGIN_DEVICE_ID }]);
-    const res = await get();
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
-    expect(captured).toHaveLength(1);
-    expect(writeAuditStrictMock).not.toHaveBeenCalled();
-  });
-
-  it('a linked session in another org or on another device returns 404', async () => {
-    rowsQueue.push([{ aiSessionId: SESSION_ID, originDeviceId: ORIGIN_DEVICE_ID }], []);
-    const res = await get();
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
-    expect(captured).toHaveLength(2);
-    expect(writeAuditStrictMock).not.toHaveBeenCalled();
+    expect(captured).toHaveLength(0);
   });
 
   it('awaits one audit entry naming the ticket and the reader only, after the messages are loaded', async () => {
     linked([msg({ content: 'SECRET-TEXT' })]);
     writeAuditStrictMock.mockImplementation(async () => {
-      expect(captured).toHaveLength(3);
+      expect(captured).toHaveLength(1);
     });
     const res = await get();
     expect(res.status).toBe(200);
