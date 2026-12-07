@@ -41,6 +41,11 @@ const subscribe = (cb: () => void) => {
   return () => listeners.delete(cb);
 };
 
+/** Show Welcome now ("What is this app?", a click on the first-run notice). */
+export function showWelcome(): void {
+  setOverride('shown');
+}
+
 /** Test seam: forget an on-demand show or a failed dismiss. */
 export function resetWelcomeForTests(): void {
   override = null;
@@ -50,7 +55,7 @@ export function useWelcome(): { open: boolean; show: () => void; dismiss: () => 
   const current = useSyncExternalStore(subscribe, isOpen, isOpen);
   return {
     open: current,
-    show: () => setOverride('shown'),
+    show: showWelcome,
     dismiss: () => {
       try {
         localStorage.setItem(WELCOME_SEEN_KEY, '1');

@@ -65,6 +65,24 @@ describe('prompt catalog files', () => {
     }
   });
 
+  it('carries the Assist tray and first-run notice strings (#13240 W03)', () => {
+    const common = PROMPT_CATALOG.common.messages as Record<string, Record<string, string>>;
+    for (const key of [
+      'tray.sendRequest',
+      'tray.myRequests',
+      'tray.thisComputer',
+      'tray.tooltipNamed',
+      'notify.firstRun.title',
+      'notify.firstRun.titleGeneric',
+      'notify.firstRun.body',
+    ]) {
+      expect(Object.keys(common[key] ?? {}), key).toEqual([...PROMPT_LOCALES]);
+    }
+    expect(common['tray.myRequests']!.en).toBe('My requests ({count})');
+    expect(common['tray.tooltipNamed']!.en).toBe('{name} Support');
+    expect(common['notify.firstRun.title']!.en).toBe('{name} Support is on this computer');
+  });
+
   it('pins the eight locales', () => {
     expect([...PROMPT_LOCALES]).toEqual(['en', 'de-DE', 'es-419', 'fr-FR', 'fr-CA', 'it-IT', 'pt-BR', 'tr-TR']);
   });

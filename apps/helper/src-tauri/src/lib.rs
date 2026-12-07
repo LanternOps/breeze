@@ -1,10 +1,12 @@
 mod app_shell;
 mod chrome;
 mod ipc;
+mod notify;
 mod requirements;
 mod single_instance;
 mod this_computer;
 mod timestamp;
+mod tray_menu;
 mod ui_context;
 mod workspace_open;
 
@@ -313,9 +315,9 @@ struct CustomLink {
 
 /// Tabs the window may open on (`packages/shared` `ASSIST_FIRST_TABS`).
 const ASSIST_FIRST_TABS: [&str; 4] = ["home", "assistant", "requests", "computer"];
-const MAX_CUSTOM_LINKS: usize = 8;
-const MAX_CUSTOM_LINK_LABEL: usize = 40;
-const MAX_CUSTOM_LINK_URL: usize = 500;
+pub(crate) const MAX_CUSTOM_LINKS: usize = 8;
+pub(crate) const MAX_CUSTOM_LINK_LABEL: usize = 40;
+pub(crate) const MAX_CUSTOM_LINK_URL: usize = 500;
 
 fn default_true() -> bool {
     true
@@ -323,19 +325,6 @@ fn default_true() -> bool {
 
 fn default_first_tab() -> String {
     "home".to_string()
-}
-
-impl CustomLink {
-    fn valid(&self) -> bool {
-        let label = self.label.trim();
-        !label.is_empty()
-            && label.chars().count() <= MAX_CUSTOM_LINK_LABEL
-            && !label.chars().any(char::is_control)
-            && self.url.len() <= MAX_CUSTOM_LINK_URL
-            && self.url.starts_with("https://")
-            && self.url.len() > "https://".len()
-            && !self.url.chars().any(|c| c.is_control() || c.is_whitespace())
-    }
 }
 
 impl Default for HelperConfig {
@@ -1922,25 +1911,6 @@ fn tray_reload_baseline(rendered: &HelperConfig) -> String {
     serde_norway::to_string(rendered).unwrap_or_default()
 }
 
-/// Tray menu item ids, in display order. The tray icon itself is always drawn
-/// (#8138) — it is the only way back to a window that starts hidden, and on
-/// Linux (appindicator) left-click does not fire, so "Open Breeze Assist" is
-/// unconditional. There is deliberately no "Exit": the agent's session watcher
-/// respawns an exited helper within ~30s, so Exit only made the window return.
-fn tray_menu_item_ids(config: &HelperConfig) -> Vec<&'static str> {
-    let mut ids = vec!["open_assist"];
-    if config.show_request_support {
-        ids.push("request_support");
-    }
-    if config.show_open_portal {
-        ids.push("open_portal");
-    }
-    if config.show_device_info {
-        ids.push("device_info");
-    }
-    ids
-}
-
 /// Native title of the main window: the branded product name, else the
 /// localized Breeze name.
 fn main_window_title() -> String {
@@ -1948,29 +1918,6 @@ fn main_window_title() -> String {
     match cfg.branding.as_ref().and_then(|b| b.display_name.clone()) {
         Some(name) => name,
         None => ui_context::catalog_string("native.main.title", cfg.ui_locale()),
-    }
-}
-
-/// A tray entry's text: the session-locale catalog string, with the approved
-/// identity slots (product, support and portal labels) taken from branding.
-/// Entry meaning never changes: only the name on it does.
-fn tray_menu_label(id: &str, config: &HelperConfig) -> String {
-    let locale = config.ui_locale();
-    let branding = config.branding.as_ref();
-    let text = |key: &str| ui_context::catalog_string(key, locale);
-    match id {
-        "open_assist" => match branding.and_then(|b| b.display_name.as_deref()) {
-            Some(name) => ui_context::catalog_string("tray.openAssistNamed", locale).replace("{name}", name),
-            None => text("tray.openAssist"),
-        },
-        "request_support" => branding
-            .and_then(|b| b.support_label.clone())
-            .unwrap_or_else(|| text("tray.requestSupport")),
-        "open_portal" => branding
-            .and_then(|b| b.portal_label.clone())
-            .unwrap_or_else(|| text("tray.openPortal")),
-        "device_info" => text("tray.deviceInfo"),
-        _ => String::new(),
     }
 }
 
@@ -1986,15 +1933,6 @@ fn chat_menu_label(summary: &crate::ipc::chat::TraySummary) -> Option<String> {
     })
 }
 
-fn chat_tooltip(summary: &crate::ipc::chat::TraySummary) -> String {
-    let base = format!("Breeze Assist v{}", env!("CARGO_PKG_VERSION"));
-    match summary.total_unread {
-        0 => base,
-        1 => format!("{base} - 1 unread chat message"),
-        n => format!("{base} - {n} unread chat messages"),
-    }
-}
-
 fn chat_summary(app: &AppHandle) -> crate::ipc::chat::TraySummary {
     app.try_state::<std::sync::Arc<crate::ipc::chat::ChatBridge>>()
         .map(|b| b.tracker().summary())
@@ -2006,16 +1944,9 @@ fn chat_summary(app: &AppHandle) -> crate::ipc::chat::TraySummary {
 pub(crate) fn refresh_chat_tray(app: &AppHandle) {
     let summary = chat_summary(app);
     let Some(tray) = app.tray_by_id("main") else { return };
-    let _ = tray.set_tooltip(Some(&chat_tooltip(&summary)));
+    let tooltip = tray_menu::tray_tooltip(&load_helper_config(), summary.total_unread);
+    let _ = tray.set_tooltip(Some(&tooltip));
     refresh_tray_menu(app);
-}
-
-/// The tray's Notifications entry (#10190): hidden while the list is empty;
-/// "(N)" is the number of entries. Windows 11 hides most tray icons in the
-/// overflow, so the on-screen card, not this entry, is what people rely on.
-/// The label is the shared catalog's `chrome.notificationsCount` (W03).
-fn notifications_menu_label(count: usize, locale: &str) -> Option<String> {
-    (count > 0).then(|| chrome::chrome_string("chrome.notificationsCount", locale, &[("count", &count.to_string())]))
 }
 
 /// The tray's language: the last branding sync's locale, else the OS UI
@@ -2073,24 +2004,64 @@ fn open_chat_from_tray(app: &AppHandle) {
     }
 }
 
+/// What the tray shows beside the config: the chat entry (#8743), the
+/// notification list (#10190; hidden while empty, "(N)" entries; Windows 11
+/// hides most tray icons in the overflow, so the on-screen card is what
+/// people rely on) and the open request count (W08 Task 35 counts them).
+fn tray_extras(app: &AppHandle) -> tray_menu::TrayExtras {
+    tray_menu::TrayExtras {
+        chat_label: chat_menu_label(&chat_summary(app)),
+        notifications: notification_list_len(app),
+        open_requests: 0,
+        notifications_locale: tray_locale(app),
+    }
+}
+
+/// The custom links of the tray menu as it was last built, so a click opens
+/// the link its item was labelled with (`tray_menu::custom_link_target`).
+#[derive(Default)]
+struct TrayLinks(std::sync::Mutex<Vec<tray_menu::LinkSnapshot>>);
+
 fn build_tray_menu(
     app: &AppHandle,
     config: &HelperConfig,
 ) -> Result<tauri::menu::Menu<tauri::Wry>, tauri::Error> {
     let mut builder = MenuBuilder::new(app);
-    if let Some(label) = chat_menu_label(&chat_summary(app)) {
-        let item = MenuItemBuilder::with_id("open_chat", label).build(app)?;
+    for (id, label) in tray_menu::tray_menu_entries(config, &tray_extras(app)) {
+        let item = MenuItemBuilder::with_id(id, tray_menu::menu_label(&label)).build(app)?;
         builder = builder.item(&item);
     }
-    if let Some(label) = notifications_menu_label(notification_list_len(app), tray_locale(app)) {
-        let item = MenuItemBuilder::with_id("notifications", label).build(app)?;
-        builder = builder.item(&item);
+    let menu = builder.build()?;
+    if app.try_state::<TrayLinks>().is_none() {
+        app.manage(TrayLinks::default());
     }
-    for id in tray_menu_item_ids(config) {
-        let item = MenuItemBuilder::with_id(id, tray_menu_label(id, config)).build(app)?;
-        builder = builder.item(&item);
+    if let Some(links) = app.try_state::<TrayLinks>() {
+        *links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = tray_menu::custom_link_snapshot(config);
     }
-    builder.build()
+    Ok(menu)
+}
+
+/// A custom tray link (#9849): the user's own click. It opens only when the
+/// link its item was labelled with is still a valid link of the config as it
+/// is now (the agent may have rewritten it since the menu was built), and
+/// only through the shell `open` call. Otherwise nothing opens and the menu
+/// is rebuilt from the current config.
+fn open_custom_link(app: &AppHandle, id: &str) {
+    let snapshot = app
+        .try_state::<TrayLinks>()
+        .map(|links| links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
+        .unwrap_or_default();
+    match tray_menu::custom_link_target(&snapshot, &load_helper_config(), id) {
+        Some(url) => {
+            if let Err(e) = tauri_plugin_shell::ShellExt::shell(app).open(&url, None::<open::Program>) {
+                log_helper_error(&format!("[helper] Custom link could not be opened: {}", e));
+            }
+        }
+        None => {
+            log_helper_error(&format!("[helper] Custom link {} is not in the current config; menu rebuilt", id));
+            refresh_tray_menu(app);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2119,6 +2090,9 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // The first-run notice (#13240 W03), raised from Rust only: the
+        // capabilities grant the webviews no notification permission.
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
@@ -2261,11 +2235,8 @@ pub fn run() {
             // Load initial config and build tray context menu
             let config = load_helper_config();
             if let Some(tray) = app.tray_by_id("main") {
-                // Set tray tooltip with version
-                let _ = tray.set_tooltip(Some(&format!(
-                    "Breeze Assist v{}",
-                    env!("CARGO_PKG_VERSION")
-                )));
+                // "{display name} Support", else "Breeze Assist" (spec §7).
+                let _ = tray.set_tooltip(Some(&tray_menu::tray_tooltip(&config, 0)));
 
                 // Build and set the context menu (shown on right-click)
                 match build_tray_menu(&handle, &config) {
@@ -2299,7 +2270,15 @@ pub fn run() {
             // Handle menu item clicks
             let menu_handle = handle.clone();
             app.on_menu_event(move |app_handle, event| match event.id().as_ref() {
-                "open_assist" | "request_support" => {
+                "open_assist" | "my_requests" => {
+                    show_window(&menu_handle);
+                }
+                // Until the Requests tab exists (W05 Task 26), "Send a
+                // request" opens the assistant.
+                "send_request" => {
+                    if let Err(e) = menu_handle.emit("show-assistant", ()) {
+                        eprintln!("[helper] Failed to emit show-assistant: {}", e);
+                    }
                     show_window(&menu_handle);
                 }
                 // Endpoint live chat (#8743): the user asked for the chat window.
@@ -2338,12 +2317,13 @@ pub fn run() {
                         }
                     }
                 }
-                "device_info" => {
+                "this_computer" => {
                     if let Err(e) = menu_handle.emit("show-device-info", ()) {
                         eprintln!("[helper] Failed to emit show-device-info: {}", e);
                     }
                     show_window(&menu_handle);
                 }
+                id if id.starts_with("link_") => open_custom_link(app_handle, id),
                 _ => {}
             });
 
@@ -2352,13 +2332,22 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 // Start from the snapshot used to build the menu above.
                 let mut last_config = tray_reload_baseline(&config);
+                let mut last_first_run_notice = config.first_run_notice;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let new_config = load_helper_config();
+                    // The first-run notice follows the setting: turned on while
+                    // Assist runs, it is raised now (still once per account).
+                    if notify::first_run_notice_turned_on(last_first_run_notice, new_config.first_run_notice) {
+                        notify::spawn_first_run_notice(&reload_handle, true);
+                    }
+                    last_first_run_notice = new_config.first_run_notice;
                     let new_yaml = serde_norway::to_string(&new_config).unwrap_or_default();
                     if new_yaml != last_config {
                         eprintln!("[helper] Config changed, rebuilding tray menu");
                         if let Some(tray) = reload_handle.tray_by_id("main") {
+                            let unread = chat_summary(&reload_handle).total_unread;
+                            let _ = tray.set_tooltip(Some(&tray_menu::tray_tooltip(&new_config, unread)));
                             match build_tray_menu(&reload_handle, &new_config) {
                                 Ok(menu) => {
                                     if let Err(e) = tray.set_menu(Some(menu)) {
@@ -2411,6 +2400,12 @@ pub fn run() {
             let identity_app = app.handle().clone();
             prompts.set_identity_notifier(move || crate::ipc::desktop::publish_prompt_identity(&identity_app));
             app.manage(prompts.clone());
+            // A click on a notice shows the main window on Welcome. Registered
+            // before any notice is raised, or the click is not reported.
+            notify::register_notice_click(app.handle());
+            // Once per OS account, when the policy turns it on; it waits for
+            // the MSP's name and never opens a window (#13240 W03).
+            notify::spawn_first_run_notice(app.handle(), load_helper_config().first_run_notice);
             let desktop_ctx = crate::ipc::client::DesktopCtx {
                 app: app.handle().clone(),
                 bridge,
@@ -2456,6 +2451,30 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tray entry's label from the menu builder's pure half.
+    fn tray_label(id: &str, cfg: &HelperConfig) -> String {
+        tray_menu::tray_menu_entries(cfg, &tray_menu::TrayExtras::default())
+            .into_iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, l)| l)
+            .unwrap_or_default()
+    }
+
+    fn tray_ids(cfg: &HelperConfig) -> Vec<&'static str> {
+        tray_menu::tray_menu_entries(cfg, &tray_menu::TrayExtras::default())
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn notifications_label(count: usize, locale: &'static str) -> Option<String> {
+        let extras = tray_menu::TrayExtras { notifications: count, notifications_locale: locale, ..Default::default() };
+        tray_menu::tray_menu_entries(&HelperConfig::default(), &extras)
+            .into_iter()
+            .find(|(id, _)| *id == "notifications")
+            .map(|(_, l)| l)
+    }
 
     // --- W04 (#13240): the per-person credential in helper_fetch ---
 
@@ -2860,9 +2879,10 @@ mod tests {
         assert!(!out.contains("locale") && !out.contains("branding"), "unset fields are not written: {out}");
         // An unbranded session is Breeze: default title and tray labels.
         let cfg = cfg.sanitized();
-        assert_eq!(tray_menu_label("request_support", &cfg), "Request Support");
-        assert_eq!(tray_menu_label("open_portal", &cfg), "Open Breeze Portal");
-        assert_eq!(tray_menu_label("open_assist", &cfg), "Open Breeze Assist");
+        let cfg = HelperConfig { locale: Some("en".into()), ..cfg };
+        assert_eq!(tray_label("send_request", &cfg), "Send a request");
+        assert_eq!(tray_label("open_portal", &cfg), "Open Breeze Portal");
+        assert_eq!(tray_label("open_assist", &cfg), "Open Breeze Assist");
     }
 
     #[test]
@@ -2880,11 +2900,11 @@ mod tests {
     fn branding_fills_only_identity_slots_in_the_tray() {
         let cfg: HelperConfig = serde_norway::from_str(BRANDED_YAML).unwrap();
         let cfg = cfg.sanitized();
-        assert_eq!(tray_menu_label("request_support", &cfg), "Get help");
-        assert_eq!(tray_menu_label("open_assist", &cfg), "Abrir Example Assist");
+        assert_eq!(tray_label("send_request", &cfg), "Get help");
+        assert_eq!(tray_label("open_assist", &cfg), "Abrir Example Assist");
         // No portal_label set: localized default, not the Breeze English one.
-        assert_eq!(tray_menu_label("open_portal", &cfg), "Abrir o portal do Breeze");
-        assert_eq!(tray_menu_label("device_info", &cfg), "Informações do dispositivo");
+        assert_eq!(tray_label("open_portal", &cfg), "Abrir o portal do Breeze");
+        assert_eq!(tray_label("this_computer", &cfg), "Este computador");
     }
 
     #[test]
@@ -3237,15 +3257,15 @@ mod tests {
 
     #[test]
     fn tray_notifications_entry_hidden_while_the_list_is_empty() {
-        assert_eq!(notifications_menu_label(0, "en"), None);
-        assert_eq!(notifications_menu_label(1, "en").as_deref(), Some("Notifications (1)"));
-        assert_eq!(notifications_menu_label(12, "en").as_deref(), Some("Notifications (12)"));
-        // The static ids are untouched: the entry is added dynamically.
-        assert!(!tray_menu_item_ids(&HelperConfig::default()).contains(&"notifications"));
+        assert_eq!(notifications_label(0, "en"), None);
+        assert_eq!(notifications_label(1, "en").as_deref(), Some("Notifications (1)"));
+        assert_eq!(notifications_label(12, "en").as_deref(), Some("Notifications (12)"));
+        assert!(!tray_ids(&HelperConfig::default()).contains(&"notifications"));
         let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
-        let start = lib.find("fn build_tray_menu(").unwrap();
+        let start = lib.find("fn tray_extras(").unwrap();
         let end = lib[start..].find("\n}\n").map(|i| i + start).unwrap();
-        assert!(lib[start..end].contains("notifications_menu_label(notification_list_len(app), tray_locale(app))"));
+        assert!(lib[start..end].contains("notifications: notification_list_len(app)"));
+        assert!(lib[start..end].contains("notifications_locale: tray_locale(app)"));
         // W04: the count is the one list, prompts and message cards together.
         let start = lib.find("fn notification_list_len(").unwrap();
         let end = lib[start..].find("\n}\n").map(|i| i + start).unwrap();
@@ -3271,8 +3291,10 @@ mod tests {
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
             ("this_computer.rs", prod_of(include_str!("this_computer.rs"))),
             ("timestamp.rs", prod_of(include_str!("timestamp.rs"))),
+            ("tray_menu.rs", prod_of(include_str!("tray_menu.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
+            ("notify.rs", prod_of(include_str!("notify.rs"))),
             ("ipc/mod.rs", prod_of(include_str!("ipc/mod.rs"))),
             ("ipc/caller_verify.rs", prod_of(include_str!("ipc/caller_verify.rs"))),
             ("ipc/chat.rs", prod_of(include_str!("ipc/chat.rs"))),
@@ -3442,10 +3464,10 @@ mod tests {
     // of the last branding sync, else the OS UI language, else en.
     #[test]
     fn tray_notifications_label_is_localized() {
-        assert_eq!(notifications_menu_label(3, "de-DE").as_deref(), Some("Benachrichtigungen (3)"));
-        assert_eq!(notifications_menu_label(2, "pt-BR").as_deref(), Some("Notificações (2)"));
-        assert_eq!(notifications_menu_label(1, "xx").as_deref(), Some("Notifications (1)"));
-        assert_eq!(notifications_menu_label(0, "de-DE"), None);
+        assert_eq!(notifications_label(3, "de-DE").as_deref(), Some("Benachrichtigungen (3)"));
+        assert_eq!(notifications_label(2, "pt-BR").as_deref(), Some("Notificações (2)"));
+        assert_eq!(notifications_label(1, "en").as_deref(), Some("Notifications (1)"));
+        assert_eq!(notifications_label(0, "de-DE"), None);
         // A synced locale wins; without one the OS language is negotiated.
         assert_eq!(tray_locale_from(Some("tr-TR"), "de-AT"), "tr-TR");
         assert_eq!(tray_locale_from(None, "de-AT"), "de-DE");
@@ -3794,13 +3816,13 @@ mod tests {
         assert_eq!(chat_menu_label(&one).as_deref(), Some("Open chat"));
         let three = TraySummary { total_unread: 3, target: Some("a".into()), has_open: true };
         assert_eq!(chat_menu_label(&three).as_deref(), Some("Open chat (3)"));
-        assert!(chat_tooltip(&three).contains("3 unread chat messages"));
-        assert!(chat_tooltip(&TraySummary { total_unread: 1, ..TraySummary::default() }).contains("1 unread chat message"));
-        assert!(!chat_tooltip(&TraySummary::default()).contains("unread"));
+        let cfg = HelperConfig::default();
+        assert!(tray_menu::tray_tooltip(&cfg, three.total_unread).contains("3 unread chat messages"));
+        assert!(tray_menu::tray_tooltip(&cfg, 1).contains("1 unread chat message"));
+        assert!(!tray_menu::tray_tooltip(&cfg, 0).contains("unread"));
         // #11718: the tooltip names the product "Breeze Assist" (install identity stays "Breeze Helper").
-        assert!(chat_tooltip(&TraySummary::default()).starts_with("Breeze Assist v"));
-        // The static menu ids are untouched: the chat entry is added dynamically.
-        assert!(!tray_menu_item_ids(&HelperConfig::default()).contains(&"open_chat"));
+        assert_eq!(tray_menu::tray_tooltip(&cfg, 0), "Breeze Assist");
+        assert!(!tray_ids(&cfg).contains(&"open_chat"));
     }
 
     // #8743: a chat never raises the main Assist window, and the only chat
@@ -3859,16 +3881,8 @@ mod tests {
     #[test]
     fn tray_menu_has_no_exit_item() {
         let all_on = HelperConfig::default();
-        let ids = tray_menu_item_ids(&all_on);
-        assert_eq!(
-            ids,
-            vec![
-                "open_assist",
-                "request_support",
-                "open_portal",
-                "device_info"
-            ]
-        );
+        let ids = tray_ids(&all_on);
+        assert_eq!(ids, vec!["open_assist", "send_request", "this_computer", "open_portal"]);
 
         let all_off = HelperConfig {
             show_open_portal: false,
@@ -3878,7 +3892,7 @@ mod tests {
         };
         // The window starts hidden, and on Linux (appindicator) the menu is the
         // only way in — so "Open" survives even with every policy item off.
-        assert_eq!(tray_menu_item_ids(&all_off), vec!["open_assist"]);
+        assert_eq!(tray_ids(&all_off), vec!["open_assist"]);
     }
 
     #[test]

@@ -54,6 +54,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) })
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ status: 500, body: '' })) }));
 
 import { listen } from '@tauri-apps/api/event';
+import { resetWelcomeForTests } from '../../welcome/Welcome';
 import AppShell from './AppShell';
 import { resetCapabilitiesForTests } from '../../shell/capabilitiesStore';
 import { useChatStore } from '../../stores/chatStore';
@@ -225,6 +226,22 @@ describe('tray events', () => {
     act(() => handlers.get('show-device-info')!());
     expect(tab('This computer')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  });
+
+  it('show-assistant (tray "Send a request") opens the assistant tab', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-assistant')!());
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('show-welcome (a click on the first-run notice) shows Welcome', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    expect(screen.queryByTestId('welcome')).toBeNull();
+    act(() => handlers.get('show-welcome')!());
+    expect(screen.getByTestId('welcome')).toBeInTheDocument();
+    resetWelcomeForTests();
   });
 
   it('show-notifications opens the notifications list', async () => {
