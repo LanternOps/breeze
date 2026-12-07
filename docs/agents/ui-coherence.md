@@ -221,6 +221,7 @@ this table decides the English noun it translates.
 | **Flow** | an automation the user builds; **Automations** is the area | job, for new work | Jobs are being retired into Flows (#12433). |
 | **Configuration policy** (90) | the policy that carries feature settings | "policy" alone; "config policy" outside the nav label | Other policy types always carry their qualifier: software policy, patch policy. |
 | **Breeze Assist** (27) | the app on the end user's device | Breeze Helper (3), helper | "OneDrive Helper" is a different feature and keeps its name. |
+| **OS account** | the signed-in operating-system account that the Breeze agent attested, as on a ticket sent from Breeze Assist | user, contact | A contact is the org's person record; a technician links one by hand. |
 | **Threats** | the malware and threat detections page (`/security/vulnerabilities`) | Vulnerabilities, for this page | **Vulnerabilities** is the CVE feature at `/vulnerabilities`. |
 | **AI governance** | the page for tool tiers, guardrails and approval history; in the AI section | AI Risk, AI Risk Engine | The AI Risk Engine still names the tiering concept in docs prose. |
 | **Security Response** | the incident workflow at `/incidents` (nav, page title, tab title) | Security Incidents | The object inside stays "security incident". Service Desk keeps its own Incident ticket type. |

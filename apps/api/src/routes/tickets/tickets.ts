@@ -34,6 +34,7 @@ import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/tick
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
 import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
+import { loadAssistBlocks, loadContinuedAs } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -440,7 +441,10 @@ ticketsRoutes.get(
       .offset(offset);
     // #8973 W4: business minutes remaining, server-side, only for rows on a
     // calendar (one batch load per page); with none the client counts wall-clock.
-    const data = await withBusinessMinutesRemaining(db, rows);
+    const withRemaining = await withBusinessMinutesRemaining(db, rows);
+    // #13240 W05: the Assist request block, one batched lookup for the page.
+    const assistBlocks = await loadAssistBlocks(withRemaining, auth);
+    const data = withRemaining.map((t) => ({ ...t, assist: assistBlocks.get(t.id)?.block ?? null }));
 
     const countRows = await db
       .select({ count: sql<number>`count(*)` })
@@ -584,6 +588,12 @@ ticketsRoutes.get(
       .limit(1);
     const { orgName = null, deviceHostname = null, assigneeName = null, statusName = null, statusColor = null } = decorationRows[0] ?? {};
     const { deviceLinkConfirmedByName, requesterContactTrust } = await loadTicketProvenanceDecoration(ticket);
+    // #13240 W05: present only for a ticket with an Assist request row.
+    // continuedAs names the live ticket only when this caller can open it.
+    const assistRow = (await loadAssistBlocks([ticket], auth)).get(ticket.id);
+    const continuedAs = assistRow?.folded
+      ? await loadContinuedAs(ticket, (headId) => getScopedTicketOr404(auth, headId))
+      : null;
 
     const commentRows = await db
       .select()
@@ -656,7 +666,7 @@ ticketsRoutes.get(
 
     // #8973 W4: non-null only when the ticket carries a calendar revision.
     const [withRemaining] = await withBusinessMinutesRemaining(db, [ticket]);
-    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, comments, alertLinks } });
+    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, assist: assistRow?.block ?? null, continuedAs, comments, alertLinks } });
   }
 );
 

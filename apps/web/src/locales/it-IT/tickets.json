@@ -562,6 +562,8 @@
         "MERGE_IMPORT_WINDOW": "Un ticket in una finestra di importazione aperta non può essere unito.",
         "MERGE_APPROVAL_STATE": "I ticket con richieste di approvazione o un budget non possono essere uniti.",
         "MERGE_WORK_KIND_MISMATCH": "Il lavoro di supporto e quello di progetto non possono essere uniti.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Una richiesta inviata da Breeze Assist può essere unita solo a un’altra richiesta della stessa persona sullo stesso computer.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Queste due richieste non possono essere unite perché la stessa risposta è stata inviata a entrambe. Chiedi al richiedente di inviarla di nuovo oppure tienile separate.",
         "MERGE_PENDING_INTENTS": "Questo ticket ha azioni IA in sospeso. Attendi che terminino o annullale.",
         "ORG_MERGING": "Questa organizzazione è in fase di unione. Riprova più tardi.",
         "MERGE_SCOPE_DENIED": "Non hai accesso a un dispositivo o a un sito di uno di questi ticket."
@@ -736,7 +738,11 @@
       "message": "Nasconde il ticket da tutte le code. Un amministratore può ripristinarlo dalla coda Archiviati.",
       "confirm": "Elimina ticket"
     },
-    "typeLabel": "Tipo di ticket"
+    "typeLabel": "Tipo di ticket",
+    "continuedNotice": {
+      "text": "Questa conversazione continua nel ticket {{number}}.",
+      "open": "Apri {{number}}"
+    }
   },
   "billingOutcome": {
     "included": "Incluso",
@@ -956,6 +962,16 @@
         "hint": "Si applica ai nuovi ticket di questo contatto.",
         "confirmed": "Contatto confermato",
         "failed": "Impossibile confermare il contatto."
+      },
+      "assist": {
+        "account": "Account di sistema {{name}} su {{host}}, confermato dall’agente Breeze.",
+        "accountNoHost": "Account di sistema {{name}}, confermato dall’agente Breeze.",
+        "accountNoName": "Un account di sistema su {{host}}, confermato dall’agente Breeze.",
+        "accountUnknown": "Un account di sistema, confermato dall’agente Breeze.",
+        "notLinked": "Non collegato a un contatto.",
+        "contactHint": "Modo migliore per contattare la persona: {{hint}}",
+        "blocking": "Non riesce a lavorare",
+        "wantsPerson": "Vuole parlare con una persona"
       }
     },
     "endpoint": {

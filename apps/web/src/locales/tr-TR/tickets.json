@@ -562,6 +562,8 @@
         "MERGE_IMPORT_WINDOW": "Açık bir içe aktarma penceresindeki bilet birleştirilemez.",
         "MERGE_APPROVAL_STATE": "Onay talebi veya bütçesi olan biletler birleştirilemez.",
         "MERGE_WORK_KIND_MISMATCH": "Destek işi ile proje işi birleştirilemez.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Breeze Assist üzerinden gönderilen bir talep yalnızca aynı kişinin aynı bilgisayardan gönderdiği başka bir taleple birleştirilebilir.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Aynı yanıt ikisine de gönderildiği için bu iki talep birleştirilemez. Talep sahibinden yanıtı yeniden göndermesini isteyin veya talepleri ayrı tutun.",
         "MERGE_PENDING_INTENTS": "Bu biletin bekleyen yapay zeka eylemleri var. Bitmelerini bekleyin veya iptal edin.",
         "ORG_MERGING": "Bu kuruluş birleştiriliyor. Daha sonra tekrar deneyin.",
         "MERGE_SCOPE_DENIED": "Bu biletlerden birindeki bir cihaza veya konuma erişiminiz yok."
@@ -736,7 +738,11 @@
       "message": "Bu, bileti tüm kuyruklardan gizler. Bir yönetici bunu Arşivlendi kuyruğundan geri yükleyebilir.",
       "confirm": "Bileti sil"
     },
-    "typeLabel": "Bilet türü"
+    "typeLabel": "Bilet türü",
+    "continuedNotice": {
+      "text": "Bu konuşma {{number}} numaralı bilette devam ediyor.",
+      "open": "{{number}} aç"
+    }
   },
   "billingOutcome": {
     "included": "Dahil",
@@ -956,6 +962,16 @@
         "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
         "confirmed": "Kişi onaylandı",
         "failed": "Kişi onaylanamadı."
+      },
+      "assist": {
+        "account": "{{host}} üzerindeki {{name}} işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "accountNoHost": "{{name}} işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "accountNoName": "{{host}} üzerindeki bir işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "accountUnknown": "Bir işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "notLinked": "Bir kişiyle ilişkilendirilmedi.",
+        "contactHint": "En iyi ulaşma yolu: {{hint}}",
+        "blocking": "Çalışamıyor",
+        "wantsPerson": "Bir kişiyle görüşmek istiyor"
       }
     },
     "endpoint": {

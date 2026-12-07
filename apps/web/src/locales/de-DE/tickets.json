@@ -562,6 +562,8 @@
         "MERGE_IMPORT_WINDOW": "Ein Ticket in einem offenen Importfenster kann nicht zusammengeführt werden.",
         "MERGE_APPROVAL_STATE": "Tickets mit Genehmigungsanfragen oder einem Budget können nicht zusammengeführt werden.",
         "MERGE_WORK_KIND_MISMATCH": "Support- und Projektarbeit können nicht zusammengeführt werden.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Eine über Breeze Assist gesendete Anfrage kann nur mit einer anderen Anfrage derselben Person auf demselben Computer zusammengeführt werden.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Diese beiden Anfragen können nicht zusammengeführt werden, weil dieselbe Antwort an beide gesendet wurde. Bitten Sie die anfragende Person, sie erneut zu senden, oder lassen Sie die Anfragen getrennt.",
         "MERGE_PENDING_INTENTS": "Für dieses Ticket stehen KI-Aktionen aus. Warten Sie, bis sie abgeschlossen sind, oder brechen Sie sie ab.",
         "ORG_MERGING": "Diese Organisation wird gerade zusammengeführt. Versuchen Sie es später erneut.",
         "MERGE_SCOPE_DENIED": "Sie haben keinen Zugriff auf ein Gerät oder einen Standort eines dieser Tickets."
@@ -736,7 +738,11 @@
       "message": "Dadurch wird das Ticket aus allen Warteschlangen ausgeblendet. Ein Administrator kann es aus der Warteschlange „Archiviert“ wiederherstellen.",
       "confirm": "Ticket löschen"
     },
-    "typeLabel": "Ticket-Typ"
+    "typeLabel": "Ticket-Typ",
+    "continuedNotice": {
+      "text": "Diese Unterhaltung wird in Ticket {{number}} fortgesetzt.",
+      "open": "{{number}} öffnen"
+    }
   },
   "billingOutcome": {
     "included": "Inklusive",
@@ -956,6 +962,16 @@
         "hint": "Gilt für neue Tickets dieses Kontakts.",
         "confirmed": "Kontakt bestätigt",
         "failed": "Der Kontakt konnte nicht bestätigt werden."
+      },
+      "assist": {
+        "account": "Betriebssystemkonto {{name}} auf {{host}}, vom Breeze-Agent bestätigt.",
+        "accountNoHost": "Betriebssystemkonto {{name}}, vom Breeze-Agent bestätigt.",
+        "accountNoName": "Ein Betriebssystemkonto auf {{host}}, vom Breeze-Agent bestätigt.",
+        "accountUnknown": "Ein Betriebssystemkonto, vom Breeze-Agent bestätigt.",
+        "notLinked": "Mit keinem Kontakt verknüpft.",
+        "contactHint": "Am besten erreichbar über: {{hint}}",
+        "blocking": "Kann nicht weiterarbeiten",
+        "wantsPerson": "Möchte eine Person sprechen"
       }
     },
     "endpoint": {
