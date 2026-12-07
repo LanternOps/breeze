@@ -1,9 +1,10 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
-import { aiSessions, assistRequests, auditLogs, devices, partners, tickets } from '../../db/schema';
+import { aiSessions, assistRequests, auditLogs, devices, organizations, partners, ticketComments, tickets } from '../../db/schema';
 import { createAssistRequest } from '../../services/assistRequests/create';
 import { listAssistRequests } from '../../services/assistRequests/list';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -295,6 +296,59 @@ async function activeRequest() {
   const [r] = await getTestDb().select().from(assistRequests).where(eq(assistRequests.id, id));
   return { ...f, id, ticketId: r!.ticketId };
 }
+
+describe('Assist request summary replies', () => {
+  it('shows the latest provider reply and counts a later requester reply as activity', async () => {
+    const f = await activeRequest();
+    const providerAt = new Date(Date.now() + 60_000);
+    const requesterAt = new Date(providerAt.getTime() + 60_000);
+    await getTestDb().insert(ticketComments).values([
+      { ticketId: f.ticketId, content: 'Investigating', authorType: 'user', authorName: 'Lee' },
+      { ticketId: f.ticketId, content: 'Please retry', authorName: 'Pat', createdAt: providerAt },
+      { ticketId: f.ticketId, content: 'Trying now', authorType: 'assist', authorName: 'Dana', createdAt: requesterAt },
+    ]);
+    const [summary] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(summary).toMatchObject({
+      lastReplyBy: 'Pat', lastReplyAt: providerAt.toISOString(), lastActivityAt: requesterAt.toISOString(),
+    });
+  });
+
+  it('returns null reply fields for a conversation with only requester messages', async () => {
+    const f = await activeRequest();
+    await getTestDb().insert(ticketComments).values({
+      ticketId: f.ticketId, content: 'More details', authorType: 'assist', authorName: 'Dana',
+    });
+    const [summary] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(summary).toMatchObject({ lastReplyBy: null, lastReplyAt: null });
+  });
+
+  it('shows the visible provider comment in the request detail', async ({ onTestFinished }) => {
+    const f = await activeRequest();
+    const providerAt = new Date('2026-01-01T12:00:00.123Z');
+    const later = new Date(providerAt.getTime() + 60_000);
+    const comment = { ticketId: f.ticketId, authorType: 'user', authorName: 'Lee', createdAt: later };
+    await getTestDb().insert(ticketComments).values([
+      { ...comment, content: 'Please retry', authorName: 'Pat', createdAt: providerAt },
+      { ...comment, content: 'Private note', isPublic: false },
+      { ...comment, content: 'Removed reply', deletedAt: later },
+      { ...comment, content: 'Pending', commentType: 'status_change' },
+    ]);
+    const { helperRoutes } = await import('../../routes/helper');
+    const { mintPrincipalToken } = await import('../../services/helperPrincipalTokens');
+    await getTestDb().update(organizations).set({ settings: { helper: { enabled: true } } })
+      .where(eq(organizations.id, f.device.orgId));
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const { token } = await f.inHelper(() => mintPrincipalToken({
+      ...f.device, ...f.principal, deviceId: f.device.id, winSessionId: null,
+    }));
+    const app = new Hono().route('/helper', helperRoutes);
+    const response = await app.request('/helper/requests/' + f.id, { headers: { authorization: 'Bearer ' + token } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ request: { lastReplyBy: 'Pat', lastReplyAt: providerAt.toISOString() } });
+  });
+});
 
 describe('Assist request thread and replies', () => {
   it('shows the opening description and public comments with their public attachment metadata', async () => {

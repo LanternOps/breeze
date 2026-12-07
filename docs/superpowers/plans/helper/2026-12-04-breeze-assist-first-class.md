@@ -794,7 +794,9 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   export type AssistRequestState = 'open' | 'waiting' | 'done';
   export interface AssistRequestSummary {
     id: string; number: string; subject: string; state: AssistRequestState;
-    createdAt: string; lastActivityAt: string; unread: boolean; lastReplyBy: string | null;
+    createdAt: string; lastActivityAt: string; unread: boolean;
+    // Author and time of the latest public, undeleted provider comment.
+    lastReplyBy: string | null; lastReplyAt: string | null;
   }
   ```
 - `subjectFromText(text: string): string` (shared, so Assist's Task 31 uses the same rule): the first non-empty line; when it is longer than 80 code points, cut at the last space at or before 80 and append `…`.
