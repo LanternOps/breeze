@@ -4,7 +4,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 const mocks = vi.hoisted(() => ({
   select: vi.fn(), add: vi.fn(), close: vi.fn(), worker: vi.fn(), repeatables: vi.fn(), removeRepeatable: vi.fn(),
   ambient: vi.fn(() => false),
-  context: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  context: vi.fn(async (fn: () => Promise<unknown>, _name?: string) => fn()),
 }));
 
 vi.mock('../db', () => ({
