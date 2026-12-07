@@ -120,6 +120,19 @@ describe('ScreenshotPicker', () => {
     expect(screen.getByRole('img', { name: 'Screenshot to attach' })).toBeInTheDocument();
   });
 
+  it('the picker takes an image drop first and stops it there; other drops go on to the page', async () => {
+    const seen = vi.fn();
+    window.addEventListener('drop', seen);
+    setup();
+    drop([pngFile()]);
+    await settle();
+    expect(seen).not.toHaveBeenCalled();
+    drop([textFile()]);
+    await settle();
+    expect(seen).toHaveBeenCalledTimes(1);
+    window.removeEventListener('drop', seen);
+  });
+
   it('a dropped file that is not an image by its bytes is ignored quietly', async () => {
     prep.prepareImage.mockRejectedValueOnce(new ImagePrepFailure('not_image'));
     setup();

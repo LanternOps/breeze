@@ -13,6 +13,7 @@ import { CapabilitiesContext, useAssistCapabilities } from '../../shell/capabili
 import { startCapabilitiesRefresh, useCapabilitiesStore, waitForCapabilities } from '../../shell/capabilitiesStore';
 import { ShellIdentityContext } from '../../shell/identity';
 import { ShellNavContext, type ShellView } from '../../shell/nav';
+import { installDropGuard } from '../../shell/dropGuard';
 import { ShellHeader } from '../../shell/ShellHeader';
 import { availableTabs, firstTabFor } from '../../shell/tabs';
 import { showWelcome, useWelcome, Welcome } from '../../welcome/Welcome';
@@ -55,6 +56,9 @@ export default function AppShell() {
 
   // What Assist may offer: now, every five minutes and on reconnect.
   useEffect(() => startCapabilitiesRefresh(), []);
+
+  // Drops never navigate the window, on any tab or screen of the shell.
+  useEffect(() => installDropGuard(), []);
 
   // Requests (#13240 W05): the list for Home and the tab badge, and the send
   // form for the tray and the session pill when requests are on.

@@ -580,3 +580,57 @@ describe('server capabilities', () => {
     expect(screen.queryByRole('button', { name: 'Send a request' })).toBeNull();
   });
 });
+
+describe('drops never navigate the window', () => {
+  afterEach(() => {
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  /** Drop `types` on `target` and say whether the page cancelled it. */
+  function dropOn(target: Element, types: string[], files: File[] = []): { over: boolean; drop: boolean } {
+    const fire = (type: 'dragover' | 'drop') => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types, files } });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let over = false;
+    let drop = false;
+    act(() => {
+      over = fire('dragover');
+      drop = fire('drop');
+    });
+    return { over, drop };
+  }
+
+  it.each([
+    ['a link', ['text/uri-list', 'text/plain'], [] as File[]],
+    ['text', ['text/plain'], [] as File[]],
+    ['a file', ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })]],
+  ])('%s dropped on the Assistant tab is cancelled', (_name, types, files) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    expect(dropOn(screen.getByRole('main'), types, files)).toEqual({ over: true, drop: true });
+  });
+
+  it.each([
+    ['a link', ['text/uri-list'], [] as File[]],
+    ['a file', ['Files'], [new File(['x'], 'shot.png', { type: 'image/png' })]],
+  ])('%s dropped on the Requests tab outside the picker is cancelled', (_name, types, files) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'requests' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
+    render(<AppShell />);
+    expect(screen.getByTestId('requests-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('screenshot-picker')).toBeNull();
+    expect(dropOn(screen.getByTestId('requests-tab'), types, files)).toEqual({ over: true, drop: true });
+  });
+
+  it('a drop on the header is cancelled too', () => {
+    render(<AppShell />);
+    expect(dropOn(header(), ['text/uri-list'])).toEqual({ over: true, drop: true });
+  });
+});

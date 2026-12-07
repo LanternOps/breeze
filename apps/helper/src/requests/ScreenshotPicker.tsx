@@ -99,12 +99,14 @@ export function ScreenshotPicker({
     };
     const onDrop = (e: DragEvent) => {
       if (!hasFiles(e)) return;
-      // A dropped file never navigates the window.
+      // A dropped file never navigates the window (the shell's guard covers the rest).
       e.preventDefault();
       if (live.current.disabled) return;
       const files = Array.from(e.dataTransfer?.files ?? []);
       const file = files.find((f) => f.type.startsWith('image/')) ?? files.find((f) => f.type === '');
-      if (file) void offerRef.current(file, true);
+      if (!file) return;
+      e.stopPropagation();
+      void offerRef.current(file, true);
     };
     document.addEventListener('paste', onPaste);
     document.addEventListener('dragover', onDragOver);
