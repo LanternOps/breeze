@@ -6195,10 +6195,6 @@
     "failedToDeleteRole": "Die Rolle konnte nicht gelöscht werden",
     "anErrorOccurred": "Es ist ein Fehler aufgetreten"
   },
-  "savedFiltersPage": {
-    "savedFilters": "Gespeicherte Filter",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Erstellen und verwalten Sie wiederverwendbare Filter für Geräte. Diese Filter können für Gerätelisten, dynamische Gruppen und Bereitstellungs-Targeting verwendet werden."
-  },
   "settingsSectionNav": {
     "settingsSection": "Abschnitt „Einstellungen“.",
     "settingsSections": "Abschnitte „Einstellungen“.",

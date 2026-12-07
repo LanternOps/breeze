@@ -70,8 +70,6 @@ const TARGET_GLOBS = [
   'src/components/settings/BusinessHoursForm.tsx',
   'src/components/settings/BusinessHoursHolidays.tsx',
   'src/components/settings/BusinessHoursApplyDialog.tsx',
-  // #8330: saved-filter create/edit/delete surface the API's error text.
-  'src/components/filters/SavedFilterList.tsx',
   // #13184 W3b: the Devices toolbar Groups menu (Make partner-wide, Update group) goes through runAction.
   'src/components/devices/DeviceGroupMenu.tsx',
   'src/components/devices/DeviceGroupMenuConfirm.tsx',
