@@ -5504,6 +5504,8 @@
     "download": "Télécharger le fichier JSON",
     "loadFailed": "Impossible de charger les filtres enregistrés qui n’ont pas été convertis.",
     "retry": "Réessayer",
+    "truncated": "Cette liste ne montre pas tous les filtres enregistrés non convertis. Choisissez une organisation pour la réduire.",
+    "retryStateUnavailable": "Certains filtres enregistrés dont la conversion a échoué peuvent ne pas être listés pour le moment.",
     "reasons": {
       "invalid_json": "Impossible de lire la règle enregistrée.",
       "invalid_filter": "La règle utilise un champ, un opérateur ou une valeur que les groupes d’appareils n’acceptent pas.",

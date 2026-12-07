@@ -39,6 +39,28 @@ interface UnconvertedSavedFilter {
 
 const HIDDEN_STATUSES = new Set([403, 404]);
 
+/**
+ * Additive fields beside `data`. Absent reads as the complete list:
+ * `truncated: false`, `retryStateAvailable: true`.
+ */
+interface ListCompleteness {
+  /** More saved filters exist than the server examined. */
+  truncated: boolean;
+  /** False when the retry state could not be read, so rows that failed evaluation may be missing. */
+  retryStateAvailable: boolean;
+}
+
+const COMPLETE: ListCompleteness = { truncated: false, retryStateAvailable: true };
+
+function readCompleteness(body: unknown): ListCompleteness {
+  if (!body || typeof body !== "object") return COMPLETE;
+  const { truncated, retryStateAvailable } = body as Record<string, unknown>;
+  return {
+    truncated: truncated === true,
+    retryStateAvailable: retryStateAvailable !== false,
+  };
+}
+
 function isConditionGroup(value: unknown): value is FilterConditionGroup {
   if (!value || typeof value !== "object") return false;
   const group = value as { operator?: unknown; conditions?: unknown };
@@ -54,6 +76,7 @@ export function UnconvertedSavedFilters() {
   const { t } = useTranslation("devices");
   const organizations = useOrgStore((s) => s.organizations);
   const [rows, setRows] = useState<UnconvertedSavedFilter[]>([]);
+  const [completeness, setCompleteness] = useState<ListCompleteness>(COMPLETE);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -63,13 +86,16 @@ export function UnconvertedSavedFilters() {
       if (!isActive()) return;
       if (HIDDEN_STATUSES.has(response.status)) {
         setRows([]);
+        setCompleteness(COMPLETE);
         setFailed(false);
         return;
       }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const list = asList<UnconvertedSavedFilter>(await response.json(), "data");
+      const body: unknown = await response.json();
       if (!isActive()) return;
+      const list = asList<UnconvertedSavedFilter>(body, "data");
       setRows(list.filter((row) => typeof row?.id === "string"));
+      setCompleteness(readCompleteness(body));
       setFailed(false);
     } catch {
       if (isActive()) setFailed(true);
@@ -149,6 +175,16 @@ export function UnconvertedSavedFilters() {
           );
         })}
       </ul>
+      {completeness.truncated && (
+        <p data-testid="unconverted-saved-filters-truncated" className="mt-3 text-sm text-muted-foreground">
+          {t("unconvertedFilters.truncated")}
+        </p>
+      )}
+      {!completeness.retryStateAvailable && (
+        <p data-testid="unconverted-saved-filters-retry-state-unavailable" className="mt-3 text-sm text-muted-foreground">
+          {t("unconvertedFilters.retryStateUnavailable")}
+        </p>
+      )}
     </section>
   );
 }

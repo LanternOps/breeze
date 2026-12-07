@@ -5504,6 +5504,8 @@
     "download": "JSON herunterladen",
     "loadFailed": "Die gespeicherten Filter, die nicht umgewandelt wurden, konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
+    "truncated": "Es wurden mehr gespeicherte Filter nicht umgewandelt, als hier aufgeführt sind. Wählen Sie eine Organisation aus, um die Liste einzugrenzen.",
+    "retryStateUnavailable": "Einige gespeicherte Filter, deren Umwandlung fehlgeschlagen ist, werden derzeit möglicherweise nicht aufgeführt.",
     "reasons": {
       "invalid_json": "Die gespeicherte Regel konnte nicht gelesen werden.",
       "invalid_filter": "Die Regel enthält ein für Gerätegruppen unzulässiges Feld, einen unzulässigen Operator oder einen unzulässigen Wert.",

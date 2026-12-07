@@ -21,6 +21,34 @@ const row = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe('UnconvertedSavedFilters', () => {
+  it('notes that more saved filters exist when the list is truncated', async () => {
+    mockFetch.mockResolvedValue(response({ data: [row()], truncated: true, retryStateAvailable: true }));
+    render(<UnconvertedSavedFilters />);
+    const section = await screen.findByTestId('unconverted-saved-filters');
+    expect(within(section).getByTestId('unconverted-saved-filters-truncated')).toHaveTextContent(
+      i18n.t('devices:unconvertedFilters.truncated'),
+    );
+    expect(screen.queryByTestId('unconverted-saved-filters-retry-state-unavailable')).not.toBeInTheDocument();
+  });
+
+  it('notes that filters that failed conversion may be missing when the retry state could not be read', async () => {
+    mockFetch.mockResolvedValue(response({ data: [row()], truncated: false, retryStateAvailable: false }));
+    render(<UnconvertedSavedFilters />);
+    const section = await screen.findByTestId('unconverted-saved-filters');
+    expect(within(section).getByTestId('unconverted-saved-filters-retry-state-unavailable')).toHaveTextContent(
+      i18n.t('devices:unconvertedFilters.retryStateUnavailable'),
+    );
+    expect(screen.queryByTestId('unconverted-saved-filters-truncated')).not.toBeInTheDocument();
+  });
+
+  it('shows neither note when the response carries neither field', async () => {
+    mockFetch.mockResolvedValue(response({ data: [row()] }));
+    render(<UnconvertedSavedFilters />);
+    await screen.findByTestId('unconverted-saved-filters');
+    expect(screen.queryByTestId('unconverted-saved-filters-truncated')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('unconverted-saved-filters-retry-state-unavailable')).not.toBeInTheDocument();
+  });
+
   it('reads the unconverted list from the groups route', async () => {
     mockFetch.mockResolvedValue(response({ data: [row()] }));
     render(<UnconvertedSavedFilters />);

@@ -5504,6 +5504,8 @@
     "download": "Scarica JSON",
     "loadFailed": "Impossibile caricare i filtri salvati che non sono stati convertiti.",
     "retry": "Riprova",
+    "truncated": "Ci sono altri filtri salvati non convertiti oltre a quelli elencati qui. Scegli un’organizzazione per restringere l’elenco.",
+    "retryStateUnavailable": "Alcuni filtri salvati la cui conversione non è riuscita potrebbero non essere elencati al momento.",
     "reasons": {
       "invalid_json": "Impossibile leggere la regola salvata.",
       "invalid_filter": "La regola usa un campo, un operatore o un valore non ammesso nei gruppi di dispositivi.",

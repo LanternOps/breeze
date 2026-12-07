@@ -5504,6 +5504,8 @@
     "download": "Download JSON",
     "loadFailed": "Could not load the saved filters that were not converted.",
     "retry": "Retry",
+    "truncated": "More saved filters were not converted than are listed here. Pick an organization to narrow the list.",
+    "retryStateUnavailable": "Some saved filters that failed conversion may not be listed right now.",
     "reasons": {
       "invalid_json": "Its stored rule could not be read.",
       "invalid_filter": "Its rule uses a field, comparison or value that device groups do not accept.",

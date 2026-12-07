@@ -5504,6 +5504,8 @@
     "download": "JSON indir",
     "loadFailed": "Dönüştürülemeyen kayıtlı filtreler yüklenemedi.",
     "retry": "Yeniden dene",
+    "truncated": "Burada listelenenlerden daha fazla kayıtlı filtre dönüştürülmedi. Listeyi daraltmak için bir kuruluş seçin.",
+    "retryStateUnavailable": "Dönüştürülemeyen bazı kayıtlı filtreler şu anda listelenmeyebilir.",
     "reasons": {
       "invalid_json": "Filtrenin kayıtlı kuralı okunamadı.",
       "invalid_filter": "Kural, cihaz gruplarında kullanılamayan bir alan, işleç veya değer içeriyor.",

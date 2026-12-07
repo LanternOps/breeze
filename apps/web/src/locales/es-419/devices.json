@@ -5504,6 +5504,8 @@
     "download": "Descargar JSON",
     "loadFailed": "No se pudieron cargar los filtros guardados que no se convirtieron.",
     "retry": "Reintentar",
+    "truncated": "Hay más filtros guardados sin convertir de los que se muestran aquí. Elige una organización para acotar la lista.",
+    "retryStateUnavailable": "Es posible que algunos filtros guardados cuya conversión falló no aparezcan en este momento.",
     "reasons": {
       "invalid_json": "No se pudo leer la regla almacenada.",
       "invalid_filter": "La regla usa un campo, un operador o un valor que los grupos de dispositivos no aceptan.",
