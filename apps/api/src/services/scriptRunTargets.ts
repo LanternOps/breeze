@@ -217,7 +217,7 @@ export async function resolveScriptRunTargets(input: {
   const resolved = new Set<string>();
   const warnings: string[] = [];
   const refusedIds = new Set<string>();
-  /** Each resolved device's organization; filled only when a partner group is in the target. */
+  /** Each resolved device's organization, as the read that resolved it found it. */
   const orgByDevice = new Map<string, string>();
   const partnerMembershipRows: { groupId: string; deviceId: string }[] = [];
 
@@ -325,8 +325,13 @@ export async function resolveScriptRunTargets(input: {
   /** Per organization, members counted among that organization's devices only. */
   const memberCountsByOrg = new Map<string, Map<string, number>>();
   const counted = new Set<string>();
+  const groupOrgById = new Map(groups.map((group) => [group.id, group.orgId]));
   for (const row of membershipRows) {
     if (!finalSet.has(row.deviceId)) continue;
+    // An organization group counts only devices resolved in its organization,
+    // the member read's `devices.org_id = group org`: a stale row cannot inflate it.
+    const groupOrgId = groupOrgById.get(row.groupId);
+    if (groupOrgId && orgByDevice.get(row.deviceId) !== groupOrgId) continue;
     const key = `${row.groupId}:${row.deviceId}`;
     if (counted.has(key)) continue;
     counted.add(key);

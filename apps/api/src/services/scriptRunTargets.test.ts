@@ -271,6 +271,23 @@ describe('resolveScriptRunTargets', () => {
     expect(r.ok && r.resolvedGroups[0]?.memberCount).toBe(1);
   });
 
+  it("counts an organization group's members only among devices resolved in that organization", async () => {
+    // A stored row of O1's group names id(2), which O2's group resolved in O2:
+    // O1's member read (devices.org_id = O1) never returns it, so it is not counted.
+    queueSelects(
+      [{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O2, siteId: null }],
+      [...memberships(G1, [id(1), id(2)]), ...memberships(G2, [id(2)])],
+    );
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)] }, [O2]: { deviceIds: [id(2)] } });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
+
+    expect(r.ok && r.resolvedGroups).toEqual([
+      { id: G1, orgId: O1, memberCount: 1, refused: false },
+      { id: G2, orgId: O2, memberCount: 1, refused: false },
+    ]);
+  });
+
   it('applies the site allowlist to the resolved set and warns about what it dropped', async () => {
     queueSelects(
       [{ id: G1, orgId: O1, siteId: S1 }],

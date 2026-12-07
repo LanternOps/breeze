@@ -135,7 +135,9 @@ export async function readPartnerGroupMembers(input: {
         notParkedDeviceCondition(),
         onlyDeviceId === undefined ? undefined : eq(devices.id, onlyDeviceId),
       ));
-    members.push(...rows);
+    // One row at a time: a spread passes every row as an argument, and a chunk
+    // (100 groups sharing 2,000 devices is 200,000 rows) overflows the stack.
+    for (const row of rows) members.push(row);
   }
   return members;
 }
