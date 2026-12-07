@@ -32,6 +32,17 @@ describe('searchNavPages: renamed pages stay findable by their old names', () =>
   });
 });
 
+// Saved filters and saved views became device groups (#13184, spec §4.1):
+// the words people used for them find the Device groups page.
+describe('searchNavPages: device groups answer to the retired saved-filter words', () => {
+  it.each(['filter', 'filters', 'saved filter', 'view', 'saved view', 'saved search', 'collection'])(
+    'finds Device groups for "%s"',
+    (query) => {
+      expect(hrefs(query)).toContain('/devices/groups');
+    },
+  );
+});
+
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
     for (const item of topLevelNav.filter((i) => !i.requiresAutopay && !i.requiresPreAssignment)) {

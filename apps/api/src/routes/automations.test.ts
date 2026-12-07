@@ -3582,6 +3582,60 @@ describe('automations routes — target validation on write (#8598)', () => {
     }));
   });
 
+  describe("a partner user with selected organization access and a partner group target", () => {
+    const selectedAuth = {
+      user: { id: 'user-123', email: 'tech@example.com', name: 'Partner Tech' },
+      scope: 'partner',
+      partnerId: 'partner-1',
+      partnerOrgAccess: 'selected',
+      orgId: null,
+      token: { sub: 'user-123' },
+      accessibleOrgIds: ['org-123'],
+      canAccessOrg: (orgId: string) => orgId === 'org-123',
+    };
+    const partnerGroupAutomation = {
+      ...orgAutomation,
+      orgId: null,
+      partnerId: 'partner-1',
+      conditions: { type: 'groups', groupIds: [G1] },
+    };
+
+    it('cannot create it: 403 before the target is validated', async () => {
+      mockState.auth = selectedAuth;
+      const res = await send('POST', '/automations', {
+        ownerScope: 'partner',
+        name: 'Partner group target',
+        trigger: { type: 'manual' },
+        conditions: { type: 'groups', groupIds: [G1] },
+        actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }],
+      });
+      expect(res.status).toBe(403);
+      expect(validateAutomationTargetConditionsMock).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each(['PATCH', 'PUT'])('cannot %s it: 403 before the target is validated', async (method) => {
+      mockState.auth = selectedAuth;
+      mockSelectAutomationOnce(partnerGroupAutomation);
+      const res = await send(method, `/automations/${AUTOMATION_ID}`, { conditions: { type: 'groups', groupIds: [G1] } });
+      expect(res.status).toBe(403);
+      expect(validateAutomationTargetConditionsMock).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('cannot run it: 403 before any target is resolved', async () => {
+      mockState.auth = selectedAuth;
+      mockSelectAutomationOnce(partnerGroupAutomation);
+      const res = await app.request(`/automations/${AUTOMATION_ID}/trigger`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+      expect(res.status).toBe(403);
+      expect(checkAutomationTargetsWithinSiteScope).not.toHaveBeenCalled();
+      expect(createAutomationRunRecord).not.toHaveBeenCalled();
+    });
+  });
+
   it('an update that omits conditions skips target validation', async () => {
     mockSelectAutomationOnce(orgAutomation);
     vi.mocked(db.update).mockReturnValue({

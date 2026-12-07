@@ -267,6 +267,49 @@ describe('groups routes', () => {
       expect(body.data.policy).toBeUndefined();
     });
 
+    it.each([
+      ['user-123', true],
+      ['user-456', false],
+    ])('createdByMe for %s reading a group user-123 created is %s (#13184 W3b)', async (userId, expected) => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          principal: { kind: 'user_session' },
+          user: { id: userId, email: 'test@example.com', name: 'Test User' },
+          scope: 'organization',
+          orgId: ORG_ID,
+          partnerId: null,
+          accessibleOrgIds: [ORG_ID],
+          canAccessOrg: (orgId: string) => orgId === ORG_ID
+        });
+        return next();
+      });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ createdBy: 'user-123' })]) })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+              })
+            })
+          })
+        } as any);
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.createdByMe).toBe(expected);
+      expect(body.data).not.toHaveProperty('createdBy');
+    });
+
     it('should return group with assigned policy when policy assignment exists', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce({

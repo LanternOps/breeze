@@ -23,6 +23,8 @@ Both systems enforce multi-tenant access control. Organization-scoped users see 
 
 Saved filters let you define a set of conditions that dynamically match devices in your fleet. Users in the same organization can share filters and preview matching devices.
 
+Unreleased: the web app no longer creates, edits or deletes saved filters; save a filter as a [device group](/features/device-groups/#saving-a-filter-as-a-group) instead. Where unconverted saved filters appear in the web app is described under [Saved filters](/features/device-groups/#saved-filters). The API endpoints below remain until they are removed.
+
 ### Conversion to Device Groups
 
 A background job can convert saved filters to dynamic device groups in the same organization. Each group keeps the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on until the name is unique. See [Device Groups](/features/device-groups/).
@@ -230,19 +232,21 @@ The Devices list keeps its own `/` (focus the filter bar) and `?` (filter syntax
 
 ### Advanced Filtering
 
-For advanced device filtering beyond simple substring search, use the Saved Filters system described above. Saved filters support structured conditions with typed operators, nested logic, and field-specific matching across hardware specs, metrics, software inventory, network details, and more.
+For device filtering beyond substring search, build a filter: structured conditions with typed operators, nested AND/OR logic, and field-specific matching across hardware specs, metrics, software inventory, network details, and more (see [Filter Rule Syntax](#filter-rule-syntax)). You build one in the Devices list filter bar or on a target picker's **Advanced Filter** tab.
+
+Unreleased: to keep a filter, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group). The web app no longer creates saved filters. Deployments, automations and flows target the group, so they all act on the same set of devices, and a change to the group's rule reaches every one of them.
 
 The two systems complement each other:
 
-| Capability | Search (`/search`) | Filters (`/filters`) |
+| Capability | Search (`/search`) | Filters |
 |---|---|---|
 | Multi-category results | Yes (devices, scripts, alerts) | No (devices only) |
 | Substring matching | Yes | Yes (via `contains` operator) |
 | Typed field operators | No | Yes (24 operators) |
 | Nested AND/OR logic | No | Yes |
 | Hardware/metrics/network fields | No | Yes |
-| Saveable and reusable | No | Yes |
-| Deployment targeting | No | Yes |
+| Kept for reuse | No | Yes, as a dynamic device group |
+| Deployment targeting | No | Yes: a target references the device group the filter is saved as. A filter entered on a target picker without saving it is copied into that one target. |
 
 ### Search Parameters
 

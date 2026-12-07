@@ -364,6 +364,17 @@ describe('auditRefusedExecutionGroups', () => {
       details: { refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G(2) },
     }));
   });
+
+  it('attributes a row with no organization to an explicit partner, and an organization row to none', () => {
+    const PARTNER = '33333333-3333-4333-8333-333333333333';
+    const refused: RefusedExecutionGroup = { id: G(5), refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G(5) };
+    auditRefusedExecutionGroups(null, 'device_group.execution_target_refused_agent_reported_fields', [refused], { partnerId: PARTNER });
+    expect(writeAuditEventMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ orgId: null, partnerId: PARTNER, resourceId: G(5) }));
+
+    const orgRefused: RefusedExecutionGroup = { ...refused, id: G(6), causeGroupId: G(6) };
+    auditRefusedExecutionGroups(ORG, 'device_group.execution_target_refused_agent_reported_fields', [orgRefused], { partnerId: PARTNER });
+    expect(writeAuditEventMock.mock.lastCall![1]).not.toHaveProperty('partnerId');
+  });
 });
 
 describe('execution target visibility (#10521 W1)', () => {

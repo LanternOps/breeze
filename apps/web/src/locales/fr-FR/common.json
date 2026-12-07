@@ -72,7 +72,6 @@
     "toolSources": "Sources d’outils",
     "aiAgents": "Agents IA",
     "customFields": "Champs personnalisés",
-    "savedFilters": "Filtres enregistrés",
     "moreSettings": "Plus de paramètres",
     "users": "Utilisateurs",
     "roles": "Rôles",
@@ -494,28 +493,6 @@
       "any": "N’importe quel (OR)",
       "remove": "Supprimer le groupe"
     },
-    "saved": {
-      "title": "Filtres enregistrés",
-      "edit": "Modifier le filtre",
-      "create": "Créer un filtre",
-      "new": "Nouveau filtre",
-      "nameRequired": "Le nom est requis",
-      "namePlaceholder": "par exemple, serveurs Windows",
-      "description": "Description (optionnelle)",
-      "descriptionPlaceholder": "Décrivez ce que ce filtre correspond",
-      "conditions": "Conditions",
-      "saveChanges": "Enregistrer les modifications",
-      "search": "Rechercher des filtres...",
-      "noMatches": "Aucun filtre ne correspond à votre recherche",
-      "empty": "Aucun filtre enregistré pour l’instant. Créez-en un à réutiliser entre groupes et déploiements.",
-      "createFirst": "Créez votre premier filtre",
-      "created": "Créé {{date}}",
-      "deleteConfirm": "Supprimer ce filtre ?",
-      "duplicate": "Duplique",
-      "saveFailed": "Impossible d'enregistrer le filtre",
-      "deleteFailed": "Impossible de supprimer le filtre",
-      "ownerOrgHint": "Les filtres enregistrés appartiennent à une organisation. Choisissez celle à laquelle ce filtre appartient."
-    },
     "targets": {
       "modes": {
         "all": "Tous les appareils",
@@ -531,10 +508,9 @@
       "selectedGroups": "{{count}} groupes sélectionnés",
       "noGroups": "Aucun groupe d’appareils disponible",
       "deviceCount": "{{count}} appareils",
-      "loadSaved": "Charger le filtre enregistré :",
-      "select": "Sélectionner",
       "dynamic": "Dynamique",
-      "refusedGroup": "Indisponible comme cible : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}})."
+      "refusedGroup": "Indisponible comme cible : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
+      "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre."
     },
     "preview": {
       "title": "Dispositifs de correspondance",
