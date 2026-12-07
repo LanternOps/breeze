@@ -130,6 +130,23 @@ describe('DeviceList — VPN column + facet (#2139)', () => {
     expect(badge.getAttribute('data-vpn-active')).toBe('false');
   });
 
+  // #12588: service/process-only detection cannot tell the tunnel state.
+  it('labels a service-detected inactive VPN "client running", not "disconnected"', () => {
+    const box = device('66666666-6666-6666-6666-666666666666', 'zs-box', [
+      vpn({ provider: 'zscaler', active: false, interfaceName: '', detectionSource: 'service' }),
+    ]);
+    render(<DeviceList devices={[box]} pageSize={50} />);
+    const badge = screen.getByTestId(`device-${box.id}-vpn-badge-zscaler`);
+    expect(badge.getAttribute('title')).toMatch(/client running/);
+    expect(badge.getAttribute('title')).not.toMatch(/disconnected/);
+  });
+
+  it('keeps "disconnected" for an inactive VPN whose state is known', () => {
+    render(<DeviceList devices={[inactiveOnlyBox]} pageSize={50} />);
+    const badge = screen.getByTestId(`device-${inactiveOnlyBox.id}-vpn-badge-netbird`);
+    expect(badge.getAttribute('title')).toMatch(/disconnected/);
+  });
+
   it('renders the active badge first for a device with one active + one inactive VPN', () => {
     render(<DeviceList devices={[mixedActiveInactiveBox]} pageSize={50} />);
 

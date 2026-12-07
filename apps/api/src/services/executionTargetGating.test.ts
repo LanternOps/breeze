@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { whereMock, selectMock } = vi.hoisted(() => ({ whereMock: vi.fn(), selectMock: vi.fn() }));
 vi.mock('../db', () => ({
@@ -18,6 +18,7 @@ import {
   inlineFilterHasExecutionRefusedFields,
   warningForRefusedInlineFilter,
   warningsForRefusedExecutionGroups,
+  resetRefusedExecutionGroupAuditThrottle,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 
@@ -43,6 +44,7 @@ beforeEach(() => {
   whereMock.mockReset();
   selectMock.mockReset();
   writeAuditEventMock.mockReset();
+  resetRefusedExecutionGroupAuditThrottle();
 });
 
 describe('log-shipping health filter as an execution target (#8611)', () => {
@@ -380,5 +382,79 @@ describe('execution target visibility (#10521 W1)', () => {
     expect(warnings[0]).toContain('missing');
     expect(warnings[0]).toContain('could not be resolved (it no longer exists or is not visible here)');
     expect(warnings[0]).not.toContain('agent-reported');
+  });
+});
+
+describe('auditRefusedExecutionGroups throttle (#13266)', () => {
+  const action = 'helper_permissions.execution_target_refused_agent_reported_fields';
+  /** A refusal decided by the requested group's own rules unless `over` says otherwise. */
+  const refusal = (id: string, refusedFields: string[], over: Partial<RefusedExecutionGroup> = {}): RefusedExecutionGroup =>
+    ({ id, refusedFields, reason: 'refused_fields', causeGroupId: id, ...over });
+  const refused = [refusal('g1', ['hostname'])];
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('writes the first occurrence immediately with unchanged content', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(1);
+    expect(writeAuditEventMock.mock.calls[0]![1]).toMatchObject({
+      orgId: 'org1', action, resourceType: 'device_group', resourceId: 'g1',
+      result: 'success', actorType: 'system',
+      details: { refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: 'g1' },
+    });
+  });
+
+  it('records a repeated skip once per window, not per call', () => {
+    for (let i = 0; i < 5; i++) auditRefusedExecutionGroups('org1', action, refused);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('records again after the 6h window elapses', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    vi.advanceTimersByTime(6 * 3_600_000 + 1);
+    auditRefusedExecutionGroups('org1', action, refused);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a different org, action, group or refused-field set as a distinct skip', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    auditRefusedExecutionGroups('org2', action, refused);
+    auditRefusedExecutionGroups('org1', 'maintenance_window.x', refused);
+    auditRefusedExecutionGroups('org1', action, [refusal('g2', ['hostname'])]);
+    auditRefusedExecutionGroups('org1', action, [refusal('g1', ['hostname', 'ipAddress'])]);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('records refusals of one requested group through different referenced groups separately', () => {
+    auditRefusedExecutionGroups('org1', action, [refusal('g1', ['hostname'], { causeGroupId: 'g2' })]);
+    auditRefusedExecutionGroups('org1', action, [refusal('g1', ['hostname'], { causeGroupId: 'g3' })]);
+    auditRefusedExecutionGroups('org1', action, [refusal('g1', ['hostname'], { causeGroupId: 'g2' })]);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(2);
+    expect(writeAuditEventMock.mock.calls.map((call) => call[1].details.causeGroupId)).toEqual(['g2', 'g3']);
+  });
+
+  it('records refusals of one requested group for different reasons separately', () => {
+    auditRefusedExecutionGroups('org1', action, [refusal('g1', [], { reason: 'cycle', causeGroupId: 'g2' })]);
+    auditRefusedExecutionGroups('org1', action, [refusal('g1', [], { reason: 'unexplained_members', causeGroupId: 'g2' })]);
+    auditRefusedExecutionGroups('org1', action, [refusal('g1', [], { reason: 'cycle', causeGroupId: 'g2' })]);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(2);
+    expect(writeAuditEventMock.mock.calls.map((call) => call[1].details.reason)).toEqual(['cycle', 'unexplained_members']);
+  });
+
+  it('only writes the not-yet-recorded groups in a mixed call', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    auditRefusedExecutionGroups('org1', action, [...refused, refusal('g2', ['unresolvable'], { reason: 'unavailable' })]);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(2);
+    expect(writeAuditEventMock.mock.calls[1]![1].resourceId).toBe('g2');
+  });
+
+  it('ignores refused-field order, handles a null org, and no-ops on an empty list', () => {
+    auditRefusedExecutionGroups(null, action, [refusal('g1', ['a', 'b'])]);
+    auditRefusedExecutionGroups(null, action, [refusal('g1', ['b', 'a'])]);
+    auditRefusedExecutionGroups(null, action, []);
+    expect(writeAuditEventMock).toHaveBeenCalledTimes(1);
+    expect(writeAuditEventMock.mock.calls[0]![1].details).toEqual({ refusedFields: ['a', 'b'], reason: 'refused_fields', causeGroupId: 'g1' });
   });
 });

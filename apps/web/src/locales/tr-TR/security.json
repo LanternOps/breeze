@@ -16,7 +16,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
-    "aiRiskEngine": "Yapay Zeka Risk Motoru",
+    "aiRiskEngine": "Yapay Zeka Yönetişimi",
     "analytics": "Analitik",
     "approvals": "Onaylar",
     "denials": "Reddediliyor",
@@ -1001,7 +1001,7 @@
     "threat": "Tehdit",
     "total": "Toplam",
     "trojan": "Truva Atı",
-    "vulnerabilities": "Güvenlik Açıkları",
+    "vulnerabilities": "Tehditler",
     "severityFilterLabel": "Önem derecesi",
     "statusFilterLabel": "Tehdit durumu",
     "categoryFilterLabel": "Kategori"

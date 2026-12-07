@@ -16,7 +16,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
-    "aiRiskEngine": "AI Risk Engine",
+    "aiRiskEngine": "AI governance",
     "analytics": "Analytics",
     "approvals": "Approvals",
     "denials": "Denials",
@@ -1001,7 +1001,7 @@
     "threat": "Threat",
     "total": "Total",
     "trojan": "Trojan",
-    "vulnerabilities": "Vulnerabilities",
+    "vulnerabilities": "Threats",
     "severityFilterLabel": "Severity",
     "statusFilterLabel": "Status",
     "categoryFilterLabel": "Category"

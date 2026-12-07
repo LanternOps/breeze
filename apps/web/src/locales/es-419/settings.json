@@ -295,9 +295,9 @@
       "off": "Desactivada para todas las organizaciones"
     },
     "aiAccessHelp": "Este es el interruptor de IA de sus clientes, no un ajuste de presupuesto. Si se define, reemplaza el interruptor de IA propio de cada organización. Los campos de presupuesto de abajo se aplican en ambos casos.",
-    "offWarning": "La IA está desactivada para todas las organizaciones de este partner. El chat, el helper, los complementos de Office, los agentes de IA y el enriquecimiento se rechazan hasta que cambie esto.",
+    "offWarning": "La IA está desactivada para todas las organizaciones de este partner. El chat, Breeze Assist, los complementos de Office, los agentes de IA y el enriquecimiento se rechazan hasta que cambie esto.",
     "offConfirmTitle": "¿Desactivar la IA para todas las organizaciones?",
-    "offConfirmMessage": "Todas las organizaciones de este partner pierden la IA: el chat, el helper, los complementos de Office, los agentes de IA y el enriquecimiento se rechazan, y las organizaciones no pueden volver a activarla por su cuenta. No cambia nada hasta que guarde.",
+    "offConfirmMessage": "Todas las organizaciones de este partner pierden la IA: el chat, Breeze Assist, los complementos de Office, los agentes de IA y el enriquecimiento se rechazan, y las organizaciones no pueden volver a activarla por su cuenta. No cambia nada hasta que guarde.",
     "offConfirmAction": "Desactivar IA",
     "monthlyBudget": "Presupuesto mensual ($)",
     "dailyBudget": "Presupuesto diario ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Generador de scripts",
       "script_reviewer": "Revisor de scripts",
       "office_chat": "Chat del complemento de Office",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze elige el perfil más grande que cabe en la ventana de contexto conocida del modelo. Mientras la ventana sea desconocida, todas las herramientas siguen disponibles.",
           "full": "Todas las herramientas que ofrece hoy cada función.",
-          "standard": "Herramientas de soporte de uso diario y un prompt más corto (unas 40 herramientas en el chat, menos en el helper, el generador de scripts y Office).",
+          "standard": "Herramientas de soporte de uso diario y un prompt más corto (unas 40 herramientas en el chat, menos en Breeze Assist, el generador de scripts y Office).",
           "minimal": "Una docena de herramientas de solo lectura y un prompt corto, para modelos locales pequeños.",
           "custom": "Solo las áreas de herramientas y las herramientas que indiques, en cada función que use este modelo."
         },
@@ -954,6 +954,7 @@
     "country": "País",
     "contact": "Contacto",
     "contactDescription": "Contacto principal para su MSP.",
+    "supportFallback": "Los usuarios finales ven el teléfono y el correo electrónico de soporte en sus dispositivos y en el portal de clientes. Si un campo de soporte está en blanco, los dispositivos muestran el teléfono o el correo electrónico de la empresa para ese campo.",
     "contactName": "Nombre de contacto",
     "email": "Correo electrónico",
     "phone": "Teléfono",
@@ -1014,6 +1015,7 @@
     "readError": "No se pudo leer la imagen. Pruebe con un archivo diferente.",
     "blobError": "Las URL de blobs son temporales y no se pueden guardar. Suba el archivo en su lugar.",
     "urlError": "URL no es compatible. Utilice https:// URL o cargue un archivo.",
+    "colorError": "Ingrese un color hexadecimal como #2563eb (3 o 6 dígitos) o deje el campo vacío.",
     "primaryColor": "Color primario",
     "secondaryColor": "Color secundario",
     "theme": "Tema",
@@ -2408,6 +2410,8 @@
       "email": "Correo electrónico de soporte",
       "phone": "Teléfono de soporte",
       "welcomeMessage": "Mensaje de bienvenida",
+      "deviceContact": "Los dispositivos muestran el contacto de soporte de {{partnerName}} definido en la configuración del socio.",
+      "deviceContactGeneric": "Los dispositivos muestran el contacto de soporte definido en la configuración del socio.",
       "welcomeMessageHelp": "Se muestra en la parte superior de la página de inicio del cliente en el portal y en la página de inicio de sesión del portal cuando la organización usa un dominio personalizado verificado. Texto sin formato; se conservan los saltos de línea.",
       "footerText": "Texto de pie de página",
       "footerTextHelp": "Se muestra al pie del portal de clientes y se imprime en las cotizaciones y facturas de esta organización, en lugar del pie de página de documentos del socio. Déjelo en blanco para imprimir el pie de página del socio.",
@@ -3083,7 +3087,11 @@
       "ticketAutonomousWrites": "Escrituras autónomas de tickets",
       "ticketAutonomousWritesHint": "Solo anulación de la organización — las escrituras autónomas de tickets requieren el modo de actuación y esta activación a nivel de organización",
       "ticketWorkRuns": "Diagnosticar dispositivos de tickets",
-      "ticketWorkRunsHint": "Solo anulación de la organización. Cuando se confirma el dispositivo de un ticket, el agente de mesa de ayuda lee ese dispositivo y agrega una nota privada con sus hallazgos. No cambia nada sin una aprobación.",
+      "ticketWorkRunsHint": "Solo anulación de la organización. Cuando se confirma el dispositivo de un ticket, el agente de mesa de ayuda lee ese dispositivo y agrega una nota privada con sus hallazgos. No cambia nada sin una aprobación. Sus notas son visibles para todos los que pueden leer las notas privadas del ticket.",
+      "ticketReplyMode": "Respuestas al cliente",
+      "ticketReplyModeDraft": "Borrador para que lo envíe un técnico",
+      "ticketReplyModeReview": "Enviar como asistente de IA después de que un técnico lo apruebe",
+      "ticketReplyModeHint": "Solo organización. Un técnico aprueba cada respuesta. Se informa al cliente de que la escribió un asistente de IA.",
       "alertCategories": "Categorías de alertas",
       "alertCategoriesHint": "Solo las alertas cuya categoría de plantilla aparece aquí activan este agente. Déjelo vacío para cualquier categoría. Las alertas de parches llevan \"patching\".",
       "alertCategoriesPlaceholder": "p. ej. patching, monitor",
@@ -3155,6 +3163,7 @@
         "needs_attention": "Requiere atención",
         "partial": "Parcial",
         "no_action": "Sin acción necesaria",
+        "none": "Sin veredicto",
         "pending": "Pendiente"
       },
       "triggers": {
@@ -5222,7 +5231,8 @@
         "patch": "Se ejecuta según un cronograma, o cuando se activa manualmente, para revisar los parches faltantes.",
         "helpdesk": "Se ejecuta cuando se crea un ticket, recibe su primera respuesta o se marca como resuelto.",
         "maintenanceWindows": "Espera a que terminen las ventanas de mantenimiento.",
-        "ticketWrites": "Escribe actualizaciones del ticket sin esperar a un técnico."
+        "ticketWrites": "Escribe actualizaciones del ticket sin esperar a un técnico.",
+        "ticketReplyReview": "Las respuestas al cliente se envían como asistente de IA después de que un técnico las apruebe"
       },
       "canRead": "Datos de dispositivos, alertas y flota para {{scope}}: inventario, métricas, registros, parches, copias de seguridad, tickets e historial de auditoría ({{count}} herramientas de solo lectura, siempre activas).",
       "mayProposeNone": "Este agente todavía no propone ninguna operación.",
@@ -9308,6 +9318,21 @@
       "tenantNotProven": "Compruebe el inquilino de Microsoft de esta organización antes de crear un token de aprovisionamiento.",
       "limit": "Esta organización ya tiene dos tokens de aprovisionamiento activos. Revoque uno primero.",
       "notFound": "Ese token de aprovisionamiento ya no existe."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Aviso de respuestas de IA",
+      "description": "Cada respuesta enviada como asistente de IA termina con esta línea. El prefijo es fijo para que los clientes siempre sepan que la escribió un asistente de IA.",
+      "label": "Frase del aviso",
+      "placeholder": "Su empresa usa un asistente de IA para responder solicitudes rutinarias. Responda a este mensaje para comunicarse con nuestro equipo.",
+      "orgNote": "Se aplica a todas las organizaciones",
+      "save": "Guardar",
+      "lockedPrefix": "Asistente de IA ·",
+      "invalid": "Ingrese una oración simple de 20 a 250 caracteres, sin enlaces ni llaves dobles.",
+      "saved": "Aviso guardado",
+      "saveError": "No se pudo guardar el aviso",
+      "loadFailed": "No se pudo cargar el aviso"
     }
   }
 }

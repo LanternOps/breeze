@@ -4,8 +4,8 @@
  * caller can see (no existence oracle): omitted from enumerations, rejected like an unknown name
  * by validators. Previewing the feature brings it back.
  *
- * No hidden feature owns a tool yet, so a fixture index maps real core tools to `asset_circuits`
- * (`_setAiToolFeatureIndexForTest`), as aiToolEnvGates.maturity.test.ts does.
+ * A fixture index maps real core tools to `asset_circuits` (`_setAiToolFeatureIndexForTest`), as
+ * aiToolEnvGates.maturity.test.ts does; it replaces the real index, so counts compare like with like.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,6 +72,9 @@ describe('registry accessors', () => {
 describe('usage report (coldTools)', () => {
   it('omits a hidden tool from coldTools and the registered count', async () => {
     executeMock.mockResolvedValue([]);
+    // Baseline under an empty fixture index: the real index hides tools of its own, which the
+    // single-tool fixture below would otherwise bring back and skew the count.
+    _setAiToolFeatureIndexForTest(new Map());
     const visible = await buildToolUsageReport(30);
     expect(visible.coldTools).toContain(REAL_TOOL);
     hide(REAL_TOOL);

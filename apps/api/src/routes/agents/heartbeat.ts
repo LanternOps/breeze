@@ -497,16 +497,6 @@ export function normalizeRetainStateProtocolVersion(value: unknown): 0 | 1 {
 }
 
 /**
- * Normalize the prompt identity protocol (#10190 W03): whether THIS beat's
- * agent caches the response's `promptIdentity` block. Exactly 1 only
- * (PROMPT_IDENTITY_PROTOCOL_VERSION); absent, malformed or a future version is
- * 0 and gets no block. Parse-only, never persisted.
- */
-export function normalizePromptIdentityProtocolVersion(value: unknown): 0 | 1 {
-  return value === 1 ? 1 : 0;
-}
-
-/**
  * Normalize the only workload-inventory protocol version implemented here
  * (#3834). Absent, malformed, or a future version this server does not speak
  * is 0; the device Workloads view then reports "agent too old" rather than
@@ -2309,7 +2299,12 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         // If agent reports no helper version, always upgrade (bootstraps first install
         // or recovers from broken helper that never wrote its status file) — bootstrap
         // is NOT subject to the org update policy. Version-to-version upgrades are.
-        if (!data.helperVersion) {
+        //
+        // #13141: 'awaiting_server_offer' means Assist is enabled and NOT
+        // installed, so it is a bootstrap too. Agents before the fix reported a
+        // deleted helper's last version alongside it (read from status files
+        // that outlive the install), which kept the device out of this branch.
+        if (!data.helperVersion || data.helperInstallIssue === 'awaiting_server_offer') {
           helperUpgradeTo = latestHelperVersion;
         } else if (updateGateAllows && compareAgentVersions(latestHelperVersion, data.helperVersion) > 0) {
           helperUpgradeTo = latestHelperVersion;
@@ -3322,16 +3317,17 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // (#1105). A sibling of helperSettings, not inside it: native prompts need
   // the identity on a device with no helper policy.
   let promptIdentity: Awaited<ReturnType<typeof buildHeartbeatPromptIdentity>>;
-  if (
-    normalizePromptIdentityProtocolVersion(data.securityCapabilities?.promptIdentityProtocolVersion) === 1
-    && hierarchyOutcome === 'loaded'
-  ) {
+  if (data.securityCapabilities?.promptIdentityProtocolVersion && hierarchyOutcome === 'loaded') {
     try {
       promptIdentity = await buildHeartbeatPromptIdentity({
         deviceId: scoped.deviceId,
         orgId: scoped.deviceOrgId,
         partnerId: agent.partnerId,
       });
+      if (!data.securityCapabilities?.promptIdentitySupportVersion && promptIdentity?.state === 'set') {
+        const { support: _support, ...baseIdentity } = promptIdentity;
+        promptIdentity = baseIdentity;
+      }
     } catch (err) {
       console.error(`[agents] failed to resolve the prompt identity for ${agentId}; block omitted:`, err);
       captureException(err);

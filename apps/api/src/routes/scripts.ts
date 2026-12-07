@@ -1560,6 +1560,8 @@ scriptRoutes.get(
         // UI ("stop arrived too late" / "the device could not stop it").
         // Without it here the web label helper only ever sees `undefined`.
         cancelState: scriptExecutions.cancelState,
+        // #13159 — pending/queued here + status cancelled = never reached the device.
+        cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         createdAt: scriptExecutions.createdAt,
         // #4888 — the run context this row actually ran in. NULL for rows
         // written before the column existed; the UI renders that as unknown
@@ -1618,6 +1620,8 @@ scriptRoutes.get(
         errorMessage: scriptExecutions.errorMessage,
         // #5040 — see the list endpoint above.
         cancelState: scriptExecutions.cancelState,
+        // #13159 — see the list endpoint above.
+        cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         // #2698 — what the script's custom-field write-back applied/rejected.
         // NULL for every run that emitted no marker. Wave 2 renders it; without
         // it here the summary would be stored but unreachable by any caller.

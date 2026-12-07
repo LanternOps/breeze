@@ -192,6 +192,27 @@ describe('ApprovalsInbox', () => {
     expect(screen.queryByTestId('approver-assurance-default-notice')).toBeNull();
   });
 
+  it('links a ticket-originated row to its ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: { id: 'ticket-9', number: 'T-0042' } }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    const link = await screen.findByTestId('approval-ticket-link');
+    expect(link).toHaveAttribute('href', '/tickets/ticket-9');
+    expect(link).toHaveTextContent('T-0042');
+  });
+
+  it('renders no ticket link when the row has no ticket', async () => {
+    fetchMock.mockResolvedValue(response({
+      approvals: [{ ...pendingApproval, ticket: null }],
+      nextCursor: null,
+    }));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    expect(screen.queryByTestId('approval-ticket-link')).toBeNull();
+  });
+
   it('renders pending approval details', async () => {
     render(<ApprovalsInbox />);
 
@@ -609,7 +630,7 @@ describe('ApprovalsInbox', () => {
     // The approver-device notice reads /authenticator/policy once on mount;
     // it is not part of the approvals poll, so count approvals calls only.
     const approvalsCalls = () =>
-      fetchMock.mock.calls.filter(([url]) => !String(url).includes('/authenticator/policy')).length;
+      fetchMock.mock.calls.filter(([url]) => !/\/authenticator\/policy|\/me\/approver-devices/.test(String(url))).length;
     await act(async () => {});
     expect(approvalsCalls()).toBe(2);
 

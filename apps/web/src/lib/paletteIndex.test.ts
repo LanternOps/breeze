@@ -22,6 +22,16 @@ const hrefs = (q: string, c = ctx({ isPlatformAdmin: true })) => searchNavPages(
 const tabHrefs = (q: string, c = ctx(), t = translate) =>
   searchPartnerSettingsTabs(q, c, t).map((h) => h.href);
 
+describe('searchNavPages: renamed pages stay findable by their old names', () => {
+  it.each([
+    ['ai risk', '/ai-risk'],
+    ['incident response', '/incidents'],
+    ['security incidents', '/incidents'],
+  ])('finds %s -> %s', (query, href) => {
+    expect(hrefs(query)).toContain(href);
+  });
+});
+
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
     for (const item of topLevelNav.filter((i) => !i.requiresAutopay && !i.requiresPreAssignment)) {
@@ -114,6 +124,10 @@ describe('searchPartnerSettingsTabs (#12216)', () => {
     for (const tab of ALL_TABS.filter((x) => x.kind === 'panel' && !gated.has(x.key))) {
       expect(tabHrefs(`Title ${tab.key}`, ctx(), t), tab.key).toContain(`/settings/partner#${tab.hash}`);
     }
+  });
+
+  it("searching 'session recording' finds no partner settings tab", () => {
+    expect(tabHrefs('session recording')).toEqual([]);
   });
 
   it('is hidden for org-scoped users (partner settings are partner-only)', () => {

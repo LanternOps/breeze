@@ -36,6 +36,8 @@ import { getJwtClaims } from "../../lib/authScope";
 import { useHelpStore, rebaseDocsUrl } from "../../stores/helpStore";
 import { useOrgStore } from "../../stores/orgStore";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
+import type { FeatureKey } from "@breeze/shared";
+import MaturityBadge from "../shared/MaturityBadge";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import {
@@ -224,6 +226,13 @@ type NavItem = {
   hash: string;
   labelKey: string;
   tab: TabId;
+};
+
+/** Nav entries whose integration is Beta. Entries not listed carry no label. */
+const NAV_FEATURE: Partial<Record<string, FeatureKey>> = {
+  edr: "edr_framework",
+  m365: "m365",
+  google: "google_workspace",
 };
 
 function navItemsFor(tab: TabId, isOrgScoped: boolean): NavItem[] {
@@ -750,6 +759,9 @@ export default function IntegrationsPage({
                       }`}
                     >
                       <span className="min-w-0 truncate">{t(/* i18n-dynamic */ item.labelKey)}</span>
+                      {NAV_FEATURE[item.hash] && (
+                        <MaturityBadge feature={NAV_FEATURE[item.hash]!} variant="tag" />
+                      )}
                       {navStatusBadge(item.hash)}
                     </a>
                   </li>

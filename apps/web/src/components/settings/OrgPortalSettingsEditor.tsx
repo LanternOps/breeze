@@ -40,6 +40,9 @@ type PortalSettings = {
   enableVulnerabilityDetail: boolean;
   enablePhysicalPlacement: boolean;
   enableTrustPageEditing: boolean;
+  partnerName?: string | null;
+  partnerSupportEmail?: string | null;
+  partnerSupportPhone?: string | null;
   supportEmail: string | null;
   supportPhone: string | null;
   welcomeMessage: string | null;
@@ -502,6 +505,8 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSave }: OrgP
             <input
               id="portal-support-email"
               type="email"
+              placeholder={draft.partnerSupportEmail ?? undefined}
+              aria-describedby="portal-device-contact"
               value={draft.supportEmail ?? ''}
               onChange={(e) => update({ supportEmail: e.target.value })}
               className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
@@ -513,12 +518,19 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSave }: OrgP
             <input
               id="portal-support-phone"
               type="tel"
+              placeholder={draft.partnerSupportPhone ?? undefined}
+              aria-describedby="portal-device-contact"
               value={draft.supportPhone ?? ''}
               onChange={(e) => update({ supportPhone: e.target.value })}
               className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
               data-testid="org-portal-support-phone"
             />
           </div>
+          <p id="portal-device-contact" className="text-sm text-muted-foreground sm:col-span-2">
+            {draft.partnerName
+              ? t('orgPortalSettingsEditor.support.deviceContact', { partnerName: draft.partnerName })
+              : t('orgPortalSettingsEditor.support.deviceContactGeneric')}
+          </p>
           <div className="sm:col-span-2">
             <label className="text-sm font-medium" htmlFor="portal-welcome">{t('orgPortalSettingsEditor.support.welcomeMessage')}</label>
             <textarea

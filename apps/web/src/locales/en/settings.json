@@ -295,9 +295,9 @@
       "off": "Off for every organization"
     },
     "aiAccessHelp": "This is the AI on/off switch for your clients, not a budget setting. When set, it replaces each organization's own AI switch. The budget fields below apply either way.",
-    "offWarning": "AI is off for every organization under this partner. Chat, the helper, Office add-ins, AI agents and enrichment are refused until you change this.",
+    "offWarning": "AI is off for every organization under this partner. Chat, Breeze Assist, Office add-ins, AI agents and enrichment are refused until you change this.",
     "offConfirmTitle": "Turn off AI for every organization?",
-    "offConfirmMessage": "Every organization under this partner loses AI: chat, the helper, Office add-ins, AI agents and enrichment are refused, and organizations can't turn it back on themselves. Nothing changes until you save.",
+    "offConfirmMessage": "Every organization under this partner loses AI: chat, Breeze Assist, Office add-ins, AI agents and enrichment are refused, and organizations can't turn it back on themselves. Nothing changes until you save.",
     "offConfirmAction": "Turn off AI",
     "monthlyBudget": "Monthly Budget ($)",
     "dailyBudget": "Daily Budget ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Script builder",
       "script_reviewer": "Script reviewer",
       "office_chat": "Office add-in chat",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze picks the largest profile that fits the model's known context window. While the window is unknown, every tool stays available.",
           "full": "Every tool each feature offers today.",
-          "standard": "Everyday helpdesk tools and a shorter prompt (about 40 tools in chat, fewer in the helper, script builder and Office).",
+          "standard": "Everyday helpdesk tools and a shorter prompt (about 40 tools in chat, fewer in Breeze Assist, script builder and Office).",
           "minimal": "About a dozen read-only tools and a short prompt, for small local models.",
           "custom": "Only the tool areas and tools you list, on every feature that uses this model."
         },
@@ -954,6 +954,7 @@
     "country": "Country",
     "contact": "Contact",
     "contactDescription": "Primary contact for your MSP.",
+    "supportFallback": "End users see the support phone and email on their devices and in the customer portal. When a support field is blank, devices show the company phone or email for that field.",
     "contactName": "Contact Name",
     "email": "Email",
     "phone": "Phone",
@@ -1014,6 +1015,7 @@
     "readError": "Could not read image. Please try a different file.",
     "blobError": "Blob URLs are temporary and cannot be saved. Upload the file instead.",
     "urlError": "URL not supported. Use an https:// URL or upload a file.",
+    "colorError": "Enter a hex colour such as #2563eb (3 or 6 digits), or clear the field.",
     "primaryColor": "Primary Color",
     "secondaryColor": "Secondary Color",
     "theme": "Theme",
@@ -2408,6 +2410,8 @@
       "email": "Support email",
       "phone": "Support phone",
       "welcomeMessage": "Welcome message",
+      "deviceContact": "Devices show the support contact for {{partnerName}}, set in partner settings.",
+      "deviceContactGeneric": "Devices show the support contact set in partner settings.",
       "welcomeMessageHelp": "Shown at the top of the customer's home page in the portal, and on the portal sign-in page when the organization uses a verified custom domain. Plain text; line breaks are kept.",
       "footerText": "Footer text",
       "footerTextHelp": "Shown at the bottom of the customer portal and printed on this organization's quotes and invoices, replacing the partner document footer. Leave blank to print the partner footer.",
@@ -3083,7 +3087,11 @@
       "ticketAutonomousWrites": "Autonomous ticket writes",
       "ticketAutonomousWritesHint": "Org override only — autonomous ticket writes require act mode and this org-level opt-in",
       "ticketWorkRuns": "Diagnose ticket devices",
-      "ticketWorkRunsHint": "Org override only. When a ticket's device is confirmed, the helpdesk agent reads that device and adds a private findings note. It changes nothing without an approval.",
+      "ticketWorkRunsHint": "Org override only. When a ticket's device is confirmed, the helpdesk agent reads that device and adds a private findings note. It changes nothing without an approval. Its notes are visible to everyone who can read the ticket's private notes.",
+      "ticketReplyMode": "Customer replies",
+      "ticketReplyModeDraft": "Draft for a technician to send",
+      "ticketReplyModeReview": "Send as the AI assistant after a technician approves",
+      "ticketReplyModeHint": "Org only. A technician approves every reply. The customer is told an AI assistant wrote it.",
       "alertCategories": "Alert categories",
       "alertCategoriesHint": "Only alerts whose template category is listed here wake this agent. Leave empty for any category. Patch alerts carry \"patching\".",
       "alertCategoriesPlaceholder": "e.g. patching, monitor",
@@ -3155,6 +3163,7 @@
         "needs_attention": "Needs attention",
         "partial": "Partial",
         "no_action": "No action needed",
+        "none": "No verdict",
         "pending": "Pending"
       },
       "triggers": {
@@ -5222,7 +5231,8 @@
         "patch": "Runs on a schedule, or when triggered manually, to review missing patches.",
         "helpdesk": "Runs when a ticket is created, gets its first reply, or is marked resolved.",
         "maintenanceWindows": "Waits out maintenance windows.",
-        "ticketWrites": "Writes ticket updates without waiting for a technician."
+        "ticketWrites": "Writes ticket updates without waiting for a technician.",
+        "ticketReplyReview": "Customer replies are sent as the AI assistant after a technician approves"
       },
       "canRead": "Device, alert and fleet data for {{scope}}: inventory, metrics, logs, patches, backups, tickets and audit history ({{count}} read-only tools, always on).",
       "mayProposeNone": "This agent does not propose any operations yet.",
@@ -9308,6 +9318,21 @@
       "tenantNotProven": "Prove this organization's Microsoft tenant before you create a provisioning token.",
       "limit": "This organization already has two active provisioning tokens. Revoke one first.",
       "notFound": "That provisioning token no longer exists."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "AI reply disclosure",
+      "description": "Every reply sent as the AI assistant ends with this line. The prefix is fixed so customers always know an AI assistant wrote it.",
+      "label": "Disclosure sentence",
+      "placeholder": "Your company uses an AI assistant to answer routine requests. Reply to this message to reach our team.",
+      "orgNote": "Applies to every organization",
+      "save": "Save",
+      "lockedPrefix": "AI assistant ·",
+      "invalid": "Enter one plain sentence of 20 to 250 characters, with no links or double curly braces.",
+      "saved": "Disclosure saved",
+      "saveError": "Failed to save the disclosure",
+      "loadFailed": "Failed to load the disclosure"
     }
   }
 }

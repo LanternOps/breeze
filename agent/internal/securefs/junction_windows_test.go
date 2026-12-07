@@ -3,6 +3,7 @@
 package securefs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,8 +135,8 @@ func TestEnsureNoReparsePointsAlongOnWindows(t *testing.T) {
 	if err := EnsureNoReparsePointsAlong(base, `real\deeper\not-yet`); err != nil {
 		t.Fatalf("an all-real path (missing tail) must pass: %v", err)
 	}
-	if err := EnsureNoReparsePointsAlong(base, `real\jn\x`); err == nil {
-		t.Fatal("a path through a junction must be refused")
+	if err := EnsureNoReparsePointsAlong(base, `real\jn\x`); !errors.Is(err, ErrReparsePointAlong) {
+		t.Fatalf("a path through a junction must be refused with ErrReparsePointAlong, got %v", err)
 	}
 	if err := EnsureNoReparsePointsAlong(base, `real\jn`); err == nil {
 		t.Fatal("a path ending at a junction must be refused")

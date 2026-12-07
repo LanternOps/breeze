@@ -29,7 +29,7 @@
     "aiAgentsRunsDetail": "Run Detail",
     "aiAgentsRuns": "Agent Runs",
     "aiForOffice": "Breeze AI for Office",
-    "aiRisk": "AI Risk Engine",
+    "aiRisk": "AI governance",
     "alertsDelivery": "Alerts – Delivery",
     "alertsCorrelations": "Alert Correlations",
     "alertsDetail": "Alert Details",
@@ -37,7 +37,7 @@
     "alertsMonitorDetail": "Alerts – Monitor",
     "alerts": "Alerts",
     "analytics": "Analytics",
-    "approvals": "Approvals",
+    "approvals": "Action approvals",
     "auditBaselinesDetail": "Audit Baseline",
     "auditBaselines": "Audit Baselines",
     "audit": "Audit Trail",
@@ -76,7 +76,7 @@
     "fleet": "Findings",
     "forgotPassword": "Forgot Password",
     "incidentsDetail": "Incident Detail",
-    "incidents": "Security Incidents",
+    "incidents": "Security Response",
     "dashboard": "Dashboard",
     "integrations": "Integrations",
     "integrationsPsa": "PSA Integrations",
@@ -94,10 +94,6 @@
     "partner": "Partner Portal",
     "patches": "Patches",
     "peripherals": "Peripheral Control",
-    "policiesCompliance": "Compliance Dashboard",
-    "policiesDetail": "Edit Policy",
-    "policies": "Policies",
-    "policiesNew": "New Policy",
     "quick": "Quick Support",
     "verify": "Review a support request",
     "registerPartner": "Register Your Company",
@@ -112,6 +108,7 @@
     "remoteTools": "Remote Tools",
     "remoteVncTunnel": "VNC Remote Desktop",
     "reportsBuilder": "Report Builder",
+    "reportsAdhoc": "Ad-hoc Report",
     "reportsDetailEdit": "Edit Report",
     "reports": "Reports",
     "reportsNew": "Create Report",
@@ -133,7 +130,7 @@
     "securityScore": "Security Score",
     "securityTrends": "Security Trends",
     "securityUserRisk": "User Risk",
-    "securityVulnerabilities": "Vulnerabilities",
+    "securityVulnerabilities": "Threats",
     "sensitiveData": "Sensitive Data",
     "settingsAccessReviews": "Access Reviews",
     "settingsAiAgents": "AI Agents",
@@ -302,9 +299,6 @@
       "partnerServicePrincipals": {
         "title": "Service principals"
       },
-      "alertTemplates": {
-        "title": "Alert templates"
-      },
       "plan": {
         "title": "Plan & features",
         "description": "Your plan, which features it includes, and where each one comes from."
@@ -354,6 +348,10 @@
     "breadcrumbBuilder": "Builder",
     "heading": "Report Builder",
     "description": "Design, schedule, and distribute reports with live previews."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Reports",
+    "breadcrumbAdhoc": "Ad-hoc"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Reports",

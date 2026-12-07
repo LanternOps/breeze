@@ -4637,6 +4637,38 @@ describe('releaseApprovedIntent', () => {
   });
 });
 
+// AI-run helpdesk loop W07 (#4176, W00 C9): a held AI reply records its hold
+// code as the intent's error_code; any other tool keeps tool_returned_error.
+describe('ticket_ai_reply hold codes (W07 #4176)', () => {
+  it('a ticket_ai_reply hold prefix becomes error_code', async () => {
+    const intent = baseIntent({ actionName: 'ticket_ai_reply' });
+    primeThroughRevalidation(intent);
+    aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error: 'reply_daily_cap: org cap 200' }));
+    intentServiceMock.transitionIntent.mockResolvedValue(true);
+
+    await releaseApprovedIntent(intent.id);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+      intent.id, 'executing', 'failed',
+      expect.objectContaining({ errorCode: 'reply_daily_cap', result: { error: 'reply_daily_cap: org cap 200' } }),
+    );
+  });
+
+  it('a non-hold error from ticket_ai_reply, and the same prefix from another tool, stay tool_returned_error', async () => {
+    for (const [actionName, error] of [['ticket_ai_reply', 'boom: nope'], ['manage_tickets', 'reply_daily_cap: x']] as const) {
+      vi.clearAllMocks();
+      const intent = baseIntent({ actionName });
+      primeThroughRevalidation(intent);
+      aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error }));
+      intentServiceMock.transitionIntent.mockResolvedValue(true);
+      await releaseApprovedIntent(intent.id);
+      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+        intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_returned_error' }),
+      );
+    }
+  });
+});
+
 describe('MCP-origin release lifecycle (B-W04 #6158)', () => {
   const mcpIntent = (o: Partial<ActionIntent> = {}) => baseIntent({
     source: 'mcp_api', originPrincipalKind: 'api_key', originPrincipalId: 'key-1', ...o,

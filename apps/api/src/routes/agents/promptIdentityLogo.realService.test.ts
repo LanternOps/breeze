@@ -45,7 +45,14 @@ vi.mock('../../db', async () => {
     return chain;
   };
   return {
-    db: { select },
+    db: {
+      select,
+      execute: async (query: unknown) => {
+        if (!renderSql(query).sql.includes('FROM business_calendars c')) throw new Error('Unexpected SQL');
+        return []; // These partners have no default support calendar.
+      },
+    },
+    withDbTransaction: async (fn: () => unknown) => fn(),
     runOutsideDbContext: async (fn: () => unknown) => fn(),
     withSystemDbAccessContext: async (fn: () => unknown) => fn(),
   };

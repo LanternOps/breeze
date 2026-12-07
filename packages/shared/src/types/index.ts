@@ -461,6 +461,20 @@ export type ExecutionStatus = typeof EXECUTION_STATUSES[number];
 
 export const CANCEL_STATES = ['requested', 'confirmed', 'unconfirmed', 'failed'] as const;
 export type CancelState = typeof CANCEL_STATES[number];
+
+/**
+ * #13159 — a run that was cancelled while it was still `pending`/`queued`
+ * never reached the device: nothing started, nothing ran, so it has no
+ * duration and no exit data. `cancelPrevStatus` is the status the row held
+ * when the stop was requested (`script_executions.cancel_prev_status`); a run
+ * stopped while `running` keeps the "stopped on the device" wording.
+ */
+export function isCancelledBeforeDelivery(
+  status: ExecutionStatus | string | null | undefined,
+  cancelPrevStatus: ExecutionStatus | string | null | undefined,
+): boolean {
+  return status === 'cancelled' && (cancelPrevStatus === 'pending' || cancelPrevStatus === 'queued');
+}
 // 'automation' is read-only provenance: only the automation runtime mints it
 // (#3162), never an API caller — the execute-script request schema deliberately
 // still accepts only the first four.
@@ -502,6 +516,7 @@ export interface ScriptExecution {
   createdAt: Date;
   cancelRequestedAt?: string | null;
   cancelState?: CancelState | null;
+  cancelPrevStatus?: ExecutionStatus | null;
   cancelledBy?: string | null;
   cancelCommandId?: string | null;
 }
@@ -830,6 +845,10 @@ export interface PartnerSettings {
     email?: string;
     phone?: string;
     website?: string;
+    /** Shown to a person on their device; blank uses `phone`. Max 50. */
+    supportPhone?: string;
+    /** Shown to a person on their device; blank uses `email`. Max 255. */
+    supportEmail?: string;
   };
   address?: {
     street1?: string;

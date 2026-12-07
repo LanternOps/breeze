@@ -1603,11 +1603,12 @@
     "vpnState": "Durum",
     "vpnConnected": "Bağlı",
     "vpnDisconnected": "Bağlantı kesildi",
+    "vpnClientRunning": "İstemci çalışıyor",
     "detectionSource": "Algılama Kaynağı",
     "agent": "Temsilci",
     "agentVersion": "Temsilci Sürümü",
     "watchdogVersion": "Watchdog Sürümü",
-    "helperVersion": "Yardımcı Sürümü",
+    "helperVersion": "Assist sürümü",
     "status": "Durum",
     "lastSeen": "Son Görülme",
     "enrolled": "Kayıtlı",
@@ -1832,6 +1833,7 @@
     "allVpn": "Tüm VPN'ler",
     "anyActiveVpn": "Herhangi bir etkin VPN",
     "vpnDisconnected": "bağlantı kesildi",
+    "vpnClientRunning": "istemci çalışıyor",
     "off": "kapalı",
     "on": "açık",
     "multiBootMachinesTuckExpectedOffline": "Çoklu önyüklemeli makineler: Beklenen çevrimdışı önyükleme profillerini, çevrimiçi kardeşlerinin altına ince şeritler halinde sıkıştırın. Kapalı = düz liste.",
@@ -2603,14 +2605,29 @@
     "toasts": {
       "actionQueued": "{{action}} \"{{name}}\" için sıraya alındı",
       "couldNotQueue": "{{action}} sıraya alınamadı",
-      "updateVersionQueued": "{{version}} güncellemesi \"{{name}}\" için sıraya alındı"
+      "updateVersionQueued": "{{version}} güncellemesi \"{{name}}\" için sıraya alındı",
+      "uninstallFailed": "\"{{name}}\" kaldırılamadı",
+      "uninstallSucceeded": "\"{{name}}\" kaldırıldı"
     },
     "uninstallTitle": "Bu paketi kaldır",
     "unknownSoftware": "Bilinmeyen yazılım",
     "updateTitle": "Bu paket için bir güncellemeyi kuyruğa al",
     "updatesAvailable": "{{count}} güncellemeler mevcut",
     "updatesAvailable_one": "{{count}} güncellemesi mevcut",
-    "updatesAvailable_other": "{{count}} güncellemeler mevcut"
+    "updatesAvailable_other": "{{count}} güncellemeler mevcut",
+    "failureHints": {
+      "anotherInstall": "Cihazda başka bir yükleme zaten devam ediyor. Bitmesini bekleyip yeniden deneyin.",
+      "cancelledOrInUse": "Yükleyici iptal edildi veya uygulama kullanımdaydı. Uygulamayı kapatıp yeniden deneyin.",
+      "noSilentMode": "Bu kaldırıcının sessiz modu yok, bu yüzden çalıştırılmadı.",
+      "perUser": "Makine genelinde bir kaldırma girdisi bulunamadı. Uygulama yalnızca tek bir kullanıcı için yüklenmiş olabilir.",
+      "timeout": "Kaldırma işlemi tamamlanmadan zaman aşımına uğradı."
+    },
+    "uninstallState": {
+      "failed": "Kaldırma başarısız",
+      "noReason": "Cihaz bir neden bildirmedi.",
+      "running": "Kaldırılıyor…",
+      "succeeded": "Kaldırıldı"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Aktif",
@@ -3026,7 +3043,7 @@
       "networkIsolation": {
         "active": "Yalıtılmış"
       },
-      "helperVersion": "Yardımcı Sürümü",
+      "helperVersion": "Assist sürümü",
       "deviceFunction": "Cihaz İşlevi",
       "hostsWorkloads": "İş Yüklerini Barındırır",
       "workloadRuntimes": "İş Yükü Çalışma Zamanları",
@@ -4291,7 +4308,11 @@
   },
   "unassignedDevices": {
     "title": "Atanmamış cihazlar",
-    "description": "İş ortağı dağıtım anahtarıyla kaydedilen cihazlar, siz onları bir müşteri kuruluşuna atayana kadar burada bekler.",
+    "description": "Burası bekleme alanınız. İş ortağı dağıtım anahtarıyla kaydedilen cihazlar, siz onları bir müşteri kuruluşuna atayana kadar burada bekler.",
+    "tabs": {
+      "devices": "Bekleyen cihazlar",
+      "deployKeys": "Dağıtım anahtarları"
+    },
     "refresh": "Yenile",
     "bulkAssign": "Seçilenleri ata ({{count}})",
     "reportedCaption": "Ana bilgisayar adı, işletim sistemi, seri numarası, MAC adresi ve model her cihaz tarafından bildirilir ve doğrulanmaz.",
@@ -4312,6 +4333,119 @@
       "lastSeen": "Son görülme"
     },
     "selectionCap": "Bir toplu işlemde en fazla {{max}} cihaz atanabilir."
+  },
+  "deployKeys": {
+    "title": "Dağıtım anahtarları",
+    "description": "Bunlar bekleme alanının imaj anahtarı ayarlarıdır. Dağıtım anahtarı bir makine imajının içine konur. Bu imajla kurulan makine <cmd>{{command}}</cmd> ile kaydolur ve siz atayana kadar burada bekler. Her anahtarı herkese açık sayın: imaja sahip olan anahtara da sahiptir.",
+    "usage": "{{maxActive}} anahtardan {{active}} etkin · {{cap}} cihazdan {{parked}} bekliyor",
+    "loading": "Dağıtım anahtarları yükleniyor…",
+    "loadFailed": "Dağıtım anahtarları yüklenemedi.",
+    "rotatedSuccessor": "Rotasyon halefi",
+    "neverUsed": "Hiç kullanılmadı",
+    "anySource": "Herhangi bir ağ",
+    "state": {
+      "active": "Etkin",
+      "expired": "Süresi doldu",
+      "revoked": "İptal edildi"
+    },
+    "columns": {
+      "name": "Ad",
+      "imageLabel": "İmaj etiketi",
+      "status": "Durum",
+      "expires": "Bitiş",
+      "uses": "Kayıtlar",
+      "parked": "Bekleyen",
+      "lastUsed": "Son kullanım",
+      "sources": "Kaynak ağlar",
+      "actions": "İşlemler"
+    },
+    "actions": {
+      "mint": "Yeni dağıtım anahtarı",
+      "rotate": "Yenile",
+      "rotateDescription": "Yeniden oluşturulan imaj için bir halef anahtar verir; bu anahtar siz iptal edene kadar çalışmaya devam eder.",
+      "revoke": "İptal et",
+      "expireRemaining": "Kalan cihazların süresini bitir",
+      "menu": "{{name}} için işlemler"
+    },
+    "empty": {
+      "title": "Henüz dağıtım anahtarı yok",
+      "description": "Bir dağıtım anahtarı oluşturup makine imajınıza koyun; yeni makineler atanmak için burada bekleyecek."
+    },
+    "switch": {
+      "title": "Dağıtım anahtarıyla kayıt",
+      "description": "Kapalıyken hiçbir dağıtım anahtarı makine kaydedemez ve yeni anahtar oluşturulamaz. Açmak ikinci bir doğrulama faktörü gerektirir; kapatmak hemen geçerli olur.",
+      "on": "Açık",
+      "off": "Kapalı",
+      "turnOn": "Aç",
+      "turnOff": "Kapat",
+      "turnedOn": "Dağıtım anahtarıyla kayıt açık.",
+      "turnedOff": "Dağıtım anahtarıyla kayıt kapalı. Hiçbir dağıtım anahtarı makine kaydedemez.",
+      "failed": "Dağıtım anahtarıyla kayıt değiştirilemedi."
+    },
+    "revoke": {
+      "title": "{{name}} iptal edilsin mi?",
+      "retryTitle": "{{name}} anahtarının hâlâ tuttuğu cihazların süresi bitirilsin mi?",
+      "messageNone": "Anahtar hemen çalışmayı bırakır. Park ettiği cihazlardan şu anda bekleyen yok. Bu imajla kurulan makineler artık kaydolamaz. Bu işlem geri alınamaz.",
+      "message_one": "Anahtar hemen çalışmayı bırakır; park ettiği ve hâlâ bekleyen cihazın süresi biter ve ajanı kaldırması istenir. Bu imajla kurulan makineler artık kaydolamaz. Bu işlem geri alınamaz.",
+      "message_other": "Anahtar hemen çalışmayı bırakır; park ettiği ve hâlâ bekleyen {{count}} cihazın süresi biter ve ajanı kaldırmaları istenir. Bu imajla kurulan makineler artık kaydolamaz. Bu işlem geri alınamaz.",
+      "done_one": "{{name}} iptal edildi; bekleyen {{count}} cihazın süresi bitti.",
+      "done_other": "{{name}} iptal edildi; bekleyen {{count}} cihazın süresi bitti.",
+      "partial_one": "{{count}} cihazın süresi bitirilemedi. Yeniden denemek için anahtarı tekrar iptal edin.",
+      "partial_other": "{{count}} cihazın süresi bitirilemedi. Yeniden denemek için anahtarı tekrar iptal edin.",
+      "failed": "Dağıtım anahtarı iptal edilemedi. Cihazlarının süresini bitirmeyi tamamlamak için yeniden deneyin."
+    },
+    "issue": {
+      "mintTitle": "Yeni dağıtım anahtarı",
+      "rotateTitle": "{{name}} anahtarını yenile",
+      "mintDescription": "Bu anahtarın makineleri hangi sınırlar içinde kaydedeceğini seçin. Oluşturmak ikinci bir doğrulama faktörü gerektirir.",
+      "rotateDescription": "Halef anahtar imaj etiketini korur. Onu yeniden oluşturulan imaja koyun; eski anahtar siz iptal edene kadar çalışır.",
+      "revealTitle": "Dağıtım anahtarını şimdi kopyalayın",
+      "revealWarning": "Anahtar yalnızca bu kez gösterilir. Şimdi imaja kaydedin; yeniden gösterilemez. Kaybederseniz anahtarı yenileyin.",
+      "copied": "Kopyalandı",
+      "copyFailed": "Otomatik kopyalanamadı. Anahtarı seçip elle kopyalayın.",
+      "revealUsage": "İmaj şu komutla kaydolur:",
+      "imageLabelHelp": "Bu anahtarın konacağı imaj. Bir imajda en fazla {{max}} etkin anahtar olur: geçerli anahtar ve rotasyon halefi.",
+      "lifetime": "Geçerlilik (gün)",
+      "maxUsage": "İzin verilen kayıt sayısı",
+      "maxParked": "Aynı anda bekleyen cihaz",
+      "atMost": "En fazla {{max}}",
+      "sourceCidrs": "Kaynak ağlar (isteğe bağlı)",
+      "sourceCidrsHelp": "Adresler veya CIDR aralıkları, satır başına bir tane. Doldurulursa yalnızca bu ağlardan kaydolan makineler kabul edilir. Herhangi bir ağ için boş bırakın.",
+      "rotateNote": "Geçerlilik bugünden yeniden başlar. Diğer sınırlar geçerli anahtarınkilerden alınır.",
+      "mintSubmit": "Anahtar oluştur",
+      "rotateSubmit": "Anahtarı yenile",
+      "mintFailed": "Dağıtım anahtarı oluşturulamadı.",
+      "rotateFailed": "Dağıtım anahtarı yenilenemedi.",
+      "minted": "{{name}} dağıtım anahtarı oluşturuldu.",
+      "rotated": "{{name}} için halef oluşturuldu."
+    },
+    "ineligible": {
+      "platformDisabled": "Dağıtım anahtarıyla kayıt bu Breeze örneğinde etkin değil.",
+      "partnerNotTrusted": "Dağıtım anahtarları sorunsuz durumda bir iş ortağı hesabı gerektirir.",
+      "enrollmentSwitchOff": "Anahtar oluşturmak veya yenilemek için dağıtım anahtarıyla kaydı açın.",
+      "paymentMethodMissing": "Dağıtım anahtarları kayıtlı bir ödeme yöntemi gerektirir.",
+      "billingStatus": "Abonelik sorunsuz durumda olmadığı sürece dağıtım anahtarları kullanılamaz.",
+      "unknown": "Dağıtım anahtarları şu anda bu iş ortağı için kullanılamıyor."
+    },
+    "errors": {
+      "activeKeyLimit": "Bu imajın iki etkin anahtarı zaten var: geçerli anahtar ve rotasyon halefi. Başka birini oluşturmadan veya yenilemeden önce birini iptal edin.",
+      "partnerActiveKeyLimit": "İş ortağınız etkin dağıtım anahtarı sınırına ulaştı. Başka birini oluşturmadan önce hiçbir imajın kullanmadığı anahtarları iptal edin.",
+      "keyRevoked": "İptal edilmiş bir anahtar yenilenemez. Yeni bir anahtar oluşturun.",
+      "keyNotFound": "Bu dağıtım anahtarı artık yok. Listeyi yenileyin.",
+      "platformDisabled": "Dağıtım anahtarıyla kayıt bu Breeze örneğinde etkin olmadığı için açılamaz."
+    },
+    "stepUp": {
+      "heading": "Kimliğinizi doğrulayın",
+      "intro": "Bu işlem makinelere bir kayıt yolu açar, bu yüzden ikinci doğrulama faktörünüzü gerektirir.",
+      "code": "Doğrulayıcı kodu",
+      "passkey": "Devam etmek için geçiş anahtarınızı kullanın.",
+      "noFactor": "Bunu yapmak için bir geçiş anahtarı veya doğrulayıcı uygulaması ayarlayın.",
+      "confirm": "Doğrula ve devam et",
+      "failed": "Doğrulama başarısız oldu.",
+      "retry": "Doğrulamanın süresi doldu. Yeniden doğrulayın.",
+      "unavailable": "Doğrulama başlatılamadı. Yeniden deneyin.",
+      "twoFactorUnavailable": "Bu sunucuda iki faktörlü kimlik doğrulama kapalı, bu yüzden bu işlem doğrulanamaz."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "{{hostname}} cihazını ata",

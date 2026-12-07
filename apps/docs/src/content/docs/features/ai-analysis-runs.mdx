@@ -4,6 +4,9 @@ description: Inspect sandboxed AI agent analysis, findings and downloadable file
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="ai_analysis_runs" />
 
 AI agents can export data, run code against it in an isolated workspace, and produce findings plus downloadable files. The run page records what happened and the files produced.
 

@@ -20,6 +20,7 @@ import type { AuthContext } from '../middleware/auth';
 import { db } from '../db';
 import { organizations, partners, portalBranding } from '../db/schema';
 import { PORTAL_CHROME_ACCENT_KEYS, updatePortalSettingsSchema } from '@breeze/shared';
+import { resolvePartnerSupportContact } from './partnerSupportContact';
 import { partnerDocumentBrand } from './partnerDocumentBrand';
 import { PORTAL_VISIBILITY_FLAG_KEYS, onPortalFlagsChanged, type PortalVisibilityFlags } from './portal/portalFlags';
 import { PORTAL_SENSITIVE_PARENTS } from './portal/portalSensitiveParents';
@@ -252,14 +253,18 @@ export async function getOrgPortalSettings(org: { id: string; partnerId: string 
   // partner colour the documents would ignore is reported as none. #9673:
   // the logo and secondary colour follow the same chain.
   const [partnerRow] = await db
-    .select({ invoiceFooter: partners.invoiceFooter, settings: partners.settings })
+    .select({ name: partners.name, invoiceFooter: partners.invoiceFooter, settings: partners.settings })
     .from(partners)
     .where(eq(partners.id, org.partnerId))
     .limit(1);
+  const support = resolvePartnerSupportContact(partnerRow?.settings, 'portal');
   const partnerBrand = partnerDocumentBrand(partnerRow?.settings);
   // No auto-insert on read: defaults are reported until the first PATCH.
   return {
     ...toPortalSettingsResponse(org.id, row),
+    partnerName: partnerRow?.name ?? null,
+    partnerSupportEmail: support.email,
+    partnerSupportPhone: support.phone,
     partnerInvoiceFooter: partnerRow?.invoiceFooter ?? null,
     partnerLogoUrl: partnerBrand.logoUrl,
     partnerPrimaryColor: partnerBrand.primaryColor,

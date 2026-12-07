@@ -272,6 +272,7 @@ vi.mock('./aiDispatch', async (importOriginal) => ({
 
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
+import { MAX_TARGET_DEVICE_IDS } from './deploymentWrites';
 import type { AiTool } from './aiTools';
 import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/helpers';
 import { listFleetFindings } from './fleetFindings/query';
@@ -1609,6 +1610,104 @@ describe('user-owned release attribution (#6200)', () => {
     ));
 
     expect(result.error).toBe('approver_auth_mismatch');
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+});
+
+// Follow-up to #12927: the shared helper now refuses ids that are not
+// uuid-shaped and lists longer than MAX_TARGET_DEVICE_IDS; the create
+// action must surface both refusals verbatim, and the malformed cases
+// must never reach the database.
+describe('manage_deployments:create refuses target device ids it cannot own (#12927 follow-up)', () => {
+  const toolMap = new Map<string, AiTool>();
+  registerFleetTools(toolMap);
+  const deploymentsTool = toolMap.get('manage_deployments')!;
+  const approverId = 'approver-1';
+  const approverAuth = {
+    user: { id: approverId, email: 'approver@test.com', name: 'Approver' },
+    token: { mfa: true },
+    orgId: 'org-1',
+    partnerId: 'partner-1',
+    scope: 'organization',
+    accessibleOrgIds: ['org-1'],
+    canAccessOrg: (id: string) => id === 'org-1',
+    orgCondition: () => undefined,
+  } as any;
+
+  const FOREIGN_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+  afterEach(() => {
+    vi.mocked(db.insert).mockClear();
+    vi.mocked(db.select).mockClear();
+  });
+
+  it('returns the foreign-target refusal instead of inserting', async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([]),
+      }),
+    } as never);
+
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds: [FOREIGN_DEVICE_ID] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.error).toBe('Deployment targets devices outside this organization');
+    expect(result.code).toBe('FOREIGN_TARGET_DEVICE_IDS');
+    expect(result.deviceIds).toEqual([FOREIGN_DEVICE_ID]);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses ids that are not uuid-shaped without querying the database', async () => {
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds: ['not-a-uuid'] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.code).toBe('FOREIGN_TARGET_DEVICE_IDS');
+    expect(result.deviceIds).toEqual(['not-a-uuid']);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a list longer than MAX_TARGET_DEVICE_IDS without querying the database', async () => {
+    const deviceIds = Array.from({ length: MAX_TARGET_DEVICE_IDS + 1 }, () => FOREIGN_DEVICE_ID);
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.code).toBe('VALIDATION_FAILED');
+    expect(result.limit).toBe(MAX_TARGET_DEVICE_IDS);
+    expect(db.select).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
   });
 });

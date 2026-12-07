@@ -31,14 +31,57 @@ const (
 	hbLogoB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQj18LAAHMASx1OSTTAAAAAElFTkSuQmCC"
 )
 
-func TestCapabilityAdvertised(t *testing.T) {
-	caps := compiledSecurityCapabilities()
-	if caps.PromptIdentityProtocolVersion != 1 {
-		t.Fatalf("PromptIdentityProtocolVersion = %d, want 1", caps.PromptIdentityProtocolVersion)
+func promptIdentityBeat(t *testing.T) []byte {
+	t.Helper()
+	h := &Heartbeat{}
+	raw, err := json.Marshal(HeartbeatPayload{SecurityCapabilities: h.securityCapabilitiesForBeat()})
+	if err != nil {
+		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(caps)
-	if !bytes.Contains(raw, []byte(`"promptIdentityProtocolVersion":1`)) {
-		t.Fatalf("capability not on the wire: %s", raw)
+	return raw
+}
+
+func TestCapabilityAdvertised(t *testing.T) {
+	raw := promptIdentityBeat(t)
+	var beat struct {
+		SecurityCapabilities map[string]any `json:"securityCapabilities"`
+	}
+	if err := json.Unmarshal(raw, &beat); err != nil {
+		t.Fatal(err)
+	}
+	caps := beat.SecurityCapabilities
+	if caps["promptIdentityProtocolVersion"] != float64(1) || caps["promptIdentitySupportVersion"] != float64(1) {
+		t.Fatalf("unexpected heartbeat capabilities: %s", raw)
+	}
+}
+
+func TestLegacyAPIReturnsBasePromptIdentity(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var beat struct {
+			SecurityCapabilities struct {
+				Version int `json:"promptIdentityProtocolVersion"`
+			} `json:"securityCapabilities"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&beat); err != nil {
+			t.Fatal(err)
+		}
+		var response HeartbeatResponse
+		if beat.SecurityCapabilities.Version == 1 {
+			response.PromptIdentity = identityBlock(hbScopeA)
+		}
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Fatal(err)
+		}
+	})
+	raw := promptIdentityBeat(t)
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/heartbeat", bytes.NewReader(raw)))
+	var response HeartbeatResponse
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(response.PromptIdentity, identityBlock(hbScopeA)) {
+		t.Fatalf("legacy API omitted base branding: %s", response.PromptIdentity)
 	}
 }
 

@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Caricamento...",
     "loadingBackupOverview": "Caricamento panoramica backup...",
-    "alpha": "Alpha",
     "tryAgain": "Riprova",
     "activeInstantBoots": "Avvii istantanei attivi",
     "monitorInstantBootSessionsThatAreStillPending": "Monitora le sessioni di avvio istantaneo ancora in sospeso o in esecuzione."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Esiste un host Hyper-V protetto, ma il rilevamento richiede che l'host sia online.",
     "hyperVBackup": "Backup Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gestisci VM, checkpoint, ripristino come VM e operazioni di avvio istantaneo.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Gestisci VM, checkpoint e operazioni di ripristino come VM.",
     "discoverHyperVHost": "Rileva host Hyper-V",
     "selectProtectedHost": "Seleziona host protetto",
     "noProtectedHyperVHosts": "Nessun host Hyper-V protetto",
@@ -723,6 +723,7 @@
     "loadingVmRestoreOptions": "Caricamento opzioni di ripristino VM...",
     "vmRestoreWizard": "Procedura guidata ripristino VM",
     "restoreABackupAsAHyperVVirtual": "Ripristina un backup come macchina virtuale Hyper-V o avvio istantaneo.",
+    "restoreABackupAsAHyperVVirtualMachine": "Ripristina un backup come macchina virtuale Hyper-V.",
     "selectBackupSnapshot": "Seleziona snapshot di backup",
     "chooseTheSnapshotToRestoreAsAVirtual": "Scegli lo snapshot da ripristinare come macchina virtuale.",
     "noSnapshotsAvailable": "Nessuno snapshot disponibile.",
@@ -772,7 +773,8 @@
     "rebuildErrorSnapshotNotFound": "Questo snapshot non esiste più. Aggiorna la pagina e scegli un altro snapshot.",
     "rebuildErrorHostNotFound": "L’host di ricostruzione selezionato non esiste più. Scegli un altro host.",
     "enterAVmNameToContinue": "Inserisci un nome per la VM per continuare.",
-    "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino."
+    "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino.",
+    "noRestoreModeAvailable": "Questo snapshot non può essere ripristinato come VM. È disponibile solo il motore di ricostruzione, che richiede uno snapshot della macchina completa contrassegnato come ripristinabile bare metal. Scegli uno di questi snapshot."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -848,7 +850,8 @@
     "executeErrorInvalidSourceReference": "Avvio non riuscito: un gruppo di ripristino fa riferimento a un'origine di ripristino con un identificatore non valido. Modifica il gruppo e riseleziona l'origine.",
     "executeErrorInvalidStepConfig": "Avvio non riuscito: un gruppo di ripristino ha una configurazione del passaggio non valida. Modifica il gruppo e correggi le impostazioni.",
     "executeErrorResourceNotFound": "Avvio non riuscito: uno snapshot a cui questo piano fa riferimento non esiste più. Modifica il gruppo interessato e scegli uno snapshot attuale.",
-    "executeErrorBackupWriteRequired": "Avvio non riuscito: questo piano contiene un gruppo di ricostruzione bare-metal, che richiede l'autorizzazione di scrittura dei backup."
+    "executeErrorBackupWriteRequired": "Avvio non riuscito: questo piano contiene un gruppo di ricostruzione bare-metal, che richiede l'autorizzazione di scrittura dei backup.",
+    "executeErrorStepTypeUnavailable": "Avvio non riuscito: questo piano contiene un gruppo il cui tipo di passaggio non è disponibile su questo server. Cambia il tipo di passaggio di quel gruppo, poi avvia di nuovo il piano."
   },
   "dRExecutionView": {
     "executionDetails": "Dettagli esecuzione",

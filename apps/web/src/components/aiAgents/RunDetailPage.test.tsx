@@ -1431,6 +1431,17 @@ describe('RunDetailPage verdict vs findings', () => {
     expect(screen.queryByTestId('run-detail-findings-badge')).not.toBeInTheDocument();
   });
 
+  it.each([null, 'no_action' as const])('#13285: a failed run (stored verdict %s) shows "No verdict", never "No action needed"', async (verdict) => {
+    mockEndpoints({
+      detail: { ...RUN_DETAIL, status: 'failed' as const, runVerdict: verdict, sweep: null, trace: [], findingsToReview: 0 },
+    });
+    render(<RunDetailPage runId="run-1" />);
+
+    await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
+    expect(screen.getByTestId('run-detail-verdict-badge')).toHaveTextContent('No verdict');
+    expect(screen.queryByText('No action needed')).not.toBeInTheDocument();
+  });
+
   it('keeps the plain verdict badge when a no-action run really found nothing', async () => {
     mockEndpoints({
       detail: { ...RUN_DETAIL, runVerdict: 'no_action' as const, sweep: null, trace: [] },

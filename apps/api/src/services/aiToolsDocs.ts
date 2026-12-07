@@ -10,8 +10,10 @@
  * and headings (#10398).
  */
 
+import { isFeatureKey } from '@breeze/shared';
 import docsIndex from '../data/docsIndex.json';
 import type { AiTool, AiToolTier } from './aiTools';
+import { isFeatureVisible } from './featureMaturity';
 
 type DocsSection =
   | 'getting-started'
@@ -37,6 +39,11 @@ export interface DocsIndexEntry {
   headings: string[];
   section: DocsSection | (string & {});
   sections: DocsIndexSection[];
+  /**
+   * Feature maturity registry key of a feature hidden by default that this whole
+   * page documents (apps/docs/maturity-map.json `hidden`). Absent on every other page.
+   */
+  feature?: string;
 }
 
 const DOCS_BASE_URL = 'https://docs.breezermm.com';
@@ -59,6 +66,15 @@ const typedDocsIndex = docsIndex as DocsIndexEntry[];
 
 if (!Array.isArray(typedDocsIndex) || typedDocsIndex.length === 0) {
   console.error('[AI Docs] docsIndex.json is empty or invalid — search_documentation will not return results');
+}
+
+/**
+ * False only for a page whose feature is hidden by default and not previewed. A key
+ * outside the registry is visible, as isFeatureVisible treats any non-registry key.
+ */
+function isPageVisible(page: DocsIndexEntry): boolean {
+  if (page.feature === undefined || !isFeatureKey(page.feature)) return true;
+  return isFeatureVisible(page.feature);
 }
 
 /** Lowercased query terms with filler words dropped and a trailing plural `s` trimmed (substring match covers both forms). */
@@ -196,7 +212,8 @@ export function searchDocsIndex(index: DocsIndexEntry[], rawQuery: string, secti
     return 'Please provide search terms to find relevant documentation.';
   }
 
-  const candidates = sectionFilter ? index.filter((entry) => entry.section === sectionFilter) : index;
+  const visible = index.filter(isPageVisible);
+  const candidates = sectionFilter ? visible.filter((entry) => entry.section === sectionFilter) : visible;
   const hits = scoreSections(candidates, keywords);
 
   if (hits.length === 0) {

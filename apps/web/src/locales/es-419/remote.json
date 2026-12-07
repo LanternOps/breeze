@@ -642,7 +642,9 @@
     "agentRestartConfirm": "Reiniciar el agente de Breeze desconectará brevemente este dispositivo de Breeze. ¿Continuar?",
     "agentStopBlocked": "El agente de Breeze no se puede detener desde aquí: hacerlo cortaría la administración remota de este dispositivo.",
     "allStatus": "Todo el estado",
+    "cannotStartMasked": "Las unidades enmascaradas no se pueden iniciar. Primero quite el enmascaramiento de la unidad en el dispositivo.",
     "cannotStopAgent": "No se puede detener al agente",
+    "cannotStopWatchdog": "El watchdog de Breeze no se puede detener. Use Reiniciar en su lugar.",
     "changeStartupType": "Cambiar tipo de inicio",
     "confirmAction": "Confirmar acción",
     "dependencies": "Dependencias",
@@ -669,8 +671,6 @@
     "stopService": "Detener servicio",
     "summary": "{{shown}} de los servicios {{total}} en {{device}}",
     "title": "Servicios",
-    "windowsOnlyDescription": "El Administrador de servicios solo está disponible para dispositivos Windows. {{device}} está ejecutando {{os}}.",
-    "windowsOnlyTitle": "Solo Windows",
     "monitorThis": "Monitorear esto"
   },
   "sessionHistory": {

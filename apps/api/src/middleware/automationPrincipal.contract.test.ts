@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { aiTools } from '../services/aiTools';
@@ -318,6 +319,16 @@ function isOutOfScope(hit: Hit): boolean {
   if (hit.key in REVIEWED_AI_AGENT_SITES) return false;
   return OUT_OF_SCOPE_SHAPES.some(({ re }) => re.test(hit.text));
 }
+
+// This classification covers every registered tool. Tools owned by a hidden feature (feature
+// maturity registry) leave the catalog until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+beforeAll(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('automation principal sweep (tool catalog W04, #5219)', () => {
   it('scans a real inventory (an empty walk can never read green)', () => {

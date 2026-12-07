@@ -49,7 +49,7 @@ If you leave it unset, the API logs a `[db-storage]` warning at startup and Prom
 When you resize the database, update `DB_STORAGE_LIMIT_GB` and restart the API.
 
 <Aside type="caution">
-  These alerts only reach you if Alertmanager has a working receiver. The shipped `monitoring/alertmanager.yml` posts to a placeholder webhook. Configure an out-of-band receiver, such as email, Slack or PagerDuty, for at least the `critical` route (see [Infrastructure Alerts](/monitoring/alerts/#configuring-infrastructure-notification-channels)). Do not deliver these alerts through Breeze itself: a read-only database cannot record them.
+  These alerts only reach you if Alertmanager has a working receiver. The shipped `monitoring/alertmanager.yml` has no notification integration configured, so it delivers nothing until you add one. Configure an out-of-band receiver, such as email, Slack or PagerDuty, for at least the `critical` route and [check that a test notification arrives](/monitoring/alerts/#check-that-a-notification-arrives) (see [Configuring Infrastructure Notification Channels](/monitoring/alerts/#configuring-infrastructure-notification-channels)). Do not deliver these alerts through Breeze itself: a read-only database cannot record them.
 </Aside>
 
 ## What Breeze can and cannot see

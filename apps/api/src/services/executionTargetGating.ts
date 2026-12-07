@@ -234,7 +234,25 @@ export async function resolveExecutionSafeGroupIds(
 }
 
 /**
- * Audit-log every refused group in one call, against the requested group.
+ * A refused group stays refused until someone edits it, and the per-device
+ * resolvers (helper permissions, maintenance, effective config) re-derive the
+ * refusal on every call. Record each distinct skip once per window, in-process,
+ * like the containment path (`networkIsolation/reconcile.ts`): the first
+ * occurrence is written immediately, repeats within the window are dropped.
+ * Two skips are the same when they would write the same row: the same org,
+ * action, requested group, refused-field set, reason and cause group.
+ */
+const REFUSED_GROUP_AUDIT_WINDOW_MS = 6 * 3_600_000;
+const recordedRefusals = new Map<string, number>();
+
+/** Test hook: forget what has been recorded. */
+export function resetRefusedExecutionGroupAuditThrottle(): void {
+  recordedRefusals.clear();
+}
+
+/**
+ * Audit-log every refused group not already recorded within the window,
+ * against the requested group.
  * Fire-and-forget, matching the existing best-effort audit pattern used
  * elsewhere for this kind of system-initiated event.
  */
@@ -243,7 +261,17 @@ export function auditRefusedExecutionGroups(
   action: string,
   refusedGroups: RefusedExecutionGroup[],
 ): void {
+  if (refusedGroups.length === 0) return;
+  const now = Date.now();
+  for (const [key, at] of recordedRefusals) {
+    if (now - at >= REFUSED_GROUP_AUDIT_WINDOW_MS) recordedRefusals.delete(key);
+  }
   for (const group of refusedGroups) {
+    const key = JSON.stringify([
+      orgId, action, group.id, [...group.refusedFields].sort(), group.reason, group.causeGroupId,
+    ]);
+    if (recordedRefusals.has(key)) continue;
+    recordedRefusals.set(key, now);
     writeAuditEvent(requestLikeFromSnapshot({}), {
       orgId,
       action,

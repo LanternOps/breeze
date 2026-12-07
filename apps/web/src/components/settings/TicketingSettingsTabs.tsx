@@ -5,6 +5,7 @@ import TicketCategoriesPage from './TicketCategoriesPage';
 import TicketStatusesTab from './TicketStatusesTab';
 import TicketPrioritiesTab from './TicketPrioritiesTab';
 import InboundEmailCard from './InboundEmailCard';
+import AiReplyDisclosureCard from './AiReplyDisclosureCard';
 import M365MailboxCard from './M365MailboxCard';
 import GmailMailboxCard from './GmailMailboxCard';
 import CannedResponsesCard from './CannedResponsesCard';
@@ -144,6 +145,7 @@ export default function TicketingSettingsTabs() {
       )}
       {activeTab === 'email' && canManagePartnerTicketing && (
         <div data-testid="ticketing-tab-panel-email" className="space-y-6">
+          <AiReplyDisclosureCard />
           <InboundEmailCard />
           {canReadMailbox ? <M365MailboxCard /> : null}
           {canReadMailbox ? <GmailMailboxCard /> : null}

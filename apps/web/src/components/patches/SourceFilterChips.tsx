@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import type { FeatureKey } from '@breeze/shared';
+import MaturityBadge from '../shared/MaturityBadge';
 
 type Source = 'all' | 'microsoft' | 'apple' | 'linux' | 'third_party';
 
@@ -8,6 +10,11 @@ const labelKeys: Record<Source, string> = {
   apple: 'sourceFilterChips.sources.apple',
   linux: 'sourceFilterChips.sources.linux',
   third_party: 'sourceFilterChips.sources.thirdParty',
+};
+
+const sourceFeature: Partial<Record<Source, FeatureKey>> = {
+  apple: 'patching_macos',
+  linux: 'patching_linux',
 };
 
 const order: Source[] = ['all', 'microsoft', 'apple', 'linux', 'third_party'];
@@ -32,6 +39,7 @@ export default function SourceFilterChips({ counts, value, onChange }: Props) {
       {order.map((source) => {
         const count = source === 'all' ? total : counts[source] ?? 0;
         const active = value === source;
+        const feature = sourceFeature[source];
         return (
           <button
             key={source}
@@ -47,6 +55,7 @@ export default function SourceFilterChips({ counts, value, onChange }: Props) {
             <span data-testid={`patches-count-${source}`} className="ml-1 opacity-80">
               {count}
             </span>
+            {feature && <MaturityBadge feature={feature} className="ml-1.5 border-amber-300 bg-amber-100 text-amber-900" />}
           </button>
         );
       })}

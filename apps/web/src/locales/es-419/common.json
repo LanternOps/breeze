@@ -17,12 +17,12 @@
     "dashboard": "Panel",
     "devices": "Dispositivos y activos",
     "alerts": "Alertas",
-    "approvals": "Aprobaciones",
+    "approvals": "Aprobaciones de acciones",
     "pendingApprovals": "{{count}} aprobaciones pendientes",
     "pendingApprovals_one": "{{count}} aprobación pendiente",
     "pendingApprovals_other": "{{count}} aprobaciones pendientes",
     "tickets": "Tickets",
-    "incidents": "Incidentes de seguridad",
+    "incidents": "Respuesta de seguridad",
     "remoteAccess": "Acceso remoto",
     "scripts": "Scripts",
     "patches": "Parches",
@@ -100,7 +100,7 @@
     "softwareInventory": "Inventario de software",
     "softwarePolicies": "Políticas de software",
     "securityOverview": "Resumen",
-    "aiRisk": "Riesgo de IA",
+    "aiRisk": "Gobernanza de IA",
     "deviceBackup": "Respaldo de dispositivos",
     "sectionServiceDesk": "Mesa de servicio",
     "serviceManagement": "Gestión de servicios",
@@ -116,7 +116,7 @@
     "ticketsIncidents": "Incidentes",
     "ticketsServiceRequests": "Solicitudes de servicio",
     "ticketsProblems": "Problemas",
-    "ticketsChanges": "Cambios",
+    "ticketsChanges": "Solicitudes de cambio",
     "endpointMessages": "Mensajes",
     "securityDetectionRules": "Reglas de detección",
     "planAndFeatures": "Plan y funciones",
@@ -721,7 +721,8 @@
         "switched": "Cambiado a {{name}}",
         "linkedOrgUnavailable": "La organización vinculada no está disponible. Se muestra tu selección actual."
       },
-      "fleetView": "Vista de flota · {{count}} organizaciones",
+      "fleetView_one": "Vista de flota \u00b7 {{count}} organización",
+      "fleetView_other": "Vista de flota \u00b7 {{count}} organizaciones",
       "noSelection": "Seleccionar organización",
       "searchOrganizations": "Buscar organizaciones…",
       "noMatches": "Ninguna organización coincide",
@@ -1256,11 +1257,7 @@
         "sections": {
           "basicInformation": "Información básica",
           "connectionDetails": "Detalles de conexión",
-          "credentials": "Credenciales",
-          "syncSettings": "Sincronización de tickets"
-        },
-        "sync": {
-          "unavailable": "La sincronización de tickets aún no está disponible. Las conexiones se pueden probar y usar para importar empresas como organizaciones; no se transfieren datos de tickets entre Breeze y su PSA."
+          "credentials": "Credenciales"
         },
         "testDirtyHint": "Guarde primero: la prueba verifica las credenciales almacenadas, no sus ediciones sin guardar.",
         "validation": {
@@ -2393,7 +2390,7 @@
         },
         "loading": "Cargando incidencias...",
         "tryAgain": "Intentar otra vez",
-        "title": "Incidentes de seguridad",
+        "title": "Respuesta de seguridad",
         "description": "Seguimiento de incidentes y hallazgos de EDR en todas sus organizaciones.",
         "filters": {
           "tracked": "Rastreado",

@@ -117,6 +117,7 @@
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
     "featureTabs": {
+      "featureHidden": "Diese Option ist auf diesem Server nicht verfügbar.",
       "automationTab": {
         "schedule": "Zeitplan",
         "event": "Ereignis",
@@ -649,7 +650,7 @@
         "customPortalURL": "Benutzerdefinierte Portal-URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (standardmäßig die Server-URL)",
         "leaveBlankToUseTheDefaultBreeze": "Lassen Sie das Feld leer, um den standardmäßigen Breeze-Server URL zu verwenden.",
-        "lifecycleMode": "Helper-Lebenszyklus auf RD-Sitzungshosts",
+        "lifecycleMode": "Assist-Lebenszyklus auf RD-Sitzungshosts",
         "lifecycleModeAuto": "Automatisch (bei Bedarf auf RDS-Hosts)",
         "lifecycleModeAlwaysOn": "Immer aktiv (Helper pro Sitzung)",
         "lifecycleModeOnDemand": "Bei Bedarf (starten, wenn ausgewählt)",
@@ -663,8 +664,8 @@
         "endpointMessagingHelp": "Ermöglicht Technikern, Nachrichten an die Person am Gerät zu senden.",
         "allowUserReply": "Antworten des Benutzers zulassen",
         "allowUserReplyHelp": "Erlaubt der Person am Gerät, in einem von einem Techniker gestarteten Chat zu antworten. Ist die Option aus, sind Chats einseitig.",
-        "brandingTitle": "Helper-Branding",
-        "brandingHelp": "Texte und Farben, die im Helper angezeigt werden. Leere Felder werden geerbt. Logos, Links und eigene Stile werden nicht unterstützt.",
+        "brandingTitle": "Assist-Branding",
+        "brandingHelp": "Texte und Farben, die in Assist angezeigt werden. Leere Felder werden geerbt. Logos, Links und eigene Stile werden nicht unterstützt.",
         "brandingDisplayName": "Anzeigename",
         "brandingCompanyName": "Firmenname",
         "brandingWelcomeTitle": "Willkommenstitel",
@@ -679,7 +680,7 @@
         "brandingErrorTooLong": "Maximal {{max}} Zeichen verwenden.",
         "brandingErrorControl": "Steuerzeichen oder unsichtbare Formatierungszeichen entfernen.",
         "brandingErrorColor": "Eine Farbe im Format #RRGGBB verwenden, z. B. #1A3C8F.",
-        "brandingErrorContrast": "Diese Farbe ist auf dem Helper-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe."
+        "brandingErrorContrast": "Diese Farbe ist auf dem Assist-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe."
       },
       "inlineEntityPicker": {
         "search": "Suchen...",
@@ -1697,7 +1698,8 @@
       },
       "noticesHeading": "Mit Änderung kopiert",
       "notices": {
-        "consent_required": "„HP-Garantiedaten auf dem Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie im Namen anderer. Aktivieren Sie es in der Kopie, um die Lizenz erneut zu akzeptieren."
+        "consent_required": "„HP-Garantiedaten auf dem Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie im Namen anderer. Aktivieren Sie es in der Kopie, um die Lizenz erneut zu akzeptieren.",
+        "consent_required_not_offered": "„HP-Garantiedaten auf dem Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie im Namen anderer."
       },
       "confirm": "Richtlinie kopieren",
       "copying": "Wird kopiert…",

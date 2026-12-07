@@ -1,6 +1,6 @@
 {
-  "title": "Aprobaciones",
-  "description": "Revisa las acciones de alto impacto que esperan tu decisión.",
+  "title": "Aprobaciones de acciones",
+  "description": "Revisa las acciones de IA y otras solicitudes de alto impacto que esperan tu decisión.",
   "loading": "Cargando aprobaciones…",
   "loadError": "No se pudieron cargar las aprobaciones. Inténtalo de nuevo.",
   "retry": "Reintentar",
@@ -221,5 +221,6 @@
       "expired": "Vencida",
       "cancelled": "Cancelada"
     }
-  }
+  },
+  "ticketLink": "Ticket n.º {{number}}"
 }

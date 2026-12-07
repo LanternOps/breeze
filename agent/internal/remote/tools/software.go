@@ -11,12 +11,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/aptenv"
 	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 type uninstallAttempt struct {
 	command string
 	args    []string
+	// env is appended to the agent's environment for this attempt; nil
+	// inherits it unchanged.
+	env []string
+}
+
+// attemptCommand builds the command for one attempt. argv stays a slice;
+// nothing goes through a shell.
+func attemptCommand(ctx context.Context, attempt uninstallAttempt) *exec.Cmd {
+	cmd := procspawn.CommandContext(ctx, attempt.command, attempt.args...)
+	if attempt.env != nil {
+		cmd.Env = append(os.Environ(), attempt.env...)
+	}
+	return cmd
 }
 
 const (
@@ -293,15 +307,50 @@ func uninstallSoftwareLinux(name string) error {
 		return fmt.Errorf("refusing to uninstall protected package %q", name)
 	}
 
-	attempts := []uninstallAttempt{
-		{command: "apt-get", args: []string{"remove", "-y", name}},
+	if err := validateLinuxPackageTarget(name); err != nil {
+		return err
+	}
+	return runUninstallAttempts(name, buildLinuxUninstallAttempts(name))
+}
+
+// validateLinuxPackageTarget rejects a name apt-get would not read literally.
+// validateSoftwareName already refuses a leading "-"; a trailing "-" is apt's
+// "remove this package" modifier even inside `install`, so "libc6-" sent as an
+// update would remove libc6 (#13263).
+func validateLinuxPackageTarget(name string) error {
+	if strings.HasSuffix(strings.TrimSpace(name), "-") {
+		return fmt.Errorf("invalid package name %q: must not end with '-'", name)
+	}
+	return nil
+}
+
+// aptGetLockWaitSeconds is how long an apt-get attempt waits for the dpkg
+// lock (unattended-upgrades, another apt run) before failing.
+const aptGetLockWaitSeconds = 300
+
+// aptGetAttempt builds an apt-get mutation that cannot stop at a prompt
+// (#13263): non-interactive debconf, a changed conffile keeps the admin's
+// version, and a bounded wait for the dpkg lock. target is last and has been
+// through validateSoftwareName, so it cannot be read as an option.
+func aptGetAttempt(verb []string, target string) uninstallAttempt {
+	args := []string{"-y"}
+	args = append(args, aptenv.LockTimeoutOption(aptGetLockWaitSeconds)...)
+	args = append(args, aptenv.ConffileOptions()...)
+	args = append(args, verb...)
+	args = append(args, target)
+	return uninstallAttempt{command: "apt-get", args: args, env: aptenv.NoninteractiveEnv(nil)}
+}
+
+// buildLinuxUninstallAttempts returns the ordered package-manager attempts for
+// a Linux uninstall.
+func buildLinuxUninstallAttempts(name string) []uninstallAttempt {
+	return []uninstallAttempt{
+		aptGetAttempt([]string{"remove"}, name),
 		{command: "dnf", args: []string{"remove", "-y", name}},
 		{command: "yum", args: []string{"remove", "-y", name}},
 		{command: "zypper", args: []string{"remove", "-y", name}},
 		{command: "pacman", args: []string{"-R", "--noconfirm", name}},
 	}
-
-	return runUninstallAttempts(name, attempts)
 }
 
 // providerNotFoundMarkers are the phrases an uninstall provider emits when it
@@ -338,7 +387,7 @@ var (
 	runUninstallCommand = func(attempt uninstallAttempt) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		return procspawn.CommandContext(ctx, attempt.command, attempt.args...).CombinedOutput()
+		return attemptCommand(ctx, attempt).CombinedOutput()
 	}
 	uninstallVerifyStillPresent = softwareStillInstalled
 )

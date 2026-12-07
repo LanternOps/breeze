@@ -316,6 +316,31 @@ describe('TicketDetails — who wrote it', () => {
   });
 });
 
+describe('TicketDetails — AI replies', () => {
+  const aiTicket = () => ticket({
+    comments: [{
+      id: 'c-ai', authorName: 'Breeze', authorType: 'ai_agent', isAiReply: true,
+      content: 'Try restarting the spooler.', createdAt: '2026-08-02T00:00:00Z',
+    }],
+  });
+
+  it('portal labels an AI reply and drops "Your IT team"', () => {
+    render(<TicketDetails ticket={aiTicket()} />);
+    const item = screen.getByTestId('ticket-comment').textContent ?? '';
+    expect(item).toContain('AI assistant');
+    expect(screen.getByTestId('ticket-comment-ai-badge').textContent).toBe('Replies reach your IT team');
+    expect(item).not.toContain('Your IT team');
+  });
+
+  it('a technician comment keeps "Your IT team"', () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{ id: 'c-t', authorName: 'Tech', authorType: 'user', isAiReply: false, content: 'On it', createdAt: '2026-08-02T00:00:00Z' }],
+    })} />);
+    expect(screen.getByTestId('ticket-comment').textContent).toContain('Your IT team');
+    expect(screen.queryByTestId('ticket-comment-ai-badge')).toBeNull();
+  });
+});
+
 describe('ReplyComposer — draft survives a dead session', () => {
   it('restores a stashed draft for this ticket and clears it once posted', async () => {
     sessionStorage.setItem('portal:reply-draft:t1', 'half-written reply');

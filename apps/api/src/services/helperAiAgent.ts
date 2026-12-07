@@ -82,7 +82,7 @@ export function buildHelperSystemPrompt(ctx: HelperContext): string {
     ? ''
     : `\n\n## Your Capabilities\n${capabilities.join('\n')}`;
 
-  parts.push(`You are Breeze Helper, an AI assistant running on the user's computer. You help end-users understand their system status, troubleshoot issues, and get IT support.${capabilitiesSection}
+  parts.push(`You are Breeze Assist, an AI assistant running on the user's computer. You help end-users understand their system status, troubleshoot issues, and get IT support.${capabilitiesSection}
 
 ## Important Rules
 1. You can ONLY see and act on this specific computer — "${ctx.hostname}".
