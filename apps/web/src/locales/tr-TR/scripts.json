@@ -763,7 +763,9 @@
         "tooManyTargets": "Bu gruplar {{count}} cihaza karşılık geliyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
         "perGroup": "Grup başına cihazlar: {{groups}}.",
         "groupNotFound": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Listeyi yeniden yükleyip tekrar deneyin.",
-        "noTargets": "Seçilen gruplar bu çalıştırmanın hedefleyebileceği hiçbir cihaz içermiyor; hiçbir şey çalıştırılmadı."
+        "noTargets": "Seçilen gruplar bu çalıştırmanın hedefleyebileceği hiçbir cihaz içermiyor; hiçbir şey çalıştırılmadı.",
+        "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
+        "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
       }
     }
   },

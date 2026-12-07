@@ -68,12 +68,12 @@ describe('postScriptExecute auth and trust handling', () => {
     expect(showToast).toHaveBeenCalled();
   });
 
-  it("shows a partner-group 403 inline with the server's reason, not a generic toast", async () => {
+  it('shows a partner-group 403 inline in the user\'s language, not a toast', async () => {
     const reason = 'Running a script on partner-wide device groups requires access to all organizations of the partner (orgAccess "all")';
     fetchMock.mockResolvedValue(json(403, { error: reason, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: ['g-1'] }));
     const err = await postScriptExecute('s-1', { type: 'groups', groupIds: ['g-1'] }, {}, 'system', 'fb').catch((e) => e);
     expect(showToast).not.toHaveBeenCalled();
-    expect(describeScriptExecuteError(err, t, new Map(), 'fb')).toBe(reason);
+    expect(describeScriptExecuteError(err, t, new Map(), 'fb')).toBe('scripts:scriptExecutionModal.groups.errors.partnerGroupNeedsAllOrgs');
   });
 });
 
@@ -110,13 +110,24 @@ describe('describeScriptExecuteError', () => {
     expect(none).toContain('group g-1 was excluded');
   });
 
-  it("names the server's reason for PARTNER_GROUP_TARGET_UNSUPPORTED, not the generic code copy", () => {
+  it('states a PARTNER_GROUP_TARGET_UNSUPPORTED refusal in a translated sentence, never the server text or the code copy', () => {
     // runAction replaces the message with the errors-namespace copy for the
-    // code, which speaks of configuration policies; the server says why here.
-    const err = new ActionError('generic copy', 400, 'PARTNER_GROUP_TARGET_UNSUPPORTED', { error: 'server reason', groupIds: ['g-1'] });
-    expect(describeScriptExecuteError(err, t, names, 'fb')).toBe('server reason');
-    expect(describeScriptExecuteError(new ActionError('generic copy', 400, 'PARTNER_GROUP_TARGET_UNSUPPORTED', {}), t, names, 'fb'))
-      .toBe('generic copy');
+    // code, which speaks of configuration policies; neither that nor the
+    // server's English reason is shown.
+    const forbidden = new ActionError('generic copy', 403, 'PARTNER_GROUP_TARGET_UNSUPPORTED', { error: 'server reason', groupIds: ['g-1'] });
+    expect(describeScriptExecuteError(forbidden, t, names, 'fb')).toBe('scripts:scriptExecutionModal.groups.errors.partnerGroupNeedsAllOrgs');
+    const refused = new ActionError('generic copy', 400, 'PARTNER_GROUP_TARGET_UNSUPPORTED', { error: 'server reason', groupIds: ['g-1'] });
+    expect(describeScriptExecuteError(refused, t, names, 'fb')).toBe('scripts:scriptExecutionModal.groups.errors.partnerGroupNotForThisRun');
+  });
+
+  it('has the two partner-group sentences in English', async () => {
+    const { i18n } = await import('@/lib/i18n');
+    const en = i18n.getFixedT('en') as never;
+    const forbidden = new ActionError('generic copy', 403, 'PARTNER_GROUP_TARGET_UNSUPPORTED', {});
+    const refused = new ActionError('generic copy', 400, 'PARTNER_GROUP_TARGET_UNSUPPORTED', {});
+    expect(describeScriptExecuteError(forbidden, en, names, 'fb'))
+      .toBe("Running a script on a partner-wide device group requires access to all of the partner's organizations.");
+    expect(describeScriptExecuteError(refused, en, names, 'fb')).toBe('Partner-wide device groups cannot be used for this run.');
   });
 
   it('falls back to the error message for anything else', () => {

@@ -763,7 +763,9 @@
         "tooManyTargets": "Estes grupos resultam em {{count}} dispositivos, acima do limite de {{max}} por execução. Desmarque um grupo ou divida a execução.",
         "perGroup": "Dispositivos por grupo: {{groups}}.",
         "groupNotFound": "{{count}} grupo(s) selecionado(s) não existem mais ou não estão acessíveis. Recarregue a lista e tente novamente.",
-        "noTargets": "Os grupos selecionados não contêm dispositivos que esta execução possa atingir; nada foi executado."
+        "noTargets": "Os grupos selecionados não contêm dispositivos que esta execução possa atingir; nada foi executado.",
+        "partnerGroupNeedsAllOrgs": "Para executar um script em um grupo de dispositivos de todo o parceiro, é necessário ter acesso a todas as organizações do parceiro.",
+        "partnerGroupNotForThisRun": "Grupos de dispositivos de todo o parceiro não podem ser usados nesta execução."
       }
     }
   },
