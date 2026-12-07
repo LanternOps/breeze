@@ -40,18 +40,19 @@ export function RequestsTab() {
 
   // Opening the form moves focus into its text box (a thread focuses its
   // title when it arrives, RequestThread), so keyboard and screen-reader
-  // users land where the content changed.
+  // users land where the content changed. A button elsewhere that opened the
+  // form asks once (`formFocus`); a tab opened on a remembered form does not.
   const viewKey = view.kind === 'thread' ? `thread:${view.id}` : view.kind;
+  const formFocus = useRequestsStore((s) => s.formFocus);
   const first = useRef(true);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (view.kind !== 'form') return;
+    const isFirst = first.current;
+    first.current = false;
+    if (view.kind !== 'form' || (isFirst && !formFocus)) return;
     const target = detail.current?.querySelector<HTMLElement>('textarea');
     target?.focus({ preventScroll: true });
-  }, [viewKey, view.kind]);
+    if (formFocus) useRequestsStore.getState().formFocused();
+  }, [viewKey, view.kind, formFocus]);
 
   // Opening the tab refreshes the list (deduplicated with the shell's load).
   useEffect(() => {

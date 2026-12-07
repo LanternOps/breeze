@@ -15,17 +15,21 @@ vi.mock('../home/osAccount', () => ({
   useOsAccount: () => ({ username: 'dlopez', realName: 'Dana Lopez' }),
   greetingName: () => 'Dana',
 }));
+vi.mock('../computer/useThisComputer', () => ({
+  useThisComputer: () => ({ local: null, name: 'DANA-LT-042', system: 'Windows 11', serial: null, model: null, lastCheckIn: null, online: true, loading: false, failed: false }),
+}));
 vi.mock('../requests/windowShowing', () => ({ windowShowing: vi.fn(async () => true), onWindowShown: vi.fn(() => () => {}) }));
 
 import { helperRequest } from '../lib/helperFetch';
 import { setUiContext } from '../i18n/uiContext';
 import { resetRequestsForTests, useRequestsStore } from '../requests/requestsStore';
+import { RequestsTab } from '../requests/RequestsTab';
 import { summary } from '../requests/testFixtures';
 import { CapabilitiesContext } from '../shell/capabilities';
 import { composeCapabilities, useCapabilitiesStore, type ServerCapabilities } from '../shell/capabilitiesStore';
 import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
 import { ShellNavContext } from '../shell/nav';
-import { resetProposalLogForTests, useChatStore } from '../stores/chatStore';
+import { processSSELines, resetProposalLogForTests, useChatStore } from '../stores/chatStore';
 import { AssistantTab } from './AssistantTab';
 import { ChatDraftContext } from './draft';
 
@@ -48,7 +52,11 @@ function server(over: Partial<ServerCapabilities> = {}): ServerCapabilities {
 
 function renderTab(caps: ServerCapabilities = server()) {
   useCapabilitiesStore.setState({ server: caps });
-  return render(
+  return render(tabTree(caps));
+}
+
+function tabTree(caps: ServerCapabilities) {
+  return (
     <ShellIdentityContext.Provider value={NORTHWIND}>
       <CapabilitiesContext.Provider value={composeCapabilities(caps, null, false)}>
         <ShellNavContext.Provider value={{ tab: 'assistant', go }}>
@@ -57,9 +65,36 @@ function renderTab(caps: ServerCapabilities = server()) {
           </ChatDraftContext.Provider>
         </ShellNavContext.Provider>
       </CapabilitiesContext.Provider>
+    </ShellIdentityContext.Provider>
+  );
+}
+
+/** The Requests tab, as the shell shows it after `go('requests')`. */
+function renderRequests() {
+  return render(
+    <ShellIdentityContext.Provider value={NORTHWIND}>
+      <RequestsTab />
     </ShellIdentityContext.Provider>,
   );
 }
+const formText = () => document.querySelector<HTMLTextAreaElement>('[data-testid="request-form"] textarea');
+const created = (id: string) =>
+  ({ ok: true, status: 201, body: JSON.stringify(summary({ id })) });
+/** Answer POSTs to the create route with `answer`; anything else is a 404. */
+function onCreate(answer: () => unknown) {
+  vi.mocked(helperRequest).mockImplementation(async (_c, url, opts) => {
+    if (opts.method === 'POST' && url === API) {
+      const v = answer();
+      if (v instanceof Error) throw v;
+      return v as never;
+    }
+    return { ok: false, status: 404, body: '{}' };
+  });
+}
+const cardStates = () => Object.values(useChatStore.getState().proposals);
+/** scrollIntoView calls made on something inside `el`. */
+const scrolledWithin = (el: Element) =>
+  vi.mocked(Element.prototype.scrollIntoView).mock.contexts.filter((c) => el.contains(c as Node)).length;
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 7, 9, n));
 const CHAT = [
@@ -165,15 +200,13 @@ describe('Talk to a person', () => {
     expect(Object.keys(useChatStore.getState().proposals)).toHaveLength(2);
   });
 
-  it('Send posts entryPoint chat with the session id and wantsPerson', async () => {
-    vi.mocked(helperRequest).mockImplementation(async (_c, url, opts) => {
-      if (opts.method === 'POST' && url === API) return { ok: true, status: 201, body: JSON.stringify({ request: summary({ id: A }) }) };
-      return { ok: false, status: 404, body: '{}' };
-    });
+  it('Send posts entryPoint chat with the session id and wantsPerson, and the card is sent', async () => {
+    onCreate(() => created(A));
     renderTab();
     fireEvent.click(talk());
     fireEvent.click(within(cards()[0]).getByRole('button', { name: /^Send/ }));
-    await waitFor(() => expect(posts()).toHaveLength(1));
+    await waitFor(() => expect(cardStates()[0].status).toBe('sent'));
+    expect(posts()).toHaveLength(1);
     expect(posts()[0]).toEqual({
       url: API,
       body: expect.objectContaining({
@@ -182,10 +215,99 @@ describe('Talk to a person', () => {
         wantsPerson: true,
         subject: 'My printer stopped working',
         text: 'Yes, twice.\n\nIt shows offline.\n\nStill nothing.',
-        clientNonce: expect.any(String),
+        clientNonce: cardStates()[0].clientNonce,
       }),
     });
+    expect(cardStates()[0].requestId).toBe(A);
     expect(sendMessage).not.toHaveBeenCalled();
+
+    // A sent card is not open: a new press drafts a new card.
+    const first = cardStates()[0];
+    fireEvent.click(talk());
+    const states = cardStates();
+    expect(states).toHaveLength(2);
+    const second = states.find((c) => c !== first && c.proposal.proposalId !== first.proposal.proposalId)!;
+    expect(second).toMatchObject({ status: 'shown', origin: 'talk' });
+    expect(second.clientNonce).not.toBe(first.clientNonce);
+  });
+
+  it('a detached card (the chat is gone) is not open: a press drafts a fresh card', async () => {
+    onCreate(() => ({ ok: false, status: 404, body: '{}' }));
+    renderTab();
+    fireEvent.click(talk());
+    fireEvent.click(within(cards()[0]).getByRole('button', { name: /^Send/ }));
+    await waitFor(() => expect(cardStates()[0].detached).toBe(true));
+    fireEvent.click(talk());
+    expect(cardStates()).toHaveLength(2);
+    expect(cardStates()[1]).toMatchObject({ status: 'shown', detached: false, sessionId: SESSION, origin: 'talk' });
+  });
+
+  it('a detached card with no session on screen: a press opens the form', async () => {
+    onCreate(() => ({ ok: false, status: 404, body: '{}' }));
+    renderTab();
+    fireEvent.click(talk());
+    fireEvent.click(within(cards()[0]).getByRole('button', { name: /^Send/ }));
+    await waitFor(() => expect(cardStates()[0].detached).toBe(true));
+    act(() => useChatStore.setState({ sessionId: null }));
+    fireEvent.click(talk());
+    expect(cardStates()).toHaveLength(1);
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'form' });
+  });
+
+  it('a card whose send outcome is unknown still blocks a second card, and is focused', async () => {
+    onCreate(() => new Error('offline'));
+    renderTab();
+    fireEvent.click(talk());
+    fireEvent.click(within(cards()[0]).getByRole('button', { name: /^Send/ }));
+    await waitFor(() => expect(cardStates()[0].locked).toBe(true));
+    talk().focus();
+    fireEvent.click(talk());
+    expect(cardStates()).toHaveLength(1);
+    expect(within(cards()[0]).getByLabelText('Subject')).toHaveFocus();
+  });
+
+  it('takes focus once per press: returning to the tab moves no focus and does not scroll', () => {
+    const view = renderTab();
+    fireEvent.click(talk());
+    expect(within(cards()[0]).getByLabelText('Subject')).toHaveFocus();
+    expect(cardStates()[0].focusRequest).toBe(0);
+    view.unmount();
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    const again = renderTab();
+    expect(within(cards()[0]).getByLabelText('Subject')).not.toHaveFocus();
+    expect(scrolledWithin(cards()[0])).toBe(0);
+    // The paused <-> on swap remounts the card too.
+    again.rerender(tabTree(server({ assistant: 'paused' })));
+    expect(within(cards()[0]).getByLabelText('Subject')).not.toHaveFocus();
+    expect(scrolledWithin(cards()[0])).toBe(0);
+    // A second press asks again.
+    fireEvent.click(talk());
+    expect(within(cards()[0]).getByLabelText('Subject')).toHaveFocus();
+  });
+
+  it('a stream event carrying origin, focusRequest or editing yields a plain stream card and moves no focus', async () => {
+    renderTab();
+    const event = {
+      type: 'request_proposal',
+      proposalId: '3f2a8c1e-5b7d-4e9f-a1c2-0d4b6e8f9a7c',
+      subject: 'Printer offline',
+      summary: 'It stopped.',
+      wantsPerson: true,
+      origin: 'talk',
+      focusRequest: 5,
+      editing: true,
+    };
+    const set = (fn: (s: never) => object) => useChatStore.setState(fn as never);
+    const setDirect = (partial: object) => useChatStore.setState(partial as never);
+    await act(async () => {
+      await processSSELines(['event: request_proposal', `data: ${JSON.stringify(event)}`], { value: 'm1' }, set as never, setDirect as never, SESSION);
+    });
+    expect(cardStates()).toHaveLength(1);
+    expect(cardStates()[0]).toMatchObject({ origin: 'stream', focusRequest: 0, editing: false });
+    expect(document.activeElement).toBe(document.body);
+    // A stream card that wants a person is not a Talk card: a press drafts one.
+    fireEvent.click(talk());
+    expect(cardStates()).toHaveLength(2);
   });
 
   it('Talk to a person on an empty chat opens the form with wantsPerson', () => {
@@ -248,6 +370,42 @@ describe('Talk to a person', () => {
     expect(cards()).toHaveLength(1);
     expect(useChatStore.getState().isStreaming).toBe(true);
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('the form path leaves focus in the form\'s first field', () => {
+    chat({ messages: [], sessionId: null });
+    const tab = renderTab();
+    fireEvent.click(talk());
+    tab.unmount(); // the shell swaps tabs on go('requests')
+    renderRequests();
+    expect(formText()).not.toBeNull();
+    expect(formText()).toHaveFocus();
+    // The request is used once.
+    expect(useRequestsStore.getState().formFocus).toBe(false);
+  });
+
+  it('opening Requests with a remembered form view takes no focus', () => {
+    act(() => useRequestsStore.getState().show({ kind: 'form' }));
+    renderRequests();
+    expect(formText()).not.toBeNull();
+    expect(formText()).not.toHaveFocus();
+  });
+
+  it('Send a request in the paused view also leaves focus in the form', () => {
+    const tab = renderTab(server({ assistant: 'paused' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send a request' }));
+    expect(go).toHaveBeenCalledWith('requests');
+    tab.unmount();
+    renderRequests();
+    expect(formText()).toHaveFocus();
+  });
+
+  it('Not now in the paused view returns focus to Talk to a person', () => {
+    renderTab(server({ assistant: 'paused' }));
+    fireEvent.click(talk());
+    fireEvent.click(within(cards()[0]).getByRole('button', { name: /Not now/ }));
+    expect(cards()).toHaveLength(0);
+    expect(talk()).toHaveFocus();
   });
 
   it('works while the chat shows a rate-limit error', () => {

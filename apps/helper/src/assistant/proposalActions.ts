@@ -109,8 +109,9 @@ export function talkToPerson(): { kind: 'card'; proposalId: string } | { kind: '
   const chat = useChatStore.getState();
   const sessionId = chat.sessionId;
   if (sessionId && personWrote(chat.messages)) {
+    // A detached card (its chat could not be attached) no longer counts as open.
     const open = Object.values(chat.proposals).find(
-      (c) => c.origin === 'talk' && c.sessionId === sessionId && c.status === 'shown',
+      (c) => c.origin === 'talk' && c.sessionId === sessionId && c.status === 'shown' && !c.detached,
     );
     if (open) {
       const id = open.proposal.proposalId;
@@ -119,11 +120,16 @@ export function talkToPerson(): { kind: 'card'; proposalId: string } | { kind: '
     }
     const proposal = { proposalId: crypto.randomUUID(), ...draftFromChat(chat.messages), wantsPerson: true };
     const created: ProposalCardState = { ...newProposalCard(proposal, sessionId, 'talk'), editing: true, focusRequest: 1 };
-    useChatStore.setState((s) => (s.sessionId === sessionId ? withProposalCard(s, created) : {}));
+    useChatStore.setState((s) => withProposalCard(s, created));
     return { kind: 'card', proposalId: proposal.proposalId };
   }
   const requests = useRequestsStore.getState();
   requests.setDraft({ wantsPerson: true });
-  requests.show({ kind: 'form' });
+  requests.show({ kind: 'form', focus: true });
   return { kind: 'form' };
+}
+
+/** The card took the focus Talk to a person asked for; a remount takes none. */
+export function proposalFocused(id: string): void {
+  if (card(id)?.focusRequest) patch(id, { focusRequest: 0 });
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 
 import ChatView from '../components/shell/ChatView';
 import { useSupportContact } from '../computer/ContactCard';
@@ -39,13 +39,14 @@ export function AssistantTab() {
  * chat, or opens the send form wanting a person; it never asks the model, so
  * it works while the assistant is paused, streaming or refusing turns.
  */
-function TalkToPersonButton({ className }: { className: string }) {
+function TalkToPersonButton({ className, ref }: { className: string; ref?: Ref<HTMLButtonElement> }) {
   const t = useT();
   const { go } = useShellNav();
   const requestsOn = useCapabilitiesStore((s) => s.server?.requests === 'on');
   if (!requestsOn) return null;
   return (
     <button
+      ref={ref}
       type="button"
       className={className}
       onClick={() => {
@@ -61,6 +62,7 @@ function AssistantUnavailable() {
   const t = useT();
   const caps = useCapabilities();
   const { go } = useShellNav();
+  const talk = useRef<HTMLButtonElement>(null);
   // Cards in this chat stay usable while the assistant cannot answer.
   const cards = useChatStore((s) => s.messages).filter((m) => m.role === 'request_proposal' && m.proposalId);
   return (
@@ -73,16 +75,16 @@ function AssistantUnavailable() {
               type="button"
               className="ws-button-primary"
               onClick={() => {
-                useRequestsStore.getState().show({ kind: 'form' });
+                useRequestsStore.getState().show({ kind: 'form', focus: true });
                 go('requests');
               }}
             >
               {t('assistant.sendRequest')}
             </button>
-            <TalkToPersonButton className="ws-button-ghost" />
+            <TalkToPersonButton ref={talk} className="ws-button-ghost" />
           </div>
           {cards.map((m) => (
-            <RequestProposalCard key={m.id} proposalId={m.proposalId!} />
+            <RequestProposalCard key={m.id} proposalId={m.proposalId!} onDismissed={() => talk.current?.focus()} />
           ))}
         </>
       )}

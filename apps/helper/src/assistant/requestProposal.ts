@@ -97,7 +97,10 @@ export interface ProposalCardState {
    * drafting it from the chat (Task 31). Sending treats both alike.
    */
   origin: 'stream' | 'talk';
-  /** Raised to move focus to the card (Talk to a person); 0 never takes focus. */
+  /**
+   * Set by a Talk to a person press to move focus to the card; the card
+   * clears it once focused, so a remount takes no focus. 0 never takes focus.
+   */
   focusRequest: number;
 }
 

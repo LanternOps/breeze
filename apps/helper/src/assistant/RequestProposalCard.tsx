@@ -10,6 +10,7 @@ import {
   dismissProposal,
   editProposal,
   proposalEditable,
+  proposalFocused,
   proposalReady,
   proposalToSendForm,
   sendProposal,
@@ -63,7 +64,8 @@ export function RequestProposalCard({ proposalId, onDismissed }: { proposalId: s
     wasEditing.current = editing;
   }, [editing]);
 
-  // Talk to a person asks for focus: the subject while editing, else the card.
+  // Talk to a person asks for focus once per press: the subject while
+  // editing, else the card. The request is cleared, so a remount takes none.
   const group = useRef<HTMLDivElement>(null);
   const focusRequest = card?.focusRequest ?? 0;
   useEffect(() => {
@@ -71,7 +73,8 @@ export function RequestProposalCard({ proposalId, onDismissed }: { proposalId: s
     const target = subjectField.current ?? group.current;
     target?.scrollIntoView?.({ block: 'nearest' });
     target?.focus({ preventScroll: true });
-  }, [focusRequest]);
+    proposalFocused(proposalId);
+  }, [focusRequest, proposalId]);
 
   if (!card || card.status === 'dismissed') return null;
 

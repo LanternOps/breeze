@@ -102,6 +102,8 @@ export type RequestErrorKind =
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 export type RequestsView = { kind: 'list' } | { kind: 'form' } | { kind: 'thread'; id: string };
+/** `show`'s argument: a form opened from a button asks to take focus once (`focus`). */
+export type ShowView = RequestsView | { kind: 'form'; focus: true };
 
 /** A request the assistant proposed and the person sent from the chat (#13240 W07). */
 export interface ChatRequestInput {
@@ -296,6 +298,8 @@ export interface RequestsState {
   /** The thread view is mounted and the page is visible (set by RequestThread). */
   threadOnScreen: boolean;
   draft: RequestDraft;
+  /** A button opened the form and asked for focus; the Requests tab uses it once. */
+  formFocus: boolean;
   sending: boolean;
   sendError: RequestErrorKind | null;
   replyDrafts: Record<string, ReplyDraft>;
@@ -303,7 +307,9 @@ export interface RequestsState {
 
   load: () => Promise<void>;
   open: (id: string) => Promise<void>;
-  show: (view: RequestsView) => void;
+  show: (view: ShowView) => void;
+  /** The Requests tab took the form focus request. */
+  formFocused: () => void;
   setDraft: (patch: Partial<Omit<RequestDraft, 'clientNonce'>>) => void;
   discardDraft: () => void;
   send: () => Promise<void>;
@@ -488,6 +494,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     threadError: null,
     threadOnScreen: false,
     draft: readDraft(),
+    formFocus: false,
     sending: false,
     sendError: null,
     replyDrafts: readReplyDrafts(),
@@ -517,10 +524,16 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       await fetchThread(id, () => token === viewToken && viewingId() === id);
     },
 
-    show: (view) => {
+    show: (shown) => {
       viewToken++;
-      set({ view, sendError: null, threadError: null });
+      const view: RequestsView = shown.kind === 'form' ? { kind: 'form' } : shown;
+      const formFocus = shown.kind === 'form' && 'focus' in shown && shown.focus === true;
+      set({ view, formFocus, sendError: null, threadError: null });
       if (view.kind === 'thread') void get().open(view.id);
+    },
+
+    formFocused: () => {
+      if (get().formFocus) set({ formFocus: false });
     },
 
     setDraft: (patch) => {
@@ -662,6 +675,7 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     threadError: null,
     threadOnScreen: false,
     draft: readDraft(),
+    formFocus: false,
     sending: false,
     sendError: null,
     replyDrafts: readReplyDrafts(),
