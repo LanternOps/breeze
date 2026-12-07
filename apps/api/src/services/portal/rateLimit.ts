@@ -1,4 +1,5 @@
 import { getRedis } from '../redis';
+import { warnRedisStoreError } from '../redisStoreWarning';
 
 /**
  * Customer-portal state backend + rate limiter.
@@ -100,33 +101,40 @@ export async function checkRateLimit(
 ): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
-    if (!redis) {
-      if (process.env.NODE_ENV === 'production') {
-        return { allowed: false, retryAfterSeconds: 60 };
+    if (redis) {
+      try {
+        const blockKey = PORTAL_RATE_LIMIT_REDIS_KEYS.block(key);
+        const blockTtl = await redis.ttl(blockKey);
+        if (blockTtl > 0) {
+          return { allowed: false, retryAfterSeconds: blockTtl };
+        }
+
+        const attemptsKey = PORTAL_RATE_LIMIT_REDIS_KEYS.attempts(key);
+        const windowSeconds = Math.ceil(config.windowMs / 1000);
+        // NX preserves the first attempt's deadline and sets one on persistent counters.
+        const result = await redis.multi([
+          ['incr', attemptsKey],
+          ['expire', attemptsKey, windowSeconds, 'NX'],
+        ]).exec();
+        const failure = result?.find(([error]) => error);
+        if (failure) throw failure[0];
+        const count = result?.[0]?.[1];
+        if (result?.length !== 2 || typeof count !== 'number') throw new Error('Unexpected Redis transaction result');
+
+        if (count > config.maxAttempts) {
+          const blockSeconds = Math.ceil(config.blockMs / 1000);
+          await redis.setex(blockKey, blockSeconds, '1');
+          return { allowed: false, retryAfterSeconds: blockSeconds };
+        }
+
+        return { allowed: true, retryAfterSeconds: 0 };
+      } catch (error) {
+        warnRedisStoreError('[portal] Rate limit store failed', error);
       }
-      return { allowed: true, retryAfterSeconds: 0 };
     }
-
-    const blockKey = PORTAL_RATE_LIMIT_REDIS_KEYS.block(key);
-    const blockTtl = await redis.ttl(blockKey);
-    if (blockTtl > 0) {
-      return { allowed: false, retryAfterSeconds: blockTtl };
-    }
-
-    const attemptsKey = PORTAL_RATE_LIMIT_REDIS_KEYS.attempts(key);
-    const windowSeconds = Math.ceil(config.windowMs / 1000);
-    const count = await redis.incr(attemptsKey);
-    if (count === 1) {
-      await redis.expire(attemptsKey, windowSeconds);
-    }
-
-    if (count > config.maxAttempts) {
-      const blockSeconds = Math.ceil(config.blockMs / 1000);
-      await redis.setex(blockKey, blockSeconds, '1');
-      return { allowed: false, retryAfterSeconds: blockSeconds };
-    }
-
-    return { allowed: true, retryAfterSeconds: 0 };
+    return process.env.NODE_ENV === 'production'
+      ? { allowed: false, retryAfterSeconds: 60 }
+      : { allowed: true, retryAfterSeconds: 0 };
   }
 
   sweepRateLimitBuckets(nowMs);

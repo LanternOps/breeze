@@ -89,6 +89,7 @@ Together, these detect and reclaim database connections stuck at session start (
 | Variable | Default | Required | Description |
 |---|---|---|---|
 | `REDIS_URL` | `redis://localhost:6379` | Yes (prod) | Redis connection URL. **Must carry a password in production** (e.g., `redis://:password@localhost:6379`) — the API refuses to boot if it doesn't. |
+| `REDIS_COMMAND_TIMEOUT_MS` | `5000` | No | Timeout per command on the shared API Redis client, in milliseconds (integer from 250 to 60000). |
 | `REDIS_PORT` | `6379` | | Redis port |
 | `REDIS_PASSWORD` | — | Yes (prod) | Password for Redis authentication. Set in docker-compose and include in `REDIS_URL`. |
 | `REDIS_PASSWORD_FILE` | — | | Path to a file containing the Redis password (Docker secret style). Used in place of `REDIS_PASSWORD` when secrets are mounted as files. |

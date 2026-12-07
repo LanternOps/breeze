@@ -465,7 +465,11 @@ export function getClusterCacheBus(): ClusterCacheBus {
       createSubscriber: () => {
         const redis = getRedis();
         if (!redis || typeof redis.duplicate !== 'function') return null;
-        return redis.duplicate({ connectionName: 'breeze:cluster-cache' }) as unknown as SubscriberLike;
+        // Allow resubscription to wait for Redis recovery beyond the request deadline.
+        return redis.duplicate({
+          connectionName: 'breeze:cluster-cache',
+          commandTimeout: undefined,
+        }) as unknown as SubscriberLike;
       },
     });
   }

@@ -491,7 +491,11 @@ function initializeAgentCredentialSubscription(): Promise<void> {
   const redis = getRedis();
   if (!redis || typeof redis.duplicate !== 'function') return Promise.resolve();
 
-  const subscriber = redis.duplicate({ connectionName: 'breeze:agent-ws:credential-revocation' });
+  // Allow resubscription to wait for Redis recovery beyond the request deadline.
+  const subscriber = redis.duplicate({
+    connectionName: 'breeze:agent-ws:credential-revocation',
+    commandTimeout: undefined,
+  });
   agentCredentialSubscriber = subscriber;
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === AGENT_CREDENTIAL_REVOKED_CHANNEL) {
@@ -611,7 +615,11 @@ function initializePartnerTrustSubscription(): Promise<void> {
   const redis = getRedis();
   if (!redis || typeof redis.duplicate !== 'function') return Promise.resolve();
 
-  const subscriber = redis.duplicate({ connectionName: 'breeze:agent-ws:partner-trust' });
+  // Allow resubscription to wait for Redis recovery beyond the request deadline.
+  const subscriber = redis.duplicate({
+    connectionName: 'breeze:agent-ws:partner-trust',
+    commandTimeout: undefined,
+  });
   partnerTrustSubscriber = subscriber;
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === PARTNER_TRUST_CHANGED_CHANNEL) {

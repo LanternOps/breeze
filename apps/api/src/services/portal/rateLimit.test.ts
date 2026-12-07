@@ -1,5 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { portalAccountRateLimitKey } from './rateLimit';
+
+const redis = vi.hoisted(() => ({
+  ttl: vi.fn<(key: string) => Promise<number>>(),
+  incr: vi.fn<(key: string) => Promise<number>>(),
+  expire: vi.fn<(key: string, seconds: number) => Promise<number>>(),
+  multi: vi.fn<(commands: Array<Array<string | number>>) => { exec: () => Promise<Array<[Error | null, unknown]>> }>(),
+  setex: vi.fn<(key: string, seconds: number, value: string) => Promise<string>>(),
+}));
+vi.mock('../redis', () => ({ getRedis: () => redis }));
 
 describe('portalAccountRateLimitKey', () => {
   it('is keyed on the normalized email alone, independent of any org axis', () => {
@@ -24,5 +33,78 @@ describe('portalAccountRateLimitKey', () => {
   it('distinguishes different email addresses', () => {
     expect(portalAccountRateLimitKey('login', 'a@example.com'))
       .not.toBe(portalAccountRateLimitKey('login', 'b@example.com'));
+  });
+});
+
+describe('portal rate-limit store availability', () => {
+  const config = { windowMs: 60_000, maxAttempts: 5, blockMs: 30_000 };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('PORTAL_STATE_BACKEND', 'redis');
+    vi.resetModules();
+    redis.ttl.mockResolvedValue(-2);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    { environment: 'production', allowed: false, retryAfterSeconds: 60 },
+    { environment: 'development', allowed: true, retryAfterSeconds: 0 },
+  ])('applies the $environment fallback when a bucket command times out', async ({
+    environment, allowed, retryAfterSeconds,
+  }) => {
+    vi.stubEnv('NODE_ENV', environment);
+    const { checkRateLimit } = await import('./rateLimit');
+    redis.ttl.mockRejectedValueOnce(new Error('Command timed out'));
+    await expect(checkRateLimit('test', config))
+      .resolves.toEqual({ allowed, retryAfterSeconds });
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith('[portal] Rate limit store failed', 'Command timed out');
+  });
+
+  it('discards a queued increment when the connection drops at the expiry command', async () => {
+    const { checkRateLimit } = await import('./rateLimit');
+    let count = 0;
+    const drop = new Error('Connection is closed.');
+    redis.incr.mockImplementation(async () => ++count);
+    redis.expire.mockRejectedValue(drop);
+    redis.multi.mockImplementation(commands => ({
+      exec: async () => {
+        let queuedCount = count;
+        for (const [command] of commands) {
+          if (command === 'incr') queuedCount++;
+          if (command === 'expire') throw drop;
+        }
+        count = queuedCount;
+        return [[null, count]];
+      },
+    }));
+
+    await expect(checkRateLimit('test', config)).resolves.toEqual({ allowed: false, retryAfterSeconds: 60 });
+    expect(count).toBe(0);
+    expect(redis.multi).toHaveBeenCalledExactlyOnceWith([
+      ['incr', 'portal:rl:attempts:test'],
+      ['expire', 'portal:rl:attempts:test', 60, 'NX'],
+    ]);
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith('[portal] Rate limit store failed', 'Connection is closed.');
+  });
+
+  it('uses the increment result when the bucket already has a fixed-window expiry', async () => {
+    const { checkRateLimit } = await import('./rateLimit');
+    redis.multi.mockReturnValue({ exec: async () => [[null, 6], [null, 0]] });
+
+    await expect(checkRateLimit('test', config)).resolves.toEqual({ allowed: false, retryAfterSeconds: 30 });
+    expect(redis.setex).toHaveBeenCalledWith('portal:rl:block:test', 30, '1');
+  });
+
+  it('applies the store-outage policy to an error returned inside EXEC', async () => {
+    const { checkRateLimit } = await import('./rateLimit');
+    redis.multi.mockReturnValue({ exec: async () => [[new Error('Command timed out'), null], [null, 0]] });
+
+    await expect(checkRateLimit('test', config)).resolves.toEqual({ allowed: false, retryAfterSeconds: 60 });
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith('[portal] Rate limit store failed', 'Command timed out');
   });
 });
