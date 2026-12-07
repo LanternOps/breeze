@@ -53,7 +53,7 @@ beforeEach(() => {
 describe('loadAssistBlocks', () => {
   it('reads a whole page with one query that matches ticket_id and org_id and never selects owner_key', async () => {
     rowsQueue.push([row()]);
-    await loadAssistBlocks([T1, T2]);
+    await loadAssistBlocks([T1, T2], {});
 
     expect(captured).toHaveLength(1);
     const { sql, params } = compiled(captured[0]);
@@ -65,15 +65,27 @@ describe('loadAssistBlocks', () => {
     expect(params).toEqual(expect.arrayContaining([T1.id, T2.id, T1.orgId, T2.orgId]));
   });
 
+  it('a site- or device-restricted caller sees the origin hostname only for a device it may see', async () => {
+    rowsQueue.push([], [], []);
+    await loadAssistBlocks([T1], { allowedSiteIds: ['site-a'] });
+    await loadAssistBlocks([T1], { allowedSiteIds: [], allowedDeviceIds: ['dev-1'] });
+    await loadAssistBlocks([T1], {});
+    const [sited, empty, open] = captured.map((q) => compiled(q));
+    expect(sited!.sql).toMatch(/left join "devices" on \(.* and "devices"\."site_id" in \(\$\d+\)\)/);
+    expect(sited!.params).toContain('site-a');
+    expect(empty!.sql).toMatch(/left join "devices" on \(.* and "devices"\."id" in \(\$\d+\) and false\)/);
+    expect(open!.sql).not.toMatch(/site_id/);
+  });
+
   it('sends no query for an empty page', async () => {
-    const blocks = await loadAssistBlocks([]);
+    const blocks = await loadAssistBlocks([], {});
     expect(blocks.size).toBe(0);
     expect(captured).toHaveLength(0);
   });
 
   it('projects the public block and keeps the fold marker internal', async () => {
     rowsQueue.push([row({ entryPoint: 'chat', aiSessionId: 'cccccccc-0000-4000-8000-000000000001', foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' })]);
-    const blocks = await loadAssistBlocks([T1, T2]);
+    const blocks = await loadAssistBlocks([T1, T2], {});
 
     expect(blocks.get(T1.id)).toEqual({
       block: {
@@ -87,7 +99,7 @@ describe('loadAssistBlocks', () => {
 
   it('ignores a row whose org differs from its ticket', async () => {
     rowsQueue.push([row({ orgId: T2.orgId })]);
-    const blocks = await loadAssistBlocks([T1, T2]);
+    const blocks = await loadAssistBlocks([T1, T2], {});
     expect(blocks.has(T1.id)).toBe(false);
   });
 });

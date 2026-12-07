@@ -2740,7 +2740,7 @@ describe('Assist requests in the technician view (#13240 W05)', () => {
     const withRow = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
     expect(withRow.data.assist).toEqual(ASSIST_BLOCK);
     expect(withRow.data.continuedAs).toBeNull();
-    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: 'org-1' })]);
+    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: 'org-1' })], expect.objectContaining({ scope: 'partner' }));
     expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();
 
     dbSelectMock.mockReset();
@@ -2782,7 +2782,7 @@ describe('Assist requests in the technician view (#13240 W05)', () => {
       expect.objectContaining({ id: 't-1', orgId: 'org-1' }),
       expect.objectContaining({ id: 't-2', orgId: 'org-1' }),
       expect.objectContaining({ id: 't-3', orgId: 'org-2' }),
-    ]);
+    ], expect.objectContaining({ scope: 'partner' }));
     expect(body.data.map((r: { assist: unknown }) => r.assist)).toEqual([null, ASSIST_BLOCK, null]);
     expect(body.data[1]).not.toHaveProperty('folded');
     expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();

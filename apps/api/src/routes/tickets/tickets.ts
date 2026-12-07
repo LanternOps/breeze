@@ -443,7 +443,7 @@ ticketsRoutes.get(
     // calendar (one batch load per page); with none the client counts wall-clock.
     const withRemaining = await withBusinessMinutesRemaining(db, rows);
     // #13240 W05: the Assist request block, one batched lookup for the page.
-    const assistBlocks = await loadAssistBlocks(withRemaining);
+    const assistBlocks = await loadAssistBlocks(withRemaining, auth);
     const data = withRemaining.map((t) => ({ ...t, assist: assistBlocks.get(t.id)?.block ?? null }));
 
     const countRows = await db
@@ -590,7 +590,7 @@ ticketsRoutes.get(
     const { deviceLinkConfirmedByName, requesterContactTrust } = await loadTicketProvenanceDecoration(ticket);
     // #13240 W05: present only for a ticket with an Assist request row.
     // continuedAs names the live ticket only when this caller can open it.
-    const assistRow = (await loadAssistBlocks([ticket])).get(ticket.id);
+    const assistRow = (await loadAssistBlocks([ticket], auth)).get(ticket.id);
     const continuedAs = assistRow?.folded
       ? await loadContinuedAs(ticket, (headId) => getScopedTicketOr404(auth, headId))
       : null;

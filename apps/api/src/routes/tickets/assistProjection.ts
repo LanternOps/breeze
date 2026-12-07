@@ -1,12 +1,15 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { assistRequests, devices } from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
 
 /**
  * The technician's view of a Breeze Assist request (#13240 W05, plan Task 27).
  *
  * Every field comes from the `assist_requests` row, except `deviceHostname`,
- * which is the origin device's current hostname. The row is matched on
+ * which is the origin device's current hostname, shown only when the caller's
+ * site and device allowlists admit that device (the origin may differ from the
+ * ticket's device, which the route already gated). The row is matched on
  * `ticket_id` AND `org_id` and read in the request's DB context, so RLS is the
  * floor under the route's own ticket checks. The owner key, the nonce and the
  * read cursor are never selected.
@@ -28,8 +31,21 @@ export interface TicketContinuedAs {
 }
 
 interface TicketKey { id: string; orgId: string }
+type DeviceAxes = Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>;
 
-function assistBlocksQuery(tickets: readonly TicketKey[]) {
+/** The site and exact-device axes RLS does not enforce (see ./siteScope). */
+function originDeviceVisible(axes: DeviceAxes): SQL[] {
+  const conditions: SQL[] = [];
+  if (axes.allowedDeviceIds) {
+    conditions.push(axes.allowedDeviceIds.length > 0 ? inArray(devices.id, axes.allowedDeviceIds) : sql`false`);
+  }
+  if (axes.allowedSiteIds) {
+    conditions.push(axes.allowedSiteIds.length > 0 ? inArray(devices.siteId, axes.allowedSiteIds) : sql`false`);
+  }
+  return conditions;
+}
+
+function assistBlocksQuery(tickets: readonly TicketKey[], axes: DeviceAxes) {
   const ticketIds = [...new Set(tickets.map((t) => t.id))];
   const orgIds = [...new Set(tickets.map((t) => t.orgId))];
   return db
@@ -46,7 +62,11 @@ function assistBlocksQuery(tickets: readonly TicketKey[]) {
       deviceHostname: devices.hostname,
     })
     .from(assistRequests)
-    .leftJoin(devices, and(eq(devices.id, assistRequests.originDeviceId), eq(devices.orgId, assistRequests.orgId)))
+    .leftJoin(devices, and(
+      eq(devices.id, assistRequests.originDeviceId),
+      eq(devices.orgId, assistRequests.orgId),
+      ...originDeviceVisible(axes),
+    ))
     .where(and(inArray(assistRequests.ticketId, ticketIds), inArray(assistRequests.orgId, orgIds)));
 }
 
@@ -56,11 +76,12 @@ function assistBlocksQuery(tickets: readonly TicketKey[]) {
  */
 export async function loadAssistBlocks(
   tickets: readonly TicketKey[],
+  axes: DeviceAxes,
 ): Promise<Map<string, { block: TicketAssistBlock; folded: boolean }>> {
   const out = new Map<string, { block: TicketAssistBlock; folded: boolean }>();
   if (tickets.length === 0) return out;
   const orgByTicket = new Map(tickets.map((t) => [t.id, t.orgId]));
-  const rows = await assistBlocksQuery(tickets);
+  const rows = await assistBlocksQuery(tickets, axes);
   for (const row of rows) {
     // The batch filters ticket ids and org ids separately; keep only the pair.
     if (orgByTicket.get(row.ticketId) !== row.orgId) continue;
