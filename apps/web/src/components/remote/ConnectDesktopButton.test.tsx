@@ -373,7 +373,7 @@ describe('ConnectDesktopButton — viewer-not-installed fallback card', () => {
   it.each([
     ['macos', 'macOS', 'breeze-viewer-macos.dmg'],
     ['windows', 'Windows', 'breeze-viewer-windows.msi'],
-  ])('omits the Linux viewer limitation on %s', async (os, label, filename) => {
+  ] as const)('omits the Linux viewer limitation on %s', async (os, label, filename) => {
     downloadMock.mockReturnValue({
       os,
       label,
