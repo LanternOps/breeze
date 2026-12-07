@@ -1,12 +1,4 @@
 import type { MiddlewareHandler } from 'hono';
-import type { HelperPrincipalRow } from '../services/helperPrincipalTokens';
-
-declare module 'hono' {
-  interface ContextVariableMap {
-    allowAssistPrincipal: boolean;
-    helperPrincipal: Pick<HelperPrincipalRow, 'id' | 'principalKey' | 'principalKind' | 'displayUsername'> | null;
-  }
-}
 
 // Only the core personal routes opt into this credential. Extension routes
 // invoke helperAuth independently and retain their own credential contract.

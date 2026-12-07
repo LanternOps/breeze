@@ -34,7 +34,7 @@ import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/tick
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
 import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
-import { loadAssistBlocks, loadContinuedAs } from './assistProjection';
+import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -354,6 +354,8 @@ ticketsRoutes.get(
     if (!q.showMerged) conditions.push(isNull(tickets.mergedIntoTicketId));
     // #8313: the ticket list's "Imported" filter (`#imported=1` in the web hash).
     if (q.imported) conditions.push(isNotNull(tickets.migrationWindowId));
+    // #13240 W07: the "Wants a person" filter (`#wantsPerson=1` in the web hash).
+    if (q.wantsPerson !== undefined) conditions.push(wantsPersonCondition(q.wantsPerson));
     if (q.status) conditions.push(eq(tickets.status, q.status));
     else if (q.statusGroup === 'open') conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
     else if (q.statusGroup === 'closed') conditions.push(inArray(tickets.status, [...CLOSED_STATUSES]));

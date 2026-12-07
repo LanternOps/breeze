@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 
 import ChatView from '../components/shell/ChatView';
 import { useSupportContact } from '../computer/ContactCard';
 import { useT } from '../i18n/uiContext';
 import { useCapabilities } from '../shell/capabilities';
+import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 import { useShellNav } from '../shell/nav';
 import { usePartnerName } from '../shell/identity';
 import { Reconnecting } from '../shell/Reconnecting';
@@ -11,6 +12,8 @@ import { usePrincipal } from '../shell/usePrincipal';
 import { useRequestsStore } from '../requests/requestsStore';
 import { useChatStore } from '../stores/chatStore';
 import { useChatDraft } from './draft';
+import { talkToPerson } from './proposalActions';
+import { RequestProposalCard } from './RequestProposalCard';
 import { SessionHistory } from './SessionHistory';
 
 const RECONNECT_RETRY_MS = 30_000;
@@ -30,24 +33,60 @@ export function AssistantTab() {
   return <AssistantChat />;
 }
 
+/**
+ * Talk to a person (#13240 W07, Task 31): shown while requests are on for
+ * this person (the proposal card's availability). It drafts a card from the
+ * chat, or opens the send form wanting a person; it never asks the model, so
+ * it works while the assistant is paused, streaming or refusing turns.
+ */
+function TalkToPersonButton({ className, ref }: { className: string; ref?: Ref<HTMLButtonElement> }) {
+  const t = useT();
+  const { go } = useShellNav();
+  const requestsOn = useCapabilitiesStore((s) => s.server?.requests === 'on');
+  if (!requestsOn) return null;
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={className}
+      onClick={() => {
+        if (talkToPerson().kind === 'form') go('requests');
+      }}
+    >
+      {t('assistant.talkToPerson')}
+    </button>
+  );
+}
+
 function AssistantUnavailable() {
   const t = useT();
   const caps = useCapabilities();
   const { go } = useShellNav();
+  const talk = useRef<HTMLButtonElement>(null);
+  // Cards in this chat stay usable while the assistant cannot answer.
+  const cards = useChatStore((s) => s.messages).filter((m) => m.role === 'request_proposal' && m.proposalId);
   return (
     <div className="ws-assistant ws-assistant-unavailable" data-testid="assistant-tab">
       <p role="status">{t('assistant.unavailable')}</p>
       {caps.requests === 'on' && (
-        <button
-          type="button"
-          className="ws-button-primary"
-          onClick={() => {
-            useRequestsStore.getState().show({ kind: 'form' });
-            go('requests');
-          }}
-        >
-          {t('assistant.sendRequest')}
-        </button>
+        <>
+          <div className="ws-request-actions">
+            <button
+              type="button"
+              className="ws-button-primary"
+              onClick={() => {
+                useRequestsStore.getState().show({ kind: 'form', focus: true });
+                go('requests');
+              }}
+            >
+              {t('assistant.sendRequest')}
+            </button>
+            <TalkToPersonButton ref={talk} className="ws-button-ghost" />
+          </div>
+          {cards.map((m) => (
+            <RequestProposalCard key={m.id} proposalId={m.proposalId!} onDismissed={() => talk.current?.focus()} />
+          ))}
+        </>
       )}
     </div>
   );
@@ -100,6 +139,7 @@ function AssistantChat() {
           {t('assistant.pastConversations')}
         </button>
         <div className="ws-assistant-bar-spacer" />
+        <TalkToPersonButton className="helper-btn helper-btn-sm" />
         {sessionId && (
           <button
             type="button"

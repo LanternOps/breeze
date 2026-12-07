@@ -96,7 +96,8 @@
     "checklistTitle": "Checklist: {{done}} passaggi su {{total}} completati",
     "merged": "Unito",
     "ageTitle": "Aperto {{created}} · Aggiornato {{updated}}",
-    "imported": "Importato"
+    "imported": "Importato",
+    "wantsPerson": "Vuole parlare con una persona"
   },
   "ticketArchivedList": {
     "emptyTitle": "Nessun ticket archiviato.",
@@ -971,7 +972,6 @@
         "notLinked": "Non collegato a un contatto.",
         "contactHint": "Modo migliore per contattare la persona: {{hint}}",
         "blocking": "Non riesce a lavorare",
-        "wantsPerson": "Vuole parlare con una persona",
         "conversation": {
           "open": "Visualizza la conversazione con l’assistente",
           "title": "Conversazione con l’assistente",

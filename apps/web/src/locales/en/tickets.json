@@ -96,7 +96,8 @@
     "checklistTitle": "Checklist: {{done}} of {{total}} steps done",
     "merged": "Merged",
     "ageTitle": "Opened {{created}} · Updated {{updated}}",
-    "imported": "Imported"
+    "imported": "Imported",
+    "wantsPerson": "Wants a person"
   },
   "ticketArchivedList": {
     "emptyTitle": "No archived tickets.",
@@ -971,7 +972,6 @@
         "notLinked": "Not linked to a contact.",
         "contactHint": "Best way to reach them: {{hint}}",
         "blocking": "Stopping their work",
-        "wantsPerson": "Wants a person",
         "conversation": {
           "open": "View the assistant conversation",
           "title": "Assistant conversation",

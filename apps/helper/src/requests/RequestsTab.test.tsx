@@ -12,9 +12,10 @@ const facts = vi.hoisted(() => ({ name: 'DANA-LT-042', system: 'Windows 11 23H2'
 vi.mock('../computer/useThisComputer', () => ({
   useThisComputer: () => ({ local: null, name: facts.name, system: facts.system, serial: null, model: null, lastCheckIn: null, online: true, loading: false, failed: false }),
 }));
-const win = vi.hoisted(() => ({ showing: true, shown: [] as Array<() => void> }));
+const win = vi.hoisted(() => ({ showing: true, focused: true, shown: [] as Array<() => void> }));
 vi.mock('./windowShowing', () => ({
   windowShowing: vi.fn(async () => win.showing),
+  windowFocused: vi.fn(async () => win.focused),
   onWindowShown: vi.fn((cb: () => void) => {
     win.shown.push(cb);
     return () => {};
@@ -64,6 +65,7 @@ beforeEach(() => {
   principal.status = 'ready';
   act(() => setUiContext({ locale: 'en' }));
   win.showing = true;
+  win.focused = true;
   win.shown = [];
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 });
@@ -298,6 +300,31 @@ describe('a thread', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     await act(async () => document.dispatchEvent(new Event('visibilitychange')));
     expect(posts().filter((p) => p.url.endsWith('/read'))).toEqual([{ url: `${API}/${A}/read`, body: { throughSeq: '9' } }]);
+  });
+
+  it('an update while the window is not in front shows the new reply and marks it read once the window comes forward', async () => {
+    await openThread();
+    const reads = () => posts().filter((p) => p.url.endsWith('/read'));
+    expect(reads()).toEqual([{ url: `${API}/${A}/read`, body: { throughSeq: '9' } }]);
+    win.focused = false;
+    const newer = thread({ unread: true, activitySeq: '11' });
+    newer.messages[1]!.body = 'A newer reply from Northwind IT';
+    api({
+      'GET /': res(200, { requests: [summary({ unread: true })] }),
+      [`GET /${A}`]: res(200, newer),
+      [`POST /${A}/read`]: res(200, { readSeq: '11' }),
+    });
+    await act(async () => useRequestsStore.getState().syncFromUnread());
+    await act(async () => {});
+    expect(screen.getByText('A newer reply from Northwind IT')).toBeInTheDocument();
+    expect(reads()).toHaveLength(1);
+    win.focused = true;
+    await act(async () => win.shown.forEach((cb) => cb()));
+    await act(async () => {});
+    expect(reads()).toEqual([
+      { url: `${API}/${A}/read`, body: { throughSeq: '9' } },
+      { url: `${API}/${A}/read`, body: { throughSeq: '11' } },
+    ]);
   });
 
   it('the reply box is labelled, keeps its draft, and sends the same body and nonce on retry', async () => {

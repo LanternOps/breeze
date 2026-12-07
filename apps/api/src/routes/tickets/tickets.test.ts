@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
+import { sql } from 'drizzle-orm';
 
 const { checklistCountsMock, serviceMocks, ticketTriageMocks, dbSelectMock, dbGroupByMock, authRef, lastWhereArgs, lastOrderByArgs, writeRouteAuditMock, lastSelectColumns } = vi.hoisted(() => {
   const lastSelectColumns: unknown[] = [];
@@ -64,6 +65,8 @@ const { assistMocks } = vi.hoisted(() => ({
   assistMocks: {
     loadAssistBlocks: vi.fn(async (): Promise<Map<string, unknown>> => new Map()),
     loadContinuedAs: vi.fn(async (_ticket: unknown, _canSee: (id: string) => Promise<unknown>): Promise<unknown> => null),
+    // A recognisable stand-in; the real SQL is pinned in assistProjection.test.ts.
+    wantsPersonCondition: vi.fn((wants: boolean) => sql.raw(`WANTS_PERSON:${wants}`)),
   },
 }));
 vi.mock('./assistProjection', () => assistMocks);
@@ -539,6 +542,43 @@ describe('GET /tickets', () => {
       serialized = JSON.stringify(lastWhereArgs[0]!.conditions);
       expect(serialized).not.toContain('migrationWindowId');
     }
+  });
+
+  it('wantsPerson=true lists only tickets whose request wants a person', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets?wantsPerson=true&statusGroup=open&assignee=me&page=2&limit=10');
+    expect(res.status).toBe(200);
+    expect(assistMocks.wantsPersonCondition).toHaveBeenCalledWith(true);
+    // The page query and the total count share one WHERE: both carry the
+    // predicate beside the other filters.
+    expect(lastWhereArgs.length).toBeGreaterThanOrEqual(2);
+    for (const where of lastWhereArgs.slice(0, 2)) {
+      const serialized = JSON.stringify(where.conditions);
+      expect(serialized).toContain('WANTS_PERSON:true');
+      expect(serialized).toContain('assignedTo');
+      expect(serialized).toContain('status');
+    }
+    expect((await res.json()).pagination).toMatchObject({ page: 2, limit: 10 });
+  });
+
+  it('wantsPerson=false lists the rest; absent adds no predicate (#13240 W07)', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    let res = await makeApp().request('/tickets?wantsPerson=false');
+    expect(res.status).toBe(200);
+    expect(assistMocks.wantsPersonCondition).toHaveBeenCalledWith(false);
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).toContain('WANTS_PERSON:false');
+
+    lastWhereArgs.length = 0;
+    assistMocks.wantsPersonCondition.mockClear();
+    res = await makeApp().request('/tickets');
+    expect(res.status).toBe(200);
+    expect(assistMocks.wantsPersonCondition).not.toHaveBeenCalled();
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).not.toContain('WANTS_PERSON');
+  });
+
+  it('rejects a wantsPerson value other than true or false (#13240 W07)', async () => {
+    const res = await makeApp().request('/tickets?wantsPerson=yes');
+    expect(res.status).toBe(400);
   });
 
   it('rejects an imported value other than true or false (#8313)', async () => {

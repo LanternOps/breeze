@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 
-import { helperRequest } from '../lib/helperFetch';
+import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { useChatStore } from '../stores/chatStore';
 import { forgetFailedThumbnails, uploadScreenshot, type ShotErrorKind } from './attachments';
 import type { PreparedImage } from './imagePrep';
-import { windowShowing } from './windowShowing';
+import { windowFocused, windowShowing } from './windowShowing';
 
 /*
  * Requests in Assist (#13240 W05, spec §3.3, §3.5, §5): the person's own
@@ -132,6 +132,8 @@ export type RequestErrorKind =
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 export type RequestsView = { kind: 'list' } | { kind: 'form' } | { kind: 'thread'; id: string };
+/** `show`'s argument: a form opened from a button asks to take focus once (`focus`). */
+export type ShowView = RequestsView | { kind: 'form'; focus: true };
 
 /** A request the assistant proposed and the person sent from the chat (#13240 W07). */
 export interface ChatRequestInput {
@@ -329,6 +331,8 @@ export interface RequestsState {
   /** The thread view is mounted and the page is visible (set by RequestThread). */
   threadOnScreen: boolean;
   draft: RequestDraft;
+  /** A button opened the form and asked for focus; the Requests tab uses it once. */
+  formFocus: boolean;
   sending: boolean;
   sendError: RequestErrorKind | null;
   replyDrafts: Record<string, ReplyDraft>;
@@ -342,7 +346,9 @@ export interface RequestsState {
 
   load: () => Promise<void>;
   open: (id: string) => Promise<void>;
-  show: (view: RequestsView) => void;
+  show: (view: ShowView) => void;
+  /** The Requests tab took the form focus request. */
+  formFocused: () => void;
   setDraft: (patch: Partial<Omit<RequestDraft, 'clientNonce'>>) => void;
   discardDraft: () => void;
   send: () => Promise<void>;
@@ -363,6 +369,11 @@ export interface RequestsState {
   retryShot: (id: string) => Promise<void>;
   /** Close the "one screenshot was not moved" line on a request. */
   dismissShotNotMoved: (id: string) => void;
+  /**
+   * After Rust reports a new unread count (W08): reload the list and, when a
+   * thread is on screen, show its newest state and acknowledge it once.
+   */
+  syncFromUnread: () => Promise<void>;
 }
 
 /** The highest sequence acknowledged (or being acknowledged) per request in this window. */
@@ -470,6 +481,8 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     }
     const res = await call<{ readSeq?: unknown }>(`/${encodeURIComponent(id)}/read`, 'POST', { throughSeq });
     if (res.ok) {
+      // The badge and tray count are Rust's (W08): ask it to fetch them again.
+      void refreshUnreadCount();
       const thread = get().thread;
       set({
         requests: get().requests?.map((r) => (r.id === id ? { ...r, unread: false } : r)) ?? null,
@@ -636,6 +649,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     threadError: null,
     threadOnScreen: false,
     draft: readDraft(),
+    formFocus: false,
     sending: false,
     sendError: null,
     replyDrafts: readReplyDrafts(),
@@ -670,10 +684,16 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       await fetchThread(id, () => token === viewToken && viewingId() === id);
     },
 
-    show: (view) => {
+    show: (shown) => {
       viewToken++;
-      set({ view, sendError: null, threadError: null });
+      const view: RequestsView = shown.kind === 'form' ? { kind: 'form' } : shown;
+      const formFocus = shown.kind === 'form' && 'focus' in shown && shown.focus === true;
+      set({ view, formFocus, sendError: null, threadError: null });
       if (view.kind === 'thread') void get().open(view.id);
+    },
+
+    formFocused: () => {
+      if (get().formFocus) set({ formFocus: false });
     },
 
     setDraft: (patch) => {
@@ -880,8 +900,67 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       const { sent, head } = await deliverFollowUp(id);
       if (sent) await refreshShown(id, head ? head.id : id);
     },
+
+    syncFromUnread: async () => {
+      await get().load();
+      const id = viewingId();
+      if (!id || !get().threadOnScreen) return;
+      const shown = await refreshShown(id, id);
+      // Marked read only while the window is in front; otherwise the thread
+      // view marks it read when the person brings the window forward.
+      // `acknowledge` sends each sequence once, so a repeated update sends nothing.
+      if (shown?.request.unread && (await windowFocused()))
+        await acknowledge(shown.request.id, shown.request.activitySeq, false);
+    },
   };
 });
+
+// ---------------------------------------------------------------------------
+// The unread count kept by Rust (#13240 W08)
+// ---------------------------------------------------------------------------
+
+/** Rust's event after each change of the unread count (`requests_unread.rs`). */
+export const UNREAD_UPDATED_EVENT = 'requests-unread-updated';
+
+/** The list (and an open thread) follow the count, but only while the window is showing. */
+async function reloadIfShowing(): Promise<void> {
+  if (await windowShowing()) await useRequestsStore.getState().syncFromUnread();
+}
+
+/**
+ * Reload the list when Rust reports a new unread count. Returns the stop
+ * function. Outside Tauri there is no such event.
+ */
+export function listenForUnreadUpdates(): () => void {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};
+  let live = true;
+  let stop: (() => void) | null = null;
+  void (async () => {
+    try {
+      const { listen } = await import('@tauri-apps/api/event');
+      const unlisten = await listen(UNREAD_UPDATED_EVENT, () => void reloadIfShowing());
+      if (live) stop = unlisten;
+      else unlisten();
+    } catch {
+      console.warn('[assist] requests: unread updates are unavailable');
+    }
+  })();
+  return () => {
+    live = false;
+    stop?.();
+  };
+}
+
+/** Ask Rust to fetch the unread count again (after a thread was read). */
+async function refreshUnreadCount(): Promise<void> {
+  const invoke = await getTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke('requests_unread_refresh');
+  } catch {
+    console.warn('[assist] requests: the unread count could not be refreshed');
+  }
+}
 
 /** Requests with a reply the person has not seen: the Requests tab badge. */
 export function unreadCount(requests: RequestSummary[] | null): number {
@@ -911,6 +990,7 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     threadError: null,
     threadOnScreen: false,
     draft: readDraft(),
+    formFocus: false,
     sending: false,
     sendError: null,
     replyDrafts: readReplyDrafts(),

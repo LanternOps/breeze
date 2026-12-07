@@ -1,6 +1,7 @@
 import { REQUEST_TEXT_MAX, useRequestsStore } from '../requests/requestsStore';
-import { useChatStore } from '../stores/chatStore';
-import { PROPOSAL_SUBJECT_MAX, type ProposalCardState } from './requestProposal';
+import { useChatStore, withProposalCard } from '../stores/chatStore';
+import { draftFromChat, personWrote } from './draftFromChat';
+import { newProposalCard, PROPOSAL_SUBJECT_MAX, type ProposalCardState } from './requestProposal';
 
 /*
  * What the proposal card's buttons do (#13240 W07). The card's state lives in
@@ -93,4 +94,42 @@ export function proposalToSendForm(id: string): void {
     ...(c.proposal.wantsPerson ? { wantsPerson: true } : {}),
   });
   requests.show({ kind: 'form' });
+}
+
+/**
+ * Talk to a person (Task 31). With something the person wrote in a chat that
+ * has a session, add a card drafted from the chat (`draftFromChat`, wanting a
+ * person), bound to that chat like a card from the stream and open for
+ * editing; a press while that card is still open focuses it instead. Otherwise
+ * start the send form wanting a person. No model call, and nothing is sent
+ * until the person presses Send. The caller moves to the Requests tab for
+ * `form`.
+ */
+export function talkToPerson(): { kind: 'card'; proposalId: string } | { kind: 'form' } {
+  const chat = useChatStore.getState();
+  const sessionId = chat.sessionId;
+  if (sessionId && personWrote(chat.messages)) {
+    // A detached card (its chat could not be attached) no longer counts as open.
+    const open = Object.values(chat.proposals).find(
+      (c) => c.origin === 'talk' && c.sessionId === sessionId && c.status === 'shown' && !c.detached,
+    );
+    if (open) {
+      const id = open.proposal.proposalId;
+      patch(id, { focusRequest: open.focusRequest + 1 });
+      return { kind: 'card', proposalId: id };
+    }
+    const proposal = { proposalId: crypto.randomUUID(), ...draftFromChat(chat.messages), wantsPerson: true };
+    const created: ProposalCardState = { ...newProposalCard(proposal, sessionId, 'talk'), editing: true, focusRequest: 1 };
+    useChatStore.setState((s) => withProposalCard(s, created));
+    return { kind: 'card', proposalId: proposal.proposalId };
+  }
+  const requests = useRequestsStore.getState();
+  requests.setDraft({ wantsPerson: true });
+  requests.show({ kind: 'form', focus: true });
+  return { kind: 'form' };
+}
+
+/** The card took the focus Talk to a person asked for; a remount takes none. */
+export function proposalFocused(id: string): void {
+  if (card(id)?.focusRequest) patch(id, { focusRequest: 0 });
 }

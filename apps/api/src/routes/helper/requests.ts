@@ -18,6 +18,7 @@ import { createAssistRequest } from '../../services/assistRequests/create';
 import { getAssistRequestThread } from '../../services/assistRequests/thread';
 import { replyToAssistRequest, readAssistRequest } from '../../services/assistRequests/reply';
 import { listAssistRequests } from '../../services/assistRequests/list';
+import { getAssistRequestsUnread } from '../../services/assistRequests/unread';
 import { principalRateLimitSuffix } from '../../services/helperPrincipalTokens';
 import { ServiceManagementOffError } from '../../services/serviceManagement';
 import { TicketServiceError } from '../../services/ticketService';
@@ -98,6 +99,11 @@ const viewBudget = perOwnerMinute('view', 120);
 helperRequestRoutes.get('/', viewBudget, async c => {
   const requests = await listAssistRequests(c.get('helperDevice'), c.get('helperPrincipal')!);
   return c.json({ requests });
+});
+
+helperRequestRoutes.get('/unread', viewBudget, async c => {
+  const summary = await getAssistRequestsUnread(c.get('helperDevice'), c.get('helperPrincipal')!);
+  return c.json(summary);
 });
 
 const idParam = zValidator('param', z.object({ id: z.uuid() }));

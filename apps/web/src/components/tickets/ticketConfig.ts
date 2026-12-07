@@ -154,6 +154,9 @@ export function ticketDisplayNumber(t: { id: string; internalNumber?: string | n
  *  global --muted-foreground is unchanged. */
 export const NEUTRAL_CHIP_TEXT = 'text-foreground/70 dark:text-muted-foreground';
 
+/** The box every queue-row chip shares (priority, status, merged, imported, …). */
+export const TICKET_ROW_CHIP_CLASS = 'inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-medium';
+
 // Chip text uses the *-ink tokens: the fill tokens measure 1.8–4.0:1 as
 // text-xs on their own tint (ticketChipContrast.test.tsx guards every chip).
 export const statusConfig: Record<TicketStatus, { label: string; color: string }> = {

@@ -909,6 +909,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatRequest: {
         type: 'object',
         properties: {
+          securityCapabilities: {
+            type: 'object',
+            description: 'Partial listing of the protocol versions an agent can advertise on this check-in.',
+            properties: {
+              assistPrincipalProtocolVersion: { type: 'integer', description: 'Advertise version 1 to deliver per-person Assist credentials.' },
+              assistRevisionsProtocolVersion: { type: 'integer', description: 'Advertise version 1 to receive Assist owner revisions.' }
+            }
+          },
           metrics: {
             type: 'object',
             properties: {
@@ -941,6 +949,19 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatResponse: {
         type: 'object',
         properties: {
+          assistRevisions: {
+            type: 'array',
+            maxItems: 64,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                ownerKey: { type: 'string' },
+                revision: { type: 'string', pattern: '^[0-9a-f]{32}$' }
+              },
+              required: ['ownerKey', 'revision']
+            }
+          },
           commands: {
             type: 'array',
             items: {

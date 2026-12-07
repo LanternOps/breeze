@@ -3,8 +3,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { helperRoutes } from './index';
 import { __resetInMemoryCountersForTests } from '../../middleware/rateLimitBudget';
 
-const { authenticate, create, list, reply, thread, read } = vi.hoisted(() => ({
+const { authenticate, create, list, reply, thread, read, unread } = vi.hoisted(() => ({
   authenticate: vi.fn<MiddlewareHandler>(), create: vi.fn(), list: vi.fn(), reply: vi.fn(), thread: vi.fn(), read: vi.fn(),
+  unread: vi.fn<typeof import('../../services/assistRequests/unread').getAssistRequestsUnread>(),
 }));
 vi.mock('../../middleware/helperAuth', async original => ({
   ...await original<typeof import('../../middleware/helperAuth')>(), helperAuth: authenticate,
@@ -13,6 +14,7 @@ vi.mock('../../services/assistRequests/create', () => ({ createAssistRequest: cr
 vi.mock('../../services/assistRequests/list', () => ({ listAssistRequests: list }));
 vi.mock('../../services/assistRequests/reply', () => ({ replyToAssistRequest: reply, readAssistRequest: read }));
 vi.mock('../../services/assistRequests/thread', () => ({ getAssistRequestThread: thread }));
+vi.mock('../../services/assistRequests/unread', () => ({ getAssistRequestsUnread: unread }));
 // Exercise the limiter's in-memory counters for route budgets in this unit suite.
 vi.mock('../../middleware/rateLimitBudget', async original => {
   const actual = await original<typeof import('../../middleware/rateLimitBudget')>();
@@ -49,6 +51,7 @@ beforeEach(() => {
   auth(principal);
   create.mockResolvedValue({ request, created: true });
   list.mockResolvedValue([request]);
+  unread.mockResolvedValue({ count: 0, open: 0, unread: [] });
 });
 it.each(['principal', 'rollout', 'policy', 'service management'])('refuses creation when %s is unavailable', async reason => {
   if (reason === 'principal') auth(null);
@@ -84,6 +87,25 @@ it('passes only the credential identity to list', async () => {
   const res = await app.request('/helper/requests?ownerKey=fake&deviceId=fake&principalKey=fake&orgId=fake&agentId=fake');
   expect(await res.json()).toEqual({ requests: [request] });
   expect(list).toHaveBeenCalledWith(expect.objectContaining(device), principal);
+});
+it('routes GET /requests/unread to the authenticated owner’s unread summary', async () => {
+  const summary = { count: 1, open: 2, revision: 'deadbeef'.repeat(4), unread: [{ id: request.id, activitySeq: '9007199254740993' }] };
+  unread.mockResolvedValue(summary);
+  const res = await app.request('/helper/requests/unread?ownerKey=other&deviceId=other');
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual(summary);
+  expect(unread).toHaveBeenCalledWith(expect.objectContaining(device), principal);
+});
+
+it.each(['principal', 'rollout', 'policy', 'service management'])('requires %s availability for unread summaries', async reason => {
+  if (reason === 'principal') auth(null);
+  if (reason === 'rollout') vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'off');
+  if (reason === 'policy') auth(principal, false);
+  if (reason === 'service management') auth(principal, true, 'off');
+  const res = await app.request('/helper/requests/unread');
+  expect(res.status).toBe(403);
+  expect(await res.json()).toEqual({ code: 'requests_unavailable' });
+  expect(unread).not.toHaveBeenCalled();
 });
 it('answers a missing or foreign chat session with 404', async () => {
   create.mockResolvedValue(null);
@@ -144,19 +166,20 @@ it.each(['-1', '1e3', '1'.repeat(20), '9223372036854775808'])(
   },
 );
 
-it('shares 120 views per minute between the owner’s list and threads', async () => {
+it('shares 120 views per minute across the owner’s list, threads and unread summaries', async () => {
   thread.mockResolvedValue({ request });
+  const paths = ['/helper/requests', '/helper/requests/' + request.id, '/helper/requests/unread'];
   for (let i = 0; i < 120; i++) {
-    const path = i % 2 === 0 ? '/helper/requests' : '/helper/requests/' + request.id;
+    const path = paths[i % paths.length]!;
     expect((await app.request(path)).status).toBe(200);
   }
-  for (const path of ['/helper/requests', '/helper/requests/' + request.id]) {
+  for (const path of paths) {
     const response = await app.request(path);
     expect(response.status).toBe(429);
     expect(await response.json()).toEqual({ error: 'Too many requests' });
   }
   auth({ ...principal, principalKey: 'win:other' });
-  expect((await app.request('/helper/requests')).status).toBe(200);
+  expect((await app.request('/helper/requests/unread')).status).toBe(200);
 });
 
 it('meters 60 read acknowledgments per owner per minute', async () => {

@@ -31,7 +31,7 @@ import { envFlag } from '../config/env';
 import { resolveActOperation } from './aiAgents/actManifest';
 import { warrantyHpCmslRequested } from '@breeze/shared/validators';
 import { getCachedAiKillStateSnapshot } from './aiKillState';
-import { AGENT_COORDINATOR_CARRIER_TOOLS, AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS } from './aiToolExposure';
+import { BLOCKED_TOOLS, AGENT_COORDINATOR_CARRIER_TOOLS, AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS } from './aiToolExposure';
 // Leaf data module (no imports) — the specialist kind table, so the tier
 // tables below derive from it instead of re-typing kind names.
 import {
@@ -59,18 +59,12 @@ import { describeGroupSaveHeadline } from './deviceGroupRuleText';
 // working unchanged after the move to aiToolExposure.ts (W01 quorum
 // amendment WQ4, #6755): the two agent-denial registries now live in one
 // data-only file, enforced here.
-export { AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS };
+export { BLOCKED_TOOLS, AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS };
 // Re-exported for the tier-parity contract tests, which read every tier table
 // from this module.
 export { LIVE_READ_INPUT_FLAGS, requestsLiveDeviceRead };
 
 type AiToolTier = 1 | 2 | 3 | 4;
-
-// Tools that are always blocked (Tier 4)
-export const BLOCKED_TOOLS: ReadonlySet<string> = new Set<string>([
-  // No tools are explicitly blocked at the tool level —
-  // cross-org access is enforced by orgCondition in each handler
-]);
 
 // TOOL_ACTION_INPUT_KEYS and resolveActionForTool live in the import-free
 // leaf ./aiToolActionKey (#12774) and are re-exported here unchanged.

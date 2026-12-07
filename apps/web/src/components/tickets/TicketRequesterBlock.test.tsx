@@ -154,14 +154,14 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
     expect(screen.queryByTestId('ticket-requester-assist-account')).toBeNull();
   });
 
-  it('shows the blocking and wants-a-person flags', () => {
+  it('shows the blocking flag; Wants a person is the focus header chip, not repeated here (#13240 W07)', () => {
     renderAssist({ ...ASSIST, blocking: true, wantsPerson: true });
     expect(screen.getByTestId('ticket-requester-assist-blocking')).toHaveTextContent('Stopping their work');
-    expect(screen.getByTestId('ticket-requester-assist-wants-person')).toHaveTextContent('Wants a person');
+    expect(screen.queryByText('Wants a person')).toBeNull();
+    expect(screen.queryByTestId('ticket-requester-assist-wants-person')).toBeNull();
     document.body.innerHTML = '';
     renderAssist(ASSIST);
     expect(screen.queryByTestId('ticket-requester-assist-blocking')).toBeNull();
-    expect(screen.queryByTestId('ticket-requester-assist-wants-person')).toBeNull();
   });
 
   it('isolates the direction of each requester value inside the sentence (right-to-left account name)', () => {

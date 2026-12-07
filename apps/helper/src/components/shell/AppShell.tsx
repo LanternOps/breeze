@@ -103,7 +103,7 @@ export default function AppShell() {
     view === 'notifications' || tabs.some((tab) => tab.id === view) ? view : 'home';
 
   // Tray "This computer", "Send a request" (the form, or the assistant when
-  // requests are off) and "Notifications (N)" (the tray shows the window),
+  // requests are off), "My requests" and "Notifications (N)" (the tray shows the window),
   // and a click on the first-run notice (`show-welcome`: Rust shows the
   // window on Welcome, notify.rs `register_notice_click`).
   // These events only exist inside Tauri.
@@ -117,6 +117,8 @@ export default function AppShell() {
     void on('show-assistant', 'assistant');
     void keep(listen('show-send-request', () => openSendRequest()));
     void on('show-notifications', 'notifications');
+    // Tray "My requests ({open})" and a click on a reply notice (W08).
+    void on('show-requests', 'requests');
     void keep(listen('show-welcome', () => showWelcome()));
     return () => {
       live = false;

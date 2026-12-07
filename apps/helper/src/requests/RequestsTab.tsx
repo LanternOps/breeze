@@ -8,12 +8,13 @@ import { usePrincipal } from '../shell/usePrincipal';
 import { noteThumbnailOwner } from './attachments';
 import { RequestList } from './RequestList';
 import { RequestThread } from './RequestThread';
-import { useRequestsStore } from './requestsStore';
+import { listenForUnreadUpdates, useRequestsStore } from './requestsStore';
 import { SendRequestForm } from './SendRequestForm';
 
 /**
  * Keep the request list current while requests are on: at start, when they
- * are turned on, and when the per-person credential becomes ready. Called by
+ * are turned on, when the per-person credential becomes ready, and when Rust
+ * reports a new unread count while the window is showing (W08). Called by
  * the shell, so Home and the tab badge have the list before the tab opens.
  */
 export function useRequestsSync(enabled: boolean): void {
@@ -23,6 +24,7 @@ export function useRequestsSync(enabled: boolean): void {
   useEffect(() => {
     if (enabled && status !== 'unavailable') void useRequestsStore.getState().load();
   }, [enabled, status]);
+  useEffect(() => (enabled ? listenForUnreadUpdates() : undefined), [enabled]);
 }
 
 /**
@@ -43,18 +45,19 @@ export function RequestsTab() {
 
   // Opening the form moves focus into its text box (a thread focuses its
   // title when it arrives, RequestThread), so keyboard and screen-reader
-  // users land where the content changed.
+  // users land where the content changed. A button elsewhere that opened the
+  // form asks once (`formFocus`); a tab opened on a remembered form does not.
   const viewKey = view.kind === 'thread' ? `thread:${view.id}` : view.kind;
+  const formFocus = useRequestsStore((s) => s.formFocus);
   const first = useRef(true);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (view.kind !== 'form') return;
+    const isFirst = first.current;
+    first.current = false;
+    if (view.kind !== 'form' || (isFirst && !formFocus)) return;
     const target = detail.current?.querySelector<HTMLElement>('textarea');
     target?.focus({ preventScroll: true });
-  }, [viewKey, view.kind]);
+    if (formFocus) useRequestsStore.getState().formFocused();
+  }, [viewKey, view.kind, formFocus]);
 
   // Opening the tab refreshes the list (deduplicated with the shell's load).
   useEffect(() => {

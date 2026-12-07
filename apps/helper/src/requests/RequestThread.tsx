@@ -8,7 +8,7 @@ import { REQUEST_TEXT_MAX, useRequestsStore, type RequestMessage } from './reque
 import { ScreenshotPicker } from './ScreenshotPicker';
 import { MessageShots, ShotNotMoved, ShotProblem, ShotRetry, useWaitUntil } from './ThreadScreenshots';
 import { stateClass, stateLabelKey } from './stateLabel';
-import { onWindowShown } from './windowShowing';
+import { onWindowShown, windowFocused } from './windowShowing';
 
 /** "10:09" today, else "7 Dec, 10:09", in the session locale. */
 export function formatWhen(iso: string, locale: string, now: Date = new Date()): string {
@@ -68,8 +68,11 @@ export function RequestThread({ id }: { id: string }) {
   const shownId = thread?.request.id;
   const shownSeq = thread?.request.activitySeq;
   const unread = thread?.request.unread ?? false;
+  // Marked read while the window is in front; a thread that updates behind
+  // another window is marked read when the person brings this one forward.
   useEffect(() => {
-    if (onScreen && shownId && shownSeq && unread) void markRead(shownId, shownSeq);
+    if (!(onScreen && shownId && shownSeq && unread)) return;
+    void windowFocused().then((front) => (front ? markRead(shownId, shownSeq) : undefined));
   }, [onScreen, shownId, shownSeq, unread, markRead, shownTick]);
 
   // When a thread arrives and focus is nowhere useful (the list it came from

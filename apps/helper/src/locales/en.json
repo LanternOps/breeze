@@ -154,6 +154,7 @@
   "home.computer.serial": "Serial",
   "assistant.unavailable": "The assistant isn't available right now.",
   "assistant.sendRequest": "Send a request",
+  "assistant.talkToPerson": "Talk to a person",
   "home.tile.myRequestsCount": "My requests ({count})",
   "home.tile.requestReplied": "{name} replied {time}",
   "requests.state.open": "Open",
