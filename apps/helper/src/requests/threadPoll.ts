@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { parseRetryAfter } from './attachments';
 import { cancelLiveListReload, isLive as liveNow, setPolledThread, useRequestsStore } from './requestsStore';
 import { onWindowShown, windowShowing } from './windowShowing';
 
@@ -91,8 +92,11 @@ export function startThreadPoll(id: string): () => void {
       publish();
       const outcome = await useRequestsStore.getState().pollThread(id);
       if (outcome.kind === 'rate_limited') {
-        const wait = Math.min(Math.max(outcome.retryAfterMs ?? IDLE_POLL_MS, cadence()), MAX_POLL_HOLD_MS);
-        holdUntil = Math.max(holdUntil, Date.now() + wait);
+        // The one Retry-After reader (attachments.ts), held to the poll's own 60 s cap.
+        const now = Date.now();
+        const asked = parseRetryAfter(outcome.retryAfter, now, IDLE_POLL_MS / 1000) - now;
+        const wait = Math.min(Math.max(asked, cadence()), MAX_POLL_HOLD_MS);
+        holdUntil = Math.max(holdUntil, now + wait);
       }
       if (stopped) return;
       switch (outcome.kind) {

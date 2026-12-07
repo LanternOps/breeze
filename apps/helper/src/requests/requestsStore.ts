@@ -154,7 +154,8 @@ export type CreateOutcome = { ok: true; request: RequestSummary } | { ok: false;
  */
 export type PollOutcome =
   | { kind: 'ok' }
-  | { kind: 'rate_limited'; retryAfterMs: number | null }
+  /** `retryAfter`: the raw `Retry-After` value, read by `parseRetryAfter` (attachments.ts). */
+  | { kind: 'rate_limited'; retryAfter: string | undefined }
   | { kind: 'failed' }
   | { kind: 'stop' };
 
@@ -452,13 +453,9 @@ function unchanged(shown: RequestThreadView, next: RequestThreadView): boolean {
   );
 }
 
-/** Seconds or an HTTP date in `Retry-After`, as milliseconds; null when absent or unreadable. */
-export function retryAfterMs(headers: Record<string, string> | undefined, now = Date.now()): number | null {
-  const raw = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1]?.trim();
-  if (!raw) return null;
-  if (/^\d+$/.test(raw)) return Number(raw) * 1000;
-  const at = Date.parse(raw);
-  return Number.isNaN(at) ? null : Math.max(0, at - now);
+/** The `Retry-After` value, whatever the header name's case. */
+function retryAfterHeader(headers: Record<string, string> | undefined): string | undefined {
+  return Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1];
 }
 
 /**
@@ -1041,7 +1038,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       const res = await call<unknown>(`/${encodeURIComponent(id)}${since}`, 'GET');
       // The budget is shared, so a 429 holds every poll even when this answer
       // is no longer shown.
-      if (!res.ok && res.error === 'rate_limited') return { kind: 'rate_limited', retryAfterMs: retryAfterMs(res.headers) };
+      if (!res.ok && res.error === 'rate_limited') return { kind: 'rate_limited', retryAfter: retryAfterHeader(res.headers) };
       // Not shown when the person moved on, or when any other fetch started
       // after this one (`viewToken`: a whole-window refresh can come back with
       // the same cursor but newer live, state or unread), or when the thread
