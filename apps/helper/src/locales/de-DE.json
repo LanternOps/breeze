@@ -226,6 +226,9 @@
   "requests.proposal.useFormNamed": "Anfrage senden: {subject}",
   "requests.shot.add": "Screenshot hinzufügen",
   "requests.shot.hint": "Sie können einen Screenshot auch hier einfügen oder hineinziehen.",
+  "requests.shot.capture": "Bildschirm aufnehmen",
+  "requests.shot.choose": "Wählen Sie aus, was aufgenommen werden soll. Zum Abbrechen drücken Sie Esc.",
+  "requests.shot.review": "Prüfen Sie den Screenshot, bevor Sie ihn an Ihr IT-Team senden.",
   "requests.shot.preparing": "Screenshot wird vorbereitet…",
   "requests.shot.ready": "Prüfen Sie den Screenshot und hängen Sie ihn dann an oder entfernen Sie ihn.",
   "requests.shot.attach": "Anhängen",
@@ -255,5 +258,6 @@
   "requests.shot.error.storage_unavailable": "Screenshots können gerade nicht empfangen werden.",
   "requests.shot.error.reconnecting": "Die Verbindung zu Ihrem Konto wird wiederhergestellt. Versuchen Sie es gleich noch einmal.",
   "requests.shot.error.network": "Verbindung nicht möglich. Prüfen Sie Ihre Internetverbindung und versuchen Sie es dann erneut.",
-  "requests.shot.error.failed": "Der Screenshot wurde nicht gesendet."
+  "requests.shot.error.failed": "Der Screenshot wurde nicht gesendet.",
+  "requests.shot.error.capture_failed": "Der Screenshot konnte nicht erstellt werden. Sie können stattdessen einen einfügen oder eine Datei hinzufügen."
 }

@@ -226,6 +226,9 @@
   "requests.proposal.useFormNamed": "Send a request: {subject}",
   "requests.shot.add": "Add a screenshot",
   "requests.shot.hint": "You can also paste or drop a screenshot here.",
+  "requests.shot.capture": "Capture screen",
+  "requests.shot.choose": "Choose what to capture. Press Esc to cancel.",
+  "requests.shot.review": "Review the screenshot before sending it to support.",
   "requests.shot.preparing": "Preparing the screenshot…",
   "requests.shot.ready": "Check the screenshot, then attach it or remove it.",
   "requests.shot.attach": "Attach",
@@ -255,5 +258,6 @@
   "requests.shot.error.storage_unavailable": "Screenshots can't be received right now.",
   "requests.shot.error.reconnecting": "Reconnecting to your account. Try again in a moment.",
   "requests.shot.error.network": "Couldn't connect. Check your connection, then try again.",
-  "requests.shot.error.failed": "The screenshot was not sent."
+  "requests.shot.error.failed": "The screenshot was not sent.",
+  "requests.shot.error.capture_failed": "The screenshot could not be taken. You can paste one or add a file instead."
 }

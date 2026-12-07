@@ -4,6 +4,10 @@ import de from '../locales/de-DE.json';
 import en from '../locales/en.json';
 import frCA from '../locales/fr-CA.json';
 import frFR from '../locales/fr-FR.json';
+import itIT from '../locales/it-IT.json';
+import ptBR from '../locales/pt-BR.json';
+import trTR from '../locales/tr-TR.json';
+import es419 from '../locales/es-419.json';
 
 describe('screenshot copy', () => {
   it('English says the screenshot will be sent with the message', () => {
@@ -22,4 +26,25 @@ describe('screenshot copy', () => {
     expect(de['requests.shot.who']).toBe('Das Team von {partnerName} kann diesen Screenshot sehen.');
     expect(de['requests.shot.whoGeneric']).toBe('Ihr IT-Team kann diesen Screenshot sehen.');
   });
+
+  it('Capture screen (#13495) says what to do in English, and every catalog has its four lines', () => {
+    expect(en['requests.shot.capture']).toBe('Capture screen');
+    expect(en['requests.shot.choose']).toBe('Choose what to capture. Press Esc to cancel.');
+    expect(en['requests.shot.review']).toBe('Review the screenshot before sending it to support.');
+    expect(en['requests.shot.error.capture_failed']).toBe(
+      'The screenshot could not be taken. You can paste one or add a file instead.',
+    );
+    const keys = ['requests.shot.capture', 'requests.shot.choose', 'requests.shot.review', 'requests.shot.error.capture_failed'] as const;
+    for (const catalog of [de, es419, frCA, frFR, itIT, ptBR, trTR]) {
+      for (const key of keys) {
+        expect(catalog[key]).toBeTruthy();
+        expect(catalog[key]).not.toBe(en[key]);
+      }
+    }
+  });
+
+  it('French names the key Échap', () => {
+    for (const fr of [frFR, frCA]) expect(fr['requests.shot.choose']).toContain('Échap');
+  });
 });
+

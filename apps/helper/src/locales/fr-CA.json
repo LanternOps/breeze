@@ -226,6 +226,9 @@
   "requests.proposal.useFormNamed": "Envoyer une demande : {subject}",
   "requests.shot.add": "Ajouter une capture d’écran",
   "requests.shot.hint": "Vous pouvez aussi coller ou déposer une capture d’écran ici.",
+  "requests.shot.capture": "Capturer l’écran",
+  "requests.shot.choose": "Choisissez ce que vous voulez capturer. Appuyez sur Échap pour annuler.",
+  "requests.shot.review": "Vérifiez la capture d’écran avant de l’envoyer à votre équipe TI.",
   "requests.shot.preparing": "Préparation de la capture d’écran…",
   "requests.shot.ready": "Vérifiez la capture d’écran, puis joignez-la ou supprimez-la.",
   "requests.shot.attach": "Joindre",
@@ -255,5 +258,6 @@
   "requests.shot.error.storage_unavailable": "Les captures d’écran ne peuvent pas être reçues pour le moment.",
   "requests.shot.error.reconnecting": "Reconnexion à votre compte en cours. Réessayez dans un instant.",
   "requests.shot.error.network": "Impossible de se connecter. Vérifiez votre connexion, puis réessayez.",
-  "requests.shot.error.failed": "La capture d’écran n’a pas été envoyée."
+  "requests.shot.error.failed": "La capture d’écran n’a pas été envoyée.",
+  "requests.shot.error.capture_failed": "La capture d’écran n’a pas pu être prise. Vous pouvez en coller une ou joindre un fichier à la place."
 }

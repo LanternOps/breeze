@@ -254,7 +254,10 @@ function ReplyBox({ id }: { id: string }) {
         </button>
       </div>
       {!shot?.followUp && (
+        // Keyed by request: a capture still open when another request is
+        // shown never lands in that request's reply (#13495).
         <ScreenshotPicker
+          key={id}
           attached={own?.image ?? null}
           onAttach={(image) => setShot(id, image)}
           onRemove={() => setShot(id, null)}

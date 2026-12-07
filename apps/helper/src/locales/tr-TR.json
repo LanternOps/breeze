@@ -226,6 +226,9 @@
   "requests.proposal.useFormNamed": "Talep gönder: {subject}",
   "requests.shot.add": "Ekran görüntüsü ekle",
   "requests.shot.hint": "Ekran görüntüsünü buraya yapıştırabilir veya sürükleyip bırakabilirsiniz.",
+  "requests.shot.capture": "Ekranı yakala",
+  "requests.shot.choose": "Neyi yakalayacağınızı seçin. İptal etmek için Esc tuşuna basın.",
+  "requests.shot.review": "Ekran görüntüsünü BT ekibinize göndermeden önce kontrol edin.",
   "requests.shot.preparing": "Ekran görüntüsü hazırlanıyor…",
   "requests.shot.ready": "Ekran görüntüsünü kontrol edin, ardından ekleyin veya kaldırın.",
   "requests.shot.attach": "Ekle",
@@ -255,5 +258,6 @@
   "requests.shot.error.storage_unavailable": "Ekran görüntüleri şu anda alınamıyor.",
   "requests.shot.error.reconnecting": "Hesabınıza yeniden bağlanılıyor. Birazdan tekrar deneyin.",
   "requests.shot.error.network": "Bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
-  "requests.shot.error.failed": "Ekran görüntüsü gönderilmedi."
+  "requests.shot.error.failed": "Ekran görüntüsü gönderilmedi.",
+  "requests.shot.error.capture_failed": "Ekran görüntüsü alınamadı. Bunun yerine bir görüntü yapıştırabilir veya dosya ekleyebilirsiniz."
 }

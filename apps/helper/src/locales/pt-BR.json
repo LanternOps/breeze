@@ -226,6 +226,9 @@
   "requests.proposal.useFormNamed": "Enviar uma solicitação: {subject}",
   "requests.shot.add": "Adicionar uma captura de tela",
   "requests.shot.hint": "Você também pode colar ou soltar uma captura de tela aqui.",
+  "requests.shot.capture": "Capturar tela",
+  "requests.shot.choose": "Escolha o que capturar. Pressione Esc para cancelar.",
+  "requests.shot.review": "Confira a captura de tela antes de enviá-la à equipe de TI.",
   "requests.shot.preparing": "Preparando a captura de tela…",
   "requests.shot.ready": "Confira a captura de tela e depois anexe ou remova.",
   "requests.shot.attach": "Anexar",
@@ -255,5 +258,6 @@
   "requests.shot.error.storage_unavailable": "No momento não é possível receber capturas de tela.",
   "requests.shot.error.reconnecting": "Reconectando à sua conta. Tente novamente em instantes.",
   "requests.shot.error.network": "Não foi possível conectar. Verifique sua conexão e tente novamente.",
-  "requests.shot.error.failed": "A captura de tela não foi enviada."
+  "requests.shot.error.failed": "A captura de tela não foi enviada.",
+  "requests.shot.error.capture_failed": "Não foi possível fazer a captura de tela. Você pode colar uma ou adicionar um arquivo."
 }
