@@ -1531,9 +1531,12 @@ describe('DevicesPage — add to an existing link group (#13493)', () => {
 
     render(<DevicesPage />);
     await screen.findByTestId('device-list');
+    const fetchCountBefore = vi.mocked(fetchAllDevices).mock.calls.length;
     fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
 
     await waitFor(() => expect(linkPatchCalls()).toHaveLength(1));
+    // Success refetches the fleet so the new guest nests under its host.
+    await waitFor(() => expect(vi.mocked(fetchAllDevices).mock.calls.length).toBeGreaterThan(fetchCountBefore));
     const [url, init] = linkPatchCalls()[0]!;
     expect(url).toBe('/devices/link-groups/g-vm');
     expect(JSON.parse(String(init!.body))).toEqual({ addDeviceIds: [DEV_2, DEV_3] });
@@ -1600,6 +1603,52 @@ describe('DevicesPage — add to an existing link group (#13493)', () => {
     expect(linkPatchCalls()).toHaveLength(0);
     expect(linkDevicesVmHost).not.toHaveBeenCalled();
     expect(screen.queryByTestId('vm-host-modal')).toBeNull();
+  });
+
+  it('link-vm-host onto a multiboot group is refused with the multi-boot message, by name', async () => {
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        rawDevice(DEV_2, 'host-beta'),
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringMatching(/multi-boot profiles: host-alpha/) }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+  });
+
+  it('link-multiboot over devices all in the group already says there is nothing to add', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_3, 'host-gamma'), linkGroupId: 'g-mb', linkGroupRole: null },
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringContaining('already in this link group') }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+    expect(linkDevicesMultiboot).not.toHaveBeenCalled();
   });
 });
 

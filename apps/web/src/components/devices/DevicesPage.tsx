@@ -1584,7 +1584,10 @@ export default function DevicesPage() {
       });
     } catch (err) {
       // runAction already toasted an ActionError (or redirected on 401).
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
+      if (!(err instanceof ActionError)) {
+        console.error('Adding devices to link group failed:', err);
+        showToast({ type: 'error', message: errorFallback });
+      }
       return;
     }
     await refreshDevices();

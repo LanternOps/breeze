@@ -64,10 +64,17 @@ export default function LinkGroupAddMemberDialog({
     const controller = new AbortController();
     // Debounce typing; the first load runs immediately.
     const timer = setTimeout(async () => {
+      // Without the group's org the list would span every org in scope and
+      // offer devices the PATCH must refuse — show the load error instead.
+      if (!orgId) {
+        console.error('Link group has no orgId; cannot list candidates');
+        setLoadFailed(true);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setLoadFailed(false);
-      const params = new URLSearchParams({ limit: String(ADD_MEMBER_PAGE_LIMIT) });
-      if (orgId) params.set('orgId', orgId);
+      const params = new URLSearchParams({ limit: String(ADD_MEMBER_PAGE_LIMIT), orgId });
       if (query.trim()) params.set('search', query.trim());
       try {
         const res = await fetchWithAuth(`/devices?${params.toString()}`, { signal: controller.signal });

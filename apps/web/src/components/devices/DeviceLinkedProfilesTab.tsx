@@ -121,15 +121,18 @@ export default function DeviceLinkedProfilesTab({
           count: addDeviceIds.length,
         }),
       });
-      setAddOpen(false);
-      await load();
     } catch (err) {
       // On failure the picker stays open with the selection intact; the
       // runAction toast says why.
       handleActionError(err, failure);
+      return;
     } finally {
       setBusy(false);
     }
+    setAddOpen(false);
+    // Outside the try: load() reports its own failures in the panel, and a
+    // reload problem must never read as "add failed" after a PATCH succeeded.
+    await load();
   };
 
   const unlinkThisDevice = async () => {
