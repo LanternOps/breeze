@@ -10,16 +10,21 @@
  * the row after the export lock. A failure rolls the whole evaluation back and
  * leaves the stamp as it was.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, hasDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
+import { hasEvaluableRule } from './deviceGroupFilterShape';
 import { lockGroupRows } from './deviceGroupRowLocks';
 import { evaluateGroupMembership } from './groupMembership';
 import { groupReferenceGraph, readOrgRuleGroups } from './groupFilterRefs';
 
 export interface OrgGroupWholeEvaluation {
-  /** `gone`: deleted, or not an org-owned group. `no_rule`: static, or dynamic with no rule. */
-  status: 'evaluated' | 'gone' | 'no_rule';
+  /**
+   * `gone`: deleted, or not an org-owned group. `no_rule`: static, or dynamic
+   * with no rule. `unreadable_rule`: dynamic with a stored value that is not a
+   * rule (`{}`, `false`, `""`): not evaluated, membership untouched.
+   */
+  status: 'evaluated' | 'gone' | 'no_rule' | 'unreadable_rule';
   orgId: string | null;
   added: number;
   removed: number;
@@ -37,6 +42,16 @@ export async function evaluateOrgGroupUnderRowLock(groupId: string): Promise<Org
     if (!group || group.orgId === null) return { status: 'gone', orgId: null, ...NOTHING };
     if (group.type !== 'dynamic' || group.filterConditions === null || group.filterConditions === undefined) {
       return { status: 'no_rule', orgId: group.orgId, ...NOTHING };
+    }
+    if (!hasEvaluableRule(group.type, group.filterConditions)) {
+      // Nothing to evaluate, and the group reads `current` (C2). Bring its
+      // evaluated revision up to its rule revision so the producers that look
+      // for groups behind on their revision stop queueing it.
+      console.warn(`[OrgGroupEvaluation] group ${group.id} has a stored rule that is not a rule; not evaluated`);
+      await db.update(deviceGroups)
+        .set({ evaluatedRevision: sql`greatest(${deviceGroups.evaluatedRevision}, ${deviceGroups.filterRevision})` })
+        .where(eq(deviceGroups.id, group.id));
+      return { status: 'unreadable_rule', orgId: group.orgId, ...NOTHING };
     }
     const summary = await evaluateGroupMembership(group.id);
     return { status: 'evaluated', orgId: group.orgId, added: summary.added, removed: summary.removed };

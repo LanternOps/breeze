@@ -124,6 +124,17 @@ describe('POST /groups/:id/evaluate (C4)', () => {
     }
   });
 
+  runDb('a dynamic group whose stored rule is not a rule answers 400, as a group with no rule does', async () => {
+    const f = await setup();
+    const [row] = await withSystemDbAccessContext(() => db.insert(deviceGroups).values({
+      orgId: f.env.organization.id, name: unique('unreadable'), type: 'dynamic', filterConditions: {}, filterFieldsUsed: [],
+    }).returning());
+    const res = await call(f, 'POST', `/groups/${row!.id}/evaluate`);
+    expect(res.status, JSON.stringify(res.body)).toBe(400);
+    expect(await queuedJob(row!.id)).toBeUndefined();
+    await getRedis()?.del(`group-refresh:${row!.id}`);
+  });
+
   runDb('another organization\'s group answers 404', async () => {
     const f = await setup();
     const other = await setup();

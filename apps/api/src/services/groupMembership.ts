@@ -3,6 +3,7 @@ import type { FilterConditionGroup } from './filterEngine';
 import { db, getCurrentDbAccessContext, hasDbAccessContext, runAfterDbContextCommit } from '../db';
 import { deviceGroups, deviceGroupMemberships, devices, groupMembershipLog, organizations } from '../db/schema';
 import { deviceMatchesFilter, evaluateFilter, extractFieldsFromFilter } from './filterEngine';
+import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { acquirePartnerGroupRowLocks, acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock } from './deviceGroupOwnership';
 import { isHiddenOrgType } from './unassignedPool/visibility';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
@@ -59,12 +60,6 @@ function describeDbContext(): string {
   const context = getCurrentDbAccessContext();
   if (!context) return 'unknown';
   return context.orgId ? `${context.scope}:${context.orgId}` : context.scope;
-}
-
-function isFilterConditionGroup(value: unknown): value is FilterConditionGroup {
-  if (!value || typeof value !== 'object') return false;
-  const maybeGroup = value as FilterConditionGroup;
-  return Array.isArray(maybeGroup.conditions) && typeof maybeGroup.operator === 'string';
 }
 
 export type GroupForResolution = Pick<typeof deviceGroups.$inferSelect, 'id' | 'orgId' | 'partnerId' | 'type' | 'siteId' | 'filterConditions'>;

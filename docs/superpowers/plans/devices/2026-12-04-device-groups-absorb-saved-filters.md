@@ -196,8 +196,14 @@ a create or a `PATCH` of the rule, the site, or a change to dynamic bumps `filte
 stamps and answers `current`; a refused save (400, 409, 422) changes neither counter; the groups the
 save re-evaluates are stamped too. An org group is `pending` only while its evaluated revision is
 behind (every group that existed before W1a, until its first stamp, which `initial_stamp` queues).
-An org group with no rule in effect (static, or dynamic with no rule) is
-`{ state: 'current', evaluatedAt: null, failedOrgs: 0 }`. The stamp writes the group row, so every
+An org group with no rule in effect (static, dynamic with no rule, or dynamic with a stored value that
+is not a rule: `hasEvaluableRule` in `services/deviceGroupFilterShape.ts`, the same test
+`evaluateGroupMembership` applies) is `{ state: 'current', evaluatedAt: null, failedOrgs: 0 }`. A queued
+evaluation of a group whose stored value is not a rule (`{}`, `false`, `""`) does not evaluate it: it
+answers `unreadable_rule`, logs a warning naming the group, and under the row lock sets
+`evaluatedRevision = greatest(evaluatedRevision, filterRevision)` (no `evaluatedAt`, membership
+untouched), so neither the pending backstop (C5) nor the initial stamp, which also requires
+`evaluated_revision < filter_revision`, queues it again. The stamp writes the group row, so every
 caller holds that row's lock first (C3).
 
 ### C3. Org-group evaluation queue (W1a)
@@ -250,7 +256,8 @@ request per group per 60 s via Redis `SET group-refresh:<id> 1 NX EX 60`; a seco
 New error code in `packages/shared/src/constants/errorCodes.ts`; its `errors.json` copy lands with
 the web wave that shows it (W3a).
 
-**As built (W1a, #13185).** The 429 also sets a `Retry-After` header. The window and the enqueue are
+**As built (W1a, #13185).** A group with a stored value that is not a rule answers 400 as a group with
+no rule does (`hasEvaluableRule`, C2). The 429 also sets a `Retry-After` header. The window and the enqueue are
 `queueGroupRefresh` (`services/groupEvaluationRequests.ts`). With no Redis, or when claiming the
 window fails, the route answers 503 (fail closed: the window cannot be enforced). The enqueue (either
 owner kind) is awaited for at most 5 s (`GROUP_REFRESH_ENQUEUE_TIMEOUT_MS`); a failed or timed-out

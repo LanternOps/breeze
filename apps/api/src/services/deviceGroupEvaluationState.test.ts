@@ -32,6 +32,22 @@ describe('groupEvaluationState (C2)', () => {
     expect(groupEvaluationState(row({ filterConditions: null, evaluatedRevision: 0 }))).toEqual(none);
   });
 
+  it.each([
+    ['undefined', undefined],
+    ['false', false],
+    ['0', 0],
+    ['an empty string', ''],
+    ['an empty object', {}],
+  ])('an org group whose stored rule is %s cannot be evaluated: current with no evaluated time', (_label, value) => {
+    expect(groupEvaluationState(row({ filterConditions: value as GroupEvaluationRow['filterConditions'], evaluatedRevision: 0 })))
+      .toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0 });
+  });
+
+  it('an org group whose rule is a group of no conditions is evaluated like any rule', () => {
+    expect(groupEvaluationState(row({ filterConditions: { operator: 'AND', conditions: [] }, evaluatedRevision: 0, evaluatedAt: null })))
+      .toEqual({ state: 'pending', evaluatedAt: null, failedOrgs: 0 });
+  });
+
   it('a partner group reports pending, partial and current from its per-organization run', () => {
     expect(groupEvaluationState(row({ orgId: null, evaluatedRevision: 1 })).state).toBe('pending');
     expect(groupEvaluationState(row({ orgId: null, evaluationFailedOrgs: 2 }))).toEqual({ state: 'partial', evaluatedAt: AT.toISOString(), failedOrgs: 2 });

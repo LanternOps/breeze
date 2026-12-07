@@ -11,16 +11,18 @@
  *      stamp. The groups the save re-evaluates are stamped too.
  *   3. An org group is `pending` only while its evaluated revision is behind
  *      its rule revision. A group with no rule in effect is `current` with no
- *      evaluated time.
+ *      evaluated time, and so is one whose stored rule cannot be read as a
+ *      rule, once its queued evaluation has run.
  */
 import './setup';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroups } from '../../db/schema';
+import { processOrgGroupEvaluation } from '../../jobs/orgGroupEvaluationJobs';
 import {
   HAS_DB, WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, runTool, setup, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
@@ -185,5 +187,26 @@ describe('org group evaluation state (C2)', () => {
     const listed = await call(f, 'GET', '/groups');
     const item = (listed.body.data as Array<Record<string, any>>).find((g) => g.id === staticGroup.id);
     expect(item!.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0 });
+  });
+
+  runDb('a dynamic group stored with a value that is not a rule reads current with no evaluated time after its queued evaluation', async () => {
+    const f = await setup();
+    const [inserted] = await withSystemDbAccessContext(() => db.insert(deviceGroups).values({
+      orgId: f.env.organization.id, name: unique('unreadable'), type: 'dynamic', filterConditions: {}, filterFieldsUsed: [],
+    }).returning());
+    const id = inserted!.id;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const result = await processOrgGroupEvaluation({ groupId: id, reason: 'initial_stamp' });
+      expect(result).toMatchObject({ status: 'unreadable_rule', added: 0, removed: 0, referencingEnqueued: 0 });
+    } finally {
+      warn.mockRestore();
+    }
+    const res = await call(f, 'GET', `/groups/${id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.evaluation).toEqual({ state: 'current', evaluatedAt: null, failedOrgs: 0 });
+    const row = await groupRow(id);
+    expect(row!.evaluatedRevision).toBe(row!.filterRevision);
+    expect(row!.evaluatedAt).toBeNull();
   });
 });

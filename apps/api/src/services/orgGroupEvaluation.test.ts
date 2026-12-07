@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: string[] = [];
 const mocks = vi.hoisted(() => ({
-  lock: vi.fn(), evaluate: vi.fn(), readRules: vi.fn(), select: vi.fn(),
+  lock: vi.fn(), evaluate: vi.fn(), readRules: vi.fn(), select: vi.fn(), update: vi.fn(), updateSet: vi.fn(), updateWhere: vi.fn(),
   ambient: vi.fn(() => false),
 }));
 
 vi.mock('../db', () => ({
-  db: { select: mocks.select },
+  db: { select: mocks.select, update: mocks.update },
   hasDbAccessContext: mocks.ambient,
   runOutsideDbContext: vi.fn((fn: () => unknown) => { calls.push('outside'); return fn(); }),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
@@ -22,6 +22,7 @@ vi.mock('./groupFilterRefs', async (original) => ({
   readOrgRuleGroups: mocks.readRules,
 }));
 
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { evaluateOrgGroupUnderRowLock, orgGroupsReferencing } from './orgGroupEvaluation';
 
 const GROUP = '11111111-1111-4111-8111-111111111111';
@@ -39,6 +40,9 @@ beforeEach(() => {
   mocks.ambient.mockReturnValue(false);
   mocks.lock.mockImplementation(async (ids: string[]) => { calls.push('lock'); return ids.map((id) => ({ id })); });
   mocks.evaluate.mockImplementation(async () => { calls.push('evaluate'); return { evaluatedGroups: 1, added: 2, removed: 1 }; });
+  mocks.updateWhere.mockImplementation(async () => { calls.push('stamp'); });
+  mocks.updateSet.mockReturnValue({ where: mocks.updateWhere });
+  mocks.update.mockReturnValue({ set: mocks.updateSet });
 });
 
 describe('evaluateOrgGroupUnderRowLock', () => {
@@ -74,6 +78,35 @@ describe('evaluateOrgGroupUnderRowLock', () => {
     groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: null });
     expect((await evaluateOrgGroupUnderRowLock(GROUP)).status).toBe('no_rule');
     expect(mocks.evaluate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an empty object', {}],
+    ['false', false],
+    ['an empty string', ''],
+    ['0', 0],
+  ])('a dynamic group whose stored rule is %s is not evaluated: its revision is brought up to date under the row lock and it says why', async (_label, stored) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: stored });
+    const result = await evaluateOrgGroupUnderRowLock(GROUP);
+    expect(result).toEqual({ status: 'unreadable_rule', orgId: ORG, added: 0, removed: 0 });
+    expect(mocks.evaluate).not.toHaveBeenCalled();
+    expect(calls).toEqual(['outside', 'system:begin', 'lock', 'stamp', 'system:end']);
+    const set = mocks.updateSet.mock.calls[0]![0] as Record<string, unknown>;
+    expect(Object.keys(set)).toEqual(['evaluatedRevision']);
+    expect(new PgDialect().sqlToQuery(set.evaluatedRevision as never).sql).toMatch(/greatest\("device_groups"."evaluated_revision", "device_groups"."filter_revision"\)/);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain(GROUP);
+    warn.mockRestore();
+  });
+
+  it('a group with no rule stored is not stamped and logs nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: null });
+    expect((await evaluateOrgGroupUnderRowLock(GROUP)).status).toBe('no_rule');
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

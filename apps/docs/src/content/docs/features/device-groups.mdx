@@ -467,7 +467,7 @@ Unreleased: group responses include `evaluation` with `state`, `evaluatedAt` and
 | Group | Evaluation status |
 |---|---|
 | Organization group with a rule | `current` once membership has been evaluated against the current rule. `pending` while the current rule is still waiting for evaluation. |
-| Static organization group or dynamic organization group with no rule | `current` with `evaluatedAt: null`. |
+| Static organization group, dynamic organization group with no rule, or one whose stored rule Breeze cannot read as a rule | `current` with `evaluatedAt: null`. A group with an unreadable stored rule keeps its members as they are; save a new rule to evaluate it. |
 | Partner-wide group | `pending` while the evaluated revision trails the filter revision. Once that revision is evaluated, `partial` if some organizations failed and `current` otherwise. |
 
 `failedOrgs` is always `0` for organization groups. After the upgrade, a one-time job queues evaluation for every existing dynamic organization group with a rule and no evaluation timestamp. Those groups are `pending` until their first evaluation is recorded.
@@ -479,7 +479,7 @@ Unreleased: group responses include `evaluation` with `state`, `evaluatedAt` and
 | Status | When |
 |---|---|
 | `202` | Evaluation is queued. The response has `data.evaluation.state` set to `"pending"`. |
-| `400` | The group is static or is dynamic with no rule. |
+| `400` | The group is static, is dynamic with no rule, or has a stored rule Breeze cannot read as a rule. |
 | `404` | The group does not exist or is outside your read scope. |
 | `429` | The group was refreshed within the last minute. The response includes code `GROUP_REFRESH_RATE_LIMITED`, a `retryAfterSeconds` field and a `Retry-After` header. |
 | `503` | Refresh is unavailable: Redis is unavailable, or the evaluation could not be queued within 5 seconds. Nothing was queued and the one-minute limit was not used, so you can try again at once. |

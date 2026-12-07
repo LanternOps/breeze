@@ -16,7 +16,7 @@ import {
   removeManualGroupMemberships,
   validateManualMembershipDevices,
 } from '../services/groupMembership';
-import { groupFilterConditionGroupSchema } from '../services/deviceGroupFilterShape';
+import { groupFilterConditionGroupSchema, hasEvaluableRule } from '../services/deviceGroupFilterShape';
 import {
   createOrgDeviceGroup,
   createPartnerDeviceGroup,
@@ -865,7 +865,7 @@ groupRoutes.post(
     if (group.orgId === null && !canManagePartnerWidePolicies(auth))
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     if (!groupSiteAllowed(group, perms)) return c.json({ error: 'Access to this site denied' }, 403);
-    if (group.type !== 'dynamic' || group.filterConditions === null || group.filterConditions === undefined) {
+    if (!hasEvaluableRule(group.type, group.filterConditions)) {
       return c.json({ error: 'Only a dynamic group with a rule can be refreshed' }, 400);
     }
 

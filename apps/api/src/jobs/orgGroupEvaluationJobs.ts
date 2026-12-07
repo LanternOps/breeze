@@ -19,7 +19,7 @@
  * them (`fanOutOwed`).
  */
 import { Queue, Worker, type Job } from 'bullmq';
-import { and, isNotNull, isNull, eq } from 'drizzle-orm';
+import { and, isNotNull, isNull, eq, lt } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
@@ -200,8 +200,10 @@ export function processOrgGroupEvaluationJob(
 const INITIAL_STAMP_DONE_KEY = 'device-groups:org-initial-stamp:done:v1';
 
 /**
- * Enqueues `initial_stamp` for every dynamic org group with a rule and no
- * evaluated time, once: the marker is set only when every enqueue succeeded,
+ * Enqueues `initial_stamp` for every dynamic org group with a rule, no
+ * evaluated time and an evaluated revision behind its rule revision (a group
+ * whose stored rule is not a rule has its revision brought up to date and no
+ * time), once: the marker is set only when every enqueue succeeded,
  * so a failure is retried at the next worker start. Replicas starting together
  * enqueue the same job ids, which coalesce.
  */
@@ -214,7 +216,8 @@ export async function runOrgGroupInitialStamp(deps: OrgGroupEvaluationDeps = {})
     console.warn('[OrgGroupEvaluation] could not read the initial stamp marker; running it', error);
   }
   const groups = await runOutsideDbContext(() => withSystemDbAccessContext(() => db.select({ id: deviceGroups.id }).from(deviceGroups)
-    .where(and(isNotNull(deviceGroups.orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions), isNull(deviceGroups.evaluatedAt))),
+    .where(and(isNotNull(deviceGroups.orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions), isNull(deviceGroups.evaluatedAt),
+      lt(deviceGroups.evaluatedRevision, deviceGroups.filterRevision))),
   'orgGroupEvaluation.initialStamp.discovery'));
   let enqueued = 0;
   let failed = 0;
