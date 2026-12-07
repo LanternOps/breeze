@@ -529,3 +529,38 @@ describe('privacy', () => {
     expect(JSON.stringify({ ...localStorage })).not.toMatch(/SECRET|1111|2222/);
   });
 });
+
+describe('requests from the chat (#13240 W07)', () => {
+  const S = '9b1d3c5e-7f21-4a63-8b45-c6d7e8f90a1b';
+  const N = '5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f';
+  const input = { subject: ' Printer offline ', text: ' It stopped. ', wantsPerson: true, sessionId: S, clientNonce: N };
+
+  it('sends entryPoint chat with the subject, session and the caller nonce, writes no draft, and lists the request', async () => {
+    vi.mocked(helperRequest).mockResolvedValueOnce(reply(201, summary()));
+    const outcome = await useRequestsStore.getState().sendFromChat(input);
+    expect(outcome).toEqual({ ok: true, request: summary() });
+    expect(calls()).toEqual([
+      { url: API, method: 'POST', body: { entryPoint: 'chat', subject: 'Printer offline', text: 'It stopped.', wantsPerson: true, sessionId: S, clientNonce: N } },
+    ]);
+    expect(useRequestsStore.getState().requests?.[0]?.id).toBe(A);
+    expect(sessionStorage.getItem(REQUEST_DRAFT_KEY)).toBeNull();
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'list' });
+  });
+
+  it('a nonce conflict reads as maybe sent, for the chat and the form alike', async () => {
+    vi.mocked(helperRequest).mockResolvedValue(reply(409, { code: 'nonce_conflict' }));
+    expect(await useRequestsStore.getState().sendFromChat(input)).toEqual({ ok: false, error: 'maybe_sent' });
+    useRequestsStore.getState().setDraft({ text: 'Printer', blocking: false });
+    await useRequestsStore.getState().send();
+    expect(useRequestsStore.getState().sendError).toBe('maybe_sent');
+    expect(useRequestsStore.getState().draft.text).toBe('Printer');
+  });
+
+  it('times out like the form: a network error after REQUEST_TIMEOUT_MS', async () => {
+    vi.useFakeTimers();
+    vi.mocked(helperRequest).mockImplementationOnce(() => new Promise(() => {}) as never);
+    const pending = useRequestsStore.getState().sendFromChat(input);
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    expect(await pending).toEqual({ ok: false, error: 'network' });
+  });
+});
