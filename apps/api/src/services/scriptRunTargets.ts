@@ -19,17 +19,46 @@
  *  4. Dedupe, then: empty => `NO_TARGETS`; above `MAX_SCRIPT_RUN_TARGETS` =>
  *     `TOO_MANY_TARGETS` naming the count. No truncation, no batching.
  *
- * Side-effect-free apart from DB reads (and the shared resolver's refusal
- * audit). Target reads use the caller's short context that commits before
- * dispatch (#7103); the ownership refusal helper classifies supplied ids in
- * system scope, including partner groups hidden by org-session RLS. The AI
- * path must call it BEFORE creating an intent so the approved set is the executed set.
+ * Partner groups (#13193). A partner-owned group is refused (400
+ * `PARTNER_GROUP_TARGET_UNSUPPORTED`) unless the caller passes
+ * `partnerGroups`. Only `POST /scripts/:id/execute` passes it, built by
+ * `scriptRunPartnerGroupAccess`; the AI path never does.
+ *  - `denied` (a partner user with selected organization access or a site
+ *    list): a group of the caller's own partner is refused with 403 and the
+ *    requirement it misses.
+ *  - `allowed` (a partner user with access to every organization and no site
+ *    list): ids are lowercased, and the owner check (`partnerGroupTargets.ts`)
+ *    reads only groups with no organization of the caller's partner; a value
+ *    that is not a UUID reaches no query. Every other id goes through step 1,
+ *    so another partner's group and an unknown id get the same
+ *    `GROUP_NOT_FOUND`. The partner's groups are judged by the unchanged gate
+ *    (refusals audited against no organization, attributed to the partner),
+ *    and their stored members are read in the partner's organizations the
+ *    caller can access, Quick Support and the holding organization excluded.
+ *    The same cap holds across every organization; the result names each
+ *    device's organization (`devicesByOrg`) so the route audits each one.
+ *
+ * Side-effect-free apart from DB reads (and the refusal audits). Target reads
+ * use the caller's short context that commits before dispatch (#7103); the
+ * ownership refusal helper classifies supplied ids in system scope, including
+ * partner groups hidden by org-session RLS. The AI path must call it BEFORE
+ * creating an intent so the approved set is the executed set.
  */
 import { and, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
+import type { AuthContext } from '../middleware/auth';
+import { PG_UUID_REGEX } from '../utils/uuid';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
+import { warningsForRefusedExecutionGroups } from './executionTargetGating';
+import {
+  judgePartnerGroupTargets,
+  readOwnPartnerGroupIds,
+  readPartnerGroupMembers,
+  readPartnerOwnerOrgIds,
+} from './partnerGroupTargets';
+import { canManagePartnerWidePolicies } from './partnerWideAccess';
 import { canAccessSite, type UserPermissions } from './permissions';
 import type { ScriptExecutionAuth } from './scriptExecution';
 
@@ -40,20 +69,55 @@ export type ScriptRunGroupTarget = { type: 'groups'; groupIds: string[] };
 
 export type ResolvedScriptRunGroup = {
   id: string;
-  orgId: string;
+  /** The owning organization; null for a partner group. */
+  orgId: string | null;
   /** Members of this group in the final (deduped, site-filtered) target set. */
   memberCount: number;
   /** Refused as an execution target (agent-reported field provenance). */
   refused: boolean;
 };
 
+/** Whether this caller's script run may target its partner's groups. */
+export type ScriptRunPartnerGroupAccess =
+  | { kind: 'allowed'; partnerId: string }
+  | { kind: 'denied'; error: string };
+
+export const PARTNER_GROUP_SCRIPT_RUN_SELECTED_ACCESS_ERROR =
+  'Running a script on partner-wide device groups requires access to all organizations of the partner (orgAccess "all")';
+export const PARTNER_GROUP_SCRIPT_RUN_SITE_LIST_ERROR =
+  'Running a script on partner-wide device groups is not available to a user restricted to selected sites';
+
+/**
+ * The route's caller class. A partner user with access to every organization
+ * and no site list may target groups of their own partner; any other partner
+ * user is told what they lack. Organization scope, system scope (no partner to
+ * pin the owner check to) and a partner context without a partner get
+ * `undefined`: today's refusal.
+ */
+export function scriptRunPartnerGroupAccess(
+  auth: Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess'>,
+  permissions: Pick<UserPermissions, 'allowedSiteIds'> | undefined,
+): ScriptRunPartnerGroupAccess | undefined {
+  if (auth.scope !== 'partner' || !auth.partnerId) return undefined;
+  if (!canManagePartnerWidePolicies(auth)) return { kind: 'denied', error: PARTNER_GROUP_SCRIPT_RUN_SELECTED_ACCESS_ERROR };
+  if (permissions?.allowedSiteIds) return { kind: 'denied', error: PARTNER_GROUP_SCRIPT_RUN_SITE_LIST_ERROR };
+  return { kind: 'allowed', partnerId: auth.partnerId };
+}
+
 export type ScriptRunTargetFailureCode = 'GROUP_NOT_FOUND' | 'NO_TARGETS' | 'TOO_MANY_TARGETS' | ReturnType<typeof partnerGroupTargetRefusal>['code'];
 
 export type ResolveScriptRunTargetsResult =
-  | { ok: true; deviceIds: string[]; warnings: string[]; resolvedGroups: ResolvedScriptRunGroup[] }
+  | {
+      ok: true;
+      deviceIds: string[];
+      warnings: string[];
+      resolvedGroups: ResolvedScriptRunGroup[];
+      /** Only when a partner group is in the target: the run's device ids per organization. */
+      devicesByOrg?: Record<string, string[]>;
+    }
   | {
       ok: false;
-      status: 400 | 404;
+      status: 400 | 403 | 404;
       error: string;
       code: ScriptRunTargetFailureCode;
       groupIds?: string[];
@@ -68,64 +132,125 @@ function groupSiteAllowed(siteId: string | null, permissions: UserPermissions | 
   return typeof siteId === 'string' && canAccessSite(permissions, siteId);
 }
 
+function groupNotFound(groupIds: string[]): Extract<ResolveScriptRunTargetsResult, { ok: false }> {
+  return {
+    ok: false,
+    status: 404,
+    code: 'GROUP_NOT_FOUND',
+    error: `Device group(s) not found or not accessible: ${groupIds.join(', ')}`,
+    groupIds,
+  };
+}
+
+function partnerGroupRefusal(
+  groupIds: string[],
+  access: ScriptRunPartnerGroupAccess | undefined,
+): Extract<ResolveScriptRunTargetsResult, { ok: false }> {
+  const refusal = partnerGroupTargetRefusal(groupIds);
+  return access?.kind === 'denied'
+    ? { ok: false, status: 403, ...refusal, error: access.error }
+    : { ok: false, status: 400, ...refusal };
+}
+
 export async function resolveScriptRunTargets(input: {
   auth: Pick<ScriptExecutionAuth, 'canAccessOrg'>;
   permissions: UserPermissions | undefined;
   target: ScriptRunGroupTarget;
+  /** Only `POST /scripts/:id/execute` passes this (`scriptRunPartnerGroupAccess`). */
+  partnerGroups?: ScriptRunPartnerGroupAccess;
 }): Promise<ResolveScriptRunTargetsResult> {
   const { auth, permissions } = input;
-  const requestedIds = [...new Set(input.target.groupIds)];
-  // Org-session RLS cannot see partner groups; classify supplied ids before
-  // the caller-scoped lookup so unsupported targets get the specific refusal.
-  const requestedPartnerGroupIds = await findPartnerOwnedGroupIds(requestedIds);
-  if (requestedPartnerGroupIds.length > 0) {
-    return { ok: false, status: 400, ...partnerGroupTargetRefusal(requestedPartnerGroupIds) };
+  const partner = input.partnerGroups?.kind === 'allowed' ? input.partnerGroups : undefined;
+  // For the partner path, lowercase, as the database returns ids, so the owner
+  // check and every comparison below match.
+  const requestedIds = [...new Set(partner
+    ? input.target.groupIds.map((groupId) => groupId.toLowerCase())
+    : input.target.groupIds)];
+
+  // The caller's own partner's groups, read only for that partner. Without the
+  // option, classify supplied ids before the caller-scoped lookup: org-session
+  // RLS cannot see partner groups, and they get the specific refusal.
+  let ownPartnerGroupIds = new Set<string>();
+  if (partner) {
+    ownPartnerGroupIds = await readOwnPartnerGroupIds(partner.partnerId, requestedIds);
+  } else {
+    const requestedPartnerGroupIds = await findPartnerOwnedGroupIds(requestedIds);
+    if (requestedPartnerGroupIds.length > 0) return partnerGroupRefusal(requestedPartnerGroupIds, input.partnerGroups);
   }
 
-  const groupRows = requestedIds.length > 0
+  const orgCandidateIds = requestedIds.filter((groupId) =>
+    !ownPartnerGroupIds.has(groupId) && (!partner || PG_UUID_REGEX.test(groupId)));
+  const groupRows = orgCandidateIds.length > 0
     ? await db
       .select({ id: deviceGroups.id, orgId: deviceGroups.orgId, siteId: deviceGroups.siteId })
       .from(deviceGroups)
-      .where(inArray(deviceGroups.id, requestedIds))
+      .where(inArray(deviceGroups.id, orgCandidateIds))
     : [];
-  const partnerGroupIds = groupRows.filter((row) => row.orgId === null).map((row) => row.id);
-  if (partnerGroupIds.length > 0) {
-    return { ok: false, status: 400, ...partnerGroupTargetRefusal(partnerGroupIds) };
+  if (!partner) {
+    const partnerGroupIds = groupRows.filter((row) => row.orgId === null).map((row) => row.id);
+    if (partnerGroupIds.length > 0) return partnerGroupRefusal(partnerGroupIds, input.partnerGroups);
   }
+  // With the option, a group with no organization here is not the caller's
+  // partner's (the owner check did not return it): not found, like an unknown id.
   const orgGroups = groupRows.filter((row): row is typeof row & { orgId: string } => row.orgId !== null);
   const groupsById = new Map(orgGroups.map((row) => [row.id, row]));
 
   const unusable = requestedIds.filter((groupId) => {
+    if (ownPartnerGroupIds.has(groupId)) return false;
     const group = groupsById.get(groupId);
     return !group || !auth.canAccessOrg(group.orgId) || !groupSiteAllowed(group.siteId, permissions);
   });
-  if (unusable.length > 0 || requestedIds.length === 0) {
-    return {
-      ok: false,
-      status: 404,
-      code: 'GROUP_NOT_FOUND',
-      error: `Device group(s) not found or not accessible: ${unusable.join(', ')}`,
-      groupIds: unusable,
-    };
-  }
+  if (unusable.length > 0 || requestedIds.length === 0) return groupNotFound(unusable);
 
-  const groups = requestedIds.map((groupId) => groupsById.get(groupId)!);
+  const groups: { id: string; orgId: string | null }[] = requestedIds.map((groupId) =>
+    ownPartnerGroupIds.has(groupId) ? { id: groupId, orgId: null } : groupsById.get(groupId)!);
+
+  const resolved = new Set<string>();
+  const warnings: string[] = [];
+  const refusedIds = new Set<string>();
+  /** Each resolved device's organization; filled only when a partner group is in the target. */
+  const orgByDevice = new Map<string, string>();
+  const partnerMembershipRows: { groupId: string; deviceId: string }[] = [];
+
+  // The caller's partner's groups: the unchanged gate, then stored members in
+  // the partner's organizations the caller can access.
+  const partnerGroupIds = groups.filter((group) => group.orgId === null).map((group) => group.id);
+  if (partner && partnerGroupIds.length > 0) {
+    const judged = await judgePartnerGroupTargets(partner.partnerId, partnerGroupIds);
+    if (judged.missing.length > 0) return groupNotFound(judged.missing.map((group) => group.id));
+    for (const group of judged.refused) refusedIds.add(group.id);
+    warnings.push(...warningsForRefusedExecutionGroups(judged.refused));
+    if (judged.allowedGroupIds.length > 0) {
+      const ownerOrgIds = (await readPartnerOwnerOrgIds(partner.partnerId)).filter((orgId) => auth.canAccessOrg(orgId));
+      const members = await readPartnerGroupMembers({
+        partnerId: partner.partnerId,
+        groupIds: judged.allowedGroupIds,
+        ownerOrgIds,
+      });
+      for (const member of members) {
+        resolved.add(member.deviceId);
+        orgByDevice.set(member.deviceId, member.orgId);
+        partnerMembershipRows.push({ groupId: member.groupId, deviceId: member.deviceId });
+      }
+    }
+  }
 
   // Per owning org, so the shared resolver's org predicate always applies. Its
   // verdicts (one per requested group) also decide the summary below.
   const idsByOrg = new Map<string, string[]>();
   for (const group of groups) {
+    if (group.orgId === null) continue;
     idsByOrg.set(group.orgId, [...(idsByOrg.get(group.orgId) ?? []), group.id]);
   }
-  const resolved = new Set<string>();
-  const warnings: string[] = [];
-  const refusedIds = new Set<string>();
   for (const [orgId, groupIds] of idsByOrg) {
     const result = await resolveDeploymentTargetsWithWarnings({
       orgId,
       targetConfig: { type: 'groups', groupIds },
     });
-    for (const deviceId of result.deviceIds) resolved.add(deviceId);
+    for (const deviceId of result.deviceIds) {
+      resolved.add(deviceId);
+      orgByDevice.set(deviceId, orgId);
+    }
     for (const group of result.refusedGroups) refusedIds.add(group.id);
     warnings.push(...result.warnings);
   }
@@ -154,14 +279,20 @@ export async function resolveScriptRunTargets(input: {
 
   // Which resolved device came from which group — for the counts shown to the
   // caller only. Intersected with the resolver's output, so a membership row
-  // the org-scoped resolver dropped can never inflate a count.
-  const allowedGroupIds = groups.filter((group) => !refusedIds.has(group.id)).map((group) => group.id);
-  const membershipRows = allowedGroupIds.length > 0
-    ? await db
-      .select({ groupId: deviceGroupMemberships.groupId, deviceId: deviceGroupMemberships.deviceId })
-      .from(deviceGroupMemberships)
-      .where(inArray(deviceGroupMemberships.groupId, allowedGroupIds))
-    : [];
+  // the org-scoped resolver dropped can never inflate a count. A partner
+  // group's rows are the ones its member read returned.
+  const allowedOrgGroupIds = groups
+    .filter((group) => group.orgId !== null && !refusedIds.has(group.id))
+    .map((group) => group.id);
+  const membershipRows = [
+    ...(allowedOrgGroupIds.length > 0
+      ? await db
+        .select({ groupId: deviceGroupMemberships.groupId, deviceId: deviceGroupMemberships.deviceId })
+        .from(deviceGroupMemberships)
+        .where(inArray(deviceGroupMemberships.groupId, allowedOrgGroupIds))
+      : []),
+    ...partnerMembershipRows,
+  ];
 
   let finalIds = [...resolved];
   if (permissions?.allowedSiteIds) {
@@ -217,5 +348,12 @@ export async function resolveScriptRunTargets(input: {
     };
   }
 
-  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups };
+  if (partnerGroupIds.length === 0) return { ok: true, deviceIds: finalIds, warnings, resolvedGroups };
+
+  const devicesByOrg: Record<string, string[]> = {};
+  for (const deviceId of finalIds) {
+    const orgId = orgByDevice.get(deviceId)!;
+    (devicesByOrg[orgId] ??= []).push(deviceId);
+  }
+  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, devicesByOrg };
 }

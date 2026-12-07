@@ -66,8 +66,9 @@ describe('device group target judging', () => {
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
       // The groups an automation's or a flow step's condition array names.
       'apps/api/src/services/automationRuntimeConditionGroups.ts': ['group'],
-      // A partner-wide automation's partner groups: one scan per resolution, every owner org.
-      'apps/api/src/services/automationRuntimePartnerGroups.ts': ['group+scan'],
+      // A partner's own groups as an execution target (a partner-wide automation's
+      // groups target, a partner user's script run): one scan per resolution, every owner org.
+      'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
     });
   });
 
