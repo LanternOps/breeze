@@ -28,6 +28,7 @@ import { writeRouteAudit } from '../services/auditEvents';
 import { executeScriptOnDevices } from '../services/scriptExecution';
 import {
   resolveScriptRunTargets,
+  scriptRunPartnerGroupAccess,
   type ResolvedScriptRunGroup,
   type ScriptRunTargetFailureCode,
 } from '../services/scriptRunTargets';
@@ -1327,18 +1328,26 @@ scriptRoutes.post(
     // is an ordinary explicit-device run: the admission pipeline below applies
     // org access, the site allowlist, OS, maintenance and decommission checks
     // per device exactly as it does for `deviceIds`.
+    //
+    // #13193 — only this route passes `partnerGroups`: a partner user with
+    // access to every organization and no site list may target groups of
+    // their own partner (any other partner user is told what they lack). Such
+    // a run spans organizations, so it is audited once per organization.
     let groupRun: {
       target: NonNullable<typeof data.target>;
       warnings: string[];
       resolvedGroups: ResolvedScriptRunGroup[];
+      devicesByOrg?: Record<string, string[]>;
     } | null = null;
     let deviceIds: string[];
     if (data.target) {
       const target = data.target;
+      const partnerGroups = scriptRunPartnerGroupAccess(auth, permissions);
       const resolution = await withAuthDbAccessContext(auth, () => resolveScriptRunTargets({
         auth,
         permissions,
         target,
+        partnerGroups,
       }));
       if (!resolution.ok) {
         auditScriptGroupTarget(c, {
@@ -1360,7 +1369,12 @@ scriptRoutes.post(
           ...(resolution.warnings?.length ? { warnings: resolution.warnings } : {}),
         }, resolution.status);
       }
-      groupRun = { target, warnings: resolution.warnings, resolvedGroups: resolution.resolvedGroups };
+      groupRun = {
+        target,
+        warnings: resolution.warnings,
+        resolvedGroups: resolution.resolvedGroups,
+        ...(resolution.devicesByOrg ? { devicesByOrg: resolution.devicesByOrg } : {}),
+      };
       deviceIds = resolution.deviceIds;
     } else {
       // The schema's exactly-one-of refine guarantees deviceIds here.
@@ -1400,44 +1414,63 @@ scriptRoutes.post(
       return c.json({ error: result.error }, result.status);
     }
 
-    const anyAdmitted = result.admission.targets.some((target) => target.admission === 'admitted');
+    const isAdmitted = (target: { admission: string }) => target.admission === 'admitted';
+    const anyAdmitted = result.admission.targets.some(isAdmitted);
+    // #13193 — a partner-group run is recorded in each organization it ran
+    // in: that organization's devices, targets and batches, all under the one
+    // admission requestId. Any other run keeps its single record.
+    const auditScopes = groupRun?.devicesByOrg
+      ? Object.entries(groupRun.devicesByOrg).map(([orgId, orgDeviceIds]) => {
+        const inOrg = new Set(orgDeviceIds);
+        return {
+          orgId: orgId as string | null,
+          deviceIds: orgDeviceIds,
+          targets: result.admission.targets.filter((target) => inOrg.has(target.requestedDeviceId)),
+        };
+      })
+      : [{ orgId: result.auditOrgId, deviceIds, targets: result.admission.targets }];
+
     if (groupRun) {
-      auditScriptGroupTarget(c, {
-        scriptId,
-        scriptName: result.script.name,
-        orgId: result.auditOrgId,
-        target: groupRun.target,
-        resolvedGroups: groupRun.resolvedGroups,
-        deviceIds,
-        count: deviceIds.length,
-        outcome: anyAdmitted ? 'admitted' : 'none_admitted',
-        requestId: result.admission.requestId,
-      });
+      for (const scope of auditScopes) {
+        auditScriptGroupTarget(c, {
+          scriptId,
+          scriptName: result.script.name,
+          orgId: scope.orgId,
+          target: groupRun.target,
+          resolvedGroups: groupRun.resolvedGroups,
+          deviceIds: scope.deviceIds,
+          count: scope.deviceIds.length,
+          outcome: scope.targets.some(isAdmitted) ? 'admitted' : 'none_admitted',
+          requestId: result.admission.requestId,
+        });
+      }
     }
 
     if (anyAdmitted) {
-      const batchIds = [...new Set(
-        result.admission.targets.flatMap((target) => target.batchId ? [target.batchId] : []),
-      )];
-      writeRouteAudit(c, {
-        orgId: result.auditOrgId,
-        action: 'script.execute',
-        resourceType: 'script',
-        resourceId: result.script.id,
-        resourceName: result.script.name,
-        details: {
-          requestId: result.admission.requestId,
-          admissionStatus: result.admission.status,
-          targets: result.admission.targets,
-          batchIds,
-          triggerType: result.triggerType,
-          runAs: result.runAs,
-          // Keys only. Caller-supplied values must never enter the audit row.
-          ignoredParameterKeys: result.ignoredParameters,
-          // #8598 — only on group-target runs; a deviceIds run's row is unchanged.
-          ...(groupRun ? { target: groupRun.target, resolvedGroups: groupRun.resolvedGroups } : {}),
-        }
-      });
+      for (const scope of auditScopes) {
+        const batchIds = [...new Set(
+          scope.targets.flatMap((target) => target.batchId ? [target.batchId] : []),
+        )];
+        writeRouteAudit(c, {
+          orgId: scope.orgId,
+          action: 'script.execute',
+          resourceType: 'script',
+          resourceId: result.script.id,
+          resourceName: result.script.name,
+          details: {
+            requestId: result.admission.requestId,
+            admissionStatus: result.admission.status,
+            targets: scope.targets,
+            batchIds,
+            triggerType: result.triggerType,
+            runAs: result.runAs,
+            // Keys only. Caller-supplied values must never enter the audit row.
+            ignoredParameterKeys: result.ignoredParameters,
+            // #8598 — only on group-target runs; a deviceIds run's row is unchanged.
+            ...(groupRun ? { target: groupRun.target, resolvedGroups: groupRun.resolvedGroups } : {}),
+          }
+        });
+      }
     }
 
     // Additive, and only on group-target runs: a deviceIds response is unchanged.
@@ -1445,6 +1478,12 @@ scriptRoutes.post(
   }
 );
 
+/**
+ * The one organization every resolved group belongs to, else null. A request
+ * naming a partner group (no organization) gets null: its rejected-request row
+ * has no organization and the audit writer attributes it to the caller's
+ * partner.
+ */
 function singleOrgId(groups: ResolvedScriptRunGroup[] | undefined): string | null {
   const orgIds = new Set((groups ?? []).map((group) => group.orgId));
   return orgIds.size === 1 ? [...orgIds][0]! : null;
@@ -1457,6 +1496,8 @@ function singleOrgId(groups: ResolvedScriptRunGroup[] | undefined): string | nul
  * which groups were asked for. This row is written for EVERY group-target
  * request that reaches resolution, admitted or not. `deviceIds` is the set
  * resolved for this run, so the record survives later membership changes.
+ * A partner-group run that reached admission writes one row per organization
+ * (#13193), each with that organization's devices.
  */
 function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input: {
   scriptId: string;
