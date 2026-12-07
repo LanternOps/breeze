@@ -1211,8 +1211,8 @@ export async function resolveAutomationTargetsDetailed(
 ): Promise<AutomationTargetResolution> {
   if (isDeploymentTargetConfig(automation.conditions) && automation.conditions.type === 'groups') {
     if (!automation.orgId) {
-      // Groups of the automation's own partner only, per owner org from
-      // stored membership (`automationRuntimePartnerGroups.ts`).
+      // Groups of the automation's own partner only, across its owner orgs
+      // from stored membership (`automationRuntimePartnerGroups.ts`).
       if (!automation.partnerId) {
         return { deviceIds: [], warnings: [], problems: [PARTNER_WIDE_GROUP_TARGET_PROBLEM] };
       }

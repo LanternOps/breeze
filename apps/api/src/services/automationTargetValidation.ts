@@ -14,7 +14,7 @@
  * naming an organization's group: such an id lives in exactly one org, so the
  * target would silently match one org of the many the automation fans out to.
  * They may name groups of their own partner (`org_id` NULL, `partner_id` the
- * automation's), which the runtime resolves per owner org from stored
+ * automation's), which the runtime resolves across its owner orgs from stored
  * membership. Any other id (another partner's group, or one that does not
  * exist) answers `PARTNER_GROUP_TARGET_UNSUPPORTED`. `all` and `filter` fan
  * out per org and stay allowed.

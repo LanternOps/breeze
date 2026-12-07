@@ -1,6 +1,6 @@
 /**
  * A partner-wide automation's `groups` target: groups of its own partner,
- * resolved per owner organization from stored membership.
+ * resolved across its owner organizations from stored membership.
  *
  * Order, each step before the next:
  *  1. Owner check. Every requested id must name a group with no owning
@@ -23,9 +23,10 @@
  *     (`configPolicyAssignmentDevices.ts`): a customer organization's audit
  *     log never carries a partner group's refused fields, and a partner with
  *     many organizations writes one row, not one per organization.
- *  3. Members, organization by organization: the stored
- *     `device_group_memberships` rows of the accepted groups in that
- *     organization, whose group owner matches the membership's organization
+ *  3. Members, in one query for all owner organizations (sent in chunks of
+ *     1,000 organization ids): the stored `device_group_memberships` rows of
+ *     the accepted groups whose organization is an owner organization, whose
+ *     group owner matches the membership's organization
  *     (`groupOwnerMatchesMembershipOrg`) and whose device still sits in it. A
  *     device that moved to an organization of another partner drops out. Rules
  *     are not evaluated here.
@@ -50,6 +51,9 @@ import {
 const REFUSED_GROUP_AUDIT_ACTION = 'device_group.execution_target_refused_agent_reported_fields';
 
 const NO_MEMBERS_WARNING = 'The target device group(s) currently have no members; nothing to run';
+
+/** Owner organizations per membership query. */
+const OWNER_ORG_CHUNK = 1_000;
 
 export interface PartnerGroupTargetResolution {
   deviceIds: string[];
@@ -107,10 +111,10 @@ export async function resolvePartnerAutomationGroupTargets(input: {
   const warnings = warningsForRefusedExecutionGroups(refused);
   if (problems.length > 0) return { deviceIds: [], warnings, problems };
 
-  // 3. Stored members, organization by organization.
+  // 3. Stored members of every owner organization, one query per chunk of organizations.
   const ownerOrgIds = await input.loadOwnerOrgIds();
   const merged = new Set<string>();
-  for (const orgId of ownerOrgIds) {
+  for (let start = 0; start < ownerOrgIds.length; start += OWNER_ORG_CHUNK) {
     const members = await db
       .select({ deviceId: deviceGroupMemberships.deviceId })
       .from(deviceGroupMemberships)
@@ -118,7 +122,7 @@ export async function resolvePartnerAutomationGroupTargets(input: {
       .innerJoin(devices, and(eq(deviceGroupMemberships.deviceId, devices.id), eq(devices.orgId, deviceGroupMemberships.orgId)))
       .where(and(
         inArray(deviceGroupMemberships.groupId, judged.allowedGroupIds),
-        eq(deviceGroupMemberships.orgId, orgId),
+        inArray(deviceGroupMemberships.orgId, ownerOrgIds.slice(start, start + OWNER_ORG_CHUNK)),
         isNull(deviceGroups.orgId),
         eq(deviceGroups.partnerId, partnerId),
         // The owner orgs already leave the holding org out; kept explicit per selector.
