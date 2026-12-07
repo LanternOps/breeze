@@ -971,7 +971,21 @@
         "accountUnknown": "Uma conta do sistema operacional, confirmada pelo agente do Breeze.",
         "notLinked": "Não vinculada a um contato.",
         "contactHint": "Melhor forma de contato: {{hint}}",
-        "blocking": "Impedido de trabalhar"
+        "blocking": "Impedido de trabalhar",
+        "conversation": {
+          "open": "Ver a conversa com o assistente",
+          "title": "Conversa com o assistente",
+          "provenance": "Escrita pelo usuário final e pelo assistente no dispositivo.",
+          "scope": "Mostra a conversa até o momento em que a solicitação foi enviada.",
+          "loading": "Carregando a conversa…",
+          "empty": "Esta conversa não tem mensagens.",
+          "truncated": "Mostrando as mensagens mais recentes.",
+          "shortened": "Mensagens longas são encurtadas.",
+          "notAvailable": "Esta conversa não está disponível.",
+          "failed": "Não foi possível carregar a conversa.",
+          "roleUser": "Usuário final",
+          "roleAssistant": "Assistente"
+        }
       }
     },
     "endpoint": {

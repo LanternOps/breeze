@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -8,6 +8,7 @@ import { CallerVerificationEntry } from '../callerVerification/CallerVerificatio
 import { TicketVerificationBadge } from '../callerVerification/TicketVerificationBadge';
 import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
+import TicketAssistConversation from './TicketAssistConversation';
 import type { TicketAssistInfo, TicketDetail } from './ticketConfig';
 import type { UserOption } from './ticketWorkbenchTypes';
 
@@ -52,6 +53,18 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
   const [reqSel, setReqSel] = useState('');
   const [reqName, setReqName] = useState('');
   const [reqEmail, setReqEmail] = useState('');
+  // The assistant conversation drawer (#13240 W07). Focus goes back to the
+  // link on close even where a click does not focus a button (Safari).
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const conversationLinkRef = useRef<HTMLButtonElement>(null);
+  const conversationWasOpen = useRef(false);
+  useEffect(() => {
+    if (conversationOpen) conversationWasOpen.current = true;
+    else if (conversationWasOpen.current) {
+      conversationWasOpen.current = false;
+      conversationLinkRef.current?.focus();
+    }
+  }, [conversationOpen]);
 
   // Requester options track the ticket's org (a portal user is org-scoped).
   // Failure degrades the editor to free-text only.
@@ -220,6 +233,20 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
             <p className="break-words [overflow-wrap:anywhere]" data-testid="ticket-requester-assist-contact-hint">
               {t('ticketFocus.requester.assist.contactHint', { hint: isolate(ticket.assist.contactHint.trim()) })}
             </p>
+          )}
+          {ticket.assist.hasConversation && (
+            <>
+              <button
+                ref={conversationLinkRef}
+                type="button"
+                onClick={() => setConversationOpen(true)}
+                className="text-left font-medium text-primary hover:underline"
+                data-testid="ticket-requester-assist-conversation"
+              >
+                {t('ticketFocus.requester.assist.conversation.open')}
+              </button>
+              <TicketAssistConversation ticketId={ticket.id} open={conversationOpen} onClose={() => setConversationOpen(false)} />
+            </>
           )}
           {/* Wants a person is the focus header's chip (#13240 W07), not repeated here. */}
           {ticket.assist.blocking && (

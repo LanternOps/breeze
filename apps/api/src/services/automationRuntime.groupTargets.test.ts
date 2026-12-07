@@ -179,12 +179,17 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
     expect(r.warnings).toEqual([`Device group ${G1} was excluded`]);
   });
 
-  it('fails a stored partner-wide groups target without resolving anything', async () => {
+  it('fails a stored partner-wide target naming an organization group on the owner check, reading nothing else', async () => {
+    // The owner check selects only the partner's own groups: an organization group returns no row.
+    queueSelects([]);
+
     const r = await resolveAutomationTargetsDetailed(automation({ orgId: null, partnerId: 'partner-1' }));
 
     expect(r.deviceIds).toEqual([]);
-    expect(r.problems.join(' ')).toMatch(/not supported on partner-wide/);
-    expect(selectMock).not.toHaveBeenCalled();
+    expect(r.problems).toEqual([expect.stringMatching(/not supported on partner-wide/)]);
+    expect(r.problems[0]).toContain(G1);
+    // The owner check is the only read: no owner orgs, no gate, no memberships.
+    expect(selectMock).toHaveBeenCalledTimes(1);
     expect(resolveWithWarningsMock).not.toHaveBeenCalled();
   });
 
@@ -218,7 +223,9 @@ describe('createAutomationRunRecord — fail-visible group targets', () => {
     expect(publishEventMock).not.toHaveBeenCalled();
   });
 
-  it('fails a stored partner-wide groups automation visibly', async () => {
+  it('fails a stored partner-wide groups automation naming an organization group visibly', async () => {
+    // The owner check selects only the partner's own groups: an organization group returns no row.
+    queueSelects([]);
     queueAdmissionSelects();
 
     await createAutomationRunRecord({

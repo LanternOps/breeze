@@ -969,6 +969,7 @@
       "automation.create": "Automazione creata",
       "automation.update": "Automazione aggiornata",
       "automation.delete": "Automazione eliminata",
+      "ticket.assist_conversation.view": "Aperta la conversazione con l’assistente",
       "unifi.controller.register": "Controller UniFi registrato",
       "unifi.controller.remove": "Controller UniFi rimosso",
       "unifi.site.map": "Sito UniFi associato",

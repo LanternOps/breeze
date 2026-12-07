@@ -1043,12 +1043,91 @@
   outline-offset: 2px;
 }
 
+/* ---- Assistant: request proposal card (#13240 W07) ---- */
+.ws-proposal {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  color: var(--ws-ink);
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border-subtle);
+  border-inline-start: 3px solid var(--ws-accent);
+  border-radius: var(--ws-radius-surface);
+  overflow-wrap: anywhere;
+}
+
+/* The model's words: a tinted, bordered block of their own. */
+.ws-proposal-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--ws-canvas);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-control);
+}
+
+.ws-proposal-subject {
+  margin: 0;
+  font-size: var(--ws-text-13);
+  font-weight: 600;
+}
+
+.ws-proposal-summary {
+  margin: 0;
+  font-size: var(--ws-text-13);
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.ws-proposal-note,
+.ws-proposal-over {
+  margin: 0;
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+}
+
+.ws-proposal-over {
+  color: var(--ws-danger);
+}
+
+.ws-proposal .ws-request-actions {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.ws-proposal .ws-button-ghost:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ws-proposal-sent {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.ws-proposal-sent-line {
+  margin: 0;
+  font-size: var(--ws-text-13);
+}
+
 @media (forced-colors: active) {
   .ws-tab-badge,
   .ws-request-state,
   .ws-request-msg,
   .ws-request-seg,
-  .ws-request-error {
+  .ws-request-error,
+  .ws-proposal,
+  .ws-proposal-quote {
     border: 1px solid CanvasText;
   }
   .ws-request-seg-item input:checked + span {

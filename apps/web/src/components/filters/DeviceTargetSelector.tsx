@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Monitor, Users, Filter as FilterIcon, Globe } from 'lucide-react';
+import { Monitor, Users, Filter as FilterIcon, Globe, Save } from 'lucide-react';
 import type { FilterConditionGroup, DeploymentTargetConfig, DeploymentTargetType } from '@breeze/shared';
 import { FilterBuilder, DEFAULT_FILTER_FIELDS } from './FilterBuilder';
 import { FilterPreview } from './FilterPreview';
@@ -10,6 +10,7 @@ import { asList } from '@/lib/asList';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 import { executionRefusedFieldsUsed } from '@/lib/executionRefusedFields';
+import { DeviceGroupFormDialog } from '../devices/DeviceGroupFormDialog';
 
 type TargetMode = 'all' | 'manual' | 'groups' | 'filter';
 
@@ -43,7 +44,6 @@ export interface DeviceTargetSelectorProps {
   groups?: GroupOption[];
   devices?: ProvidedDeviceOption[];
   showPreview?: boolean;
-  showSavedFilters?: boolean;
   requireCompleteSet?: boolean;
   /** Scopes the device options AND the self-fetched group list to one org. */
   orgId?: string;
@@ -102,7 +102,6 @@ export function DeviceTargetSelector({
   groups: propGroups,
   devices: propDevices,
   showPreview = true,
-  showSavedFilters = true,
   requireCompleteSet = false,
   orgId,
   siteId,
@@ -116,8 +115,10 @@ export function DeviceTargetSelector({
   const [activeMode, setActiveMode] = useState<TargetMode>(modeFromTargetType(value.type));
   const [deviceSearch, setDeviceSearch] = useState('');
   const [groups, setGroups] = useState<GroupOption[]>(propGroups ?? []);
-  const [savedFilters, setSavedFilters] = useState<Array<{ id: string; name: string; conditions: FilterConditionGroup }>>([]);
-  const [selectedSavedFilterId, setSelectedSavedFilterId] = useState('');
+  const [saveAsGroupOpen, setSaveAsGroupOpen] = useState(false);
+  // A group saved from the filter that this picker refuses as a target: the
+  // target stays on the filter and the reason is shown here.
+  const [refusedSavedGroup, setRefusedSavedGroup] = useState<{ name: string; fields: string[] } | null>(null);
 
   const filterConditions = value.filter ?? EMPTY_FILTER;
   const { preview, loading: previewLoading, error: previewError, refresh } = useFilterPreview(
@@ -189,19 +190,9 @@ export function DeviceTargetSelector({
     if (activeMode !== 'manual') onCanSubmitChange?.(true);
   }, [activeMode, onCanSubmitChange]);
 
-  useEffect(() => {
-    if (showSavedFilters) {
-      fetchWithAuth('/filters').then(async (res) => {
-        if (res.ok) {
-          const data = await res.json();
-          setSavedFilters(data.data ?? data.filters ?? []);
-        }
-      }).catch(() => {});
-    }
-  }, [showSavedFilters]);
-
   const handleModeChange = (mode: TargetMode) => {
     setActiveMode(mode);
+    setRefusedSavedGroup(null);
     const type = targetTypeFromMode(mode);
     onChange({
       type,
@@ -211,10 +202,14 @@ export function DeviceTargetSelector({
     });
   };
 
+  /** The fields that make the picker refuse this group as a target (none when it accepts it). */
+  const refusedFieldsFor = (group: Pick<GroupOption, 'filterFieldsUsed'>): string[] =>
+    flagRefusedGroups ? executionRefusedFieldsUsed(group.filterFieldsUsed) : [];
+
   const handleGroupToggle = (groupId: string, checked: boolean) => {
-    if (checked && flagRefusedGroups) {
+    if (checked) {
       const group = groups.find((g) => g.id === groupId);
-      if (group && executionRefusedFieldsUsed(group.filterFieldsUsed).length > 0) return;
+      if (group && refusedFieldsFor(group).length > 0) return;
     }
     const current = new Set(value.groupIds ?? []);
     if (checked) current.add(groupId); else current.delete(groupId);
@@ -222,17 +217,41 @@ export function DeviceTargetSelector({
   };
 
   const handleFilterChange = (conditions: FilterConditionGroup) => {
-    setSelectedSavedFilterId('');
     onChange({ ...value, type: 'filter', filter: conditions });
   };
 
-  const handleSavedFilterSelect = (filterId: string) => {
-    setSelectedSavedFilterId(filterId);
-    if (!filterId) return;
-    const filter = savedFilters.find(f => f.id === filterId);
-    if (filter) {
-      onChange({ ...value, type: 'filter', filter: filter.conditions });
+  // Save as group: the filter becomes a device group and the target refers to
+  // it, so the set is the one every other feature targeting the group sees.
+  // Offered only where this picker accepts group targets.
+  const canSaveAsGroup = modes.includes('groups');
+  const filterHasValue = filterHasConditionValue(filterConditions);
+
+  const handleGroupSaved = (group: {
+    id: string;
+    name?: string;
+    type?: 'static' | 'dynamic';
+    filterFieldsUsed?: string[];
+    deviceCount?: number;
+  }) => {
+    setSaveAsGroupOpen(false);
+    const option: GroupOption = {
+      id: group.id,
+      name: group.name ?? group.id,
+      type: group.type,
+      filterFieldsUsed: group.filterFieldsUsed,
+      deviceCount: group.deviceCount,
+    };
+    setGroups((current) => current.some((g) => g.id === group.id) ? current : [...current, option]);
+    // Switching to a group this picker would refuse by hand would leave a
+    // target every run refuses: keep the filter and say why.
+    const refusedFields = refusedFieldsFor(option);
+    if (refusedFields.length > 0) {
+      setRefusedSavedGroup({ name: option.name, fields: refusedFields });
+      return;
     }
+    setRefusedSavedGroup(null);
+    setActiveMode('groups');
+    onChange({ type: 'groups', groupIds: [group.id] });
   };
 
   return (
@@ -304,7 +323,7 @@ export function DeviceTargetSelector({
               ) : (
                 groups.map(group => {
                   const checked = value.groupIds?.includes(group.id) ?? false;
-                  const refusedFields = flagRefusedGroups ? executionRefusedFieldsUsed(group.filterFieldsUsed) : [];
+                  const refusedFields = refusedFieldsFor(group);
                   // A group that is already selected stays toggleable so it can be removed.
                   const disabled = refusedFields.length > 0 && !checked;
                   return (
@@ -353,22 +372,6 @@ export function DeviceTargetSelector({
 
         {activeMode === 'filter' && (
           <div className="space-y-4">
-            {showSavedFilters && savedFilters.length > 0 && (
-              <div className="flex items-center gap-2">
-                <label className="text-sm font-medium text-muted-foreground">{t('filters.targets.loadSaved')}</label>
-                <select
-                  value={selectedSavedFilterId}
-                  onChange={(e) => handleSavedFilterSelect(e.target.value)}
-                  className="h-8 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="">{t('filters.targets.select')}…</option>
-                  {savedFilters.map(f => (
-                    <option key={f.id} value={f.id}>{f.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <FilterBuilder
               value={filterConditions}
               onChange={handleFilterChange}
@@ -384,11 +387,62 @@ export function DeviceTargetSelector({
                 onRefresh={refresh}
               />
             )}
+
+            {refusedSavedGroup && (
+              <div
+                role="alert"
+                data-testid="target-saved-group-refused"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-500"
+              >
+                <p className="font-medium">
+                  {t('filters.targets.savedGroupNotSelected', { name: refusedSavedGroup.name })}
+                </p>
+                <p className="mt-1">{t('filters.targets.refusedGroup', { fields: refusedSavedGroup.fields.join(', ') })}</p>
+              </div>
+            )}
+
+            {canSaveAsGroup && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-testid="target-save-as-group"
+                  onClick={() => setSaveAsGroupOpen(true)}
+                  disabled={!filterHasValue}
+                  title={filterHasValue ? t('devices:deviceGroupMenu.saveAsGroupTitle') : t('devices:deviceGroupMenu.buildFilterFirst')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" />
+                  {t('devices:deviceGroupMenu.saveAsGroup')}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {saveAsGroupOpen && (
+        <DeviceGroupFormDialog
+          open
+          mode="create"
+          initialFilter={filterConditions}
+          // The picker's targets are organization groups (of the pinned org,
+          // when the caller pins one); a partner-wide group would be refused.
+          organizationOnly
+          ownerOrgId={orgId}
+          onClose={() => setSaveAsGroupOpen(false)}
+          onSaved={handleGroupSaved}
+        />
+      )}
     </div>
   );
+}
+
+/** Whether any condition, at any depth, has a value to match on. */
+function filterHasConditionValue(group: FilterConditionGroup): boolean {
+  return group.conditions.some((condition) =>
+    'conditions' in condition
+      ? filterHasConditionValue(condition)
+      : condition.value !== '' && condition.value !== null && condition.value !== undefined);
 }
 
 export default DeviceTargetSelector;

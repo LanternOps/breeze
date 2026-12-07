@@ -971,7 +971,21 @@
         "accountUnknown": "Ein Betriebssystemkonto, vom Breeze-Agent bestätigt.",
         "notLinked": "Mit keinem Kontakt verknüpft.",
         "contactHint": "Am besten erreichbar über: {{hint}}",
-        "blocking": "Kann nicht weiterarbeiten"
+        "blocking": "Kann nicht weiterarbeiten",
+        "conversation": {
+          "open": "Unterhaltung mit dem Assistenten ansehen",
+          "title": "Unterhaltung mit dem Assistenten",
+          "provenance": "Verfasst vom Endbenutzer und vom Assistenten auf dem Gerät.",
+          "scope": "Zeigt die Unterhaltung bis zum Absenden der Anfrage.",
+          "loading": "Unterhaltung wird geladen…",
+          "empty": "Diese Unterhaltung enthält keine Nachrichten.",
+          "truncated": "Es werden die neuesten Nachrichten angezeigt.",
+          "shortened": "Lange Nachrichten werden gekürzt.",
+          "notAvailable": "Diese Unterhaltung ist nicht verfügbar.",
+          "failed": "Die Unterhaltung konnte nicht geladen werden.",
+          "roleUser": "Endbenutzer",
+          "roleAssistant": "Assistent"
+        }
       }
     },
     "endpoint": {

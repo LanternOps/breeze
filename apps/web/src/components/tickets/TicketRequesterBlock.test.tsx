@@ -177,6 +177,24 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
     );
   });
 
+  it('offers the assistant conversation only when the request has one, and opens it in a drawer', async () => {
+    renderAssist(ASSIST);
+    expect(screen.queryByTestId('ticket-requester-assist-conversation')).toBeNull();
+    document.body.innerHTML = '';
+
+    fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('/assist-conversation')
+      ? res({ messages: [{ role: 'user', text: 'Printer offline', createdAt: '2026-12-07T10:00:01.000Z' }], truncated: false })
+      : res({ data: [] })));
+    renderAssist({ ...ASSIST, entryPoint: 'chat', hasConversation: true });
+    const link = screen.getByTestId('ticket-requester-assist-conversation');
+    expect(link).toHaveTextContent('View the assistant conversation');
+    expect(screen.queryByTestId('ticket-assist-conversation')).toBeNull();
+    fireEvent.click(link);
+    expect(await screen.findByTestId('ticket-assist-conversation')).toBeTruthy();
+    expect(await screen.findByText('Printer offline')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1/assist-conversation');
+  });
+
   it('renders requester-supplied text as text, never as markup or a link, and lets it wrap', () => {
     const hint = '<a href="https://evil.example">call me</a> ' + 'x'.repeat(200);
     renderAssist({ ...ASSIST, ownerDisplayName: '<b>dlopez</b>', contactHint: hint });

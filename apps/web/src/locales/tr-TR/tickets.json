@@ -971,7 +971,21 @@
         "accountUnknown": "Bir işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
         "notLinked": "Bir kişiyle ilişkilendirilmedi.",
         "contactHint": "En iyi ulaşma yolu: {{hint}}",
-        "blocking": "Çalışamıyor"
+        "blocking": "Çalışamıyor",
+        "conversation": {
+          "open": "Asistan görüşmesini görüntüle",
+          "title": "Asistan görüşmesi",
+          "provenance": "Cihazda son kullanıcı ve asistan tarafından yazıldı.",
+          "scope": "Görüşmeyi, talebin gönderildiği ana kadar gösterir.",
+          "loading": "Görüşme yükleniyor…",
+          "empty": "Bu görüşmede mesaj yok.",
+          "truncated": "En son mesajlar gösteriliyor.",
+          "shortened": "Uzun mesajlar kısaltılır.",
+          "notAvailable": "Bu görüşme kullanılamıyor.",
+          "failed": "Görüşme yüklenemedi.",
+          "roleUser": "Son kullanıcı",
+          "roleAssistant": "Asistan"
+        }
       }
     },
     "endpoint": {

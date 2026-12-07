@@ -41,7 +41,8 @@ const T2 = { id: 'aaaaaaaa-0000-4000-8000-000000000002', orgId: 'bbbbbbbb-0000-4
 const row = (over: Record<string, unknown> = {}) => ({
   ticketId: T1.id, orgId: T1.orgId, entryPoint: 'form', wantsPerson: true, blocking: false,
   ownerDisplayName: 'dlopez', contactHint: 'Teams, after 2pm', aiSessionId: null,
-  foldedIntoRequestId: null, deviceHostname: 'DANA-LT-042', ...over,
+  foldedIntoRequestId: null, deviceHostname: 'DANA-LT-042', originVisible: 'dev-origin',
+  conversationSessionId: null, ...over,
 });
 
 beforeEach(() => {
@@ -61,6 +62,10 @@ describe('loadAssistBlocks', () => {
     expect(sql).toMatch(/"assist_requests"\."ticket_id" in \(\$\d+, \$\d+\)/);
     expect(sql).toMatch(/"assist_requests"\."org_id" in \(\$\d+, \$\d+\)/);
     expect(sql).not.toContain('owner_key');
+    // The conversation link needs the linked session in the request's org and
+    // on its origin computer (the binding the conversation route serves).
+    expect(sql).toMatch(/left join "ai_sessions" on \("ai_sessions"\."id" = "assist_requests"\."ai_session_id" and "ai_sessions"\."org_id" = "assist_requests"\."org_id" and "ai_sessions"\."device_id" = "assist_requests"\."origin_device_id"\)/);
+    expect(sql).toMatch(/select .*"devices"\."id".*"ai_sessions"\."id"/);
     expect(sql).not.toContain('client_nonce');
     expect(params).toEqual(expect.arrayContaining([T1.id, T2.id, T1.orgId, T2.orgId]));
   });
@@ -84,7 +89,7 @@ describe('loadAssistBlocks', () => {
   });
 
   it('projects the public block and keeps the fold marker internal', async () => {
-    rowsQueue.push([row({ entryPoint: 'chat', aiSessionId: 'cccccccc-0000-4000-8000-000000000001', foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' })]);
+    rowsQueue.push([row({ entryPoint: 'chat', aiSessionId: 'cccccccc-0000-4000-8000-000000000001', conversationSessionId: 'cccccccc-0000-4000-8000-000000000001', foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' })]);
     const blocks = await loadAssistBlocks([T1, T2], {});
 
     expect(blocks.get(T1.id)).toEqual({
@@ -110,6 +115,16 @@ describe('loadAssistBlocks', () => {
 
     rowsQueue.push([row({ wantsPerson: false, foldedIntoRequestId: null })]);
     expect((await loadAssistBlocks([T1], {})).get(T1.id)?.block.wantsPerson).toBe(false);
+  });
+
+  it.each([
+    ['the caller cannot see the origin computer', { originVisible: null, deviceHostname: null }],
+    ['the origin computer is gone', { originVisible: null, deviceHostname: null }],
+    ['the linked session is not the origin computer\'s in this org', { conversationSessionId: null }],
+  ])('hasConversation is false when %s', async (_name, over) => {
+    rowsQueue.push([row({ entryPoint: 'chat', aiSessionId: 'cccccccc-0000-4000-8000-000000000001', conversationSessionId: 'cccccccc-0000-4000-8000-000000000001', ...over })]);
+    const blocks = await loadAssistBlocks([T1], {});
+    expect(blocks.get(T1.id)!.block.hasConversation).toBe(false);
   });
 
   it('ignores a row whose org differs from its ticket', async () => {

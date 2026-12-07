@@ -73,7 +73,6 @@
     "aiAgents": "AI Agents",
     "customFields": "Custom Fields",
     "variables": "Variables",
-    "savedFilters": "Saved Filters",
     "moreSettings": "More settings",
     "users": "Users",
     "roles": "Roles",
@@ -494,28 +493,6 @@
       "any": "Any (OR)",
       "remove": "Remove group"
     },
-    "saved": {
-      "title": "Saved Filters",
-      "edit": "Edit Filter",
-      "create": "Create Filter",
-      "new": "New Filter",
-      "nameRequired": "Name is required",
-      "namePlaceholder": "e.g., Windows Servers",
-      "description": "Description (optional)",
-      "descriptionPlaceholder": "Describe what this filter matches",
-      "conditions": "Conditions",
-      "saveChanges": "Save Changes",
-      "search": "Search filters…",
-      "noMatches": "No filters match your search",
-      "empty": "No saved filters yet. Create one to reuse across groups and deployments.",
-      "createFirst": "Create your first filter",
-      "created": "Created {{date}}",
-      "deleteConfirm": "Delete this filter?",
-      "duplicate": "Duplicate",
-      "saveFailed": "Couldn't save the filter",
-      "deleteFailed": "Couldn't delete the filter",
-      "ownerOrgHint": "Saved filters belong to one organization. Choose which one owns this filter."
-    },
     "targets": {
       "modes": {
         "all": "All Devices",
@@ -531,10 +508,9 @@
       "selectedGroups": "{{count}} groups selected",
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
-      "loadSaved": "Load saved filter:",
-      "select": "Select",
       "dynamic": "Dynamic",
-      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}})."
+      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}}).",
+      "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter."
     },
     "preview": {
       "title": "Matching Devices",

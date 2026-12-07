@@ -10,18 +10,30 @@
  * and an empty object `{}` — all of which the runtime already treats as "no
  * target config", and none of which carry an id to check.
  *
- * Partner-wide automations (orgId NULL) may not use `groups` or `devices`: a
- * group or device id lives in exactly one org, so such a target would silently
- * match one org of the many the automation fans out to. `all` and `filter`
- * fan out per org and stay allowed.
+ * Partner-wide automations (orgId NULL) may not use `devices`, or `groups`
+ * naming an organization's group: such an id lives in exactly one org, so the
+ * target would silently match one org of the many the automation fans out to.
+ * They may name groups of their own partner (`org_id` NULL, `partner_id` the
+ * automation's), which the runtime resolves across its owner orgs from stored
+ * membership. Any other id (another partner's group, or one that does not
+ * exist) answers `PARTNER_GROUP_TARGET_UNSUPPORTED`. `all` and `filter` fan
+ * out per org and stay allowed.
  *
- * Runs in the caller's DB context. A missing id and an id in another org get
- * the same message, so the response does not reveal whether it exists.
+ * Org-owned automations keep refusing partner groups.
+ *
+ * Runs in the caller's DB context, except the partner-group read, which is
+ * pinned to the automation's partner (`findPartnerOwnedGroupIdsOfPartner`). A
+ * missing id and an id of another org or partner get the same message, so the
+ * response does not reveal whether it exists.
  */
-import { inArray } from 'drizzle-orm';
-import { automationTargetConfigSchema } from '@breeze/shared';
+import { and, inArray, isNotNull } from 'drizzle-orm';
+import { ERROR_CODES, automationTargetConfigSchema } from '@breeze/shared';
 import { db } from '../db';
-import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
+import {
+  findPartnerOwnedGroupIds,
+  findPartnerOwnedGroupIdsOfPartner,
+  partnerGroupTargetRefusal,
+} from './deviceGroupOwnership';
 import { deviceGroups, devices } from '../db/schema';
 
 export type AutomationTargetValidationResult =
@@ -29,7 +41,45 @@ export type AutomationTargetValidationResult =
   | { ok: false; error: string; code: 'INVALID_TARGET' | ReturnType<typeof partnerGroupTargetRefusal>['code']; groupIds?: string[]; deviceIds?: string[] };
 
 export const PARTNER_WIDE_ID_TARGET_ERROR =
-  'Partner-wide automations cannot target specific device groups or devices, because each group or device belongs to a single organization. Use "all devices" or a filter target instead.';
+  'Partner-wide automations cannot target specific devices or an organization\'s device groups, because each belongs to a single organization. Use one of the partner\'s device groups, "all devices" or a filter target instead.';
+
+/** A partner-wide automation's group id that is not one of its partner's groups (and not a visible organization group). */
+function notPartnerGroupRefusal(ids: string[]): AutomationTargetValidationResult {
+  return {
+    ok: false,
+    error: `Device group(s) not found among this partner's device groups: ${ids.join(', ')}`,
+    code: ERROR_CODES.PARTNER_GROUP_TARGET_UNSUPPORTED,
+    groupIds: ids,
+  };
+}
+
+/**
+ * The owner check for a partner-wide `groups` target: every id must name a
+ * group of the automation's partner. The partner-group read is pinned to that
+ * partner, so another partner's group is not found, exactly like an unknown id.
+ */
+async function validatePartnerWideGroupsTarget(
+  partnerId: string | null,
+  groupIds: string[],
+): Promise<AutomationTargetValidationResult> {
+  if (!partnerId) return invalid(PARTNER_WIDE_ID_TARGET_ERROR);
+  // Lowercase, as the database returns ids, so an owned id in uppercase hex matches.
+  const requested = [...new Set(groupIds.map((id) => id.toLowerCase()))];
+  const own = new Set(await findPartnerOwnedGroupIdsOfPartner(requested, partnerId));
+  const others = requested.filter((id) => !own.has(id));
+  if (others.length === 0) return { ok: true };
+
+  // An organization group the caller can see keeps today's refusal and steer.
+  const orgGroups = await db
+    .select({ id: deviceGroups.id, orgId: deviceGroups.orgId })
+    .from(deviceGroups)
+    .where(and(inArray(deviceGroups.id, others), isNotNull(deviceGroups.orgId)));
+  const orgGroupIds = new Set(orgGroups.map((row) => row.id));
+  if (orgGroupIds.size > 0) {
+    return invalid(PARTNER_WIDE_ID_TARGET_ERROR, { groupIds: others.filter((id) => orgGroupIds.has(id)) });
+  }
+  return notPartnerGroupRefusal(others);
+}
 
 function invalid(error: string, extra: { groupIds?: string[]; deviceIds?: string[] } = {}): AutomationTargetValidationResult {
   return { ok: false, error, code: 'INVALID_TARGET', ...extra };
@@ -65,6 +115,10 @@ export async function validateAutomationTargetConditions(input: {
   const target = parsed.data;
 
   if (target.type !== 'groups' && target.type !== 'devices') return { ok: true };
+
+  if (target.type === 'groups' && !owner.orgId) {
+    return validatePartnerWideGroupsTarget(owner.partnerId, target.groupIds ?? []);
+  }
 
   if (target.type === 'groups') {
     const partnerGroupIds = await findPartnerOwnedGroupIds(target.groupIds ?? []);

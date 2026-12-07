@@ -10,6 +10,7 @@ import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { WORKSPACE_CHAT_TOOLS } from '../lib/workspaceChatTools';
 import { processSSELines, useChatStore } from './chatStore';
 import { useWorkspaceStore } from './workspaceStore';
+import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 
 const helperRequestMock = vi.mocked(helperRequest);
 const AGENT_CONFIG = { api_url: 'http://localhost:3001', agent_id: 'agent-1' };
@@ -593,5 +594,50 @@ describe('per-person credential — reconnecting', () => {
     await useChatStore.getState().loadSession('s1');
     expect(useChatStore.getState().principalBlocked).toBe(false);
     expect(useChatStore.getState().error).toBe('network down');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #13240 W07: each chat turn declares the cards this window can show.
+// ---------------------------------------------------------------------------
+
+describe('sendMessage — turn capabilities', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, headers: { forEach: () => {} }, body: null });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    useChatStore.setState({ sessionId: 's1', principalBlocked: false, principalStatus: 'not_supported', pendingRetry: null });
+  });
+  const requestsOn = (on: boolean) =>
+    useCapabilitiesStore.setState({ server: { assistant: 'on', requests: on ? 'on' : 'off', firstTab: 'home' } });
+  const turnBodies = () =>
+    fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/messages'))
+      .map(([, init]) => JSON.parse((init as { body: string }).body) as Record<string, unknown>);
+
+  it('declares request_proposal while requests are on', async () => {
+    requestsOn(true);
+    await useChatStore.getState().sendMessage('my printer is offline');
+    expect(turnBodies()).toEqual([{ content: 'my printer is offline', capabilities: ['request_proposal'] }]);
+  });
+
+  it('omits capabilities while requests are off', async () => {
+    requestsOn(false);
+    await useChatStore.getState().sendMessage('my printer is offline');
+    expect(turnBodies()).toEqual([{ content: 'my printer is offline' }]);
+  });
+
+  it('a retried turn declares it too', async () => {
+    requestsOn(true);
+    useChatStore.setState({ sessionId: null });
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().sendMessage('my printer is offline');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(turnBodies()).toEqual([]);
+
+    helperRequestMock.mockResolvedValueOnce(ok({ id: 'sess-2' }));
+    useChatStore.getState().principalChanged('ready');
+    await vi.waitFor(() => expect(turnBodies()).toHaveLength(1));
+    expect(turnBodies()[0]).toEqual({ content: 'my printer is offline', capabilities: ['request_proposal'] });
   });
 });

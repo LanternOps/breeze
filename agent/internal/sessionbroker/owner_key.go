@@ -36,6 +36,10 @@ const principalTokenProtocolCurrent = 1
 // maxOwnerKeyLen matches the API's principal_key column.
 const maxOwnerKeyLen = 200
 
+// OwnerKeyPattern matches the ASCII characters and length used by the
+// win:<SID>, mac:<GeneratedUID>, and lin:<uid>:<epoch> account keys.
+var OwnerKeyPattern = regexp.MustCompile(fmt.Sprintf(`^[0-9A-Fa-fSilmnw:-]{1,%d}$`, maxOwnerKeyLen))
+
 // linuxAccountFacts is what the Linux owner key is derived from besides the
 // kernel uid: the account's current name and its home directory's inode.
 type linuxAccountFacts struct {
