@@ -248,18 +248,12 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
               <TicketAssistConversation ticketId={ticket.id} open={conversationOpen} onClose={() => setConversationOpen(false)} />
             </>
           )}
-          {(ticket.assist.blocking || ticket.assist.wantsPerson) && (
+          {/* Wants a person is the focus header's chip (#13240 W07), not repeated here. */}
+          {ticket.assist.blocking && (
             <div className="flex flex-wrap gap-1">
-              {ticket.assist.blocking && (
-                <span className="inline-flex items-center rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 font-medium text-warning-ink" data-testid="ticket-requester-assist-blocking">
-                  {t('ticketFocus.requester.assist.blocking')}
-                </span>
-              )}
-              {ticket.assist.wantsPerson && (
-                <span className="inline-flex items-center rounded-md border px-1.5 py-0.5 font-medium text-foreground" data-testid="ticket-requester-assist-wants-person">
-                  {t('ticketFocus.requester.assist.wantsPerson')}
-                </span>
-              )}
+              <span className="inline-flex items-center rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 font-medium text-warning-ink" data-testid="ticket-requester-assist-blocking">
+                {t('ticketFocus.requester.assist.blocking')}
+              </span>
             </div>
           )}
         </div>

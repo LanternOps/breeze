@@ -30,7 +30,7 @@ vi.mock('../../db', () => {
   };
 });
 
-import { loadAssistBlocks, loadContinuedAs } from './assistProjection';
+import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
 
 const dialect = new PgDialect();
 const compiled = (q: unknown) => (q as { toSQL: () => { sql: string; params: unknown[] } }).toSQL();
@@ -94,12 +94,27 @@ describe('loadAssistBlocks', () => {
 
     expect(blocks.get(T1.id)).toEqual({
       block: {
-        entryPoint: 'chat', wantsPerson: true, blocking: false, ownerDisplayName: 'dlopez',
+        // A folded row's request lives on another ticket, so this ticket wants no person.
+        entryPoint: 'chat', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez',
         deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: true,
       },
       folded: true,
     });
     expect(blocks.has(T2.id)).toBe(false);
+  });
+
+  it('wantsPerson is true only for a live request row that asked for a person (the rule the list filter uses)', async () => {
+    rowsQueue.push([
+      row({ ticketId: T1.id, orgId: T1.orgId, wantsPerson: true, foldedIntoRequestId: null }),
+      row({ ticketId: T2.id, orgId: T2.orgId, wantsPerson: true, foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' }),
+    ]);
+    const blocks = await loadAssistBlocks([T1, T2], {});
+    expect(blocks.get(T1.id)?.block.wantsPerson).toBe(true);
+    expect(blocks.get(T2.id)?.block.wantsPerson).toBe(false);
+    expect(blocks.get(T2.id)?.folded).toBe(true);
+
+    rowsQueue.push([row({ wantsPerson: false, foldedIntoRequestId: null })]);
+    expect((await loadAssistBlocks([T1], {})).get(T1.id)?.block.wantsPerson).toBe(false);
   });
 
   it.each([
@@ -153,5 +168,21 @@ describe('loadContinuedAs', () => {
     executeMock.mockResolvedValue([{ ticket_id: T2.id }]);
     await expect(loadContinuedAs(T1, async () => ({ ...head, internalNumber: null })))
       .resolves.toEqual({ ticketId: T2.id, ticketNumber: 'ABCDEFGHJK' });
+  });
+});
+
+describe('wantsPersonCondition (#13240 W07)', () => {
+  const EXISTS = 'exists (select 1 from "assist_requests" where ("assist_requests"."ticket_id" = "tickets"."id" '
+    + 'and "assist_requests"."org_id" = "tickets"."org_id" and "assist_requests"."folded_into_request_id" is null '
+    + 'and "assist_requests"."wants_person"))';
+
+  it('true: an EXISTS on the ticket\'s own live request row, matched on ticket and org', () => {
+    const { sql, params } = dialect.sqlToQuery(wantsPersonCondition(true));
+    expect(sql).toBe(EXISTS);
+    expect(params).toEqual([]);
+  });
+
+  it('false: the same predicate negated, so tickets with no request row match', () => {
+    expect(dialect.sqlToQuery(wantsPersonCondition(false)).sql).toBe(`not ${EXISTS}`);
   });
 });

@@ -340,3 +340,40 @@ describe('TicketQueueList imported chip (#8313)', () => {
     expect(screen.queryByTestId('ticket-row-imported-tk-l')).toBeNull();
   });
 });
+
+describe('TicketQueueList Wants a person chip (#13240 W07)', () => {
+  const assist = (wantsPerson: boolean) => ({
+    entryPoint: 'form' as const, wantsPerson, blocking: false, ownerDisplayName: 'dlopez',
+    deviceHostname: null, contactHint: null, hasConversation: false,
+  });
+  it('the queue row shows the Wants a person chip', () => {
+    render(
+      <TicketQueueList
+        tickets={[
+          makeTicket({ id: 'tk-w', assist: assist(true) }),
+          makeTicket({ id: 'tk-n', assist: assist(false) }),
+          makeTicket({ id: 'tk-p', assist: null }),
+        ]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        loading={false}
+      />
+    );
+    expect(screen.getByTestId('ticket-row-wants-person-tk-w')).toHaveTextContent('Wants a person');
+    expect(screen.queryByTestId('ticket-row-wants-person-tk-n')).toBeNull();
+    expect(screen.queryByTestId('ticket-row-wants-person-tk-p')).toBeNull();
+  });
+
+  it('a merged tombstone listed under Show merged keeps its Wants a person chip beside Merged', () => {
+    render(
+      <TicketQueueList
+        tickets={[makeTicket({ id: 'tk-m', mergedIntoTicketId: 'tk-s', assist: assist(true) })]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        loading={false}
+      />
+    );
+    expect(screen.getByTestId('ticket-row-merged-tk-m')).toHaveTextContent('Merged');
+    expect(screen.getByTestId('ticket-row-wants-person-tk-m')).toHaveTextContent('Wants a person');
+  });
+});

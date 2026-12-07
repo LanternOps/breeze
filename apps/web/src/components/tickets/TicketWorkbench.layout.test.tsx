@@ -213,6 +213,29 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     expect(select.className).not.toContain('min-w-[9rem]');
   });
 
+  it('phone width: the meta line wraps, so the org, requester, Wants a person and Imported fit 320px (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      orgName: 'Northwind Traders International Holdings Group',
+      submitterName: 'Dana Lopez-Fitzgerald',
+      migrationWindowId: '6f1c2b0a-5d4e-4f3a-8b2c-1d0e9f8a7b6c',
+      assist: { entryPoint: 'form', wantsPerson: true, blocking: false, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const meta = await screen.findByTestId('ticket-workbench-meta');
+    // A line that may not wrap overflows a 320px header once both chips sit beside the org.
+    expect(meta.className).toContain('flex-wrap');
+    const chip = screen.getByTestId('ticket-workbench-wants-person');
+    const imported = screen.getByTestId('ticket-workbench-imported');
+    expect(meta).toContainElement(chip);
+    expect(meta).toContainElement(imported);
+    // Each chip keeps its words together and is never wider than the line.
+    for (const el of [chip, imported]) {
+      expect(el.className).toContain('whitespace-nowrap');
+      expect(el.className).toContain('max-w-full');
+    }
+  });
+
   it('phone width: the header scrolls away with the thread; the tab bar and composer stay pinned', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
@@ -295,6 +318,31 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     // Message 1 comes before the first comment.
     const comment = screen.getByTestId('ticket-comment-c-1');
     expect(first.compareDocumentPosition(comment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the focus header shows Wants a person once in the whole view (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      assist: { entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    const chip = await screen.findByTestId('ticket-workbench-wants-person');
+    expect(chip).toHaveTextContent('Wants a person');
+    expect(screen.getByTestId('ticket-workbench-meta')).toContainElement(chip);
+    expect(screen.getAllByText('Wants a person')).toHaveLength(1);
+    // The requester block keeps the rest of the request (blocking flag included).
+    expect(screen.getByTestId('ticket-requester-assist-blocking')).toBeInTheDocument();
+  });
+
+  it('the focus header shows no Wants a person chip when the request does not ask for one (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      assist: { entryPoint: 'form', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-requester-assist');
+    expect(screen.queryByTestId('ticket-workbench-wants-person')).toBeNull();
   });
 
   it('header carries Status, Priority and Assignee inline; Type, Category and billing live in Details', async () => {

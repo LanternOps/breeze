@@ -96,7 +96,8 @@
     "checklistTitle": "Checkliste: {{done}} von {{total}} Schritten erledigt",
     "merged": "Zusammengeführt",
     "ageTitle": "Eröffnet {{created}} · Aktualisiert {{updated}}",
-    "imported": "Importiert"
+    "imported": "Importiert",
+    "wantsPerson": "Möchte eine Person sprechen"
   },
   "ticketArchivedList": {
     "emptyTitle": "Keine archivierten Tickets.",
@@ -971,7 +972,6 @@
         "notLinked": "Mit keinem Kontakt verknüpft.",
         "contactHint": "Am besten erreichbar über: {{hint}}",
         "blocking": "Kann nicht weiterarbeiten",
-        "wantsPerson": "Möchte eine Person sprechen",
         "conversation": {
           "open": "Unterhaltung mit dem Assistenten ansehen",
           "title": "Unterhaltung mit dem Assistenten",
