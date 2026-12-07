@@ -743,6 +743,33 @@
     "continuedNotice": {
       "text": "This conversation continues on ticket {{number}}.",
       "open": "Open {{number}}"
+    },
+    "assistLive": {
+      "join": "Join live",
+      "joining": "Joining…",
+      "leave": "Leave",
+      "status": "You are live with {{name}}. Your public replies appear in Assist right away.",
+      "statusUnnamed": "You are live. Your public replies appear in Assist right away.",
+      "internalNote": "Internal notes stay internal.",
+      "tookOver": "You took over from {{name}}.",
+      "anotherTechnician": "Another technician",
+      "joinFailed": "Could not join live",
+      "leaveFailed": "You have left. Assist may show you for up to a minute longer.",
+      "refused": {
+        "ticket_closed": "This ticket is closed, so it cannot be joined live.",
+        "not_assist_ticket": "This ticket has no open Assist request to join.",
+        "presence_unavailable": "Join live is not available right now. Try again in a moment."
+      },
+      "ended": {
+        "not_found": "You are no longer live: this ticket is no longer available to you.",
+        "forbidden": "You are no longer live: you can no longer reply on this ticket.",
+        "not_assist_ticket": "You are no longer live: this ticket is no longer linked to an Assist request.",
+        "ticket_closed": "You are no longer live: the ticket is closed.",
+        "unavailable": "You are no longer live: live presence is unavailable right now. Join again in a moment.",
+        "connection": "You are no longer live: the connection to Breeze was lost. Join again once it is back.",
+        "away": "You are no longer live because this tab was in the background for a while.",
+        "presence_taken": "{{name}} joined live. You are no longer live."
+      }
     }
   },
   "billingOutcome": {

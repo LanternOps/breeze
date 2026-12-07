@@ -11,6 +11,7 @@ import TicketComposer from './TicketComposer';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
 import type { TicketAiAssist } from './useTicketAiAssist';
+import type { AssistLive } from './useAssistLive';
 import { draftDisplayText, translatedPriorityLabel } from './ticketWorkbenchTypes';
 
 export interface ResolveFormState {
@@ -49,6 +50,9 @@ interface Props {
   toolbarExtra?: ReactNode;
   /** The page's r / n, routed through the workbench (see TicketComposer focusRequest). */
   composerFocus?: { mode: 'reply' | 'internal'; token: number } | null;
+  /** Join live on an Assist ticket (#13240 W08); null when the user cannot
+   *  write to the ticket, so the control is never offered. */
+  live?: AssistLive | null;
 }
 
 const PANEL = 'rounded-md border bg-muted/30 p-2';
@@ -61,7 +65,7 @@ const PANEL = 'rounded-md border bg-muted/30 p-2';
  */
 export default function TicketComposerZone({
   ticket, merged, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
-  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus,
+  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null,
 }: Props) {
   const { t } = useTranslation('tickets');
   const { triageSuggestion, triageLoading, applyingTriage, rejectingTriage, aiDrafts, draftContent, setDraftContent, sendingDraftId, discardingDraftId } = ai;
@@ -74,6 +78,10 @@ export default function TicketComposerZone({
   // from the reply at every width.
   const [logTimeOpen, setLogTimeOpen] = useState(false);
   useEffect(() => { setLogTimeOpen(false); }, [ticket.id]);
+  // The composer's mode, for the Join live line: only public replies reach Assist.
+  const [composerMode, setComposerMode] = useState<'reply' | 'internal'>('reply');
+  const liveRequester = ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName?.trim() || null;
+  const showLive = !merged && live !== null && (live.available || live.joined || live.error !== null);
 
   const panels = !merged && (
     <>
@@ -335,6 +343,53 @@ export default function TicketComposerZone({
       <div className="max-h-[45vh] overflow-y-auto border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
         <div className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
       </div>
+      {showLive && live && (
+        // Join live (#13240 W08): the person in Assist sees the technician is
+        // here, and the feed reloads every few seconds while joined.
+        <div className="border-t px-4 py-2" data-testid="ticket-assist-live">
+          <div className="flex max-w-[78ch] flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="flex min-w-0 flex-1 basis-48 items-start gap-1.5 text-xs text-muted-foreground">
+              {live.joined && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />}
+              <p className="min-w-0 break-words [overflow-wrap:anywhere]">
+                <span role="status" aria-live="polite" data-testid="ticket-assist-live-status">
+                  {live.joined ? (
+                    <>
+                      {liveRequester
+                        ? t('ticketWorkbench.assistLive.status', { name: liveRequester })
+                        : t('ticketWorkbench.assistLive.statusUnnamed')}
+                      {live.tookOverFrom && <> {t('ticketWorkbench.assistLive.tookOver', { name: live.tookOverFrom })}</>}
+                    </>
+                  ) : live.error === 'presence_taken' ? (
+                    t('ticketWorkbench.assistLive.ended.presence_taken', { name: live.takenBy || t('ticketWorkbench.assistLive.anotherTechnician') })
+                  ) : live.error ? (
+                    t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${live.error}`)
+                  ) : null}
+                </span>
+                {/* Its own region, so switching reply / internal announces only this sentence. */}
+                <span role="status" aria-live="polite" data-testid="ticket-assist-live-internal">
+                  {live.joined && composerMode === 'internal' && <> {t('ticketWorkbench.assistLive.internalNote')}</>}
+                </span>
+              </p>
+            </div>
+            {live.available && (
+              <button
+                type="button"
+                onClick={() => void (live.joined ? live.leave() : live.join())}
+                disabled={live.joining}
+                className="ml-auto inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                data-testid="ticket-assist-live-toggle"
+                data-joined={live.joined ? 'true' : 'false'}
+              >
+                {live.joined
+                  ? t('ticketWorkbench.assistLive.leave')
+                  : live.joining
+                    ? t('ticketWorkbench.assistLive.joining')
+                    : t('ticketWorkbench.assistLive.join')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {merged ? (
         <p className="border-t bg-muted/30 px-4 py-3 text-sm text-muted-foreground" data-testid="ticket-merged-readonly">
           {t('ticketWorkbench.mergedBanner.readOnly')}
@@ -355,6 +410,7 @@ export default function TicketComposerZone({
             logTimeOpen={logTimeOpen}
             contentClassName="max-w-[78ch]"
             focusRequest={composerFocus}
+            onModeChange={setComposerMode}
           />
       )}
     </div>

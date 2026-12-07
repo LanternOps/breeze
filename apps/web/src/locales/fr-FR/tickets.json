@@ -743,6 +743,33 @@
     "continuedNotice": {
       "text": "Cette conversation continue dans le ticket {{number}}.",
       "open": "Ouvrir {{number}}"
+    },
+    "assistLive": {
+      "join": "Rejoindre en direct",
+      "joining": "Connexion…",
+      "leave": "Quitter",
+      "status": "Vous êtes en direct avec {{name}}. Vos réponses publiques s'affichent immédiatement dans Assist.",
+      "statusUnnamed": "Vous êtes en direct. Vos réponses publiques s'affichent immédiatement dans Assist.",
+      "internalNote": "Les notes internes restent internes.",
+      "tookOver": "Vous avez pris le relais de {{name}}.",
+      "anotherTechnician": "Un autre technicien",
+      "joinFailed": "Impossible de rejoindre en direct",
+      "leaveFailed": "Vous avez quitté. Assist peut encore vous afficher pendant une minute.",
+      "refused": {
+        "ticket_closed": "Ce ticket est fermé, il n'est donc pas possible de le rejoindre en direct.",
+        "not_assist_ticket": "Ce ticket n'a aucune demande Assist ouverte à rejoindre.",
+        "presence_unavailable": "La participation en direct n'est pas disponible pour le moment. Réessayez dans un instant."
+      },
+      "ended": {
+        "not_found": "Vous n'êtes plus en direct : ce ticket n'est plus disponible pour vous.",
+        "forbidden": "Vous n'êtes plus en direct : vous ne pouvez plus répondre sur ce ticket.",
+        "not_assist_ticket": "Vous n'êtes plus en direct : ce ticket n'est plus lié à une demande Assist.",
+        "ticket_closed": "Vous n'êtes plus en direct : le ticket est fermé.",
+        "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Reconnectez-vous dans un instant.",
+        "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Reconnectez-vous une fois qu'elle est rétablie.",
+        "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment.",
+        "presence_taken": "{{name}} a rejoint la demande en direct. Vous n'êtes plus en direct."
+      }
     }
   },
   "billingOutcome": {
