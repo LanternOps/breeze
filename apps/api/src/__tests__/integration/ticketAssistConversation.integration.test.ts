@@ -5,9 +5,14 @@ import './setup';
 import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
+import { withDbAccessContext } from '../../db';
+import { aiMessages, assistRequests } from '../../db/schema';
 import { ticketsRoutes } from '../../routes/tickets';
+import { requestSentAtUtc, writtenAtOrBefore } from '../../routes/tickets/assistConversation';
+import { mergeTickets } from '../../services/ticketMerge';
+import type { TicketActor } from '../../services/ticketService';
 import { createAccessToken } from '../../services/jwt';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import {
@@ -67,8 +72,14 @@ async function world() {
         ${over.toolName ?? null}, ${over.toolUseId ?? null}, ${over.at}::timestamp)`);
   }
 
-  /** A ticket with an Assist request from `originDeviceId`, linked to `sessionId`. */
-  async function assistTicket(orgId: string, deviceId: string | null, originDeviceId: string, sessionId: string | null) {
+  /**
+   * A ticket with an Assist request from `originDeviceId`, linked to `sessionId`.
+   * The request is sent at `sentAt` (default: after every fixture message).
+   */
+  async function assistTicket(
+    orgId: string, deviceId: string | null, originDeviceId: string, sessionId: string | null,
+    opts: { sentAt?: string } = {},
+  ) {
     const id = randomUUID();
     await getTestDb().execute(sql`
       INSERT INTO tickets (id, org_id, partner_id, device_id, subject, source, ticket_number, internal_number)
@@ -77,16 +88,22 @@ async function world() {
       SELECT agent_id, ownership_epoch FROM devices WHERE id = ${originDeviceId}`);
     await getTestDb().execute(sql`
       INSERT INTO assist_requests (org_id, ticket_id, origin_device_id, origin_agent_id, origin_ownership_epoch,
-        owner_key, owner_kind, owner_display_name, entry_point, client_nonce, ai_session_id)
+        owner_key, owner_kind, owner_display_name, entry_point, client_nonce, ai_session_id, created_at)
       VALUES (${orgId}, ${id}, ${originDeviceId}, ${b!.agent_id}, ${b!.ownership_epoch},
-        'win:S-1-5-21-1', 'windows_sid', 'dlopez', 'chat', ${randomUUID()}, ${sessionId})`);
+        'win:S-1-5-21-1', 'windows_sid', 'dlopez', ${sessionId ? 'chat' : 'form'}, ${randomUUID()}, ${sessionId},
+        ${opts.sentAt ?? '2030-01-01T00:00:00Z'}::timestamptz)`);
     return id;
   }
 
-  return { env, partnerId, orgA, orgB, siteA, siteA2, devA1, devA2, devB1, partner: env.token, orgUser, aiSession, message, assistTicket };
+  const requestId = async (ticketId: string) => (await getTestDb().execute<{ id: string }>(sql`
+    SELECT id FROM assist_requests WHERE ticket_id = ${ticketId}`))[0]!.id;
+  const actor: TicketActor = { kind: 'user', userId: env.user.id, name: env.user.name };
+
+  return { env, partnerId, orgA, orgB, siteA, siteA2, devA1, devA2, devB1, partner: env.token, orgUser, aiSession, message, assistTicket, requestId, actor };
 }
 
 const conversation = (token: string, ticketId: string, suffix = '') => get(token, `/tickets/${ticketId}/assist-conversation${suffix}`);
+const hasConversation = async (token: string, ticketId: string) => (await get(token, `/tickets/${ticketId}`)).body.data.assist?.hasConversation;
 
 describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
   it('returns the linked session\'s user and assistant text only, and records the read', async () => {
@@ -121,6 +138,7 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
         { role: 'assistant', text: 'The spooler is restarted.', createdAt: '2026-12-07T10:00:08.000Z' },
       ],
       truncated: false,
+      shortened: false,
     });
     const raw = JSON.stringify(res.body);
     for (const marker of ['SYSTEM-PROMPT', 'REASONING', 'TOOL-INPUT', 'TOOL-CALL', 'TOOL-RESULT', 'ATTACHMENT', 'REFUSAL-CARD', 'TOPOLOGY']) {
@@ -187,6 +205,10 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
     expect((await get(siteRestricted, `/tickets/${crossSite}`)).status).toBe(200);
     expect((await conversation(siteRestricted, crossSite)).status).toBe(404);
     expect((await conversation(w.partner, crossSite)).status).toBe(200);
+    // The link is offered exactly when the conversation opens.
+    expect(await hasConversation(siteRestricted, crossSite)).toBe(false);
+    expect(await hasConversation(w.partner, crossSite)).toBe(true);
+    expect(await hasConversation(siteRestricted, inSite)).toBe(true);
   }, 120_000);
 
   it('serves the newest 500 messages and cuts a long text, saying it truncated', async () => {
@@ -210,7 +232,121 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
     const s2 = await w.aiSession(w.orgA, w.devA1);
     await w.message(s2, { role: 'assistant', content: 'a'.repeat(20_010), at: '2026-12-07T10:00:01Z' });
     const long = await conversation(w.partner, await w.assistTicket(w.orgA, w.devA1, w.devA1, s2));
-    expect(long.body.truncated).toBe(true);
+    expect(long.body.truncated).toBe(false);
+    expect(long.body.shortened).toBe(true);
     expect(long.body.messages[0].text).toHaveLength(20_000);
+    expect(long.body.messages[0].text.endsWith('…')).toBe(true);
+  }, 120_000);
+  it('shows the conversation up to when the request was sent, nothing later, whatever the time zone', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    const sentAt = '2026-12-07T10:00:00.500000Z';
+    const ticketId = await w.assistTicket(w.orgA, w.devA1, w.devA1, s, { sentAt });
+    // One message a microsecond before the request, one at it, one a microsecond after (UTC wall clock).
+    for (const [text, offset] of [['before', '-1'], ['at', '0'], ['after', '1']] as const) {
+      await getTestDb().execute(sql`
+        INSERT INTO ai_messages (session_id, role, content, created_at)
+        SELECT ${s}, 'user', ${text}, (created_at AT TIME ZONE 'UTC') + ${offset}::int * interval '1 microsecond'
+        FROM assist_requests WHERE ticket_id = ${ticketId}`);
+    }
+
+    const res = await conversation(w.partner, ticketId);
+    expect(res.status).toBe(200);
+    expect(res.body.messages.map((m: { text: string }) => m.text)).toEqual(['before', 'at']);
+
+    // The route's own bound, read under time zones far from UTC.
+    for (const zone of ['Pacific/Kiritimati', 'America/Los_Angeles', 'UTC']) {
+      const texts = await getTestDb().transaction(async (tx) => {
+        await tx.execute(sql.raw(`SET LOCAL TIME ZONE '${zone}'`));
+        const [req] = await tx.select({ sentAt: requestSentAtUtc() }).from(assistRequests).where(eq(assistRequests.ticketId, ticketId));
+        const rows = await tx.select({ content: aiMessages.content }).from(aiMessages)
+          .where(and(eq(aiMessages.sessionId, s), writtenAtOrBefore(req!.sentAt)))
+          .orderBy(aiMessages.createdAt);
+        return rows.map((r) => r.content);
+      });
+      expect(texts, zone).toEqual(['before', 'at']);
+    }
+  }, 120_000);
+
+  it('a request whose origin computer is gone: 404, and no link', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    await w.message(s, { role: 'user', content: 'hello', at: '2026-12-07T10:00:01Z' });
+    const ticketId = await w.assistTicket(w.orgA, null, w.devA1, s);
+    expect(await hasConversation(w.partner, ticketId)).toBe(true);
+    // What the device delete leaves behind (ON DELETE SET NULL).
+    await getTestDb().execute(sql`UPDATE assist_requests SET origin_device_id = NULL WHERE ticket_id = ${ticketId}`);
+    expect((await conversation(w.partner, ticketId)).status).toBe(404);
+    expect(await hasConversation(w.partner, ticketId)).toBe(false);
+  }, 120_000);
+
+  it('a partner caller whose organization access excludes the ticket\'s org gets 404', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    await w.message(s, { role: 'user', content: 'hello', at: '2026-12-07T10:00:01Z' });
+    const ticketId = await w.assistTicket(w.orgA, w.devA1, w.devA1, s);
+    expect((await conversation(w.partner, ticketId)).status).toBe(200);
+    await getTestDb().execute(sql`
+      UPDATE partner_users SET org_access = 'selected', org_ids = ARRAY[${w.orgB}::uuid] WHERE user_id = ${w.env.user.id}`);
+    const res = await conversation(w.partner, ticketId);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
+  }, 120_000);
+
+  it('a merged request keeps its conversation on its own ticket; a survivor or a continuation without one shows no link and 404', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    await w.message(s, { role: 'user', content: 'from chat', at: '2026-12-07T10:00:01Z' });
+    const source = await w.assistTicket(w.orgA, w.devA1, w.devA1, s);
+    const survivor = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
+    await withDbAccessContext({
+      scope: 'partner', orgId: null, currentPartnerId: w.partnerId, accessiblePartnerIds: [w.partnerId],
+      accessibleOrgIds: [w.orgA, w.orgB], userId: w.env.user.id,
+    }, () => mergeTickets({ sourceTicketId: source, intoTicketId: survivor, notifyRequester: false }, w.actor));
+
+    expect((await conversation(w.partner, source)).body.messages.map((m: { text: string }) => m.text)).toEqual(['from chat']);
+    expect(await hasConversation(w.partner, source)).toBe(true);
+    expect((await conversation(w.partner, survivor)).status).toBe(404);
+    expect(await hasConversation(w.partner, survivor)).toBe(false);
+
+    // A reply on a closed chat request continues on a form request with no session.
+    const s2 = await w.aiSession(w.orgA, w.devA1);
+    await w.message(s2, { role: 'user', content: 'first', at: '2026-12-07T10:00:01Z' });
+    const closed = await w.assistTicket(w.orgA, w.devA1, w.devA1, s2);
+    const continuation = await w.assistTicket(w.orgA, w.devA1, w.devA1, null);
+    await getTestDb().execute(sql`
+      UPDATE assist_requests SET folded_into_request_id = ${await w.requestId(continuation)} WHERE ticket_id = ${closed}`);
+    expect((await conversation(w.partner, continuation)).status).toBe(404);
+    expect(await hasConversation(w.partner, continuation)).toBe(false);
+    expect((await conversation(w.partner, closed)).status).toBe(200);
+  }, 120_000);
+
+  it('rows of odd shapes never take a place: 500 real messages plus odd rows show exactly 500', async () => {
+    const w = await world();
+    const s = await w.aiSession(w.orgA, w.devA1);
+    await getTestDb().execute(sql`
+      INSERT INTO ai_messages (session_id, role, content, created_at)
+      SELECT ${s}, 'user', 'm' || g, timestamp '2026-12-07 00:00:00' + g * interval '1 second'
+      FROM generate_series(1, 500) AS g`);
+    const odd: unknown[] = [
+      [[{ type: 'text', text: 'NESTED' }]],
+      [{ type: ['text'], text: 'ARRAYTYPE' }],
+      [{ type: 'text', text: '' }],
+      [{ type: 'text', text: { v: 'OBJECTTEXT' } }],
+      { type: 'text', text: 'NOTARRAY' },
+    ];
+    let i = 0;
+    for (const blocks of odd) {
+      i += 1;
+      await w.message(s, { role: 'assistant', content: 'ODD-CONTENT', blocks, at: `2026-12-08T00:00:0${i}Z` });
+    }
+    const ticketId = await w.assistTicket(w.orgA, w.devA1, w.devA1, s);
+
+    const res = await conversation(w.partner, ticketId);
+    expect(res.status).toBe(200);
+    expect(res.body.messages).toHaveLength(500);
+    expect(res.body.truncated).toBe(false);
+    expect(res.body.messages[0].text).toBe('m1');
+    expect(JSON.stringify(res.body)).not.toMatch(/ODD-CONTENT|NESTED|ARRAYTYPE|OBJECTTEXT|NOTARRAY/);
   }, 120_000);
 });

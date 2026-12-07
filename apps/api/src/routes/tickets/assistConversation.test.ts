@@ -3,14 +3,14 @@ import { Hono } from 'hono';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 const {
-  authRef, permsRef, captured, rowsQueue, getScopedTicketOr404Mock, writeRouteAuditMock, rateLimitBuckets, deviceInSiteScopeMock,
+  authRef, permsRef, captured, rowsQueue, getScopedTicketOr404Mock, writeAuditStrictMock, rateLimitBuckets, deviceInSiteScopeMock,
 } = vi.hoisted(() => ({
   authRef: { current: null as Record<string, unknown> | null },
   permsRef: { current: [{ resource: '*', action: '*' }] as Array<{ resource: string; action: string }> },
   captured: [] as unknown[],
   rowsQueue: [] as unknown[][],
   getScopedTicketOr404Mock: vi.fn(),
-  writeRouteAuditMock: vi.fn((_c: unknown, _event: unknown): void => undefined),
+  writeAuditStrictMock: vi.fn(async (_c: unknown, _event: unknown): Promise<void> => undefined),
   rateLimitBuckets: [] as Array<{ bucket: string; limit: number; windowSeconds: number }>,
   deviceInSiteScopeMock: vi.fn(async (_auth: unknown, _deviceId: string): Promise<boolean> => true),
 }));
@@ -57,7 +57,8 @@ vi.mock('../../middleware/userRateLimit', () => ({
 
 vi.mock('./tickets', () => ({ getScopedTicketOr404: getScopedTicketOr404Mock }));
 vi.mock('./siteScope', () => ({ deviceInSiteScope: deviceInSiteScopeMock }));
-vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: writeRouteAuditMock }));
+vi.mock('../../services/auditEvents', () => ({ writeAuditEventStrict: writeAuditStrictMock }));
+vi.mock('../../services/sentry', () => ({ captureException: vi.fn() }));
 
 import {
   ASSIST_CONVERSATION_LIMITS, conversationText, ticketAssistConversationRoutes,
@@ -68,6 +69,8 @@ const ORG_ID = '9a8b7c6d-1111-4222-8333-444455556666';
 const SESSION_ID = 'cccccccc-0000-4000-8000-000000000001';
 const OTHER_SESSION_ID = 'cccccccc-0000-4000-8000-000000000999';
 const ORIGIN_DEVICE_ID = 'dddddddd-0000-4000-8000-000000000001';
+/** The request's creation time as UTC wall-clock text, as the route selects it. */
+const SENT_AT = '2026-12-07T10:00:05.123456';
 
 const compiled = (q: unknown) => (q as { toSQL: () => { sql: string; params: unknown[] } }).toSQL();
 
@@ -108,7 +111,7 @@ function msg(over: Record<string, unknown> = {}) {
 /** Queue the request row, the session row and the messages (newest first). */
 function linked(messages: unknown[], request: Record<string, unknown> = {}) {
   rowsQueue.push(
-    [{ aiSessionId: SESSION_ID, originDeviceId: ORIGIN_DEVICE_ID, ...request }],
+    [{ aiSessionId: SESSION_ID, originDeviceId: ORIGIN_DEVICE_ID, sentAt: SENT_AT, ...request }],
     [{ id: SESSION_ID }],
     messages,
   );
@@ -122,6 +125,9 @@ beforeEach(() => {
   authRef.current = session();
   getScopedTicketOr404Mock.mockResolvedValue({ id: TICKET_ID, orgId: ORG_ID, deviceId: null });
   deviceInSiteScopeMock.mockResolvedValue(true);
+  // clearAllMocks keeps implementations: reset the audit mock to success.
+  writeAuditStrictMock.mockReset();
+  writeAuditStrictMock.mockResolvedValue(undefined);
 });
 
 describe('conversationText: an allowlist of content kinds', () => {
@@ -145,6 +151,9 @@ describe('conversationText: an allowlist of content kinds', () => {
     ['a text block whose text is not a string', { role: 'assistant', content: null, contentBlocks: [{ type: 'text', text: { nested: 'x' } }] }],
     ['content_blocks that are not an array', { role: 'assistant', content: 'x', contentBlocks: { type: 'text', text: 'x' } }],
     ['an empty plain message', { role: 'user', content: '' }],
+    ['a text block with empty text', { role: 'assistant', content: 'x', contentBlocks: [{ type: 'text', text: '' }] }],
+    ['a nested array of text blocks', { role: 'assistant', content: 'x', contentBlocks: [[{ type: 'text', text: 'x' }]] }],
+    ['a block whose type is an array', { role: 'assistant', content: 'x', contentBlocks: [{ type: ['text'], text: 'x' }] }],
     ['a row with no content at all', { role: 'assistant', content: null }],
   ];
 
@@ -165,6 +174,7 @@ describe('conversationText: an allowlist of content kinds', () => {
         { type: 'thinking', thinking: 'REASONING' },
         { type: 'text', text: 'First' },
         { type: 'tool_use', id: 't1', name: 'run', input: { password: 'TOOLINPUT' } },
+        { type: 'text', text: '' },
         { type: 'text', text: 'Second' },
       ],
     }) as never);
@@ -189,6 +199,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
         { role: 'assistant', text: 'Restart the spooler', createdAt: '2026-12-07T10:00:03.000Z' },
       ],
       truncated: false,
+      shortened: false,
     });
   });
 
@@ -200,6 +211,9 @@ describe('GET /tickets/:id/assist-conversation', () => {
     const [request, sessionQ, messages] = captured.map(compiled);
     expect(request!.sql).toMatch(/from "assist_requests" where \("assist_requests"\."ticket_id" = \$1 and "assist_requests"\."org_id" = \$2\)/);
     expect(request!.params).toEqual([TICKET_ID, ORG_ID, 1]);
+    // The send time is selected as UTC wall-clock text with microseconds, so the
+    // bound below does not depend on the connection's time zone.
+    expect(request!.sql).toContain(`to_char("created_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`);
     expect(request!.sql).not.toContain('owner_key');
 
     expect(sessionQ!.sql).toMatch(/from "ai_sessions" where \("ai_sessions"\."id" = \$1 and "ai_sessions"\."org_id" = \$2 and "ai_sessions"\."device_id" = \$3\)/);
@@ -209,7 +223,9 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(messages!.sql).toMatch(/"ai_messages"\."role" in \(\$2, \$3\)/);
     expect(messages!.sql).toMatch(/"ai_messages"\."tool_name" is null/);
     expect(messages!.sql).toMatch(/"ai_messages"\."tool_use_id" is null/);
-    expect(messages!.sql).toContain(`jsonb_path_exists("ai_messages"."content_blocks", '$[*] ? (@.type == "text" && @.text.type() == "string")')`);
+    expect(messages!.sql).toContain(`jsonb_path_exists("ai_messages"."content_blocks", 'strict $[*] ? (@.type == "text" && @.text.type() == "string" && @.text != "")')`);
+    expect(messages!.sql).toMatch(/"ai_messages"\."created_at" <= \$\d+::timestamp/);
+    expect(messages!.params).toContain(SENT_AT);
     expect(messages!.sql).toMatch(/order by "ai_messages"\."created_at" desc, "ai_messages"\."id" desc limit \$\d+/);
     expect(messages!.params.slice(0, 3)).toEqual([SESSION_ID, 'user', 'assistant']);
     expect(messages!.params.at(-1)).toBe(ASSIST_CONVERSATION_LIMITS.messages + 1);
@@ -231,7 +247,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
     expect(deviceInSiteScopeMock).toHaveBeenCalledWith(authRef.current, ORIGIN_DEVICE_ID);
     expect(captured).toHaveLength(1);
-    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    expect(writeAuditStrictMock).not.toHaveBeenCalled();
   });
 
   it('the session id cannot be chosen by the caller', async () => {
@@ -250,7 +266,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
     expect(captured).toHaveLength(0);
-    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    expect(writeAuditStrictMock).not.toHaveBeenCalled();
   });
 
   it('access is the ticket detail read: TICKETS_READ is required', async () => {
@@ -287,7 +303,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
     expect(captured).toHaveLength(1);
-    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    expect(writeAuditStrictMock).not.toHaveBeenCalled();
   });
 
   it('a linked session in another org or on another device returns 404', async () => {
@@ -296,35 +312,39 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
     expect(captured).toHaveLength(2);
-    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    expect(writeAuditStrictMock).not.toHaveBeenCalled();
   });
 
-  it('writes one audit entry naming the ticket only, after the messages are loaded', async () => {
+  it('awaits one audit entry naming the ticket and the reader only, after the messages are loaded', async () => {
     linked([msg({ content: 'SECRET-TEXT' })]);
-    writeRouteAuditMock.mockImplementation(() => {
+    writeAuditStrictMock.mockImplementation(async () => {
       expect(captured).toHaveLength(3);
     });
     const res = await get();
     expect(res.status).toBe(200);
-    expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
-    const [, event] = writeRouteAuditMock.mock.calls[0]!;
+    expect(writeAuditStrictMock).toHaveBeenCalledTimes(1);
+    const [, event] = writeAuditStrictMock.mock.calls[0]!;
     expect(event).toEqual({
       orgId: ORG_ID,
       action: 'ticket.assist_conversation.view',
       resourceType: 'ticket',
       resourceId: TICKET_ID,
       details: { ticketId: TICKET_ID },
+      actorId: 'u-1',
+      actorEmail: 'tess@msp.example',
     });
     expect(JSON.stringify(event)).not.toContain('SECRET-TEXT');
   });
 
-  it('an audit write that throws does not fail the read', async () => {
-    linked([msg({ content: 'hi' })]);
-    writeRouteAuditMock.mockImplementation(() => { throw new Error('audit down'); });
+  it('answers 503 with no messages when the audit entry cannot be written', async () => {
+    linked([msg({ content: 'SECRET-TEXT' })]);
+    writeAuditStrictMock.mockRejectedValue(new Error('audit down'));
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const res = await get();
-    expect(res.status).toBe(200);
-    expect(errSpy).toHaveBeenCalled();
+    expect(res.status).toBe(503);
+    const raw = await res.text();
+    expect(JSON.parse(raw)).toEqual({ error: 'Service temporarily unavailable' });
+    expect(raw).not.toContain('SECRET-TEXT');
     errSpy.mockRestore();
   });
 
@@ -332,35 +352,48 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(rateLimitBuckets).toContainEqual({ bucket: 'ticket-assist-conversation', limit: 60, windowSeconds: 60 });
   });
 
-  it('serves the newest 500 messages in chronological order and says it truncated', async () => {
+  it('serves the newest 500 messages in chronological order and says older ones were left out', async () => {
     const rows = Array.from({ length: ASSIST_CONVERSATION_LIMITS.messages + 1 }, (_, i) =>
       msg({ content: `m${ASSIST_CONVERSATION_LIMITS.messages - i}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 0, 0) + (ASSIST_CONVERSATION_LIMITS.messages - i) * 1000) }));
     linked(rows);
-    const body = await (await get()).json() as { messages: Array<{ text: string }>; truncated: boolean };
+    const body = await (await get()).json() as { messages: Array<{ text: string }>; truncated: boolean; shortened: boolean };
     expect(body.truncated).toBe(true);
+    expect(body.shortened).toBe(false);
     expect(body.messages).toHaveLength(ASSIST_CONVERSATION_LIMITS.messages);
     expect(body.messages[0]!.text).toBe('m1');
     expect(body.messages.at(-1)!.text).toBe(`m${ASSIST_CONVERSATION_LIMITS.messages}`);
   });
 
-  it('cuts each text at 20,000 characters and says it truncated; exactly 500 messages is not truncated', async () => {
+  it('cuts a long text at 20,000 characters ending with an ellipsis and says it shortened, not truncated', async () => {
     const long = 'a'.repeat(ASSIST_CONVERSATION_LIMITS.textChars + 5);
-    linked([msg({ content: long })]);
-    const cut = await (await get()).json() as { messages: Array<{ text: string }>; truncated: boolean };
-    expect(cut.truncated).toBe(true);
-    expect(cut.messages[0]!.text).toHaveLength(ASSIST_CONVERSATION_LIMITS.textChars);
+    linked([msg({ content: long }), msg({ content: 'short' })]);
+    const cut = await (await get()).json() as { messages: Array<{ text: string }>; truncated: boolean; shortened: boolean };
+    expect(cut.truncated).toBe(false);
+    expect(cut.shortened).toBe(true);
+    expect(cut.messages[1]!.text).toHaveLength(ASSIST_CONVERSATION_LIMITS.textChars);
+    expect(cut.messages[1]!.text.endsWith('a…')).toBe(true);
+    expect(cut.messages[0]!.text).toBe('short');
 
+    const exactLength = 'b'.repeat(ASSIST_CONVERSATION_LIMITS.textChars);
+    linked([msg({ content: exactLength })]);
+    const whole = await (await get()).json() as { messages: Array<{ text: string }>; shortened: boolean };
+    expect(whole.shortened).toBe(false);
+    expect(whole.messages[0]!.text).toBe(exactLength);
+  });
+
+  it('exactly 500 messages is neither truncated nor shortened', async () => {
     const exact = Array.from({ length: ASSIST_CONVERSATION_LIMITS.messages }, () => msg({ content: 'x' }));
     linked(exact);
-    const full = await (await get()).json() as { messages: unknown[]; truncated: boolean };
+    const full = await (await get()).json() as { messages: unknown[]; truncated: boolean; shortened: boolean };
     expect(full.messages).toHaveLength(ASSIST_CONVERSATION_LIMITS.messages);
     expect(full.truncated).toBe(false);
+    expect(full.shortened).toBe(false);
   });
 
   it('never splits a surrogate pair at the cut', async () => {
-    const text = 'a'.repeat(ASSIST_CONVERSATION_LIMITS.textChars - 1) + '😀tail';
+    const text = 'a'.repeat(ASSIST_CONVERSATION_LIMITS.textChars - 2) + '😀tail';
     linked([msg({ content: text })]);
     const body = await (await get()).json() as { messages: Array<{ text: string }> };
-    expect(body.messages[0]!.text).toBe('a'.repeat(ASSIST_CONVERSATION_LIMITS.textChars - 1));
+    expect(body.messages[0]!.text).toBe('a'.repeat(ASSIST_CONVERSATION_LIMITS.textChars - 2) + '…');
   });
 });
