@@ -971,7 +971,19 @@
         "notLinked": "Bir kişiyle ilişkilendirilmedi.",
         "contactHint": "En iyi ulaşma yolu: {{hint}}",
         "blocking": "Çalışamıyor",
-        "wantsPerson": "Bir kişiyle görüşmek istiyor"
+        "wantsPerson": "Bir kişiyle görüşmek istiyor",
+        "conversation": {
+          "open": "Asistan görüşmesini görüntüle",
+          "title": "Asistan görüşmesi",
+          "provenance": "Cihazda son kullanıcı ve asistan tarafından yazıldı.",
+          "loading": "Görüşme yükleniyor…",
+          "empty": "Bu görüşmede mesaj yok.",
+          "truncated": "En son mesajlar gösteriliyor.",
+          "notAvailable": "Bu görüşme kullanılamıyor.",
+          "failed": "Görüşme yüklenemedi.",
+          "roleUser": "Son kullanıcı",
+          "roleAssistant": "Asistan"
+        }
       }
     },
     "endpoint": {

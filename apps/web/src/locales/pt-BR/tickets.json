@@ -971,7 +971,19 @@
         "notLinked": "Não vinculada a um contato.",
         "contactHint": "Melhor forma de contato: {{hint}}",
         "blocking": "Impedido de trabalhar",
-        "wantsPerson": "Quer falar com uma pessoa"
+        "wantsPerson": "Quer falar com uma pessoa",
+        "conversation": {
+          "open": "Ver a conversa com o assistente",
+          "title": "Conversa com o assistente",
+          "provenance": "Escrita pelo usuário final e pelo assistente no dispositivo.",
+          "loading": "Carregando a conversa…",
+          "empty": "Esta conversa não tem mensagens.",
+          "truncated": "Mostrando as mensagens mais recentes.",
+          "notAvailable": "Esta conversa não está disponível.",
+          "failed": "Não foi possível carregar a conversa.",
+          "roleUser": "Usuário final",
+          "roleAssistant": "Assistente"
+        }
       }
     },
     "endpoint": {

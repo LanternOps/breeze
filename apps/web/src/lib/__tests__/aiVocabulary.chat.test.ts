@@ -37,6 +37,11 @@ const ALLOW = new Set<string>([
   'tickets:ticketWorkbench.aiDraft.hold.reply_daily_cap',
   'tickets:ticketWorkbench.aiDraft.hold.reply_mode_inactive',
   'tickets:ticketWorkbench.aiDraft.hold.reply_channel_unpinned',
+  // The end user's assistant in Breeze Assist on their own computer, not the
+  // staff chat door (#13240 W07, spec §5.7): the link and the provenance line
+  // say whose words the technician is reading.
+  'tickets:ticketFocus.requester.assist.conversation.open',
+  'tickets:ticketFocus.requester.assist.conversation.provenance',
 ]);
 
 describe('AI vocabulary — chat family', () => {

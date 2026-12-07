@@ -971,7 +971,19 @@
         "notLinked": "Mit keinem Kontakt verknüpft.",
         "contactHint": "Am besten erreichbar über: {{hint}}",
         "blocking": "Kann nicht weiterarbeiten",
-        "wantsPerson": "Möchte eine Person sprechen"
+        "wantsPerson": "Möchte eine Person sprechen",
+        "conversation": {
+          "open": "Unterhaltung mit dem Assistenten ansehen",
+          "title": "Unterhaltung mit dem Assistenten",
+          "provenance": "Verfasst vom Endbenutzer und vom Assistenten auf dem Gerät.",
+          "loading": "Unterhaltung wird geladen…",
+          "empty": "Diese Unterhaltung enthält keine Nachrichten.",
+          "truncated": "Es werden die neuesten Nachrichten angezeigt.",
+          "notAvailable": "Diese Unterhaltung ist nicht verfügbar.",
+          "failed": "Die Unterhaltung konnte nicht geladen werden.",
+          "roleUser": "Endbenutzer",
+          "roleAssistant": "Assistent"
+        }
       }
     },
     "endpoint": {
