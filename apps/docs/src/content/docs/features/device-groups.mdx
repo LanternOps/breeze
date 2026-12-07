@@ -52,7 +52,7 @@ A partner-wide group belongs to the partner (MSP), not to one organization. One 
 
 - **Dynamic only.** A partner-wide group is always a dynamic group built from a filter. It cannot be static, and devices cannot be added, removed or pinned by hand.
 - **No site, parent or organization filter.** The group has no site or parent group. Its filter can use any field except **Organization** (`orgId`) and **Device Group** (`groupId`). The **Site** field is allowed.
-- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Deploy monitor** dialog of a partner-wide monitor. Unreleased: a **partner-wide automation** of the same partner can also target it, from the automation form or through the API (see [below](#partner-wide-groups-as-automation-targets)). An organization's own policies and an organization's own automations cannot target it, and other targets (scripts, maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
+- **Policy targets.** A partner-wide group can be targeted by **partner-owned** configuration policies (the policies you create for **All organizations**) and by the **Deploy monitor** dialog of a partner-wide monitor. Unreleased: a **partner-wide automation** of the same partner can also target it, from the automation form or through the API (see [below](#partner-wide-groups-as-automation-targets)). Unreleased: a partner user with access to all organizations can also run a script on it (see [Running on device groups](/features/scripts/#running-on-device-groups)). An organization's own policies and an organization's own automations cannot target it, and other targets (maintenance windows, software deployments, alert rules and similar) refuse it with an error instead of silently matching no devices.
 - **Precedence.** An assignment to a partner-wide group is a device-group-level assignment. It takes precedence over organization- and site-level assignments of other policies, and a device-level assignment still overrides it.
 
 ### Who can create and change them
@@ -700,6 +700,9 @@ Unreleased: a partner-wide automation (`ownerScope: 'partner'`) may target its o
 | Partner-group add/remove devices or pin/unpin | 400 `PARTNER_GROUP_READ_ONLY` |
 | Unsupported filter reference (`orgId`/`groupId` in a partner filter, or a partner-group reference in an organization filter) | 400 `PARTNER_GROUP_FILTER_UNSUPPORTED` |
 | Partner group used on an unsupported target surface, including an organization-owned automation, or another partner's or an unknown group on a partner-wide automation | 400 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
+| Partner group named in a script run by a partner user with selected organization access or a site restriction | 403 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
+| Partner group named in a script run by an organization user or system scope | 400 `PARTNER_GROUP_TARGET_UNSUPPORTED` |
+| Another partner's or an unknown group in a script run | 404 `GROUP_NOT_FOUND` |
 | Readable partner group edited or deleted by a partner user without all-organization access | 403 |
 | Partner group outside the caller's read scope, or an organization session using a closed partner-group endpoint | 404, identical to an unknown group |
 

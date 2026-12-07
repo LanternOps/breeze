@@ -447,11 +447,13 @@ correlation endpoints remain active.
 | `GET` | `/scripts/executions/:id` | Get execution details |
 | `POST` | `/scripts/executions/:id/cancel` | Cancel execution |
 
-`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`.
+`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. Unreleased: for a partner user with access to every organization, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access.
 
 | Status | Code | Meaning |
 |---|---|---|
-| `404` | `GROUP_NOT_FOUND` | A group does not exist or is not accessible (one message for both). `groupIds` lists them. |
+| `403` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | A partner user with selected organization access or a site restriction named their partner's group. |
+| `400` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | An organization user or system scope named a partner-wide group. |
+| `404` | `GROUP_NOT_FOUND` | A group does not exist or is not accessible (one message for both, including another partner's group). `groupIds` lists them. |
 | `400` | `NO_TARGETS` | Every group was refused as an execution target, or the groups have no members. |
 | `400` | `TOO_MANY_TARGETS` | The groups resolve to more than 500 devices. Includes `count` and `perGroupCounts`; nothing is dispatched. |
 
