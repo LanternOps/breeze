@@ -226,7 +226,7 @@ describe('GET /tickets?wantsPerson (#13240 W07)', () => {
     await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, system.user.id));
 
     // A system caller sees every partner; read only this test's tickets.
-    const mine = new Set([wants.id, doesNot.id, otherWants.id, folded.id]);
+    const mine = new Set<string>([wants.id, doesNot.id, otherWants.id, folded.id]);
     const pick = (ids: Set<string>) => new Set([...ids].filter((id) => mine.has(id)));
     const yes = await list(system.token, 'wantsPerson=true&limit=100&sort=newest');
     expect(yes.status).toBe(200);
