@@ -204,8 +204,8 @@
   "requests.thread.backToList": "Torna alle tue richieste",
   "requests.proposal.label": "Richiesta suggerita: {subject}",
   "requests.proposal.included": "Incluso: il nome di questo computer, il nome del tuo account e questo riepilogo.",
-  "requests.proposal.reads": "{partnerName} può leggere anche questa conversazione, fino al momento in cui invii.",
-  "requests.proposal.readsGeneric": "Il tuo team di supporto può leggere anche questa conversazione, fino al momento in cui invii.",
+  "requests.proposal.reads": "{partnerName} può leggere anche questa conversazione, così com'è nel momento in cui invii la richiesta.",
+  "requests.proposal.readsGeneric": "Il tuo team di supporto può leggere anche questa conversazione, così com'è nel momento in cui invii la richiesta.",
   "requests.proposal.send": "Invia",
   "requests.proposal.sendNamed": "Invia: {subject}",
   "requests.proposal.retryNamed": "Riprova: {subject}",
@@ -218,5 +218,9 @@
   "requests.proposal.tooLong": "{count} di {max} caratteri. Accorcia il testo per inviare.",
   "requests.proposal.sent": "Richiesta inviata.",
   "requests.proposal.open": "Apri",
-  "requests.proposal.openNamed": "Apri: {subject}"
+  "requests.proposal.openNamed": "Apri: {subject}",
+  "requests.proposal.quote": "Richiesta suggerita",
+  "requests.proposal.detached": "Questa conversazione non può più essere allegata. Usa invece «Invia una richiesta».",
+  "requests.proposal.useForm": "Invia una richiesta",
+  "requests.proposal.useFormNamed": "Invia una richiesta: {subject}"
 }

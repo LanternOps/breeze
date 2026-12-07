@@ -204,8 +204,8 @@
   "requests.thread.backToList": "Zurück zu Ihren Anfragen",
   "requests.proposal.label": "Vorgeschlagene Anfrage: {subject}",
   "requests.proposal.included": "Enthalten: der Name dieses Computers, Ihr Kontoname und diese Zusammenfassung.",
-  "requests.proposal.reads": "{partnerName} kann diese Unterhaltung ebenfalls lesen, bis zu dem Moment, in dem Sie senden.",
-  "requests.proposal.readsGeneric": "Ihr Support-Team kann diese Unterhaltung ebenfalls lesen, bis zu dem Moment, in dem Sie senden.",
+  "requests.proposal.reads": "{partnerName} kann diese Unterhaltung ebenfalls lesen, so wie sie im Moment des Sendens vorliegt.",
+  "requests.proposal.readsGeneric": "Ihr Support-Team kann diese Unterhaltung ebenfalls lesen, so wie sie im Moment des Sendens vorliegt.",
   "requests.proposal.send": "Senden",
   "requests.proposal.sendNamed": "Senden: {subject}",
   "requests.proposal.retryNamed": "Erneut versuchen: {subject}",
@@ -218,5 +218,9 @@
   "requests.proposal.tooLong": "{count} von {max} Zeichen. Kürzen Sie den Text, um zu senden.",
   "requests.proposal.sent": "Anfrage gesendet.",
   "requests.proposal.open": "Öffnen",
-  "requests.proposal.openNamed": "Öffnen: {subject}"
+  "requests.proposal.openNamed": "Öffnen: {subject}",
+  "requests.proposal.quote": "Vorgeschlagene Anfrage",
+  "requests.proposal.detached": "Diese Unterhaltung kann nicht mehr angehängt werden. Verwenden Sie stattdessen „Anfrage senden“.",
+  "requests.proposal.useForm": "Anfrage senden",
+  "requests.proposal.useFormNamed": "Anfrage senden: {subject}"
 }

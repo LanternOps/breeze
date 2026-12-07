@@ -204,8 +204,8 @@
   "requests.thread.backToList": "Back to your requests",
   "requests.proposal.label": "Suggested request: {subject}",
   "requests.proposal.included": "Included: this computer's name, your account name and this summary.",
-  "requests.proposal.reads": "{partnerName} can also read this conversation, up to the moment you send.",
-  "requests.proposal.readsGeneric": "Your support team can also read this conversation, up to the moment you send.",
+  "requests.proposal.reads": "{partnerName} can also read this conversation, as it is when you send.",
+  "requests.proposal.readsGeneric": "Your support team can also read this conversation, as it is when you send.",
   "requests.proposal.send": "Send",
   "requests.proposal.sendNamed": "Send: {subject}",
   "requests.proposal.retryNamed": "Try again: {subject}",
@@ -218,5 +218,9 @@
   "requests.proposal.tooLong": "{count} of {max} characters. Shorten this to send.",
   "requests.proposal.sent": "Request sent.",
   "requests.proposal.open": "Open",
-  "requests.proposal.openNamed": "Open: {subject}"
+  "requests.proposal.openNamed": "Open: {subject}",
+  "requests.proposal.quote": "Suggested request",
+  "requests.proposal.detached": "This conversation can't be attached any more. Use Send a request instead.",
+  "requests.proposal.useForm": "Send a request",
+  "requests.proposal.useFormNamed": "Send a request: {subject}"
 }

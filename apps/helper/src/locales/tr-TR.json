@@ -204,8 +204,8 @@
   "requests.thread.backToList": "Taleplerinize dön",
   "requests.proposal.label": "Önerilen talep: {subject}",
   "requests.proposal.included": "Dahil edilenler: bu bilgisayarın adı, hesap adınız ve bu özet.",
-  "requests.proposal.reads": "{partnerName}, siz gönderene kadar bu konuşmayı da okuyabilir.",
-  "requests.proposal.readsGeneric": "Destek ekibiniz, siz gönderene kadar bu konuşmayı da okuyabilir.",
+  "requests.proposal.reads": "{partnerName}, siz talebi gönderdiğiniz andaki haliyle bu konuşmayı da okuyabilir.",
+  "requests.proposal.readsGeneric": "Destek ekibiniz, siz talebi gönderdiğiniz andaki haliyle bu konuşmayı da okuyabilir.",
   "requests.proposal.send": "Gönder",
   "requests.proposal.sendNamed": "Gönder: {subject}",
   "requests.proposal.retryNamed": "Tekrar dene: {subject}",
@@ -218,5 +218,9 @@
   "requests.proposal.tooLong": "{count} / {max} karakter. Göndermek için kısaltın.",
   "requests.proposal.sent": "Talep gönderildi.",
   "requests.proposal.open": "Aç",
-  "requests.proposal.openNamed": "Aç: {subject}"
+  "requests.proposal.openNamed": "Aç: {subject}",
+  "requests.proposal.quote": "Önerilen talep",
+  "requests.proposal.detached": "Bu konuşma artık eklenemiyor. Bunun yerine “Talep gönder” seçeneğini kullanın.",
+  "requests.proposal.useForm": "Talep gönder",
+  "requests.proposal.useFormNamed": "Talep gönder: {subject}"
 }

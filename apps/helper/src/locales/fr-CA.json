@@ -204,8 +204,8 @@
   "requests.thread.backToList": "Retour à vos demandes",
   "requests.proposal.label": "Demande suggérée : {subject}",
   "requests.proposal.included": "Inclus : le nom de cet ordinateur, le nom de votre compte et ce résumé.",
-  "requests.proposal.reads": "{partnerName} peut aussi lire cette conversation, jusqu'au moment où vous l'envoyez.",
-  "requests.proposal.readsGeneric": "Votre équipe de soutien peut aussi lire cette conversation, jusqu'au moment où vous l'envoyez.",
+  "requests.proposal.reads": "{partnerName} peut aussi lire cette conversation, telle qu'elle est au moment où vous envoyez la demande.",
+  "requests.proposal.readsGeneric": "Votre équipe de soutien peut aussi lire cette conversation, telle qu'elle est au moment où vous envoyez la demande.",
   "requests.proposal.send": "Envoyer",
   "requests.proposal.sendNamed": "Envoyer : {subject}",
   "requests.proposal.retryNamed": "Réessayer : {subject}",
@@ -218,5 +218,9 @@
   "requests.proposal.tooLong": "{count} caractères sur {max}. Raccourcissez le texte pour l'envoyer.",
   "requests.proposal.sent": "Demande envoyée.",
   "requests.proposal.open": "Ouvrir",
-  "requests.proposal.openNamed": "Ouvrir : {subject}"
+  "requests.proposal.openNamed": "Ouvrir : {subject}",
+  "requests.proposal.quote": "Demande suggérée",
+  "requests.proposal.detached": "Cette conversation ne peut plus être jointe. Utilisez plutôt « Envoyer une demande ».",
+  "requests.proposal.useForm": "Envoyer une demande",
+  "requests.proposal.useFormNamed": "Envoyer une demande : {subject}"
 }
