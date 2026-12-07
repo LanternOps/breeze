@@ -511,7 +511,8 @@
       "dynamic": "Dynamisch",
       "refusedGroup": "Als Ziel nicht verfügbar: Die Regeln dieser Gruppe beruhen auf Feldern, die ein Gerät selbst meldet ({{fields}}).",
       "savedGroupNotSelected": "„{{name}}“ wurde als Gerätegruppe gespeichert, aber nicht ausgewählt: Das Ziel ist weiterhin dieser Filter.",
-      "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen."
+      "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen.",
+      "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein."
     },
     "preview": {
       "title": "Übereinstimmende Geräte",

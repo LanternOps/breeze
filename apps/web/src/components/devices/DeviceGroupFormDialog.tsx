@@ -65,7 +65,7 @@ export interface DeviceGroupFormDevice {
   tags?: string[];
 }
 
-export interface DeviceGroupFormDialogProps {
+interface DeviceGroupFormDialogBaseProps {
   open: boolean;
   mode: "create" | "edit";
   /** The group being edited. */
@@ -82,14 +82,32 @@ export interface DeviceGroupFormDialogProps {
   onSaved(group: DeviceGroupFormGroup): void;
   /** Something was written but the dialog stays open (a membership step failed after the group saved). */
   onChanged?(): void;
-  /**
-   * Create only an organization group: no partner-wide choice. A target picker
-   * sets it because the group it switches to must be one it accepts.
-   */
-  organizationOnly?: boolean;
-  /** Create the group in this organization (no organization picker). Implies `organizationOnly`. */
-  ownerOrgId?: string;
 }
+
+/** Which owners a create may choose. The two presets exclude each other. */
+type DeviceGroupFormOwnerProps =
+  | {
+      /**
+       * Create only an organization group: no partner-wide choice. A target picker
+       * sets it because the group it switches to must be one it accepts.
+       */
+      organizationOnly?: boolean;
+      /** Create the group in this organization (no organization picker). Implies `organizationOnly`. */
+      ownerOrgId?: string;
+      partnerOnly?: false;
+    }
+  | {
+      organizationOnly?: never;
+      ownerOrgId?: never;
+      /**
+       * Create only a partner-wide group: owner preset to the partner, no owner
+       * choice, no organization picker, dynamic type. The target picker of a
+       * partner-wide automation sets it.
+       */
+      partnerOnly: true;
+    };
+
+export type DeviceGroupFormDialogProps = DeviceGroupFormDialogBaseProps & DeviceGroupFormOwnerProps;
 
 type GroupFormState = {
   name: string;
@@ -164,7 +182,8 @@ const osLabels: Record<string, string> = { windows: "Windows", macos: "macOS", l
 
 export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const { open, mode, group, initialFilter, notSaved, onClose, onSaved, onChanged, ownerOrgId } = props;
-  const organizationOnly = Boolean(props.organizationOnly || ownerOrgId);
+  const partnerOnly = props.partnerOnly === true;
+  const organizationOnly = !partnerOnly && Boolean(props.organizationOnly || ownerOrgId);
   const { t } = useTranslation("devices");
   const titleId = useId();
   const filterFields = useDeviceFilterFields();
@@ -183,7 +202,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const startOwner = (): GroupOwnerScope =>
     mode === "edit" && group
       ? group.ownerScope ?? "organization"
-      : canCreatePartnerGroup && !partnerRefused && !organizationOnly ? defaultOwnerScope : "organization";
+      : partnerOnly
+        ? "partner"
+        : canCreatePartnerGroup && !partnerRefused && !organizationOnly ? defaultOwnerScope : "organization";
 
   const [ownerScope, setOwnerScope] = useState<GroupOwnerScope>(startOwner);
   const [form, setForm] = useState<GroupFormState>(() => initialForm(props, startOwner()));
@@ -314,6 +335,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     (membershipLoading || baselineDeviceIds === undefined || Boolean(membershipError));
 
   const showLagHint = form.type === "dynamic" && filterWindowShorterThanLag(form.filterConditions);
+
+  // A partner-only create cannot fall back to an organization group: a rule
+  // that names a field a partner-wide group refuses blocks Save until removed.
+  const partnerOnlyRefused = mode === "create" && partnerOnly && partnerGroupFilterHasRefusedField(form.filterConditions);
 
   /**
    * Membership is NOT part of the group's definition: adds go to
@@ -485,7 +510,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         </div>
 
         <form className="mt-6 space-y-6" onSubmit={handleSubmit}>
-          {mode === "create" && canCreatePartnerGroup && !organizationOnly && (
+          {mode === "create" && canCreatePartnerGroup && !organizationOnly && !partnerOnly && (
             <GroupOwnerScopeField
               value={ownerScope}
               onChange={(scope) => {
@@ -668,6 +693,12 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
             </div>
           )}
 
+          {partnerOnlyRefused && (
+            <p data-testid="group-form-partner-refused" className="text-sm text-amber-700 dark:text-amber-500">
+              {t("deviceGroupForm.partnerRefusedReason")}
+            </p>
+          )}
+
           {formError && (
             <div role="alert" data-testid="group-form-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {formError}
@@ -685,7 +716,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
             <button
               type="submit"
               data-testid="group-form-submit"
-              disabled={submitting || membershipUnavailable || (mode === "create" && !isPartnerForm && fleet.needsOrgSelection)}
+              disabled={submitting || membershipUnavailable || partnerOnlyRefused || (mode === "create" && !isPartnerForm && fleet.needsOrgSelection)}
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting

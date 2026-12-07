@@ -511,7 +511,8 @@
       "dynamic": "Dinamik",
       "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
-      "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın."
+      "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
+      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir."
     },
     "preview": {
       "title": "Eşleşen Cihazlar",

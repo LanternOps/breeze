@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Monitor, Users, Filter as FilterIcon, Globe, Save } from 'lucide-react';
 import type { FilterConditionGroup, DeploymentTargetConfig, DeploymentTargetType } from '@breeze/shared';
 import { FilterBuilder, DEFAULT_FILTER_FIELDS } from './FilterBuilder';
@@ -11,6 +11,7 @@ import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDe
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 import { executionRefusedFieldsUsed } from '@/lib/executionRefusedFields';
 import { DeviceGroupFormDialog } from '../devices/DeviceGroupFormDialog';
+import { usePartnerGroupCapabilities } from '../devices/partnerGroups';
 
 type TargetMode = 'all' | 'manual' | 'groups' | 'filter';
 
@@ -138,6 +139,9 @@ export function DeviceTargetSelector({
   // A group saved from the filter that this picker refuses as a target: the
   // target stays on the filter and the reason is shown here.
   const [refusedSavedGroup, setRefusedSavedGroup] = useState<{ name: string; fields: string[] } | null>(null);
+  // Partner group scope: a saved group that is not partner-wide is never a
+  // target here. The target stays on the filter and the reason is shown.
+  const [notPartnerSavedGroup, setNotPartnerSavedGroup] = useState<string | null>(null);
 
   const filterConditions = value.filter ?? EMPTY_FILTER;
   const { preview, loading: previewLoading, error: previewError, refresh } = useFilterPreview(
@@ -234,6 +238,7 @@ export function DeviceTargetSelector({
   const handleModeChange = (mode: TargetMode) => {
     setActiveMode(mode);
     setRefusedSavedGroup(null);
+    setNotPartnerSavedGroup(null);
     const type = targetTypeFromMode(mode);
     onChange({
       type,
@@ -263,7 +268,8 @@ export function DeviceTargetSelector({
 
   // Save as group: the filter becomes a device group and the target refers to
   // it, so the set is the one every other feature targeting the group sees.
-  // Offered only where this picker accepts group targets.
+  // Offered only where this picker accepts group targets; with partner groups,
+  // only to a user who can create a partner-wide group (PartnerGroupCreateGate).
   const canSaveAsGroup = modes.includes('groups');
   const filterHasValue = filterHasConditionValue(filterConditions);
 
@@ -273,8 +279,16 @@ export function DeviceTargetSelector({
     type?: 'static' | 'dynamic';
     filterFieldsUsed?: string[];
     deviceCount?: number;
+    ownerScope?: 'organization' | 'partner';
   }) => {
     setSaveAsGroupOpen(false);
+    // Partner group scope lists and selects partner-wide groups only.
+    if (partnerGroups && group.ownerScope !== 'partner') {
+      setRefusedSavedGroup(null);
+      setNotPartnerSavedGroup(group.name ?? group.id);
+      return;
+    }
+    setNotPartnerSavedGroup(null);
     const option: GroupOption = {
       id: group.id,
       name: group.name ?? group.id,
@@ -459,7 +473,21 @@ export function DeviceTargetSelector({
               </div>
             )}
 
+            {notPartnerSavedGroup && (
+              <div
+                role="alert"
+                data-testid="target-saved-group-not-partner"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-500"
+              >
+                <p className="font-medium">
+                  {t('filters.targets.savedGroupNotSelected', { name: notPartnerSavedGroup })}
+                </p>
+                <p className="mt-1">{t('filters.targets.savedGroupNotPartnerWide')}</p>
+              </div>
+            )}
+
             {canSaveAsGroup && (
+              <PartnerGroupCreateGate enabled={partnerGroups}>
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -473,6 +501,7 @@ export function DeviceTargetSelector({
                   {t('devices:deviceGroupMenu.saveAsGroup')}
                 </button>
               </div>
+              </PartnerGroupCreateGate>
             )}
           </div>
         )}
@@ -483,16 +512,31 @@ export function DeviceTargetSelector({
           open
           mode="create"
           initialFilter={filterConditions}
-          // The picker's targets are organization groups (of the pinned org,
-          // when the caller pins one); a partner-wide group would be refused.
-          organizationOnly
-          ownerOrgId={orgId}
+          // The group must be one this picker accepts: a partner-wide group with
+          // partner groups; otherwise an organization group (of the pinned org,
+          // when the caller pins one), as a partner-wide group would be refused.
+          {...(partnerGroups ? { partnerOnly: true as const } : { organizationOnly: true, ownerOrgId: orgId })}
           onClose={() => setSaveAsGroupOpen(false)}
           onSaved={handleGroupSaved}
         />
       )}
     </div>
   );
+}
+
+/**
+ * Renders its children only for a user who can create a partner-wide group,
+ * when `enabled`. A component of its own so the capability hook (which reads
+ * the auth store) runs only for pickers that list partner groups.
+ */
+function PartnerGroupCreateGate({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  if (!enabled) return <>{children}</>;
+  return <PartnerGroupCapabilityCheck>{children}</PartnerGroupCapabilityCheck>;
+}
+
+function PartnerGroupCapabilityCheck({ children }: { children: ReactNode }) {
+  const { canCreatePartnerGroup } = usePartnerGroupCapabilities();
+  return canCreatePartnerGroup ? <>{children}</> : null;
 }
 
 /** Whether any condition, at any depth, has a value to match on. */

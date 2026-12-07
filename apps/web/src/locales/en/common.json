@@ -511,7 +511,8 @@
       "dynamic": "Dynamic",
       "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
-      "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it."
+      "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
+      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
     },
     "preview": {
       "title": "Matching Devices",

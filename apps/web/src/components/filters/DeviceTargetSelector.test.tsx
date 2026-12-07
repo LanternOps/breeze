@@ -18,6 +18,13 @@ vi.mock('../devices/DeviceGroupFormDialog', () => ({
     return props.open ? <div data-testid="device-group-form-dialog-stub" /> : null;
   },
 }));
+const capabilities = vi.hoisted(() => ({ canCreatePartnerGroup: true }));
+vi.mock('../devices/partnerGroups', () => ({
+  usePartnerGroupCapabilities: () => ({
+    canCreatePartnerGroup: capabilities.canCreatePartnerGroup,
+    canWritePartnerGroups: capabilities.canCreatePartnerGroup,
+  }),
+}));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (_key: string, options?: { defaultValue?: string; count?: number }) =>
@@ -61,6 +68,7 @@ function jsonResponse(body: unknown): Response {
 
 beforeEach(() => {
   dialogProps.current = null;
+  capabilities.canCreatePartnerGroup = true;
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(jsonResponse(optionPage(['device-a'])));
 });
@@ -284,5 +292,76 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     await screen.findByTestId('group-checkbox-p-1');
     await waitFor(() => expect(onUnavailable).toHaveBeenLastCalledWith([]));
     expect(screen.queryByTestId('group-unavailable-p-1')).not.toBeInTheDocument();
+  });
+});
+
+describe('DeviceTargetSelector Save as group with partner groups (#13184 W4b)', () => {
+  type SavedGroup = { id: string; name: string; type: string; ownerScope?: string; filterFieldsUsed?: string[] };
+  const saveGroup = (group: SavedGroup) =>
+    act(() => (dialogProps.current!.onSaved as (group: SavedGroup) => void)(group));
+
+  it('opens the group dialog to create a partner-wide group, never pinned to an organization', () => {
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'filter', filter: webFilter }}
+        onChange={vi.fn()}
+        groups={[]}
+        orgId="org-1"
+        groupOwnerScope="partner"
+      />,
+    );
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    expect(dialogProps.current).toMatchObject({ open: true, mode: 'create', initialFilter: webFilter, partnerOnly: true });
+    expect(dialogProps.current!.organizationOnly).toBeUndefined();
+    expect(dialogProps.current!.ownerOrgId).toBeUndefined();
+  });
+
+  it('is not offered to a user who cannot create partner-wide groups', () => {
+    capabilities.canCreatePartnerGroup = false;
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={vi.fn()} groups={[]} groupOwnerScope="partner" />);
+    expect(screen.queryByTestId('target-save-as-group')).not.toBeInTheDocument();
+  });
+
+  it('is still offered in organization mode without the partner-wide capability', () => {
+    capabilities.canCreatePartnerGroup = false;
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={vi.fn()} groups={[]} />);
+    expect(screen.getByTestId('target-save-as-group')).toBeInTheDocument();
+  });
+
+  it('switches the target to a saved partner-wide group', () => {
+    const onChange = vi.fn();
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={onChange} groups={[]} groupOwnerScope="partner" />);
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    saveGroup({ id: 'p-new', name: 'Web servers', type: 'dynamic', ownerScope: 'partner' });
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'groups', groupIds: ['p-new'] });
+    expect(screen.getByTestId('group-checkbox-p-new')).toBeInTheDocument();
+  });
+
+  it('does not offer or select a saved organization group, keeps the filter and says why', () => {
+    const onChange = vi.fn();
+    render(<DeviceTargetSelector value={{ type: 'filter', filter: webFilter }} onChange={onChange} groups={[]} groupOwnerScope="partner" />);
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    saveGroup({ id: 'org-new', name: 'Web servers', type: 'dynamic', ownerScope: 'organization' });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('target-saved-group-not-partner')).toHaveTextContent('filters.targets.savedGroupNotPartnerWide');
+    fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+    expect(screen.queryByTestId('group-checkbox-org-new')).not.toBeInTheDocument();
+  });
+
+  it('does not select a saved partner-wide group the picker refuses', () => {
+    const onChange = vi.fn();
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'filter', filter: webFilter }}
+        onChange={onChange}
+        groups={[]}
+        groupOwnerScope="partner"
+        flagRefusedGroups
+      />,
+    );
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    saveGroup({ id: 'p-new', name: 'Web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['hostname'] });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('target-saved-group-refused')).toBeInTheDocument();
   });
 });
