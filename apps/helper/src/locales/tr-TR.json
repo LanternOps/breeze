@@ -154,6 +154,7 @@
   "home.computer.serial": "Seri no",
   "assistant.unavailable": "Asistan şu anda kullanılamıyor.",
   "assistant.sendRequest": "Talep gönder",
+  "assistant.talkToPerson": "Bir kişiyle konuş",
   "home.tile.myRequestsCount": "Taleplerim ({count})",
   "home.tile.requestReplied": "{name} {time} yanıt verdi",
   "requests.state.open": "Açık",
