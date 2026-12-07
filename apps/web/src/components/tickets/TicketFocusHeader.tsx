@@ -7,6 +7,7 @@ import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { activeStatusesByCore, type TicketConfig } from '../../lib/ticketConfigApi';
 import SlaChip from './SlaChip';
+import WantsPersonChip from './WantsPersonChip';
 import { nameInitials, NEUTRAL_CHIP_TEXT, statusConfig, priorityConfig, ticketDisplayNumber, type TicketDetail, type TicketPriority, type TicketStatus } from './ticketConfig';
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, translatedPriorityLabel, type UserOption } from './ticketWorkbenchTypes';
 
@@ -142,6 +143,10 @@ export default function TicketFocusHeader({
                 <span aria-hidden="true">·</span>
                 <span className="min-w-0 truncate">{requester}</span>
               </>
+            )}
+            {ticket.assist?.wantsPerson && (
+              // #13240 W07: the one place the focus view says it (the requester block does not repeat it).
+              <WantsPersonChip testId="ticket-workbench-wants-person" />
             )}
             {ticket.migrationWindowId && (
               // #8313: imported through a migration window.

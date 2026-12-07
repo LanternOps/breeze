@@ -297,6 +297,31 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     expect(first.compareDocumentPosition(comment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('the focus header shows Wants a person once in the whole view (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      assist: { entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    const chip = await screen.findByTestId('ticket-workbench-wants-person');
+    expect(chip).toHaveTextContent('Wants a person');
+    expect(screen.getByTestId('ticket-workbench-meta')).toContainElement(chip);
+    expect(screen.getAllByText('Wants a person')).toHaveLength(1);
+    // The requester block keeps the rest of the request (blocking flag included).
+    expect(screen.getByTestId('ticket-requester-assist-blocking')).toBeInTheDocument();
+  });
+
+  it('the focus header shows no Wants a person chip when the request does not ask for one (#13240 W07)', async () => {
+    mockApi(makeTicket({
+      source: 'assist',
+      assist: { entryPoint: 'form', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez', deviceHostname: null, contactHint: null, hasConversation: false },
+    }));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-requester-assist');
+    expect(screen.queryByTestId('ticket-workbench-wants-person')).toBeNull();
+  });
+
   it('header carries Status, Priority and Assignee inline; Type, Category and billing live in Details', async () => {
     mockApi(makeTicket());
     authState.permissions = [{ resource: 'tickets', action: 'write' }];

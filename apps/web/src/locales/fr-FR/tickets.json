@@ -96,7 +96,8 @@
     "checklistTitle": "Liste de contrôle : {{done}} étapes sur {{total}} terminées",
     "merged": "Fusionné",
     "ageTitle": "Ouvert le {{created}} · Mis à jour le {{updated}}",
-    "imported": "Importé"
+    "imported": "Importé",
+    "wantsPerson": "Souhaite parler à une personne"
   },
   "ticketArchivedList": {
     "emptyTitle": "Pas de tickets archivés.",
@@ -970,8 +971,7 @@
         "accountUnknown": "Un compte système, confirmé par l’agent Breeze.",
         "notLinked": "Non associé à un contact.",
         "contactHint": "Meilleur moyen de joindre la personne : {{hint}}",
-        "blocking": "Ne peut plus travailler",
-        "wantsPerson": "Souhaite parler à une personne"
+        "blocking": "Ne peut plus travailler"
       }
     },
     "endpoint": {
