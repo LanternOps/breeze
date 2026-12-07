@@ -153,6 +153,7 @@ func TestBrandingSyncSendsVerifiedTrayIconAndItsRemoval(t *testing.T) {
 		{"removed", nil, false},
 		{"changed digest", &promptidentity.TrayIcon{Sha256: id.Logo.Sha256, Data: data}, false},
 		{"incorrect PNG signature", iconWithMatchingSHA([]byte("not a PNG")), false},
+		{"undersized logo as tray icon", iconWithMatchingSHA(id.Logo.Data), false},
 		{"above byte cap", iconWithMatchingSHA(append(bytes.Clone(data), make([]byte, 65536)...)), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

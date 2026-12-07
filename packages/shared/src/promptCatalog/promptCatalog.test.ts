@@ -207,6 +207,7 @@ describe('promptIdentityBlockSchema (heartbeat contract with the Go agent)', () 
     ['a named colour', { ...valid, primaryColor: 'red' }],
     ['a tray icon over 64 KiB', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 65_537 } }],
     ['a zero-byte tray icon', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 0 } }],
+    ['an uppercase tray icon digest', { ...valid, trayIcon: { sha256: 'AB'.repeat(32), bytes: 42 } }],
     ['a short tray icon digest', { ...valid, trayIcon: { sha256: 'a'.repeat(63), bytes: 42 } }],
     ['inline tray icon bytes', { ...valid, trayIcon: { sha256: 'a'.repeat(64), bytes: 1, data: 'AA==' } }],
     ['an svg logo', { ...valid, logo: { sha256: 'a'.repeat(64), mime: 'image/svg+xml', bytes: 10 } }],

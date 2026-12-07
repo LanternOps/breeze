@@ -416,6 +416,7 @@ describe('promptBrandingSyncSchema', () => {
     { bytes: 2, data: 'AA==' },
     { bytes: 3, data: 'aa!a' },
     { bytes: 1, data: 'AA==', sha256: 'x'.repeat(64) },
+    { bytes: 1, data: 'AA==', sha256: 'AB'.repeat(32) },
   ])('enforces the tray icon digest, size and base64 encoding (case %#)', (fields) => {
     const trayIcon = { sha256: 'a'.repeat(64), ...fields };
     expect(promptBrandingSyncSchema.safeParse({ ...set(), trayIcon }).success).toBe(false);

@@ -66,7 +66,8 @@ vi.mock('../../services/redis', () => ({
 }));
 vi.mock('../../services/urlSafety', () => ({ safeFetch: (...args: unknown[]) => h.safeFetch(...args) }));
 
-import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
+import { devicePolicyCacheKey } from '../../services/devicePolicyCache';
+import { buildHeartbeatPromptIdentity, promptIdentityScopeId } from '../../services/promptIdentity';
 import { promptIdentityLogoRoutes } from './promptIdentityLogo';
 import { __resetPromptLogoMemoForTests } from '../../services/promptIdentityLogo';
 
@@ -143,6 +144,24 @@ describe('GET /agents/:id/prompt-identity/tray-icon (real services)', () => {
     h.rows.partners![partner]!.settings = { branding: { trayIconUrl: dataUrl(bytes) } };
   };
 
+  function seedLegacyCache(bytes: Uint8Array) {
+    h.redis.set(devicePolicyCacheKey('prompt-identity', args.deviceId), JSON.stringify({
+      orgId: args.orgId,
+      settings: {
+        state: 'set', scopeId: promptIdentityScopeId(args.partnerId, args.orgId), partnerId: args.partnerId,
+        partnerName: 'Example IT A', trayIcon: { sha256: sha(bytes), bytes: bytes.length },
+      },
+    }));
+  }
+
+  it('requires a matching announced digest while upgrading a legacy cache entry', async () => {
+    seedLegacyCache(other);
+    setPartnerIcon('partner-a', tray);
+    expect((await app().request(url(sha(tray)))).status).toBe(404);
+    expect(await buildHeartbeatPromptIdentity(args)).toMatchObject({ trayIcon: { sha256: sha(tray) } });
+    expect((await app().request(url(sha(tray)))).status).toBe(200);
+  });
+
   it('serves the bytes only for the announced partner sha256', async () => {
     setPartnerIcon('partner-a', tray);
     setPartnerIcon('partner-b', other);
@@ -169,6 +188,19 @@ describe('GET /agents/:id/prompt-identity/tray-icon (real services)', () => {
   it('requires the main agent role and a lowercase SHA-256', async () => {
     expect((await app().request(url('invalid'))).status).toBe(400);
     expect((await app({ ...AGENT_A, role: 'watchdog' }).request(url(sha(tray)))).status).toBe(403);
+  });
+
+  it.each([false, true])('revalidates a previously stored oversized icon with a legacy cache hit=%s', async (warm) => {
+    const oversized = png(4096, 4096);
+    setPartnerIcon('partner-a', oversized);
+    if (warm) {
+      seedLegacyCache(oversized);
+    }
+    const download = await app().request(url(sha(oversized)));
+    expect(download.status).toBe(404);
+    const identity = await buildHeartbeatPromptIdentity(args);
+    expect(identity).toMatchObject({ state: 'set', partnerName: 'Example IT A' });
+    expect(identity).not.toHaveProperty('trayIcon');
   });
 
   it('omits an invalid stored partner icon from the block and the download', async () => {

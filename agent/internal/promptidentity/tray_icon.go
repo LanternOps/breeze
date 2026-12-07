@@ -3,6 +3,7 @@ package promptidentity
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,8 @@ import (
 const (
 	TrayIconVersion  = 1
 	MaxTrayIconBytes = 65_536
+	MinTrayIconSide  = 64
+	MaxTrayIconSide  = 1024
 	TrayIconFile     = "tray.bin"
 )
 
@@ -51,9 +54,19 @@ type TrayIcon struct {
 	Data   []byte
 }
 
-// Verified checks the PNG signature, size cap and digest before storage or delivery.
+// Verified checks the encoded size, PNG dimensions and digest before storage or delivery.
 func (icon *TrayIcon) Verified() bool {
-	if icon == nil || len(icon.Data) > MaxTrayIconBytes || sniffLogoMime(icon.Data) != "image/png" {
+	// The 8-byte signature and complete 13-byte IHDR (length, type, data,
+	// CRC) occupy 33 bytes. Read dimensions before any pixel decoding.
+	if icon == nil || len(icon.Data) < 33 || len(icon.Data) > MaxTrayIconBytes || sniffLogoMime(icon.Data) != "image/png" {
+		return false
+	}
+	if binary.BigEndian.Uint32(icon.Data[8:12]) != 13 || string(icon.Data[12:16]) != "IHDR" {
+		return false
+	}
+	width := binary.BigEndian.Uint32(icon.Data[16:20])
+	height := binary.BigEndian.Uint32(icon.Data[20:24])
+	if width != height || width < MinTrayIconSide || width > MaxTrayIconSide {
 		return false
 	}
 	sum := sha256.Sum256(icon.Data)

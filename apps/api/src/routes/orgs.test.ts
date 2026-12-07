@@ -2745,6 +2745,27 @@ describe('org routes', () => {
       expect(captured()).toBeUndefined();
     });
 
+    it.each([null, '', undefined])('clears the saved tray icon with %j', async (trayIconUrl) => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      const previous = 'data:image/png;base64,' + Buffer.from(png(64, 64)).toString('base64');
+      mockCurrentPartnerSelect({ branding: { trayIconUrl: previous, primaryColor: '#112233' } });
+      const captured = mockUpdateCapture();
+      const res = await patchMe({ settings: { branding: { trayIconUrl, primaryColor: '#112233' } } });
+      expect(res.status).toBe(200);
+      expect(captured().settings.branding).toEqual({ primaryColor: '#112233' });
+    });
+
+    it('refuses an oversized tray icon on partner save', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const trayIconUrl = 'data:image/png;base64,' + Buffer.from(png(4096, 4096)).toString('base64');
+      const res = await patchMe({ settings: { branding: { trayIconUrl } } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'too_large' });
+      expect(captured()).toBeUndefined();
+    });
+
     it('stores the validated tray icon in partner branding', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({});

@@ -32,7 +32,7 @@
  * authenticated agent's.
  */
 import { createHash } from 'node:crypto';
-import { readPartnerTrayIcon } from './trayIcon';
+import { readPartnerTrayIcon, TRAY_ICON_MAX_SIDE, TRAY_ICON_MIN_SIDE } from './trayIcon';
 import { resolvePartnerSupportContact } from './partnerSupportContact';
 export { resolvePartnerSupportContact } from './partnerSupportContact';
 import { eq } from 'drizzle-orm';
@@ -70,7 +70,7 @@ interface PromptIdentityBase {
   /** A `data:` or `https://` URL; validated only when loaded (promptIdentityLogo.ts). */
   logoSource?: string;
   /** Validated partner bytes for device identity resolution and authenticated downloads. */
-  trayIcon?: { sha256: string; bytes: Buffer };
+  trayIcon?: { sha256: string; bytes: Buffer; side: number };
   /** Present only when asked for (`includeSupport`). */
   support?: PromptIdentitySupport;
 }
@@ -170,7 +170,7 @@ export async function resolvePromptIdentity(
       : { partnerNameStatus: 'sanitized_empty' as const }),
     ...(primaryColor ? { primaryColor } : {}),
     ...(logoSource ? { logoSource } : {}),
-    ...(trayIcon?.ok ? { trayIcon: { sha256: trayIcon.sha256, bytes: trayIcon.bytes } } : {}),
+    ...(trayIcon?.ok ? { trayIcon: { sha256: trayIcon.sha256, bytes: trayIcon.bytes, side: trayIcon.side } } : {}),
     ...(support ? { support } : {}),
   };
 }
@@ -188,6 +188,8 @@ export type DevicePromptIdentity =
     /** sha256 of the logo source: the logo cache key (promptIdentityLogo.ts). */
     logoSourceKey?: string;
     trayIcon?: PromptIdentityTrayIconMeta;
+    /** Server-only. Older cache entries with an icon are revalidated from the partner upload. */
+    trayIconSide?: number;
     support?: PromptIdentitySupport;
   };
 
@@ -205,6 +207,12 @@ function parseCached(value: unknown): DevicePromptIdentity {
     throw new Error('malformed prompt-identity cache entry');
   }
   return v;
+}
+
+function hasValidatedTrayIcon(identity: DevicePromptIdentity): boolean {
+  if (identity.state === 'cleared' || !identity.trayIcon) return true;
+  const side = identity.trayIconSide;
+  return typeof side === 'number' && Number.isInteger(side) && side >= TRAY_ICON_MIN_SIDE && side <= TRAY_ICON_MAX_SIDE;
 }
 
 export interface DevicePromptIdentityArgs {
@@ -237,7 +245,7 @@ async function resolveDeviceIdentity(args: DevicePromptIdentityArgs, mode: LogoM
     const cached = await readDevicePolicyCache('prompt-identity', deviceId, orgId, parseCached);
     if (cached) {
       if (cached.state === 'set' && cached.partnerId !== partnerId) throw new PromptIdentityPartnerMismatchError(deviceId);
-      return cached;
+      if (hasValidatedTrayIcon(cached)) return cached;
     }
   }
 
@@ -264,7 +272,10 @@ async function resolveDeviceIdentity(args: DevicePromptIdentityArgs, mode: LogoM
       ...(identity.partnerName ? { partnerName: identity.partnerName } : {}),
       ...(identity.primaryColor ? { primaryColor: identity.primaryColor } : {}),
       ...(identity.support ? { support: identity.support } : {}),
-      ...(identity.trayIcon ? { trayIcon: { sha256: identity.trayIcon.sha256, bytes: identity.trayIcon.bytes.length } } : {}),
+      ...(identity.trayIcon ? {
+        trayIcon: { sha256: identity.trayIcon.sha256, bytes: identity.trayIcon.bytes.length },
+        trayIconSide: identity.trayIcon.side,
+      } : {}),
       ...(logo && identity.logoSource
         ? {
           // Metadata only: never the bytes or the source URL (a data: URL can

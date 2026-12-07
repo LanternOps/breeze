@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -127,8 +128,12 @@ func fixtureLogoHandler(t *testing.T) func(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		t.Fatal(err)
 	}
+	return fixtureAssetHandler(hbLogoSha, png)
+}
+
+func fixtureAssetHandler(sha string, png []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("sha256") != hbLogoSha || r.Header.Get("Authorization") == "" {
+		if r.URL.Query().Get("sha256") != sha || r.Header.Get("Authorization") == "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -370,11 +375,22 @@ func trayBlock(data []byte, size int) json.RawMessage {
 	return json.RawMessage(fmt.Sprintf(`{"state":"set","scopeId":%q,"partnerName":"Example IT","trayIcon":{"sha256":"%x","bytes":%d}}`, hbScopeA, sha256.Sum256(data), size))
 }
 
-func TestStore_FetchTrayIcon_VerifiesSha256AndPngMagic(t *testing.T) {
-	png, err := base64.StdEncoding.DecodeString(hbLogoB64)
+func trayIconFixture(t *testing.T) promptidentity.TrayIcon {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "shared", "src", "fixtures", "prompt-host", "v3", "branding_sync.tray_icon.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	var fixture struct{ TrayIcon promptidentity.TrayIcon }
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	return fixture.TrayIcon
+}
+
+func TestStore_FetchTrayIcon_VerifiesSha256AndPngMagic(t *testing.T) {
+	icon := trayIconFixture(t)
+	png := icon.Data
 	served := png
 	var announced []byte
 	h, dir, calls := brandingHeartbeat(t, "tray-icon", func(w http.ResponseWriter, r *http.Request) {
@@ -387,16 +403,19 @@ func TestStore_FetchTrayIcon_VerifiesSha256AndPngMagic(t *testing.T) {
 	announced = png
 	h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: trayBlock(png, len(png))})
 	path := filepath.Join(dir, "branding", "tray.bin")
-	checkLastGood := func() {
+	checkLastGood := func(t *testing.T) {
 		t.Helper()
 		got, err := os.ReadFile(path)
 		if err != nil || !bytes.Equal(got, png) {
 			t.Fatalf("last verified tray icon = %x, err = %v", got, err)
 		}
 	}
-	checkLastGood()
+	checkLastGood(t)
 	replacement := bytes.Clone(png)
 	replacement[len(replacement)-1] ^= 1
+	oversizedDimensions := bytes.Clone(png)
+	binary.BigEndian.PutUint32(oversizedDimensions[16:20], 1025)
+	binary.BigEndian.PutUint32(oversizedDimensions[20:24], 1025)
 	big := make([]byte, 65_537)
 	copy(big, png)
 	for _, tc := range []struct {
@@ -407,6 +426,7 @@ func TestStore_FetchTrayIcon_VerifiesSha256AndPngMagic(t *testing.T) {
 		{"digest", replacement, png, len(png)},
 		{"PNG signature", []byte("GIF89a"), []byte("GIF89a"), 6},
 		{"byte cap", big, big, 65_536},
+		{"dimension cap", oversizedDimensions, oversizedDimensions, len(oversizedDimensions)},
 		{"announced size", append(bytes.Clone(png), 2), append(bytes.Clone(png), 2), len(png)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -418,7 +438,7 @@ func TestStore_FetchTrayIcon_VerifiesSha256AndPngMagic(t *testing.T) {
 			if calls.Load() != before+1 {
 				t.Fatalf("fetch attempts = %d, want 1", calls.Load()-before)
 			}
-			checkLastGood()
+			checkLastGood(t)
 		})
 	}
 }
@@ -433,12 +453,10 @@ func observeTrayIconSyncs(t *testing.T, h *Heartbeat) *helperProbe {
 }
 
 func TestStore_ClearsTrayIconWhenBlockOmitsIt(t *testing.T) {
-	h, dir, calls := brandingHeartbeat(t, "tray-icon", fixtureLogoHandler(t))
+	icon := trayIconFixture(t)
+	png := icon.Data
+	h, dir, calls := brandingHeartbeat(t, "tray-icon", fixtureAssetHandler(icon.Sha256, png))
 	probe := observeTrayIconSyncs(t, h)
-	png, err := base64.StdEncoding.DecodeString(hbLogoB64)
-	if err != nil {
-		t.Fatal(err)
-	}
 	h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: trayBlock(png, len(png))})
 	h.applyPromptIdentity(&HeartbeatResponse{})
 	path := filepath.Join(dir, "branding", "tray.bin")
@@ -458,16 +476,14 @@ func TestStore_ClearsTrayIconWhenBlockOmitsIt(t *testing.T) {
 	if err := json.Unmarshal(frames[2].Payload, &removed); err != nil {
 		t.Fatal(err)
 	}
-	if set.TrayIcon == nil || set.TrayIcon.Sha256 != hbLogoSha || removed.TrayIcon != nil || removed.PartnerName != "Example IT" {
+	if set.TrayIcon == nil || set.TrayIcon.Sha256 != icon.Sha256 || removed.TrayIcon != nil || removed.PartnerName != "Example IT" {
 		t.Fatalf("branding frames before and after removal: %s, %s", frames[1].Payload, frames[2].Payload)
 	}
 }
 
 func TestVerifiedTrayIconSurvivesMetadataWriteFailure(t *testing.T) {
-	png, err := base64.StdEncoding.DecodeString(hbLogoB64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	icon := trayIconFixture(t)
+	png := icon.Data
 	var partial string
 	h, dir, _ := brandingHeartbeat(t, "tray-icon", func(w http.ResponseWriter, r *http.Request) {
 		// Force only the post-download metadata write to fail.
@@ -477,7 +493,7 @@ func TestVerifiedTrayIconSurvivesMetadataWriteFailure(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(partial, "occupied"), []byte("test"), 0o644); err != nil {
 			t.Error(err)
 		}
-		fixtureLogoHandler(t)(w, r)
+		fixtureAssetHandler(icon.Sha256, png)(w, r)
 	})
 	partial = filepath.Join(dir, "branding", "identity.json.partial")
 	probe := observeTrayIconSyncs(t, h)
@@ -486,7 +502,7 @@ func TestVerifiedTrayIconSurvivesMetadataWriteFailure(t *testing.T) {
 	eventually(t, func() bool { return len(envelopesOf(probe, ipc.TypePromptBrandingSync)) == 2 }, "sync after verified tray icon download")
 	frames := envelopesOf(probe, ipc.TypePromptBrandingSync)
 	var branding ipc.PromptBrandingSync
-	if err := json.Unmarshal(frames[1].Payload, &branding); err != nil || branding.TrayIcon == nil || branding.TrayIcon.Data != hbLogoB64 {
+	if err := json.Unmarshal(frames[1].Payload, &branding); err != nil || branding.TrayIcon == nil || branding.TrayIcon.Data != base64.StdEncoding.EncodeToString(png) {
 		t.Fatalf("verified icon in sync = %+v, err = %v", branding.TrayIcon, err)
 	}
 	if err := os.RemoveAll(partial); err != nil {

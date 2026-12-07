@@ -274,6 +274,7 @@ export const promptClosedSchema = z.object({
 
 export const TRAY_ICON_MAX_BYTES = 65_536;
 export const TRAY_ICON_MIN_SIDE = 64;
+export const TRAY_ICON_MAX_SIDE = 1024;
 
 export const promptIdentityTrayIconMetaSchema = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),

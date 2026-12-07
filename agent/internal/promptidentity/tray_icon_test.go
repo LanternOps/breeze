@@ -3,11 +3,64 @@ package promptidentity
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func trayFixtureBytes(t *testing.T) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(fixtureDir, "..", "prompt-host", "v3", "branding_sync.tray_icon.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct{ TrayIcon TrayIcon }
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	return fixture.TrayIcon.Data
+}
+
+func TestTrayIconVerifiedUsesBoundedSquareIHDR(t *testing.T) {
+	data := trayFixtureBytes(t)
+	dimensions := func(w, h uint32) []byte {
+		b := bytes.Clone(data)
+		binary.BigEndian.PutUint32(b[16:20], w)
+		binary.BigEndian.PutUint32(b[20:24], h)
+		binary.BigEndian.PutUint32(b[29:33], crc32.ChecksumIEEE(b[12:29]))
+		return b
+	}
+	wrongLength, wrongType := bytes.Clone(data), bytes.Clone(data)
+	binary.BigEndian.PutUint32(wrongLength[8:12], 12)
+	copy(wrongType[12:16], "IDAT")
+	for _, tc := range []struct {
+		name  string
+		bytes []byte
+		want  bool
+	}{
+		{"64 square", data, true},
+		{"1024 square", dimensions(1024, 1024), true},
+		{"short side", dimensions(63, 63), false},
+		{"large side", dimensions(1025, 1025), false},
+		{"large unsigned dimensions", dimensions(0xffffffff, 0xffffffff), false},
+		{"rectangle", dimensions(64, 65), false},
+		{"signature only", data[:8], false},
+		{"truncated first chunk", data[:32], false},
+		{"first chunk length", wrongLength, false},
+		{"first chunk type", wrongType, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			icon := TrayIcon{Data: tc.bytes, Sha256: shaHex(tc.bytes)}
+			if got := icon.Verified(); got != tc.want {
+				t.Fatalf("Verified() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
 
 func trayIconBlock(scope string, data []byte) *HeartbeatBlock {
 	b := setBlock(scope, "Example IT")
@@ -17,7 +70,7 @@ func trayIconBlock(scope string, data []byte) *HeartbeatBlock {
 
 func TestTrayIconCacheRestoresVerifiedBytes(t *testing.T) {
 	dir := t.TempDir()
-	png := fixturePNG(t)
+	png := trayFixtureBytes(t)
 	f := &fakeFetcher{data: map[string][]byte{shaHex(png): png}}
 	s := Open(dir, Options{FetchTrayIcon: f.fetch})
 	if _, _, err := s.Apply(trayIconBlock(scopeA, png)); err != nil {
@@ -52,7 +105,7 @@ func TestTrayIconCacheRestoresVerifiedBytes(t *testing.T) {
 
 func TestTrayIconFetchChecksScopeBeforeWriting(t *testing.T) {
 	dir := t.TempDir()
-	png := fixturePNG(t)
+	png := trayFixtureBytes(t)
 	entered, finish := make(chan struct{}), make(chan struct{})
 	s := Open(dir, Options{FetchTrayIcon: func(context.Context, string) ([]byte, error) {
 		close(entered)
@@ -86,7 +139,7 @@ func TestTrayIconRemovalCleansOrphanOnIdenticalHeartbeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, DirName, TrayIconFile)
-	if err := os.WriteFile(path, fixturePNG(t), 0o644); err != nil {
+	if err := os.WriteFile(path, trayFixtureBytes(t), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s = Open(dir, Options{})
@@ -100,7 +153,7 @@ func TestTrayIconRemovalCleansOrphanOnIdenticalHeartbeat(t *testing.T) {
 
 func TestTrayIconMalformedAnnouncementKeepsIdentityAndHonorsScopeChange(t *testing.T) {
 	dir := t.TempDir()
-	png := fixturePNG(t)
+	png := trayFixtureBytes(t)
 	f := &fakeFetcher{data: map[string][]byte{shaHex(png): png}}
 	s := Open(dir, Options{FetchTrayIcon: f.fetch})
 	if _, _, err := s.Apply(trayIconBlock(scopeA, png)); err != nil {
