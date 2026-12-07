@@ -88,12 +88,20 @@ export function blobFromBase64(encoded: string, type: string): Blob {
   return new Blob([bytes], { type });
 }
 
-/** `Retry-After` as a time: seconds or an HTTP date, else `fallbackSeconds` from now. */
+/** The longest wait Assist honours from `Retry-After`. */
+export const MAX_RETRY_AFTER_MS = 60 * 60 * 1000;
+
+/**
+ * `Retry-After` as a time: whole seconds or an HTTP date, kept between now
+ * and one hour from now; anything else waits `fallbackSeconds`.
+ */
 export function parseRetryAfter(value: string | undefined, now: number, fallbackSeconds: number): number {
   const v = value?.trim() ?? '';
-  if (/^\d+$/.test(v)) return now + Number(v) * 1000;
-  const when = v ? Date.parse(v) : Number.NaN;
-  return Number.isNaN(when) ? now + fallbackSeconds * 1000 : when;
+  let when = Number.NaN;
+  if (/^\d+$/.test(v)) when = now + Math.min(Number(v), MAX_RETRY_AFTER_MS / 1000) * 1000;
+  else if (/[a-z]/i.test(v)) when = Date.parse(v);
+  if (Number.isNaN(when)) when = now + fallbackSeconds * 1000;
+  return Math.min(Math.max(when, now), now + MAX_RETRY_AFTER_MS);
 }
 
 const mediaType = (value: string | undefined) => (value ?? '').split(';')[0]!.trim().toLowerCase();

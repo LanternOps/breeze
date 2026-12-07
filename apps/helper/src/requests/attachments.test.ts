@@ -74,6 +74,21 @@ describe('parseRetryAfter', () => {
   });
 });
 
+describe('parseRetryAfter clamps the wait to one hour', () => {
+  const now = Date.parse('2026-12-07T10:00:00Z');
+  it.each([
+    ['seconds', '600', now + 600_000],
+    ['an hour exactly', '3600', now + 3_600_000],
+    ['huge seconds', '99999999999', now + 3_600_000],
+    ['a date in an hour and a half', 'Mon, 07 Dec 2026 11:30:00 GMT', now + 3_600_000],
+    ['a date in the past', 'Mon, 07 Dec 2026 09:00:00 GMT', now],
+    ['a negative number', '-5', now + 30_000],
+    ['a fraction', '1.5', now + 30_000],
+  ])('%s', (_name, value, want) => {
+    expect(parseRetryAfter(value, now, 30)).toBe(want);
+  });
+});
+
 describe('uploadScreenshot', () => {
   it('sends the prepared bytes as base64 with the prepared type, and nothing else', async () => {
     bridge.invoke.mockResolvedValueOnce(answer(201, { id: X, filename: 's.png', contentType: 'image/png', byteSize: 4 }));
