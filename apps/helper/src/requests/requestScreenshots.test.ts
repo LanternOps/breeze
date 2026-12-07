@@ -347,3 +347,69 @@ describe('replying with a screenshot', () => {
     expect(shot(A)?.attachmentId).toBe(X);
   });
 });
+
+describe('a request that moves keeps the text and the screenshot together', () => {
+  const head = summary({ id: B, number: 'T-1043' });
+  const moved = json(409, { code: 'request_moved', request: head });
+  const postsTo = (id: string) => replies().filter((r) => r.url === `/${id}/replies`);
+  const uploadUrls = () => uploads().map(([, a]) => (a as { request: { url: string } }).request.url);
+
+  beforeEach(() => {
+    useRequestsStore.setState({ view: { kind: 'thread', id: A }, thread: thread() });
+  });
+
+  it('a reply with its own screenshot moves to the head and stops; Send there uploads to the head', async () => {
+    api({
+      [`POST /${A}/replies`]: [moved],
+      [`GET /${B}`]: [json(200, thread({ id: B }))],
+      [`POST /${B}/replies`]: [json(201, { comment: { id: 'c9' } })],
+    });
+    bridge.invoke.mockResolvedValueOnce(uploaded(X)).mockResolvedValueOnce(uploaded(Y));
+    state().setReplyDraft(A, 'Here it is');
+    state().setShot(A, image());
+    await state().reply(A);
+    // X belongs to A: it is never posted to B.
+    expect(postsTo(B)).toHaveLength(0);
+    expect(shot(A)).toBeUndefined();
+    expect(shot(B)).toMatchObject({ followUp: false, attachmentId: null, busy: false });
+    expect(state().replyDrafts[B]?.body).toBe('Here it is');
+    expect(state().replyDrafts[A]).toBeUndefined();
+    expect(state().view).toEqual({ kind: 'thread', id: B });
+    const firstNonce = replies()[0]!.body.clientNonce;
+    await state().reply(B);
+    expect(uploadUrls()).toEqual([`${API}/${A}/attachments`, `${API}/${B}/attachments`]);
+    expect(postsTo(B)[0]!.body).toMatchObject({ body: 'Here it is', attachmentIds: [Y] });
+    expect(postsTo(B)[0]!.body.clientNonce).not.toBe(firstNonce);
+  });
+
+  it('an upload refused because the request moved takes the text and the screenshot to the head', async () => {
+    api({ [`GET /${B}`]: [json(200, thread({ id: B }))] });
+    bridge.invoke.mockResolvedValueOnce({ status: 409, headers: {}, body: JSON.stringify({ code: 'request_moved', request: head }) });
+    state().setReplyDraft(A, 'Here it is');
+    state().setShot(A, image());
+    await state().reply(A);
+    expect(replies()).toHaveLength(0);
+    expect(shot(B)).toMatchObject({ followUp: false, attachmentId: null });
+    expect(state().replyDrafts[B]?.body).toBe('Here it is');
+    expect(state().view).toEqual({ kind: 'thread', id: B });
+  });
+
+  it('a follow-up from the form moves to the head; Try again there uploads to the head', async () => {
+    api({
+      'POST /': [json(201, summary())],
+      [`POST /${A}/replies`]: [moved],
+      [`GET /${A}`]: [json(200, thread())],
+      [`GET /${B}`]: [json(200, thread({ id: B }))],
+      [`POST /${B}/replies`]: [json(201, { comment: { id: 'c9' } })],
+    });
+    bridge.invoke.mockResolvedValueOnce(uploaded(X)).mockResolvedValueOnce(uploaded(Y));
+    await sendWithImage();
+    expect(postsTo(B)).toHaveLength(0);
+    expect(shot(A)).toBeUndefined();
+    expect(shot(B)).toMatchObject({ followUp: true, attachmentId: null, nonce: null });
+    await state().retryShot(B);
+    expect(uploadUrls()).toEqual([`${API}/${A}/attachments`, `${API}/${B}/attachments`]);
+    expect(postsTo(B)[0]!.body).toMatchObject({ body: '', attachmentIds: [Y] });
+    expect(shot(B)).toBeUndefined();
+  });
+});

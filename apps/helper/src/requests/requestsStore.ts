@@ -504,11 +504,30 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
   };
 
   /**
-   * Upload a request's screenshot when it has no attachment ID yet. A
-   * refusal stays on the shot with its wait; a moved request takes the
-   * screenshot to its head for the person to send there.
+   * Take a request's screenshot to the request it moved into. An attachment
+   * ID belongs to the request it was uploaded to, so the screenshot arrives
+   * with none and is uploaded to the head when it is next sent. When the
+   * head already holds a screenshot, this one stays where it is.
    */
-  const ensureUploaded = async (id: string): Promise<string | null> => {
+  const moveShot = (from: string, to: string, error: ShotErrorKind | null) => {
+    const shot = get().shots[from];
+    if (!shot) return;
+    const shots = { ...get().shots };
+    if (!shots[to]) {
+      delete shots[from];
+      shots[to] = { ...shot, attachmentId: null, nonce: null, busy: false, error, retryAt: null };
+    } else {
+      shots[from] = { ...shot, busy: false };
+    }
+    set({ shots });
+  };
+
+  /**
+   * Upload a request's screenshot when it has no attachment ID yet. A
+   * refusal stays on the shot with its wait; a moved request is returned
+   * for the caller to follow.
+   */
+  const ensureUploaded = async (id: string): Promise<string | { moved: RequestSummary } | null> => {
     const shot = get().shots[id];
     if (!shot) return null;
     if (shot.attachmentId) return shot.attachmentId;
@@ -517,14 +536,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       patchShot(id, { attachmentId: up.attachment.id, nonce: null, error: null, retryAt: null });
       return up.attachment.id;
     }
-    if (up.moved && !get().shots[up.moved.id]) {
-      const shots = { ...get().shots };
-      delete shots[id];
-      shots[up.moved.id] = { ...shot, attachmentId: null, nonce: null, busy: false, error: 'failed', retryAt: null };
-      set({ shots });
-      await refreshShown(id, up.moved.id);
-      return null;
-    }
+    if (up.moved) return { moved: up.moved };
     patchShot(id, { busy: false, error: up.error, retryAt: up.retryAt });
     return null;
   };
@@ -540,8 +552,14 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     const shot = get().shots[id];
     if (!shot || !shot.followUp || shot.busy || waiting(shot)) return { sent: false, head: null };
     patchShot(id, { busy: true, error: null, retryAt: null });
-    const attachmentId = await ensureUploaded(id);
-    if (!attachmentId) return { sent: false, head: null };
+    const uploaded = await ensureUploaded(id);
+    if (uploaded && typeof uploaded === 'object') {
+      moveShot(id, uploaded.moved.id, 'failed');
+      await refreshShown(id, uploaded.moved.id);
+      return { sent: false, head: null };
+    }
+    if (!uploaded) return { sent: false, head: null };
+    const attachmentId = uploaded;
     let nonce = get().shots[id]?.nonce;
     if (!nonce) {
       nonce = newNonce();
@@ -554,7 +572,12 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       if (isSummary(head)) upsert(head);
       return { sent: true, head: isSummary(head) ? head : null };
     }
-    if (codeOf(res.body) === 'attachments_unavailable') {
+    const head = movedTo(res.body);
+    if (head) {
+      // The request moved: the screenshot goes to the head, to be sent there.
+      moveShot(id, head.id, 'failed');
+      await refreshShown(id, head.id);
+    } else if (codeOf(res.body) === 'attachments_unavailable') {
       // The server no longer holds it as pending: upload again, as a new reply.
       patchShot(id, { busy: false, attachmentId: null, nonce: null, error: 'failed' });
     } else {
@@ -747,10 +770,22 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       if (get().replyState[id]?.replying || own?.busy || waiting(own ?? undefined)) return;
       if (!draft?.body.trim() && !own) return;
       setReplyState(id, { replying: true, error: null });
+      /** The request moved: the text and the screenshot go to the head together, and stop there. */
+      const moveWithShot = async (to: RequestSummary, kept: ReplyDraft) => {
+        moveShot(id, to.id, null);
+        settleReplyDraft(id, kept, to.id, false);
+        setReplyState(id, IDLE);
+        setReplyState(to.id, { replying: false, error: 'moved' });
+        await refreshShown(id, to.id);
+      };
       let ids: string[] = [];
       if (own) {
         patchShot(id, { busy: true, error: null, retryAt: null });
         const attachmentId = await ensureUploaded(id);
+        if (attachmentId && typeof attachmentId === 'object') {
+          await moveWithShot(attachmentId.moved, draft ?? { body: '', clientNonce: newNonce() });
+          return;
+        }
         if (!attachmentId) {
           // Nothing is sent without the screenshot; the text and image stay.
           setReplyState(id, IDLE);
@@ -769,6 +804,10 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       putReplyDrafts({ ...get().replyDrafts, [id]: sent });
       let res = await postReply(id, sent);
       const head = res.ok ? null : movedTo(res.body);
+      if (head && ids.length) {
+        await moveWithShot(head, sent);
+        return;
+      }
       let target = id;
       if (head) {
         // Folded into another request: send the same body and nonce to the
