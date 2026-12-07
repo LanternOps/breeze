@@ -123,8 +123,11 @@ vi.mock('../db', () => ({
   db: h.dbMock,
   withDbTransaction: h.withDbTransaction,
   withSystemDbAccessContext: h.withSystemDbAccessContext,
-  // A context is always held here, so the isolated form is a savepoint.
-  withSystemDbAccessContextIsolated: (fn: () => Promise<unknown>) => h.withDbTransaction(fn),
+  // Like the real helper: a savepoint inside a held context, else its own
+  // system context.
+  withSystemDbAccessContextIsolated: (fn: () => Promise<unknown>) => (
+    h.ctx.depth > 0 ? h.withDbTransaction(fn) : h.withSystemDbAccessContext(fn, 'isolated')
+  ),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -423,6 +426,25 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
     );
   });
 
+  it('one failing monitor in the detach scan is reported on its own and does not stop the others (#13081)', async () => {
+    pushSweep(THREE_RULES, [{ monitorId: 'monitor-stale-1' }, { monitorId: 'monitor-stale-2' }]);
+    h.detachMonitorFromDeviceMock.mockImplementation(async (monitorId: string) => {
+      if (monitorId === 'monitor-stale-1') throw new Error('detach boom');
+    });
+
+    await expect(evaluateDeviceAlerts(DEVICE_ID)).resolves.toEqual([]);
+
+    expect(h.detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-stale-2', DEVICE_ID);
+    expect(h.captureExceptionMock).toHaveBeenCalledTimes(1);
+    expect(h.captureExceptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'detach boom' }),
+      undefined,
+      expect.objectContaining({ issue: 'episode_detach_failed', deviceId: DEVICE_ID, monitorId: 'monitor-stale-1' }),
+    );
+    // Each monitor got a context of its own, outside the scan's read.
+    expect(h.ctx.labels.filter((l) => l === 'isolated')).toHaveLength(2);
+  });
+
   it('keeps the subject branch\'s savepoint + advisory lock inside that rule\'s own context', async () => {
     pushSweep([
       { ruleId: 'rule-1', monitorId: 'monitor-1', kind: 'hardware_health' },
@@ -470,8 +492,9 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
     await expect(evaluateDeviceAlerts(DEVICE_ID)).resolves.toEqual([]);
 
     // The device's last monitor stopped applying: its episode is closed (and
-    // its alerts resolved) even though no rule is left to evaluate.
-    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude', 'alertEvaluation.detach']);
+    // its alerts resolved) even though no rule is left to evaluate, in a
+    // context of its own after the scan's read.
+    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude', 'alertEvaluation.detach', 'isolated']);
     expect(h.detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-last', DEVICE_ID);
   });
 });

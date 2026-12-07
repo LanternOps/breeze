@@ -1762,18 +1762,25 @@ async function evaluateRuleForDevice(input: {
  * device but no longer resolves to it. One indexed read per sweep
  * (`monitor_device_state_device_idx`).
  *
- * #10859 — runs in its own system context (or joins the caller's). The catch
- * sits outside that context so a failure raised at COMMIT is reported here
- * too, rather than failing the device's evaluation after its rules have
- * already committed.
+ * #10859 — the read runs in its own system context (or joins the caller's).
+ * The catch sits outside that context so a failure raised at COMMIT is
+ * reported here too, rather than failing the device's evaluation after its
+ * rules have already committed.
+ *
+ * #13081 — each monitor is detached on its own, caught outside its isolated
+ * call: `detachMonitorAndRetireAlerts` publishes `alert.resolved` and writes
+ * cooldown state as it goes, so one failing monitor must neither roll back
+ * the others after their events went out nor stop the rest of the device's
+ * clean-up. The failed pair keeps its episode open and is retried next sweep.
  */
 async function detachUnresolvedMonitors(
   deviceId: string,
   evaluatedMonitorIds: Set<string>
 ): Promise<void> {
+  let open: Array<{ monitorId: string }>;
   try {
-    await withSystemDbAccessContext(async () => {
-      const open = await db
+    open = await withSystemDbAccessContext(
+      () => db
         .select({ monitorId: monitorDeviceState.monitorId })
         .from(monitorDeviceState)
         .where(
@@ -1781,13 +1788,9 @@ async function detachUnresolvedMonitors(
             eq(monitorDeviceState.deviceId, deviceId),
             isNotNull(monitorDeviceState.currentEpisodeId)
           )
-        );
-
-      for (const row of open) {
-        if (evaluatedMonitorIds.has(row.monitorId)) continue;
-        await detachMonitorAndRetireAlerts(row.monitorId, deviceId);
-      }
-    }, 'alertEvaluation.detach');
+        ),
+      'alertEvaluation.detach',
+    );
   } catch (error) {
     console.error(`[AlertService] Failed to detach stale monitor episodes for device ${deviceId}:`, error);
     captureException(error, undefined, {
@@ -1795,6 +1798,25 @@ async function detachUnresolvedMonitors(
       issue: 'episode_detach_failed',
       deviceId,
     });
+    return;
+  }
+
+  for (const row of open) {
+    if (evaluatedMonitorIds.has(row.monitorId)) continue;
+    try {
+      await detachMonitorAndRetireAlerts(row.monitorId, deviceId);
+    } catch (error) {
+      console.error(
+        `[AlertService] Failed to detach monitor ${row.monitorId} from device ${deviceId}:`,
+        error,
+      );
+      captureException(error, undefined, {
+        area: 'monitors',
+        issue: 'episode_detach_failed',
+        deviceId,
+        monitorId: row.monitorId,
+      });
+    }
   }
 }
 
@@ -1816,9 +1838,11 @@ export const MONITOR_DETACHED_RESOLUTION_NOTE =
  * auto-resolve sweep does inside its own transaction. If anything here fails,
  * the episode stays open too, so the next sweep retries the pair.
  *
- * Callers: the per-device sweep's detach scan (`detachUnresolvedMonitors`) and
- * the network-check sweep, when a check's alert device moved
- * (`monitors/networkCheckAlertSweep.ts`).
+ * Caller: the per-device sweep's detach scan (`detachUnresolvedMonitors`),
+ * which catches each call on its own. Not the network-check sweep: a check's
+ * alert device can move between sweeps while the check is still failing
+ * (`monitors/networkCheckAlertDevice.ts`), and the monitor has not stopped
+ * applying then, so that sweep only closes the old device's episode.
  */
 export async function detachMonitorAndRetireAlerts(
   monitorId: string,

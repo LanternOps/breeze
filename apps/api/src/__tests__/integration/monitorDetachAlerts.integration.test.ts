@@ -7,8 +7,8 @@
  */
 import './setup';
 import { getTestDb } from './setup';
-import { afterEach, describe, expect, it } from 'vitest';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   alerts,
@@ -26,6 +26,23 @@ import {
   MONITOR_DETACHED_RESOLUTION_NOTE,
 } from '../../services/alertService';
 
+// Break the last step of one detach on demand: staging a subject alert's
+// recovery envelope throws for the alert ids in this set, after the episode
+// closed and the alert resolved inside the same transaction. A mock rather
+// than a constraint on the shared outbox table, so no other suite can trip
+// over it.
+const { failStagingFor } = vi.hoisted(() => ({ failStagingFor: new Set<string>() }));
+vi.mock('../../services/hardwareHealth/retirementOutbox', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/hardwareHealth/retirementOutbox')>();
+  return {
+    ...actual,
+    stageRetiredSubjectResolution: async (alertId: string) => {
+      if (failStagingFor.has(alertId)) throw new Error('test: staging failed');
+      return actual.stageRetiredSubjectResolution(alertId);
+    },
+  };
+});
+
 const SYSTEM_CTX: DbAccessContext = {
   scope: 'system',
   orgId: null,
@@ -39,6 +56,7 @@ const system = <T>(fn: () => Promise<T>) => withDbAccessContext(SYSTEM_CTX, fn);
 const createdOrgIds: string[] = [];
 
 afterEach(async () => {
+  failStagingFor.clear();
   const orgIds = [...new Set(createdOrgIds)];
   createdOrgIds.length = 0;
   if (orgIds.length === 0) return;
@@ -175,16 +193,8 @@ describe('detachMonitorAndRetireAlerts (#13081)', () => {
     const { episodeId } = await openEpisode(gone, f.deviceA, f.orgId);
     const alertId = await seedAlert({ orgId: f.orgId, deviceId: f.deviceA, monitorId: gone, subjectKey: 'disk:C' });
 
-    // Break the last step only: a check constraint that rejects every new
-    // outbox row makes the staging INSERT fail after the episode closed and
-    // the alert resolved inside the same transaction.
-    await getTestDb().execute(sql`ALTER TABLE hardware_alert_retirement_outbox
-      ADD CONSTRAINT test_13081_block CHECK (false) NOT VALID`);
-    try {
-      await expect(system(() => detachMonitorAndRetireAlerts(gone, f.deviceA))).rejects.toThrow();
-    } finally {
-      await getTestDb().execute(sql`ALTER TABLE hardware_alert_retirement_outbox DROP CONSTRAINT test_13081_block`);
-    }
+    failStagingFor.add(alertId);
+    await expect(system(() => detachMonitorAndRetireAlerts(gone, f.deviceA))).rejects.toThrow('test: staging failed');
 
     expect((await alertRow(alertId)).status).toBe('active');
     const [episode] = await system(() => db.select().from(monitorEpisodes).where(eq(monitorEpisodes.id, episodeId!)));
@@ -206,5 +216,36 @@ describe('the per-device sweep (#13081)', () => {
     expect(await alertRow(alertId)).toMatchObject({ status: 'resolved', resolutionReason: 'source_retired' });
     const [episode] = await system(() => db.select().from(monitorEpisodes).where(eq(monitorEpisodes.id, episodeId!)));
     expect(episode).toMatchObject({ endReason: 'monitor_detached' });
+  });
+
+  it('one failing monitor neither rolls back nor stops the others, and stays open for the next sweep', async () => {
+    const f = await fixture();
+    const failing = await f.monitor();
+    const healthy = await f.monitor();
+    const failingEpisode = (await openEpisode(failing, f.deviceA, f.orgId)).episodeId;
+    const healthyEpisode = (await openEpisode(healthy, f.deviceA, f.orgId)).episodeId;
+    const failingAlert = await seedAlert({ orgId: f.orgId, deviceId: f.deviceA, monitorId: failing, subjectKey: 'svc:a' });
+    const healthyAlert = await seedAlert({ orgId: f.orgId, deviceId: f.deviceA, monitorId: healthy, subjectKey: 'svc:b' });
+    failStagingFor.add(failingAlert);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      await expect(evaluateDeviceAlerts(f.deviceA)).resolves.toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
+
+    expect(await alertRow(healthyAlert)).toMatchObject({ status: 'resolved', resolutionReason: 'source_retired' });
+    const [healthyEp] = await system(() => db.select().from(monitorEpisodes).where(eq(monitorEpisodes.id, healthyEpisode!)));
+    expect(healthyEp).toMatchObject({ endReason: 'monitor_detached' });
+
+    expect((await alertRow(failingAlert)).status).toBe('active');
+    const [failingEp] = await system(() => db.select().from(monitorEpisodes).where(eq(monitorEpisodes.id, failingEpisode!)));
+    expect(failingEp!.endedAt).toBeNull();
+
+    // The next sweep, with the fault gone, finishes the pair.
+    failStagingFor.clear();
+    await evaluateDeviceAlerts(f.deviceA);
+    expect(await alertRow(failingAlert)).toMatchObject({ status: 'resolved', resolutionReason: 'source_retired' });
   });
 });
