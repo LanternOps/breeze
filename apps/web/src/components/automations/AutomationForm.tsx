@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller, FormProvider } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -291,12 +291,28 @@ export default function AutomationForm({
 
   const watchOwnerScope = watch('ownerScope');
   const partnerWide = watchOwnerScope === 'partner';
-  // A group or device id belongs to exactly one org, so the server rejects them
-  // on a partner-wide automation (INVALID_TARGET). Offer only the modes that
-  // fan out per org, and block saving a stored/leftover id-based target.
+  // Selected group ids the partner-group picker does not list (an organization
+  // group stored on the target): reported by DeviceTargetSelector.
+  const [unavailableGroupIds, setUnavailableGroupIds] = useState<string[]>([]);
+  // A device id, or an organization group's id, belongs to exactly one org, so
+  // the server rejects them on a partner-wide automation (INVALID_TARGET). The
+  // picker offers the partner's own groups instead; block saving a stored or
+  // leftover devices target, or a groups target naming a group not among them.
   const partnerIdTargetBlocked = partnerWide
     && conditionMode === 'advanced'
-    && (automationTargetConfig.type === 'groups' || automationTargetConfig.type === 'devices');
+    && (automationTargetConfig.type === 'devices'
+      || (automationTargetConfig.type === 'groups' && unavailableGroupIds.length > 0));
+
+  // Group ids belong to one owner: a change of owner clears the selected groups
+  // (organization groups are never a partner-wide target, and the reverse).
+  const previousOwnerScope = useRef(watchOwnerScope);
+  useEffect(() => {
+    if (previousOwnerScope.current === watchOwnerScope) return;
+    previousOwnerScope.current = watchOwnerScope;
+    setUnavailableGroupIds([]);
+    setAutomationTargetConfig((current) =>
+      current.type === 'groups' ? { type: 'groups', groupIds: [] } : current);
+  }, [watchOwnerScope]);
   const watchTriggerType = watch('triggerType');
   const watchEventType = watch('eventType');
   const watchCronExpression = watch('cronExpression');
@@ -705,9 +721,11 @@ export default function AutomationForm({
                 <DeviceTargetSelector
                   value={automationTargetConfig}
                   onChange={setAutomationTargetConfig}
-                  modes={partnerWide ? ['all', 'filter'] : ['all', 'groups', 'filter']}
+                  modes={['all', 'groups', 'filter']}
                   showPreview={true}
                   orgId={partnerWide ? undefined : ownerOrgId}
+                  groupOwnerScope={partnerWide ? 'partner' : 'organization'}
+                  onUnavailableGroupsChange={setUnavailableGroupIds}
                   flagRefusedGroups
                 />
                 {partnerWide && (

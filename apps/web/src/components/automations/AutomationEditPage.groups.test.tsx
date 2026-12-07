@@ -55,6 +55,9 @@ function mockEndpoints(row: unknown, put?: Response) {
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (url === '/automations/automation-1' && init?.method === 'PUT') return Promise.resolve(put ?? json({}));
     if (url === '/automations/automation-1') return Promise.resolve(json({ automation: row }));
+    if (url === '/device-groups?ownerScope=partner') {
+      return Promise.resolve(json({ data: [{ id: 'p-1', name: 'All web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: [], deviceCount: 9 }] }));
+    }
     if (url.startsWith('/device-groups')) {
       return Promise.resolve(json({ data: [{ id: 'g-1', name: 'Front desk', type: 'static', filterFieldsUsed: [], deviceCount: 2 }] }));
     }
@@ -77,7 +80,7 @@ describe('AutomationEditPage group targets (#8599)', () => {
     expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
   });
 
-  it('shows a blocking notice for a stored partner-wide automation that targets groups', async () => {
+  it('shows a blocking notice for a stored partner-wide automation that targets an organization group', async () => {
     mockEndpoints(automation({ orgId: null, partnerId: 'p-1' }));
     render(<AutomationEditPage automationId="automation-1" />);
 
@@ -100,5 +103,62 @@ describe('AutomationEditPage group targets (#8599)', () => {
       expect(screen.getByText(/The device target is invalid/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/g-9/)).toBeInTheDocument();
+  });
+});
+
+describe('AutomationEditPage partner group targets (#13184 W4b)', () => {
+  const partnerRow = () => automation({ orgId: null, partnerId: 'partner-1', conditions: { type: 'groups', groupIds: ['p-1'] } });
+
+  it("lists the partner's groups for a partner-wide automation and keeps its stored partner group", async () => {
+    mockEndpoints(partnerRow());
+    render(<AutomationEditPage automationId="automation-1" />);
+
+    expect(await screen.findByRole('checkbox', { name: /All web servers/ })).toBeChecked();
+    expect(fetchMock.mock.calls.some(([url]) => url === '/device-groups?ownerScope=partner')).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/device-groups?orgId='))).toBe(false);
+    expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
+  });
+
+  it('shows the server reason for a PARTNER_GROUP_TARGET_UNSUPPORTED refusal, not the policy-only text', async () => {
+    mockEndpoints(
+      partnerRow(),
+      json(
+        {
+          error: "Device group(s) not found among this partner's device groups: p-1",
+          code: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
+          groupIds: ['p-1'],
+        },
+        400,
+      ),
+    );
+    render(<AutomationEditPage automationId="automation-1" />);
+    await screen.findByRole('checkbox', { name: /All web servers/ });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/The device target is invalid: Device group\(s\) not found among this partner's device groups: p-1/)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/partner configuration policies/i)).toBeNull();
+  });
+
+  it('shows the server reason for an INVALID_TARGET refusal of a partner-wide automation', async () => {
+    mockEndpoints(
+      partnerRow(),
+      json(
+        {
+          error: "Partner-wide automations cannot target specific devices or an organization's device groups.",
+          code: 'INVALID_TARGET',
+          groupIds: ['g-1'],
+        },
+        400,
+      ),
+    );
+    render(<AutomationEditPage automationId="automation-1" />);
+    await screen.findByRole('checkbox', { name: /All web servers/ });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/The device target is invalid: Partner-wide automations cannot target/)).toBeInTheDocument();
+    });
   });
 });

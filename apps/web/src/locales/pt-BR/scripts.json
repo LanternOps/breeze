@@ -214,7 +214,7 @@
       "noActions": "Nenhuma ação definida. Clique em \"Adicionar ação\" para criar uma."
     },
     "partnerGroupsNote": "Automações de todo o parceiro não podem ter grupos de dispositivos ou dispositivos específicos como alvo, pois cada um pertence a uma única organização. Use Todos os dispositivos ou um filtro avançado.",
-    "partnerTargetBlocked": "Esta automação de todo o parceiro tem grupos de dispositivos ou dispositivos específicos como alvo, o que não é compatível. Altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar."
+    "partnerTargetBlocked": "Esta automação de todo o parceiro tem dispositivos específicos ou grupos de dispositivos de uma organização como alvo, o que não é compatível. Remova-os ou altere o alvo para Todos os dispositivos, os grupos de dispositivos do parceiro ou um filtro avançado antes de salvar."
   },
   "automationList": {
     "elevated": "Privilégios elevados",

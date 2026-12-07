@@ -214,7 +214,7 @@
       "noActions": "No actions defined. Click \"Add Action\" to create one."
     },
     "partnerGroupsNote": "Partner-wide automations cannot target specific device groups or devices, because each belongs to a single organization. Use All Devices or an Advanced Filter.",
-    "partnerTargetBlocked": "This partner-wide automation targets specific device groups or devices, which is not supported. Change the target to All Devices or an Advanced Filter before saving."
+    "partnerTargetBlocked": "This partner-wide automation targets specific devices or an organization's device groups, which is not supported. Remove them, or change the target to All Devices, the partner's device groups or an Advanced Filter, before saving."
   },
   "automationList": {
     "elevated": "Elevated",

@@ -214,7 +214,7 @@
       "noActions": "Keine Aktionen definiert. Klicken Sie auf „Aktion hinzufügen“, um eine zu erstellen."
     },
     "partnerGroupsNote": "Partnerweite Automatisierungen können keine bestimmten Gerätegruppen oder Geräte als Ziel haben, da jedes zu genau einer Organisation gehört. Verwenden Sie Alle Geräte oder einen erweiterten Filter.",
-    "partnerTargetBlocked": "Diese partnerweite Automatisierung zielt auf bestimmte Gerätegruppen oder Geräte, was nicht unterstützt wird. Ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter."
+    "partnerTargetBlocked": "Diese partnerweite Automatisierung zielt auf bestimmte Geräte oder Gerätegruppen einer Organisation, was nicht unterstützt wird. Entfernen Sie diese oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte, die Gerätegruppen des Partners oder einen erweiterten Filter."
   },
   "automationList": {
     "elevated": "Erhöhte Rechte",
