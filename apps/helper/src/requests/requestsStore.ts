@@ -2,6 +2,8 @@ import { create } from 'zustand';
 
 import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { useChatStore } from '../stores/chatStore';
+import { forgetFailedThumbnails, uploadScreenshot, type ShotErrorKind } from './attachments';
+import type { PreparedImage } from './imagePrep';
 import { windowFocused, windowShowing } from './windowShowing';
 
 /*
@@ -74,6 +76,34 @@ export interface RequestDraft {
 export interface ReplyDraft {
   body: string;
   clientNonce: string;
+  /**
+   * The attachment IDs this nonce was last sent with; absent until it is
+   * sent. A reply whose attachments differ is a new reply with a new nonce
+   * (a replayed nonce returns the accepted reply with its own attachments).
+   */
+  sentWith?: string[];
+}
+
+/**
+ * A screenshot approved for a request (#13240 W06), kept in memory for the
+ * session. Nothing is uploaded until Send or Try again.
+ *
+ * - `followUp`: attached on the send form; it goes as its own message
+ *   after the request is created, and the thread offers Try again.
+ * - otherwise: attached in the reply box; it goes with the next reply.
+ *
+ * Once an upload succeeds, `attachmentId` is kept, so a retry sends only
+ * the reply. A follow-up's reply nonce is kept with it.
+ */
+export interface Shot {
+  image: PreparedImage;
+  attachmentId: string | null;
+  followUp: boolean;
+  nonce: string | null;
+  busy: boolean;
+  error: ShotErrorKind | null;
+  /** Epoch ms before which Try again stays off (`Retry-After`). */
+  retryAt: number | null;
 }
 
 /** Limits from `assistRequestCreateSchema` / `assistReplySchema`. */
@@ -256,6 +286,9 @@ function readReplyDrafts(): Record<string, ReplyDraft> {
   for (const [id, d] of Object.entries(raw as Record<string, Partial<ReplyDraft>>)) {
     if (d && typeof d.body === 'string' && typeof d.clientNonce === 'string' && NONCE.test(d.clientNonce)) {
       out[id] = { body: d.body.slice(0, REQUEST_TEXT_MAX), clientNonce: d.clientNonce };
+      if (Array.isArray(d.sentWith) && d.sentWith.every((v) => typeof v === 'string' && NONCE.test(v))) {
+        out[id]!.sentWith = d.sentWith;
+      }
     }
   }
   return out;
@@ -304,6 +337,12 @@ export interface RequestsState {
   sendError: RequestErrorKind | null;
   replyDrafts: Record<string, ReplyDraft>;
   replyState: Record<string, ReplyState>;
+  /** The screenshot attached on the send form, not yet sent (memory only). */
+  draftImage: PreparedImage | null;
+  /** Screenshots per request: approved in a reply box, or waiting to be sent after the form. */
+  shots: Record<string, Shot>;
+  /** Heads that a moving screenshot could not join because they hold one already. */
+  shotsNotMoved: Record<string, true>;
 
   load: () => Promise<void>;
   open: (id: string) => Promise<void>;
@@ -323,6 +362,13 @@ export interface RequestsState {
   reply: (id: string) => Promise<void>;
   markRead: (id: string, throughSeq: string) => Promise<void>;
   setThreadOnScreen: (onScreen: boolean) => void;
+  setDraftImage: (image: PreparedImage | null) => void;
+  /** Attach (or with null, remove) the reply box's screenshot for a request. */
+  setShot: (id: string, image: PreparedImage | null) => void;
+  /** Send a follow-up screenshot again: the upload when there is no ID yet, then the reply. */
+  retryShot: (id: string) => Promise<void>;
+  /** Close the "one screenshot was not moved" line on a request. */
+  dismissShotNotMoved: (id: string) => void;
   /**
    * After Rust reports a new unread count (W08): reload the list and, when a
    * thread is on screen, show its newest state and acknowledge it once.
@@ -341,6 +387,13 @@ function seq(value: string): bigint | null {
 }
 
 const IDLE: ReplyState = { replying: false, error: null };
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** A reply's error kind as a screenshot's. */
+function shotError(kind: RequestErrorKind): ShotErrorKind {
+  return kind === 'rate_limited' || kind === 'reconnecting' || kind === 'network' ? kind : 'failed';
+}
 
 export const useRequestsStore = create<RequestsState>((set, get) => {
   const viewingId = () => {
@@ -456,8 +509,100 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
   const postReply = async (id: string, draft: ReplyDraft) =>
     call<{ comment?: unknown; request?: unknown }>(`/${encodeURIComponent(id)}/replies`, 'POST', {
       body: draft.body,
+      ...(draft.sentWith?.length ? { attachmentIds: draft.sentWith } : {}),
       clientNonce: draft.clientNonce,
     });
+
+  const patchShot = (id: string, patch: Partial<Shot> | null) => {
+    const shots = { ...get().shots };
+    if (patch === null) delete shots[id];
+    else if (shots[id]) shots[id] = { ...shots[id]!, ...patch };
+    set({ shots });
+  };
+
+  /**
+   * Take a request's screenshot to the request it moved into. An attachment
+   * ID belongs to the request it was uploaded to, so the screenshot arrives
+   * with none and is uploaded to the head when it is next sent. A head
+   * holds one screenshot: when it has its own, that one stays, the moving
+   * one is let go, and the head shows a line saying so.
+   */
+  const moveShot = (from: string, to: string, error: ShotErrorKind | null) => {
+    const shot = get().shots[from];
+    if (!shot) return;
+    const shots = { ...get().shots };
+    delete shots[from];
+    if (!shots[to]) {
+      shots[to] = { ...shot, attachmentId: null, nonce: null, busy: false, error, retryAt: null };
+      set({ shots });
+    } else {
+      set({ shots, shotsNotMoved: { ...get().shotsNotMoved, [to]: true } });
+    }
+  };
+
+  /**
+   * Upload a request's screenshot when it has no attachment ID yet. A
+   * refusal stays on the shot with its wait; a moved request is returned
+   * for the caller to follow.
+   */
+  const ensureUploaded = async (id: string): Promise<string | { moved: RequestSummary } | null> => {
+    const shot = get().shots[id];
+    if (!shot) return null;
+    if (shot.attachmentId) return shot.attachmentId;
+    const up = await uploadScreenshot(id, shot.image);
+    if (up.ok) {
+      patchShot(id, { attachmentId: up.attachment.id, nonce: null, error: null, retryAt: null });
+      return up.attachment.id;
+    }
+    if (up.moved) return { moved: up.moved };
+    patchShot(id, { busy: false, error: up.error, retryAt: up.retryAt });
+    return null;
+  };
+
+  const waiting = (shot: Shot | undefined) => !!shot?.retryAt && Date.now() < shot.retryAt;
+
+  /**
+   * Send a follow-up screenshot (from the send form) as its own message:
+   * upload when there is no ID, then a reply with no text, the ID and the
+   * shot's own nonce. Returns the continuation when the request was closed.
+   */
+  const deliverFollowUp = async (id: string): Promise<{ sent: boolean; head: RequestSummary | null }> => {
+    const shot = get().shots[id];
+    if (!shot || !shot.followUp || shot.busy || waiting(shot)) return { sent: false, head: null };
+    patchShot(id, { busy: true, error: null, retryAt: null });
+    const uploaded = await ensureUploaded(id);
+    if (uploaded && typeof uploaded === 'object') {
+      moveShot(id, uploaded.moved.id, 'failed');
+      await refreshShown(id, uploaded.moved.id);
+      return { sent: false, head: null };
+    }
+    if (!uploaded) return { sent: false, head: null };
+    const attachmentId = uploaded;
+    let nonce = get().shots[id]?.nonce;
+    if (!nonce) {
+      nonce = newNonce();
+      patchShot(id, { nonce });
+    }
+    const res = await postReply(id, { body: '', clientNonce: nonce, sentWith: [attachmentId] });
+    if (res.ok) {
+      patchShot(id, null);
+      const head = (res.body as { request?: unknown } | null)?.request;
+      if (isSummary(head)) upsert(head);
+      return { sent: true, head: isSummary(head) ? head : null };
+    }
+    const head = movedTo(res.body);
+    if (head) {
+      // The request moved: the screenshot goes to the head, to be sent there.
+      moveShot(id, head.id, 'failed');
+      await refreshShown(id, head.id);
+    } else if (codeOf(res.body) === 'attachments_unavailable') {
+      // The server no longer holds it as pending: upload again, as a new reply.
+      patchShot(id, { busy: false, attachmentId: null, nonce: null, error: 'failed' });
+    } else {
+      patchShot(id, { busy: false, error: shotError(res.error) });
+    }
+    return { sent: false, head: null };
+  };
 
   /**
    * After a reply of `sent` from `sourceId`, settle the drafts. Delivered:
@@ -474,7 +619,10 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       left = current && current.body !== sent.body && current.body.trim() ? { body: current.body, clientNonce: newNonce() } : null;
     } else {
       const now = current ?? sent;
-      left = now.body === sent.body ? { body: now.body, clientNonce: sent.clientNonce } : { body: now.body, clientNonce: newNonce() };
+      left =
+        now.body === sent.body
+          ? { body: now.body, clientNonce: sent.clientNonce, ...(sent.sentWith ? { sentWith: sent.sentWith } : {}) }
+          : { body: now.body, clientNonce: newNonce() };
     }
     if (sourceId === destId) {
       if (left) drafts[sourceId] = left;
@@ -506,6 +654,9 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     sendError: null,
     replyDrafts: readReplyDrafts(),
     replyState: {},
+    draftImage: null,
+    shots: {},
+    shotsNotMoved: {},
 
     load: () => {
       if (loading) return loading;
@@ -525,6 +676,8 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     },
 
     open: async (id) => {
+      // Opening a thread is when screenshots that could not be shown are tried again.
+      forgetFailedThumbnails();
       const token = ++viewToken;
       set({ view: { kind: 'thread', id } });
       if (get().thread?.request.id !== id) set({ thread: null });
@@ -553,11 +706,11 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
 
     discardDraft: () => {
       writeJson(REQUEST_DRAFT_KEY, null);
-      set({ draft: emptyDraft(), sendError: null });
+      set({ draft: emptyDraft(), sendError: null, draftImage: null });
     },
 
     send: async () => {
-      const { draft: sent, sending } = get();
+      const { draft: sent, sending, draftImage: image } = get();
       if (sending || !canSend(sent)) return;
       set({ sending: true, sendError: null });
       const hint = sent.contactHint.trim();
@@ -592,9 +745,23 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         writeJson(REQUEST_DRAFT_KEY, null);
         set({ draft: emptyDraft() });
       }
+      let shown = request.id;
+      if (image) {
+        // The screenshot goes as the request's first reply. A failure keeps
+        // it on the request, where the thread offers Try again.
+        if (get().draftImage === image) set({ draftImage: null });
+        set({
+          shots: {
+            ...get().shots,
+            [request.id]: { image, attachmentId: null, followUp: true, nonce: null, busy: false, error: null, retryAt: null },
+          },
+        });
+        const delivered = await deliverFollowUp(request.id);
+        if (delivered.head) shown = delivered.head.id;
+      }
       set({ sending: false });
       // Land in the new thread when the person is still on the form.
-      if (get().view.kind === 'form') await get().open(request.id);
+      if (get().view.kind === 'form') await get().open(shown);
     },
 
     sendFromChat: (input) =>
@@ -610,17 +777,65 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     setReplyDraft: (id, body) => {
       const current = get().replyDrafts[id];
       const next = { ...get().replyDrafts };
-      if (!body && current) delete next[id];
-      else next[id] = { body: body.slice(0, REQUEST_TEXT_MAX), clientNonce: current?.clientNonce ?? newNonce() };
+      // An emptied box is dropped, unless its nonce went out with attachments:
+      // that reply may be retried. A kept nonce keeps its record of what it
+      // was sent with, so a reply with other attachments gets a new nonce.
+      if (!body && current && !current.sentWith?.length) delete next[id];
+      else {
+        next[id] = {
+          body: body.slice(0, REQUEST_TEXT_MAX),
+          clientNonce: current?.clientNonce ?? newNonce(),
+          ...(current?.sentWith ? { sentWith: current.sentWith } : {}),
+        };
+      }
       putReplyDrafts(next);
     },
 
     reply: async (id) => {
-      const sent = get().replyDrafts[id];
-      if (get().replyState[id]?.replying || !sent || !sent.body.trim()) return;
+      const shot = get().shots[id];
+      const own = shot && !shot.followUp ? shot : null;
+      const draft = get().replyDrafts[id];
+      if (get().replyState[id]?.replying || own?.busy || waiting(own ?? undefined)) return;
+      if (!draft?.body.trim() && !own) return;
       setReplyState(id, { replying: true, error: null });
+      /** The request moved: the text and the screenshot go to the head together, and stop there. */
+      const moveWithShot = async (to: RequestSummary, kept: ReplyDraft) => {
+        moveShot(id, to.id, null);
+        settleReplyDraft(id, kept, to.id, false);
+        setReplyState(id, IDLE);
+        setReplyState(to.id, { replying: false, error: 'moved' });
+        await refreshShown(id, to.id);
+      };
+      let ids: string[] = [];
+      if (own) {
+        patchShot(id, { busy: true, error: null, retryAt: null });
+        const attachmentId = await ensureUploaded(id);
+        if (attachmentId && typeof attachmentId === 'object') {
+          await moveWithShot(attachmentId.moved, draft ?? { body: '', clientNonce: newNonce() });
+          return;
+        }
+        if (!attachmentId) {
+          // Nothing is sent without the screenshot; the text and image stay.
+          setReplyState(id, IDLE);
+          return;
+        }
+        patchShot(id, { busy: false });
+        ids = [attachmentId];
+      }
+      // The nonce belongs to this text with these attachments.
+      const base = get().replyDrafts[id] ?? { body: '', clientNonce: newNonce() };
+      const sent: ReplyDraft = {
+        body: base.body,
+        clientNonce: base.sentWith && !sameIds(base.sentWith, ids) ? newNonce() : base.clientNonce,
+        sentWith: ids,
+      };
+      putReplyDrafts({ ...get().replyDrafts, [id]: sent });
       let res = await postReply(id, sent);
       const head = res.ok ? null : movedTo(res.body);
+      if (head && ids.length) {
+        await moveWithShot(head, sent);
+        return;
+      }
       let target = id;
       if (head) {
         // Folded into another request: send the same body and nonce to the
@@ -631,6 +846,11 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         res = await postReply(target, sent);
       }
       const continuation = res.ok ? (res.body as { request?: unknown } | null)?.request : undefined;
+      if (!res.ok && own && codeOf(res.body) === 'attachments_unavailable') {
+        // Not held as pending any more: the next Send uploads it again.
+        patchShot(id, { attachmentId: null, error: 'failed' });
+      }
+      if (res.ok && own) patchShot(id, null);
       if (!res.ok) {
         const conflict = codeOf(res.body) === 'nonce_conflict';
         const error: RequestErrorKind = head && movedTo(res.body) ? 'moved' : conflict ? 'maybe_sent' : res.error;
@@ -651,6 +871,35 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     markRead: (id, throughSeq) => acknowledge(id, throughSeq, false),
 
     setThreadOnScreen: (threadOnScreen) => set({ threadOnScreen }),
+
+    setDraftImage: (draftImage) => set({ draftImage }),
+
+    setShot: (id, image) => {
+      const current = get().shots[id];
+      if (current?.busy) return;
+      if (!image) {
+        patchShot(id, null);
+        return;
+      }
+      if (current?.followUp) return;
+      set({
+        shots: {
+          ...get().shots,
+          [id]: { image, attachmentId: null, followUp: false, nonce: null, busy: false, error: null, retryAt: null },
+        },
+      });
+    },
+
+    dismissShotNotMoved: (id) => {
+      const shotsNotMoved = { ...get().shotsNotMoved };
+      delete shotsNotMoved[id];
+      set({ shotsNotMoved });
+    },
+
+    retryShot: async (id) => {
+      const { sent, head } = await deliverFollowUp(id);
+      if (sent) await refreshShown(id, head ? head.id : id);
+    },
 
     syncFromUnread: async () => {
       await get().load();
@@ -746,5 +995,8 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     sendError: null,
     replyDrafts: readReplyDrafts(),
     replyState: {},
+    draftImage: null,
+    shots: {},
+    shotsNotMoved: {},
   });
 }

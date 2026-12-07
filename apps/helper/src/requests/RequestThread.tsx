@@ -5,6 +5,8 @@ import { MessageMarkdown } from '../lib/messageMarkdown';
 import { usePartnerName } from '../shell/identity';
 import { RequestError } from './RequestError';
 import { REQUEST_TEXT_MAX, useRequestsStore, type RequestMessage } from './requestsStore';
+import { ScreenshotPicker } from './ScreenshotPicker';
+import { MessageShots, ShotNotMoved, ShotProblem, ShotRetry, useWaitUntil } from './ThreadScreenshots';
 import { stateClass, stateLabelKey } from './stateLabel';
 import { onWindowShown, windowFocused } from './windowShowing';
 
@@ -131,30 +133,50 @@ export function RequestThread({ id }: { id: string }) {
             <p className="ws-request-sys">
               {t('requests.thread.sent', { time: formatWhen(opening.createdAt, locale), number: request.number })}
             </p>
-            <Message message={opening} partner={partner} locale={locale} />
+            <Message message={opening} partner={partner} locale={locale} requestId={request.id} />
           </>
         )}
         {thread.truncated && <p className="ws-request-sys">{t('requests.thread.truncated')}</p>}
         {rest.map((m) => (
-          <Message key={m.id} message={m} partner={partner} locale={locale} />
+          <Message key={m.id} message={m} partner={partner} locale={locale} requestId={request.id} />
         ))}
         {threadError === 'moved' && <RequestError kind="moved" />}
+        <ShotRetry id={request.id} />
       </div>
+      <ShotNotMoved id={request.id} />
       <ReplyBox id={request.id} />
     </section>
   );
 }
 
-function Message({ message, partner, locale }: { message: RequestMessage; partner: string | null; locale: string }) {
+/**
+ * One message. Screenshots download through the request on screen
+ * (`requestId`), which after a closed-request reply is the new head.
+ */
+function Message({
+  message,
+  partner,
+  locale,
+  requestId,
+}: {
+  message: RequestMessage;
+  partner: string | null;
+  locale: string;
+  requestId: string;
+}) {
   const t = useT();
   const time = formatWhen(message.createdAt, locale);
+  const shots = <MessageShots requestId={requestId} attachments={message.attachments ?? []} />;
   if (message.from === 'you') {
     return (
       <div className="ws-request-msg ws-request-msg-you">
         <span className="ws-sr-only">{t('requests.thread.you', { time })}</span>
-        <p className="ws-request-msg-plain" dir="auto">
-          {message.body}
-        </p>
+        {message.body && (
+          <p className="ws-request-msg-plain" dir="auto">
+            {message.body}
+          </p>
+        )}
+        {shots}
       </div>
     );
   }
@@ -166,9 +188,12 @@ function Message({ message, partner, locale }: { message: RequestMessage; partne
           ? t('requests.thread.staff', { name, partnerName: partner, time })
           : t('requests.thread.staffGeneric', { name, time })}
       </p>
-      <div dir="auto">
-        <MessageMarkdown body={message.body} maxLength={REQUEST_TEXT_MAX} />
-      </div>
+      {message.body && (
+        <div dir="auto">
+          <MessageMarkdown body={message.body} maxLength={REQUEST_TEXT_MAX} />
+        </div>
+      )}
+      {shots}
     </div>
   );
 }
@@ -185,9 +210,13 @@ function ReplyBox({ id }: { id: string }) {
   const draft = useRequestsStore((s) => s.replyDrafts[id]);
   const replying = useRequestsStore((s) => s.replyState[id]?.replying ?? false);
   const error = useRequestsStore((s) => s.replyState[id]?.error ?? null);
-  const { setReplyDraft, reply } = useRequestsStore.getState();
+  const shot = useRequestsStore((s) => s.shots[id]);
+  const { setReplyDraft, reply, setShot } = useRequestsStore.getState();
   const body = draft?.body ?? '';
-  const ready = !!body.trim() && !replying;
+  // A follow-up screenshot from the send form has its own line in the log.
+  const own = shot && !shot.followUp ? shot : null;
+  const waiting = useWaitUntil(own?.retryAt ?? null);
+  const ready = (!!body.trim() || !!own) && !replying && !own?.busy && !waiting;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -198,8 +227,9 @@ function ReplyBox({ id }: { id: string }) {
   };
 
   return (
-    <form className="ws-request-reply" onSubmit={submit}>
+    <form className="ws-request-reply" onSubmit={submit} data-testid="request-reply">
       <RequestError kind={error} />
+      {own && <ShotProblem shot={own} />}
       <label htmlFor={fieldId} className="ws-sr-only">
         {t('requests.thread.replyLabel')}
       </label>
@@ -223,6 +253,14 @@ function ReplyBox({ id }: { id: string }) {
           {t('requests.thread.send')}
         </button>
       </div>
+      {!shot?.followUp && (
+        <ScreenshotPicker
+          attached={own?.image ?? null}
+          onAttach={(image) => setShot(id, image)}
+          onRemove={() => setShot(id, null)}
+          disabled={replying || !!own?.busy}
+        />
+      )}
     </form>
   );
 }

@@ -1108,7 +1108,7 @@ async fn a_redirect_is_not_followed_and_fails() {
         mtls_cert_pem: None,
         mtls_key_pem: None,
     };
-    let client = crate::build_unread_client(&cfg).expect("the unread client builds");
+    let client = crate::build_no_redirect_client(&cfg).expect("the unread client builds");
     let (outcome, transport) = fetch_unread_reporting(&client, &api, &live_principal()).await;
     assert_eq!((outcome, transport), (Outcome::Failed, false));
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1117,12 +1117,12 @@ async fn a_redirect_is_not_followed_and_fails() {
     let src = include_str!("requests_unread.rs");
     let once = &src[src.find("async fn fetch_once(").unwrap()..];
     let once = &once[..once.find("\n}\n").unwrap()];
-    assert!(once.contains("state.unread_client.clone()"), "{once}");
+    assert!(once.contains("state.no_redirect_client.clone()"), "{once}");
     let lib = include_str!("lib.rs")
         .split("\nmod tests {")
         .next()
         .unwrap();
-    let build = &lib[lib.find("fn build_unread_client(").unwrap()..];
+    let build = &lib[lib.find("fn build_no_redirect_client(").unwrap()..];
     let build = &build[..build.find("\n}\n").unwrap()];
     assert!(build.contains("redirect::Policy::none)"), "{build}");
 }

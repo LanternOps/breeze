@@ -212,3 +212,21 @@ describe('Welcome replaces the name prompt', () => {
     expect(screen.getAllByText('Breeze Assist').length).toBeGreaterThan(0);
   });
 });
+
+describe('drops before the shell', () => {
+  it('a link dropped on the connecting screen is cancelled, and text in no text box either', () => {
+    setChatState({ connectionState: 'connecting' });
+    setWorkspaceState();
+    const view = render(<App />);
+    const fire = (type: 'dragover' | 'drop', types: string[]) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types, files: [] } });
+      view.container.firstElementChild!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(fire('dragover', ['text/uri-list'])).toBe(true);
+    expect(fire('drop', ['text/uri-list'])).toBe(true);
+    expect(fire('drop', ['text/plain'])).toBe(true);
+    view.unmount();
+  });
+});

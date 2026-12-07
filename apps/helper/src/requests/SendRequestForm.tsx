@@ -6,6 +6,7 @@ import { useT } from '../i18n/uiContext';
 import { usePartnerName } from '../shell/identity';
 import { RequestError } from './RequestError';
 import { CONTACT_HINT_MAX, REQUEST_TEXT_MAX, canSend, useRequestsStore } from './requestsStore';
+import { ScreenshotPicker } from './ScreenshotPicker';
 
 /**
  * Send a request (spec §3.3): one text box, "Is this stopping you from
@@ -21,7 +22,8 @@ export function SendRequestForm() {
   const draft = useRequestsStore((s) => s.draft);
   const sending = useRequestsStore((s) => s.sending);
   const error = useRequestsStore((s) => s.sendError);
-  const { setDraft, send, discardDraft, show } = useRequestsStore.getState();
+  const draftImage = useRequestsStore((s) => s.draftImage);
+  const { setDraft, send, discardDraft, show, setDraftImage } = useRequestsStore.getState();
   const facts = useThisComputer();
   const account = useOsAccount();
 
@@ -86,6 +88,13 @@ export function SendRequestForm() {
           />
         </div>
       </div>
+
+      <ScreenshotPicker
+        attached={draftImage}
+        onAttach={setDraftImage}
+        onRemove={() => setDraftImage(null)}
+        disabled={sending}
+      />
 
       {sentWith.length > 0 && (
         <p className="ws-request-strip">
