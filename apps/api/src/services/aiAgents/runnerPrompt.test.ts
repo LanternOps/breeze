@@ -572,6 +572,18 @@ describe('buildAgentRunTaskPrompt', () => {
     expect(prompt).not.toContain('Jane Doe');
   });
 
+  it('renders Requester for an Assist reply', () => {
+    const context = ticketCtx();
+    const prompt = buildAgentRunTaskPrompt({
+      ...context,
+      ticket: { ...context.ticket!, comments: [{
+        authorType: 'assist', content: 'From this computer', createdAt: '2026-08-27T12:00:00.000Z',
+      }] },
+    });
+    expect(prompt).toContain('Requester');
+    expect(prompt).not.toContain('Technician');
+  });
+
   it('renders "Technician" for an internal-staff comment', () => {
     const prompt = buildAgentRunTaskPrompt(ticketCtx({
       ticket: {

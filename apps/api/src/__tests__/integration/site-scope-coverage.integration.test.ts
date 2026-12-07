@@ -222,6 +222,8 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   'routes/agents/sessions.ts:PUT /:id/sessions',
   'routes/agents/state.ts:PUT /:id/config-state',
   'routes/agents/state.ts:PUT /:id/registry-state',
+  // Assist checks the device, install and org supplied by the authenticated credential.
+  'routes/helper/requests.ts:POST /',
   'routes/helper/index.ts:DELETE /chat/sessions/:id',
   'routes/helper/index.ts:GET /chat/sessions',
   // helperAuth device-token path: the device row and its hardware join are

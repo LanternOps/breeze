@@ -431,7 +431,7 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
                     {isImportedCustomerReply && !isCustomerEmail && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground" data-testid="ticket-comment-imported-customer">Customer</span>
                     )}
-                    {c.authorType !== 'portal' && !c.isAiReply && !isCustomerEmail && !isImportedCustomerReply && (
+                    {c.authorType !== 'portal' && c.authorType !== 'assist' && !c.isAiReply && !isCustomerEmail && !isImportedCustomerReply && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground">Your IT team</span>
                     )}
                   </span>

@@ -83,6 +83,7 @@ export async function loadMergeTicketRows(
 
 /** Everything the rules need beyond the two rows. */
 export interface MergeEligibilityFacts {
+  assistReplyNonceConflict: boolean;
   assistOwners: ReadonlyMap<string, Pick<typeof assistRequests.$inferSelect,
     'originDeviceId' | 'originAgentId' | 'originOwnershipEpoch' | 'ownerKey'>>;
   /** `organizations.status` of the (shared) org; null when unreadable. */
@@ -133,7 +134,14 @@ export async function loadMergeEligibilityFacts(
     originOwnershipEpoch: assistRequests.originOwnershipEpoch,
     ownerKey: assistRequests.ownerKey,
   }).from(assistRequests).where(inArray(assistRequests.ticketId, pair));
+  const nonceConflict = requests.length === 2 ? await exec.execute(sql`
+    SELECT 1 FROM ticket_comments AS s
+    JOIN ticket_comments AS d ON d.client_nonce = s.client_nonce AND d.ticket_id = ${dst.id}::uuid
+    WHERE s.ticket_id = ${src.id}::uuid AND s.client_nonce IS NOT NULL
+    LIMIT 1
+  `) : [];
   return {
+    assistReplyNonceConflict: nonceConflict.length > 0,
     assistOwners: new Map(requests.map((r) => [r.ticketId, r])),
     orgStatus: org?.status ?? null,
     ticketsWithApprovalRequests: new Set(approvals.map((r) => r.ticketId)),
@@ -197,6 +205,9 @@ export function evaluateMergeEligibility(
   )) {
     push('MERGE_ASSIST_OWNER_MISMATCH', 'both', 'Both tickets must be Assist requests from the same account, device, install and ownership epoch.');
   }
+  if (facts.assistReplyNonceConflict) {
+    push('MERGE_ASSIST_REPLY_NONCE_CONFLICT', 'both', 'Both tickets contain replies with the same client nonce.');
+  }
   const pinSide = sideOf(facts.pinnedTicketIds.has(src.id), facts.pinnedTicketIds.has(dst.id));
   if (pinSide) push('MERGE_DELIVERABLE_PINNED', pinSide, 'A ticket tied to a service deliverable cannot be merged');
   const windowSide = sideOf(
@@ -259,6 +270,7 @@ export async function assertMergeEligible(
 }
 
 const EMPTY_FACTS: MergeEligibilityFacts = {
+  assistReplyNonceConflict: false,
   assistOwners: new Map(),
   orgStatus: null,
   ticketsWithApprovalRequests: new Set(),

@@ -802,7 +802,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - `ownedRequestConditions(device, principal)`: `origin_device_id = device.id AND origin_agent_id = device.agentId AND origin_ownership_epoch = device.ownershipEpoch AND org_id = device.orgId AND owner_key = principal.principalKey`. Every read and write in Tasks 24–36 goes through it.
 - **Database context.** Reads run in the helper's own context, with RLS as the floor. Writes (the ticket, the request row, replies, the reopen) run in one short system-context transaction, entered with `runOutsideDbContext`, after the owner check and re-checking it under the row lock. The `ticket_comments` INSERT policy admits a comment with no user only in system scope (`apps/api/migrations/2026-06-13-b-fk-child-rls-backstop.sql:233`), which is how the inbound-email writer already works.
 - `POST /helper/requests` → `201 AssistRequestSummary` (or `200` with the first request on a repeated nonce).
-  - Ticket: `createTicket({ source: 'assist', orgId, deviceId, subject, description: text, priority: blocking ? 'high' : 'normal', submitterName: principal.displayUsername, deviceLinkSource: 'assist' }, { kind: 'system', source: 'assist', name: principal.displayUsername })`. `requesterContactId`, `submittedBy` and `submitterEmail` stay unset.
+  - Ticket: `createTicket({ source: 'assist', orgId, deviceId, subject, description: text, priority: blocking ? 'high' : 'normal', submitterName: assistDisplayName(principal.displayUsername), deviceLinkSource: 'assist' }, { kind: 'system', source: 'assist', name: assistDisplayName(principal.displayUsername) ?? 'Breeze Assist' })`. `requesterContactId`, `submittedBy` and `submitterEmail` stay unset.
   - `entryPoint: 'chat'` requires `sessionId` to be a session this owner owns (Task 20's conditions); otherwise 404.
   - Limits: 5 per 10 minutes per owner (`assist_req_create:<deviceId>:<ownerKey>`) and 20 per hour per device.
   - Unavailable → `403 { code: 'requests_unavailable' }`. Service management off → `409 { code: 'service_management_off' }`.
@@ -829,7 +829,7 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
 - Create: `apps/api/migrations/<next>-ticket-comments-client-nonce.sql`, `apps/api/src/services/assistRequests/{thread,reply,activity}.ts` (+ tests), `apps/api/src/__tests__/integration/assistRequestThread.integration.test.ts`
 - Modify:
   - `apps/api/src/routes/helper/requests.ts`, `packages/shared/src/validators/assistRequests.ts`
-  - `apps/api/src/db/schema/portal.ts:448-549` (`ticket_comments.client_nonce`), `apps/api/src/services/tenantExportPolicyRegistry.ts`
+  - `apps/api/src/db/schema/portal.ts:448-549` (`ticket_comments.client_nonce`), export policy contract test beside `apps/api/src/services/tenantExportPolicyRegistry.ts`
   - `apps/api/src/services/ticketService.ts:2824-2919` (`addTicketComment`), `:1763` (`changeTicketStatus`), `:4713`; `apps/api/src/services/inboundEmail/emailComments.ts:30`; `apps/api/src/services/ticketMerge/execute.ts:353`; `apps/api/src/services/ticketChildWriters.ts`
   - requester classification: `apps/web/src/components/tickets/TicketFeed.tsx:29`, `apps/portal/src/components/portal/TicketDetails.tsx:431`, `apps/api/src/services/aiAgents/runnerPrompt.ts:1986`, `apps/api/src/services/ticketService.ts:4713`
 
@@ -857,8 +857,8 @@ This wave builds Tasks 3–5 of the Wisp-on-device plan with one change: ownersh
   - `from` is `'you'` for `author_type = 'assist'`, else `'staff'`. `authorName` for staff is the technician's display name.
   - Nothing else about the ticket is returned (§5.2).
 - `POST /helper/requests/:id/replies`, in the system-context transaction of Task 24, under the ticket row lock:
-  - Insert the comment with `authorType: 'assist'`, `isPublic: true`, `authorName: principal.displayUsername`, `originPrincipalKind: 'user'` and `client_nonce`. The outbox row (`writeTicketCommentedOutbox`, `apps/api/src/services/ticketService.ts:461`) is written in the same transaction; the queue event follows the commit, as `announceCustomerComment` does (`:492`). It never calls `addTicketComment`, so it never stamps first response.
-  - `ticket_comments.client_nonce uuid`, with a partial unique index on `(ticket_id, client_nonce) WHERE client_nonce IS NOT NULL`. A repeated nonce returns the first comment. Export class `excludedSensitive`.
+  - Insert the comment with `authorType: 'assist'`, `isPublic: true`, `authorName: assistDisplayName(principal.displayUsername)`, `originPrincipalKind: 'user'` and `client_nonce`. The outbox row (`writeTicketCommentedOutbox`, `apps/api/src/services/ticketService.ts:461`) is written in the same transaction; the queue event follows the commit, as `announceCustomerComment` does (`:492`). It never calls `addTicketComment`, so it never stamps first response.
+  - `ticket_comments.client_nonce uuid`, with a partial unique index on `(ticket_id, client_nonce) WHERE client_nonce IS NOT NULL`. A repeated nonce returns the first comment. Tenant export omits `ticket_comments` as a whole, including `client_nonce`.
   - On a `resolved` ticket: add the comment, then `changeTicketStatus(id, { status: 'open' }, {}, actor)`, as `reopenResolvedTicket` does (`apps/api/src/services/inboundEmail/inboundEmailService.ts:1145`).
   - On a `closed` ticket: create a new ticket (`source: 'assist'`, `continuationOfTicketId`, the body as its description) and a new request row with the same owner and origin, whose `client_nonce` is the reply's nonce. Set the old row's `folded_into_request_id` to the new row. When the reply carries attachments, add one requester comment with an empty body to the new ticket to hold them. Respond `201 { request: <new summary> }`.
   - On any other status the reply follows the inbound email path for that status.
@@ -1244,3 +1244,8 @@ These replace the text of the tasks named. Each came from the wave's independent
 - The provenance trigger clears `assist` trust on device replacement (Task 22).
 
 Not adopted: stronger continuity evidence, or no history, for Linux accounts. Reason and follow-up are in Task 18.
+
+### Plan calls made during W05b (2026-12-06)
+
+1. Task 24 projects the attested display name through `assistDisplayName` for ticket, comment and actor attribution. It trims whitespace, returns null for an absent or empty name, and keeps the first 255 Unicode code points. The request row retains the attested display name, up to 256 characters. An unnamed requester leaves the display columns empty and the system actor uses its pipeline name, Breeze Assist.
+2. Task 25 keeps `ticket_comments` outside tenant export because it is a ticket child with no `org_id`. The whole-table omission covers `client_nonce` and the export-policy contract pins that boundary.

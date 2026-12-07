@@ -9,9 +9,10 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies } from '../../db/schema';
 import { coreRoutes } from '../../routes/devices/core';
 import { helperRoutes } from '../../routes/helper';
 import { createAccessToken } from '../../services/jwt';
@@ -285,5 +286,93 @@ describe('helper_principal_tokens contract', () => {
     await admin(sql`DELETE FROM devices WHERE id = ${deviceA}::uuid`);
     expect(await tokensOf(deviceA)).toEqual([]);
     expect(await tokensOf(deviceB)).toHaveLength(1);
+  });
+});
+
+describe('mounted Assist request routes', () => {
+  const app = new Hono().route('/api/v1/helper', helperRoutes);
+  beforeEach(() => {
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function fixture() {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id, settings: { helper: { enabled: true } } });
+    const site = await createSite({ orgId: org.id });
+    const device = await seedAgentDevice({ orgId: org.id, siteId: site.id });
+    const alice = await mint(device.id);
+    return { org, partner, device, alice };
+  }
+
+  function request(token: string, path: string, body?: Record<string, unknown>) {
+    return app.request('/api/v1/helper' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
+      body: body && JSON.stringify(body),
+    });
+  }
+
+  async function configState(token: string) {
+    const result = await request(token, '/config');
+    expect(result.status).toBe(200);
+    return (await result.json() as { requests: { state: string } }).requests.state;
+  }
+
+  runDb('config advertises requests for a credential owner under rollout, support policy and the partner module', async () => {
+    const { org, partner, device, alice } = await fixture();
+    expect(await configState(device.helperToken)).toBe('off');
+    expect(await configState(alice.token)).toBe('on');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'off');
+    expect(await configState(alice.token)).toBe('off');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+
+    await admin(sql`UPDATE partners SET service_management_mode = 'off' WHERE id = ${partner.id}::uuid`);
+    expect(await configState(alice.token)).toBe('off');
+    const disabled = await request(alice.token, '/requests', { entryPoint: 'form', text: 'Hello', clientNonce: randomUUID() });
+    expect(disabled.status).toBe(409);
+    expect(await disabled.json()).toEqual({ code: 'service_management_off' });
+    await admin(sql`UPDATE partners SET service_management_mode = 'native' WHERE id = ${partner.id}::uuid`);
+
+    const db = getTestDb();
+    const [policy] = await db.insert(configurationPolicies).values({ orgId: org.id, name: 'Assist policy' })
+      .returning({ id: configurationPolicies.id });
+    await db.insert(configPolicyFeatureLinks).values({
+      configPolicyId: policy!.id, featureType: 'helper', inlineSettings: { enabled: true, showRequestSupport: false },
+    });
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'organization', targetId: org.id });
+    expect(await configState(alice.token)).toBe('off');
+  });
+
+  runDb('the mounted API binds create, list, thread, reply and read to the presented credential', async () => {
+    const { device, alice } = await fixture();
+    const bob = await mint(device.id, 'win:S-1-5-21-1-2-3-1002');
+    const body = {
+      entryPoint: 'form', text: 'Cannot print', clientNonce: randomUUID(), ownerKey: 'win:S-1-5-21-1-2-3-1002',
+      principalKey: 'win:S-1-5-21-1-2-3-1002', deviceId: randomUUID(), agentId: randomUUID(), orgId: randomUUID(),
+    };
+    const devicePost = await request(device.helperToken, '/requests', body);
+    expect(devicePost.status).toBe(403);
+    expect(await devicePost.json()).toEqual({ code: 'requests_unavailable' });
+
+    const created = await request(alice.token, '/requests', body);
+    expect(created.status).toBe(201);
+    const summary = await created.json() as { id: string };
+    const ownList = await request(alice.token, '/requests');
+    expect(await ownList.json()).toEqual({ requests: [summary] });
+    const query = new URLSearchParams({ ownerKey: 'win:S-1-5-21-1-2-3-1001', deviceId: device.id });
+    expect(await (await request(bob.token, '/requests?' + query)).json()).toEqual({ requests: [] });
+    expect((await request(alice.token, '/requests/' + summary.id)).status).toBe(200);
+
+    for (const [suffix, payload] of [
+      ['', undefined], ['/replies', { body: 'A reply', clientNonce: randomUUID() }], ['/read', { throughSeq: '0' }],
+    ] as const) {
+      const foreign = await request(bob.token, '/requests/' + summary.id + suffix, payload);
+      const missing = await request(bob.token, '/requests/' + randomUUID() + suffix, payload);
+      expect(foreign.status).toBe(404);
+      expect(missing.status).toBe(404);
+      expect(await foreign.json()).toEqual(await missing.json());
+    }
   });
 });

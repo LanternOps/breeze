@@ -19,11 +19,14 @@ import { PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
 import { isPrincipalToken, lookupLivePrincipalToken } from '../services/helperPrincipalTokens';
+import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 
 export interface HelperDevice {
   id: string;
   agentId: string;
+  ownershipEpoch: number;
+  serviceManagementMode: ServiceManagementMode | null;
   orgId: string;
   siteId: string;
   hostname: string;
@@ -84,6 +87,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
       .select({
         id: devices.id,
         agentId: devices.agentId,
+        ownershipEpoch: devices.ownershipEpoch,
         orgId: devices.orgId,
         siteId: devices.siteId,
         hostname: devices.hostname,
@@ -119,7 +123,12 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
         )
       )
       .limit(1);
-    return row ? { device: row, principal } : null;
+    if (!row) return null;
+    // The partner owns its module switch. Read it alongside the authenticated
+    // binding for the two Assist surfaces that advertise or use requests.
+    const needsMode = principal && /\/helper\/(?:config\/?$|requests(?:\/|$))/.test(c.req.path);
+    const serviceManagementMode = needsMode ? await getServiceManagementMode(row.partnerId) : null;
+    return { device: row, principal, serviceManagementMode };
   });
 
   if (!binding) return c.json({ error: 'Invalid agent credentials' }, 401);
@@ -198,6 +207,8 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   c.set('helperDevice', {
     id: device.id,
     agentId: device.agentId,
+    ownershipEpoch: device.ownershipEpoch,
+    serviceManagementMode: binding.serviceManagementMode,
     orgId: device.orgId,
     siteId: device.siteId,
     assistIdentityEnforcedAt: device.assistIdentityEnforcedAt,

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { ticketComments, tickets } from '../../db/schema';
+import { noteAssistStaffActivity } from '../assistRequests/activity';
 import { announceCustomerComment } from '../ticketService';
 import { lockTicketForWrite } from '../ticketRowLock';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
@@ -56,6 +57,7 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   }).returning();
   const comment = inserted[0];
   if (!comment) throw new Error('failed to insert inbound comment');
+  await noteAssistStaffActivity(db, ticketId);
   if (!emitEvent) return { commentId: comment.id };
 
   // #8326 / #4176 W02 — the customer-comment pair the portal reply raises too:

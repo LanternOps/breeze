@@ -215,6 +215,18 @@ describe('TicketDetails — who wrote it', () => {
     expect(byAuthor.portal).not.toContain('Your IT team');
   });
 
+  it("shows an Assist comment as the requester's", () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'assist', authorName: 'Maya', authorType: 'assist', content: 'From this computer',
+        createdAt: '2026-08-03T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment');
+    expect(comment.textContent).toContain('Maya');
+    expect(comment.textContent).not.toContain('Your IT team');
+  });
+
   it('labels an email-authored reply from a resolved portal sender as customer email', () => {
     render(<TicketDetails ticket={ticket({
       comments: [{

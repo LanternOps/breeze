@@ -129,6 +129,8 @@ vi.mock('./serviceManagement', async () => {
   return { ...actual, assertTicketCreationAllowed: assertTicketCreationAllowedMock };
 });
 
+vi.mock('./assistRequests/activity', () => ({ noteAssistStaffActivity: vi.fn() }));
+
 vi.mock('../db', () => ({
   // Context helpers behave as passthroughs but ARE spies: the service routes
   // some validation reads through a system-scope DB context (RLS concern) and
@@ -4343,7 +4345,7 @@ describe('portalCommentMutable', () => {
     expect(result).toEqual({ ok: false, reason: 'staff_replied' });
   });
 
-  it('returns ok:true when later comments are all portal type', async () => {
+  it.each(['portal', 'assist'])('keeps the portal edit window open after a %s requester reply', async (authorType) => {
     const portalComment = {
       ...BASE_COMMENT,
       userId: null,
@@ -4352,7 +4354,7 @@ describe('portalCommentMutable', () => {
       deletedAt: null,
       createdAt: new Date('2026-01-01T10:00:00Z')
     };
-    const laterPortalComment = { authorType: 'portal' };
+    const laterPortalComment = { authorType };
     dbMocks.selectResult
       .mockResolvedValueOnce([portalComment])
       .mockResolvedValueOnce([laterPortalComment]);

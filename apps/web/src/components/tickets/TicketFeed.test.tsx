@@ -44,6 +44,15 @@ describe('TicketFeed requester attribution', () => {
     expect(screen.getByTestId('ticket-comment-edit-tech')).toBeInTheDocument();
   });
 
+  it('shows an Assist comment on the requester side', () => {
+    render(<TicketFeed
+      comments={[makeComment({ id: 'assist', authorType: 'assist', userId: null })]}
+      onEditComment={vi.fn()} canManageComment={() => true}
+    />);
+    expect(screen.getByTestId('ticket-comment-requester-assist')).toHaveTextContent('Requester');
+    expect(screen.queryByTestId('ticket-comment-edit-assist')).toBeNull();
+  });
+
   it('reveals Edit/Delete on hover and keyboard focus, and keeps them visible on touch', () => {
     render(
       <TicketFeed

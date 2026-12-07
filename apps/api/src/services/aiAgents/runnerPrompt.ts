@@ -2024,15 +2024,10 @@ export function buildAgentRunTaskPrompt(ctx: AgentRunPromptContext): string {
 /**
  * Non-identifying role label for a comment, from `ticket_comments.author_type`
  * ('portal' | 'email' | 'internal' | ...) — never the commenter's own name.
- * Requester-originated comments (submitted via the portal or by inbound
- * email) are the ones the design authority's PII exclusion is actually
- * guarding, so they get an explicit label; anything else falls back to a
- * generic 'Technician' since only staff can author the non-portal/email
- * comment types this module ever sees (see `ticketContext.ts`'s
- * `HUMAN_ORIGIN_KIND`/`isPublic` filters).
+ * Customer replies from Assist, the portal and email share the requester label.
  */
 function commentAuthorLabel(authorType: string | null): string {
-  return authorType === 'portal' || authorType === 'email' ? 'Requester' : 'Technician';
+  return authorType === 'assist' || authorType === 'portal' || authorType === 'email' ? 'Requester' : 'Technician';
 }
 
 function ticketPromptLines(ticket: AgentRunTicketPromptContext): string[] {
