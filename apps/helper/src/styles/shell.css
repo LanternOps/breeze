@@ -114,6 +114,11 @@
   flex: 1;
 }
 
+/* Talk to a person joins the bar: at 360 px the buttons wrap rather than clip. */
+.ws-assistant-bar {
+  flex-wrap: wrap;
+}
+
 /* A personal tab waiting for the signed-in person's credential (#13240 W04). */
 .ws-reconnecting {
   flex: 1 1 auto;
@@ -391,6 +396,12 @@
   align-items: flex-start;
   gap: 10px;
   padding: var(--ws-shell-gutter);
+  overflow-y: auto;
+}
+
+/* A card drafted while the assistant cannot answer uses the full width. */
+.ws-assistant-unavailable > .ws-proposal {
+  align-self: stretch;
 }
 
 .ws-kv {

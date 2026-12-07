@@ -92,12 +92,25 @@ export interface ProposalCardState {
   detached: boolean;
   /** The request Send created. */
   requestId: string | null;
+  /**
+   * Where the card came from: the assistant's stream, or Talk to a person
+   * drafting it from the chat (Task 31). Sending treats both alike.
+   */
+  origin: 'stream' | 'talk';
+  /** Raised to move focus to the card (Talk to a person); 0 never takes focus. */
+  focusRequest: number;
 }
 
-export function newProposalCard(proposal: RequestProposal, sessionId: string): ProposalCardState {
+export function newProposalCard(
+  proposal: RequestProposal,
+  sessionId: string,
+  origin: ProposalCardState['origin'] = 'stream',
+): ProposalCardState {
   return {
     proposal,
     sessionId,
+    origin,
+    focusRequest: 0,
     clientNonce: crypto.randomUUID(),
     status: 'shown',
     editing: false,

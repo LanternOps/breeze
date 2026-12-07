@@ -22,7 +22,8 @@ import { PROPOSAL_SUBJECT_MAX } from './requestProposal';
  * subject and summary sit in their own quoted block, as plain text; what goes
  * with the request, who can read the conversation and the buttons sit
  * outside it. Nothing is filed until Send. Reused by Talk to a person
- * (Task 31) with a proposal drafted from the chat.
+ * (Task 31) with a proposal drafted from the chat, which opens in Edit and
+ * takes focus (`focusRequest`).
  */
 export function RequestProposalCard({ proposalId, onDismissed }: { proposalId: string; onDismissed?: () => void }) {
   const t = useT();
@@ -62,6 +63,16 @@ export function RequestProposalCard({ proposalId, onDismissed }: { proposalId: s
     wasEditing.current = editing;
   }, [editing]);
 
+  // Talk to a person asks for focus: the subject while editing, else the card.
+  const group = useRef<HTMLDivElement>(null);
+  const focusRequest = card?.focusRequest ?? 0;
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    const target = subjectField.current ?? group.current;
+    target?.scrollIntoView?.({ block: 'nearest' });
+    target?.focus({ preventScroll: true });
+  }, [focusRequest]);
+
   if (!card || card.status === 'dismissed') return null;
 
   // Named by the subject the person would send, so several cards on screen
@@ -80,6 +91,8 @@ export function RequestProposalCard({ proposalId, onDismissed }: { proposalId: s
 
   return (
     <div
+      ref={group}
+      tabIndex={-1}
       role="group"
       aria-label={t('requests.proposal.label', named)}
       className={sent ? 'ws-proposal ws-proposal-sent' : 'ws-proposal'}
