@@ -30,7 +30,7 @@ vi.mock('../../db', () => {
   };
 });
 
-import { loadAssistBlocks, loadContinuedAs } from './assistProjection';
+import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
 
 const dialect = new PgDialect();
 const compiled = (q: unknown) => (q as { toSQL: () => { sql: string; params: unknown[] } }).toSQL();
@@ -138,5 +138,21 @@ describe('loadContinuedAs', () => {
     executeMock.mockResolvedValue([{ ticket_id: T2.id }]);
     await expect(loadContinuedAs(T1, async () => ({ ...head, internalNumber: null })))
       .resolves.toEqual({ ticketId: T2.id, ticketNumber: 'ABCDEFGHJK' });
+  });
+});
+
+describe('wantsPersonCondition (#13240 W07)', () => {
+  const EXISTS = 'exists (select 1 from "assist_requests" where ("assist_requests"."ticket_id" = "tickets"."id" '
+    + 'and "assist_requests"."org_id" = "tickets"."org_id" and "assist_requests"."folded_into_request_id" is null '
+    + 'and "assist_requests"."wants_person"))';
+
+  it('true: an EXISTS on the ticket\'s own live request row, matched on ticket and org', () => {
+    const { sql, params } = dialect.sqlToQuery(wantsPersonCondition(true));
+    expect(sql).toBe(EXISTS);
+    expect(params).toEqual([]);
+  });
+
+  it('false: the same predicate negated, so tickets with no request row match', () => {
+    expect(dialect.sqlToQuery(wantsPersonCondition(false)).sql).toBe(`not ${EXISTS}`);
   });
 });

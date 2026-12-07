@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { assistRequests, devices } from '../../db/schema';
+import { assistRequests, devices, tickets as ticketsTable } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 
 /**
@@ -99,6 +99,25 @@ export async function loadAssistBlocks(
     });
   }
   return out;
+}
+
+/**
+ * The ticket list's "Wants a person" filter (#13240 W07): the ticket's own live
+ * request row asked for a person. Matched on ticket AND org, like the block
+ * above; a folded row (its request continued on another ticket) never matches.
+ * `false` is the negation, so tickets with no request row are "the rest".
+ * Correlated against the outer `tickets` row and run in the request's own DB
+ * context; `assist_requests.ticket_id` is unique, so each probe is one index
+ * lookup.
+ */
+export function wantsPersonCondition(wants: boolean): SQL {
+  const exists = sql`exists (select 1 from ${assistRequests} where ${and(
+    eq(assistRequests.ticketId, ticketsTable.id),
+    eq(assistRequests.orgId, ticketsTable.orgId),
+    sql`${assistRequests.foldedIntoRequestId} is null`,
+    sql`${assistRequests.wantsPerson}`,
+  )})`;
+  return wants ? exists : sql`not ${exists}`;
 }
 
 /** Matches the helper side's bound on a fold chain (services/assistRequests/access.ts). */

@@ -300,7 +300,10 @@ export const listTicketsQuerySchema = z.object({
   showMerged: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   // #8313: `imported=true` lists only tickets a migration window imported
   // (migration_window_id set, served by idx_tickets_migration_window).
-  imported: z.enum(['true', 'false']).transform((v) => v === 'true').optional()
+  imported: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  // #13240 W07: `wantsPerson=true` lists only tickets whose Breeze Assist
+  // request asked for a person; `false` lists the rest.
+  wantsPerson: z.enum(['true', 'false']).transform((v) => v === 'true').optional()
 });
 
 export const ticketCategoryInputSchema = z.object({
