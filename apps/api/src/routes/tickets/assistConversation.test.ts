@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 const {
-  authRef, permsRef, captured, rowsQueue, getScopedTicketOr404Mock, writeRouteAuditMock, rateLimitBuckets,
+  authRef, permsRef, captured, rowsQueue, getScopedTicketOr404Mock, writeRouteAuditMock, rateLimitBuckets, deviceInSiteScopeMock,
 } = vi.hoisted(() => ({
   authRef: { current: null as Record<string, unknown> | null },
   permsRef: { current: [{ resource: '*', action: '*' }] as Array<{ resource: string; action: string }> },
@@ -12,6 +12,7 @@ const {
   getScopedTicketOr404Mock: vi.fn(),
   writeRouteAuditMock: vi.fn((_c: unknown, _event: unknown): void => undefined),
   rateLimitBuckets: [] as Array<{ bucket: string; limit: number; windowSeconds: number }>,
+  deviceInSiteScopeMock: vi.fn(async (_auth: unknown, _deviceId: string): Promise<boolean> => true),
 }));
 
 // The real query builder, so each test reads the SQL the route would send.
@@ -55,6 +56,7 @@ vi.mock('../../middleware/userRateLimit', () => ({
 }));
 
 vi.mock('./tickets', () => ({ getScopedTicketOr404: getScopedTicketOr404Mock }));
+vi.mock('./siteScope', () => ({ deviceInSiteScope: deviceInSiteScopeMock }));
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: writeRouteAuditMock }));
 
 import {
@@ -119,6 +121,7 @@ beforeEach(() => {
   permsRef.current = [{ resource: '*', action: '*' }];
   authRef.current = session();
   getScopedTicketOr404Mock.mockResolvedValue({ id: TICKET_ID, orgId: ORG_ID, deviceId: null });
+  deviceInSiteScopeMock.mockResolvedValue(true);
 });
 
 describe('conversationText: an allowlist of content kinds', () => {
@@ -199,7 +202,7 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(request!.params).toEqual([TICKET_ID, ORG_ID, 1]);
     expect(request!.sql).not.toContain('owner_key');
 
-    expect(sessionQ!.sql).toMatch(/from "ai_sessions" where \("ai_sessions"\."id" = \$1 and "ai_sessions"\."org_id" = \$2 and \("ai_sessions"\."device_id" is null or "ai_sessions"\."device_id" = \$3\)\)/);
+    expect(sessionQ!.sql).toMatch(/from "ai_sessions" where \("ai_sessions"\."id" = \$1 and "ai_sessions"\."org_id" = \$2 and "ai_sessions"\."device_id" = \$3\)/);
     expect(sessionQ!.params).toEqual([SESSION_ID, ORG_ID, ORIGIN_DEVICE_ID, 1]);
 
     expect(messages!.sql).toMatch(/"ai_messages"\."session_id" = \$1/);
@@ -212,12 +215,23 @@ describe('GET /tickets/:id/assist-conversation', () => {
     expect(messages!.params.at(-1)).toBe(ASSIST_CONVERSATION_LIMITS.messages + 1);
   });
 
-  it('a session whose request has no origin device matches only a session with no device', async () => {
-    linked([], { originDeviceId: null });
-    await get();
-    const sessionQ = compiled(captured[1]);
-    expect(sessionQ.sql).toMatch(/"ai_sessions"\."device_id" is null\)/);
-    expect(sessionQ.sql).not.toMatch(/"device_id" = \$/);
+  it('a request whose origin device is gone returns 404 without reading a session', async () => {
+    rowsQueue.push([{ aiSessionId: SESSION_ID, originDeviceId: null }]);
+    const res = await get();
+    expect(res.status).toBe(404);
+    expect(captured).toHaveLength(1);
+  });
+
+  it('a caller whose site or device axes exclude the origin device gets 404, even when it can open the ticket', async () => {
+    authRef.current = { ...session(), allowedSiteIds: ['site-a'] };
+    deviceInSiteScopeMock.mockResolvedValue(false);
+    rowsQueue.push([{ aiSessionId: SESSION_ID, originDeviceId: ORIGIN_DEVICE_ID }]);
+    const res = await get();
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Conversation not found', code: 'NOT_FOUND' });
+    expect(deviceInSiteScopeMock).toHaveBeenCalledWith(authRef.current, ORIGIN_DEVICE_ID);
+    expect(captured).toHaveLength(1);
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });
 
   it('the session id cannot be chosen by the caller', async () => {

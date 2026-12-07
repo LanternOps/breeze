@@ -161,7 +161,7 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
     }
   }, 120_000);
 
-  it('a caller of another org gets 404; a site-restricted caller who can open the ticket reads it, and one who cannot gets 404', async () => {
+  it('a caller of another org gets 404; a site-restricted caller reads only conversations from computers in its sites', async () => {
     const w = await world();
     const s = await w.aiSession(w.orgA, w.devA1);
     await w.message(s, { role: 'user', content: 'hello', at: '2026-12-07T10:00:01Z' });
@@ -180,6 +180,13 @@ describe('GET /tickets/:id/assist-conversation (#13240 W07)', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.messages).toHaveLength(1);
     expect((await conversation(siteRestricted, outOfSite)).status).toBe(404);
+
+    // A ticket the restricted caller can open (deviceless) whose request came
+    // from a computer outside its sites: the ticket opens, the conversation does not.
+    const crossSite = await w.assistTicket(w.orgA, null, w.devA2, await w.aiSession(w.orgA, w.devA2));
+    expect((await get(siteRestricted, `/tickets/${crossSite}`)).status).toBe(200);
+    expect((await conversation(siteRestricted, crossSite)).status).toBe(404);
+    expect((await conversation(w.partner, crossSite)).status).toBe(200);
   }, 120_000);
 
   it('serves the newest 500 messages and cuts a long text, saying it truncated', async () => {

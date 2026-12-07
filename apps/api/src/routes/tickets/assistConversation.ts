@@ -1,14 +1,15 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { db } from '../../db';
 import { aiMessages, aiSessions, assistRequests } from '../../db/schema';
-import { requirePermission, requireScope } from '../../middleware/auth';
+import { requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { userRateLimit } from '../../middleware/userRateLimit';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { PERMISSIONS } from '../../services/permissions';
+import { deviceInSiteScope } from './siteScope';
 import { getScopedTicketOr404 } from './tickets';
 
 /**
@@ -18,7 +19,8 @@ import { getScopedTicketOr404 } from './tickets';
  * The conversation is the session named in `assist_requests.ai_session_id` for
  * the ticket the caller can open, and nothing else: no request field names a
  * session. Access is the ticket's own (TICKETS_READ + getScopedTicketOr404),
- * every query runs in the request's DB context so RLS is the floor, and each
+ * plus the caller's site and device axes over the device the conversation
+ * happened on (the origin device may differ from the ticket's), every query runs in the request's DB context so RLS is the floor, and each
  * read is audited with the ticket id only.
  */
 
@@ -98,14 +100,21 @@ END)`;
 
 interface TicketKey { id: string; orgId: string }
 
-/** null when the ticket has no request, no linked session, or a session outside the request's org and device. */
-export async function loadAssistConversation(ticket: TicketKey): Promise<AssistConversation | null> {
+type DeviceAxes = Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>;
+
+/**
+ * null when the ticket has no request, no linked session, an origin device
+ * outside the caller's site or device axes, or a session that is not the
+ * origin device's in the ticket's org (the binding the create route checked).
+ */
+export async function loadAssistConversation(ticket: TicketKey, axes: DeviceAxes): Promise<AssistConversation | null> {
   const [request] = await db
     .select({ aiSessionId: assistRequests.aiSessionId, originDeviceId: assistRequests.originDeviceId })
     .from(assistRequests)
     .where(and(eq(assistRequests.ticketId, ticket.id), eq(assistRequests.orgId, ticket.orgId)))
     .limit(1);
-  if (!request?.aiSessionId) return null;
+  if (!request?.aiSessionId || !request.originDeviceId) return null;
+  if (!(await deviceInSiteScope(axes, request.originDeviceId))) return null;
 
   const [session] = await db
     .select({ id: aiSessions.id })
@@ -113,9 +122,7 @@ export async function loadAssistConversation(ticket: TicketKey): Promise<AssistC
     .where(and(
       eq(aiSessions.id, request.aiSessionId),
       eq(aiSessions.orgId, ticket.orgId),
-      request.originDeviceId
-        ? or(isNull(aiSessions.deviceId), eq(aiSessions.deviceId, request.originDeviceId))
-        : isNull(aiSessions.deviceId),
+      eq(aiSessions.deviceId, request.originDeviceId),
     ))
     .limit(1);
   if (!session) return null;
@@ -176,7 +183,7 @@ ticketAssistConversationRoutes.get(
     const ticket = await getScopedTicketOr404(auth, id);
     if (!ticket) return notFound(c);
 
-    const conversation = await loadAssistConversation(ticket);
+    const conversation = await loadAssistConversation(ticket, auth);
     if (!conversation) return notFound(c);
 
     try {
