@@ -1011,7 +1011,16 @@
           "notAvailable": "Diese Unterhaltung ist nicht verfügbar.",
           "failed": "Die Unterhaltung konnte nicht geladen werden.",
           "roleUser": "Endbenutzer",
-          "roleAssistant": "Assistent"
+          "roleAssistant": "Assistent",
+          "fromTicket": "Aus Ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "Aus einem früheren Ticket",
+          "relatedHeading": "Weitere Unterhaltungen zu dieser Anfrage",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "Ein früheres Ticket",
+          "back": "Zurück zur Unterhaltung dieses Tickets",
+          "showingRelated": "Die Unterhaltung zu Ticket {{number}} wird angezeigt.",
+          "showingRelatedUnknown": "Die Unterhaltung zu einem früheren Ticket wird angezeigt.",
+          "showingHome": "Die Unterhaltung dieses Tickets wird angezeigt."
         }
       }
     },

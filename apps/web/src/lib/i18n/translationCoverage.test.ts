@@ -388,7 +388,9 @@ const namespaceDuplicateBaselines = {
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Token, Normal and Total are identical; windows.tickets "Tickets" is this catalog's term.
     'ticketImport.json': 4,
-    'tickets.json': 16,
+    // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
+    // word as English in this locale.
+    'tickets.json': 17,
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +1 (grouped overview): grouped.mac 'MAC' is an identical es-419 acronym.
@@ -606,7 +608,9 @@ const namespaceDuplicateBaselines = {
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Sources and inactive are identical French words.
     'ticketImport.json': 2,
-    'tickets.json': 26,
+    // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
+    // word as English in this locale.
+    'tickets.json': 27,
     'toolSources.json': 1,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-FR cognates.
@@ -1032,7 +1036,9 @@ const namespaceDuplicateBaselines = {
     // +1 (#7900 W3): ticketType.problem — "Problem" is the identical German word.
     // #8313 W6 ticket import wizard: Detail and Name are identical German words.
     'ticketImport.json': 2,
-    'tickets.json': 16,
+    // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
+    // word as English in this locale.
+    'tickets.json': 17,
     'toolSources.json': 1,
     // Topology (#5997): 'Name', 'Revision' and targetFields.hostname/port
     // ('Hostname'/'Port') are identical de-DE cognates.
@@ -1202,7 +1208,9 @@ const namespaceDuplicateBaselines = {
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Help desk (connect.module, source.module) and Email are the loanwords it-IT uses.
     'ticketImport.json': 3,
-    'tickets.json': 9,
+    // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
+    // word as English in this locale.
+    'tickets.json': 10,
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +2 (grouped overview): grouped.mac 'MAC' and grouped.gateway 'Gateway' are identical it-IT cognates/acronyms.
