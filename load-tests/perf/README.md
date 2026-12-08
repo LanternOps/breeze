@@ -19,13 +19,24 @@ Rules:
 
 Idle CPU, p50/p99, request mix, event-loop and pool figures are recorded in the record for reading but are not gated.
 
+### Transactions by context label (informational)
+
+The API counts each top-level database transaction it opens in `breeze_db_contexts_total{label,scope}` (`apps/api/src/db/dbContextCounts.ts`). A context nested inside an open one and a savepoint are not counted, so the sum tracks the API's share of `xact_commit`; transactions opened by anything else (workers in other containers, migrations, psql, the sampler's own query) show up in the remainder. Labels are the static names passed at the call sites, `unlabelled` when a call site passes none; there are at most 500 distinct labels per process and later ones count as `other`.
+
+`sample.sh` writes the counters beside the samples as `samples.contexts.csv` (`ts,label,scope,count`). `cli.mjs build --contexts` turns them into two extra `kpis` fields:
+
+- **`dbTxByLabel`**: the top 15 labels by rate, transactions per agent-minute, summed across scopes.
+- **`dbTxUnattributedPerAgentMin`**: `dbTxPerAgentMin` minus the sum over **all** labels. It is reported as is, also when negative (more contexts counted than commits seen) or large.
+
+`compare` adds a table to the step summary: when the baseline record has `dbTxByLabel`, the labels that moved most against it; otherwise the candidate's own top labels. Neither field is gated, a baseline without them is not an error, and a counter that went backwards drops the breakdown instead of failing the run. Each record lists only its top 15, so a label outside one list reads as 0 there.
+
 ## Files
 
 | File | Purpose |
 |---|---|
 | `run-perf.sh` | One measured run: stack up (dev images rebuilt from the checkout, `wt-stack up --rebuild`, so a persistent runner never measures an image from another commit), lab setup, idle sample, simulator under the sampler, acceptance check, hardware fingerprint, KPI record, stack down |
 | `storm-measured.sh` | Decides whether a failed storm report measured anything (every fault fired, every event ran its window, every failing gate has data); the workflow keeps only such a miss warn-only |
-| `sample.sh` | Every 10 s, scrapes `/metrics/scrape` inside the API container and reads `xact_commit` from Postgres into a CSV |
+| `sample.sh` | Every 10 s, scrapes `/metrics/scrape` inside the API container and reads `xact_commit` from Postgres into a CSV, plus the per-label `breeze_db_contexts_total` counters into `<name>.contexts.csv` |
 | `kpi.mjs` | Pure record builder and comparator (no I/O) |
 | `cli.mjs` | `build` and `compare` subcommands over the files |
 | `inject/slow-heartbeat.patch` | A deliberate 30 ms busy-wait in the heartbeat handler, for the self-test |
