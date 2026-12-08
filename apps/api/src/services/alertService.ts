@@ -1790,7 +1790,7 @@ async function readOpenMonitorEpisodes(deviceId: string): Promise<Array<{ monito
         ),
     );
   } catch (error) {
-    console.error(`[AlertService] Failed to detach stale monitor episodes for device ${deviceId}:`, error);
+    console.error(`[AlertService] Failed to read open monitor episodes for device ${deviceId}:`, error);
     captureException(error, undefined, {
       area: 'monitors',
       issue: 'episode_detach_failed',

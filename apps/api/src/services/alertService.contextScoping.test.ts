@@ -496,10 +496,14 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
   });
 
   it('a failed open-episode read is reported, skips the detach scan and still evaluates the rules (#13610)', async () => {
-    pushSweep(THREE_RULES, [{ monitorId: 'monitor-stale' }]);
+    pushSweep(THREE_RULES);
+    // The read's savepoint fails and poisons nothing: the prelude still commits.
     h.withDbTransaction.mockImplementationOnce(async () => {
       throw new Error('read boom');
     });
+    // The read never ran, so its queue slot is still there, ahead of the
+    // sweep's device read: drop it so the queue stays aligned.
+    h.resultsQueue.splice(h.resultsQueue.findIndex((r) => r.op === 'select:detachScan'), 1);
 
     await expect(evaluateDeviceAlerts(DEVICE_ID)).resolves.toEqual([]);
 
@@ -510,6 +514,26 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
     );
     expect(h.detachMonitorFromDeviceMock).not.toHaveBeenCalled();
     expect(h.trace.filter((t) => t.op.startsWith('evaluateConditions:')).length).toBe(3);
+    expect(h.resultsQueue).toEqual([]);
+    expect(h.ctx.labels).not.toContain('alertEvaluation.detach');
+  });
+
+  it('does not read open episodes when maintenance suppresses alerts, or outside the device sweep (#13610)', async () => {
+    const { isInMaintenanceWindow, resolveMaintenanceConfigForDevice } = await import('./featureConfigResolver');
+    vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValueOnce({ suppressAlerts: true } as never);
+    vi.mocked(isInMaintenanceWindow).mockReturnValueOnce({ active: true, suppressAlerts: true } as never);
+    h.resultsQueue.push({ op: 'select:device', rows: [{ id: DEVICE_ID, orgId: DEVICE_ORG, siteId: 'site-1' }] });
+    h.resultsQueue.push({ op: 'select:groupMemberships', rows: [] });
+    h.resultsQueue.push({ op: 'select:owningOrg', rows: [{ partnerId: null }] });
+    h.resultsQueue.push({ op: 'select:rules', rows: [] });
+    h.resultsQueue.push({ op: 'select:detachScan', rows: [{ monitorId: 'monitor-last' }] });
+
+    await expect(evaluateDeviceAlerts(DEVICE_ID)).resolves.toEqual([]);
+
+    expect(h.withDbTransaction).not.toHaveBeenCalled();
+    expect(h.trace.map((t) => t.op)).not.toContain('select:detachScan');
+    expect(h.detachMonitorFromDeviceMock).not.toHaveBeenCalled();
+    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude']);
   });
 
   it('opens no rule context at all when no rule applies, but still runs the detach scan (#13081)', async () => {
