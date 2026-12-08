@@ -570,6 +570,7 @@
     "featureUpdates": {
       "title": "Atualizações de recursos do Windows",
       "description": "Se os dispositivos deste anel recebem versões de recursos do Windows (por exemplo, 25H2). O Breeze as instala apenas pelas regras de aprovação abaixo; adicione uma substituição de Atualizações de recursos para aprová-las automaticamente.",
+      "windowsOnly": "Isso se aplica ao Windows. Atualizações de versão principal do macOS sempre exigem aprovação manual.",
       "modeBlock": "Bloquear",
       "modeAllow": "Permitir a versão mais recente",
       "modePin": "Fixar em uma versão",

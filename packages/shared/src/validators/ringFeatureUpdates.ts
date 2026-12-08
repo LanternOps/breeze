@@ -94,8 +94,8 @@ export function isWindowsFeatureUpdateCandidate(patch: {
  * Windows release (a .NET Feature Pack): those keep the ordinary rules.
  */
 export function isNonWindowsFeatureUpdate(patch: {
-  source: string | null | undefined;
-  category: string | null | undefined;
+  source?: string | null;
+  category?: string | null;
 }): boolean {
   return patch.source !== 'microsoft' && typeof patch.category === 'string' && patch.category.trim().toLowerCase() === 'feature';
 }

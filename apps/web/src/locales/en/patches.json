@@ -570,6 +570,7 @@
     "featureUpdates": {
       "title": "Windows feature updates",
       "description": "Whether devices in this ring receive Windows feature releases (for example 25H2). Breeze installs them only through the approval rules below; add a Feature Updates override to approve them automatically.",
+      "windowsOnly": "These apply to Windows. macOS major upgrades always need manual approval.",
       "modeBlock": "Block",
       "modeAllow": "Allow the newest release",
       "modePin": "Pin to a release",
