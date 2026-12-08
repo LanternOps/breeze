@@ -76,17 +76,22 @@ function toInlineSettings(settings: WarrantySettings) {
  * resolved locally, anyone else through the scoped `/users/:id` lookup (which
  * answers 403/404 for a caller who may not see that user). Null while loading
  * or when no name is available, and the caller then drops the name entirely.
+ * No lookup is made while the hidden HP collection feature is not available.
  */
 function useAcceptorName(userId: string | undefined): string | null {
   const me = useAuthStore((s) => s.user);
   const [fetched, setFetched] = useState<{ id: string; name: string | null } | null>(null);
   const isMe = !!userId && me?.id === userId;
+  // HP collection is a hidden feature: while it is not available here, no request is made on
+  // its behalf and the line falls back to the date-only wording.
+  const { available: hpCollectionAvailable } = useFeatureAvailable("hp_warranty_collection");
 
   useEffect(() => {
-    if (!userId || isMe) return;
+    if (!userId || isMe || !hpCollectionAvailable) return;
     let cancelled = false;
     (async () => {
       let name: string | null = null;
+      if (!hpCollectionAvailable) return;
       try {
         const res = await fetchWithAuth(`/users/${encodeURIComponent(userId)}`);
         if (res.ok) {
@@ -102,7 +107,7 @@ function useAcceptorName(userId: string | undefined): string | null {
     return () => {
       cancelled = true;
     };
-  }, [userId, isMe]);
+  }, [userId, isMe, hpCollectionAvailable]);
 
   if (!userId) return null;
   if (isMe) return me?.name?.trim() || me?.email || null;

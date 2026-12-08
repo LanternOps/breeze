@@ -174,6 +174,22 @@ describe('WarrantyTab', () => {
     expect(text).not.toContain('user-7');
   });
 
+  it('makes no user lookup while HP collection is hidden, and still never prints the UUID', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('link-1', { hpCmsl: { enabled: true, consent: { ...CONSENT, acceptedByUserId: ACCEPTOR_UUID } } })}
+      />,
+    );
+
+    // A stored policy that already collects keeps showing its acceptance line.
+    const text = (await screen.findByTestId('warranty-tab-hp-cmsl-acceptance')).textContent ?? '';
+    expect(text).toMatch(/^Accepted on /);
+    expect(text).not.toMatch(UUID_RE);
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
+  });
+
   it('flags an acceptance recorded against superseded terms (#5511 D2)', () => {
     render(
       <WarrantyTab
