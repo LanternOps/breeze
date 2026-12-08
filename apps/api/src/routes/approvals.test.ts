@@ -1667,14 +1667,24 @@ describe('POST /approvals/:id/assertion-challenge', () => {
     expect(issueMobileAssertionNonce).not.toHaveBeenCalled();
   });
 
-  it('keeps the 404 for a removed-target row the caller does not own (the row lookup finds nothing)', async () => {
-    mockSelectResolves([]);
+  it('keeps the 404 for a removed-target row the caller does not own (the row lookup is the caller\'s own pending rows)', async () => {
+    const where = vi.fn().mockResolvedValue([]);
+    vi.mocked(db.select).mockReturnValue({ from: vi.fn().mockReturnValue({ where }) } as any);
     const res = await buildApp().request('/approvals/a1/assertion-challenge', {
       method: 'POST',
     });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Not found' });
     expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+    // The 410 is only reachable through this lookup, so it is pinned to the
+    // caller's own pending row: another user's removed-target row is a 404.
+    expect(where).toHaveBeenCalledWith(
+      and(
+        eq(approvalRequests.id, 'a1'),
+        eq(approvalRequests.userId, TEST_USER.id),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
   });
 
   // The decide route refuses a non-interactive principal before it reads the

@@ -6,7 +6,8 @@
  *   - the row records that its target was removed and of which kind;
  *   - a pending row expires: no read route offers it, approve and deny answer
  *     with the existing "no longer pending" refusal naming
- *     `reason: 'target_removed'` (an ordinary expiry names none), and the expiry reaper
+ *     `reason: 'target_removed'` (an ordinary expiry names none), so does the
+ *     owner's assertion challenge (#13572), and the expiry reaper
  *     closes it with the same status and audit event as any other expiry;
  *   - a decided row stays in the table but no read route returns it (pending
  *     list, count, Recent, by id, assertion challenge, report-suspicious);

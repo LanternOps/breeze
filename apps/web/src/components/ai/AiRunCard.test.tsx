@@ -739,7 +739,7 @@ describe('AiRunCard (spec §5.5)', () => {
 
     // #13572: a request whose target was removed is refused with a 410 (or
     // the 409 once the reaper closed it) naming target_removed — from the
-    // decide, or from the approve's challenge before any ceremony. The step
+    // decide, or from the approve's challenge before the ceremony starts. The step
     // says the target was removed, not that the request expired.
     it.each([
       [410, 'Expired'],

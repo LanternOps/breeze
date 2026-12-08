@@ -243,9 +243,10 @@ export class AssertionChallengeError extends Error {
   /** The body's machine `code`, when the refusal carries one beside a prose
    *  `error` (the second-factor refusal: `code: 'MFA_REQUIRED'`). */
   code?: string;
-  /** #13572: the refusal's parsed body, so a caller can read fields beyond
-   *  the token (the single-card route's 410 for a request whose target was
-   *  removed names `reason: 'target_removed'`, as the decide route does). */
+  /** #13572: a refused challenge's parsed body (undefined when it was not
+   *  JSON), so a caller can read fields beyond the token — e.g. the
+   *  single-card route's 410 for a request whose target was removed names
+   *  `reason: 'target_removed'`, as the decide route does. */
   body?: unknown;
   constructor(
     message: string,
