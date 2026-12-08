@@ -453,7 +453,9 @@ jobs:
           set -euo pipefail
           body="$(printf 'Nightly perf gate failed: %s\n\n%s\n\nHow to read a red: load-tests/perf/README.md' "$RUN_URL" "${SUMMARY:-_(no comparator summary: the run was invalid or did not reach the compare step; see the run log)_}")"
           gh label create perf-regression --color B60205 --description "Nightly perf gate (load-tests/perf)" 2>/dev/null || true
-          n="$(gh issue list --label perf-regression --state open --json number --jq '.[0].number // empty')"
+          # By exact title: the label is also used on ordinary performance bugs,
+          # and the newest of those is not the rolling issue.
+          n="$(gh issue list --label perf-regression --state open --limit 200 --json number,title --jq '[.[] | select(.title == "Nightly perf gate: regression")][0].number // empty')"
           if [ -n "$n" ]; then
             gh issue comment "$n" --body "$body"
           else
