@@ -20,6 +20,10 @@ const track = vi.hoisted(() => ({
   contexts: [] as unknown[],
   dbOps: [] as Array<{ op: string; depth: number }>,
   calls: [] as Array<{ name: string; depth: number }>,
+  /** The device read finds no row. */
+  noDevice: false,
+  /** This statement kind rejects with a database error. */
+  failOp: null as null | string,
 }));
 
 function record(name: string): void {
@@ -49,7 +53,8 @@ vi.mock('../../db', async () => {
         if (prop === 'then') {
           return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
             track.dbOps.push({ op, depth: track.depth });
-            const rows = op === 'select' ? (table === schema.devices ? [deviceRow] : []) : [];
+            if (track.failOp === op) return Promise.reject(new Error(`${op} failed`)).then(resolve, reject);
+            const rows = op === 'select' ? (table === schema.devices && !track.noDevice ? [deviceRow] : []) : [];
             return Promise.resolve(rows).then(resolve, reject);
           };
         }
@@ -140,6 +145,7 @@ vi.mock('./helpers', async (importOriginal) => ({
 }));
 
 import { withDbAccessContext } from '../../db';
+import { updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import { processSampleRoutes } from './processSample';
 import { agentSecurityRoutes } from './security';
 import { sessionsRoutes } from './sessions';
@@ -273,6 +279,8 @@ describe('#13612 agent report routes open one short org-scoped DB context of the
     track.contexts.length = 0;
     track.dbOps.length = 0;
     track.calls.length = 0;
+    track.noDevice = false;
+    track.failOp = null;
   });
 
   it.each(CASES)('$method /agents/:id/$action', async ({ action, method, body, inside, outside, noAmbientStatements }) => {
@@ -301,6 +309,52 @@ describe('#13612 agent report routes open one short org-scoped DB context of the
       expect(seen.length, `${name} was not called`).toBeGreaterThan(0);
       expect(seen.every((call) => call.depth === 0), `${name} ran while the route's context was open`).toBe(true);
     }
+  });
+
+  // process-sample writes from the auth context and reads no device row.
+  it.each(CASES.filter((c) => c.action !== 'process-sample'))(
+    '$method /agents/:id/$action answers 404 for a missing device, after its context, with nothing published',
+    async ({ action, method, body }) => {
+      track.noDevice = true;
+      const res = await app().request(`/agents/${AGENT_ID}/${action}`, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(404);
+      expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledTimes(1);
+      expect(track.depth).toBe(0);
+      const sideEffects = track.calls.filter((call) =>
+        ['publishEvent', 'writeAuditEvent', 'ingestSoftwareInventoryReport', 'runAfterDbContextCommit'].includes(call.name));
+      expect(sideEffects).toEqual([]);
+    },
+  );
+
+  it('connections: a failed insert unwinds the context and surfaces a 500', async () => {
+    track.failOp = 'insert';
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await app().request(`/agents/${AGENT_ID}/connections`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(CASES.find((c) => c.action === 'connections')!.body),
+    });
+    expect(res.status).toBe(500);
+    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledTimes(1);
+    expect(track.depth).toBe(0);
+  });
+
+  it('management/posture: a failed write is answered 500 after the context unwinds, with no audit and no alert', async () => {
+    vi.mocked(updateOwnDeviceRow).mockRejectedValueOnce(new Error('write failed'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await app().request(`/agents/${AGENT_ID}/management/posture`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(CASES.find((c) => c.action === 'management/posture')!.body),
+    });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to save management posture' });
+    expect(track.depth).toBe(0);
+    expect(track.calls.filter((call) => call.name === 'writeAuditEvent' || call.name === 'runAfterDbContextCommit')).toEqual([]);
   });
 
   it('opens no context for a request it refuses before any database work (path agent id mismatch)', async () => {

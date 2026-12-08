@@ -1198,10 +1198,10 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     orgId: device.orgId,
     siteId: device.siteId,
     installIncarnation: device.installIncarnation,
-    // #4673 W02 — surfaced here (not just baked into the wrap below) because
-    // the three SELF_MANAGED_DB_CONTEXT_ACTIONS routes skip that wrap and
-    // hand-build their own org context; they read this to populate
-    // `currentPartnerId` themselves.
+    // #4673 W02 — surfaced here because the self-managed routes skip the
+    // request-long wrap below and open their own org context; they read this
+    // to populate `currentPartnerId` (the report routes through
+    // agentOrgDbContext, the same builder the wrap uses).
     partnerId: device.partnerId,
     role: match.role,
     // The exact hash that authenticated this request (current token). For a
@@ -1239,9 +1239,9 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // depends on the ambient context), but it is the same shape as the real hole
   // fixed above, and the failure mode is the worse direction: a handler that
   // ASSUMED the ambient context would run contextless, which under RLS means a
-  // silent zero-row read rather than an error. Now only the three core routes
-  // that genuinely self-manage their context opt out; everything else,
-  // extension routes included, keeps the wrap.
+  // silent zero-row read rather than an error. Now only the core routes listed
+  // in SELF_MANAGED_DB_CONTEXT_ACTIONS / SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS
+  // opt out; everything else, extension routes included, keeps the wrap.
   //
   // #6260 — the two-segment counterpart. Same ABSOLUTE anchoring: exact
   // length AND both segments must match, so a crafted extension tail
