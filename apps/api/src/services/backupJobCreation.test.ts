@@ -390,6 +390,38 @@ describe('backup job creation helpers', () => {
       expect(schedLocks[1]).toContain('pg_try_advisory_xact_lock');
     });
 
+    it('creates nothing and defers to the next tick while a manual request holds the selection lock', async () => {
+      const tx = buildSequencedTx([], [], { id: 'never' });
+      tx.execute
+        .mockResolvedValueOnce([]) // occurrence lock
+        .mockResolvedValueOnce([{ acquired: false }]); // selection try-lock
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const result = await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      expect(result).toBeNull();
+      expect(tx.where).toHaveBeenCalledTimes(1); // the occurrence check only
+      expect(tx.insert).not.toHaveBeenCalled();
+      expect(warn.mock.calls.flat().join(' ')).toContain('deferred to the next tick');
+      warn.mockRestore();
+    });
+
+    it('proceeds, loudly, when the try-lock answers in an unexpected shape', async () => {
+      const tx = buildSequencedTx([], [], { id: 'sched-new', status: 'pending' });
+      tx.execute
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ unexpected: 1 }]);
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      expect(result?.created).toBe(true);
+      expect(error.mock.calls.flat().join(' ')).toContain('Selection try-lock returned an unexpected result');
+      error.mockRestore();
+    });
+
     it('returns the occurrence\'s own job without the active check when this tick already ran', async () => {
       const own = { id: 'sched-own', status: 'running', type: 'scheduled' };
       const tx = buildSequencedTx([own], [], { id: 'never' });

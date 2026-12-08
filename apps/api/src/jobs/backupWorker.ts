@@ -329,7 +329,10 @@ async function createDueScheduledBackupJobs(
     const catchUpUntil = isBackupCatchUpEnabled(schedule)
       ? computeBackupCatchUpUntil(schedule, now, entry.resolvedTimezone)
       : undefined;
-    let createdAny = false;
+    // A created OR skipped occurrence supersedes catch-ups of earlier ones: a
+    // waiting catch-up left alive beside a skip would queue behind the running
+    // job when its device reconnects, the overlap the skip exists to stop.
+    let decidedAny = false;
     for (const spec of specs) {
       const result = await createScheduledBackupJobIfAbsent({
         orgId,
@@ -345,14 +348,21 @@ async function createDueScheduledBackupJobs(
           : {}),
       });
 
-      if (result?.skippedFor) {
+      if (!result) {
+        console.warn(
+          `[BackupWorker] Scheduled backup for device ${entry.deviceId} (org ${orgId}, link ${entry.featureLinkId}, occurrence ${occurrenceKey}) not decided this tick; the next tick inside the lookback window tries again`
+        );
+        continue;
+      }
+      if (result.skippedFor) {
         // #13538: recorded on the skipped occurrence's row; logged here too.
+        decidedAny = true;
         console.warn(
           `[BackupWorker] Scheduled backup for device ${entry.deviceId} (org ${orgId}, link ${entry.featureLinkId}) skipped: job ${result.skippedFor.id} of the same selection is still ${result.skippedFor.status}`
         );
       }
-      if (result?.created) {
-        createdAny = true;
+      if (result.created) {
+        decidedAny = true;
         due.push({
           jobId: result.job.id,
           configId: result.job.configId,
@@ -361,7 +371,7 @@ async function createDueScheduledBackupJobs(
         });
       }
     }
-    if (createdAny && entry.featureLinkId) {
+    if (decidedAny && entry.featureLinkId) {
       // Matches the dedupe window createScheduledBackupJobIfAbsent uses, floored
       // to the minute like it, so a job of this same occurrence is never counted
       // as an earlier one.

@@ -252,8 +252,12 @@ export async function createScheduledBackupJobIfAbsent(
       const [selectionLock] = await tx.execute<{ acquired: boolean }>(
         sql`select pg_try_advisory_xact_lock(hashtext('backup-job'), hashtext(${selectionLockKey(input, helperQueues)})) as acquired`
       );
-      if (selectionLock && selectionLock.acquired === false) {
-        console.log(
+      if (typeof selectionLock?.acquired !== 'boolean') {
+        // Proceed (scheduling must not stop on a driver change), but loudly:
+        // without the lock a manual request and this tick can both create.
+        console.error('[BackupJobCreation] Selection try-lock returned an unexpected result; scheduling without it', selectionLock);
+      } else if (!selectionLock.acquired) {
+        console.warn(
           `[BackupJobCreation] Scheduled backup for device ${input.deviceId} (config ${input.configId}) deferred to the next tick: another request is creating a job for the same selection`
         );
         return null;

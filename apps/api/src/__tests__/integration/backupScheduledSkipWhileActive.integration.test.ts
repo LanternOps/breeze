@@ -190,6 +190,31 @@ describe('scheduled backup while the same selection is still active (#13538)', (
     expect(result?.created).toBe(true);
   });
 
+  it('on an older helper (no device queue), any active job of the same device and mode holds the tick back', async () => {
+    const t = await seedSelection();
+    // Another policy link of the same mode: separate selections on a queue-capable helper.
+    const [policy] = await getTestDb().insert(configurationPolicies).values({
+      orgId: t.orgId, name: `Other ${randomUUID().slice(0, 8)}`, status: 'active',
+    }).returning({ id: configurationPolicies.id });
+    const [otherLink] = await getTestDb().insert(configPolicyFeatureLinks).values({
+      configPolicyId: policy!.id, featureType: 'backup',
+    }).returning({ id: configPolicyFeatureLinks.id });
+    const running = await seedJob(t, { featureLinkId: otherLink!.id });
+
+    const queueCapable = await inSystemContext(() => tick(t, 'occ-1'));
+    expect(queueCapable?.created).toBe(true);
+
+    // Same occurrence again, as the older helper would see it.
+    await getTestDb().delete(backupJobs).where(eq(backupJobs.id, queueCapable!.job.id));
+    const legacy = await inSystemContext(() => createScheduledBackupJobIfAbsent({
+      orgId: t.orgId, configId: t.configId, featureLinkId: t.featureLinkId, deviceId: t.deviceId,
+      occurrenceKey: 'occ-1', createdAt: new Date(), dedupeWindowMinutes: 5,
+      backupMode: 'file', modeTargets: { paths: ['C:\\Data'] }, helperQueues: false,
+    }));
+    expect(legacy?.created).toBe(false);
+    expect(legacy?.skippedFor?.id).toBe(running);
+  });
+
   it('a tick that meets a manual request mid-creation defers, then records the skip', async () => {
     const t = await seedSelection();
     const hold = gate();
