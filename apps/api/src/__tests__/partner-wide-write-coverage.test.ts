@@ -482,6 +482,9 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // facts, not partner-wide configuration: a partner must never write them, so
   // canManagePartnerWidePolicies (which a partner admin passes) is the wrong gate.
   'services/entitlements.ts': 'commercial entitlement facts written only in system context by the platform-admin route routes/admin/entitlements.ts (platformAdminMiddleware + requireMfa) and, from W2, the billing/licence writers; no partner-scoped caller ever reaches these write primitives',
+  // Preview features per partner (#13604). Only a platform administrator switches a
+  // preview on or off for a partner, so canManagePartnerWidePolicies is the wrong check.
+  'services/partnerFeaturePreviews.ts': 'preview grants are written only in system context by the platform-admin routes in routes/admin/previewFeatures.ts (platformAdminMiddleware + requireMfa); no partner-scoped caller reaches these writes',
 };
 
 /**

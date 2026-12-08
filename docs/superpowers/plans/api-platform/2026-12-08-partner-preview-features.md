@@ -1,5 +1,5 @@
 ---
-tracking_issue: TBD
+tracking_issue: LanternOps/breeze#13604
 ---
 
 # Preview Features per Partner Implementation Plan (phase 1)
@@ -36,7 +36,7 @@ tracking_issue: TBD
   - Section `Where previews are on`.
 - **Words:** in code, copy and docs, a feature here is "preview" or "not finished". Glossary nouns from `docs/agents/ui-coherence.md` §2: Partner, Organization, Device.
 - **Locales:** `en, de-DE, es-419, fr-FR, fr-CA, it-IT, pt-BR, tr-TR`. A new `en` key lands in all eight in the same wave (`apps/web/src/locales/README.md`).
-- **Migration:** `apps/api/migrations/2027-02-11-140000-partner-feature-previews.sql`. It sorts after the newest committed file, `2027-02-11-130000-wisp-nudge-digest-fingerprint.sql`. Re-check against `origin/main` before every push (`scripts/check-migration-naming.sh --staged`). Idempotent, no `BEGIN`/`COMMIT`. It writes no rows, so it elects no scope. RLS and policies go in the same file.
+- **Migration:** `apps/api/migrations/2027-02-11-150000-partner-feature-previews.sql`. It sorts after the newest committed file, `2027-02-11-140000-backup-sla-config-last-evaluated-at.sql`. Re-check against `origin/main` before every push (`scripts/check-migration-naming.sh --staged`). Idempotent, no `BEGIN`/`COMMIT`. It writes no rows, so it elects no scope. RLS and policies go in the same file.
 - **Registration:** `PARTNER_TENANT_TABLES` only. There is no `org_id`, so the org cascade, merge and export lists do not apply. Partner purge reaches the table through `cascadeDeletePartner`'s `information_schema` sweep, as it does `partner_entitlements` (`apps/api/migrations/2027-01-04-100000-partner-entitlements.sql:1-3`).
 - **Catch placement:** every resolver read runs in its own `runOutsideDbContext(() => withSystemDbAccessContext(...))`, with the catch outside it. Never catch inside a held request transaction (`docs/agents/tenancy-rls.md`, "A catch around a query needs withDbTransaction").
 - **Commands:**
