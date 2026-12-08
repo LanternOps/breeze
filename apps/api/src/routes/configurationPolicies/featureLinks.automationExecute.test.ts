@@ -294,6 +294,13 @@ describe('automation feature links: device-acting actions need devices:execute +
       expect(updateFeatureLinkMock).not.toHaveBeenCalled();
     });
 
+    it('refuses an invalid device-acting action from an unauthorized caller with the permission refusal, not the validation detail', async () => {
+      const res = await send(app, 'PATCH', { inlineSettings: settings(item([{ type: 'run_script' }])) });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(updateFeatureLinkMock).not.toHaveBeenCalled();
+    });
+
     it('does not gate a featurePolicyId-only edit', async () => {
       const res = await send(app, 'PATCH', { featurePolicyId: null });
       expect(res.status).toBe(200);
