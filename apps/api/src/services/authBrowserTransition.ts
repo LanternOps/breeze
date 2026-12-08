@@ -308,9 +308,9 @@ export type TerminalLogoutTransitionMutation = Readonly<{
  * state mutation share one system transaction.
  *
  * A C1 that a concurrent or earlier ordinary logout already retired is still
- * admitted (#13567): the caller re-runs its idempotent revocations, and
- * `retireWithSuccessor` only acknowledges the retirement and returns the same
- * deterministic C2 the winner installed. C1 is never reopened, and
+ * admitted (#13567): C2 is locked first, the caller re-runs its idempotent
+ * revocations, and `retireWithSuccessor` returns the same deterministic C2 the
+ * winner installed without writing C1. C1 is never reopened, and
  * `markLogoutPending` refuses it. A logout-pending C1 is still refused.
  */
 export async function withTerminalLogoutTransition<T>(
@@ -327,6 +327,17 @@ export async function withTerminalLogoutTransition<T>(
     if (!locked) throw new AuthBindingUnavailableError('missing');
     const { transition, matchedKey } = locked;
     if (transition.state === 'retired') {
+      // The winner already returned C2, so a login on C2 may hold it and then
+      // take the user lock. Lock C2 before the caller's user/family locks, or
+      // the two deadlock. This may insert C2 if cleanup removed it, as
+      // rotateExpiredBinding does.
+      const successor = await ensureSuccessorTransition(
+        tx,
+        source.kind,
+        transition,
+        matchedKey,
+        keyMaterials,
+      );
       return callback(Object.freeze({
         tx,
         transition: Object.freeze({
@@ -337,8 +348,7 @@ export async function withTerminalLogoutTransition<T>(
           currentFamilyId: transition.currentFamilyId,
           databaseNow: new Date(transition.databaseNow),
         }),
-        retireWithSuccessor: () =>
-          ensureSuccessorTransition(tx, source.kind, transition, matchedKey, keyMaterials),
+        retireWithSuccessor: async () => successor,
         markLogoutPending: async () => {
           throw new AuthIssuanceCapabilityError();
         },

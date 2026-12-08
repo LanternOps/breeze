@@ -1023,6 +1023,9 @@ describe('terminal logout on an already-retired binding (#13567)', () => {
     const seen: string[] = [];
     const replacement = await withTerminalLogoutTransition(browser(), async (mutation) => {
       seen.push(mutation.transition.state);
+      // C2 is already public (the winner returned it), so it must be locked
+      // before the caller takes any user/family lock, as a login on C2 does.
+      expect([...harness.rows.values()].filter((row) => row.state === 'active')).toHaveLength(1);
       await expect(mutation.markLogoutPending({
         logoutId: '20000000-0000-4000-8000-000000000009',
         nonceDigest: 'f'.repeat(64),
