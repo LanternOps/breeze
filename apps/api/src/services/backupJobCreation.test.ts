@@ -22,6 +22,7 @@ vi.mock('../db/schema', () => ({
     type: 'backupJobs.type',
     backupMode: 'backupJobs.backupMode',
     modeTargets: 'backupJobs.modeTargets',
+    catchUpUntil: 'backupJobs.catchUpUntil',
     createdAt: 'backupJobs.createdAt',
     updatedAt: 'backupJobs.updatedAt',
   },
@@ -255,7 +256,8 @@ describe('backup job creation helpers', () => {
         occurrenceKey: '2026-03-31T11:00',
       });
 
-      expect(tx.execute).toHaveBeenCalledTimes(1);
+      // The occurrence lock, then the selection try-lock (#13538).
+      expect(tx.execute).toHaveBeenCalledTimes(2);
 
       resetMocksWithQueueCapableHelper();
       const tx2 = buildTx();
@@ -270,7 +272,165 @@ describe('backup job creation helpers', () => {
         occurrenceKey: '2026-03-31T11:00',
       });
 
-      expect(tx2.execute).toHaveBeenCalledTimes(1);
+      expect(tx2.execute).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  // #13538: a scheduled occurrence that fires while the same selection's
+  // previous job is still queued or running used to be created and dispatched
+  // anyway. The helper queued it behind the running job, and the write session
+  // minted at dispatch spent its 24 h deadline while it waited, so the queued
+  // run began with hours of its window gone. The tick now skips, like a manual
+  // request, and records why on a terminal row.
+  describe('scheduled occurrence while the selection is still active (#13538)', () => {
+    /** A tx whose successive dedupe SELECTs answer occurrenceRows, then activeRows. */
+    function buildSequencedTx(occurrenceRows: unknown[], activeRows: unknown[], inserted: Record<string, unknown>) {
+      const limit = vi.fn()
+        .mockResolvedValueOnce(occurrenceRows)
+        .mockResolvedValueOnce(activeRows);
+      const where = vi.fn().mockReturnValue({ limit });
+      const values = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([inserted]) });
+      return {
+        execute: vi.fn().mockResolvedValue([]),
+        select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where }) }),
+        insert: vi.fn().mockReturnValue({ values }),
+        where,
+        values,
+      };
+    }
+
+    const scheduledInput = {
+      orgId: 'org-1',
+      configId: 'cfg-1',
+      featureLinkId: 'feature-1',
+      deviceId: 'dev-1',
+      occurrenceKey: '2026-12-05T03:00',
+      backupMode: 'file' as const,
+      createdAt: new Date('2026-12-05T03:00:04Z'),
+    };
+
+    it('does not create a dispatchable job, and records the skip with its reason', async () => {
+      const running = {
+        id: 'job-running', status: 'running', type: 'manual',
+        startedAt: new Date('2026-12-03T21:31:45Z'),
+      };
+      const tx = buildSequencedTx([], [running], { id: 'skip-row', status: 'cancelled', type: 'scheduled' });
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+      const result = await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      expect(result?.created).toBe(false);
+      expect(result?.skippedFor).toEqual(running);
+      expect(result?.job).toMatchObject({ id: 'skip-row', status: 'cancelled' });
+      const row = vi.mocked(tx.values).mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(row).toMatchObject({
+        status: 'cancelled',
+        type: 'scheduled',
+        deviceId: 'dev-1',
+        configId: 'cfg-1',
+        featureLinkId: 'feature-1',
+        backupMode: 'file',
+        completedAt: scheduledInput.createdAt,
+      });
+      expect(String(row.errorLog)).toMatch(/^Skipped: the previous backup of this selection was still running/);
+      expect(String(row.errorLog)).toContain('2026-12-03T21:31:45.000Z');
+    });
+
+    it('says "queued" when the active job has not started yet', async () => {
+      const queuedJob = { id: 'job-queued', status: 'pending', type: 'scheduled', startedAt: null };
+      const tx = buildSequencedTx([], [queuedJob], { id: 'skip-row', status: 'cancelled' });
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+      await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      const row = vi.mocked(tx.values).mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(String(row.errorLog)).toMatch(/^Skipped: the previous backup of this selection was still queued/);
+    });
+
+    it('checks for an active job of the same selection, ignoring a catch-up still waiting for its device', async () => {
+      const tx = buildSequencedTx([], [], { id: 'sched-new', status: 'pending', type: 'scheduled' });
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+      const result = await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      expect(result?.created).toBe(true);
+      const activeWhere = JSON.stringify(vi.mocked(tx.where).mock.calls[1]?.[0]).toLowerCase();
+      expect(activeWhere).toContain('backupjobs.status');
+      expect(activeWhere).toContain('running');
+      expect(activeWhere).toContain('pending');
+      expect(activeWhere).toContain('catchupuntil');
+      expect(activeWhere).toContain('feature-1');
+      expect(activeWhere).toContain('cfg-1');
+      expect(activeWhere).toContain('backupmode');
+      expect(vi.mocked(tx.values).mock.calls[0]?.[0]).toMatchObject({ status: 'pending', type: 'scheduled' });
+    });
+
+    it('takes the same selection lock a manual request takes, so a tick and a manual run serialize', async () => {
+      const schedTx = buildSequencedTx([], [], { id: 'sched-new', status: 'pending' });
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(schedTx));
+      await createScheduledBackupJobIfAbsent(scheduledInput);
+      // Read before the reset below, which clears recorded calls.
+      const schedLocks = vi.mocked(schedTx.execute).mock.calls.map((c) => JSON.stringify(c[0]));
+
+      resetMocksWithQueueCapableHelper();
+      const manualTx = buildTx();
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(manualTx));
+      await createManualBackupJobIfIdle({
+        orgId: 'org-1', configId: 'cfg-1', featureLinkId: 'feature-1', deviceId: 'dev-1', backupMode: 'file',
+      });
+
+      const manualLocks = vi.mocked(manualTx.execute).mock.calls.map((c) => JSON.stringify(c[0]));
+      const selectionKeyOf = (stmt: string) => stmt.match(/selection:[^"\\]*/)?.[0];
+      expect(manualLocks).toHaveLength(1);
+      const manualKey = selectionKeyOf(manualLocks[0]!);
+      expect(manualKey).toBe('selection:org-1:dev-1:cfg-1:feature-1:file');
+      // The tick tries the same key (after its own occurrence lock), without waiting.
+      expect(schedLocks).toHaveLength(2);
+      expect(selectionKeyOf(schedLocks[1]!)).toBe(manualKey);
+      expect(schedLocks[1]).toContain('pg_try_advisory_xact_lock');
+    });
+
+    it('creates nothing and defers to the next tick while a manual request holds the selection lock', async () => {
+      const tx = buildSequencedTx([], [], { id: 'never' });
+      tx.execute
+        .mockResolvedValueOnce([]) // occurrence lock
+        .mockResolvedValueOnce([{ acquired: false }]); // selection try-lock
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const result = await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      expect(result).toBeNull();
+      expect(tx.where).toHaveBeenCalledTimes(1); // the occurrence check only
+      expect(tx.insert).not.toHaveBeenCalled();
+      expect(warn.mock.calls.flat().join(' ')).toContain('deferred to the next tick');
+      warn.mockRestore();
+    });
+
+    it('proceeds, loudly, when the try-lock answers in an unexpected shape', async () => {
+      const tx = buildSequencedTx([], [], { id: 'sched-new', status: 'pending' });
+      tx.execute
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ unexpected: 1 }]);
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      expect(result?.created).toBe(true);
+      expect(error.mock.calls.flat().join(' ')).toContain('Selection try-lock returned an unexpected result');
+      error.mockRestore();
+    });
+
+    it('returns the occurrence\'s own job without the active check when this tick already ran', async () => {
+      const own = { id: 'sched-own', status: 'running', type: 'scheduled' };
+      const tx = buildSequencedTx([own], [], { id: 'never' });
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+      const result = await createScheduledBackupJobIfAbsent(scheduledInput);
+
+      expect(result).toEqual({ job: own, created: false });
+      expect(tx.insert).not.toHaveBeenCalled();
     });
   });
 
