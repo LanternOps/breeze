@@ -98,6 +98,7 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
       { name: 'MAILGUN_BASE_URL', secret: false },
       { name: 'MAILGUN_TIMEOUT_MS', secret: false },
       { name: 'EMAIL_SUPPORT_ADDRESS', secret: false },
+      { name: 'EMAIL_REPLY_TO', secret: false },
     ],
     status: { kind: 'custom', fn: emailStatus },
   }),
