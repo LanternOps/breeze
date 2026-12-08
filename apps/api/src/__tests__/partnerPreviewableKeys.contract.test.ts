@@ -93,6 +93,9 @@ const SERVER_WIDE_CALL_SITES: Record<string, Site> = {
   'apps/api/src/services/partnerFeaturePreviews.ts': {
     tenantAware: 'The resolver: server-wide keys plus the partner\'s grants that are hidden and previewable.',
   },
+  'apps/api/src/routes/admin/previewFeatures.ts': {
+    tenantAware: 'Platform-admin view: reports the server-wide list beside each partner\'s stored grants; decides no access.',
+  },
   // Tool surfaces and their cache key read the server-wide list for every tool a hidden feature owns.
   'apps/api/src/services/aiToolEnvGates.ts': { serverWideOnly: () => [...new Set(AI_TOOL_FEATURE.values())] },
   'apps/api/src/services/drStepFeature.ts': { serverWideOnly: () => Object.values(DR_STEP_FEATURE) as HiddenFeatureKey[] },
