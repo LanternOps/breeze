@@ -51,13 +51,22 @@ const exportGuestFix = "Check that the Hyper-V Volume Shadow Copy Requestor inte
 
 const exportCrashAlternative = "Or choose crash-consistent for this VM's backups."
 
+// isApplicationConsistency reports whether consistencyType takes the
+// application-consistent path. Everything but "crash" does, so an unknown
+// value gets the stricter mode. exportVMWith and verifyExportConsistency both
+// use it, so the plan and the post-export check cannot disagree.
+func isApplicationConsistency(consistencyType string) bool {
+	return consistencyType != "crash"
+}
+
 // planApplicationExport maps a VM's power state (a
 // Microsoft.HyperV.PowerShell.VMState name) to the -CaptureLiveState value of
 // an application-consistent export: data-consistent for a Running VM, none
 // for an Off VM (there is no live state; its disks are consistent as they
-// are). A Saved or Paused VM is refused: a Saved VM's export carries the
-// memory it was saved with, and Hyper-V cannot quiesce a Paused guest.
-// Every other state is transitional or critical and is refused.
+// are). A Saved or Paused VM is refused: its guest is not running, so it
+// cannot be quiesced, and a Saved VM's export would carry its saved state
+// (inferred; checkExportHasNoMemoryState would reject it anyway). Every
+// other state is transitional or critical and is refused.
 func planApplicationExport(vmName, state string) (string, error) {
 	switch state {
 	case "Running":
@@ -65,10 +74,10 @@ func planApplicationExport(vmName, state string) (string, error) {
 	case "Off":
 		return "", nil
 	case "Saved":
-		return "", fmt.Errorf("%s: VM %q is Saved, so its export would hold the memory it was saved with rather than a guest-quiesced disk image; an application-consistent backup needs it Running or Off. Start or shut down the VM, then retry. %s",
+		return "", fmt.Errorf("%s: VM %q is Saved: its guest is not running, so it cannot be quiesced, and its export would carry its saved state rather than a guest-quiesced disk image. An application-consistent backup needs the VM Running or Off. Start or shut down the VM, then retry. %s",
 			exportConsistencyToken, vmName, exportCrashAlternative)
 	case "Paused":
-		return "", fmt.Errorf("%s: VM %q is Paused, and Hyper-V cannot quiesce a paused guest for an application-consistent backup; it needs the VM Running or Off. Resume or shut down the VM, then retry. %s",
+		return "", fmt.Errorf("%s: VM %q is Paused: its guest is not running, so it cannot be quiesced for an application-consistent backup, which needs the VM Running or Off. Resume or shut down the VM, then retry. %s",
 			exportConsistencyToken, vmName, exportCrashAlternative)
 	default:
 		return "", fmt.Errorf("cannot take an application-consistent backup of VM %q in state %q; retry when it is Running or Off", vmName, state)
@@ -157,6 +166,20 @@ func checkExportHasNoMemoryState(vmName, vmExportDir string) error {
 	if len(found) > 0 {
 		return fmt.Errorf("%s: the export of VM %q holds the VM's saved memory (%s): Hyper-V captured its state instead of a guest-quiesced image, so it is not kept as an application-consistent backup. %s %s (%w)",
 			exportConsistencyToken, vmName, strings.Join(found, ", "), exportGuestFix, exportCrashAlternative, ErrExportHasMemoryState)
+	}
+	return nil
+}
+
+// verifyExportConsistency is ExportVM's step after a successful export to
+// exportPath, where Export-VM wrote the VM's folder <exportPath>\<vmName>. An
+// application-consistent export must hold no saved memory; a crash-consistent
+// one is not checked. A failure wraps ErrExportFailed.
+func verifyExportConsistency(consistencyType, vmName, exportPath string) error {
+	if !isApplicationConsistency(consistencyType) {
+		return nil
+	}
+	if err := checkExportHasNoMemoryState(vmName, filepath.Join(exportPath, vmName)); err != nil {
+		return fmt.Errorf("%w: %w", ErrExportFailed, err)
 	}
 	return nil
 }

@@ -141,10 +141,10 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 	// give one (#13218).
 	var plan crashExportPlan
 	var liveState string
-	if consistencyType == "crash" {
-		plan, err = planCrashExport(vmName, state)
-	} else {
+	if isApplicationConsistency(consistencyType) {
 		liveState, err = planApplicationExport(vmName, state)
+	} else {
+		plan, err = planCrashExport(vmName, state)
 	}
 	if err != nil {
 		return id, nil, err

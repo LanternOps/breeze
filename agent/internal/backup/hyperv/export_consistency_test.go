@@ -20,8 +20,8 @@ func TestPlanApplicationExport(t *testing.T) {
 	}{
 		{state: "Running", wantLive: liveStateDataConsistent},
 		{state: "Off", wantLive: ""},
-		{state: "Saved", wantErrIn: []string{"Saved", "memory", "crash-consistent", exportConsistencyToken}},
-		{state: "Paused", wantErrIn: []string{"Paused", "crash-consistent", exportConsistencyToken}},
+		{state: "Saved", wantErrIn: []string{"Saved", "not running", "saved state", "crash-consistent", exportConsistencyToken}},
+		{state: "Paused", wantErrIn: []string{"Paused", "not running", "crash-consistent", exportConsistencyToken}},
 		{state: "Starting", wantErrIn: []string{"Starting", "retry"}},
 		{state: "RunningCritical", wantErrIn: []string{"RunningCritical"}},
 		{state: "", wantErrIn: []string{"web"}},
@@ -268,4 +268,43 @@ func TestCheckExportHasNoMemoryState(t *testing.T) {
 			t.Errorf("message %q lacks the token", err)
 		}
 	})
+}
+
+// ExportVM's post-export step: application mode (and any value but "crash")
+// checks <exportPath>\<vmName>; crash mode, whose export of a saved VM
+// legitimately holds its state, is not checked.
+func TestVerifyExportConsistency(t *testing.T) {
+	exportPath := t.TempDir()
+	writeSized(t, filepath.Join(exportPath, "web", "Virtual Machines", "id.VMRS"), 600<<20)
+
+	if err := verifyExportConsistency("crash", "web", exportPath); err != nil {
+		t.Fatalf("crash: %v", err)
+	}
+	for _, mode := range []string{"application", "", "Crash", "foo"} {
+		err := verifyExportConsistency(mode, "web", exportPath)
+		if !errors.Is(err, ErrExportFailed) || !errors.Is(err, ErrExportHasMemoryState) {
+			t.Fatalf("%q: err = %v, want ErrExportFailed wrapping ErrExportHasMemoryState", mode, err)
+		}
+	}
+
+	// The check reads the VM's folder under exportPath, not exportPath itself.
+	clean := t.TempDir()
+	writeSized(t, filepath.Join(clean, "web", "Virtual Machines", "id.VMRS"), 45_092)
+	if err := verifyExportConsistency("application", "web", clean); err != nil {
+		t.Fatalf("clean export: %v", err)
+	}
+	if err := verifyExportConsistency("application", "other", clean); err == nil {
+		t.Fatal("a VM folder that is not there must fail closed")
+	}
+}
+
+func TestIsApplicationConsistency(t *testing.T) {
+	if isApplicationConsistency("crash") {
+		t.Fatal(`"crash" is not application`)
+	}
+	for _, v := range []string{"application", "", "Crash", "foo"} {
+		if !isApplicationConsistency(v) {
+			t.Fatalf("%q must be treated as application (the stricter mode)", v)
+		}
+	}
 }

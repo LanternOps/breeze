@@ -74,17 +74,15 @@ func ExportVM(ctx context.Context, vmName, exportPath, consistencyType string) (
 		slog.Warn("hyperv: " + w)
 	}
 
-	vmExportDir := filepath.Join(exportPath, vmName)
-	if consistencyType != "crash" {
-		// Hyper-V must not have captured memory behind our back: an
-		// export with saved state is not application-consistent. The
-		// caller removes the staged export on this failure.
-		if err := checkExportHasNoMemoryState(vmName, vmExportDir); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrExportFailed, err)
-		}
+	// Hyper-V must not have captured memory behind our back: an export
+	// with saved state is not application-consistent. The caller removes
+	// the staged export on this failure.
+	if err := verifyExportConsistency(consistencyType, vmName, exportPath); err != nil {
+		return nil, err
 	}
 
 	// Calculate export size.
+	vmExportDir := filepath.Join(exportPath, vmName)
 	sizeBytes, vhdCount := calcDirSize(vmExportDir)
 
 	duration := time.Since(start).Milliseconds()
