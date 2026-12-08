@@ -4594,7 +4594,7 @@ jobs:
           # is exactly the shape .env.example ships.
           POSTGRES_IMAGE_REF=pgvector/pgvector:pg16
           REDIS_IMAGE_REF=redis:8-alpine
-          COTURN_IMAGE_REF=coturn/coturn:latest
+          COTURN_IMAGE_REF=coturn/coturn:4-alpine
           # Required in production by config/validate.ts (#625) — without
           # this, agents would accept unsigned release manifests. CI uses
           # the well-known test pubkey from ci-smoke-binary-source-*.yml.
@@ -5334,7 +5334,7 @@ jobs:
           CADDY_IMAGE_REF=caddy:2-alpine
           POSTGRES_IMAGE_REF=pgvector/pgvector:pg16
           REDIS_IMAGE_REF=redis:8-alpine
-          COTURN_IMAGE_REF=coturn/coturn:latest
+          COTURN_IMAGE_REF=coturn/coturn:4-alpine
           EOF
 
       # e2e-tests is deliberately OUTSIDE the pnpm workspace

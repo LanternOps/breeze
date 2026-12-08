@@ -793,6 +793,8 @@ for image_ref_var in CADDY_IMAGE_REF CLOUDFLARED_IMAGE_REF REDIS_IMAGE_REF COTUR
   require_grep "^${image_ref_var}=.*@sha256:" deploy/.env.example \
     "deploy env example must digest-pin ${image_ref_var}"
 done
+reject_grep "^[A-Z_]+_IMAGE_REF=[\"']?[^#[:space:]\"']*:latest[\"']?([[:space:]]|\$)" .env.example \
+  "self-host env example must not default any *_IMAGE_REF to a floating :latest tag"
 
 for compose in docker-compose.yml deploy/docker-compose.prod.yml; do
   reject_grep 'image:[[:space:]].*:latest([[:space:]]|$)' "$compose" \
