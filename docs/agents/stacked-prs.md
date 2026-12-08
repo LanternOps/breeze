@@ -33,6 +33,11 @@ gh stack sync                                                         # fetch, c
 - Merging a stack through the API needs the asynchronous merge API.
 - Every branch in a stack must live in the same repository (no forks).
 
-## Status
+## Observed on this repository (2026-12-08)
 
-This is a trial. Results are pending. Wave PRs stay based on `main` until the trial is recorded.
+- `CI`, `CI Gate` and `CI Success` ran on the second layer (base is a sibling branch) on the `pull_request` event without a manual dispatch. The `CI` run on that layer was 48171926923.
+- `gh stack submit` needs `--remote origin` in a clone with several remotes.
+- After a push to a lower layer, the upper layer shows as needing a rebase. `gh stack sync` rebases and force-pushes every layer (the bottom layer is rebased onto current `main`) and re-runs CI on each.
+- Editing a PR title or body right after creation cancelled the in-flight CI run and left a cancelled `CI Success` in the rollup until the next run finished.
+
+Merge-queue behaviour for a stack has not been observed yet; wave PRs stay based on `main` until it is.
