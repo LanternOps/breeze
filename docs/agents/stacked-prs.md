@@ -16,11 +16,11 @@ Whether a native stack changes this is what the trial measures. GitHub documents
 
 ## Commands used in the trial
 
-The `gh stack` extension (github/gh-stack) creates and submits a stack:
+The `gh stack` extension (github/gh-stack) creates and submits a stack. `--remote origin` is needed when the clone has several remotes:
 
 ```bash
 gh stack init docs/native-stacks-trial-1 docs/native-stacks-trial-2   # adopt two branches, bottom to top
-gh stack submit --auto --open                                         # push, open ready PRs, register the stack
+gh stack submit --auto --open --remote origin                           # push, open ready PRs, register the stack
 gh stack view                                                         # show the stack and PR status
 gh stack sync                                                         # fetch, cascade-rebase, push, re-link
 ```
