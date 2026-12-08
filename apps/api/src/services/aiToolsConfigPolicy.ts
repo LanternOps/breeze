@@ -24,7 +24,6 @@ import { checkSecurityAgentsLinkWrite, SecurityAgentsLinkWriteError } from './se
 import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/securityRuleSetGate';
 import {
   AUTOMATION_EXECUTE_REQUIRED_CODE,
-  AUTOMATION_EXECUTE_REQUIRED_MESSAGE,
   automationWriteActsOnDevicesBeyond,
   checkAutomationExecuteAllowed,
 } from '../routes/configurationPolicies/automationExecuteGate';
@@ -262,13 +261,17 @@ async function automationExecuteToolRefusal(
 ): Promise<string | null> {
   if (!(await automationWriteActsOnDevicesBeyond(previous, next))) return null;
   if (isAutomationPrincipal(auth)) {
-    return JSON.stringify({ error: AUTOMATION_EXECUTE_REQUIRED_MESSAGE, code: AUTOMATION_EXECUTE_REQUIRED_CODE });
+    return JSON.stringify({
+      error: 'An automated run cannot add or change automations that run scripts or commands or deploy software. A person with the devices:execute permission must save this change.',
+      code: AUTOMATION_EXECUTE_REQUIRED_CODE,
+    });
   }
+  // Uncached: this tool auto-executes, so a just-revoked grant must not count.
   const perms = await getUserPermissions(auth.user.id, {
     partnerId: auth.partnerId || undefined,
     orgId: auth.orgId || undefined,
     scope: auth.scope,
-  });
+  }, { bypassCache: true });
   const gate = checkAutomationExecuteAllowed(auth, perms ?? undefined);
   return gate.allowed ? null : JSON.stringify(gate.body);
 }
@@ -1455,8 +1458,9 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           if (refusal) return refusal;
         }
 
-        // Compared with the stored link as the routes read it (normalized rows,
-        // else the JSON mirror), so both doors decide alike.
+        // Compared with the stored link as the PATCH route reads it (getConfigPolicy's
+        // links: normalized rows, else the JSON mirror). The raw mirror read above
+        // is a fallback only for a link that listing does not return.
         if (existingFeatureType === 'automation' && input.inlineSettings !== undefined) {
           const stored = policy.featureLinks?.find((l: { id: string }) => l.id === featureLinkId)?.inlineSettings
             ?? existingInlineSettings;

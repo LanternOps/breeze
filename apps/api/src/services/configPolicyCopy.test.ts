@@ -461,6 +461,28 @@ describe('copyConfigPolicy', () => {
       expect(options.executionAuthority?.executionAuthorityUserId).toBe('user-1');
     });
 
+    it('a device-acting automation needs devices.execute + MFA; a notification-only one does not', async () => {
+      const commandItem = { name: 'Nightly', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions: [{ type: 'execute_command', command: 'whoami' }] };
+      const notifyItem = { name: 'Ping', actions: [{ type: 'send_notification', notificationChannelId: 'chan-1' }] };
+      setLinks([link('automation', null, { items: [commandItem] })]);
+
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const noMfa = await refusal(copyConfigPolicy(partnerAuth({ token: { scope: 'partner', mfa: false } }), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL }));
+      expect(noMfa.body).toMatchObject({ code: 'MFA_REQUIRED' });
+
+      await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+      expect(m.addFeatureLink.mock.calls.map((c) => c[1])).toEqual(['automation']);
+
+      m.addFeatureLink.mockClear();
+      setLinks([link('automation', null, { items: [notifyItem] })]);
+      await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY });
+      expect(m.addFeatureLink.mock.calls.map((c) => c[1])).toEqual(['automation']);
+    });
+
     it('vendor updates and security agents arm only for devices.execute', async () => {
       setLinks([
         link('security_agents', null, { version: 1, agents: [{ vendor: 'sentinelone', enabled: true, platforms: ['windows'] }] }),

@@ -21,7 +21,7 @@ const perms = (...pairs: Array<[string, string]>) =>
   ({ permissions: pairs.map(([resource, action]) => ({ resource, action })), partnerId: null, orgId: 'o', roleId: 'r', scope: 'organization' }) as any;
 
 describe('automationWriteActsOnDevicesBeyond', () => {
-  it('a new link with a device-acting automation acts beyond nothing', async () => {
+  it('a device-acting automation in a new link (nothing stored) acts beyond', async () => {
     expect(await actsBeyond(null, settings(item([command()])))).toBe(true);
   });
 
@@ -51,9 +51,12 @@ describe('automationWriteActsOnDevicesBeyond', () => {
     ['timezone', { timezone: 'Europe/Berlin' }],
     ['trigger type', { triggerType: 'event', eventType: 'device.offline' }],
     ['on-failure', { onFailure: 'continue' }],
+    ['event type alone', { triggerType: 'event', eventType: 'device.offline' }, { triggerType: 'event', eventType: 'device.online' }],
+    ['shell', { actions: [{ ...command(), shell: 'cmd' }] }],
+    ['action order', { actions: [notify, command()] }, { actions: [command(), notify] }],
     ['a notification beside the command', { actions: [command(), notify] }],
-  ])('changing the %s of a device-acting automation acts beyond', async (_name, over) => {
-    expect(await actsBeyond(settings(item([command()])), settings(item([command()], over)))).toBe(true);
+  ])('changing the %s of a device-acting automation acts beyond', async (_name, over, storedOver: Record<string, unknown> = {}) => {
+    expect(await actsBeyond(settings(item([command()], storedOver)), settings(item([command()], over)))).toBe(true);
   });
 
   it('duplicating a device-acting automation acts beyond (each stored one vouches for one)', async () => {

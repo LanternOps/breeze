@@ -175,6 +175,7 @@ vi.mock('./configurationPolicy', () => ({
 }));
 
 import { db } from '../db';
+import { getUserPermissions } from './permissions';
 import {
   registerConfigPolicyTools,
   MAINTENANCE_LINK_MACHINE_PRINCIPAL_DENIED,
@@ -751,6 +752,32 @@ describe('configuration policy AI tools', () => {
       const output = JSON.parse(await add({ items: [commandItem('whoami')] }, { ...makeAuth(), principal: { kind: 'ai_agent' } }));
       expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
       expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('adds a command automation for a user with devices:execute and MFA, reading permissions uncached', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }));
+      expect(output.success).toBe(true);
+      expect(vi.mocked(getUserPermissions)).toHaveBeenCalledWith('user-1', expect.anything(), { bypassCache: true });
+    });
+
+    it('does not write a command automation for a user with devices:execute but no MFA-assured session', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }, { ...makeAuth(), token: { mfa: false } }));
+      expect(output.code).toBe('MFA_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the stored JSON mirror when listing does not return the link', async () => {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy', featureLinks: [] } as any);
+      const chain: Record<string, unknown> = {};
+      chain.from = () => chain;
+      chain.where = () => chain;
+      chain.limit = async () => [{ featureType: 'automation', inlineSettings: { items: [commandItem('whoami')] } }];
+      vi.mocked(db.select).mockReturnValue(chain as any);
+      vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+      expect(JSON.parse(await update({ items: [commandItem('whoami', { name: 'Renamed' })] })).success).toBe(true);
+      expect(JSON.parse(await update({ items: [commandItem('hostname')] })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
     });
 
     it('adds a notification-only automation without devices:execute', async () => {

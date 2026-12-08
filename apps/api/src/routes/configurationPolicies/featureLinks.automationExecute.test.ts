@@ -287,6 +287,13 @@ describe('automation feature links: device-acting actions need devices:execute +
       expect(updateFeatureLinkMock).not.toHaveBeenCalled();
     });
 
+    it('a stored link with no settings vouches for nothing', async () => {
+      getConfigPolicyMock.mockResolvedValue(withStored(null));
+      const res = await send(app, 'PATCH', { inlineSettings: settings(item([command()])) });
+      expect(res.status).toBe(403);
+      expect(updateFeatureLinkMock).not.toHaveBeenCalled();
+    });
+
     it('does not gate a featurePolicyId-only edit', async () => {
       const res = await send(app, 'PATCH', { featurePolicyId: null });
       expect(res.status).toBe(200);

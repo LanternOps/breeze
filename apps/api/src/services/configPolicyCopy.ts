@@ -95,6 +95,7 @@ import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/secu
 import { checkSecurityQuarantineWrite } from '../routes/configurationPolicies/securityQuarantineGate';
 import { checkHpCmslWriteAllowed } from '../routes/configurationPolicies/hpCmslGate';
 import { mayArmSecurityAgents } from '../routes/configurationPolicies/securityAgentsGate';
+import { automationWriteActsOnDevicesBeyond, checkAutomationExecuteAllowed } from '../routes/configurationPolicies/automationExecuteGate';
 import {
   checkOemUpdatesArmAllowed,
   mayArmOemUpdates,
@@ -342,6 +343,9 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
     }
 
     case 'automation': {
+      // A carried automation that runs a script or command or deploys software
+      // is the copier's to authorize, as on the feature-link write: devices.execute + MFA.
+      if (await automationWriteActsOnDevicesBeyond(null, inlineSettings)) gate(checkAutomationExecuteAllowed(auth, permissions));
       const items = isRecord(inlineSettings) && Array.isArray(inlineSettings.items) ? inlineSettings.items : [];
       const actions = items.flatMap((item) => normalizeAutomationActions(isRecord(item) ? item.actions ?? [] : []));
       return (await ownerMayUseReferences(owner, actions)) ? carry() : { drop: 'linked_item_unavailable' };

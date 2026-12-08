@@ -79,9 +79,7 @@ const UNMATCHABLE = Symbol('unmatchable');
  */
 async function deviceActingSignatures(settings: unknown): Promise<Array<string | typeof UNMATCHABLE>> {
   if (!isRecord(settings) || !Array.isArray(settings.items)) return [];
-  // Lazy, as configurationPolicy.ts does: the runtime module pulls in the
-  // command queue and dispatchers, which no importer of this gate needs.
-  const { normalizeAutomationActions } = await import('../../services/automationRuntime');
+  let runtime: typeof import('../../services/automationRuntime') | undefined;
   const signatures: Array<string | typeof UNMATCHABLE> = [];
   for (const item of settings.items) {
     if (!isRecord(item)) continue;
@@ -92,10 +90,15 @@ async function deviceActingSignatures(settings: unknown): Promise<Array<string |
       (action) => isRecord(action) && typeof action.type === 'string' && DEVICE_ACTING_AUTOMATION_ACTION_TYPES.has(action.type),
     );
     if (!deviceActing) continue;
+    // Lazy, as configurationPolicy.ts does, and only once a device-acting item
+    // is found: the runtime module pulls in the command queue and dispatchers.
+    runtime ??= await import('../../services/automationRuntime');
     let actions: unknown;
     try {
-      actions = normalizeAutomationActions(rawActions);
-    } catch {
+      actions = runtime.normalizeAutomationActions(rawActions);
+    } catch (error) {
+      // Only a validation failure is "unmatchable"; anything else is a bug and surfaces as one.
+      if (!(error instanceof runtime.AutomationValidationError)) throw error;
       signatures.push(UNMATCHABLE);
       continue;
     }
