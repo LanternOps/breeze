@@ -42,6 +42,15 @@ const CATALOG = [
   { id: 'cat-2', name: 'Firefox', vendor: 'Mozilla' },
 ];
 
+// A new automation starts with an empty Run Script action, which the tab
+// refuses to save (#13623). Tests that exercise something else make it valid.
+function fillCommandAction() {
+  fireEvent.change(screen.getByDisplayValue('Run Script'), { target: { value: 'execute_command' } });
+  fireEvent.change(screen.getByPlaceholderText(/systemctl restart nginx/i), {
+    target: { value: 'whoami' },
+  });
+}
+
 function renderTab() {
   return render(
     <AutomationTab
@@ -148,6 +157,7 @@ describe('AutomationTab — schedule timezone picker', () => {
       target: { value: 'sao paulo' },
     });
     fireEvent.click(screen.getByTestId('automation-timezone-0-option-America/Sao_Paulo'));
+    fillCommandAction();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
@@ -234,6 +244,7 @@ describe('AutomationTab — schedule timezone picker', () => {
   it('defaults to UTC and leaves it intact when untouched', async () => {
     addAutomation();
     expect(screen.getByTestId('automation-timezone-0-trigger').textContent).toContain('UTC');
+    fillCommandAction();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
@@ -342,7 +353,7 @@ describe('AutomationTab — event type list (#12700)', () => {
                 enabled: true,
                 triggerType: 'event',
                 eventType,
-                actions: [{ type: 'send_notification', channelId: '', message: 'x' }],
+                actions: [{ type: 'send_notification', notificationChannelId: 'channel-1' }],
                 onFailure: 'stop',
               },
             ],
@@ -442,5 +453,100 @@ describe('AutomationTab — save refused for device-acting automations', () => {
   it('shows no permission message without that refusal', () => {
     renderTab();
     expect(screen.queryByTestId('automation-execute-required')).toBeNull();
+  });
+});
+
+// #13623: a freshly added automation carries a Run Script action with no script,
+// which the API rejects. The tab must say so inline and not send the request.
+describe('AutomationTab — incomplete action validation (#13623)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+    vi.clearAllMocks();
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+  });
+
+  const addAutomation = () => {
+    renderTab();
+    fireEvent.click(screen.getAllByRole('button', { name: /Add Automation/i })[0]);
+  };
+
+  it('shows an inline error and does not save while Run Script has no script', async () => {
+    addAutomation();
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    expect(await screen.findByText('Script is required')).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['send_notification', 'Notification Channel is required'],
+    ['create_alert', 'Message is required'],
+    ['execute_command', 'Command is required'],
+    ['deploy_software', 'Software is required'],
+  ])('flags an empty %s action', async (type, message) => {
+    addAutomation();
+    fireEvent.change(screen.getByDisplayValue('Run Script'), { target: { value: type } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a whitespace-only command as empty', async () => {
+    addAutomation();
+    fireEvent.change(screen.getByDisplayValue('Run Script'), { target: { value: 'execute_command' } });
+    fireEvent.change(screen.getByPlaceholderText(/systemctl restart nginx/i), {
+      target: { value: '   ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    expect(await screen.findByText('Command is required')).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('blocks on a second automation with an incomplete action and expands it', async () => {
+    addAutomation();
+    fillCommandAction();
+    fireEvent.click(screen.getAllByRole('button', { name: /Add Automation/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    expect(await screen.findByText('Script is required')).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('does not block a stored restart_service command or an API-alias field', async () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [{
+              name: 'Stored', enabled: true, triggerType: 'manual', cronExpression: '',
+              timezone: 'UTC', eventType: '', onFailure: 'stop',
+              actions: [
+                { type: 'execute_command', kind: 'restart_service' },
+                { type: 'run_script', script_id: 'script-1' },
+              ],
+            }],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+  });
+
+  it('saves once the required field is filled', async () => {
+    addAutomation();
+    fillCommandAction();
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(screen.queryByText('Command is required')).not.toBeInTheDocument();
   });
 });
