@@ -63,9 +63,15 @@ describe('get_sla_compliance_report — unmeasured is null, not 100 (#12095, #12
     expect(parsed).toMatchObject({ activeConfigs: 1, measuredConfigs: 0, unscopedConfigs: 1, compliantConfigs: 0, compliancePercent: null });
   });
 
+  it('a targeted config that was never evaluated is not measured, not 100', async () => {
+    mockReport({ configs: [{ id: 'fresh', targetDevices: [DEV], targetGroups: [], lastEvaluatedAt: null }] });
+    const parsed = JSON.parse(await handlerFor('get_sla_compliance_report')({}, makeAuth()));
+    expect(parsed).toMatchObject({ activeConfigs: 1, measuredConfigs: 0, unevaluatedConfigs: 1, compliantConfigs: 0, compliancePercent: null, avgEstimatedRpoMinutes: null });
+  });
+
   it('mixed targeted configs keep a real percentage', async () => {
     mockReport({
-      configs: [{ id: 'ok', targetDevices: [DEV], targetGroups: [] }, { id: 'bad', targetDevices: [DEV], targetGroups: [] }],
+      configs: [{ id: 'ok', targetDevices: [DEV], targetGroups: [], lastEvaluatedAt: new Date('2026-12-08T00:00:00Z') }, { id: 'bad', targetDevices: [DEV], targetGroups: [], lastEvaluatedAt: new Date('2026-12-08T00:00:00Z') }],
       breachedIds: ['bad'],
     });
     const parsed = JSON.parse(await handlerFor('get_sla_compliance_report')({}, makeAuth()));
@@ -82,7 +88,7 @@ describe('query_backup_sla — empty-scope config is unmeasured', () => {
       cols === undefined
         ? chain([
             { ...base, id: 'empty', name: 'E', targetDevices: [], targetGroups: [] },
-            { ...base, id: 'full', name: 'F', targetDevices: [DEV], targetGroups: [] },
+            { ...base, id: 'full', name: 'F', targetDevices: [DEV], targetGroups: [], lastEvaluatedAt: new Date('2026-12-08T00:00:00Z') },
           ])
         : chain([]));
     const parsed = JSON.parse(await handlerFor('query_backup_sla')({}, makeAuth()));

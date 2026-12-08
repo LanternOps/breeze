@@ -358,6 +358,23 @@ describe('sla routes', () => {
     expect(data.avgRtoMinutes).toBeNull();
   });
 
+  it('does not read a targeted config that was never evaluated as 100% compliant', async () => {
+    selectMock
+      .mockReturnValueOnce(chainMock([cfg('fresh', [DEVICE_ID], [], null)]))
+      .mockReturnValueOnce(chainMock([{ count: 0 }]))
+      .mockReturnValueOnce(chainMock([{ count: 0 }]))
+      .mockReturnValueOnce(chainMock([{ avgRpo: 15, avgRto: 45 }]))
+      .mockReturnValueOnce(chainMock([]));
+
+    const res = await app.request('/backup/sla/dashboard', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    const { data } = await res.json();
+    expect(data).toMatchObject({
+      activeConfigs: 1, measuredConfigs: 0, unscopedConfigs: 0, unevaluatedConfigs: 1,
+      compliantConfigs: 0, compliancePercent: null, avgRpoMinutes: null, avgRtoMinutes: null,
+    });
+  });
+
   it('measures only targeted configs when targeted and empty-scope configs are mixed', async () => {
     selectMock
       .mockReturnValueOnce(chainMock([cfg('ok'), cfg('bad', [], [GROUP_ID]), cfg('empty', [], [])]))
@@ -435,6 +452,7 @@ describe('sla routes', () => {
         activeConfigs: 0,
         measuredConfigs: 0,
         unscopedConfigs: 0,
+        unevaluatedConfigs: 0,
         compliancePercent: null,
         compliantConfigs: 0,
         activeBreaches: 0,
@@ -653,6 +671,6 @@ function makeSlaEvent(overrides: Record<string, unknown> = {}) {
 }
 
 /** A stored SLA config row as the dashboard reads it; defaults to a device-targeted one. */
-function cfg(id: string, devs: string[] = [DEVICE_ID], groups: string[] = []) {
-  return { id, targetDevices: devs, targetGroups: groups };
+function cfg(id: string, devs: string[] = [DEVICE_ID], groups: string[] = [], lastEvaluatedAt: Date | null = new Date('2026-12-08T00:00:00Z')) {
+  return { id, targetDevices: devs, targetGroups: groups, lastEvaluatedAt };
 }
