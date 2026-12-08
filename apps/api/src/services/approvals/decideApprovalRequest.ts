@@ -593,9 +593,11 @@ function expiredRefusal(): DecideApprovalResult {
 /**
  * The answer for a row closed because its target (PAM elevation, diagnostic
  * grant or AI tool execution) was removed: the same 410 Expired, naming the
- * reason so a client can say why.
+ * reason so a client can say why. The assertion-challenge route gives the
+ * same answer for such a row (#13572), so an approve that starts with a
+ * verification ceremony says why too.
  */
-function targetRemovedRefusal(): DecideApprovalResult {
+export function targetRemovedRefusal(): DecideApprovalResult {
   return {
     httpStatus: 410,
     body: { error: 'Expired', finalStatus: 'expired', reason: APPROVAL_TARGET_REMOVED_REASON },

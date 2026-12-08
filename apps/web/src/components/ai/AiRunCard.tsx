@@ -3,7 +3,7 @@ import { CheckCircle, Clock, Download, Loader2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiAgentRunStatus, AiApprovalScope } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
-import { CeremonyError, decideIntentApproval, isNoApproverDeviceError } from '@/lib/intentApprovals';
+import { CeremonyError, decideIntentApproval, isNoApproverDeviceError, isTargetRemovedRefusal } from '@/lib/intentApprovals';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
 import MaturityBadge from '@/components/shared/MaturityBadge';
@@ -387,6 +387,14 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
       const reauthKind = reauth.failure(intent.id, err, secret, secretSent);
       if (reauthKind) {
         setStepError(intent.id, reauth.message(reauthKind));
+        return;
+      }
+      // #13572: the request's target was removed (the 410, or the 409 once
+      // the reaper closed the row, naming why). runAction or the approve's
+      // challenge has already toasted it; say it on the step too.
+      if (err instanceof ActionError && (err.status === 410 || err.status === 409) && isTargetRemovedRefusal(err.body)) {
+        reauth.forget(intent.id);
+        setStepError(intent.id, t('approvals:errors.targetRemoved'));
         return;
       }
       if (err instanceof ActionError && err.status === 410) {

@@ -243,13 +243,25 @@ export class AssertionChallengeError extends Error {
   /** The body's machine `code`, when the refusal carries one beside a prose
    *  `error` (the second-factor refusal: `code: 'MFA_REQUIRED'`). */
   code?: string;
-  constructor(message: string, status: number, token?: string, offending?: string[], code?: string) {
+  /** #13572: the refusal's parsed body, so a caller can read fields beyond
+   *  the token (the single-card route's 410 for a request whose target was
+   *  removed names `reason: 'target_removed'`, as the decide route does). */
+  body?: unknown;
+  constructor(
+    message: string,
+    status: number,
+    token?: string,
+    offending?: string[],
+    code?: string,
+    body?: unknown,
+  ) {
     super(message);
     this.name = 'AssertionChallengeError';
     this.status = status;
     this.token = token;
     this.offending = offending;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -283,6 +295,7 @@ async function completeAssertionCeremony(
       token,
       offending,
       code,
+      challengeData ?? undefined,
     );
   }
   // A 2xx whose body isn't a usable challenge (empty body, truncated proxy
