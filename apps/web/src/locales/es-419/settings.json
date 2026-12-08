@@ -8675,7 +8675,13 @@
       }
     },
     "loadError": "No se pudo cargar tu plan.",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "previews": {
+      "heading": "Funciones en vista previa",
+      "description": "Un administrador de la plataforma activó estas funciones para su cuenta antes de que estén terminadas.",
+      "unsupported": "Vista previa no compatible: puede que no funcione y puede cambiar.",
+      "since": "Desde {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Enrutamiento de tickets",

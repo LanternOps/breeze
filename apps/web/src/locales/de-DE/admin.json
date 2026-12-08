@@ -1429,5 +1429,105 @@
         "ip": "IP"
       }
     }
+  },
+  "previewFeatures": {
+    "title": "Vorschaufunktionen",
+    "description": "Eine unfertige Funktion für einen Partner aktivieren. Vorschaufunktionen werden nicht unterstützt.",
+    "serverCount_one": "Server: {{count}} Vorschau für alle aktiviert",
+    "serverCount_other": "Server: {{count}} Vorschauen für alle aktiviert",
+    "partnerLabel": "Partner auswählen",
+    "noPartner": {
+      "title": "Kein Partner ausgewählt",
+      "description": "Wählen Sie einen Partner aus, um seine Vorschaufunktionen zu sehen und ein- oder auszuschalten."
+    },
+    "columns": {
+      "feature": "Funktion",
+      "everyone": "Alle",
+      "thisPartner": "Dieser Partner",
+      "switchedOn": "Eingeschaltet"
+    },
+    "everyone": {
+      "on": "Ein (Server)",
+      "off": "Aus"
+    },
+    "thisPartner": {
+      "onForAll": "Für alle ein",
+      "notYet": "Noch nicht",
+      "switchLabel": "{{feature}} für diesen Partner"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · „{{reason}}“",
+      "none": "—",
+      "unknownUser": "Unbekannter Benutzer"
+    },
+    "where": {
+      "title": "Wo Vorschaufunktionen aktiv sind",
+      "partnerCount_one": "{{count}} Partner",
+      "partnerCount_other": "{{count}} Partner",
+      "serverWide": "Für alle aktiv (Server)",
+      "serverOnly": "Vorerst nur serverweit"
+    },
+    "dialog": {
+      "onTitle": "{{feature}} für {{partner}} einschalten?",
+      "onConfirm": "Einschalten",
+      "unsupported": "Nicht unterstützte Vorschau: Sie funktioniert möglicherweise nicht und kann sich ändern",
+      "offTitle": "{{feature}} für {{partner}} ausschalten?",
+      "offConfirm": "Ausschalten",
+      "offMessage": "Die Funktion verschwindet für diesen Partner. Ihre Daten bleiben erhalten, und bereits laufende Arbeiten werden abgeschlossen.",
+      "reasonLabel": "Begründung",
+      "reasonHint": "Mindestens {{min}} Zeichen. Die Begründung wird im Audit-Protokoll gespeichert."
+    },
+    "notice": {
+      "on": "{{feature}} ist für {{partner}} eingeschaltet",
+      "off": "{{feature}} ist für {{partner}} ausgeschaltet"
+    },
+    "errors": {
+      "load": "Vorschaufunktionen konnten nicht geladen werden.",
+      "loadPartner": "Die Vorschaufunktionen dieses Partners konnten nicht geladen werden.",
+      "partnerNotFound": "Dieser Partner wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
+      "save": "Die Vorschaufunktion konnte nicht geändert werden.",
+      "mfaRequired": "Zum Ein- oder Ausschalten einer Vorschaufunktion ist eine Multi-Faktor-Authentifizierung erforderlich. Aktivieren Sie MFA in den Sicherheitseinstellungen Ihres Profils und versuchen Sie es erneut.",
+      "notPreviewable": "Diese Funktion kann noch nicht für einzelne Partner eingeschaltet werden.",
+      "unknownFeature": "Dieser Server kennt diese Funktion nicht."
+    },
+    "accessDenied": "Nur Plattformadministratoren können Vorschaufunktionen ein- oder ausschalten.",
+    "features": {
+      "c2c_backup": {
+        "name": "Cloud-Backup",
+        "description": "Cloud-zu-Cloud-Backup von Daten aus Microsoft 365."
+      },
+      "device_compare": {
+        "name": "Geräte vergleichen",
+        "description": "Hardware und Software ausgewählter Geräte nebeneinander vergleichen."
+      },
+      "session_recording": {
+        "name": "Link zur Sitzungsaufzeichnung",
+        "description": "Ein Link zur Aufzeichnung einer Remote-Sitzung im Sitzungsverlauf."
+      },
+      "asset_circuits": {
+        "name": "Asset-Leitungen",
+        "description": "WAN-Leitungen an Geräten und Netzwerk-Assets, mit Anbieter und versorgten Standorten."
+      },
+      "backup_client_encryption": {
+        "name": "Backup-Verschlüsselung",
+        "description": "Die Registerkarte „Verschlüsselung“ der Backup-Seite."
+      },
+      "backup_vm_restore_new": {
+        "name": "VM-Wiederherstellung",
+        "description": "Ein Backup als neue virtuelle Hyper-V-Maschine wiederherstellen."
+      },
+      "backup_instant_boot": {
+        "name": "Sofortstart",
+        "description": "Eine virtuelle Maschine direkt aus einem Backup starten."
+      },
+      "hp_warranty_collection": {
+        "name": "HP-Garantieerfassung",
+        "description": "HP-Garantiedetails vom Gerät erfassen."
+      },
+      "remote_multi_monitor": {
+        "name": "Bildschirmauswahl (Viewer)",
+        "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
+      }
+    }
   }
 }
