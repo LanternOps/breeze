@@ -1376,6 +1376,17 @@ describe('TicketsPage', () => {
       expect(screen.getByTestId('tickets-tab-review-count')).toHaveTextContent('3');
     });
 
+    it('organization scope never probes the review queue and shows no Review tab (#13578)', async () => {
+      mockGetJwtClaims.mockReturnValue({ scope: 'organization', orgId: 'o-1', partnerId: null });
+      mockListApi([healthy], { reviewTotal: 3 });
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      await waitFor(() => { openMore(); expect(screen.getByTestId('tickets-tab-open')).toBeInTheDocument(); });
+      expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/ticket-config/email-inbound'))).toBe(false);
+      expect(screen.queryByTestId('tickets-tab-review')).toBeNull();
+      expect(fetchConfigMock).not.toHaveBeenCalled();
+    });
+
     it('omits the badge when there is nothing pending', async () => {
       mockListApi([healthy], { reviewTotal: 0 });
       render(<TicketsPage />);
