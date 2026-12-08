@@ -86,6 +86,7 @@ Starting Valkey empty loses:
 - Queued and in-flight jobs, including work waiting for a retry. The next scheduled tick re-derives work from PostgreSQL, so this delays work instead of causing permanent data loss.
 - Access-token revocation entries. A revoked but unexpired access token can be accepted again for at most 15 minutes for a normal session or 2 hours for a remote-desktop or viewer token.
 - Rate-limit counters.
+- Customer portal and Office add-in sign-ins. Those users sign in again.
 - Pending staff and portal invitations, password-reset links and unfinished MFA setup. Resend invitations and reset links after the upgrade.
 - Pub/sub messages that were in flight.
 
