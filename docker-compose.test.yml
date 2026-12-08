@@ -70,7 +70,7 @@ services:
     # password when it carries the hosted signal, whatever NODE_ENV says.
     command: valkey-server --appendonly no --save "" --requirepass breeze_test
     environment:
-      # redis-cli in this container (the healthcheck, CI's readiness ping)
+      # valkey-cli in this container (the healthcheck, CI's readiness ping)
       # authenticates with this.
       REDISCLI_AUTH: breeze_test
     ports:

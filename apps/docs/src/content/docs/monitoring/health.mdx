@@ -195,7 +195,7 @@ Every container in the Breeze production stack except Loki has a built-in health
 | Worker (profile `worker-split`) | `wget http://localhost:3001/health/ready` | 30s | 60s |
 | Web | `wget http://localhost:4321/` | 30s | 30s |
 | PostgreSQL | `pg_isready` | 10s | 15s |
-| Redis | `redis-cli ping` | 10s | 5s |
+| Redis | `valkey-cli ping` | 10s | 5s |
 | Prometheus | `wget http://localhost:9090/-/healthy` | 30s | 10s |
 | Grafana | `wget http://localhost:3000/api/health` | 30s | 30s |
 | Alertmanager | `wget http://localhost:9093/-/healthy` | 30s | 10s |
@@ -283,8 +283,8 @@ One or more backend dependencies are down.
    - Check for connection pool exhaustion: look at `pg_stat_activity_count` in Grafana
 3. If `redis` is failing:
    - Verify Redis is running: `docker compose ps redis`
-   - Test the connection: `docker compose exec redis redis-cli ping`
-   - Check memory usage: `docker compose exec redis redis-cli info memory`
+   - Test the connection: `docker compose exec redis valkey-cli ping`
+   - Check memory usage: `docker compose exec redis valkey-cli info memory`
 4. If `workers` is failing: verify Redis is healthy (a consumer that lost its Redis client reports not-ready until it reconnects), then restart the container if a `[CRITICAL] Failed to initialize` line names a worker — initialization failures are permanent for the process lifetime.
 
 </Steps>

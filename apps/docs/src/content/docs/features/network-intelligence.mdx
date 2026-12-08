@@ -474,7 +474,7 @@ Alert templates support `{{ variable }}` interpolation with the following contex
 ## Troubleshooting
 
 **Baseline scan stays pending and never completes.**
-Baseline scans are dispatched through BullMQ and require Redis to be running. Verify Redis is accessible with `redis-cli ping`. Also confirm that at least one Breeze agent is online at the baseline's site -- the scan worker selects an online agent from the same site to execute the discovery. Check the API logs for "Background job service unavailable" messages.
+Baseline scans are dispatched through BullMQ and require Redis to be running. Verify Redis is accessible with `valkey-cli ping`. Also confirm that at least one Breeze agent is online at the baseline's site -- the scan worker selects an online agent from the same site to execute the discovery. Check the API logs for "Background job service unavailable" messages.
 
 **New device alerts fire repeatedly for the same device.**
 The deduplication window is 24 hours. If the same new device is detected in scans more than 24 hours apart without being added to the known device list, a new event is created each time. Acknowledge the event and ensure baselines are scanning frequently enough that the known device list stays current. Once a device has been seen in a scan, it is added to the known devices list and subsequent scans will not generate new device events for it.

@@ -94,7 +94,7 @@ Services    (10,000+)
 | **Configuration** | Encrypted backup of `.env`, certs, and secrets | On every change | 90 days |
 | **TLS/mTLS certificates** | Backup private keys and cert files | On every change | Until expiry + 30 days |
 | **`api_data` volume** | `scripts/backup.sh --data` (included in `--all`) | Daily | Match the database retention |
-| **`redis_data` volume** | Do not back up | N/A | Rebuildable. Preserve the volume, but never restore a stale snapshot over a live database |
+| **`valkey_data` volume** | Do not back up | N/A | Rebuildable. Releases before Valkey used `redis_data`. Preserve the volume, but never restore a stale snapshot over a live database |
 | **Go agents** | No backup needed | N/A | Agents auto-reconnect and re-sync |
 
 ### PostgreSQL Backup Commands
@@ -209,7 +209,7 @@ Covers: API server crash, Redis crash, BullMQ worker crash, or frontend crash.
 
    # Check Redis
    systemctl status redis
-   redis-cli ping
+   valkey-cli ping
 
    # Check BullMQ workers
    systemctl status breeze-worker
@@ -239,7 +239,7 @@ journalctl -u breeze-api -n 100 --no-pager
 # Verify database connectivity:
 psql "$DATABASE_URL" -c "SELECT 1;"
 # Verify Redis connectivity:
-redis-cli -u "$REDIS_URL" ping
+valkey-cli -u "$REDIS_URL" ping
 ```
 
 **Redis:**
@@ -247,9 +247,9 @@ redis-cli -u "$REDIS_URL" ping
 ```bash
 systemctl restart redis
 # Verify data persistence:
-redis-cli info persistence | grep rdb_last_bgsave_status
+valkey-cli info persistence | grep rdb_last_bgsave_status
 # Check memory:
-redis-cli info memory | grep used_memory_human
+valkey-cli info memory | grep used_memory_human
 ```
 
 **BullMQ Workers:**
@@ -600,7 +600,7 @@ Covers: unauthorized access, credential compromise, data exfiltration, compromis
    journalctl -u breeze-api --since "24 hours ago" > /tmp/api-logs.txt
 
    # Redis data (rate limit keys can show attack patterns)
-   redis-cli -u "$REDIS_URL" --scan --pattern "rl:*" > /tmp/redis-rate-limit-keys.txt
+   valkey-cli -u "$REDIS_URL" --scan --pattern "rl:*" > /tmp/redis-rate-limit-keys.txt
    ```
 
 3. **Notify the incident response team** (see [Communication Plan](#10-communication-plan)).

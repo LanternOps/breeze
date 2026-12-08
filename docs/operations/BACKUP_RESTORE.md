@@ -13,7 +13,7 @@ This document covers backup and restore procedures for a Breeze RMM deployment.
 
 Use `--all` with the backup script to back up all four components at once (`--data` was added 2026-09-03; on older releases `api_data` required a separate manual `docker run` + `tar`).
 
-The `redis_data` volume is deliberately not backed up. Preserve the volume across upgrades, but never restore it from a snapshot: Redis and PostgreSQL have no consistent-snapshot mechanism, so a stale Redis re-injects job state that PostgreSQL already recorded as complete.
+The `valkey_data` volume (`redis_data` before Valkey) is deliberately not backed up. Preserve the volume across upgrades, but never restore it from a snapshot: Valkey and PostgreSQL have no consistent-snapshot mechanism, so a stale Valkey snapshot re-injects job state that PostgreSQL already recorded as complete.
 
 Full rationale and the exact commands for both volumes: [Backup & Restore](https://docs.breezermm.com/security/backup/).
 
