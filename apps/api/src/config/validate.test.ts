@@ -3004,36 +3004,16 @@ describe('validateConfig', () => {
       return calls;
     };
 
-    it('warns when TURN_TLS_HOST is set without TURN_TLS_DIR (turns: advertised, nothing listening)', () => {
-      const calls = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com' });
-      expect(calls.join('\n')).toMatch(/TURN_TLS_HOST is set but TURN_TLS_DIR is not/);
+    it('does not warn when TURN_TLS_HOST and TURN_HOST are configured without TURN_TLS_DIR (compose deployment, #13326)', () => {
+      expect(
+        turnWarnings({
+          TURN_HOST: '203.0.113.10',
+          TURN_TLS_HOST: 'turn.example.com',
+        }),
+      ).toEqual([]);
     });
 
-    it('warns when TURN_TLS_DIR is set without TURN_TLS_HOST (listener nobody is told about)', () => {
-      const calls = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls' });
-      expect(calls.join('\n')).toMatch(/TURN_TLS_DIR is set but TURN_TLS_HOST is not/);
-    });
-
-    it('names the configured TURN_TLS_PORT in the warnings, not a fixed 5349 (#11838)', () => {
-      const hostOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com', TURN_TLS_PORT: '443' });
-      expect(hostOnly.join('\n')).toMatch(/will not bind 443\b/);
-      expect(hostOnly.join('\n')).not.toContain('5349');
-      const dirOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls', TURN_TLS_PORT: '443' });
-      expect(dirOnly.join('\n')).toMatch(/serve TURNS on 443\b/);
-      const defaults = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com' });
-      expect(defaults.join('\n')).toMatch(/will not bind 5349\b/);
-    });
-
-    it('warns when TURN_TLS_HOST is set but TURN_HOST is empty (no TURN advertised at all)', () => {
-      const calls = turnWarnings({
-        TURN_HOST: '',
-        TURN_TLS_HOST: 'turn.example.com',
-        TURN_TLS_DIR: '/opt/breeze/coturn-tls',
-      });
-      expect(calls.join('\n')).toMatch(/TURN_TLS_HOST is set but TURN_HOST is empty/);
-    });
-
-    it('stays silent when both halves are set together', () => {
+    it('does not warn when TURN_TLS_HOST and TURN_HOST are configured with TURN_TLS_DIR present', () => {
       expect(
         turnWarnings({
           TURN_HOST: '203.0.113.10',
@@ -3041,6 +3021,23 @@ describe('validateConfig', () => {
           TURN_TLS_DIR: '/opt/breeze/coturn-tls',
         }),
       ).toEqual([]);
+    });
+
+    it('does not warn when TURN_TLS_DIR is set without TURN_TLS_HOST (TURN_TLS_DIR is coturn-only)', () => {
+      expect(
+        turnWarnings({
+          TURN_HOST: '203.0.113.10',
+          TURN_TLS_DIR: '/opt/breeze/coturn-tls',
+        }),
+      ).toEqual([]);
+    });
+
+    it('warns when TURN_TLS_HOST is set but TURN_HOST is empty (no TURN advertised at all)', () => {
+      const calls = turnWarnings({
+        TURN_HOST: '',
+        TURN_TLS_HOST: 'turn.example.com',
+      });
+      expect(calls.join('\n')).toMatch(/TURN_TLS_HOST is set but TURN_HOST is empty/);
     });
 
     it('stays silent when TURN TLS is not configured at all', () => {

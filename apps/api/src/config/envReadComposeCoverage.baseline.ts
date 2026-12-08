@@ -94,7 +94,6 @@ export const COMPOSE_BASELINE_UNMAPPED: Readonly<Record<ComposeFileKey, readonly
     'STRIPE_SECRET_KEY',
     'STRIPE_WEBHOOK_SECRET',
     'TRUST_ACTION_TOKEN_SECRET',
-    'TURN_TLS_DIR',
   ],
   prod: [
     'AGENT_ROLLBACK_DENYLISTED_VERSIONS',
@@ -142,6 +141,5 @@ export const COMPOSE_BASELINE_UNMAPPED: Readonly<Record<ComposeFileKey, readonly
     'STRIPE_SECRET_KEY',
     'STRIPE_WEBHOOK_SECRET',
     'TRUST_ACTION_TOKEN_SECRET',
-    'TURN_TLS_DIR',
   ],
 };

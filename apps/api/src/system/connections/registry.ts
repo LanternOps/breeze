@@ -636,7 +636,6 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
       { name: 'TURN_PORT', secret: false },
       { name: 'TURN_TLS_HOST', secret: false },
       { name: 'TURN_TLS_PORT', secret: false },
-      { name: 'TURN_TLS_DIR', secret: false },
     ],
   }),
   // ── agent-releases ──────────────────────────────────────────────────────

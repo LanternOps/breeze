@@ -521,18 +521,14 @@ const envObjectSchema = z
         'Explicit unprivileged request DB connection. If unset, Breeze derives the breeze_app URL using BREEZE_APP_DB_PASSWORD or POSTGRES_PASSWORD; production refuses direct DATABASE_URL fallback.',
       ),
 
-    // -- TURN over TLS (#6163) ----------------------------------------------
-    // Declared so collectWarnings() may read them; all three are optional and
-    // unvalidated beyond being strings — the pairing warnings below do the work.
+    // -- TURN over TLS (#6163, #13326) --------------------------------------
+    // Declared so collectWarnings() may read them; both are optional and
+    // unvalidated beyond being strings. TURN_TLS_DIR is a host mount path
+    // consumed only by coturn, so it is not part of the API's env contract.
     TURN_HOST: z
       .string()
       .optional()
       .describe('Public IP of the TURN server. Without it the API advertises no TURN server at all.'),
-
-    TURN_TLS_DIR: z
-      .string()
-      .optional()
-      .describe('Host directory holding cert.pem + privkey.pem, mounted read-only into the bundled coturn at /etc/coturn/tls. Unset disables TURNS.'),
 
     TURN_TLS_HOST: z
       .string()
@@ -3334,36 +3330,12 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
     });
   }
 
-  // #6163 — TURN over TLS needs BOTH halves: the bundled coturn only binds
-  // TURN_TLS_PORT (default 5349; 443 for 80/443-only sites, #11838) when
-  // TURN_TLS_DIR holds a readable certificate, and the API only advertises
-  // `turns:` when TURN_TLS_HOST is set. Setting one without the other is silent
-  // in production — either a listener nobody is told about, or a `turns:` URL
-  // pointing at a port that never came up. coturn cannot warn about the API's
-  // half and the API cannot see coturn's, so warn here, where both are visible.
+  // #6163 / #13326 — TURN_TLS_DIR is a host bind-mount path consumed only by
+  // coturn (never passed into the API container), and coturn's entrypoint
+  // wrapper already logs whether readable TLS certificates are mounted. The API
+  // can only observe its own TURN_HOST / TURN_TLS_HOST config: if TURN_TLS_HOST
+  // is set without TURN_HOST, getIceServers() advertises no TURN server at all.
   const turnTlsHost = (env.TURN_TLS_HOST ?? '').trim();
-  const turnTlsDir = (env.TURN_TLS_DIR ?? '').trim();
-  const turnTlsPort = String(env.TURN_TLS_PORT ?? '').trim() || '5349';
-  if (turnTlsHost && !turnTlsDir) {
-    warnings.push({
-      key: 'TURN_TLS_HOST',
-      message:
-        'TURN_TLS_HOST is set but TURN_TLS_DIR is not. The API will advertise a ' +
-        'turns: URL, but the bundled coturn has no certificate and will not bind ' +
-        `${turnTlsPort} — clients get a TURN candidate that never completes a TLS handshake. ` +
-        'Set TURN_TLS_DIR, or unset TURN_TLS_HOST. (Ignore this if TLS is ' +
-        'terminated by an EXTERNAL TURN server.)',
-    });
-  }
-  if (turnTlsDir && !turnTlsHost) {
-    warnings.push({
-      key: 'TURN_TLS_DIR',
-      message:
-        'TURN_TLS_DIR is set but TURN_TLS_HOST is not. coturn will serve TURNS on ' +
-        `${turnTlsPort}, but the API never advertises a turns: URL, so no client will ever ` +
-        'use it. Set TURN_TLS_HOST to the hostname on the certificate.',
-    });
-  }
   if (turnTlsHost && !(env.TURN_HOST ?? '').trim()) {
     warnings.push({
       key: 'TURN_TLS_HOST',
