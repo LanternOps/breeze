@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const read = (rel: string) => readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
-type Redis = { command?: unknown; volumes?: string[]; healthcheck?: { test?: unknown } };
+type Redis = { command?: unknown; volumes?: string[] };
 
 function compose(rel: string) {
   return load(read(rel)) as { services: { redis: Redis }; volumes: Record<string, unknown> };

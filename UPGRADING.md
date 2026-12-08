@@ -16,7 +16,7 @@ recreate them. The old `redis_data` volume is left in place for a rollback.
 Steps and rollback: [Redis to Valkey](apps/docs/src/content/docs/deploy/upgrades.mdx#redis-to-valkey).
 
 Developers: set `REDIS_IMAGE_REF=valkey/valkey:9-alpine` in your root `.env`,
-or `pnpm dev` and `pnpm wt-stack up` stop at the message above.
+or `docker compose up` and `pnpm wt-stack up` stop at the message above.
 
 ## No action required: v0.109.0 migrations take brief locks on large tables
 
