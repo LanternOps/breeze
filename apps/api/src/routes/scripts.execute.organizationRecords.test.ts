@@ -279,6 +279,60 @@ describe('POST /scripts/:id/execute — audit rows per organization', () => {
         .toEqual([['script.execute_group_target', null, [D1], 'none_admitted']]);
     });
 
+    it('an organization-group run with a device admission did not find: one group-target row and one script.execute row, exact details', async () => {
+      resolveScriptRunTargetsMock.mockResolvedValueOnce({
+        ok: true,
+        deviceIds: [D1, D2],
+        resolvedDeviceOrgIds: resolvedIn([D1, D2]),
+        warnings: [],
+        resolvedGroups: [group(G_A, ORG_A, 2)],
+      });
+      executeScriptOnDevicesMock.mockResolvedValueOnce(execution({
+        targets: [ok(D1, 'batch-a'), denied(D2, 'not_found_or_inaccessible')],
+        deviceOrgIds: { [D1]: ORG_A },
+        auditOrgId: ORG_A,
+      }));
+
+      await app.request(`/scripts/${SCRIPT_ID}/execute`, post({ target: { type: 'groups', groupIds: [G_A] } }));
+
+      expect(events()).toEqual([
+        {
+          orgId: ORG_A,
+          action: 'script.execute_group_target',
+          resourceType: 'script',
+          resourceId: SCRIPT_ID,
+          resourceName: 'Collect logs',
+          result: 'success',
+          details: {
+            target: { type: 'groups', groupIds: [G_A] },
+            resolvedGroups: [group(G_A, ORG_A, 2)],
+            deviceIds: [D1, D2],
+            count: 2,
+            outcome: 'admitted',
+            requestId: REQUEST_ID,
+          },
+        },
+        {
+          orgId: ORG_A,
+          action: 'script.execute',
+          resourceType: 'script',
+          resourceId: SCRIPT_ID,
+          resourceName: 'Collect logs',
+          details: {
+            requestId: REQUEST_ID,
+            admissionStatus: 'partially_queued',
+            targets: [ok(D1, 'batch-a'), denied(D2, 'not_found_or_inaccessible')],
+            batchIds: ['batch-a'],
+            triggerType: 'manual',
+            runAs: 'system',
+            ignoredParameterKeys: [],
+            target: { type: 'groups', groupIds: [G_A] },
+            resolvedGroups: [group(G_A, ORG_A, 2)],
+          },
+        },
+      ]);
+    });
+
     it('an organization-group run: one group-target row and one script.execute row, exact details', async () => {
       resolveScriptRunTargetsMock.mockResolvedValueOnce({
         ok: true,
@@ -529,6 +583,36 @@ describe('POST /scripts/:id/execute — audit rows per organization', () => {
       expect(rowsOf('script.execute').map((e) => [e.orgId, targetIds(e)])).toEqual([[ORG_A, [D1]]]);
       expect(events().some((e) => e.orgId === ORG_B)).toBe(false);
       expectNoRowUnderOrgNames(ORG_A, [D3, G_B, ORG_B]);
+    });
+
+    it("group run: a device of the other organization that admission did not find is on the row against no organization only", async () => {
+      resolveScriptRunTargetsMock.mockResolvedValueOnce({
+        ok: true,
+        deviceIds: [D1, D3],
+        resolvedDeviceOrgIds: resolvedIn([D1, D3]),
+        warnings: [],
+        resolvedGroups: [group(G_A, ORG_A, 1), group(G_B, ORG_B, 1)],
+      });
+      executeScriptOnDevicesMock.mockResolvedValueOnce(execution({
+        targets: [ok(D1, 'batch-a'), denied(D3, 'not_found_or_inaccessible')],
+        deviceOrgIds: { [D1]: ORG_A },
+        scriptOrgId: ORG_A,
+        auditOrgId: ORG_A,
+      }));
+
+      await app.request(
+        `/scripts/${SCRIPT_ID}/execute`,
+        post({ target: { type: 'groups', groupIds: [G_A, G_B] } }, { 'x-test-auth': 'partner-all' }),
+      );
+
+      const naming = (id: string) => events().filter((e) => JSON.stringify(e.details ?? {}).includes(id)).map((e) => [e.action, e.orgId]);
+      expect(naming(D3)).toEqual([['script.execute_group_target', null]]);
+      expect(rowsOf('script.execute_group_target')[1]!.details).toMatchObject({
+        deviceIds: [D3],
+        targets: [denied(D3, 'not_found_or_inaccessible')],
+      });
+      expect(events().some((e) => e.orgId === ORG_B)).toBe(false);
+      expectNoRowUnderOrgNames(ORG_A, [D3, G_B]);
     });
 
     it('a run only on another organization writes nothing under that organization', async () => {

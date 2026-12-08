@@ -310,6 +310,25 @@ describe('resolveScriptRunTargets', () => {
     expect(r.warnings.some((w) => /1 device/.test(w) && /site/.test(w))).toBe(true);
   });
 
+  it("leaves a device the caller's site allowlist removed out of resolvedDeviceOrgIds", async () => {
+    queueSelects(
+      [{ id: G1, orgId: O1, siteId: S1 }],
+      memberships(G1, [id(1), id(2)]),
+      [{ id: id(1) }],
+    );
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+
+    const r = await resolveScriptRunTargets({
+      auth: authAll,
+      permissions: { allowedSiteIds: [S1] } as never,
+      target: target(G1),
+    });
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.resolvedDeviceOrgIds).toEqual({ [id(1)]: O1 });
+  });
+
   it('treats an empty site allowlist as access to no group', async () => {
     queueSelects([{ id: G1, orgId: O1, siteId: S1 }]);
 
