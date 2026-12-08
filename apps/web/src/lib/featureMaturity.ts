@@ -73,14 +73,15 @@ export function useFeatureAvailable(key: FeatureKey): { available: boolean; sett
   const signedIn = useFeaturesStore((s) => s.partnerPreviewsSignedIn);
   const partnerSettled = useFeaturesStore((s) => s.partnerPreviewsSettled);
   const loadPartnerPreviews = useFeaturesStore((s) => s.loadPartnerPreviews);
+  const partnerGeneration = useFeaturesStore((s) => s.partnerPreviewsGeneration);
   useEffect(() => {
     if (hiddenInRegistry) void load();
   }, [hiddenInRegistry, load]);
-  // `partnerSettled` is a dependency so a reset (settled back to false) reads
-  // again for the new identity while this component stays mounted.
+  // `partnerGeneration` is a dependency so a new identity reads again while this
+  // component stays mounted, even if the previous read never answered.
   useEffect(() => {
     if (waitsForPartner && signedIn) void loadPartnerPreviews();
-  }, [waitsForPartner, signedIn, partnerSettled, loadPartnerPreviews]);
+  }, [waitsForPartner, signedIn, partnerGeneration, loadPartnerPreviews]);
   if (!hiddenInRegistry) return { available: true, settled: true };
   const settled = loaded && (!(waitsForPartner && signedIn) || partnerSettled);
   return {

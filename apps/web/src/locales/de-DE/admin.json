@@ -1485,6 +1485,7 @@
     "errors": {
       "load": "Vorschaufunktionen konnten nicht geladen werden.",
       "loadPartner": "Die Vorschaufunktionen dieses Partners konnten nicht geladen werden.",
+      "search": "Partner konnten nicht gesucht werden.",
       "partnerNotFound": "Dieser Partner wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
       "save": "Die Vorschaufunktion konnte nicht geändert werden.",
       "mfaRequired": "Zum Ein- oder Ausschalten einer Vorschaufunktion ist eine Multi-Faktor-Authentifizierung erforderlich. Aktivieren Sie MFA in den Sicherheitseinstellungen Ihres Profils und versuchen Sie es erneut.",

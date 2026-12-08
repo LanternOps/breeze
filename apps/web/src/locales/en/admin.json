@@ -1485,6 +1485,7 @@
     "errors": {
       "load": "Could not load preview features.",
       "loadPartner": "Could not load this partner's previews.",
+      "search": "Could not search partners.",
       "partnerNotFound": "That partner was not found. It may have been deleted.",
       "save": "Could not change the preview.",
       "mfaRequired": "Switching a preview feature on or off requires multi-factor authentication. Enable MFA in your profile security settings, then try again.",

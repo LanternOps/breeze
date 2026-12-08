@@ -1485,6 +1485,7 @@
     "errors": {
       "load": "Önizleme özellikleri yüklenemedi.",
       "loadPartner": "Bu iş ortağının önizlemeleri yüklenemedi.",
+      "search": "İş ortakları aranamadı.",
       "partnerNotFound": "İş ortağı bulunamadı. Silinmiş olabilir.",
       "save": "Önizleme değiştirilemedi.",
       "mfaRequired": "Bir önizleme özelliğini açmak veya kapatmak çok faktörlü kimlik doğrulama gerektirir. Profil güvenlik ayarlarınızda MFA'yı etkinleştirin ve tekrar deneyin.",

@@ -84,6 +84,8 @@ interface FeaturesState {
   partnerPreviewsSettled: boolean;
   /** Mirrors the auth store's `isAuthenticated` (lib/partnerPreviewsCache). */
   partnerPreviewsSignedIn: boolean;
+  /** The identity generation the partner previews belong to; changes on every reset. */
+  partnerPreviewsGeneration: number;
   /** Reads the signed-in partner's previews once per identity. No request while signed out. */
   loadPartnerPreviews: () => Promise<void>;
   loaded: boolean;
@@ -254,6 +256,7 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     seenGeneration = generation;
     partnerInflight = null;
     set((state) => ({
+      partnerPreviewsGeneration: generation,
       partnerPreviews: [],
       partnerPreviewsSettled: false,
       partnerPreviewsSignedIn: signedIn,
@@ -271,6 +274,7 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     partnerPreviews: [],
     partnerPreviewsSettled: false,
     partnerPreviewsSignedIn: partnerPreviewsCache.signedIn,
+    partnerPreviewsGeneration: partnerPreviewsCache.generation,
     loadPartnerPreviews: () => {
       if (!partnerPreviewsCache.signedIn) return Promise.resolve();
       const generation = partnerPreviewsCache.generation;

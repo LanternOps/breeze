@@ -1485,6 +1485,7 @@
     "errors": {
       "load": "Impossibile caricare le funzionalità in anteprima.",
       "loadPartner": "Impossibile caricare le anteprime di questo partner.",
+      "search": "Impossibile cercare i partner.",
       "partnerNotFound": "Partner non trovato. Potrebbe essere stato eliminato.",
       "save": "Impossibile modificare l'anteprima.",
       "mfaRequired": "Attivare o disattivare una funzionalità in anteprima richiede l'autenticazione a più fattori. Abilita l'MFA nelle impostazioni di sicurezza del tuo profilo, poi riprova.",

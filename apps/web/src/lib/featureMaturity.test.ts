@@ -194,6 +194,31 @@ describe('useFeatureAvailable with partner previews', () => {
     expect(previewCalls()).toHaveLength(0);
   });
 
+  it('a new identity while mounted reads again, even when the earlier read never answered', async () => {
+    const answers: Array<(value: Response) => void> = [];
+    fetchMock.mockImplementation((url) =>
+      url === '/config/preview-features'
+        ? new Promise<Response>((resolve) => { answers.push(resolve); })
+        : new Promise(() => {}),
+    );
+    act(() => setPartnerPreviewsSignedIn(true));
+    const { result } = renderHook(() => useFeatureAvailable('asset_circuits'));
+    expect(previewCalls()).toHaveLength(1);
+
+    // Another user signs in on this document while the first read is still open.
+    act(() => resetPartnerPreviewsCache());
+    expect(previewCalls()).toHaveLength(2);
+
+    await act(async () => {
+      answers[1]({
+        ok: true,
+        status: 200,
+        json: async () => ({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
+      } as unknown as Response);
+    });
+    expect(result.current).toEqual({ available: true, settled: true });
+  });
+
   it('a sign-out while mounted drops a partner preview at once', async () => {
     fetchMock.mockImplementation(async (url) =>
       url === '/config/preview-features'

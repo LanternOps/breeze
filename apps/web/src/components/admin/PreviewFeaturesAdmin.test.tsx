@@ -387,4 +387,50 @@ describe('PreviewFeaturesAdmin', () => {
     fireEvent.change(search, { target: { value: 'Bet' } });
     await waitFor(() => expect(requested('/admin/partners?search=Bet&limit=25')).toBe(true));
   });
+
+  it('a failed partner search says so and offers Retry, rather than looking like no partners', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let searchFails = true;
+    mockApi({
+      ...defaultHandlers(),
+      'GET /admin/partners?': () => (searchFails ? jsonRes({ error: 'boom' }, 500) : jsonRes(PARTNER_LIST)),
+    });
+    render(<PreviewFeaturesAdmin />);
+
+    const banner = await screen.findByTestId('preview-partner-search-error');
+    expect(banner).toHaveTextContent('Could not search partners.');
+    expect(errSpy).toHaveBeenCalled();
+
+    searchFails = false;
+    fireEvent.click(within(banner).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('preview-partner-search-error')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('preview-partner-picker-trigger'));
+    expect(await screen.findByTestId(`preview-partner-picker-option-${BETA}`)).toBeInTheDocument();
+    errSpy.mockRestore();
+  });
+
+  it("a slow answer for the previous partner never shows under the partner selected after it", async () => {
+    let answerAcme!: (value: Response) => void;
+    const features = featureRows();
+    mockApi({
+      ...defaultHandlers(features),
+      [`GET /admin/partners/${ACME}/preview-features`]: (() =>
+        new Promise<Response>((resolve) => { answerAcme = resolve; })) as unknown as Handler,
+    });
+    window.location.hash = `partner=${ACME}`;
+    render(<PreviewFeaturesAdmin />);
+
+    // Acme's read is still open when the administrator picks Beta.
+    fireEvent.click(await screen.findByTestId(`preview-where-partner-asset_circuits-${BETA}`));
+    await waitFor(() =>
+      expect(screen.getByTestId('preview-switch-asset_circuits')).toHaveAttribute('aria-checked', 'false'),
+    );
+
+    // Acme answers late, with asset_circuits on: Beta's row must not change.
+    answerAcme(jsonRes({ partner: { id: ACME, name: 'Acme MSP' }, data: partnerRows(features) }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByTestId('preview-switch-asset_circuits')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('preview-partner-picker-trigger').textContent).toContain('Beta IT');
+    expect(window.location.hash).toBe(`#partner=${BETA}`);
+  });
 });

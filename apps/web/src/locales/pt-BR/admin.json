@@ -1485,6 +1485,7 @@
     "errors": {
       "load": "Não foi possível carregar os recursos em prévia.",
       "loadPartner": "Não foi possível carregar as prévias deste parceiro.",
+      "search": "Não foi possível pesquisar parceiros.",
       "partnerNotFound": "Esse parceiro não foi encontrado. Ele pode ter sido excluído.",
       "save": "Não foi possível alterar a prévia.",
       "mfaRequired": "Ativar ou desativar um recurso em prévia exige autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente.",

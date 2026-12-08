@@ -70,6 +70,8 @@ export default function PreviewFeaturesAdmin() {
 
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PartnerRef[]>([]);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchAttempt, setSearchAttempt] = useState(0);
 
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -164,9 +166,15 @@ export default function PreviewFeaturesAdmin() {
           const response = await fetchWithAuth(`/admin/partners?${params.toString()}`);
           if (!response.ok) throw new Error(`status ${response.status}`);
           const body = (await response.json()) as { data?: PartnerRef[] };
-          if (!cancelled) setSearchResults((body.data ?? []).map(({ id, name }) => ({ id, name })));
-        } catch {
-          if (!cancelled) setSearchResults([]);
+          if (cancelled) return;
+          setSearchResults((body.data ?? []).map(({ id, name }) => ({ id, name })));
+          setSearchFailed(false);
+        } catch (err) {
+          if (cancelled) return;
+          // An empty list would read as "no partners match": say the search failed.
+          console.error('[preview-features] partner search failed', err instanceof Error ? err.message : err);
+          setSearchResults([]);
+          setSearchFailed(true);
         }
       },
       query ? SEARCH_DEBOUNCE_MS : 0,
@@ -175,7 +183,7 @@ export default function PreviewFeaturesAdmin() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, searchAttempt]);
 
   const currentDetail = partnerDetail && partnerDetail.partner.id === partnerId ? partnerDetail : null;
   const partnerRowsByKey = useMemo(
@@ -390,6 +398,18 @@ export default function PreviewFeaturesAdmin() {
         </div>
       </div>
 
+      {searchFailed && (
+        <div className={ERROR_BANNER_CLASS} role="alert" data-testid="preview-partner-search-error">
+          <span>{t('previewFeatures.errors.search')}</span>
+          <button
+            type="button"
+            onClick={() => setSearchAttempt((n) => n + 1)}
+            className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium hover:bg-destructive/10"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
       {partnerNotice && (
         <div className={ERROR_BANNER_CLASS} role="alert" data-testid="preview-partner-error">
           <span>{partnerNotice}</span>

@@ -1485,6 +1485,7 @@
     "errors": {
       "load": "No se pudieron cargar las funciones en vista previa.",
       "loadPartner": "No se pudieron cargar las vistas previas de este socio.",
+      "search": "No se pudieron buscar socios.",
       "partnerNotFound": "No se encontró ese socio. Es posible que se haya eliminado.",
       "save": "No se pudo cambiar la vista previa.",
       "mfaRequired": "Activar o desactivar una función en vista previa requiere autenticación multifactor. Active MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",

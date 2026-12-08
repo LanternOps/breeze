@@ -1485,6 +1485,7 @@
     "errors": {
       "load": "Impossible de charger les fonctionnalités en aperçu.",
       "loadPartner": "Impossible de charger les aperçus de ce partenaire.",
+      "search": "Impossible de rechercher les partenaires.",
       "partnerNotFound": "Ce partenaire est introuvable. Il a peut-être été supprimé.",
       "save": "Impossible de modifier l’aperçu.",
       "mfaRequired": "L’activation ou la désactivation d’une fonctionnalité en aperçu nécessite l’authentification multifacteur. Activez l’AMF dans les paramètres de sécurité de votre profil, puis réessayez.",
