@@ -383,6 +383,7 @@ export default function PreviewFeaturesAdmin() {
               if (option) selectPartner(option);
             }}
             onQueryChange={setQuery}
+            searchPlaceholder={t('previewFeatures.searchPartners')}
             label={t('previewFeatures.partnerLabel')}
             testId="preview-partner-picker"
           />

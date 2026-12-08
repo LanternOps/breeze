@@ -1436,6 +1436,7 @@
     "serverCount_one": "Sunucu: herkes için açık {{count}} önizleme",
     "serverCount_other": "Sunucu: herkes için açık {{count}} önizleme",
     "partnerLabel": "İş ortağı",
+    "searchPartners": "İş ortağı ara…",
     "noPartner": {
       "title": "İş ortağı seçilmedi",
       "description": "Önizlemelerini görmek ve açıp kapatmak için bir iş ortağı seçin."

@@ -1436,6 +1436,7 @@
     "serverCount_one": "Servidor: {{count}} vista previa activada para todos",
     "serverCount_other": "Servidor: {{count}} vistas previas activadas para todos",
     "partnerLabel": "Socio",
+    "searchPartners": "Buscar socios…",
     "noPartner": {
       "title": "Ningún socio seleccionado",
       "description": "Elija un socio para ver sus vistas previas y activarlas o desactivarlas."

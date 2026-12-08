@@ -44,6 +44,9 @@ interface Props {
    *  result cap — because the parent supplies the server's matches (with the
    *  selected entry first). Omit it for the default local-filter behaviour. */
   onQueryChange?: (query: string) => void;
+  /** Text for the search box (placeholder and accessible name). Defaults to the
+   *  organization search text; pass one when the list holds something else. */
+  searchPlaceholder?: string;
 }
 
 const MAX_RESULTS = 50;
@@ -71,7 +74,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -83,6 +86,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   const capNoteId = useId();
   const optionId = (id: string) => `${listId}-opt-${id}`;
   const serverMode = onQueryChange !== undefined;
+  const searchText = searchPlaceholder ?? t('billingUi.orgCombobox.searchPlaceholder');
 
   // Query reporting (server mode). Nothing is reported on mount: the query
   // starts empty, and the parent's initial options already answer ''. After
@@ -186,8 +190,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
               value={query}
               onChange={(e) => changeQuery(e.target.value)}
               onKeyDown={onSearchKeyDown}
-              placeholder={t('billingUi.orgCombobox.searchPlaceholder')}
-              aria-label={t('billingUi.orgCombobox.searchPlaceholder')}
+              placeholder={searchText}
+              aria-label={searchText}
               role="combobox"
               aria-expanded
               // Only reference ids that are actually in the DOM: the list is not

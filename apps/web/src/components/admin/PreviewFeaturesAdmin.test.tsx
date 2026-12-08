@@ -382,7 +382,9 @@ describe('PreviewFeaturesAdmin', () => {
     mockApi(defaultHandlers());
     render(<PreviewFeaturesAdmin />);
     fireEvent.click(await screen.findByTestId('preview-partner-picker-trigger'));
-    fireEvent.change(await screen.findByTestId('preview-partner-picker-search'), { target: { value: 'Bet' } });
+    const search = await screen.findByTestId('preview-partner-picker-search');
+    expect(search).toHaveAttribute('placeholder', 'Search partners…');
+    fireEvent.change(search, { target: { value: 'Bet' } });
     await waitFor(() => expect(requested('/admin/partners?search=Bet&limit=25')).toBe(true));
   });
 });

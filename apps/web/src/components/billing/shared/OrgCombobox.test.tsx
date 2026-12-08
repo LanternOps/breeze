@@ -199,6 +199,23 @@ describe('OrgCombobox', () => {
       expect(screen.getByTestId(`srv-option-${o.id}`)).toBeInTheDocument();
     }
   });
+
+  it('searchPlaceholder replaces the default search text, for a list that is not organizations', () => {
+    render(
+      <OrgCombobox
+        options={orgs}
+        value="org-1"
+        onSelect={vi.fn()}
+        label="Partner"
+        testId="partners"
+        searchPlaceholder="Search partners…"
+      />,
+    );
+    fireEvent.click(screen.getByTestId('partners-trigger'));
+    const search = screen.getByTestId('partners-search');
+    expect(search).toHaveAttribute('placeholder', 'Search partners…');
+    expect(search).toHaveAttribute('aria-label', 'Search partners…');
+  });
 });
 
 describe('orgComboboxOptions', () => {

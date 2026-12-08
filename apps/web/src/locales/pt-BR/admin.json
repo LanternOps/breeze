@@ -1436,6 +1436,7 @@
     "serverCount_one": "Servidor: {{count}} prévia ativada para todos",
     "serverCount_other": "Servidor: {{count}} prévias ativadas para todos",
     "partnerLabel": "Parceiro",
+    "searchPartners": "Pesquisar parceiros…",
     "noPartner": {
       "title": "Nenhum parceiro selecionado",
       "description": "Escolha um parceiro para ver suas prévias e ativá-las ou desativá-las."

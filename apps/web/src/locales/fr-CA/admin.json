@@ -1436,6 +1436,7 @@
     "serverCount_one": "Serveur : {{count}} aperçu activé pour tous",
     "serverCount_other": "Serveur : {{count}} aperçus activés pour tous",
     "partnerLabel": "Partenaire",
+    "searchPartners": "Rechercher des partenaires…",
     "noPartner": {
       "title": "Aucun partenaire sélectionné",
       "description": "Choisissez un partenaire pour voir ses aperçus et les activer ou les désactiver."

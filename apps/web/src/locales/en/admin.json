@@ -1436,6 +1436,7 @@
     "serverCount_one": "Server: {{count}} preview on for everyone",
     "serverCount_other": "Server: {{count}} previews on for everyone",
     "partnerLabel": "Partner",
+    "searchPartners": "Search partners…",
     "noPartner": {
       "title": "No partner selected",
       "description": "Choose a partner to see its previews and switch them on or off."

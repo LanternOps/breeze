@@ -1436,6 +1436,7 @@
     "serverCount_one": "Server: {{count}} Vorschau für alle aktiviert",
     "serverCount_other": "Server: {{count}} Vorschauen für alle aktiviert",
     "partnerLabel": "Partner auswählen",
+    "searchPartners": "Partner suchen…",
     "noPartner": {
       "title": "Kein Partner ausgewählt",
       "description": "Wählen Sie einen Partner aus, um seine Vorschaufunktionen zu sehen und ein- oder auszuschalten."

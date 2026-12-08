@@ -1436,6 +1436,7 @@
     "serverCount_one": "Server: {{count}} anteprima attiva per tutti",
     "serverCount_other": "Server: {{count}} anteprime attive per tutti",
     "partnerLabel": "Seleziona partner",
+    "searchPartners": "Cerca partner…",
     "noPartner": {
       "title": "Nessun partner selezionato",
       "description": "Scegli un partner per vedere le sue anteprime e attivarle o disattivarle."
