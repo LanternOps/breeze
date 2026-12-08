@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Account deletion request",
     "adminAccountDeletionRequests": "Account deletion requests",
     "adminAiKillSwitch": "AI Kill Switch",
+    "adminPreviewFeatures": "Preview features",
     "adminConnectedApps": "Connected apps (admin)",
     "adminLlmProviderCatalog": "LLM Provider Catalog",
     "adminQuarantined": "Quarantined Devices",

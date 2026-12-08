@@ -8675,7 +8675,13 @@
       }
     },
     "loadError": "Could not load your plan.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "previews": {
+      "heading": "Preview features",
+      "description": "A platform administrator switched these features on for your account before they are finished.",
+      "unsupported": "Unsupported preview: it may not work and may change.",
+      "since": "Since {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Ticket routing",

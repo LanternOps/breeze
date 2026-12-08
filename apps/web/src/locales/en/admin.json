@@ -1429,5 +1429,105 @@
         "ip": "IP"
       }
     }
+  },
+  "previewFeatures": {
+    "title": "Preview features",
+    "description": "Switch an unfinished feature on for one partner. Previews are unsupported.",
+    "serverCount_one": "Server: {{count}} preview on for everyone",
+    "serverCount_other": "Server: {{count}} previews on for everyone",
+    "partnerLabel": "Partner",
+    "noPartner": {
+      "title": "No partner selected",
+      "description": "Choose a partner to see its previews and switch them on or off."
+    },
+    "columns": {
+      "feature": "Feature",
+      "everyone": "Everyone",
+      "thisPartner": "This partner",
+      "switchedOn": "Switched on"
+    },
+    "everyone": {
+      "on": "On (server)",
+      "off": "Off"
+    },
+    "thisPartner": {
+      "onForAll": "On for all",
+      "notYet": "Not yet",
+      "switchLabel": "{{feature}} for this partner"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · \"{{reason}}\"",
+      "none": "–",
+      "unknownUser": "Unknown user"
+    },
+    "where": {
+      "title": "Where previews are on",
+      "partnerCount_one": "{{count}} partner",
+      "partnerCount_other": "{{count}} partners",
+      "serverWide": "On for everyone (server)",
+      "serverOnly": "Server-wide only for now"
+    },
+    "dialog": {
+      "onTitle": "Switch {{feature}} on for {{partner}}?",
+      "onConfirm": "Switch on",
+      "unsupported": "Unsupported preview: it may not work and may change",
+      "offTitle": "Switch {{feature}} off for {{partner}}?",
+      "offConfirm": "Switch off",
+      "offMessage": "The feature disappears for this partner. Its data is kept, and work already running finishes.",
+      "reasonLabel": "Reason",
+      "reasonHint": "At least {{min}} characters. The reason is kept in the audit log."
+    },
+    "notice": {
+      "on": "{{feature}} is on for {{partner}}",
+      "off": "{{feature}} is off for {{partner}}"
+    },
+    "errors": {
+      "load": "Could not load preview features.",
+      "loadPartner": "Could not load this partner's previews.",
+      "partnerNotFound": "That partner was not found. It may have been deleted.",
+      "save": "Could not change the preview.",
+      "mfaRequired": "Switching a preview feature on or off requires multi-factor authentication. Enable MFA in your profile security settings, then try again.",
+      "notPreviewable": "This feature cannot be switched on per partner yet.",
+      "unknownFeature": "This server does not know that feature."
+    },
+    "accessDenied": "Only platform administrators can switch preview features.",
+    "features": {
+      "c2c_backup": {
+        "name": "Cloud Backup",
+        "description": "Cloud-to-cloud backup of Microsoft 365 data."
+      },
+      "device_compare": {
+        "name": "Device comparison",
+        "description": "Compare the hardware and software of selected devices side by side."
+      },
+      "session_recording": {
+        "name": "Session recording link",
+        "description": "A link to a remote session's recording in session history."
+      },
+      "asset_circuits": {
+        "name": "Asset circuits",
+        "description": "WAN circuits on devices and network assets, with provider and served sites."
+      },
+      "backup_client_encryption": {
+        "name": "Backup encryption",
+        "description": "The Encryption tab of the backup page."
+      },
+      "backup_vm_restore_new": {
+        "name": "VM restore",
+        "description": "Restore a backup as a new Hyper-V virtual machine."
+      },
+      "backup_instant_boot": {
+        "name": "Instant boot",
+        "description": "Start a virtual machine directly from a backup."
+      },
+      "hp_warranty_collection": {
+        "name": "HP warranty collection",
+        "description": "Collect HP warranty details from the device."
+      },
+      "remote_multi_monitor": {
+        "name": "Display picker (viewer)",
+        "description": "Choose which display to view in the remote desktop viewer."
+      }
+    }
   }
 }
