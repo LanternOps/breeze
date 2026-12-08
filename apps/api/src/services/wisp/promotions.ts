@@ -37,7 +37,9 @@
  *  - {@link revokeWispPromotionByOperator}: a signed-in person, in their own
  *    request context, by promotion id;
  *  - the org-merge executor (`orgMergeCustomExecutors.ts`), which revokes the
- *    survivor's promotions inside the merge transaction.
+ *    survivor's promotions inside the merge transaction;
+ *  - {@link revokeWispPromotionForLateFailure} (W03b): the stale-executing
+ *    reaper's late-failure pass, in system scope, under the operation lock.
  * The static contracts `wispPromotionWriters.contract.test.ts` and
  * `wispPromotionReaders.contract.test.ts` hold every other file away from the
  * table.
@@ -50,9 +52,18 @@
  */
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { WispPromotionInvalidBy } from '@breeze/shared';
-import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { auditLogs } from '../../db/schema/audit';
 import { wispOperationPromotions, type WispOperationPromotion } from '../../db/schema/wispOperationPromotions';
-import { newestWispAdverseAtSql } from './wispCredit';
+import { ANONYMOUS_ACTOR_ID } from '../auditEvents';
+import { markRequestAuditWritten } from '../auditRequestTracking';
+import { wispOperationLockKey } from './effectIdentity';
+import { WISP_UNCONFIRMED_SQL } from './operationSuspension';
+import {
+  newestWispAdverseAtSql,
+  WISP_ACCEPTED_DEVICE_FAILURE_SQL,
+  wispPromotionPredatesLateFailureSql,
+} from './wispCredit';
 
 /** The agent kind Wisp's assessment runs as, and so the baseline its evidence is keyed by. */
 export const WISP_BASELINE_AGENT_KIND = 'triage' as const;
@@ -70,7 +81,7 @@ export interface WispPromotionReading {
   invalidBy: WispPromotionInvalidBy | null;
 }
 
-async function rowsOf<T extends Record<string, unknown>>(executor: Executor, statement: SQL): Promise<T[]> {
+async function rowsOf<T extends Record<string, unknown>>(executor: Pick<typeof db, 'execute'>, statement: SQL): Promise<T[]> {
   return Array.from((await executor.execute(statement)) as unknown as Iterable<T>);
 }
 
@@ -250,4 +261,144 @@ export async function revokeWispPromotionByOperator(
      WHERE id = ${input.promotionId}
        AND org_id = ${input.orgId}`);
   return existing ? 'already_revoked' : 'not_found';
+}
+
+/**
+ * W03b (plan D7, B24; wave map C12 "Late failure"): the reason stored on a
+ * late-failure revoke. D7's sentence, exactly; the attempt is named in the
+ * audit row, not here.
+ */
+export const WISP_LATE_FAILURE_REVOKE_REASON = 'A restart Wisp could not confirm later turned out to have failed.';
+
+/** The audit action of a late-failure revoke (resource `wisp_operation_promotion`, as the operator revoke). */
+export const WISP_LATE_FAILURE_REVOKE_AUDIT_ACTION = 'ai_agent.wisp_promotion.revoke_late_failure';
+
+export interface RevokeWispPromotionForLateFailureInput {
+  orgId: string;
+  opKey: string;
+  /** The policy-authorised attempt recorded `indeterminate` whose failure was accepted later. */
+  intentId: string;
+}
+
+export interface RevokeWispPromotionForLateFailureResult {
+  revoked: boolean;
+  /** The promotion this call revoked; null when it revoked nothing. */
+  promotionId: string | null;
+}
+
+type LateFailureExecutor = Pick<typeof db, 'execute' | 'insert'>;
+
+/**
+ * A failure learned late ends the promotion (plan D7 "Late failure pass").
+ * Called by the stale-executing reaper's late-failure pass for a
+ * policy-authorised attempt recorded `indeterminate` ("could not confirm")
+ * whose bound command now has an accepted `failed` result, acknowledged or
+ * not. It revokes the org's unrevoked Wisp promotion of the operation in ONE
+ * statement: `revoked_at = clock_timestamp()`, `revoked_via = 'late_failure'`,
+ * no person, {@link WISP_LATE_FAILURE_REVOKE_REASON}; and writes the audit row
+ * (actor system, the attempt named) in the same transaction. The attempt
+ * keeps its disposition and acknowledgement; nothing else is written.
+ *
+ * Runs on the CALLER's system transaction, which must already hold the
+ * per-operation lock `pg_advisory_xact_lock(hashtextextended(
+ * 'wisp-operation:<org>:<op>', 0))` (C7): the lock the grant, the terminal
+ * transitions and the acknowledgement take, so the revocation time is ordered
+ * against `promoted_at` and the verdict times. It checks that this
+ * transaction holds the lock and throws when it does not, rather than take it
+ * itself after other locks.
+ *
+ * Each accepted failure is processed once, keyed by the time the device's
+ * failure was accepted (`WISP_LATE_FAILURE_ACCEPTED_AT_SQL`): it revokes the
+ * unrevoked promotion only when that promotion was in force when the failure
+ * was accepted (`wispPromotionPredatesLateFailureSql`). A promotion two
+ * people granted after it was earned on credit after it (the failure starts
+ * the earning window in `wispCredit.ts`), so the same failure seen again on a
+ * later pass never ends it, while a different attempt's failure accepted
+ * after that grant does. Nothing is revoked when there is no unrevoked
+ * promotion, or while the bound command holds no accepted `failed` result.
+ *
+ * Throws (a fault, nothing written) outside system scope, without the lock, or
+ * for an attempt that is not a policy-authorised attempt of this org and
+ * operation recorded `indeterminate`.
+ */
+export async function revokeWispPromotionForLateFailure(
+  input: RevokeWispPromotionForLateFailureInput,
+  executor: LateFailureExecutor = db,
+): Promise<RevokeWispPromotionForLateFailureResult> {
+  if (getCurrentDbAccessContext()?.scope !== 'system') {
+    throw new Error('revokeWispPromotionForLateFailure must run in the reaper\'s system transaction');
+  }
+  assertInTransaction('revokeWispPromotionForLateFailure');
+  // Ids as Postgres renders a uuid; the lock string must be byte-identical to
+  // the one every other holder takes.
+  const orgId = input.orgId.trim().toLowerCase();
+  const intentId = input.intentId.trim().toLowerCase();
+  const { opKey } = input;
+
+  // pg_advisory_xact_lock(bigint) is recorded with the key's high 32 bits as
+  // classid, its low 32 bits as objid, and objsubid 1.
+  const [lock] = await rowsOf<{ held: boolean }>(executor, sql`
+    SELECT EXISTS (
+      SELECT 1
+        FROM pg_locks l
+        CROSS JOIN (SELECT hashtextextended(${wispOperationLockKey(orgId, opKey)}, 0) AS k) h
+       WHERE l.locktype = 'advisory'
+         AND l.pid = pg_backend_pid()
+         AND l.granted
+         AND l.objsubid = 1
+         AND l.classid::bigint = ((h.k >> 32) & 4294967295)
+         AND l.objid::bigint = (h.k & 4294967295)
+    ) AS held`);
+  if (lock?.held !== true) {
+    throw new Error('revokeWispPromotionForLateFailure: the caller must hold the operation lock wisp-operation:<org>:<op>');
+  }
+
+  const [attempt] = await rowsOf<{ unconfirmed: boolean }>(executor, sql`
+    SELECT ${WISP_UNCONFIRMED_SQL} AS unconfirmed
+      FROM action_intents a
+     WHERE a.id = ${intentId}
+       AND a.org_id = ${orgId}
+       AND a.wisp_op_key = ${opKey}`);
+  if (attempt?.unconfirmed !== true) {
+    throw new Error('revokeWispPromotionForLateFailure: not a policy-authorised attempt of this operation that Wisp could not confirm');
+  }
+
+  const revoked = await rowsOf<{ id: string }>(executor, sql`
+    UPDATE wisp_operation_promotions AS p
+       SET revoked_at = clock_timestamp(),
+           revoked_via = 'late_failure',
+           revoked_by_user_id = NULL,
+           revoked_reason = ${WISP_LATE_FAILURE_REVOKE_REASON}
+     WHERE p.org_id = ${orgId}
+       AND p.op_key = ${opKey}
+       AND p.revoked_at IS NULL
+       AND EXISTS (
+         SELECT 1
+           FROM action_intents a
+           JOIN device_commands dc ON dc.id = a.wisp_command_id
+          WHERE a.id = ${intentId}
+            AND a.org_id = ${orgId}
+            AND ${WISP_ACCEPTED_DEVICE_FAILURE_SQL}
+            AND ${wispPromotionPredatesLateFailureSql()})
+    RETURNING p.id`);
+  const promotionId = revoked[0]?.id ?? null;
+  if (promotionId === null) return { revoked: false, promotionId: null };
+
+  // In the caller's transaction: the revoke and its audit row commit or roll
+  // back together. Identifiers only.
+  await executor.insert(auditLogs).values({
+    orgId,
+    actorType: 'system',
+    actorId: ANONYMOUS_ACTOR_ID,
+    action: WISP_LATE_FAILURE_REVOKE_AUDIT_ACTION,
+    resourceType: 'wisp_operation_promotion',
+    resourceId: promotionId,
+    details: { promotionId, opKey, intentId, revokedVia: 'late_failure' },
+    result: 'success',
+    initiatedBy: 'automation',
+  });
+  // Runs in the reaper, outside any request; inside one, this direct insert is
+  // the request's own audit row and the generic fallback must not add another.
+  markRequestAuditWritten();
+  return { revoked: true, promotionId };
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHashTab } from '@/lib/useHashState';
 import { Activity, Inbox, ListChecks, ScrollText, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import { useEventStream } from '../../hooks/useEventStream';
 import PamOverviewTab from './PamOverviewTab';
 import PamRequestsTab from './PamRequestsTab';
@@ -85,7 +86,7 @@ export default function PamPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold" data-testid="pam-heading">
-            {t('pamPamPage.heading', { defaultValue: 'Privileged Access' })}
+            {t('pamPamPage.heading', { defaultValue: 'Privileged Access' })} <MaturityBadge feature="pam" />
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t('pamPamPage.description', {

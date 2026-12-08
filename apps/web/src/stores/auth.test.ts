@@ -18,6 +18,7 @@ import {
   apiVerifyEmail,
   apiVerifyMFA,
   apiVerifyPasskeyMFA,
+  AuthRefreshUnavailableError,
   AuthSessionExpiredError,
   AuthThrottledError,
   fetchAndApplyPreferences,
@@ -27,11 +28,21 @@ import {
   restoreAccessTokenFromCookie,
   restoreAccessTokenFromCookieDetailed,
   setThrottleMaskMounted,
+  stopSessionReconnect,
   useAuthStore,
   waitForPendingRefresh,
   validateCfTerminalNavigationUrl,
   ensureSessionPermissions,
 } from './auth';
+
+// The browser-binding bootstrap that runs before the first issuer POST of a
+// page (#13084) has its own suite (auth.bindingBootstrap.test.ts). Stubbed here
+// so these tests keep asserting on the issuer requests alone, whatever order
+// they run in.
+vi.mock('@/lib/authBinding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authBinding')>()),
+  ensureBrowserAuthBinding: vi.fn(async () => {}),
+}));
 
 vi.mock('@simplewebauthn/browser', () => ({
   startAuthentication: vi.fn(async () => ({ id: 'credential-1', response: {} })),
@@ -1123,11 +1134,14 @@ describe('auth store fetchWithAuth', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await pending;
 
-      // A sustained 5xx is still a bounded-retries-then-evict path (unchanged
-      // by #3696) — what must NOT happen is the throttle mask being left up.
-      expect(result).toBeInstanceOf(AuthSessionExpiredError);
+      // A sustained 5xx gives no verdict either (#13507): the request fails as
+      // temporary and the session stays. What must NOT happen is the throttle
+      // mask being left up — the reconnecting state takes over instead.
+      expect(result).toBeInstanceOf(AuthRefreshUnavailableError);
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
       expect(useAuthStore.getState().authThrottledUntil).toBeNull();
     } finally {
+      stopSessionReconnect();
       restore();
       vi.useRealTimers();
     }
@@ -1191,9 +1205,10 @@ describe('auth store fetchWithAuth', () => {
     }
   });
 
-  // The retry is bounded: a sustained gateway outage still evicts once the
-  // backoff attempts are exhausted (no infinite hang).
-  it('logs out when refresh 5xx persists past the retry budget', async () => {
+  // The retry is bounded, and a sustained gateway outage is still no verdict
+  // (#13507): once the backoff attempts are exhausted the request fails as
+  // temporary and the session stays. Only a refusal evicts.
+  it('keeps the session when refresh 5xx persists past the retry budget', async () => {
     useAuthStore.getState().login(baseUser, baseTokens);
 
     const fetchMock = vi
@@ -1204,18 +1219,21 @@ describe('auth store fetchWithAuth', () => {
 
     // Mocked so handleSessionExpired's redirect (fired via the same Path B
     // eviction as the test above) doesn't attempt a real jsdom navigation.
-    const { restore } = mockLocation('/devices');
+    const { replace, restore } = mockLocation('/devices');
+    let result: unknown;
     try {
-      await fetchWithAuth('/devices');
+      result = await fetchWithAuth('/devices').catch((err: unknown) => err);
     } finally {
       restore();
     }
 
-    // Initial attempt + MAX_TRANSIENT_REFRESH_RETRIES (2) = 3 refresh calls, then evict.
+    // Initial attempt + MAX_TRANSIENT_REFRESH_RETRIES (2) = 3 refresh calls.
     const refreshCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/auth/refresh'));
     expect(refreshCalls).toHaveLength(3);
-    expect(useAuthStore.getState().isAuthenticated).toBe(false);
-    expect(useAuthStore.getState().tokens).toBeNull();
+    expect(result).toBeInstanceOf(AuthRefreshUnavailableError);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().tokens).toEqual(baseTokens);
+    expect(replace).not.toHaveBeenCalled();
   });
 
   // Regression (0.83.1 forced-MFA enrollment hotfix): when the store is
@@ -1929,8 +1947,10 @@ describe('refresh rotation-race recovery (#1107)', () => {
   // clears has to end in a verdict, inside the existing transient cap — no new
   // counter, no unbounded loop. (The 401 shape's cap is covered above; this is
   // the 409 shape's.) Two calls per pass (attempt + raced retry) x three
-  // passes = the hard ceiling of six /auth/refresh requests.
-  it('still gives up within the transient cap when the 409 race never clears', async () => {
+  // passes = the hard ceiling of six /auth/refresh requests. A 409 still
+  // standing after that is a refusal: on this endpoint it means a sign-out won
+  // (#13507), so it ends the session.
+  it('ends in a refusal within the transient cap when the 409 never clears', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(makeResponse({ error: 'Authentication issuance unavailable' }, false, 409));
@@ -1938,7 +1958,7 @@ describe('refresh rotation-race recovery (#1107)', () => {
 
     const outcome = await restoreAccessTokenFromCookieDetailed();
 
-    expect(outcome).toBe('transient');
+    expect(outcome).toBe('auth-failed');
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(useAuthStore.getState().tokens).toBeNull();
   });

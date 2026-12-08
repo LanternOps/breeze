@@ -3,6 +3,8 @@
  * targets plus ten report-only second-pass targets.
  *
  * Every target is REPORT-ONLY until its own `<NAME>_RETENTION_ENFORCE=true`
+ * (except `user_notification_read_retention`, which enforces by default and
+ * opts out with `USER_NOTIFICATION_READ_RETENTION_ENFORCE=false`)
  * (see `retentionTarget.ts` for the report/enforce contract). The targets
  * live in per-domain files beside this one:
  *

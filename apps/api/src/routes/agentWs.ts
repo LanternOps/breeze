@@ -55,6 +55,7 @@ import { applyCommandProgress } from '../services/commandProgress';
 import { backupCommandResultSchema } from './backup/resultSchemas';
 import { describeZodIssues } from '../lib/zodIssues';
 import { matchRoleScopedAgentTokenHash, suspendAgentToken, type AgentCredentialRole } from '../middleware/agentAuth';
+import { PARKED_DEVICE_REFUSAL, PARKED_REFUSAL_HEADER } from '../middleware/agentAuthParked';
 import { AGENT_TOKEN_SUSPEND_REASON } from '../services/agentTokenSuspension';
 import {
   enforceAgentCertificateBinding,
@@ -140,6 +141,7 @@ import {
   type CommandCallerIncarnation,
 } from '../services/commandIncarnation';
 import { updateOwnDeviceRow, type OwnDeviceRowIdentity } from '../services/agentOwnDeviceRow';
+import { previousDeviceStatus, requestStatusTransitionReevaluation } from '../jobs/deviceGroupJobs';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 import { markCommandResultProcessingFailed } from '../services/commandResultProcessingFailure';
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../services/commandTypes';
@@ -159,6 +161,13 @@ import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import type { PartnerTrustState } from '../db/schema/orgs';
 import type { AgentEvictCloseCode } from '../services/agentCommandRelayEvict';
+import {
+  databaseTimeUpperBound,
+  type DatabaseClockReading,
+  type OneShotBinding,
+  type OneShotNotSentReason,
+  type OneShotWriteOutcome,
+} from '../services/agentCommandOneShot';
 import {
   evaluateCapability,
   isLifecycleCommand,
@@ -188,6 +197,12 @@ export const AGENT_WS_CAPABILITIES = [
   // advertised. Literal for the same reason as above; the agentWs test pins it
   // to DESKTOP_ICE_TRICKLE_CAPABILITY.
   'desktop_ice_trickle',
+  // #12796: desktopCommandResultSchema declares result.consentRenderer, so an
+  // agent may put it on a consent result. That object is .strict(): an API
+  // without the field drops the whole result, which is why agents send it only
+  // when this is advertised. Pinned to consentRendererCapability in
+  // agent/internal/heartbeat/consent_gate.go.
+  'consent_renderer',
 ] as const;
 
 declare module 'hono' {
@@ -476,7 +491,11 @@ function initializeAgentCredentialSubscription(): Promise<void> {
   const redis = getRedis();
   if (!redis || typeof redis.duplicate !== 'function') return Promise.resolve();
 
-  const subscriber = redis.duplicate({ connectionName: 'breeze:agent-ws:credential-revocation' });
+  // Allow resubscription to wait for Redis recovery beyond the request deadline.
+  const subscriber = redis.duplicate({
+    connectionName: 'breeze:agent-ws:credential-revocation',
+    commandTimeout: undefined,
+  });
   agentCredentialSubscriber = subscriber;
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === AGENT_CREDENTIAL_REVOKED_CHANNEL) {
@@ -596,7 +615,11 @@ function initializePartnerTrustSubscription(): Promise<void> {
   const redis = getRedis();
   if (!redis || typeof redis.duplicate !== 'function') return Promise.resolve();
 
-  const subscriber = redis.duplicate({ connectionName: 'breeze:agent-ws:partner-trust' });
+  // Allow resubscription to wait for Redis recovery beyond the request deadline.
+  const subscriber = redis.duplicate({
+    connectionName: 'breeze:agent-ws:partner-trust',
+    commandTimeout: undefined,
+  });
   partnerTrustSubscriber = subscriber;
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === PARTNER_TRUST_CHANGED_CHANNEL) {
@@ -1085,7 +1108,7 @@ type AgentDbContext = {
 
 type AgentTokenValidation =
   | { ok: true; ctx: AgentDbContext }
-  | { ok: false; reason: 'unauthorized' | 're_enrollment_required' };
+  | { ok: false; reason: 'unauthorized' | 're_enrollment_required' | 'pending_assignment' };
 
 // Finding #8: WS command-result ingest has no Hono request context. The
 // header-less shim returns undefined for all client-IP/user-agent headers, so
@@ -1422,9 +1445,17 @@ export async function validateAgentToken(
   // a draining tenant is refused above), so the upgrade is refused here — one
   // closed door instead of gating every push primitive on an open socket. The
   // agent keeps its REST heartbeat, which carries everything it may receive.
+  //
+  // #8318 D-1a: refused with its own reason, rendered as the REST parked
+  // refusal (403 device_pending_assignment), so the agent can tell "waiting
+  // for assignment" from a credential failure and wait for assignment
+  // instead of redialing every minute. It reveals nothing new: every gate
+  // before this one (token, status, tenant) has passed, so the caller holds
+  // this device's valid credential, and the REST middleware already answers
+  // it with the same body. Not cached: an assignment admits the next dial.
   if (isUnassignedPoolOrgType(device.organizationType)) {
     console.warn('[agentWs] agent_ws_refused_pending_assignment', { agentId, deviceId: device.id });
-    return { ok: false, reason: 'unauthorized' };
+    return { ok: false, reason: 'pending_assignment' };
   }
 
   // Security remediation Wave 5, Task 6 — shared certificate/device binding
@@ -1490,7 +1521,7 @@ async function updateDeviceStatus(agent: OwnDeviceRowIdentity, status: 'online' 
     // #8318 §6.4: id + agent_id as the socket authenticated them, so a socket
     // of a superseded install matches 0 rows (updateOwnDeviceRow).
     // A savepoint, so this catch survives: every caller holds a context (#11225).
-    await withDbTransaction(() => updateOwnDeviceRow(
+    const [written] = await withDbTransaction(() => updateOwnDeviceRow(
       db,
       agent,
       {
@@ -1498,8 +1529,21 @@ async function updateDeviceStatus(agent: OwnDeviceRowIdentity, status: 'online' 
         lastSeenAt: new Date(),
         updatedAt: new Date()
       },
-      { where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]) },
+      {
+        where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
+        returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+      },
     ));
+    // Groups whose rule uses `status`, after the caller's transaction commits;
+    // nothing when the device already had this status.
+    if (written) {
+      requestStatusTransitionReevaluation({
+        deviceId: agent.deviceId,
+        orgId: written.orgId,
+        from: written.previousStatus,
+        to: status,
+      });
+    }
   } catch (error) {
     console.error(`Failed to update device status for ${agent.agentId}:`, error);
   }
@@ -3853,8 +3897,20 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
                         }
                       : {}),
                   },
-                  { where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]) },
+                  {
+                    where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
+                    returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+                  },
                 );
+                if (flipped[0]) {
+                  // Groups whose rule uses `status`, after this transaction commits.
+                  requestStatusTransitionReevaluation({
+                    deviceId: agentDb.deviceId,
+                    orgId: flipped[0].orgId,
+                    from: flipped[0].previousStatus,
+                    to: 'updating',
+                  });
+                }
                 // Only a write that matched the row counts: a terminal-status
                 // row, or one a reattach / re-enroll handed to another
                 // install after this socket authenticated, recorded nothing,
@@ -5146,8 +5202,8 @@ export const desktopCommandResultSchema = z.object({
     consentProtocol: z.number().int().min(1).max(2).optional(),
     // #10190 W06: which renderer asked (Breeze Assist, the native helper, or
     // the Linux daemon-drawn fallback), carried into the consent audit row.
-    // Accepted ahead of any agent that sends it: `result` is `.strict()`, so
-    // an agent may send it only once every API it talks to declares it. A
+    // `result` is `.strict()`, so agents send it only to an API that
+    // advertises the `consent_renderer` capability (AGENT_WS_CAPABILITIES). A
     // bounded token, NOT an enum: an unknown (future) renderer must never drop
     // the whole consent result; consentMarkerAuditDetails maps it to 'unknown'.
     consentRenderer: z.string().max(32).regex(/^[a-z0-9_]+$/).optional(),
@@ -5496,6 +5552,17 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
         if (result.reason === 're_enrollment_required') {
           return c.json({ error: 'Re-enrollment required', code: ERROR_CODES.RE_ENROLLMENT_REQUIRED }, 401);
         }
+        // #8318 D-1a: 403, not 401. The Go agent's WS client treats every
+        // non-101 answer alike (a refused dial, backed off; no auth monitor
+        // reads it), so the status changes nothing for an older agent, while
+        // the refusal lets a current one suspend its redials until assignment.
+        // On a real upgrade @hono/node-ws drops the body and keeps only the
+        // allow-listed headers, so the header is what reaches the agent; the
+        // body is for clients that see the response itself.
+        if (result.reason === 'pending_assignment') {
+          c.header(PARKED_REFUSAL_HEADER, PARKED_DEVICE_REFUSAL.error);
+          return c.json(PARKED_DEVICE_REFUSAL, 403);
+        }
         return c.json({ error: 'Unauthorized' }, 401);
       }
 
@@ -5566,15 +5633,27 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
     return false;
   }
 
+  if (commandSendRefusal(conn, command) !== null) return false;
+
+  return writeCommandFrame(agentId, conn, command);
+}
+
+/**
+ * The parked and partner-trust gates of a command write, shared by
+ * {@link sendCommandToAgent} and {@link sendCommandToAgentOnce} so the two can
+ * never drift. `null` admits the write. In shadow trust mode an untrusted
+ * connection is admitted and a capability evaluation is fired, as before.
+ */
+function commandSendRefusal(conn: ActiveAgentConnection, command: AgentCommand): 'parked' | 'untrusted' | null {
   // A device parked in a holding org receives lifecycle removal only. Checked
   // before trust: no trust state makes other work deliverable to it.
   if (conn.parked && !isParkedDeliverableCommandType(command.type)) {
-    return false;
+    return 'parked';
   }
 
   const mode = partnerTrustMode();
   if (mode !== 'off' && conn.trustState !== 'trusted' && !isLifecycleCommand(command.type)) {
-    if (mode === 'enforce') return false;
+    if (mode === 'enforce') return 'untrusted';
     if (conn.partnerId) {
       void evaluateCapability('device_execute', {
         partnerId: conn.partnerId,
@@ -5583,7 +5662,15 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
       });
     }
   }
+  return null;
+}
 
+/**
+ * Write one command frame to `conn`. `false` when `ws.send` (or the
+ * expectation record after it) threw: the socket is evicted, and the frame
+ * may have been partly written.
+ */
+function writeCommandFrame(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): boolean {
   try {
     const json = JSON.stringify(command);
     // Send command directly - agent expects {id, type, payload} at top level
@@ -5595,6 +5682,58 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
     evictAgentSocket(agentId);
     return false;
   }
+}
+
+/**
+ * The one-shot guarded write (#12956 W03b, D6, B20). Only
+ * services/agentCommandRelay.ts's `dispatchClaimedCommandOnce` and the
+ * `relay-send-once` consumer call it (oneShotDelivery.contract.test.ts).
+ *
+ * Every check runs synchronously, against the live connection record,
+ * immediately before the write, with nothing awaited in between (the model is
+ * {@link disconnectAgentConnection}): the connection exists, it is the bound
+ * one (`connectionToken`), the bound deadline has not passed by database
+ * time, it passes the same parked and trust gates as
+ * {@link sendCommandToAgent}, and, stricter than those gates in every
+ * partner-trust mode, its trust state is `trusted`. A failed check is
+ * `not_sent` and nothing is written. The binding is never replaced: no
+ * fallback to another connection or to `sendCommandToAgent`. (The callers
+ * read the presence lease before this, only to refuse a binding whose lease
+ * has moved: services/agentCommandOneShotGuard.ts.)
+ *
+ * A throw from `ws.send` is `could_not_confirm` (a partial write may have
+ * happened), with the same eviction `sendCommandToAgent` applies.
+ *
+ * The deadline is database time. `clock` is one reading of the database clock
+ * the caller took before calling; the check bounds database time NOW by that
+ * reading plus the local monotonic time elapsed since the read was issued
+ * (`databaseTimeUpperBound`), so this process's wall clock never decides it.
+ *
+ * Unlike `sendCommandToAgent`, a `stop_desktop` does not cut the desktop relay
+ * here: no one-shot sender sends one.
+ */
+export function sendCommandToAgentOnce(
+  binding: OneShotBinding,
+  command: AgentCommand,
+  clock: DatabaseClockReading,
+): OneShotWriteOutcome {
+  assertSocketLocalDispatchAllowed('sendCommandToAgentOnce');
+  const notSent = (reason: OneShotNotSentReason): OneShotWriteOutcome => ({ outcome: 'not_sent', reason });
+  const conn = activeConnections.get(binding.agentId);
+  if (!conn) return notSent('no_connection');
+  if (conn.connectionToken !== binding.connectionToken) return notSent('token_mismatch');
+  if (!(databaseTimeUpperBound(clock) < binding.deadlineAt)) return notSent('deadline_passed');
+  // Stricter than the shared gate, in every partner-trust mode: an unattended
+  // action is written only to a socket whose trust state is `trusted`. A
+  // healthy agent's socket is: mode off opens every socket `trusted`, and
+  // shadow and enforce carry the partner's state. Checked before the shared
+  // gate, so a refused one-shot fires no shadow-mode capability evaluation.
+  if (conn.trustState !== 'trusted') return notSent('untrusted');
+  const refusal = commandSendRefusal(conn, command);
+  if (refusal !== null) return notSent(refusal);
+  return writeCommandFrame(binding.agentId, conn, command)
+    ? { outcome: 'written' }
+    : { outcome: 'could_not_confirm', reason: 'write_threw' };
 }
 
 /**

@@ -1,10 +1,28 @@
-import { Hono } from 'hono';
+/**
+ * `/filters`: the ad-hoc device filter preview (`POST /preview`, permanent)
+ * and the saved filter CRUD routes, which are deprecated (#13184, contract C8).
+ *
+ * The conversion job (`jobs/savedFilterConversion.ts`) turns each saved filter
+ * into a dynamic org device group with the same id and sets `converted_at`.
+ * These routes stay as a compatibility shim: a converted row is served from
+ * its group (current name, rule, org), under the visibility the group routes
+ * apply, and is omitted (or 404) when the group is gone or not visible; a
+ * write to a converted row answers 410 with `SAVED_FILTER_CONVERTED` and the
+ * group id when the caller can see that group, and 404 (as GET) otherwise.
+ * Row writes match only unconverted rows (`converted_at IS NULL`), so an edit
+ * never lands on a row converted under the old rule. POST and PATCH refuse a
+ * rule the engine cannot run. Every CRUD route carries `Deprecation: true`.
+ */
+import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { ERROR_CODES } from '@breeze/shared';
 import { db } from '../db';
-import { savedFilters } from '../db/schema';
+import { deviceGroups, savedFilters } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import type { UserPermissions } from '../services/permissions';
+import { groupSiteAllowed } from './groups';
 import { evaluateFilter, evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterConditionGroup } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -29,6 +47,8 @@ type SavedFilterResponse = {
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
+  /** True when the row is served from the device group it was converted into. */
+  converted: boolean;
 };
 
 const filterIdParamSchema = z.object({
@@ -44,6 +64,20 @@ const previewQuerySchema = z.object({
 });
 
 filterRoutes.use('*', authMiddleware);
+
+/** The saved filter CRUD routes are deprecated; a later wave adds `Sunset`. */
+const deprecated: MiddlewareHandler = async (c, next) => {
+  await next();
+  c.res.headers.set('Deprecation', 'true');
+};
+
+function convertedResponse(c: { json(body: unknown, status: 410): Response }, id: string): Response {
+  return c.json({
+    error: 'This saved filter is now a device group. Edit or delete it under /groups.',
+    code: ERROR_CODES.SAVED_FILTER_CONVERTED,
+    groupId: id
+  }, 410);
+}
 
 async function ensureOrgAccess(
   orgId: string,
@@ -106,8 +140,117 @@ function mapFilterRow(filter: typeof savedFilters.$inferSelect): SavedFilterResp
     conditions: filter.conditions,
     createdBy: filter.createdBy ?? null,
     createdAt: filter.createdAt.toISOString(),
-    updatedAt: filter.updatedAt.toISOString()
+    updatedAt: filter.updatedAt.toISOString(),
+    converted: false
   };
+}
+
+const isConverted = (filter: { convertedAt?: Date | null }) => filter.convertedAt != null;
+
+type ConvertedGroup = {
+  id: string;
+  orgId: string;
+  siteId: string | null;
+  name: string;
+  description: string | null;
+  filterConditions: unknown;
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type OrgAccessAuth = Pick<AuthContext, 'scope' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>;
+
+/**
+ * The device groups of converted saved filters that the caller may see, by
+ * id: read through the caller's own request context (RLS applies), org groups
+ * only, in an organization the caller can access, and passing the group
+ * routes' site gate (a site-restricted caller never sees an org-wide group).
+ */
+async function readVisibleConvertedGroups(
+  ids: string[],
+  auth: OrgAccessAuth,
+  perms: UserPermissions | undefined
+): Promise<Map<string, ConvertedGroup>> {
+  const visible = new Map<string, ConvertedGroup>();
+  if (ids.length === 0) return visible;
+  const rows = await db
+    .select({
+      id: deviceGroups.id,
+      orgId: deviceGroups.orgId,
+      siteId: deviceGroups.siteId,
+      name: deviceGroups.name,
+      description: deviceGroups.description,
+      filterConditions: deviceGroups.filterConditions,
+      createdBy: deviceGroups.createdBy,
+      createdAt: deviceGroups.createdAt,
+      updatedAt: deviceGroups.updatedAt
+    })
+    .from(deviceGroups)
+    .where(and(inArray(deviceGroups.id, ids), isNotNull(deviceGroups.orgId)));
+  for (const row of rows) {
+    const orgId = row.orgId;
+    if (typeof orgId !== 'string') continue;
+    if (!(await ensureOrgAccess(orgId, auth))) continue;
+    if (!groupSiteAllowed(row, perms)) continue;
+    visible.set(row.id, { ...row, orgId });
+  }
+  return visible;
+}
+
+/** A converted row as its visible group, or null (gone or not visible). */
+async function readConvertedView(
+  id: string,
+  auth: OrgAccessAuth,
+  perms: UserPermissions | undefined
+): Promise<ConvertedGroup | null> {
+  return (await readVisibleConvertedGroups([id], auth, perms)).get(id) ?? null;
+}
+
+function mapConvertedGroup(group: ConvertedGroup): SavedFilterResponse {
+  return {
+    id: group.id,
+    orgId: group.orgId,
+    name: group.name,
+    description: group.description ?? null,
+    conditions: group.filterConditions,
+    createdBy: group.createdBy ?? null,
+    createdAt: group.createdAt.toISOString(),
+    updatedAt: group.updatedAt.toISOString(),
+    converted: true
+  };
+}
+
+/**
+ * A write to a converted row: 410 with the group id when the caller can see
+ * the group, 404 (as GET answers) when the group is gone or hidden.
+ */
+async function convertedWriteResponse(
+  c: { json(body: unknown, status: 404 | 410): Response },
+  id: string,
+  auth: OrgAccessAuth,
+  perms: UserPermissions | undefined
+): Promise<Response> {
+  if (!(await readConvertedView(id, auth, perms))) return c.json({ error: 'Saved filter not found' }, 404);
+  return convertedResponse(c, id);
+}
+
+/** After a write matched no unconverted row: as a converted row when it converted meanwhile, 404 when it is gone. */
+async function writeMissResponse(
+  c: { json(body: unknown, status: 404 | 410 | 500): Response },
+  id: string,
+  failure: string,
+  auth: OrgAccessAuth,
+  perms: UserPermissions | undefined
+): Promise<Response> {
+  const [row] = await db
+    .select({ id: savedFilters.id, convertedAt: savedFilters.convertedAt })
+    .from(savedFilters)
+    .where(eq(savedFilters.id, id))
+    .limit(1);
+  if (!row) return c.json({ error: 'Saved filter not found' }, 404);
+  if (isConverted(row)) return convertedWriteResponse(c, id, auth, perms);
+  return c.json({ error: failure }, 500);
 }
 
 // POST /preview - Ad-hoc filter preview (no saved filter required)
@@ -258,6 +401,7 @@ filterRoutes.post(
 // GET / - List saved filters
 filterRoutes.get(
   '/',
+  deprecated,
   requireScope('organization', 'partner', 'system'),
   requireFilterRead,
   zValidator('query', savedFilterQuerySchema.pick({ search: true })),
@@ -283,7 +427,23 @@ filterRoutes.get(
       .where(whereCondition)
       .orderBy(desc(savedFilters.createdAt));
 
-    let results = filters;
+    // A converted row is served from its group (same id), or left out when
+    // the group is gone or not visible to the caller.
+    const groups = await readVisibleConvertedGroups(
+      filters.filter(isConverted).map((filter) => filter.id),
+      auth,
+      c.get('permissions') as UserPermissions | undefined
+    );
+    let results: SavedFilterResponse[] = [];
+    for (const filter of filters) {
+      if (!isConverted(filter)) {
+        results.push(mapFilterRow(filter));
+        continue;
+      }
+      const group = groups.get(filter.id);
+      if (group) results.push(mapConvertedGroup(group));
+    }
+
     if (query.search) {
       const term = query.search.toLowerCase();
       results = results.filter((filter) => {
@@ -293,7 +453,8 @@ filterRoutes.get(
       });
     }
 
-    const data = results.map(mapFilterRow);
+    // Newest first over the merged list: a converted row sorts by its group's createdAt.
+    const data = results.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
 
     return c.json({ data, total: data.length });
   }
@@ -302,6 +463,7 @@ filterRoutes.get(
 // POST / - Create saved filter
 filterRoutes.post(
   '/',
+  deprecated,
   requireScope('organization', 'partner', 'system'),
   requireFilterWrite,
   requireMfa(),
@@ -331,6 +493,13 @@ filterRoutes.post(
       }
     } else if (auth.scope === 'system' && !orgId) {
       return c.json({ error: 'orgId is required' }, 400);
+    }
+
+    // The conversion job makes this row a device group; refuse a rule the
+    // engine cannot run before anything is written.
+    const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup);
+    if (!validation.valid) {
+      return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
     }
 
     const [filter] = await db
@@ -363,6 +532,7 @@ filterRoutes.post(
 // GET /:id - Get single saved filter
 filterRoutes.get(
   '/:id',
+  deprecated,
   requireScope('organization', 'partner', 'system'),
   requireFilterRead,
   zValidator('param', filterIdParamSchema),
@@ -375,6 +545,14 @@ filterRoutes.get(
       return c.json({ error: 'Saved filter not found' }, 404);
     }
 
+    if (isConverted(filter)) {
+      const group = await readConvertedView(id, auth, c.get('permissions') as UserPermissions | undefined);
+      if (!group) {
+        return c.json({ error: 'Saved filter not found' }, 404);
+      }
+      return c.json({ data: mapConvertedGroup(group) });
+    }
+
     return c.json({ data: mapFilterRow(filter) });
   }
 );
@@ -382,6 +560,7 @@ filterRoutes.get(
 // PATCH /:id - Update saved filter
 filterRoutes.patch(
   '/:id',
+  deprecated,
   requireScope('organization', 'partner', 'system'),
   requireFilterWrite,
   requireMfa(),
@@ -389,12 +568,24 @@ filterRoutes.patch(
   zValidator('json', updateSavedFilterSchema),
   async (c) => {
     const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
 
     const filter = await getFilterWithAccess(id, auth);
     if (!filter) {
       return c.json({ error: 'Saved filter not found' }, 404);
+    }
+    if (isConverted(filter)) {
+      return convertedWriteResponse(c, id, auth, perms);
+    }
+
+    // Same check as POST: the conversion job makes this row a device group.
+    if (payload.conditions !== undefined) {
+      const validation = validateFilter(payload.conditions as unknown as FilterConditionGroup);
+      if (!validation.valid) {
+        return c.json({ error: 'Invalid filter conditions', details: validation.errors }, 400);
+      }
     }
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -405,11 +596,13 @@ filterRoutes.patch(
     const [updated] = await db
       .update(savedFilters)
       .set(updates)
-      .where(eq(savedFilters.id, id))
+      // Only while still unconverted: a row converted since the read above
+      // keeps the rule its group was made from.
+      .where(and(eq(savedFilters.id, id), isNull(savedFilters.convertedAt)))
       .returning();
 
     if (!updated) {
-      return c.json({ error: 'Failed to update saved filter' }, 500);
+      return writeMissResponse(c, id, 'Failed to update saved filter', auth, perms);
     }
 
     writeRouteAudit(c, {
@@ -428,20 +621,31 @@ filterRoutes.patch(
 // DELETE /:id - Delete saved filter
 filterRoutes.delete(
   '/:id',
+  deprecated,
   requireScope('organization', 'partner', 'system'),
   requireFilterWrite,
   requireMfa(),
   zValidator('param', filterIdParamSchema),
   async (c) => {
     const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
 
     const filter = await getFilterWithAccess(id, auth);
     if (!filter) {
       return c.json({ error: 'Saved filter not found' }, 404);
     }
+    if (isConverted(filter)) {
+      return convertedWriteResponse(c, id, auth, perms);
+    }
 
-    await db.delete(savedFilters).where(eq(savedFilters.id, id));
+    const deleted = await db
+      .delete(savedFilters)
+      .where(and(eq(savedFilters.id, id), isNull(savedFilters.convertedAt)))
+      .returning({ id: savedFilters.id });
+    if (deleted.length === 0) {
+      return writeMissResponse(c, id, 'Failed to delete saved filter', auth, perms);
+    }
 
     writeRouteAudit(c, {
       orgId: filter.orgId,
@@ -458,6 +662,7 @@ filterRoutes.delete(
 // POST /:id/preview - Preview matching devices for saved filter
 filterRoutes.post(
   '/:id/preview',
+  deprecated,
   requireScope('organization', 'partner', 'system'),
   requireFilterRead,
   zValidator('param', filterIdParamSchema),
@@ -467,9 +672,19 @@ filterRoutes.post(
     const { id } = c.req.valid('param');
     const query = c.req.valid('query');
 
-    const filter = await getFilterWithAccess(id, auth);
-    if (!filter) {
+    const saved = await getFilterWithAccess(id, auth);
+    if (!saved) {
       return c.json({ error: 'Saved filter not found' }, 404);
+    }
+
+    // A converted row previews its group's current rule, in the group's org.
+    let filter: { id: string; orgId: string; name: string; conditions: unknown } = saved;
+    if (isConverted(saved)) {
+      const group = await readConvertedView(id, auth, c.get('permissions') as UserPermissions | undefined);
+      if (!group) {
+        return c.json({ error: 'Saved filter not found' }, 404);
+      }
+      filter = { id: group.id, orgId: group.orgId, name: group.name, conditions: group.filterConditions };
     }
 
     let preview;

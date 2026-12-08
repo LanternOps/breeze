@@ -1,0 +1,743 @@
+/**
+ * The device group create and edit form (#13184 contract C11), in the shared
+ * `Dialog`. Opened from the Device Groups page today; the Devices list ("Save
+ * as group", `initialFilter` + `notSaved`) and the target pickers reuse it.
+ *
+ * Saves go through `runAction`: the group itself (`POST /device-groups`,
+ * `PATCH /device-groups/:id`), then, for an edited static group, the
+ * membership diff through the membership endpoints (the PATCH route has no
+ * membership field, #3554/#3615).
+ */
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
+import "../../lib/i18n";
+import { fetchWithAuth } from "@/stores/auth";
+import { runAction, ActionError } from "@/lib/runAction";
+import { asList } from "@/lib/asList";
+import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
+import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
+import { Dialog } from "../shared/Dialog";
+import { FilterBuilder } from "../filters/FilterBuilder";
+import { FilterPreview } from "../filters/FilterPreview";
+import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
+import { useFilterPreview } from "../../hooks/useFilterPreview";
+import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
+import { legacyRulesToFilterConditions } from "./filterMigration";
+import { deviceOsType, type DeviceGroupRule } from "./deviceGroupMatching";
+import {
+  usePartnerGroupCapabilities,
+  partnerGroupFilterFields,
+  partnerGroupFilterHasRefusedField,
+  type GroupOwnerScope,
+} from "./partnerGroups";
+
+type GroupType = "static" | "dynamic";
+
+/** The group fields the form reads. The Device Groups page row is one. */
+export interface DeviceGroupFormGroup {
+  id: string;
+  orgId?: string | null;
+  ownerScope?: GroupOwnerScope;
+  name: string;
+  description?: string | null;
+  type: GroupType;
+  deviceIds?: string[];
+  devices?: Array<{ id: string }>;
+  /** Legacy, read-only: only a seed for groups that predate the FilterBuilder. */
+  rules?: DeviceGroupRule[] | null;
+  filterConditions?: FilterConditionGroup | null;
+  /** Server-computed, read-only: the fields the group's rule matches on. */
+  filterFieldsUsed?: string[];
+  /** Server-computed, read-only. */
+  deviceCount?: number;
+}
+
+/** A device the static member chooser lists (what `/devices` returns). */
+export interface DeviceGroupFormDevice {
+  id: string;
+  hostname?: string;
+  osType?: string;
+  os?: string;
+  siteId?: string;
+  siteName?: string;
+  tags?: string[];
+}
+
+interface DeviceGroupFormDialogBaseProps {
+  open: boolean;
+  mode: "create" | "edit";
+  /** The group being edited. */
+  group?: DeviceGroupFormGroup;
+  /** "Save as group": the rule the dialog opens with. */
+  initialFilter?: FilterConditionGroup | null;
+  /** Labels of list state that is not part of a rule and is not saved. */
+  notSaved?: string[];
+  /** Devices for the static member chooser. Read from `/devices` when not given. */
+  devices?: DeviceGroupFormDevice[];
+  /** Site names for the chooser's device lines. */
+  sites?: Array<{ id: string; name: string }>;
+  onClose(): void;
+  onSaved(group: DeviceGroupFormGroup): void;
+  /** Something was written but the dialog stays open (a membership step failed after the group saved). */
+  onChanged?(): void;
+}
+
+/** Which owners a create may choose. The two presets exclude each other. */
+type DeviceGroupFormOwnerProps =
+  | {
+      /**
+       * Create only an organization group: no partner-wide choice. A target picker
+       * sets it because the group it switches to must be one it accepts.
+       */
+      organizationOnly?: boolean;
+      /** Create the group in this organization (no organization picker). Implies `organizationOnly`. */
+      ownerOrgId?: string;
+      partnerOnly?: false;
+    }
+  | {
+      organizationOnly?: never;
+      ownerOrgId?: never;
+      /**
+       * Create only a partner-wide group: owner preset to the partner, no owner
+       * choice, no organization picker, dynamic type. The target picker of a
+       * partner-wide automation sets it.
+       */
+      partnerOnly: true;
+    };
+
+export type DeviceGroupFormDialogProps = DeviceGroupFormDialogBaseProps & DeviceGroupFormOwnerProps;
+
+type GroupFormState = {
+  name: string;
+  description: string;
+  type: GroupType;
+  deviceIds: string[];
+  filterConditions: FilterConditionGroup;
+};
+
+/** Mirrors `groupDescriptionField` in apps/api/src/routes/groups.ts. */
+export const GROUP_DESCRIPTION_MAX_LENGTH = 1000;
+
+/** The stated maximum lag of a time-relative rule (spec §4.8): the sweep runs every 15 minutes. */
+export const TIME_RELATIVE_LAG_MINUTES = 15;
+
+const EMPTY_FILTER: FilterConditionGroup = {
+  operator: "AND",
+  conditions: [{ field: "hostname", operator: "contains", value: "" }],
+};
+
+const MINUTES_PER_UNIT: Record<string, number> = { minutes: 1, hours: 60, days: 1440, weeks: 10080, months: 43200 };
+
+/**
+ * Whether the rule has a `withinLast` / `notWithinLast` window shorter than the
+ * time-relative lag, at any depth (the client side of the API's
+ * `filterHasTimeRelativeRule`, narrowed to windows the lag can hide).
+ */
+export function filterWindowShorterThanLag(filter: FilterConditionGroup | FilterCondition | null | undefined): boolean {
+  if (!filter || typeof filter !== "object") return false;
+  if ("conditions" in filter && Array.isArray(filter.conditions)) {
+    return filter.conditions.some((child) => filterWindowShorterThanLag(child));
+  }
+  const condition = filter as FilterCondition;
+  if (condition.operator !== "withinLast" && condition.operator !== "notWithinLast") return false;
+  const value = condition.value as { amount?: unknown; unit?: unknown } | null;
+  if (!value || typeof value.amount !== "number" || typeof value.unit !== "string") return false;
+  const perUnit = MINUTES_PER_UNIT[value.unit];
+  return perUnit !== undefined && value.amount * perUnit < TIME_RELATIVE_LAG_MINUTES;
+}
+
+function initialForm(
+  props: Pick<DeviceGroupFormDialogProps, "mode" | "group" | "initialFilter">,
+  owner: GroupOwnerScope,
+): GroupFormState {
+  const { group, initialFilter } = props;
+  if (props.mode === "edit" && group) {
+    // The filter is the authored representation. Legacy `rules` are only a
+    // seed for groups that predate the FilterBuilder and have no filter yet.
+    const filterConditions =
+      group.filterConditions ??
+      (group.rules && group.rules.length > 0 ? legacyRulesToFilterConditions(group.rules) : EMPTY_FILTER);
+    return {
+      name: group.name ?? "",
+      description: group.description ?? "",
+      type: owner === "partner" ? "dynamic" : group.type ?? "static",
+      // A dynamic group's members are the server's evaluation, not an authored
+      // list: the chooser starts empty if the user converts it to static.
+      deviceIds: group.type === "static" ? [...(group.deviceIds ?? group.devices?.map((d) => d.id) ?? [])] : [],
+      filterConditions,
+    };
+  }
+  return {
+    name: "",
+    description: "",
+    type: owner === "partner" || initialFilter ? "dynamic" : "static",
+    deviceIds: [],
+    filterConditions: initialFilter ?? EMPTY_FILTER,
+  };
+}
+
+const osLabels: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
+
+export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
+  const { open, mode, group, initialFilter, notSaved, onClose, onSaved, onChanged, ownerOrgId } = props;
+  const partnerOnly = props.partnerOnly === true;
+  const organizationOnly = !partnerOnly && Boolean(props.organizationOnly || ownerOrgId);
+  const { t } = useTranslation("devices");
+  const titleId = useId();
+  const partnerRefusedId = useId();
+  const filterFields = useDeviceFilterFields();
+  const { canCreatePartnerGroup } = usePartnerGroupCapabilities();
+  const { defaultOwnerScope } = useDefaultOwnerScope();
+  // All-orgs view injects no `?orgId=`, so a create needs an explicit owner org
+  // (the server would otherwise reject it with "orgId is required").
+  const fleetOwner = useFleetOrgOwner();
+  // A caller-pinned org is the owner: no picker, nothing left to choose.
+  const fleet = ownerOrgId
+    ? { ...fleetOwner, isFleetScope: false, needsOrgSelection: false, bodyOrgId: ownerOrgId }
+    : fleetOwner;
+
+  // A rule that names an organization or a device group cannot be partner-wide.
+  const partnerRefused = mode === "create" && partnerGroupFilterHasRefusedField(initialFilter ?? null);
+  const startOwner = (): GroupOwnerScope =>
+    mode === "edit" && group
+      ? group.ownerScope ?? "organization"
+      : partnerOnly
+        ? "partner"
+        : canCreatePartnerGroup && !partnerRefused && !organizationOnly ? defaultOwnerScope : "organization";
+
+  const [ownerScope, setOwnerScope] = useState<GroupOwnerScope>(startOwner);
+  const [form, setForm] = useState<GroupFormState>(() => initialForm(props, startOwner()));
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string>();
+  const [assignmentQuery, setAssignmentQuery] = useState("");
+  const [loadedDevices, setLoadedDevices] = useState<DeviceGroupFormDevice[]>([]);
+  // Membership on an existing static group is edited against the server's own
+  // answer, not the list payload: the diff on save issues DELETEs, so a stale
+  // baseline would drop rows the user never touched. `undefined` means "not
+  // loaded yet" and keeps the chooser disabled (#3615).
+  const [baselineDeviceIds, setBaselineDeviceIds] = useState<string[] | undefined>(mode === "create" ? [] : undefined);
+  const [membershipLoading, setMembershipLoading] = useState(false);
+  const [membershipError, setMembershipError] = useState<string>();
+  const membershipRequestId = useRef(0);
+
+  const isPartnerForm = mode === "edit" ? group?.ownerScope === "partner" : ownerScope === "partner";
+  const devices = props.devices ?? loadedDevices;
+
+  const {
+    preview: formPreview,
+    loading: formPreviewLoading,
+    error: formPreviewError,
+    refresh: formPreviewRefresh,
+  } = useFilterPreview(open && form.type === "dynamic" ? form.filterConditions : null, {
+    enabled: true,
+    // Same population membership evaluation materializes (#9933).
+    excludeDecommissioned: true,
+    allOrgs: isPartnerForm,
+    // Pin to the group's own org when editing (All-orgs view has no injected
+    // org, so a negated group filter would match every org's devices — #9262),
+    // or to the chosen owner org when creating.
+    orgId: isPartnerForm ? undefined :
+      (mode === "edit" ? group?.orgId : undefined) ?? (mode === "create" ? fleet.bodyOrgId : undefined),
+  });
+
+  /**
+   * Current membership straight from the server. The edit diff turns "absent
+   * from the selection" into a DELETE, so the baseline it diffs against has to
+   * be the authoritative one read at open time.
+   */
+  const fetchGroupMembership = useCallback(
+    async (groupId: string, options: { seedSelection?: boolean } = {}) => {
+      const seedSelection = options.seedSelection ?? true;
+      // Only the newest read may write state: a stale response for another
+      // group would otherwise become this group's baseline.
+      const requestId = ++membershipRequestId.current;
+      const isCurrent = () => membershipRequestId.current === requestId;
+      setMembershipLoading(seedSelection);
+      setMembershipError(undefined);
+      if (seedSelection) setBaselineDeviceIds(undefined);
+      try {
+        const response = await fetchWithAuth(`/device-groups/${groupId}/devices`);
+        if (!response.ok) throw new Error(t("deviceGroupsPage.failedToLoadGroupMembership"));
+        const body = await response.json();
+        const memberIds = asList<{ deviceId: string }>(body, "devices")
+          .map((member) => member.deviceId)
+          .filter((id): id is string => typeof id === "string");
+        if (!isCurrent()) return;
+        setBaselineDeviceIds(memberIds);
+        // A re-sync after a failed save keeps the user's unsaved picks.
+        if (seedSelection) setForm((prev) => ({ ...prev, deviceIds: memberIds }));
+      } catch (err) {
+        if (!isCurrent()) return;
+        setMembershipError(err instanceof Error ? err.message : t("deviceGroupsPage.failedToLoadGroupMembership"));
+      } finally {
+        if (isCurrent()) setMembershipLoading(false);
+      }
+    },
+    [t],
+  );
+
+  // Each open starts from the props: a fresh create, or the group as listed.
+  useEffect(() => {
+    if (!open) return;
+    const owner = startOwner();
+    setOwnerScope(owner);
+    setForm(initialForm({ mode, group, initialFilter }, owner));
+    setAssignmentQuery("");
+    setFormError(undefined);
+    setMembershipError(undefined);
+    if (mode === "create") {
+      // The fleet hook is per dialog instance; a prior pick would linger.
+      fleet.setOrgId("");
+      membershipRequestId.current++;
+      setBaselineDeviceIds([]);
+      setMembershipLoading(false);
+    } else if (group?.type === "static") {
+      void fetchGroupMembership(group.id);
+    } else {
+      membershipRequestId.current++;
+      setBaselineDeviceIds([]);
+      setMembershipLoading(false);
+    }
+    // Open edge only: the props are read as they are when the dialog opens.
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || props.devices) return;
+    let active = true;
+    void fetchWithAuth("/devices")
+      .then(async (response) => {
+        if (response.ok && active) setLoadedDevices(asList<DeviceGroupFormDevice>(await response.json(), "devices"));
+      })
+      // The chooser lists what loaded; an empty list says "no devices match".
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [open, props.devices]);
+
+  const siteNameById = useMemo(() => {
+    const names = new Map<string, string>();
+    props.sites?.forEach((site) => names.set(site.id, site.name));
+    return names;
+  }, [props.sites]);
+
+  const filteredAssignmentDevices = useMemo(() => {
+    const query = assignmentQuery.trim().toLowerCase();
+    if (!query) return devices;
+    return devices.filter((device) =>
+      String(device.hostname ?? "").toLowerCase().includes(query) ||
+      Boolean(device.tags?.some((tag) => String(tag ?? "").toLowerCase().includes(query))));
+  }, [assignmentQuery, devices]);
+
+  // The chooser is inert until the server's membership answer is in hand: an
+  // unloaded or failed baseline makes every diff on save a guess.
+  const membershipUnavailable =
+    mode === "edit" && form.type === "static" &&
+    (membershipLoading || baselineDeviceIds === undefined || Boolean(membershipError));
+
+  const showLagHint = form.type === "dynamic" && filterWindowShorterThanLag(form.filterConditions);
+
+  // A partner-only create cannot fall back to an organization group: a rule
+  // that names a field a partner-wide group refuses blocks Save until removed.
+  const partnerOnlyRefused = mode === "create" && partnerOnly && partnerGroupFilterHasRefusedField(form.filterConditions);
+
+  /**
+   * Membership is NOT part of the group's definition: adds go to
+   * `POST /:id/devices` in one call; removals are one
+   * `DELETE /:id/devices/:deviceId` each (no bulk-remove verb).
+   */
+  const applyMembershipChanges = async (groupId: string, change: { add: string[]; remove: string[] }) => {
+    const errorFallback = t("deviceGroupsPage.failedToUpdateGroupMembership");
+    if (change.add.length > 0) {
+      await runAction({
+        request: () => fetchWithAuth(`/device-groups/${groupId}/devices`, {
+          method: "POST",
+          body: JSON.stringify({ deviceIds: change.add }),
+        }),
+        errorFallback,
+      });
+    }
+    for (const deviceId of change.remove) {
+      await runAction({
+        request: () => fetchWithAuth(`/device-groups/${groupId}/devices/${deviceId}`, { method: "DELETE" }),
+        errorFallback,
+      });
+    }
+  };
+
+  const handleClose = () => {
+    if (submitting) return;
+    onClose();
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    // React bubbles a submit across the Dialog portal: rendered inside another
+    // <form>, saving the group would submit that form too.
+    event.stopPropagation();
+    const trimmedName = form.name.trim();
+    if (!trimmedName) {
+      setFormError(t("deviceGroupForm.nameRequired"));
+      return;
+    }
+    // A new group must land in one org; edits keep the group's existing owner.
+    if (mode === "create" && !isPartnerForm && fleet.needsOrgSelection) {
+      setFormError(t("common:layout.orgRequired.title"));
+      return;
+    }
+    if (isPartnerForm && partnerGroupFilterHasRefusedField(form.filterConditions)) {
+      setFormError(t("errors:PARTNER_GROUP_FILTER_UNSUPPORTED"));
+      return;
+    }
+    if (form.type === "dynamic") {
+      const hasValidCondition = form.filterConditions.conditions.some((c) =>
+        "conditions" in c ? true : c.value !== "" && c.value !== null && c.value !== undefined);
+      if (!hasValidCondition) {
+        setFormError(t("deviceGroupForm.conditionRequired"));
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    setFormError(undefined);
+    const errorFallback = t("deviceGroupsPage.failedToSaveDeviceGroup");
+    const isEdit = mode === "edit" && Boolean(group);
+    const isDynamic = isPartnerForm || form.type === "dynamic";
+    let groupSaved = false;
+    try {
+      // `filterConditions` is the only membership representation this form
+      // authors; it never sends legacy `rules` (the server evaluates only the
+      // filter, routes/groups.ts).
+      const payload: Record<string, unknown> = { name: trimmedName };
+      // A create carries the concrete owner org in the body (the focused org,
+      // or the fleet picker's choice); edits never move a group between orgs.
+      if (!isEdit && isPartnerForm) payload.ownerScope = "partner";
+      if (!isEdit && !isPartnerForm && fleet.bodyOrgId) payload.orgId = fleet.bodyOrgId;
+      const description = form.description.trim();
+      if (!isEdit) {
+        if (description) payload.description = description;
+      } else if (description !== (group?.description ?? "").trim()) {
+        // Sent only when changed; `null` clears it.
+        payload.description = description || null;
+      }
+      payload.type = isPartnerForm ? "dynamic" : form.type;
+
+      if (isDynamic) {
+        payload.filterConditions = form.filterConditions;
+      } else if (isEdit) {
+        // EDIT sends an explicit `null`: the update route reads `undefined` as
+        // "leave the filter alone", which would strand a stale filter on a
+        // group converted from dynamic to static (#3159).
+        payload.filterConditions = null;
+      } else {
+        // Devices are only meaningful for a static group; the create route
+        // rejects a non-empty list on a dynamic one.
+        payload.deviceIds = form.deviceIds;
+      }
+
+      const saved = await runAction<{ data?: DeviceGroupFormGroup }>({
+        request: () => fetchWithAuth(isEdit ? `/device-groups/${group!.id}` : "/device-groups", {
+          // The update route is PATCH /:id (#3554); create is POST.
+          method: isEdit ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        }),
+        errorFallback,
+      });
+      groupSaved = true;
+
+      // Membership rides its own endpoints, and only on edit — create carried
+      // `deviceIds` in the POST body. The definition is saved first so a
+      // dynamic→static conversion is committed before the membership calls.
+      if (isEdit && !isDynamic) {
+        if (baselineDeviceIds === undefined) {
+          // Diffing against a guessed baseline is how a "Save" removes devices
+          // the user never deselected.
+          throw new Error(t("deviceGroupsPage.failedToLoadGroupMembership"));
+        }
+        const baseline = baselineDeviceIds;
+        const selected = form.deviceIds;
+        try {
+          await applyMembershipChanges(group!.id, {
+            add: selected.filter((id) => !baseline.includes(id)),
+            remove: baseline.filter((id) => !selected.includes(id)),
+          });
+        } catch (membershipErr) {
+          // Removals are one call per device, so a failure can leave the group
+          // half-applied. Re-read the baseline (keeping the user's picks): a
+          // retry against the pre-save baseline would re-DELETE a removed device.
+          await fetchGroupMembership(group!.id, { seedSelection: false });
+          throw membershipErr;
+        }
+      }
+
+      onSaved(saved?.data ?? { ...(group as DeviceGroupFormGroup), name: trimmedName });
+    } catch (err) {
+      if (groupSaved) onChanged?.();
+      // A 401 is the auth redirect's; runAction already toasted other
+      // ActionErrors, and the dialog keeps the reason beside the form.
+      if (err instanceof ActionError && err.status === 401) return;
+      setFormError(err instanceof Error ? err.message : errorFallback);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const osLabel = (device: DeviceGroupFormDevice) => {
+    const os = deviceOsType(device as Parameters<typeof deviceOsType>[0]);
+    return osLabels[os] ?? os;
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      title={mode === "create" ? t("deviceGroupsPage.createDeviceGroup") : t("deviceGroupsPage.editDeviceGroup")}
+      labelledBy={titleId}
+      maxWidth="3xl"
+      alignTop
+      dismissOnBackdrop={false}
+      className="my-8 p-6"
+    >
+      <div data-testid="device-group-form-dialog" className="relative">
+        <div className="pr-10">
+          <h2 id={titleId} className="text-lg font-semibold">
+            {mode === "create" ? t("deviceGroupsPage.createDeviceGroup") : t("deviceGroupsPage.editDeviceGroup")}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {mode === "create"
+              ? t("deviceGroupsPage.defineMembershipRulesOrManuallyAssign")
+              : t("deviceGroupsPage.updateTheGroupNameRulesAnd")}
+          </p>
+        </div>
+
+        <form className="mt-6 space-y-6" onSubmit={handleSubmit}>
+          {mode === "create" && canCreatePartnerGroup && !organizationOnly && !partnerOnly && (
+            <GroupOwnerScopeField
+              value={ownerScope}
+              onChange={(scope) => {
+                setOwnerScope(scope);
+                if (scope === "partner") setForm((prev) => ({ ...prev, type: "dynamic" }));
+              }}
+              disabled={submitting}
+              partnerDisabledReason={partnerRefused ? t("deviceGroupForm.partnerRefusedReason") : undefined}
+            />
+          )}
+          {mode === "create" && !isPartnerForm && fleet.isFleetScope && (
+            <div>
+              <label className="text-sm font-medium">{t("common:labels.organization")}</label>
+              <select
+                data-testid="group-form-owner-org"
+                value={fleet.orgId}
+                onChange={(event) => fleet.setOrgId(event.target.value)}
+                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              >
+                <option value="" disabled>{t("common:layout.org.noSelection")}</option>
+                {fleet.organizations.map((org) => (
+                  <option key={org.id} value={org.id}>{org.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div>
+            <label className="text-sm font-medium">{t("deviceGroupsPage.groupName")}</label>
+            <input
+              type="text"
+              data-testid="group-name-input"
+              value={form.name}
+              onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              placeholder={t("deviceGroupsPage.eGProductionLinux")}
+            />
+          </div>
+          <div>
+            <label className="text-sm font-medium" htmlFor={`${titleId}-description`}>
+              {t("deviceGroupForm.description")}
+            </label>
+            <textarea
+              id={`${titleId}-description`}
+              data-testid="group-description-input"
+              value={form.description}
+              maxLength={GROUP_DESCRIPTION_MAX_LENGTH}
+              rows={2}
+              onChange={(event) => setForm((prev) => ({ ...prev, description: event.target.value }))}
+              className="mt-2 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          {isPartnerForm ? (
+            <p className="text-sm text-muted-foreground">{t("deviceGroupsPage.partnerDynamicType")}</p>
+          ) : (
+            <div>
+              <label className="text-sm font-medium">{t("deviceGroupsPage.groupType")}</label>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {(["static", "dynamic"] as const).map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    aria-pressed={form.type === type}
+                    onClick={() => setForm((prev) => ({
+                      ...prev,
+                      type,
+                      filterConditions: type === "dynamic" && prev.filterConditions.conditions.length === 0
+                        ? EMPTY_FILTER
+                        : prev.filterConditions,
+                    }))}
+                    className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition ${
+                      form.type === type ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"
+                    }`}
+                  >
+                    {type === "static" ? t("deviceGroupsPage.static") : t("deviceGroupsPage.dynamic")}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {form.type === "dynamic" ? (
+            <div className="rounded-md border bg-muted/20 p-4 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold">{t("deviceGroupsPage.autoMembershipFilter")}</h3>
+                <p className="text-xs text-muted-foreground">
+                  {t("deviceGroupsPage.devicesMatchingTheseConditionsWillAutomatically")}
+                </p>
+              </div>
+              <FilterBuilder
+                value={form.filterConditions}
+                onChange={(conditions) => setForm((prev) => ({ ...prev, filterConditions: conditions }))}
+                filterFields={isPartnerForm ? partnerGroupFilterFields(filterFields) : filterFields}
+                showPreview={false}
+              />
+              {showLagHint && (
+                <p data-testid="group-rule-lag-hint" className="text-xs text-muted-foreground">
+                  {t("deviceGroupForm.lagHint", { minutes: TIME_RELATIVE_LAG_MINUTES })}
+                </p>
+              )}
+              <FilterPreview
+                preview={formPreview}
+                loading={formPreviewLoading}
+                error={formPreviewError}
+                onRefresh={formPreviewRefresh}
+              />
+            </div>
+          ) : (
+            // Static membership is editable on create AND edit: create carries
+            // `deviceIds` in the POST body; edit diffs the selection against
+            // the server's current membership (#3615).
+            <div className="rounded-md border bg-muted/20 p-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold">{t("deviceGroupsPage.manualDeviceAssignment")}</h3>
+                  <p className="text-xs text-muted-foreground">{t("deviceGroupsPage.selectDevicesThatShouldBelongTo")}</p>
+                </div>
+                <span className="text-xs text-muted-foreground">
+                  {form.deviceIds.length} {t("deviceGroupsPage.selected")}
+                </span>
+              </div>
+              <div className="mt-3">
+                <input
+                  type="search"
+                  value={assignmentQuery}
+                  onChange={(event) => setAssignmentQuery(event.target.value)}
+                  placeholder={t("deviceGroupsPage.searchDevicesByHostnameOrTag")}
+                  disabled={membershipUnavailable}
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                />
+              </div>
+              <div className="mt-3 max-h-56 overflow-y-auto space-y-2">
+                {membershipLoading ? (
+                  <p className="text-xs text-muted-foreground">{t("deviceGroupsPage.loadingGroupMembership")}</p>
+                ) : membershipError ? (
+                  <p className="text-xs text-destructive">{membershipError}</p>
+                ) : filteredAssignmentDevices.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{t("deviceGroupsPage.noDevicesMatchYourSearch")}</p>
+                ) : (
+                  filteredAssignmentDevices.map((device) => (
+                    <label
+                      key={device.id}
+                      className="flex items-center gap-3 rounded-md border bg-background px-3 py-2 text-xs transition hover:bg-muted/40"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.deviceIds.includes(device.id)}
+                        disabled={membershipUnavailable}
+                        onChange={(event) => {
+                          const isChecked = event.target.checked;
+                          setForm((prev) => {
+                            const nextIds = new Set(prev.deviceIds);
+                            if (isChecked) nextIds.add(device.id);
+                            else nextIds.delete(device.id);
+                            return { ...prev, deviceIds: Array.from(nextIds) };
+                          });
+                        }}
+                        className="h-4 w-4 rounded border-muted text-primary focus:ring-primary"
+                      />
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-foreground">{device.hostname}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {osLabel(device)} ·{" "}
+                          {device.siteName ?? (device.siteId ? (siteNameById.get(device.siteId) ?? "") : "")}
+                        </p>
+                      </div>
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {notSaved && notSaved.length > 0 && (
+            <div data-testid="group-form-not-saved" className="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+              <p className="font-medium text-foreground">{t("deviceGroupForm.notSavedTitle")}</p>
+              <ul className="mt-1 list-disc pl-4">
+                {notSaved.map((label) => <li key={label}>{label}</li>)}
+              </ul>
+            </div>
+          )}
+
+          {partnerOnlyRefused && (
+            <p id={partnerRefusedId} data-testid="group-form-partner-refused" className="text-sm text-warning-ink">
+              {t("deviceGroupForm.partnerRefusedReason")}
+            </p>
+          )}
+
+          {formError && (
+            <div role="alert" data-testid="group-form-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
+            </div>
+          )}
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              {t("deviceGroupsPage.cancel")}
+            </button>
+            <button
+              type="submit"
+              data-testid="group-form-submit"
+              disabled={submitting || membershipUnavailable || partnerOnlyRefused || (mode === "create" && !isPartnerForm && fleet.needsOrgSelection)}
+              aria-describedby={partnerOnlyRefused ? partnerRefusedId : undefined}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting
+                ? mode === "create" ? t("deviceGroupsPage.creating") : t("deviceGroupsPage.saving")
+                : mode === "create" ? t("deviceGroupsPage.createGroup2") : t("deviceGroupsPage.saveChanges")}
+            </button>
+          </div>
+        </form>
+        {/* After the form in DOM order so the Dialog's first focus lands on the
+            first field; shown at the top right. */}
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label={t("common:actions.close")}
+          className="absolute right-0 top-0 rounded-md p-2 text-muted-foreground transition hover:bg-muted"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    </Dialog>
+  );
+}

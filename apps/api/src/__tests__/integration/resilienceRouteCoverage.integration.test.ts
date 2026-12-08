@@ -2,7 +2,7 @@ import './setup';
 
 import { Hono } from 'hono';
 import { and, count, eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import {
@@ -317,6 +317,15 @@ function deniedRouteCases(f: Fixture): MountedRouteCase[] {
     { name: 'BMR recovery reissue code', method: 'POST', path: `/bmr/recoveries/${f.recoveryB}/reissue-code` },
   ];
 }
+
+// Instant boot and the Hyper-V engine of restore-as-VM are hidden features (feature maturity
+// registry); these cases preview them so they keep testing site authorization.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('mounted recovery route site authorization against real PostgreSQL', () => {
   beforeEach(() => {

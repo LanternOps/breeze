@@ -447,6 +447,7 @@ export async function suspendAgentToken(
  * been released (see routes/agents/heartbeat.ts).
  */
 const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
+  'assist-credentials',
   'heartbeat',
   'reliability',
   'commands',
@@ -480,6 +481,7 @@ const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
  * handler now opens its own org-scoped context after the limiter decides.
  */
 const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
+  ['assist-credentials', 'revoke'],
   ['pam', 'reconciliation-bindings'],
   // #9517: the elevation-unable report runs its per-device rate limit (a Redis
   // round-trip) before opening its own org-scoped context, and expires the
@@ -496,6 +498,7 @@ const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [strin
   // run inside the request-long org transaction (#1105); its DB read is one
   // short system context keyed by the authenticated device's org.
   ['prompt-identity', 'logo'],
+  ['prompt-identity', 'tray-icon'],
   // #8318 T1: TPM attestation. The challenge runs a per-device rate limit
   // and stores the challenge in Redis; the completion consumes it (GETDEL)
   // before opening its own short org-scoped transaction for the baseline and

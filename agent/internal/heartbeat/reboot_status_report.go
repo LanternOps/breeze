@@ -57,8 +57,13 @@ const lastUserActionMaxAge = 24 * time.Hour
 // Returns nil when nothing is scheduled, which the caller marshals as an
 // explicit JSON null rather than omitting — null is how the server learns a
 // restart was cancelled or has already fired. See HeartbeatPayload.RebootStatus.
+//
+// A restart already handed to the OS (OSCountdownArmed) is still reported
+// until the machine goes down (#12796): Restart now hands the OS its
+// countdown at once, and reporting null from that moment dropped the
+// decision, so no device.reboot.user_restart_now row was ever written.
 func buildRebootStatusReport(state patching.RebootState) *RebootStatusReport {
-	if !state.RebootScheduled || state.ScheduledAt.IsZero() {
+	if (!state.RebootScheduled && !state.OSCountdownArmed) || state.ScheduledAt.IsZero() {
 		return nil
 	}
 

@@ -2,6 +2,7 @@ import { ERROR_CODES } from '@breeze/shared';
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deviceGroupMemberships, deviceGroups, organizations } from '../db/schema';
+import { PG_UUID_REGEX } from '../utils/uuid';
 
 /** Partner-owned definitions have no owning organization. */
 export function isPartnerOwnedGroup(g: { orgId: string | null }): boolean {
@@ -71,11 +72,71 @@ export async function findPartnerOwnedGroupIds(ids: readonly string[]): Promise<
   return [...new Set(rows.map((row) => row.id))];
 }
 
+/**
+ * Which of `ids` name a partner-owned group of `partnerId`, ignoring unknown
+ * ids, repeats and every other partner's groups.
+ *
+ * For readers that act for one organization with no caller to pin the lookup
+ * to: the saved-filter conversion job (system scope, where the unpinned
+ * lookup above would see every partner) and its classification read. The
+ * caller passes the organization's own partner, read from that organization's
+ * row. A request-scoped caller reads in system scope pinned to that partner,
+ * as the lookup above does.
+ *
+ * A value that is not a UUID names no group (a group NAME saved into a rule,
+ * #8760; the filter engine drops it the same way), so it is dropped here
+ * instead of raising 22P02 against the uuid column.
+ */
+export async function findPartnerOwnedGroupIdsOfPartner(ids: readonly string[], partnerId: string): Promise<string[]> {
+  const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
+  if (uniqueIds.length === 0) return [];
+  const ctx = getCurrentDbAccessContext();
+  if (!ctx) throw new Error('Group filter reference validation requires a database access context');
+  const read = () => db.select({ id: deviceGroups.id }).from(deviceGroups)
+    .where(and(inArray(deviceGroups.id, uniqueIds), isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, partnerId)));
+  const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
+  return [...new Set(rows.map((row) => row.id))];
+}
+
+/**
+ * Which of `ids` any device group holds, whatever its owner.
+ *
+ * UNSCOPED: the read runs in system scope across ALL owners (every
+ * organization and every partner), whatever the caller's scope, and returns
+ * existence only (no row data; values that are not UUIDs are never taken).
+ *
+ * Give it ONLY server-generated ids, never an id taken from a request. With
+ * caller-chosen ids it would tell the caller whether a device group exists in
+ * another tenant. Its callers pass saved filter ids, which the server
+ * generates: the saved-filter conversion's id check (`checkConvertedOrgGroup`,
+ * in the job's system scope) and the unconverted list (a request, which
+ * reaches it as it reaches `findPartnerOwnedGroupIdsOfPartner` above), so the
+ * list, the report and the conversion agree on an id another organization
+ * holds.
+ */
+export async function deviceGroupIdsTakenByAnyOwner(ids: readonly string[]): Promise<Set<string>> {
+  const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
+  if (uniqueIds.length === 0) return new Set();
+  const ctx = getCurrentDbAccessContext();
+  if (!ctx) throw new Error('Device group id check requires a database access context');
+  const read = () => db.select({ id: deviceGroups.id }).from(deviceGroups).where(inArray(deviceGroups.id, uniqueIds));
+  const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
+ * The one sentence every target surface answers with when it refuses a
+ * partner-wide group. It does not list the surfaces that accept them: that
+ * list grows (configuration policies, partner-wide automations, fleet-scope
+ * script runs) and a sentence that names it goes stale.
+ */
+export const PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE = 'Partner-wide device groups cannot be used as a target here';
+
 export function partnerGroupTargetRefusal(ids: string[]): {
   error: string; code: 'PARTNER_GROUP_TARGET_UNSUPPORTED'; groupIds: string[];
 } {
   return {
-    error: `Partner-wide device groups can only be targeted by partner configuration policies (${ids.join(', ')})`,
+    error: `${PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE} (${ids.join(', ')})`,
     code: ERROR_CODES.PARTNER_GROUP_TARGET_UNSUPPORTED,
     groupIds: ids,
   };

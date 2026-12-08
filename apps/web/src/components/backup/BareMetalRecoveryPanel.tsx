@@ -281,7 +281,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   return (
     <div className="space-y-4 rounded-lg border p-4" data-testid="bare-metal-recovery-panel">
       <div>
-        <h3 className="text-sm font-semibold">{t('bareMetalRecovery.title')}</h3>
+        <h3 className="text-sm font-semibold">
+          {t('bareMetalRecovery.title')}
+        </h3>
         <p className="text-xs text-muted-foreground">{t('bareMetalRecovery.description')}</p>
       </div>
 

@@ -53,6 +53,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/onedrivehelper"
 	"github.com/breeze-rmm/agent/internal/pamdecline"
 	"github.com/breeze-rmm/agent/internal/pamlifetime"
+	"github.com/breeze-rmm/agent/internal/parked"
 	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/peripheral"
 	"github.com/breeze-rmm/agent/internal/privilege"
@@ -183,6 +184,11 @@ type HeartbeatPayload struct {
 	// installed helper reports, under the same rules.
 	BackupIntegrityProtocolVersion *int `json:"backupIntegrityProtocolVersion"`
 	BackupWriteProtocolVersion     *int `json:"backupWriteProtocolVersion"`
+	// BackupHypervCheckpointProtocolVersion is the installed helper's Hyper-V
+	// checkpoint capability (#13125 W06), under the same rules: a number when
+	// the helper answered (absent in an older helper's answer = 0), null
+	// when the probe got no answer. A server that predates it strips the key.
+	BackupHypervCheckpointProtocolVersion *int `json:"backupHypervCheckpointProtocolVersion"`
 	// ServerURL is the control-plane base URL this heartbeat is POSTed to
 	// (#2288). Set per-attempt in postHeartbeat, so a backup probe reports
 	// the backup URL and the device row shows real fleet position.
@@ -359,14 +365,22 @@ type SecurityCapabilities struct {
 	RebindProtocolVersion int `json:"rebindProtocolVersion,omitempty"`
 	// PromptIdentityProtocolVersion (#10190 W03) declares that this build
 	// caches HeartbeatResponse.PromptIdentity and fetches its logo from
-	// /agents/:id/prompt-identity/logo. The API sends the block only to a
-	// beat declaring exactly 1.
+	// /agents/:id/prompt-identity/logo. Keep the base claim at 1 for older APIs.
 	PromptIdentityProtocolVersion int `json:"promptIdentityProtocolVersion,omitempty"`
+	PromptIdentitySupportVersion  int `json:"promptIdentitySupportVersion,omitempty"`
+	PromptIdentityTrayIconVersion int `json:"promptIdentityTrayIconVersion,omitempty"`
 	// PamUserNotifyProtocolVersion (#8928) declares that this build claims
 	// pam_request_notify and shows the end-user PAM outcome notices. Windows
 	// builds only (PAM interception is Windows-only); the API normalizes any
 	// value other than 1 to 0 and never dispatches the command to 0.
 	PamUserNotifyProtocolVersion int `json:"pamUserNotifyProtocolVersion,omitempty"`
+	// AssistPrincipalProtocolVersion (#13240 W04) declares that this agent
+	// mints per-person Assist credentials and that the INSTALLED Assist build
+	// can hold one (principal_tokens.go). Runtime, not compiled: it is 1 only
+	// with an Assist build at or above minPrincipalCapableAssistVersion.
+	AssistPrincipalProtocolVersion int `json:"assistPrincipalProtocolVersion"`
+	// AssistRevisionsProtocolVersion advertises owner-scoped revision delivery.
+	AssistRevisionsProtocolVersion int `json:"assistRevisionsProtocolVersion,omitempty"`
 }
 
 type PamReconciliationStatus struct {
@@ -387,6 +401,10 @@ type DesktopAccessState struct {
 }
 
 type HeartbeatResponse struct {
+	// Parked is true on the minimal beat the server returns while the device
+	// waits in its partner's holding area (#8318 D-1a). The full beat never
+	// carries it, so its absence on a successful beat means assigned.
+	Parked                bool                    `json:"parked,omitempty"`
 	Containment           *ContainmentDesired     `json:"containment"`
 	NetworkContextReceipt *networkcontext.Receipt `json:"networkContextReceipt,omitempty"`
 	Commands              []Command               `json:"commands"`
@@ -428,6 +446,11 @@ type HeartbeatResponse struct {
 	// malformed block never fails the rest of the response; absent = keep
 	// the last-known identity. See prompt_identity.go.
 	PromptIdentity json.RawMessage `json:"promptIdentity,omitempty"`
+	// AssistIdentity (#13240 W04) says whether this device may mint
+	// per-person Assist credentials now; absent = do not mint. Sent only to
+	// an agent claiming assistPrincipalProtocolVersion 1.
+	AssistIdentity  *AssistIdentityDirective `json:"assistIdentity,omitempty"`
+	AssistRevisions json.RawMessage          `json:"assistRevisions,omitempty"`
 }
 
 type HelperSettings struct {
@@ -443,6 +466,11 @@ type HelperSettings struct {
 	// Branding is the partner/organization runtime branding decision (OD3);
 	// nil = not sent (older server), the Agent keeps its last-known branding.
 	Branding *helper.BrandingDecision `json:"branding,omitempty"`
+	// Breeze Assist fields (#13240); absent from an older server.
+	AssistantEnabled *bool               `json:"assistantEnabled,omitempty"`
+	FirstTab         string              `json:"firstTab,omitempty"`
+	FirstRunNotice   bool                `json:"firstRunNotice,omitempty"`
+	CustomLinks      []helper.CustomLink `json:"customLinks,omitempty"`
 }
 
 type Command struct {
@@ -655,9 +683,10 @@ type Heartbeat struct {
 	promptHost         *prompthost.Host // on-device prompts (#10190); W04 registers notice.info (live only where the server enables it)
 	// MSP identity cache and the prompt list it purges on a scope change
 	// (#10190 W03); see prompt_identity.go.
-	promptIdentity  *promptidentity.Store
-	promptListStore *inbox.Store
-	promptLogoState promptLogoFetchState
+	promptIdentity      *promptidentity.Store
+	promptListStore     *inbox.Store
+	promptLogoState     promptAssetFetchState
+	promptTrayIconState promptAssetFetchState
 	// tccNotices tracks the macOS permission notice per user (#10190 W04);
 	// see notices.go.
 	tccNotices      tccNoticeState
@@ -999,6 +1028,9 @@ type Heartbeat struct {
 	// Helper chat enabled flag from org settings
 	helperEnabled atomic.Bool
 	helperMgr     *helper.Manager
+	// principalTokens mints per-person Assist credentials (principal_tokens.go);
+	// nil without a session broker.
+	principalTokens *principalTokenManager
 
 	// retainStreaks counts consecutive beats each feature was retained
 	// (HeartbeatResponse.RetainState, #8258); see retain_state.go.
@@ -1348,6 +1380,18 @@ type Heartbeat struct {
 	backupPrefetchFailureCount int
 
 	hbConsecutiveFailures int // guarded by h.mu
+
+	// parkedState is whether the device waits in its partner's holding area
+	// (#8318 D-1a, parked_mode.go). Nil-safe: nil is never parked.
+	parkedState *parked.State
+	// parkedSelfRenewAt is the UnixNano of the last self-initiated renewal
+	// started while parked (parkedSelfRenewAllowed).
+	parkedSelfRenewAt atomic.Int64
+	// parkedResumePending and parkedResumeRanAt are, per resume send, whether
+	// a task for it is waiting out the stagger and when one last ran
+	// (resumeAfterParked, parkedResumeMinInterval). Guarded by h.mu.
+	parkedResumePending map[string]bool
+	parkedResumeRanAt   map[string]time.Time
 }
 
 type rollbackController interface {
@@ -1393,6 +1437,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		config:        cfg,
 		secureToken:   secToken,
 		client:        httpClient,
+		parkedState:   parked.New(),
 		stopChan:      make(chan struct{}),
 		pamUnableStop: make(chan struct{}),
 		// Memory-only until SetStatePath gives it a file.
@@ -1595,7 +1640,12 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		// (#12117); always false until that backend ships.
 		h.sessionBroker.SetLinuxWaylandCaptureAuthorized(
 			linuxWaylandCaptureAuthorizer(runtime.GOOS, cfg, desktop.WaylandBackendCompiled))
-		h.sessionBroker.SetSessionClosedHandler(h.handleHelperSessionClosed)
+		h.sessionBroker.SetAssistAccountsPath(filepath.Join(config.GetDataDir(), sessionbroker.AssistAccountsFileName))
+		h.principalTokens = h.newHeartbeatPrincipalTokens()
+		h.sessionBroker.SetSessionClosedHandler(func(session *sessionbroker.Session) {
+			h.handleHelperSessionClosed(session)
+			h.principalTokens.sessionClosed(session)
+		})
 		h.sessionBroker.SetSessionAuthenticatedHandler(h.handleHelperSessionAuthenticated)
 		h.startPromptHost(config.GetDataDir())
 		// Retain the helper-scoped token so connect-time pushes have it even after
@@ -1710,6 +1760,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	h.tunnelMgr.CleanupOrphanedVNC()
 	h.initializeRollbackController()
 	h.initializeContainment(config.GetDataDir())
+	h.parkedState.SetObserver(h.onParkedTransition)
 
 	return h
 }
@@ -2507,6 +2558,12 @@ func (h *Heartbeat) Start() {
 	// (service_windows.go) for instant notification; the lifecycle manager
 	// also runs a slow reconcile tick as a safety net for helper crashes
 	// and early-boot edge cases.
+	// #13358 — Linux: record signed-in users' helpers still running the
+	// binary a self-update replaced, before the broker listens (they would be
+	// refused and exit), then move them onto the new one. A no-op elsewhere.
+	if h.sessionBroker != nil {
+		sessionbroker.StartStaleUserHelperRelaunch(h.stopChan)
+	}
 	var lifecycle *sessionbroker.HelperLifecycleManager
 	if h.scmSessionCh != nil && h.sessionBroker != nil {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -2670,6 +2727,13 @@ func (h *Heartbeat) Start() {
 				continue
 			}
 			h.sendHeartbeatWithWatchdog()
+			// #8318 D-1a: while the device waits for assignment every route
+			// below is refused; schedule nothing and stamp no cadence gate,
+			// so all of them are due the moment it is assigned
+			// (parked_mode.go).
+			if h.isParked() {
+				continue
+			}
 			now := time.Now()
 			patchRouteReady := h.loopReady("PUT", h.agentRouteURL("patches/pending")) // W09: before the claim; outside h.mu
 			// Send inventory every 15 minutes
@@ -2863,6 +2927,10 @@ func (h *Heartbeat) Stop() {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 
+		if h.principalTokens != nil {
+			h.principalTokens.shutdown(ctx)
+		}
+
 		// Linux desktop helpers (#12117) are stopped first and synchronously
 		// (bounded to 5 s): every unit is collected and every hosted desktop
 		// session reported ended while the broker and the API link are still
@@ -2955,7 +3023,12 @@ func (h *Heartbeat) sendMonitoringResults(results []monitoring.CheckResult) {
 	url := h.monitoringResultsURL()
 	if !h.loopReady("PUT", url) {
 		// Point-in-time results: a deferred cycle drops them, as a shed would.
-		log.Info("monitoring results dropped: route deferred by server Retry-After", "count", len(results))
+		// While parked every cycle is refused: Debug, so parking logs once.
+		logAt := log.Info
+		if h.isParked() {
+			logAt = log.Debug
+		}
+		logAt("monitoring results dropped: "+h.loopRefusalReason(), "count", len(results))
 		return
 	}
 	headers := http.Header{
@@ -2988,6 +3061,11 @@ func (h *Heartbeat) sendMonitoringResults(results []monitoring.CheckResult) {
 //   - hardware / patch:   daily (or configured), dispatched from the tick gate
 //   - security / sessions: every 5 minutes, dispatched from their own tick gates
 func (h *Heartbeat) sendInventory() {
+	if h.isParked() {
+		// Refused while parked; nothing is collected. Re-run on assignment.
+		log.Debug("inventory skipped: device awaiting assignment")
+		return
+	}
 	fns := []func(){
 		h.sendSoftwareInventory,
 		h.sendDiskInventory,
@@ -3025,7 +3103,7 @@ func (h *Heartbeat) authHeader() string {
 func (h *Heartbeat) sendInventoryData(endpoint string, payload any, label string) error {
 	url := fmt.Sprintf("%s/api/v1/agents/%s/%s", h.serverURL(), h.config.AgentID, endpoint)
 	if !h.loopReady("PUT", url) {
-		return ErrDeferred
+		return h.deferredErr()
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -3076,6 +3154,8 @@ func (h *Heartbeat) sendInventoryData(endpoint string, payload any, label string
 		}
 		log.Debug("inventory sent", "label", label)
 		return nil
+	} else if h.noteParkedRefusal(resp) {
+		log.Debug("inventory send refused: device awaiting assignment", "label", label)
 	} else {
 		log.Warn("inventory send failed", "label", label, "status", resp.StatusCode)
 	}
@@ -3271,6 +3351,8 @@ func (h *Heartbeat) sendProcessSample() {
 
 	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
 		log.Debug("process sample sent", "count", len(entries))
+	} else if h.noteParkedRefusal(resp) {
+		log.Debug("process sample refused: device awaiting assignment")
 	} else {
 		log.Warn("process sample send failed", "status", resp.StatusCode)
 	}
@@ -3285,7 +3367,7 @@ func (h *Heartbeat) submitPeripheralEvents(events []peripheral.PeripheralEvent) 
 
 	url := fmt.Sprintf("%s/api/v1/agents/%s/peripherals/events", h.serverURL(), h.config.AgentID)
 	if !h.loopReady("PUT", url) {
-		return ErrDeferred
+		return h.deferredErr()
 	}
 	headers := http.Header{
 		"Content-Type":  {"application/json"},
@@ -3312,6 +3394,14 @@ func (h *Heartbeat) sendHardwareInventory() {
 	// Launched as a bare goroutine; without this a panic takes down the process.
 	defer observability.Recoverer("heartbeat.hardwareInventory")
 
+	if h.isParked() {
+		// The hardware route is refused while parked and re-run on
+		// assignment, but TPM attestation is on the parked allow-list: a
+		// parked reattach source must still be able to prove its key.
+		log.Debug("hardware inventory skipped: device awaiting assignment")
+		h.maybeAttestTPM(h.tpmAvailability())
+		return
+	}
 	collectHW := h.hardwareCollectFn
 	if collectHW == nil {
 		collectHW = h.hardwareCol.CollectHardware
@@ -4303,6 +4393,12 @@ func (h *Heartbeat) sendPatchInventory() {
 	// Launched as a bare goroutine; without this a panic takes down the process.
 	defer observability.Recoverer("heartbeat.patchInventory")
 
+	if h.isParked() {
+		// Refused while parked: no scan, no failed-send retry. Re-run on
+		// assignment.
+		log.Debug("patch inventory skipped: device awaiting assignment")
+		return
+	}
 	pendingItems, installedItems, coveredSources, err := h.collectPatchInventory()
 	if err != nil {
 		log.Warn("patch inventory collection warning", "error", err.Error())
@@ -4497,7 +4593,7 @@ func (h *Heartbeat) collectPatchInventory() ([]map[string]any, []map[string]any,
 		}
 
 		if scanErr != nil && installedErr != nil {
-			return pendingItems, installedItems, coveredSources, fmt.Errorf("patch scan failed: %v; installed scan failed: %v", scanErr, installedErr)
+			return pendingItems, installedItems, coveredSources, fmt.Errorf("patch scan failed: %w; installed scan failed: %w", scanErr, installedErr)
 		}
 		if scanErr != nil {
 			return pendingItems, installedItems, coveredSources, scanErr
@@ -5077,7 +5173,9 @@ func (h *Heartbeat) sendBootPerformance(metrics *collectors.BootPerformanceMetri
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+	if h.noteParkedRefusal(resp) {
+		log.Debug("boot performance refused: device awaiting assignment")
+	} else if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		log.Warn("boot performance upload returned non-success",
 			"status", resp.StatusCode,
@@ -5131,6 +5229,10 @@ func (h *Heartbeat) sendReliabilityMetrics(sentAt time.Time) {
 	}
 	defer resp.Body.Close()
 
+	if h.noteParkedRefusal(resp) {
+		log.Debug("reliability metrics refused: device awaiting assignment")
+		return
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		log.Warn("reliability metrics upload returned non-success",
@@ -5967,6 +6069,14 @@ func (h *Heartbeat) postHeartbeat(baseURL string, payload *HeartbeatPayload) boo
 // the control plane that actually issued them.
 func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (*HeartbeatResponse, bool) {
 	payload.ServerURL = baseURL
+	// A backup probe may reuse a payload. Recheck the installed build on every POST.
+	caps := &payload.SecurityCapabilities
+	caps.AssistPrincipalProtocolVersion = 0
+	caps.AssistRevisionsProtocolVersion = 0
+	if h.principalTokens != nil && h.principalTokens.capable() {
+		caps.AssistPrincipalProtocolVersion = assistPrincipalProtocolCurrent
+		caps.AssistRevisionsProtocolVersion = 1
+	}
 	// Fresh per POST: the backup probe reuses the primary's payload and must
 	// carry the episode the primary's failure just started (#8868).
 	sentBlock := h.blocks.Report()
@@ -6029,10 +6139,20 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		// Decommissioned / quarantined / tenant-inactive. Not counted by the
-		// auth monitor (unchanged), but it is still "running, rejected by the
-		// server", which a watchdog restart cannot fix (#2796).
+		// Decommissioned / quarantined / tenant-inactive. It is "running,
+		// rejected by the server", which a watchdog restart cannot fix (#2796).
 		h.noteAuthRejectedLiveness()
+		// #12714: a removed device whose uninstall drain is over gets this
+		// refusal on every request, for good, unless it is restored. Count it
+		// like a 401 so the shared auth monitor backs the agent off (to one
+		// request per 30 minutes) instead of letting it call at full cadence
+		// forever; a restore heals on the next backoff-gated retry. Other 403s
+		// stay uncounted, as before.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, decommissionedRefusalMaxBody))
+		if isDecommissionedRefusal(body) && h.authMon != nil {
+			log.Warn("heartbeat refused: device has been decommissioned", "server", baseURL)
+			h.authMon.RecordAuthFailure()
+		}
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -6251,12 +6371,22 @@ func (h *Heartbeat) acknowledgeRollbackObservation(id string) {
 }
 
 func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
+	// #8318 D-1a: a parked beat enters the parked state before anything this
+	// response triggers can call a refused route; a full beat leaves it after
+	// the response is applied, so the resumed sends see its configuration.
+	if response.Parked {
+		h.observeParkedBeat(true)
+	} else {
+		defer h.observeParkedBeat(false)
+	}
 	h.reconcileContainment(response.Containment)
 	// First: a scope change purges the old MSP's prompt list entries and
 	// replaces the identity before anything else in this response can create
 	// or replay a prompt (spec §3.6).
 	h.applyPromptIdentity(response)
 	h.applyPromptHostSettings(response)
+	h.applyAssistIdentity(response)
+	h.principalTokens.applyAssistRevisions(response.AssistRevisions)
 	h.ackNetworkContext(response.NetworkContextReceipt)
 	// Bare-metal recovery W04a: only clear the marker once the server has
 	// actually acked it — a failed/lost beat must resend it next time.
@@ -6731,6 +6861,10 @@ func (h *Heartbeat) maybeSelfInitiateCertRenewal() {
 	}
 
 	if !mtls.IsExpired(certExpires) && !mtls.ExpiresWithin(certExpires, selfInitiatedRenewalLeadTime) {
+		return
+	}
+	// #8318 D-1a: hourly, not every tick, while parked (parked_mode.go).
+	if !mtls.IsExpired(certExpires) && !h.parkedSelfRenewAllowed(time.Now()) {
 		return
 	}
 
@@ -7742,6 +7876,11 @@ func (h *Heartbeat) handleHelperSessionAuthenticated(session *sessionbroker.Sess
 	h.replayEndpointMessages(session)
 	h.replayChat(session)
 	h.announceRestoredRestart()
+	// Per-person credential (#13240 W04): its own eligibility and console
+	// rules live in principal_tokens.go and OwnerKeyForSession.
+	if h.principalTokens != nil {
+		h.principalTokens.sessionAuthenticated(session)
+	}
 	if session == nil || !shouldPushHelperToken(session.AllowedScopes) {
 		return
 	}
@@ -9541,6 +9680,8 @@ func compiledSecurityCapabilities() SecurityCapabilities {
 		RetainStateProtocolVersion:            retainStateProtocolVersion,
 		RebindProtocolVersion:                 rebindProtocolVersion,
 		PromptIdentityProtocolVersion:         promptidentity.ProtocolVersion,
+		PromptIdentitySupportVersion:          promptidentity.SupportVersion,
+		PromptIdentityTrayIconVersion:         promptidentity.TrayIconVersion,
 		PamUserNotifyProtocolVersion:          pamUserNotifyProtocolVersion(),
 	}
 	containmentCapabilities(&caps)

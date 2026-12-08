@@ -100,7 +100,13 @@ loadDotenv({ quiet: true });
 import './config/normalizeClaudeConfigDir';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { sql } from 'drizzle-orm';
-import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
+import {
+  AI_AGENTS_ENABLED,
+  abuseSignalsEnabled,
+  breezeRole,
+  eventDispatchMode,
+  wispActingInputsSummary,
+} from './config/env';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
 import { startPlatformModelSnapshotRefresher } from './services/aiModels/platformModels';
 import { partnerTrustMode } from './config/partnerTrustMode';
@@ -438,6 +444,9 @@ export async function bootWorker(): Promise<void> {
 
   const config = validateConfig();
   console.log(`[worker] Validated config: NODE_ENV=${config.NODE_ENV}`);
+  // Wisp autonomy ladder W03b (#12956, plan D13 / S1): the four inputs of
+  // wispActingAvailable, so each worker's effective acting settings are on record.
+  console.log('[worker][wisp] acting inputs', JSON.stringify(wispActingInputsSummary()));
 
   // Step 3 — slim health server FIRST, before any DB/Redis/extension work.
   const port = envInt('API_PORT', 3001);

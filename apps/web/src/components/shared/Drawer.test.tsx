@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
 import '../../lib/i18n';
 import { Drawer } from './Drawer';
 
@@ -162,5 +163,77 @@ describe('Drawer', () => {
       </Drawer>,
     );
     expect(screen.getByTestId('my-drawer-close')).not.toHaveAttribute('aria-disabled');
+  });
+
+  describe('open-time focus and headingRef (deterministic frames)', () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    /** Holds animation frames until the test flushes them. */
+    function holdFrames() {
+      const queue = new Map<number, FrameRequestCallback>();
+      let next = 1;
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queue.set(next, cb); return next++; });
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { queue.delete(id); });
+      return {
+        pending: () => queue.size,
+        flush: () => act(() => {
+          const cbs = [...queue.values()];
+          queue.clear();
+          cbs.forEach((cb) => cb(performance.now()));
+        }),
+      };
+    }
+
+    it('moves focus to the first body control when focus is outside the panel', () => {
+      const frames = holdFrames();
+      render(
+        <Drawer open onClose={() => {}} title="T" dataTestId="my-drawer">
+          <button type="button">first</button>
+          <button type="button">second</button>
+        </Drawer>,
+      );
+      expect(screen.getByTestId('my-drawer').contains(document.activeElement)).toBe(false);
+      expect(frames.pending()).toBe(1);
+      frames.flush();
+      expect(document.activeElement).toBe(screen.getByText('first'));
+    });
+
+    it('leaves focus alone when it is already inside the panel by the time the frame lands', () => {
+      const frames = holdFrames();
+      render(
+        <Drawer open onClose={() => {}} title="T" dataTestId="my-drawer">
+          <button type="button">first</button>
+          <button type="button">second</button>
+        </Drawer>,
+      );
+      screen.getByText('second').focus();
+      frames.flush();
+      expect(document.activeElement).toBe(screen.getByText('second'));
+    });
+
+    it('headingRef makes the heading programmatically focusable', () => {
+      holdFrames();
+      const ref = createRef<HTMLHeadingElement>();
+      render(
+        <Drawer open onClose={() => {}} title="Details" headingRef={ref}>
+          <p>body</p>
+        </Drawer>,
+      );
+      const heading = screen.getByRole('heading', { name: 'Details' });
+      expect(ref.current).toBe(heading);
+      expect(heading.getAttribute('tabindex')).toBe('-1');
+      ref.current!.focus();
+      expect(document.activeElement).toBe(heading);
+    });
+
+    it('a drawer without headingRef has no tabindex on its heading', () => {
+      holdFrames();
+      render(
+        <Drawer open onClose={() => {}} title="Details">
+          <p>body</p>
+        </Drawer>,
+      );
+      expect(screen.getByRole('heading', { name: 'Details' }).hasAttribute('tabindex')).toBe(false);
+    });
   });
 });

@@ -7,10 +7,18 @@
  * when NO link matches does the legacy organizations.settings.helper.enabled
  * flag apply; otherwise defaults (enabled: false).
  */
+import {
+  ASSIST_FIRST_TABS,
+  ASSIST_MAX_CUSTOM_LINKS,
+  assistCustomLinkSchema,
+  type AssistCustomLink,
+  type AssistFirstTab,
+} from '@breeze/shared';
+import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { hierarchyFor } from './deviceHierarchy';
 import { candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
-import { db } from '../db';
+import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
@@ -79,6 +87,34 @@ export interface HelperSettings {
   endpointMessaging?: { enabled: boolean; allowUserReply: boolean };
   /** Partner/organization runtime branding decision (Phase 2). Absent = no decision; the Agent keeps its last-known snapshot. */
   branding?: BrandingDecision;
+  /**
+   * Breeze Assist fields (#13240 W02). Always set when a policy decides;
+   * absent on the no-policy fallback and on entries cached before they
+   * existed, which the agent reads as the defaults below.
+   * `assistantEnabled` turns off the assistant feature only, never Assist.
+   */
+  assistantEnabled?: boolean;
+  firstTab?: AssistFirstTab;
+  firstRunNotice?: boolean;
+  customLinks?: AssistCustomLink[];
+}
+
+const ASSIST_DEFAULTS = {
+  assistantEnabled: true,
+  firstTab: 'home' as AssistFirstTab,
+  firstRunNotice: false,
+} as const;
+
+/** Only well-formed https links reach a device, at most ASSIST_MAX_CUSTOM_LINKS. */
+function customLinksFrom(raw: unknown): AssistCustomLink[] {
+  if (!Array.isArray(raw)) return [];
+  const links: AssistCustomLink[] = [];
+  for (const entry of raw) {
+    const parsed = assistCustomLinkSchema.safeParse(entry);
+    if (parsed.success) links.push(parsed.data);
+    if (links.length === ASSIST_MAX_CUSTOM_LINKS) break;
+  }
+  return links;
 }
 
 const HELPER_DEFAULTS: HelperSettings = {
@@ -130,6 +166,12 @@ export function helperSettingsFromRows(rows: readonly HelperRankRow[]): HelperSe
       enabled: (s.endpointMessaging as { enabled?: unknown } | null | undefined)?.enabled === true,
       allowUserReply: allowUserReplyFrom(s.endpointMessaging),
     },
+    assistantEnabled: typeof s.assistantEnabled === 'boolean' ? s.assistantEnabled : ASSIST_DEFAULTS.assistantEnabled,
+    firstTab: (ASSIST_FIRST_TABS as readonly unknown[]).includes(s.firstTab)
+      ? (s.firstTab as AssistFirstTab)
+      : ASSIST_DEFAULTS.firstTab,
+    firstRunNotice: typeof s.firstRunNotice === 'boolean' ? s.firstRunNotice : ASSIST_DEFAULTS.firstRunNotice,
+    customLinks: customLinksFrom(s.customLinks),
   };
 }
 
@@ -267,6 +309,8 @@ export interface HelperConfigUpdateOptions extends DevicePolicySetOpts {
    * sets it when its own hierarchy load failed; see PamConfigUpdateOptions).
    */
   skipCacheWrite?: boolean;
+  /** Apply a resolved disable to issuances. Defaults on when publishing settings. */
+  revokeOnDisable?: boolean;
 }
 
 /**
@@ -312,7 +356,20 @@ export async function buildHelperConfigUpdate(
     settings = { ...HELPER_DEFAULTS, enabled: orgEnabled };
   }
 
-  if (!opts?.skipCacheWrite) {
+  if (!settings.enabled && (opts?.revokeOnDisable ?? !opts?.skipCacheWrite)) {
+    // Publishing a disabled config or authorizing a credential applies the policy.
+    // Read-only policy probes can run concurrently in a shared request transaction.
+    await withDbTransaction(async () => {
+      const [locked] = await db.select({ id: devices.id }).from(devices)
+        .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).for('no key update');
+      if (locked) await revokePrincipalTokens(deviceId, { reason: 'assist_disabled' });
+    });
+    if (!opts?.skipCacheWrite) {
+      const disabled = settings;
+      runAfterDbContextCommit('cache-disabled-helper-settings', () =>
+        writeDevicePolicyCache('helper', deviceId, cacheOrgId, disabled, HELPER_CACHE_TTL_SECONDS));
+    }
+  } else if (!opts?.skipCacheWrite) {
     await writeDevicePolicyCache('helper', deviceId, cacheOrgId, settings, HELPER_CACHE_TTL_SECONDS);
   }
 

@@ -3,6 +3,8 @@ import { isKnownWindowsZone } from '@breeze/shared';
 import { DEVICES_SORT_KEYS } from './cursor';
 import { discoveredAssetTypeEnum } from '../../db/schema/discovery';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
+import { DISK_HISTORY_RANGES, HISTORY_MAX_SPAN_DAYS } from '../../services/deviceVolumeHistoryRead';
+import { daysBetween } from '../../services/volumeForecast';
 
 const DEVICE_ROLES = [
   'workstation', 'server', 'printer', 'router', 'switch',
@@ -292,6 +294,52 @@ export const metricsQuerySchema = z.object({
   endDate: z.string().optional(),
   interval: z.enum(['1m', '5m', '1h', '1d']).optional(),
   range: z.enum(['1h', '6h', '24h', '7d', '30d']).optional()
+});
+
+const HISTORY_DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A real `YYYY-MM-DD` calendar day: `2026-02-30` and two-digit years fail the `Date.UTC` round trip. */
+function isCalendarDay(value: string): boolean {
+  const m = HISTORY_DAY_RE.exec(value);
+  if (!m) return false;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * GET /devices/:id/disks/history (disk space over time, #13090): `range`, or a
+ * `startDate` + `endDate` pair of UTC days spanning at most
+ * `HISTORY_MAX_SPAN_DAYS`. Every rule sits in one `superRefine`, since zod
+ * skips a refine after an earlier failed check.
+ */
+export const diskHistoryQuerySchema = z.object({
+  range: z.enum(DISK_HISTORY_RANGES).optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+}).superRefine((q, ctx) => {
+  const issue = (message: string, path: string) => ctx.addIssue({ code: 'custom', message, path: [path] });
+  let datesValid = true;
+  for (const key of ['startDate', 'endDate'] as const) {
+    const value = q[key];
+    if (value !== undefined && !isCalendarDay(value)) {
+      issue(`${key} must be a calendar day as YYYY-MM-DD`, key);
+      datesValid = false;
+    }
+  }
+  if ((q.startDate === undefined) !== (q.endDate === undefined)) {
+    issue('startDate and endDate must be given together', q.startDate === undefined ? 'startDate' : 'endDate');
+    return;
+  }
+  if (q.startDate === undefined || q.endDate === undefined) return;
+  if (q.range !== undefined) issue('give either range or startDate and endDate, not both', 'range');
+  if (!datesValid) return;
+  if (q.startDate > q.endDate) {
+    issue('startDate must not be after endDate', 'startDate');
+    return;
+  }
+  if (daysBetween(q.startDate, q.endDate) + 1 > HISTORY_MAX_SPAN_DAYS) {
+    issue(`the date range may span at most ${HISTORY_MAX_SPAN_DAYS} days`, 'startDate');
+  }
 });
 
 export const softwareQuerySchema = z.object({

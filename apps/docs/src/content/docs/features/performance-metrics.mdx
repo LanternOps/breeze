@@ -1,6 +1,6 @@
 ---
 title: Performance Metrics
-description: Per-device CPU, memory, disk, and network time-series graphs on the device Performance tab, with 24h, 7d, and 30d ranges and aggregation intervals.
+description: Per-device CPU, memory, disk, and network time-series graphs on the device Performance tab, with 24h, 7d, and 30d ranges and aggregation intervals, plus a Storage card with each drive's daily history and projected full date.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -24,6 +24,8 @@ The tab renders up to three stacked charts. The network and disk-activity charts
 - **Disk Activity** — an area chart of read and write throughput (bytes/sec). Appears only when the device reports disk activity data.
 
 Below each chart, **latest** stat cards summarize the most recent sample: current CPU / Memory / Disk percentages, download and upload rates, and read/write throughput plus read/write operations per second.
+
+Below the charts, the **Storage** card shows each fixed drive's space used per day, how fast it is filling, when it will be full at that pace and how much space it will need in one and three years. It has its own range buttons (30d, 90d, 1y, All). The link `#performance/storage` opens this tab and scrolls to the card. See [Disk Space Over Time](/features/disk-space-over-time/).
 
 ---
 
@@ -91,3 +93,4 @@ The response returns an array of points, each with `timestamp`, `cpu`, `ram`, `d
 - [Device Reliability](/features/reliability/) — the computed stability score, complementary to these raw graphs.
 - [Boot & Startup Performance](/features/boot-performance/) — boot-time timings and startup-item impact.
 - [Devices](/features/devices/) — the device list and detail page these graphs live on.
+- [Disk Space Over Time](/features/disk-space-over-time/): the Storage card, drive forecasts and the alert before a drive fills.

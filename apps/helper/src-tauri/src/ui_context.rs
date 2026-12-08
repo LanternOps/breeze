@@ -44,34 +44,48 @@ pub struct HelperBranding {
     pub accent_color: Option<String>,
 }
 
-/// Characters the Agent rejects: control (Cc), the common format (Cf) and
-/// separator (Zl/Zp) code points, private use (Co) and tag characters. ZWNJ and
-/// ZWJ stay allowed (some scripts and emoji need them).
-fn forbidden_char(c: char) -> bool {
+/// The Unicode format (Cf) category, as of Unicode 17: bidi controls,
+/// zero-width characters, the BOM and the rarer script format marks. The
+/// console's `\p{Cf}` refuses the same set (pinned by a test).
+pub(crate) fn is_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
+}
+
+/// Characters the Agent rejects: control (Cc), format (Cf), separator
+/// (Zl/Zp) and private use (Co) code points, and the tag block. ZWNJ and ZWJ
+/// stay allowed (some scripts and emoji need them).
+pub(crate) fn forbidden_char(c: char) -> bool {
     if c == '\u{200C}' || c == '\u{200D}' {
         return false;
     }
     c.is_control()
+        || is_format_char(c)
         || matches!(
             c,
-            '\u{00AD}'
-                | '\u{0600}'..='\u{0605}'
-                | '\u{061C}'
-                | '\u{06DD}'
-                | '\u{070F}'
-                | '\u{08E2}'
-                | '\u{110BD}'
-                | '\u{1D173}'..='\u{1D17A}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E000}'..='\u{F8FF}'
-                | '\u{F0000}'..='\u{10FFFF}'
-                | '\u{E0000}'..='\u{E007F}'
+            '\u{2028}' | '\u{2029}' | '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}' | '\u{E0000}'..='\u{E007F}'
         )
 }
 
@@ -160,7 +174,28 @@ pub fn resolve_locale(configured: Option<&str>, os_tag: &str) -> &'static str {
 }
 
 const EN: &str = include_str!("../../src/locales/en.json");
+const DE_DE: &str = include_str!("../../src/locales/de-DE.json");
+const ES_419: &str = include_str!("../../src/locales/es-419.json");
+const FR_FR: &str = include_str!("../../src/locales/fr-FR.json");
+const FR_CA: &str = include_str!("../../src/locales/fr-CA.json");
+const IT_IT: &str = include_str!("../../src/locales/it-IT.json");
 const PT_BR: &str = include_str!("../../src/locales/pt-BR.json");
+const TR_TR: &str = include_str!("../../src/locales/tr-TR.json");
+
+/// The catalog file for one of the eight shared locales (`chrome::PROMPT_LOCALES`).
+fn embedded_catalog(locale: &str) -> Option<&'static str> {
+    Some(match locale {
+        "en" => EN,
+        "de-DE" => DE_DE,
+        "es-419" => ES_419,
+        "fr-FR" => FR_FR,
+        "fr-CA" => FR_CA,
+        "it-IT" => IT_IT,
+        "pt-BR" => PT_BR,
+        "tr-TR" => TR_TR,
+        _ => return None,
+    })
+}
 
 fn catalog_lookup(raw: &str, key: &str) -> Option<String> {
     let map: std::collections::HashMap<String, String> = serde_json::from_str(raw).ok()?;
@@ -171,14 +206,38 @@ fn catalog_lookup(raw: &str, key: &str) -> Option<String> {
 /// reads) in `locale`, falling back to `en`, then to the key.
 pub fn catalog_string(key: &str, locale: &str) -> String {
     let localized = match crate::chrome::negotiate(locale) {
-        "pt-BR" => catalog_lookup(PT_BR, key),
-        _ => None,
+        "en" => None,
+        other => embedded_catalog(other).and_then(|raw| catalog_lookup(raw, key)),
     };
     localized.or_else(|| catalog_lookup(EN, key)).unwrap_or_else(|| key.to_string())
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_format_character_is_forbidden() {
+        // The whole Unicode Cf category as of Unicode 17 (what the console's
+        // `\p{Cf}` refuses), except ZWNJ and ZWJ.
+        const CF: &[(u32, u32)] = &[
+            (0x00AD, 0x00AD), (0x0600, 0x0605), (0x061C, 0x061C), (0x06DD, 0x06DD), (0x070F, 0x070F),
+            (0x0890, 0x0891), (0x08E2, 0x08E2), (0x180E, 0x180E), (0x200B, 0x200F), (0x202A, 0x202E),
+            (0x2060, 0x2064), (0x2066, 0x206F), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0x110BD, 0x110BD),
+            (0x110CD, 0x110CD), (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
+            (0xE0001, 0xE0001), (0xE0020, 0xE007F),
+        ];
+        for &(lo, hi) in CF {
+            for cp in lo..=hi {
+                let c = char::from_u32(cp).unwrap();
+                assert!(is_format_char(c), "U+{cp:04X} is Cf");
+                assert_eq!(forbidden_char(c), !matches!(c, '\u{200C}' | '\u{200D}'), "U+{cp:04X}");
+            }
+        }
+        for cp in [0x0890, 0x0891, 0x13430, 0x1BCA0, 0xFEFF] {
+            assert!(forbidden_char(char::from_u32(cp).unwrap()), "U+{cp:04X}");
+        }
+        assert!(!is_format_char('a') && !is_format_char('\u{0892}') && !is_format_char('\u{13440}'));
+    }
+
     use super::*;
 
     fn full() -> HelperBranding {
@@ -260,9 +319,30 @@ mod tests {
     fn catalogs_parse_and_fall_back_to_english() {
         assert_eq!(catalog_string("native.consent.title", "en"), "Remote Session Request");
         assert_eq!(catalog_string("native.consent.title", "pt-BR"), "Solicitação de sessão remota");
-        // No de-DE catalog yet: deterministic English.
-        assert_eq!(catalog_string("native.consent.title", "de-DE"), "Remote Session Request");
+        assert_eq!(catalog_string("native.consent.title", "xx-YY"), "Remote Session Request");
         assert_eq!(catalog_string("no.such.key", "pt-BR"), "no.such.key");
+    }
+
+    #[test]
+    fn every_shared_locale_has_an_embedded_catalog() {
+        for locale in crate::chrome::PROMPT_LOCALES {
+            let raw = embedded_catalog(locale).unwrap_or_else(|| panic!("{locale}: no embedded catalog"));
+            let en: std::collections::HashMap<String, String> = serde_json::from_str(EN).unwrap();
+            let map: std::collections::HashMap<String, String> =
+                serde_json::from_str(raw).unwrap_or_else(|e| panic!("{locale}: {e}"));
+            let mut a: Vec<_> = en.keys().collect();
+            let mut b: Vec<_> = map.keys().collect();
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "{locale}: keys differ from en.json");
+            if locale != "en" {
+                assert_ne!(
+                    catalog_string("native.consent.title", locale),
+                    "Remote Session Request",
+                    "{locale} falls back to English"
+                );
+            }
+        }
     }
 
     #[test]

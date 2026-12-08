@@ -139,6 +139,8 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'topology_node_bindings',
   // Learned networks (#12369 W01a): device memberships; also ON DELETE CASCADE from devices.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04); also ON DELETE CASCADE from devices.
+  'helper_principal_tokens',
   'topology_device_presence',
   'topology_device_presence_days',
   'bare_metal_recoveries',
@@ -197,6 +199,11 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Vendor update status (#11068) — FK (device_id, org_id) -> devices(id, org_id)
   // ON DELETE CASCADE; leaf table, no children.
   'device_oem_update_status',
+  // Per-volume disk history (#13090) — both FK (device_id, org_id) -> devices(id, org_id)
+  // ON DELETE CASCADE. The history row also FKs its catalog row ((volume_id, device_id)
+  // -> device_volumes(id, device_id) ON DELETE CASCADE), so it is listed first.
+  'device_volume_usage_daily',
+  'device_volumes',
   // Network-isolation episodes (#10089) — FK (device_id, org_id) -> devices(id, org_id) ON DELETE CASCADE;
   // leaf table, no children. Device delete with an unresolved episode is refused upstream (W1c).
   'device_network_isolations',

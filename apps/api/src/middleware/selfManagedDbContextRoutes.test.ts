@@ -655,6 +655,21 @@ it('self-manages POST /ai/agents/:id/runs and no sibling agent route', () => {
   expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/fleet-design/runs')).toBe(false);
 });
 
+// #12956 W03b — the Wisp trust and canary reports open their own snapshot; the
+// suspensions page and the acknowledgement keep the ambient request tx.
+it('self-manages the Wisp trust and canary report GETs and no sibling', () => {
+  for (const method of ['GET', 'HEAD']) {
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/canary')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/canary/')).toBe(true);
+  }
+  expect(isSelfManagedDbContextRoute('GET', '/api/v1/ai/agents/wisp-trust/suspensions')).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/agents/wisp-trust/acknowledge')).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/agents/wisp-trust')).toBe(false);
+  expect(isSelfManagedDbContextRoute('GET', '/api/v1/ai/agents/wisp-trust/canary/extra')).toBe(false);
+});
+
 // #3127 — the four chat message-send routes may settle a turn blocked on
 // approval waits and then wait (bounded) for it to conclude. That wait does no
 // DB work, so it must not run inside a held request transaction: each route
@@ -964,4 +979,27 @@ it('self-manages trust-page publish and unpublish, and no sibling trust-page rou
   expect(isSelfManagedDbContextRoute('POST', `${base}/partner-home`)).toBe(false);
   expect(isSelfManagedDbContextRoute('GET', `${base}/publication`)).toBe(false);
   expect(isSelfManagedDbContextRoute('GET', `${base}/publish`)).toBe(false);
+});
+
+describe('Assist writes release the helper read connection before the system transaction', () => {
+  const prefix = '/api/v1/helper/requests';
+  it.each(['', '/id/replies', '/id/read', '/id/attachments'])('opts the POST %s into short DB phases', path => {
+    expect(isSelfManagedDbContextRoute('POST', prefix + path)).toBe(true);
+  });
+  it('releases the read connection before streaming attachment content', () => {
+    expect(isSelfManagedDbContextRoute('GET', prefix + '/id/attachments/file-id')).toBe(true);
+  });
+  it.each([['GET',''], ['GET','/unread'], ['GET','/id/attachments']])('retains the ambient context for %s %s', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method!, prefix + path)).toBe(false);
+  });
+});
+
+describe('Assist presence I/O uses short database phases', () => {
+  const id = '816d5ec0-1111-4222-8333-444455556666';
+  it.each(['GET', 'HEAD'])('releases the thread connection before %s reads presence', method => {
+    expect(isSelfManagedDbContextRoute(method, `/api/v1/helper/requests/${id}`)).toBe(true);
+  });
+  it.each(['PUT', 'DELETE'])('releases the ticket connection before %s writes presence', method => {
+    expect(isSelfManagedDbContextRoute(method, `/api/v1/tickets/${id}/assist-presence`)).toBe(true);
+  });
 });

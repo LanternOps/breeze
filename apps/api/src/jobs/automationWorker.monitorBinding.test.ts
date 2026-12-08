@@ -50,6 +50,7 @@ vi.mock('bullmq', () => ({
 vi.mock('../db', () => ({
   db: { select: selectMock },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -72,6 +73,8 @@ vi.mock('../services/eventBus', () => ({
 }));
 
 vi.mock('../services/automationRuntime', () => ({
+  // The automation's own target is checked for unmanaged rows; every device is in it here.
+  automationTargetIncludesDevice: vi.fn(async () => ({ included: true, warnings: [], problems: [], targetNotes: [] })),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: executeAutomationRunMock,
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -136,7 +139,7 @@ function mockAutomation(row: Record<string, unknown>) {
 }
 
 function mockUnmanagedAutomation(row: Record<string, unknown>) {
-  for (const rows of [[row], [{ orgId: row.orgId, partnerId: row.partnerId }]]) {
+  for (const rows of [[row], [{ id: 'dev-1', orgId: row.orgId, partnerId: row.partnerId }]]) {
     selectMock.mockReturnValueOnce({
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),

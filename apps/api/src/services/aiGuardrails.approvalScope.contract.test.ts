@@ -19,7 +19,7 @@ import {
 import { toolActionEnum } from './aiToolActions';
 import { isMfaGatedToolAction } from './aiToolMfaGate';
 import { AGENT_DENIED_READ_TOOLS, AGENT_HUMAN_ONLY_ACTIONS } from './aiToolExposure';
-import { getToolTier, getAllRegisteredToolNames, getToolDefinitions } from './aiTools';
+import { getToolTier, getAllRegisteredToolNamesIncludingHidden, getToolDefinitions } from './aiTools';
 import { toolInputSchemas } from './aiToolSchemas';
 import { isNeverDelegableTool, isNeverDelegableToolAction } from './wisp/grantAuthority';
 import { effectDigestResolverKey, requiresPinnedEffectDigest } from './actionIntents/effectDigest';
@@ -80,7 +80,7 @@ describe('tier-3 approval scope classification', () => {
   });
 
   it('classifies every base-tier-3 tool in exactly one whole-tool scope set', () => {
-    for (const tool of getAllRegisteredToolNames()) {
+    for (const tool of getAllRegisteredToolNamesIncludingHidden()) {
       if (getToolTier(tool) !== 3) continue;
       // Input-aware tools (e.g. s1_isolate_device) are resolved dynamically —
       // covered by their own both-branches tests below.
@@ -193,7 +193,7 @@ describe('tier-3 approval scope classification', () => {
 
   it('an extension tool at tier 3 resolves four_eyes via the fail-safe', () => {
     // Extension tools are per-tenant/dynamic and deliberately excluded from
-    // getAllRegisteredToolNames(), so the "classified in exactly one whole-tool
+    // getAllRegisteredToolNamesIncludingHidden(), so the "classified in exactly one whole-tool
     // set" contract above can never see them — they rely entirely on the
     // fail-safe. Nothing pinned that before.
     const toolName = 'demo_ext_tier3_tool';
@@ -221,7 +221,7 @@ describe('tier-3 approval scope classification', () => {
     registry.activate(session.finish());
 
     expect(getToolTier(toolName, registry)).toBe(3);
-    expect(getAllRegisteredToolNames()).not.toContain(toolName);
+    expect(getAllRegisteredToolNamesIncludingHidden()).not.toContain(toolName);
     expect(TIER3_FOUR_EYES_TOOLS.has(toolName)).toBe(false);
     expect(TIER3_SUPERVISED_TOOLS.has(toolName)).toBe(false);
     expect(resolveApprovalScope(toolName, undefined, {})).toBe('four_eyes');
@@ -817,8 +817,6 @@ describe('W02 static classes (#6756)', () => {
     ['manage_notification_channels', 'delete', 3, 'four_eyes'],
     ['manage_notification_channels', 'test', 2, undefined],
     ['manage_notification_channels', 'list', 1, undefined],
-    ['manage_saved_filters', 'create', 2, undefined],
-    ['manage_saved_filters', 'delete', 2, undefined],
     ['manage_tags', 'add', 2, undefined],
     ['manage_tags', 'remove', 2, undefined],
     ['manage_tags', 'list', 1, undefined],
@@ -1054,7 +1052,6 @@ const W02_EXPECTED: Record<string, Record<string, W02Class>> = {
     update_item: 'supervised', archive_item: 'supervised', set_price: 'supervised', remove_price: 'supervised',
     set_org_price: 'supervised', remove_org_price: 'supervised', set_bundle_components: 'supervised',
   },
-  manage_saved_filters: { list: 't1', get: 't1', create: 't2', delete: 't2' },
   manage_tags: { list: 't1', add: 't2', remove: 't2' },
   manage_notification_channels: { list: 't1', test: 't2', create: 'supervised', update: 'supervised', delete: 'four_eyes' },
 };

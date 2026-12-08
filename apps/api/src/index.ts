@@ -19,6 +19,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { securityMiddleware } from './middleware/security';
 import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
+import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
@@ -154,6 +155,7 @@ import { discoveryAssetProbeRoutes } from './routes/discoveryAssetProbe';
 import { discoveryAssetPlacementRoutes } from './routes/discoveryAssetPlacement';
 import { discoveryAssetCircuitsRoutes } from './routes/discoveryAssetCircuits';
 import { monitoringAssetMetricsRoutes } from './routes/monitoringAssetMetrics';
+import { monitoringPrintersRoutes } from './routes/monitoringPrinters';
 import { topologyRoutes } from './routes/topology';
 import { circuitRoutes } from './routes/circuits';
 import { networkBaselineRoutes } from './routes/networkBaselines';
@@ -351,7 +353,7 @@ import {
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
-import { wispEnabled } from './config/env';
+import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
 import { startPlatformModelSnapshotRefresher, warnOnUnsupportedPlatformInferenceGeo } from './services/aiModels/platformModels';
@@ -370,6 +372,7 @@ import { startTurnPreflight } from './services/system/connections/turnPreflight'
 import { initializeDatabaseForStartup } from './db/databaseStartup';
 import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
+import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorageMetrics';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
@@ -401,6 +404,7 @@ import {
 } from './services/readiness';
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
+import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
 
@@ -1114,6 +1118,8 @@ api.route('/monitoring', monitoringRoutes);
 // Metric history in its own module (routes/monitoring.ts is already 1,071
 // lines). `/assets/:id` cannot shadow `/assets/:id/metrics`.
 api.route('/monitoring', monitoringAssetMetricsRoutes);
+// Printer supplies fleet and usage reads (#13018).
+api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
@@ -1261,10 +1267,8 @@ mountExtensionGateway(
 
 app.route('/api/v1', api);
 
-// 404 handler
-app.notFound((c) => {
-  return c.json({ error: 'Not Found', path: c.req.path }, 404);
-});
+// 404 handler (requireFeature answers with the same response for a hidden feature)
+app.notFound(notFoundResponse);
 
 // Error handler
 app.onError((err, c) => {
@@ -1279,6 +1283,12 @@ app.onError((err, c) => {
   // of Sentry (see middleware/dbSaturationResponse.ts).
   const saturated = dbSaturationResponse(err, c);
   if (saturated) return saturated;
+
+  // A statement in a request transaction ran past DB_REQUEST_STATEMENT_TIMEOUT_MS
+  // and Postgres cancelled it: answer 503 DB_STATEMENT_TIMEOUT instead of a
+  // bare 500, and keep it out of Sentry (see middleware/dbStatementTimeoutResponse.ts).
+  const statementTimedOut = dbStatementTimeoutResponse(err, c);
+  if (statementTimedOut) return statementTimedOut;
 
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT
@@ -1531,6 +1541,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopDbPoolHealthMonitor();
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
+  stopDbStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
   // must not retry against a pool that is draining.
   stopDeferredWrites();
@@ -1875,6 +1886,9 @@ async function bootstrap(): Promise<void> {
   // default after it becomes writable; recycle them instead of waiting out
   // max_lifetime. One pooled `select` per interval while all is well.
   startReadOnlySessionRecovery();
+  // #11732: database size + DB_STORAGE_LIMIT_GB for the storage headroom
+  // alerts. One pg_database_size() per 5 minutes.
+  startDbStorageSampler();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes
@@ -1888,6 +1902,9 @@ async function bootstrap(): Promise<void> {
   // authority changes (pause on lost access, lift its own pauses on recovery).
   if (wispEnabled()) installWispGrantHooks();
   console.log(`[config] Validated: NODE_ENV=${config.NODE_ENV}, port=${config.API_PORT}`);
+  // Wisp autonomy ladder W03b (#12956, plan D13 / S1): the four inputs of
+  // wispActingAvailable, so each API instance's effective acting settings are on record.
+  console.log('[wisp] acting inputs', JSON.stringify(wispActingInputsSummary()));
   if ((process.env.AGENT_BACKUP_SERVER_URL ?? '').trim()) {
     console.log(`[config] AGENT_BACKUP_SERVER_URL active: ${process.env.AGENT_BACKUP_SERVER_URL!.trim()}`);
   }

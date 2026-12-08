@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withHonestRunVerdict } from './runVerdict';
 import { and, count, eq, gte, inArray, isNotNull, isNull, lt, or, sql, sum } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { AI_AGENT_LIMIT_DEFAULTS, dailyBudgetShareBucket, isAtDailyBudgetShare } from '@breeze/shared';
@@ -14,10 +15,12 @@ import type {
   AiAgentTriggerKind,
   AiAgentTriggers,
 } from '@breeze/shared';
-import { envFlag, isHosted } from '../../config/env';
+import { envFlag, isHosted, wispActingAvailable } from '../../config/env';
 import { agentRunModelRole } from './agentModelRole';
 import { ASSESSMENT_MAX_CONCURRENT_RUNS, ASSESSMENT_MAX_RUNS_PER_HOUR } from './assessmentProfile';
 import { TROUBLESHOOT_MAX_CONCURRENT_RUNS, TROUBLESHOOT_MAX_RUNS_PER_HOUR } from './troubleshootProfile';
+import { TICKET_WORK_MAX_CONCURRENT_RUNS, TICKET_WORK_MAX_RUNS_PER_HOUR } from './ticketWorkProfile';
+import { MAX_TICKET_WORK_RUNS_PER_TICKET, ticketWorkRunCountQuery } from './ticketWorkRunCounts';
 import { dailyBudgetShareScope, startOfUtcDay } from './dailyBudgetShare';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import {
@@ -39,6 +42,7 @@ import { ANALYSIS_SETTLED_STATUSES, chainCommittedCents, chainRootOf } from './a
 import { aiBudgets } from '../../db/schema/ai';
 import { deviceGroupMemberships, devices } from '../../db/schema/devices';
 import { organizations } from '../../db/schema/orgs';
+import { tickets } from '../../db/schema/portal';
 import {
   checkBudget, checkComputeCredits, reserveComputeCents, settleComputeCents, type AiBillingSource,
 } from '../aiCostTracker';
@@ -273,6 +277,11 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
 
 export interface CreateAgentRunInput {
   orgId: string;
+  /**
+   * Prompt template version stamped on `ai_agent_runs.prompt_version` for runs
+   * that are not task continuations (e.g. triage). `task.promptVersion` wins.
+   */
+  promptVersion?: string;
   kind: AiAgentKind;
   triggerKind: AiAgentTriggerKind;
   deviceId: string | null;
@@ -543,6 +552,16 @@ export type AgentRunSkipReason =
   // #11084 — a device_troubleshooting admission without a grant; a caller
   // bug surfaced as a skip (same posture as assessment_requires_grant).
   | 'troubleshoot_requires_grant'
+  // AI-run helpdesk loop W04 (#4176) — the ticket_work volume guards
+  // (TICKET_WORK_MAX_CONCURRENT_RUNS / TICKET_WORK_MAX_RUNS_PER_HOUR,
+  // ticketWorkProfile.ts), a pairing that lacks its ticket or device (a caller
+  // bug), and the binding per-ticket checks taken under the per-ticket lock
+  // (rule 4b3): one active run per ticket, at most
+  // MAX_TICKET_WORK_RUNS_PER_TICKET runs per ticket, and the ticket still
+  // linked to the device the run was admitted for. None is published: the
+  // launcher turns each into a line on the ticket or a route refusal.
+  | 'max_concurrent_ticket_work_runs' | 'ticket_work_rate' | 'ticket_work_requires_ticket_device'
+  | 'ticket_work_run_active' | 'ticket_work_ceiling' | 'ticket_work_device_changed'
   // Wisp W05 — an assessment admitted without a grant (rule 2a). A caller
   // bug, surfaced as a skip rather than a throw so the wake coordinator never
   // wedges on it; not published (nothing an admin can act on).
@@ -1290,6 +1309,17 @@ function profileCaps(
         concurrentSkip: 'max_concurrent_troubleshoot_runs',
         rateSkip: 'troubleshoot_rate',
       };
+    // AI-run helpdesk loop W04 (#4176) — per-(agent, org) caps for ticket
+    // diagnosis runs, module constants like troubleshoot. The per-TICKET
+    // limits (one active, three in all) are rule 4b3's, under their own lock.
+    case 'ticket_work':
+      return {
+        maxConcurrent: TICKET_WORK_MAX_CONCURRENT_RUNS,
+        maxPerWindow: TICKET_WORK_MAX_RUNS_PER_HOUR,
+        windowMs: 3_600_000,
+        concurrentSkip: 'max_concurrent_ticket_work_runs',
+        rateSkip: 'ticket_work_rate',
+      };
     default: {
       const exhaustive: never = profile;
       throw new Error(`[profileCaps] Unknown run profile: ${String(exhaustive)}`);
@@ -1531,7 +1561,9 @@ export async function createAndEnqueueAgentRun(
         ...((input.profile ?? 'full') === 'assessment'
           ? {
               wispAssessmentAutonomy: resolveAssessmentAutonomy(
-                termsFromCeiling(grantCeiling, { admitted: null, opKey: null }),
+                // W03b (#12956, D13): availability keyed on the run's org,
+                // which assertWithinCeiling above proved the grant reaches.
+                termsFromCeiling(grantCeiling, { admitted: null, opKey: null, actingAvailable: wispActingAvailable(orgId) }),
               ),
             }
           : {}),
@@ -1572,6 +1604,15 @@ export async function createAndEnqueueAgentRun(
   if (kind === 'troubleshoot' && (input.profile ?? 'full') !== 'device_troubleshooting') return skip('ownership_mismatch');
   if ((input.profile ?? 'full') === 'device_troubleshooting' && (kind !== 'troubleshoot' || !deviceId || !input.grant)) {
     return skip(kind !== 'troubleshoot' || !deviceId ? 'ownership_mismatch' : 'troubleshoot_requires_grant');
+  }
+  // AI-run helpdesk loop W04 (#4176, W00 C7) — ticket_work is the helpdesk
+  // agent's, on one ticket AND one device, from a ticket trigger, or it does
+  // not run. Another kind is an ownership mismatch; a helpdesk admission
+  // missing its ticket or device is a caller bug surfaced as a skip.
+  // ticketWorkLauncher.ts is the only caller.
+  if ((input.profile ?? 'full') === 'ticket_work') {
+    if (kind !== 'helpdesk') return skip('ownership_mismatch');
+    if (!input.ticketId || !deviceId || triggerKind !== 'ticket') return skip('ticket_work_requires_ticket_device');
   }
   const effective = resolved.effective;
   if (!effective.enabled) return skip('agent_disabled');
@@ -1629,12 +1670,20 @@ export async function createAndEnqueueAgentRun(
   // Wisp delegation W1 (#11084) — device_troubleshooting runs are ALSO always
   // forced shadow, with no lift, for the same reason: the run reads device
   // output and every change it wants must stay a pending human decision.
-  const ticketAutonomy = (triggerKind === 'ticket' || input.ticketId)
+  //
+  // AI-run helpdesk loop W04 (#4176, spec §8 contract 3) — ticket_work runs
+  // are forced shadow too, and are EXCLUDED from the ticketAutonomousWrites
+  // lift: an act-mode helpdesk agent with autonomous ticket writes on still
+  // starts a diagnosis in shadow, so every card it raises is a human decision
+  // (intentService's policy decide reads modeAtStart).
+  const ticketWorkProfileRequested = (input.profile ?? 'full') === 'ticket_work';
+  const ticketAutonomy = !ticketWorkProfileRequested && (triggerKind === 'ticket' || input.ticketId)
     && effective.mode === 'act' && effective.triggers.ticketAutonomousWrites === true;
   const modeAtStart = ((triggerKind === 'ticket' || input.ticketId) && !ticketAutonomy)
     || triggerKind === 'anomaly' || input.anomalyIncidentId
     || (input.profile ?? 'full') === 'assessment'
-    || (input.profile ?? 'full') === 'device_troubleshooting' ? 'shadow' : effective.mode;
+    || (input.profile ?? 'full') === 'device_troubleshooting'
+    || ticketWorkProfileRequested ? 'shadow' : effective.mode;
 
   // 2b. Circuit breaker (wave 6 PR 2, #3828). Placed as early as possible
   // after the kill switch — this is the first point `resolved.agentId` is
@@ -1718,13 +1767,16 @@ export async function createAndEnqueueAgentRun(
   // connection `idle in transaction` across Redis is what exhausted the pool on
   // 2026-05-21 (see the same note on eventBus.publish).
   const admission: CreateAgentRunResult = await inSystemDbContext(async () => {
-    // Ticket-triggered runs are always deviceId: null (no device axis for
-    // tickets in v1 — wave 6 PR 3, #3828), so this already skips for them
-    // with no ticket-specific branch needed: there is no device to be inside
-    // a maintenance window of. Same reasoning covers siteIds — ticket runs
-    // have no device to resolve a site from, so the siteIds trigger filter
-    // (evaluated only when an alertContext is supplied, which ticket
-    // admissions never are) is likewise inert for this trigger kind in v1.
+    // Ticket-triggered runs were deviceId: null in v1 (wave 6 PR 3, #3828), so
+    // this skipped for them with no ticket-specific branch.
+    //
+    // A `ticket_work` run (#4176 W04) is the first ticket run with a device;
+    // the window applies to it like any device run when the agent's policy
+    // respects maintenance windows (the launcher reports the skip).
+    //
+    // The siteIds trigger filter does not apply to ticket runs: it is
+    // evaluated only when an alertContext is supplied, and ticket admissions
+    // never carry one.
     if (effective.triggers.respectMaintenanceWindows && deviceId) {
       if (await isDeviceInMaintenanceWindow(deviceId)) return skip('maintenance_window');
     }
@@ -1793,6 +1845,38 @@ export async function createAndEnqueueAgentRun(
         ${AGENT_RUN_ADMISSION_LOCK_NAMESPACE}::int4,
         hashtext(${`analysis-compute:${orgId}`})
       )`);
+    }
+
+    // 4b3. AI-run helpdesk loop W04 (#4176, W00 C6) — the BINDING per-ticket
+    //      checks for ticket_work. W03's resolveTicketWorkAdmission counts
+    //      the same rows outside any transaction, so it is advisory: two
+    //      launches (a triage finalize and a Diagnose press, or two presses)
+    //      both pass it. The (agent, org) lock above already serialises them
+    //      for one agent, but this lock is keyed on the TICKET, so the rule
+    //      holds whatever agent row an org resolves to. Always taken after the
+    //      (agent, org) lock, the same order discipline as 4b2.
+    //
+    //      Active = queued | running only: an awaiting_approval run proposes
+    //      nothing more and only device_troubleshooting runs are settled out
+    //      of it (runApprovalSettlement.ts), so counting it would block the
+    //      ticket for good (W00 C6). The ceiling counts every status. The ticket must
+    //      still be in the org and still linked to the device the launcher
+    //      admitted (a relink between the launcher's read and this insert
+    //      would otherwise pin the run to a device the ticket no longer names).
+    if (ticketWorkProfileRequested && input.ticketId && deviceId) {
+      await db.execute(sql`select pg_advisory_xact_lock(
+        ${AGENT_RUN_ADMISSION_LOCK_NAMESPACE}::int4,
+        hashtext(${`ticket-work:${input.ticketId}`})
+      )`);
+      const [ticketRow] = await db
+        .select({ deviceId: tickets.deviceId })
+        .from(tickets)
+        .where(and(eq(tickets.id, input.ticketId), eq(tickets.orgId, orgId), isNull(tickets.deletedAt)))
+        .limit(1);
+      if (!ticketRow || ticketRow.deviceId !== deviceId) return skip('ticket_work_device_changed');
+      const [counts] = await ticketWorkRunCountQuery(orgId, input.ticketId);
+      if (Number(counts?.active ?? 0) > 0) return skip('ticket_work_run_active');
+      if (Number(counts?.total ?? 0) >= MAX_TICKET_WORK_RUNS_PER_TICKET) return skip('ticket_work_ceiling');
     }
 
     const now = Date.now();
@@ -2204,6 +2288,11 @@ export async function createAndEnqueueAgentRun(
     if (profile === 'device_troubleshooting' && (agentRow.kind !== 'troubleshoot' || deviceId === null)) {
       return skip('ownership_mismatch');
     }
+    // 8a (ticket_work, #4176 W04). Same, against the ROW: driven only by a
+    //     helpdesk agent, against exactly one device.
+    if (profile === 'ticket_work' && (agentRow.kind !== 'helpdesk' || deviceId === null)) {
+      return skip('ownership_mismatch');
+    }
 
     // 8b. device ∈ org. `assertRunOwnership` covers agent<->org only; the
     //     (orgId, deviceId) pair arrives from the caller and was inserted
@@ -2270,7 +2359,7 @@ export async function createAndEnqueueAgentRun(
         taskId: input.task?.taskId ?? null,
         taskStepKey: input.task?.taskStepKey ?? null,
         taskAttemptOrdinal: input.task?.attemptOrdinal ?? null,
-        promptVersion: input.task?.promptVersion ?? null,
+        promptVersion: input.task?.promptVersion ?? input.promptVersion ?? null,
         // Wisp W02: both or none (`ai_agent_runs_grant_link_chk`).
         grantId: grantCeiling ? input.grant!.grantId : null,
         grantRevisionId: grantCeiling ? input.grant!.grantRevisionId : null,
@@ -2540,7 +2629,12 @@ export async function transitionRunStatus(
   const moved = await inSystemDbContext(async () => {
     const rows = await db
       .update(aiAgentRuns)
-      .set({ ...patch, status: to })
+      // #13285: a run that did not finish its review never keeps `no_action`.
+      .set({
+        ...patch,
+        ...(patch.outcome ? { outcome: withHonestRunVerdict(to, patch.outcome as Record<string, unknown>) } : {}),
+        status: to,
+      })
       .where(and(eq(aiAgentRuns.id, runId), inArray(aiAgentRuns.status, fromStatuses), guard))
       .returning({
         id: aiAgentRuns.id,

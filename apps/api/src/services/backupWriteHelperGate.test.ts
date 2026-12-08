@@ -5,6 +5,15 @@ import {
   MIN_BACKUP_WRITE_PROTOCOL_VERSION,
   backupWriteHelperRefusal,
   isBackupWriteHelperUpdateRequiredError,
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+  MIN_HYPERV_STAGING_DIR_PROTOCOL_VERSION,
+  hypervStagingHelperRefusal,
+  isHypervStagingHelperUpdateRequiredError,
+  HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+  MIN_HYPERV_CHECKPOINT_PROTOCOL_VERSION,
+  hypervCheckpointHelperRefusal,
+  isHypervCheckpointHelperUpdateRequiredError,
+  isHypervCheckpointPayload,
 } from './backupWriteHelperGate';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupReadHelperGate';
 
@@ -62,6 +71,116 @@ describe('backupWriteHelperRefusal', () => {
     expect(BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE).toBe(
       'Update the Breeze agent on this device, then try again. Backups now require secure storage access, '
         + 'and the backup component on this device has not reported support for it.',
+    );
+  });
+});
+
+describe('hypervStagingHelperRefusal (#13128)', () => {
+  const staged = { vmName: 'vm-a', stagingDir: 'D:\\S', provider: 's3' };
+  const msg = HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE;
+
+  it('needs write protocol 2', () => {
+    expect(MIN_HYPERV_STAGING_DIR_PROTOCOL_VERSION).toBe(2);
+  });
+
+  it.each([
+    ['hyperv_backup', staged, 1, msg],
+    ['hyperv_backup', staged, 0, msg],
+    ['hyperv_backup', staged, undefined, msg],
+    ['hyperv_backup', staged, 2, null],
+    ['hyperv_backup', staged, 3, null],
+    ['hyperv_backup', staged, null, null],
+    ['hyperv_backup', { vmName: 'vm-a' }, 1, null],
+    ['hyperv_backup', { vmName: 'vm-a', stagingDir: '' }, 1, null],
+    ['hyperv_backup', { ...staged, provider: 'local' }, 1, msg],
+    ['hyperv_restore', { snapshotId: 's', stagingDir: 'D:\\S' }, 1, msg],
+    ['hyperv_restore', { snapshotId: 's', stagingDir: 'D:\\S' }, 2, null],
+    ['backup_run', staged, 1, null],
+    ['mssql_backup', staged, 1, null],
+  ] as const)('%s %j at protocol %p -> %p', (type, payload, protocol, expected) => {
+    expect(hypervStagingHelperRefusal(type, payload, protocol)).toBe(expected);
+  });
+
+  it('ignores a non-object payload', () => {
+    expect(hypervStagingHelperRefusal('hyperv_backup', null, 1)).toBeNull();
+    expect(hypervStagingHelperRefusal('hyperv_backup', 'D:\\S', 1)).toBeNull();
+  });
+
+  it('recognises its own message and nothing else', () => {
+    expect(isHypervStagingHelperUpdateRequiredError(msg)).toBe(true);
+    expect(isHypervStagingHelperUpdateRequiredError(BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE)).toBe(false);
+    expect(isHypervStagingHelperUpdateRequiredError(null)).toBe(false);
+  });
+
+  it('uses the operator message verbatim', () => {
+    expect(msg).toBe(
+      "Update the Breeze agent on this device, then try again. This device's backup policy sets a Hyper-V staging location, "
+        + 'and the backup component on this device does not support it yet, so it would stage on the system drive instead.',
+    );
+  });
+});
+
+describe('hypervCheckpointHelperRefusal (#13125 W05a)', () => {
+  const msg = HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE;
+  const backup = { vmName: 'vm-a', jobId: 'job-1', provider: 's3', backupMethod: 'checkpoint' };
+  const restore = { snapshotId: 's', backupKind: 'hyperv_checkpoint' };
+
+  it('needs checkpoint capability 1', () => {
+    expect(MIN_HYPERV_CHECKPOINT_PROTOCOL_VERSION).toBe(1);
+  });
+
+  it.each([
+    ['hyperv_backup', backup, 0, msg],
+    ['hyperv_backup', backup, undefined, msg],
+    ['hyperv_backup', backup, 1, null],
+    ['hyperv_backup', backup, null, null],
+    ['hyperv_backup', { ...backup, backupMethod: 'export' }, 0, null],
+    ['hyperv_backup', { vmName: 'vm-a', provider: 's3' }, 0, null],
+    ['hyperv_restore', restore, 0, msg],
+    ['hyperv_restore', restore, undefined, msg],
+    ['hyperv_restore', restore, 1, null],
+    ['hyperv_restore', restore, null, null],
+    ['hyperv_restore', { snapshotId: 's', backupKind: 'hyperv_export' }, 0, null],
+    ['hyperv_restore', { snapshotId: 's' }, 0, null],
+    // The method belongs to backups and the kind to restores: neither field
+    // gates the other command.
+    ['hyperv_restore', { snapshotId: 's', backupMethod: 'checkpoint' }, 0, null],
+    ['hyperv_backup', { vmName: 'vm-a', backupKind: 'hyperv_checkpoint' }, 0, null],
+    ['backup_run', backup, 0, null],
+    ['mssql_backup', backup, 0, null],
+  ] as const)('%s %j at capability %p -> %p', (type, payload, capability, expected) => {
+    expect(hypervCheckpointHelperRefusal(type, payload, capability)).toBe(expected);
+  });
+
+  it('does not exempt a local destination', () => {
+    expect(hypervCheckpointHelperRefusal('hyperv_backup', { ...backup, provider: 'local' }, 0)).toBe(msg);
+  });
+
+  it('is not satisfied by write protocol 2 alone', () => {
+    // Write protocol 2 clears the staging gate, but a helper that has not
+    // reported the checkpoint capability (absent -> undefined) is refused.
+    expect(hypervStagingHelperRefusal('hyperv_backup', { ...backup, stagingDir: 'D:\\S' }, 2)).toBeNull();
+    expect(hypervCheckpointHelperRefusal('hyperv_backup', backup, undefined)).toBe(msg);
+  });
+
+  it('identifies checkpoint payloads', () => {
+    expect(isHypervCheckpointPayload('hyperv_backup', backup)).toBe(true);
+    expect(isHypervCheckpointPayload('hyperv_restore', restore)).toBe(true);
+    expect(isHypervCheckpointPayload('hyperv_backup', { backupMethod: 'export' })).toBe(false);
+    expect(isHypervCheckpointPayload('hyperv_backup', null)).toBe(false);
+    expect(isHypervCheckpointPayload('hyperv_backup', [backup])).toBe(false);
+  });
+
+  it('recognises its own message and nothing else', () => {
+    expect(isHypervCheckpointHelperUpdateRequiredError(msg)).toBe(true);
+    expect(isHypervCheckpointHelperUpdateRequiredError(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE)).toBe(false);
+    expect(isHypervCheckpointHelperUpdateRequiredError(undefined)).toBe(false);
+  });
+
+  it('uses the operator message verbatim', () => {
+    expect(msg).toBe(
+      'Update the Breeze agent on this device, then try again. This Hyper-V backup uses the checkpoint method, '
+        + 'and the backup component on this device does not support it yet.',
     );
   });
 });

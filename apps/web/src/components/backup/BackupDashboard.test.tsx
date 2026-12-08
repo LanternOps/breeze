@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupDashboard from './BackupDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
@@ -29,6 +30,9 @@ vi.mock('./VMRestoreWizard', () => ({
 vi.mock('./InstantBootStatus', () => ({
   default: () => <div>Instant Boot Status Stub</div>,
 }));
+vi.mock('./EncryptionKeyList', () => ({
+  default: () => <div>Encryption Key List Stub</div>,
+}));
 // #6349: the file RestoreWizard shipped fully built but was never mounted, so
 // file restores were API-only. This stub proves the Restore tab reaches it.
 vi.mock('./RestoreWizard', () => ({
@@ -45,9 +49,13 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload)
   }) as unknown as Response;
 
+// The hidden backup features in the feature maturity registry, all previewed.
+const ALL_BACKUP_PREVIEWS = ['backup_client_encryption', 'backup_vm_restore_new', 'backup_instant_boot'] as const;
+
 describe('BackupDashboard usage history chart', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [...ALL_BACKUP_PREVIEWS] });
     scopeState.scope = 'org';
     scopeState.orgId = 'org-1';
     window.location.hash = '';
@@ -806,5 +814,96 @@ describe('BackupDashboard usage history chart', () => {
     render(<BackupDashboard />);
     expect(await screen.findByTestId('stub-health-overview')).toBeInTheDocument();
     expect(fetchWithAuthMock.mock.calls.map(([u]) => String(u))).toContain('/backup/dashboard');
+  });
+});
+
+describe('BackupDashboard hidden features (feature maturity registry)', () => {
+  const emptyDashboard = async (input: unknown) => {
+    const url = String(input);
+    if (url === '/backup/dashboard') {
+      return makeJsonResponse({ data: { stats: [], recentJobs: [], storageProviders: [], attentionItems: [] } });
+    }
+    if (url === '/backup/usage-history?days=14') return makeJsonResponse({ data: { points: [] } });
+    return makeJsonResponse({}, false, 404);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    scopeState.scope = 'org';
+    scopeState.orgId = 'org-1';
+    window.location.hash = '';
+    fetchWithAuthMock.mockImplementation(emptyDashboard);
+  });
+
+  it('client encryption not previewed: no Encryption tab', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<BackupDashboard />);
+
+    expect(await screen.findByRole('button', { name: /Recovery Bootstrap/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Encryption/i })).toBeNull();
+  });
+
+  it('client encryption not previewed: the #encryption hash falls back to the overview', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    window.location.hash = '#encryption';
+    render(<BackupDashboard />);
+
+    expect(await screen.findByTestId('stub-health-overview')).toBeInTheDocument();
+    expect(screen.queryByText('Encryption Key List Stub')).toBeNull();
+  });
+
+  it('Beta tabs carry their registry badge; the others carry none', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<BackupDashboard />);
+
+    const tabButton = async (name: RegExp) => within(await screen.findByRole('button', { name }));
+    const expected: Array<[RegExp, string]> = [
+      [/SQL Server/i, 'backup_mssql'],
+      [/Hyper-V/i, 'backup_hyperv'],
+      [/Recovery Bootstrap/i, 'backup_bare_metal'],
+      [/SLA/i, 'backup_sla'],
+      [/Vault/i, 'backup_local_vault'],
+    ];
+    for (const [name, key] of expected) {
+      expect((await tabButton(name)).getByTestId(`maturity-badge-${key}`)).toBeTruthy();
+    }
+    for (const name of [/Overview/i, /Verification/i, /Profiles/i, /Snapshots/i, /Restore/i]) {
+      const btn = await screen.findByRole('button', { name: new RegExp(`^${name.source}$`, 'i') });
+      expect(btn.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+      expect(btn.textContent).not.toMatch(/alpha|beta/i);
+    }
+  });
+
+  it('client encryption previewed: the Encryption tab is offered without the Alpha chip and mounts the key list', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
+    render(<BackupDashboard />);
+
+    const tab = await screen.findByRole('button', { name: /Encryption/i });
+    expect(tab.textContent?.trim()).toBe('Encryption');
+    // The other Beta tabs keep their badge.
+    expect(within(screen.getByRole('button', { name: /Vault/i })).getByTestId('maturity-badge-backup_local_vault')).toBeTruthy();
+    fireEvent.click(tab);
+    expect(await screen.findByText('Encryption Key List Stub')).toBeTruthy();
+    expect(window.location.hash).toBe('#encryption');
+  });
+
+  it('client encryption previewed: deep-links to the Encryption tab from the hash', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
+    window.location.hash = '#encryption';
+    render(<BackupDashboard />);
+
+    expect(await screen.findByText('Encryption Key List Stub')).toBeTruthy();
+  });
+
+  it('instant boot not previewed: the Hyper-V tab has no Active instant boots card', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<BackupDashboard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Hyper-V/i }));
+
+    expect(await screen.findByText('Hyper-V Dashboard Stub')).toBeTruthy();
+    expect(screen.getByText('VM Restore Wizard')).toBeTruthy();
+    expect(screen.queryByText('Active instant boots')).toBeNull();
+    expect(screen.queryByText('Instant Boot Status Stub')).toBeNull();
   });
 });

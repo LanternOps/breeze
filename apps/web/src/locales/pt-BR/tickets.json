@@ -1,4 +1,13 @@
 {
+  "source": {
+    "portal": "Pelo portal",
+    "email": "Por e-mail",
+    "alert": "A partir de um alerta",
+    "manual": "Criado manualmente",
+    "api": "Pela API",
+    "ai": "Gerado por IA",
+    "assist": "Pelo Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Tipo de trabalho"
   },
@@ -87,7 +96,8 @@
     "checklistTitle": "Checklist: {{done}} de {{total}} etapas concluídas",
     "merged": "Mesclado",
     "ageTitle": "Aberto em {{created}} · Atualizado em {{updated}}",
-    "imported": "Importado"
+    "imported": "Importado",
+    "wantsPerson": "Quer falar com uma pessoa"
   },
   "ticketArchivedList": {
     "emptyTitle": "Nenhum chamado arquivado.",
@@ -161,6 +171,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "Assistente de IA",
+    "aiReplyApprovedBy": "aprovado por {{name}}",
     "empty": "Nenhuma atividade ainda.",
     "commentDeleted": "{{author}} — excluído",
     "commentFallback": "Um comentário",
@@ -551,6 +563,8 @@
         "MERGE_IMPORT_WINDOW": "Um chamado em uma janela de importação aberta não pode ser mesclado.",
         "MERGE_APPROVAL_STATE": "Chamados com solicitações de aprovação ou orçamento não podem ser mesclados.",
         "MERGE_WORK_KIND_MISMATCH": "Trabalho de suporte e trabalho de projeto não podem ser mesclados.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Uma solicitação enviada pelo Breeze Assist só pode ser mesclada com outra solicitação da mesma pessoa no mesmo computador.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Estas duas solicitações não podem ser mescladas porque a mesma resposta foi enviada para ambas. Peça ao solicitante que a envie novamente ou mantenha as solicitações separadas.",
         "MERGE_PENDING_INTENTS": "Este chamado tem ações de IA pendentes. Aguarde a conclusão ou cancele-as.",
         "ORG_MERGING": "Esta organização está sendo mesclada. Tente novamente mais tarde.",
         "MERGE_SCOPE_DENIED": "Você não tem acesso a um dispositivo ou local de um destes chamados."
@@ -633,7 +647,38 @@
       "sendFailed": "Não foi possível enviar o rascunho da IA.",
       "sent": "Rascunho enviado",
       "discardFailed": "Não foi possível descartar o rascunho da IA.",
-      "discarded": "Rascunho descartado"
+      "discarded": "Rascunho descartado",
+      "sendAsAi": "Enviar como assistente de IA",
+      "sendingAsAi": "Enviando…",
+      "reviewHint": "Enviado como o assistente de IA, aprovado por você",
+      "recipient": "Para: {{recipient}}",
+      "notApprover": "Você não pode aprovar esta resposta. Use Enviar como eu.",
+      "heldTitle": "Não enviado como assistente de IA",
+      "stepUpHint": "Confirme no seu dispositivo aprovador para enviar.",
+      "stepUpNeedsDevice": "Configure um dispositivo aprovador para enviar como assistente de IA, ou use Enviar como eu.",
+      "pendingSent": "Aprovado. A resposta vai aparecer em instantes.",
+      "hold": {
+        "reply_requester_unverified": "A identidade do solicitante não foi verificada, então um técnico deve responder.",
+        "reply_sensitive_topic": "O chamado menciona um assunto sensível, então um técnico deve responder.",
+        "reply_class_not_allowed": "O assistente de IA não pode enviar este tipo de resposta.",
+        "reply_recipient_mismatch": "A resposta não iria para o solicitante do chamado, então não foi enviada.",
+        "reply_consecutive_limit": "O assistente de IA já enviou várias respostas seguidas neste chamado.",
+        "reply_daily_cap": "O limite diário de respostas do assistente de IA foi atingido.",
+        "reply_loop_suspected": "A conversa parece um loop automático, então um técnico deve responder.",
+        "reply_multi_requester_ticket": "Este chamado tem mais de um solicitante, então um técnico deve responder.",
+        "reply_claim_unsupported": "O rascunho afirma algo que o chamado não sustenta.",
+        "reply_intent_invalid": "A aprovação não corresponde mais a esta resposta. Revise e tente de novo.",
+        "reply_mode_inactive": "As respostas do assistente de IA não estão mais em modo de revisão para esta organização.",
+        "reply_channel_unpinned": "O canal de e-mail deste chamado não está configurado para respostas do assistente de IA.",
+        "reply_content_disallowed": "A resposta contém um link ou conteúdo não permitido."
+      },
+      "replyClass": {
+        "info_request": "Solicita informações",
+        "status_update": "Atualização de status",
+        "fix_confirmation": "Pergunta se a correção funcionou",
+        "resolution_summary": "Resumo da resolução",
+        "other": "Outro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publicar como nota privada",
@@ -694,7 +739,38 @@
       "message": "Isso oculta o chamado de todas as filas. Um administrador pode restaurá-lo na fila Arquivados.",
       "confirm": "Excluir chamado"
     },
-    "typeLabel": "Tipo de chamado"
+    "typeLabel": "Tipo de chamado",
+    "continuedNotice": {
+      "text": "Esta conversa continua no chamado {{number}}.",
+      "open": "Abrir {{number}}"
+    },
+    "assistLive": {
+      "join": "Entrar ao vivo",
+      "joining": "Entrando…",
+      "leave": "Sair",
+      "status": "Você está ao vivo com {{name}}. Suas respostas públicas aparecem no Assist imediatamente.",
+      "statusUnnamed": "Você está ao vivo. Suas respostas públicas aparecem no Assist imediatamente.",
+      "internalNote": "Notas internas permanecem internas.",
+      "tookOver": "Você assumiu no lugar de {{name}}.",
+      "anotherTechnician": "Outro técnico",
+      "joinFailed": "Não foi possível entrar ao vivo",
+      "leaveFailed": "Você saiu. O Assist pode continuar mostrando você por até um minuto.",
+      "refused": {
+        "ticket_closed": "Este chamado está fechado, então não é possível entrar ao vivo.",
+        "not_assist_ticket": "Este chamado não tem uma solicitação do Assist aberta para entrar.",
+        "presence_unavailable": "Entrar ao vivo não está disponível no momento. Tente novamente em instantes."
+      },
+      "ended": {
+        "not_found": "Você não está mais ao vivo: este chamado não está mais disponível para você.",
+        "forbidden": "Você não está mais ao vivo: você não pode mais responder neste chamado.",
+        "not_assist_ticket": "Você não está mais ao vivo: este chamado não está mais vinculado a uma solicitação do Assist.",
+        "ticket_closed": "Você não está mais ao vivo: o chamado está fechado.",
+        "unavailable": "Você não está mais ao vivo: a presença ao vivo não está disponível no momento. Entre novamente em instantes.",
+        "connection": "Você não está mais ao vivo: a conexão com o Breeze foi perdida. Entre novamente quando ela voltar.",
+        "away": "Você não está mais ao vivo porque esta aba ficou em segundo plano por um tempo.",
+        "presence_taken": "{{name}} entrou ao vivo. Você não está mais ao vivo."
+      }
+    }
   },
   "billingOutcome": {
     "included": "Incluído",
@@ -827,7 +903,7 @@
     "incident": "Incidente",
     "service_request": "Solicitação de serviço",
     "problem": "Problema",
-    "change": "Mudança"
+    "change": "Solicitação de mudança"
   },
   "ticketLinks": {
     "title": "Chamados relacionados",
@@ -907,7 +983,46 @@
       "noSla": "Sem SLA"
     },
     "requester": {
-      "noEmail": "Nenhum e-mail cadastrado"
+      "noEmail": "Nenhum e-mail cadastrado",
+      "contactConfirm": {
+        "badge": "Contato não confirmado",
+        "confirm": "Confirmar contato",
+        "hint": "Vale para novos tickets deste contato.",
+        "confirmed": "Contato confirmado",
+        "failed": "Não foi possível confirmar o contato."
+      },
+      "assist": {
+        "account": "Conta do sistema operacional {{name}} em {{host}}, confirmada pelo agente do Breeze.",
+        "accountNoHost": "Conta do sistema operacional {{name}}, confirmada pelo agente do Breeze.",
+        "accountNoName": "Uma conta do sistema operacional em {{host}}, confirmada pelo agente do Breeze.",
+        "accountUnknown": "Uma conta do sistema operacional, confirmada pelo agente do Breeze.",
+        "notLinked": "Não vinculada a um contato.",
+        "contactHint": "Melhor forma de contato: {{hint}}",
+        "blocking": "Impedido de trabalhar",
+        "conversation": {
+          "open": "Ver a conversa com o assistente",
+          "title": "Conversa com o assistente",
+          "provenance": "Escrita pelo usuário final e pelo assistente no dispositivo.",
+          "scope": "Mostra a conversa até o momento em que a solicitação foi enviada.",
+          "loading": "Carregando a conversa…",
+          "empty": "Esta conversa não tem mensagens.",
+          "truncated": "Mostrando as mensagens mais recentes.",
+          "shortened": "Mensagens longas são encurtadas.",
+          "notAvailable": "Esta conversa não está disponível.",
+          "failed": "Não foi possível carregar a conversa.",
+          "roleUser": "Usuário final",
+          "roleAssistant": "Assistente",
+          "fromTicket": "Do chamado <link>{{number}}</link>",
+          "fromTicketUnknown": "De um chamado anterior",
+          "relatedHeading": "Outras conversas desta solicitação",
+          "relatedTicket": "Chamado {{number}}",
+          "relatedTicketUnknown": "Um chamado anterior",
+          "back": "Voltar à conversa deste chamado",
+          "showingRelated": "Mostrando a conversa do chamado {{number}}.",
+          "showingRelatedUnknown": "Mostrando a conversa de um chamado anterior.",
+          "showingHome": "Mostrando a conversa deste chamado."
+        }
+      }
     },
     "endpoint": {
       "noDevice": "Nenhum dispositivo vinculado",
@@ -926,7 +1041,20 @@
       "alertCount": "{{count}} alertas",
       "alertCount_one": "{{count}} alerta",
       "alertCount_other": "{{count}} alertas",
-      "openDetails": "{{device}}: abrir os detalhes do dispositivo"
+      "openDetails": "{{device}}: abrir os detalhes do dispositivo",
+      "link": {
+        "confirmedBy": "Confirmado por {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmado {{ago}}",
+        "fromAlert": "Do alerta",
+        "fromAssist": "Breeze Assist criou o vínculo neste computador.",
+        "unconfirmedAi": "Escolhido pela IA. Não confirmado.",
+        "unconfirmedApi": "Definido por uma integração. Não confirmado.",
+        "unconfirmedOther": "Não confirmado.",
+        "confirm": "Confirmar dispositivo",
+        "confirmedToast": "Dispositivo confirmado",
+        "confirmFailed": "Não foi possível confirmar o dispositivo.",
+        "changed": "O dispositivo mudou. Confira novamente antes de confirmar."
+      }
     },
     "details": {
       "properties": "Propriedades",
@@ -941,6 +1069,24 @@
       "linkCount_one": "{{count}} vinculado",
       "linkCount_other": "{{count}} vinculados",
       "approvals": "Aprovações"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnóstico com IA",
+    "diagnose": "Diagnosticar",
+    "tryAgain": "Tentar novamente",
+    "limitReached": "Este chamado já usou suas 3 execuções de diagnóstico.",
+    "refused": {
+      "device_link_untrusted": "Confirme primeiro o dispositivo deste chamado.",
+      "no_device": "Vincule primeiro um dispositivo a este chamado.",
+      "stage_disabled": "O diagnóstico com IA não está ativado para esta organização.",
+      "agent_off": "O agente de helpdesk está desativado para esta organização.",
+      "run_active": "Já há um diagnóstico em andamento.",
+      "ticket_run_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "ticket_closed": "Este chamado está resolvido ou fechado.",
+      "ticket_work_run_active": "Já há um diagnóstico em andamento.",
+      "ticket_work_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "other": "Não foi possível iniciar o diagnóstico com IA."
     }
   }
 }

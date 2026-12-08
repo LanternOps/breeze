@@ -42,9 +42,6 @@
           "severity": "Severity",
           "title": "Alert Statistics"
         },
-        "capacity": {
-          "title": "Disk Capacity Forecast"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} policies evaluated",
           "title": "Policy Compliance"
@@ -68,16 +65,6 @@
           "title": "Uptime"
         }
       }
-    },
-    "capacityForecast": {
-      "actual": "Actual",
-      "critical": "Critical",
-      "criticalValue": "Critical {{value}}{{unit}}",
-      "current": "Current",
-      "description": "Capacity projection based on recent usage",
-      "trend": "Trend",
-      "warnValue": "Warn {{value}}{{unit}}",
-      "warning": "Warning"
     },
     "chartWidget": {
       "noData": "No data available"
@@ -200,6 +187,36 @@
       "noPermission": "Ask an administrator with organization management access to create an SLA definition.",
       "title": "No SLA definition yet"
     },
+    "storageRunway": {
+      "title": "Storage runway",
+      "description": "Volumes projected to fill, soonest first",
+      "windowLabel": "Fills within",
+      "windowDays_one": "{{count}} day",
+      "windowDays_other": "{{count}} days",
+      "windowAll": "All growing",
+      "columns": {
+        "device": "Device",
+        "organization": "Organization",
+        "volume": "Volume",
+        "used": "Used",
+        "pace": "Pace",
+        "projected": "Projected full"
+      },
+      "pacePerMonth": "{{pace}}/mo",
+      "dueNow": "{{date}} (due now)",
+      "inDays_one": "{{date}} (in {{count}} day)",
+      "inDays_other": "{{date}} (in {{count}} days)",
+      "asOf": "as of {{date}}",
+      "estimated": "Estimated",
+      "estimatedTitle": "This forecast rests partly on estimated history: usage from before disk recording began",
+      "empty": "No volumes are projected to fill in this window",
+      "gathering_one": "{{count}} volume still gathering history",
+      "gathering_other": "{{count}} volumes still gathering history",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "previous": "Previous",
+      "next": "Next",
+      "loadError": "Could not load the storage runway."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filter",
       "noMatchingRecords": "No matching records"
@@ -295,6 +312,13 @@
         "run": "Generate preview",
         "error": "Could not generate the preview."
       },
+      "lifecyclePreview": {
+        "title": "Preview",
+        "description": "Builds the current lifecycle report, including the Storage section, with the options above. It runs only when you ask.",
+        "run": "Generate preview",
+        "error": "Could not generate the preview.",
+        "empty": "No computers or other equipment match this report."
+      },
       "description": "Update the configuration for \"{{name}}\".",
       "errors": {
         "fetchReport": "Failed to fetch report",
@@ -341,6 +365,23 @@
         "otherEquipment": "Other equipment",
         "recommendations": "What we recommend",
         "replaceNow": "Replace now",
+        "storage": {
+          "asOf": "Projections as of {{date}}.",
+          "drive": "Drive {{drive}}",
+          "estimated": "Estimated",
+          "estimatedNote": "Estimated: based partly on system-drive measurements from before daily disk history began.",
+          "full": "Full {{when}}",
+          "gathering": "Still gathering history",
+          "growth": "Growth {{pace}}",
+          "inUse": "{{used}} of {{total}} in use",
+          "more_one": "and {{count}} more.",
+          "more_other": "and {{count}} more.",
+          "notAvailable": "Storage forecasts are not available yet. Each drive needs about three weeks of daily history.",
+          "nothingProjected": "No drives are projected to fill within 180 days.",
+          "title": "Storage",
+          "within180": "Projected to fill in 91 to 180 days",
+          "within90": "Projected to fill within 90 days"
+        },
         "unknownAge": "Purchase date unknown"
       },
       "backupStatus": {
@@ -773,6 +814,7 @@
       "emailDistributionList": "Email distribution list",
       "errors": {
         "generatePreview": "Failed to generate preview",
+        "generateReport": "Failed to generate report",
         "generic": "An error occurred",
         "loadLivePreview": "Failed to load live preview",
         "reportNameRequired": "Report name is required.",

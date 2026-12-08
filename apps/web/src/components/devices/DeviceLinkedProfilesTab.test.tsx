@@ -222,4 +222,117 @@ describe('DeviceLinkedProfilesTab', () => {
       expect(unlink.getAttribute('title')).toContain('host');
     });
   });
+
+  // #13493: the tab can extend an existing group — a guest VM for vm_host, a
+  // boot profile for multiboot — through PATCH addDeviceIds.
+  describe('add a member (#13493)', () => {
+    const member = (deviceId: string, role: string | null) => ({
+      deviceId, hostname: deviceId, displayName: null, osType: 'linux', osVersion: '22', agentVersion: '1', status: 'online', lastSeenAt: null, role,
+    });
+    const listRow = (id: string, linkGroupId: string | null = null) => ({
+      id, hostname: `${id}-name`, displayName: null, osType: 'linux', status: 'online', orgId: 'org-1', linkGroupId,
+    });
+
+    function mockFetch(groupPayload: unknown, deviceRows: unknown[]) {
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url.startsWith('/devices?')) return jsonResponse({ data: deviceRows });
+        if (url.startsWith('/devices/link-groups/')) return jsonResponse({ id: 'ok' });
+        return jsonResponse(groupPayload);
+      });
+    }
+
+    it('vm_host: "Add guest VM" lists only unlinked devices of the org and PATCHes addDeviceIds', async () => {
+      mockFetch(
+        { group: { id: 'g-vm', orgId: 'org-1', kind: 'vm_host', name: null }, members: [member('dev-host', 'host'), member('dev-vm1', 'guest')] },
+        [listRow('dev-host', 'g-vm'), listRow('dev-vm1', 'g-vm'), listRow('dev-other', 'g-else'), listRow('dev-new'), listRow('dev-new2')],
+      );
+      render(<DeviceLinkedProfilesTab deviceId="dev-host" />);
+      const add = await screen.findByTestId('linked-profiles-add');
+      expect(add).toHaveTextContent('Add guest VM');
+
+      fireEvent.click(add);
+      await screen.findByTestId('linked-profiles-add-option-dev-new');
+      const listCall = fetchWithAuthMock.mock.calls.find(([u]) => String(u).startsWith('/devices?'))!;
+      expect(String(listCall[0])).toContain('orgId=org-1');
+      // Members and devices linked elsewhere are not offered.
+      expect(screen.queryByTestId('linked-profiles-add-option-dev-vm1')).toBeNull();
+      expect(screen.queryByTestId('linked-profiles-add-option-dev-other')).toBeNull();
+      expect(screen.getByTestId('linked-profiles-add-option-dev-new2')).toBeInTheDocument();
+
+      expect(screen.getByTestId('linked-profiles-add-confirm')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('linked-profiles-add-option-dev-new').querySelector('input')!);
+      fireEvent.click(screen.getByTestId('linked-profiles-add-confirm'));
+
+      await waitFor(() => expect(runActionMock).toHaveBeenCalled());
+      const patch = fetchWithAuthMock.mock.calls.find(
+        ([u, init]) => u === '/devices/link-groups/g-vm' && (init as RequestInit | undefined)?.method === 'PATCH',
+      )!;
+      expect(JSON.parse((patch[1] as RequestInit).body as string)).toEqual({ addDeviceIds: ['dev-new'] });
+      await waitFor(() => expect(screen.queryByTestId('linked-profiles-add-dialog')).toBeNull());
+      // The panel reloads so the new guest shows up.
+      const groupLoads = () => fetchWithAuthMock.mock.calls.filter(([u]) => u === '/devices/dev-host/link-group').length;
+      await waitFor(() => expect(groupLoads()).toBe(2));
+    });
+
+    it('keeps the picker open with the selection intact when the PATCH fails, and does not reload', async () => {
+      mockFetch(
+        { group: { id: 'g-vm', orgId: 'org-1', kind: 'vm_host', name: null }, members: [member('dev-host', 'host'), member('dev-vm1', 'guest')] },
+        [listRow('dev-new')],
+      );
+      runActionMock.mockRejectedValueOnce(new Error('409'));
+      render(<DeviceLinkedProfilesTab deviceId="dev-host" />);
+      fireEvent.click(await screen.findByTestId('linked-profiles-add'));
+      const box = (await screen.findByTestId('linked-profiles-add-option-dev-new')).querySelector('input')!;
+      fireEvent.click(box);
+      fireEvent.click(screen.getByTestId('linked-profiles-add-confirm'));
+
+      await waitFor(() => expect(handleActionError).toHaveBeenCalled());
+      expect(screen.getByTestId('linked-profiles-add-dialog')).toBeInTheDocument();
+      expect(box).toBeChecked();
+      expect(fetchWithAuthMock.mock.calls.filter(([u]) => u === '/devices/dev-host/link-group')).toHaveLength(1);
+    });
+
+    it('shows a load error instead of an org-wide list when the group carries no orgId', async () => {
+      mockFetch(
+        { group: { id: 'g-vm', kind: 'vm_host', name: null }, members: [member('dev-host', 'host'), member('dev-vm1', 'guest')] },
+        [listRow('dev-new')],
+      );
+      render(<DeviceLinkedProfilesTab deviceId="dev-host" />);
+      fireEvent.click(await screen.findByTestId('linked-profiles-add'));
+      expect(await screen.findByTestId('linked-profiles-add-error')).toBeInTheDocument();
+      expect(fetchWithAuthMock.mock.calls.some(([u]) => String(u).startsWith('/devices?'))).toBe(false);
+    });
+
+    it('disables the add action when the group is already at the 10-device ceiling', async () => {
+      const members = [member('dev-host', 'host'), ...Array.from({ length: 9 }, (_, i) => member(`dev-g${i}`, 'guest'))];
+      mockFetch({ group: { id: 'g-vm', orgId: 'org-1', kind: 'vm_host', name: null }, members }, []);
+      render(<DeviceLinkedProfilesTab deviceId="dev-host" />);
+      const add = await screen.findByTestId('linked-profiles-add');
+      expect(add).toBeDisabled();
+      expect(add.getAttribute('title')).toContain('10');
+    });
+
+    it('multiboot: offers "Add boot profile"', async () => {
+      mockFetch(
+        { group: { id: 'g-mb', orgId: 'org-1', kind: 'multiboot', name: null }, members: [member('dev-1', null), member('dev-2', null)] },
+        [],
+      );
+      render(<DeviceLinkedProfilesTab deviceId="dev-1" />);
+      expect(await screen.findByTestId('linked-profiles-add')).toHaveTextContent('Add boot profile');
+    });
+
+    it('caps the selection at the room left in the group', async () => {
+      const members = [member('dev-host', 'host'), ...Array.from({ length: 8 }, (_, i) => member(`dev-g${i}`, 'guest'))];
+      mockFetch(
+        { group: { id: 'g-vm', orgId: 'org-1', kind: 'vm_host', name: null }, members },
+        [listRow('dev-new'), listRow('dev-new2')],
+      );
+      render(<DeviceLinkedProfilesTab deviceId="dev-host" />);
+      fireEvent.click(await screen.findByTestId('linked-profiles-add'));
+      const first = (await screen.findByTestId('linked-profiles-add-option-dev-new')).querySelector('input')!;
+      fireEvent.click(first);
+      // 9 members + 1 = the 10-device ceiling: nothing else can be picked.
+      expect(screen.getByTestId('linked-profiles-add-option-dev-new2').querySelector('input')).toBeDisabled();
+    });
+  });
 });

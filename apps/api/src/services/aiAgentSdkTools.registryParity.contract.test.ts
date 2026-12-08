@@ -27,12 +27,14 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 
 import { aiTools } from './aiToolNames';
 import { TOOL_TIERS, SESSION_TOOL_DESCRIPTIONS, attachRegistryMeta, buildBreezeSdkTools } from './aiAgentSdkTools';
-import { getAllRegisteredToolNames, getToolTier, getToolAlwaysLoad, getToolSearchHint } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolTier, getToolAlwaysLoad, getToolSearchHint } from './aiTools';
 import { HUMAN_ONLY_TOOLS } from './aiToolExposure';
 import { listAgentReachableTools } from './aiAgents/agentToolCatalog';
+import { MAX_GROUP_RULE_CONDITIONS } from './aiToolSchemasFleet';
 
 /**
  * Pure check extracted so the "HUMAN_ONLY_TOOLS entries are valid" rule can be
@@ -74,7 +76,7 @@ const KNOWN_UNREGISTERED_TOOL_TIERS: ReadonlySet<string> = new Set([
  */
 describe('aiTools registry ⊆ TOOL_TIERS ∪ HUMAN_ONLY_TOOLS — a registered tool must be reachable from chat (#3300)', () => {
   it('every registered tool is tiered, or human-only with a reason', () => {
-    const uncovered = getAllRegisteredToolNames()
+    const uncovered = getAllRegisteredToolNamesIncludingHidden()
       .filter((n) => !(n in TOOL_TIERS) && !HUMAN_ONLY_TOOLS.has(n))
       .sort();
     expect(
@@ -84,7 +86,7 @@ describe('aiTools registry ⊆ TOOL_TIERS ∪ HUMAN_ONLY_TOOLS — a registered 
   });
 
   it('HUMAN_ONLY_TOOLS entries are registered, untiered, and carry a reason', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const bad = humanOnlyProblems(HUMAN_ONLY_TOOLS, registered, TOOL_TIERS);
     expect(bad).toEqual([]);
   });
@@ -105,7 +107,7 @@ describe('aiTools registry ⊆ TOOL_TIERS ∪ HUMAN_ONLY_TOOLS — a registered 
 
 describe('TOOL_TIERS ⊆ aiTools registry — an advertised tool must be executable (#3300)', () => {
   it('every TOOL_TIERS key is a registered tool, or is a known dead entry', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const unbacked = Object.keys(TOOL_TIERS)
       .filter((name) => !registered.has(name))
       .filter((name) => !KNOWN_UNREGISTERED_TOOL_TIERS.has(name))
@@ -121,7 +123,7 @@ describe('TOOL_TIERS ⊆ aiTools registry — an advertised tool must be executa
   });
 
   it('KNOWN_UNREGISTERED_TOOL_TIERS contains no stale entries — the list may only shrink', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const resolved = [...KNOWN_UNREGISTERED_TOOL_TIERS]
       .filter((name) => registered.has(name) || !(name in TOOL_TIERS))
       .sort();
@@ -183,6 +185,8 @@ const ALL_FLAGS_ON = {
   IS_HOSTED: 'true',
   BREEZE_AI_AGENTS_ENABLED: 'true',
   BREEZE_WISP_ENABLED: 'true',
+  // Feature maturity registry: preview every hidden feature so their tools stay in the parity run.
+  BREEZE_PREVIEW_FEATURES: HIDDEN_FEATURE_KEYS.join(','),
 };
 
 function declaredOnMainServer(): Set<string> {
@@ -267,7 +271,7 @@ import { TOOL_SDK_INPUT_SHAPES } from './aiToolSchemasBackup';
 
 describe('manage_delivery has every registration', () => {
   it('does not add a frozen-gap exception', () => {
-    expect(getAllRegisteredToolNames()).toContain('manage_delivery');
+    expect(getAllRegisteredToolNamesIncludingHidden()).toContain('manage_delivery');
     expect(TOOL_TIERS.manage_delivery).toBe(1);
   });
   it.each(['resolve', 'list_routing', 'list_escalation'])('%s is read-only', action => {
@@ -355,7 +359,7 @@ describe('W04 write wiring (#6758)', () => {
 /** Spec 2026-09-23 W02 (#6756): PSA and billing writes. Pinned so a later
  * wave cannot silently un-wire one. */
 const W02_WRITE_TOOLS = [
-  'manage_tickets', 'manage_quotes', 'manage_billing_catalog', 'manage_saved_filters',
+  'manage_tickets', 'manage_quotes', 'manage_billing_catalog',
   'manage_tags', 'manage_notification_channels', 'test_webhook',
 ] as const;
 
@@ -684,5 +688,31 @@ describe('owner fields survive the chat shape (#11432)', () => {
     }
     const input = name === 'manage_delivery' ? { action: 'list_routing', ownerScope: 'partner' } : { action: 'create', name: 'x', ownerScope: 'partner' };
     expect(validateToolInput(name, input).success).toBe(true);
+  });
+});
+
+// The chat SDK validates against the declared shape, so manage_groups declares
+// the validated schema's own fields: a rule can be cleared with null, and the
+// rule bounds apply before the call reaches the handler.
+describe('manage_groups chat shape is the validated shape', () => {
+  const GROUP_ID = '33333333-3333-4333-8333-333333333333';
+  const shape = () => z.object(declaredToolsByName().get('manage_groups')!.inputSchema as z.ZodRawShape);
+
+  it('accepts filterConditions: null on update, so the assistant can clear a rule', () => {
+    const parsed = shape().safeParse({ action: 'update', groupId: GROUP_ID, filterConditions: null });
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as Record<string, unknown>).filterConditions).toBeNull();
+  });
+
+  it('refuses a rule over the condition limit', () => {
+    const conditions = Array.from({ length: MAX_GROUP_RULE_CONDITIONS + 1 }, (_, i) => ({
+      field: 'hostname', operator: 'equals', value: `host-${i}`,
+    }));
+    expect(shape().safeParse({ action: 'update', groupId: GROUP_ID, filterConditions: { operator: 'OR', conditions } }).success).toBe(false);
+  });
+
+  it('declares the same fields as the validated schema', () => {
+    expect(Object.keys(declaredToolsByName().get('manage_groups')!.inputSchema).sort())
+      .toEqual(Object.keys((toolInputSchemas.manage_groups as z.ZodObject).shape).sort());
   });
 });

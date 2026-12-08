@@ -143,7 +143,9 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 2. **Review script info.** The modal shows the script's language, category, target OS, and description.
 
-3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session).
+3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session). It starts at the context the script was saved with; a script saved as **Elevated**, or with no context, starts at **System**.
+
+   The **Run Script** picker on a device page and on the Devices list (row menu and bulk bar) follows the same rule. Its **Run as** starts at **Script default**, which runs each script in its saved context, and rows for scripts saved as **Logged-in user** are marked. Choose **System** or **Logged-in user** there to override the context for the script you pick, or change it on the parameter step. A script saved as **Logged-in user** fails on a device with no signed-in user session; it is not run as System instead.
 
    When you run a script from a single device — its **Scripts** tab, or the **Test Run** panel in the script editor — choosing **Logged-in user** on a device whose helper starts on demand also offers a **Target session** list: **Any active session**, or a specific signed-in user by name. Pick a session when a machine has more than one person signed in and it matters which desktop the script touches. Devices with an always-on helper own a single session, so there is nothing to choose and the list does not appear. Automation actions have a **Run as** setting but no session target — an automation fans out across a fleet, where a specific session has no meaning.
 
@@ -401,17 +403,37 @@ Provide exactly one of `deviceIds` or `target`. `targetSessionId` cannot be comb
 
 ### How groups are resolved
 
-- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. If any group fails these checks, the request returns `404` with code `GROUP_NOT_FOUND` and a `groupIds` array naming them. The message is the same whether a group does not exist or you cannot access it. The run is never silently reduced to the groups that did resolve.
+- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. Unreleased: a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
+  - `404` `GROUP_NOT_FOUND`: a group does not exist or is not accessible to you, including another partner's group. The message is the same in every case.
+  - `403` `PARTNER_GROUP_TARGET_UNSUPPORTED` (unreleased): a partner user without access to all organizations named their own partner's partner-wide group.
+  - `400` `PARTNER_GROUP_TARGET_UNSUPPORTED`: an organization user, or system scope, named a partner-wide group.
+
+  The run is never silently reduced to the groups that did resolve.
 - A device that belongs to several of the groups runs the script once.
 - If you are restricted to specific sites, devices outside your allowlist are excluded and a warning says so.
 - Static groups use their current members. Dynamic groups use the stored membership from the group's last evaluation. Breeze does not re-evaluate the filter when you run the script. Re-evaluation normally follows a device change within about 5 seconds, but that is not guaranteed: evaluation jobs can retry or back up. A device that just started matching a dynamic group may not be in the run yet.
 - A dynamic group whose rules match on fields a device reports about itself is refused as an execution target and skipped, with a warning. These groups are marked unavailable in the picker.
 
+### Partner-wide groups in a script run
+
+Unreleased. A partner-wide group has no owning organization. Only a partner user with access to **all** organizations of the partner can target one, and only their own partner's groups.
+
+- The run uses each partner group's **stored** members (the result of its last evaluation; rules are not re-evaluated), limited to the partner's organizations you can access. Quick Support organizations are excluded. A device in several groups runs once.
+- The 500-device cap applies across all organizations together; a larger run is refused with `TOO_MANY_TARGETS` and never truncated.
+- Every per-device check still applies: organization access, OS compatibility, decommissioned devices and maintenance-window suppression. An organization-owned script runs only on devices in its own organization; the others are denied with `script_org_mismatch`.
+- A partner group that the execution-target checks skip is left out with a warning, as an organization group is (see [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets)).
+- **Audit.** A run that names a partner-wide group is always recorded per organization, as described in [Audit](#audit) below, even when its devices sit in one organization. A rejected request that names a partner-wide group is recorded once (see [Runs across organizations](#runs-across-organizations) for where).
+- **Not supported elsewhere.** The AI assistant and MCP `run_script` with `groupId` still refuse partner groups, because an approved run covers one organization.
+
+In the Run Script dialog, the device-group picker offers the partner's groups, marked **All orgs**, only in the **All organizations** view and only to a partner user with access to all organizations. With an organization selected, or a picker pinned to one organization, it lists only that organization's groups.
+
 ### Limits and errors
 
 | Status | Code | Meaning |
 |---|---|---|
-| `404` | `GROUP_NOT_FOUND` | One or more groups do not exist or are not accessible. `groupIds` lists them. |
+| `403` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | A partner user without access to all organizations named their partner's group. The message says what is missing. |
+| `400` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | An organization user, or system scope, named a partner-wide group. |
+| `404` | `GROUP_NOT_FOUND` | One or more groups do not exist or are not accessible. Another partner's group gets the same answer as an unknown id. `groupIds` lists them. |
 | `400` | `NO_TARGETS` | Every requested group was refused, or the groups have no members. Nothing was run. |
 | `400` | `TOO_MANY_TARGETS` | The groups resolve to more than 500 unique devices. The response includes `count` and `perGroupCounts`. Nothing is dispatched and the list is not truncated; split the run across smaller groups. |
 
@@ -422,6 +444,25 @@ A successful group run returns `201` with the usual response plus a `warnings` a
 A group run writes the normal `script.execute` audit entry with two extra details, `target` and `resolvedGroups` (each group's id, organization, member count in this run, and whether it was refused). The resolved device ids are recorded in the entry's targets.
 
 A separate `script.execute_group_target` entry is written for every group-target request, whether it was admitted, had no devices admitted, or was rejected. It records the devices the groups resolved to at that moment, so the record stays accurate after group membership changes.
+
+#### Runs across organizations
+
+Unreleased. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. A run that names a partner-wide group is always recorded this way. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
+
+- A device is recorded under the organization it was admitted in. In a group run, a device that admission did not find (for example, deleted or moved out of your reach after the groups were resolved) stays under the organization it was resolved in.
+- Each organization's group entries name only its own groups and the partner's groups, with member counts among that organization's devices.
+- `script.execute_group_target` (group runs) is written once for each organization with resolved devices.
+- On a run recorded per organization, by `deviceIds` or by groups, that admitted at least one device, `script.execute` is written once for each organization of the run, each with its own per-device results, including an organization whose devices were all excluded, denied or suppressed. When the run admitted no device, none is written.
+- For an organization-owned script, only that organization gets entries. Its devices in other organizations are denied (`script_org_mismatch`) and recorded together in one entry against no organization, with their status and count: `script.execute_group_target` for a group run, and `script.execute` for a `deviceIds` run that admitted at least one device. No entry naming the script is written under another organization.
+- That entry against no organization also carries the device ids of a `deviceIds` run that admission did not find, and any requested organization group that has no entry of its own (for example a group with no members in the run).
+- An entry against no organization is attributed to the caller's partner when the caller is a partner user. For a system-scope caller it has neither an organization nor a partner.
+- Limit: a `deviceIds` run whose found devices all sit in one organization (and whose script is not owned by another organization) is recorded as a run on one organization, so an id that admission did not find stays on that organization's entry. Breeze cannot read the organization of a device it cannot find or access.
+
+Rejected requests are recorded once, as `script.execute_group_target` with outcome `rejected`:
+
+- When the requested groups resolved and all belong to one organization, under that organization.
+- When they span organizations or include a partner-wide group, against no organization.
+- When no group resolved (`GROUP_NOT_FOUND`, `PARTNER_GROUP_TARGET_UNSUPPORTED`), under the caller's organization if the caller has one (an organization user), otherwise against no organization.
 
 ### AI assistant
 
@@ -765,7 +806,7 @@ When the Breeze AI assistant needs to run a script on a device, it goes through 
 
 1. **AI proposes a script action.** During an AI chat session, the assistant may determine that running a script is necessary (for example, executing a disk cleanup or restarting a service). Rather than running it immediately, the action is flagged for approval.
 
-2. **Approval request appears.** A pending approval notification appears in the AI Risk Dashboard under the **Tier 3 Approval History** feed. The request shows the tool name, a description of the action, the target device, and the input parameters.
+2. **Approval request appears.** A pending approval notification appears on the AI governance page under the **Tier 3 Approval History** feed. The request shows the tool name, a description of the action, the target device, and the input parameters.
 
 3. **Review and decide.** An administrator reviews the proposed action and either:
    - **Approves** -- the AI proceeds with execution. The action is logged to the audit trail.
@@ -792,7 +833,7 @@ All script write and execute operations require an MFA-assured session, whether 
 
 ### Viewing approval history
 
-Navigate to the **AI Risk** section in the dashboard to see the full approval history. The **Tier 3 Approval History** feed shows all pending, approved, and rejected actions with timestamps, tool names, and who initiated the request. Use the status filter buttons (All, Pending, Approved, Rejected) to narrow the view.
+Open **AI → AI governance** to see the full approval history. The **Tier 3 Approval History** feed shows all pending, approved, and rejected actions with timestamps, tool names, and who initiated the request. Use the status filter buttons (All, Pending, Approved, Rejected) to narrow the view.
 
 ---
 

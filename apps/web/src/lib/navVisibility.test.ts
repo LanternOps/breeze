@@ -80,4 +80,12 @@ describe('pickNavGate', () => {
       requiresModule: 'service_management',
     });
   });
+
+  it('keeps the maturity feature key, so a hidden destination stays closed', () => {
+    const item = { name: 'Circuits', href: '/x', feature: 'asset_circuits', testId: 'x' };
+    const gate = pickNavGate(item as never);
+    expect(gate).toEqual({ feature: 'asset_circuits' });
+    expect(canOpenDestination(gate, base)).toBe(false);
+    expect(canOpenDestination(gate, { ...base, previewFeatures: ['asset_circuits'] })).toBe(true);
+  });
 });

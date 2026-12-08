@@ -6,11 +6,13 @@ import type { TicketTemplateVars } from '@breeze/shared';
 import type { CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import TicketComposer from './TicketComposer';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
 import type { TicketAiAssist } from './useTicketAiAssist';
-import { translatedPriorityLabel } from './ticketWorkbenchTypes';
+import type { AssistLive } from './useAssistLive';
+import { draftDisplayText, translatedPriorityLabel } from './ticketWorkbenchTypes';
 
 export interface ResolveFormState {
   open: boolean;
@@ -48,6 +50,9 @@ interface Props {
   toolbarExtra?: ReactNode;
   /** The page's r / n, routed through the workbench (see TicketComposer focusRequest). */
   composerFocus?: { mode: 'reply' | 'internal'; token: number } | null;
+  /** Join live on an Assist ticket (#13240 W08); null when the user cannot
+   *  write to the ticket, so the control is never offered. */
+  live?: AssistLive | null;
 }
 
 const PANEL = 'rounded-md border bg-muted/30 p-2';
@@ -60,7 +65,7 @@ const PANEL = 'rounded-md border bg-muted/30 p-2';
  */
 export default function TicketComposerZone({
   ticket, merged, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
-  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus,
+  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null,
 }: Props) {
   const { t } = useTranslation('tickets');
   const { triageSuggestion, triageLoading, applyingTriage, rejectingTriage, aiDrafts, draftContent, setDraftContent, sendingDraftId, discardingDraftId } = ai;
@@ -73,6 +78,10 @@ export default function TicketComposerZone({
   // from the reply at every width.
   const [logTimeOpen, setLogTimeOpen] = useState(false);
   useEffect(() => { setLogTimeOpen(false); }, [ticket.id]);
+  // The composer's mode, for the Join live line: only public replies reach Assist.
+  const [composerMode, setComposerMode] = useState<'reply' | 'internal'>('reply');
+  const liveRequester = ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName?.trim() || null;
+  const showLive = !merged && live !== null && (live.available || live.joined || live.error !== null);
 
   const panels = !merged && (
     <>
@@ -133,7 +142,13 @@ export default function TicketComposerZone({
       {ai.aiProposal && (
         <TicketProposalCard proposal={ai.aiProposal.proposal} t={t} onPostNote={ai.postAiProposalNote} posting={ai.postingProposal} />
       )}
-      {aiDrafts.map((draft) => (
+      {aiDrafts.map((draft) => {
+        const reviewState = draft.kind === 'reply' && draft.replyState?.mode === 'review' ? draft.replyState : null;
+        const sendOutcome = ai.aiSendOutcome[draft.id];
+        const heldCode = reviewState ? (sendOutcome?.kind === 'hold' ? sendOutcome.code : reviewState.lastHold) : null;
+        const currentText = draftContent[draft.id] ?? draftDisplayText(draft);
+        const sendingAsAi = ai.sendingAsAiId === draft.id;
+        return (
         // At most one `reply` + one `resolution_note` draft can be active at
         // once (ticket_drafts_active_uq) — testids are keyed per kind (not per
         // draft id) so both cards are independently addressable.
@@ -141,14 +156,43 @@ export default function TicketComposerZone({
           <div className="flex items-center gap-1.5 text-xs font-medium">
             <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             {draft.kind === 'reply' ? t('ticketWorkbench.aiDraft.kindReply') : t('ticketWorkbench.aiDraft.kindResolutionNote')}
+            <MaturityBadge feature="ai_helpdesk" />
+            {draft.kind === 'reply' && draft.replyClass && (
+              <span className="font-normal text-muted-foreground" data-testid="ticket-ai-draft-reply-class">
+                · {t(/* i18n-dynamic */ `ticketWorkbench.aiDraft.replyClass.${draft.replyClass}`)}
+              </span>
+            )}
           </div>
           <textarea
-            value={draftContent[draft.id] ?? draft.content}
+            value={currentText}
             onChange={(e) => setDraftContent((prev) => ({ ...prev, [draft.id]: e.target.value }))}
             rows={3}
             className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid={`ticket-ai-draft-${draft.kind}-content`}
           />
+          {reviewState && (
+            <div className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+              {reviewState.recipient && (
+                <p data-testid="ticket-ai-draft-reply-recipient">{t('ticketWorkbench.aiDraft.recipient', { recipient: reviewState.recipient })}</p>
+              )}
+              {reviewState.disclosureLine && (
+                <p className="italic" data-testid="ticket-ai-draft-reply-disclosure">{reviewState.disclosureLine}</p>
+              )}
+              <p>{t('ticketWorkbench.aiDraft.reviewHint')}</p>
+              {!reviewState.canSendAsAi && <p>{t('ticketWorkbench.aiDraft.notApprover')}</p>}
+              {sendOutcome?.kind === 'confirming' && <p>{t('ticketWorkbench.aiDraft.stepUpHint')}</p>}
+              {sendOutcome?.kind === 'pending' && <p>{t('ticketWorkbench.aiDraft.pendingSent')}</p>}
+              {sendOutcome?.kind === 'needs_device' && (
+                <p className="text-warning-ink" data-testid="ticket-ai-draft-reply-step-up-needs-device">{t('ticketWorkbench.aiDraft.stepUpNeedsDevice')}</p>
+              )}
+              {heldCode && (
+                <div className="rounded-md border border-warning/40 bg-warning/10 p-1.5 text-foreground" data-testid="ticket-ai-draft-reply-hold">
+                  <p className="font-medium">{t('ticketWorkbench.aiDraft.heldTitle')}</p>
+                  <p>{t(/* i18n-dynamic */ `ticketWorkbench.aiDraft.hold.${heldCode}`)}</p>
+                </div>
+              )}
+            </div>
+          )}
           <div className="mt-1.5 flex justify-end gap-2">
             <button
               type="button"
@@ -163,16 +207,30 @@ export default function TicketComposerZone({
               <button
                 type="button"
                 onClick={() => void ai.sendAiDraft(draft)}
-                disabled={sendingDraftId === draft.id || discardingDraftId === draft.id || !(draftContent[draft.id] ?? draft.content).trim()}
-                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+                disabled={sendingDraftId === draft.id || discardingDraftId === draft.id || sendingAsAi || !currentText.trim()}
+                className={reviewState
+                  ? 'rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50'
+                  : 'rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50'}
                 data-testid={`ticket-ai-draft-${draft.kind}-send`}
               >
                 {sendingDraftId === draft.id ? t('ticketWorkbench.aiDraft.sending') : t('ticketWorkbench.aiDraft.sendAsMe')}
               </button>
             )}
+            {reviewState && (
+              <button
+                type="button"
+                onClick={() => void ai.sendAiDraftAsAi(draft, currentText)}
+                disabled={!reviewState.canSendAsAi || sendingAsAi || sendingDraftId === draft.id || discardingDraftId === draft.id || !currentText.trim()}
+                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+                data-testid="ticket-ai-draft-reply-send-as-ai"
+              >
+                {sendingAsAi ? t('ticketWorkbench.aiDraft.sendingAsAi') : t('ticketWorkbench.aiDraft.sendAsAi')}
+              </button>
+            )}
           </div>
         </div>
-      ))}
+        );
+      })}
       {checklistConfirm && checklistCounts && (
         <div className="rounded-md border border-warning/40 bg-warning/10 p-2" data-testid="ticket-checklist-resolve-confirm">
           <p className="text-xs font-medium">{t('checklists:resolveConfirm.title')}</p>
@@ -285,6 +343,53 @@ export default function TicketComposerZone({
       <div className="max-h-[45vh] overflow-y-auto border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
         <div className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
       </div>
+      {showLive && live && (
+        // Join live (#13240 W08): the person in Assist sees the technician is
+        // here, and the feed reloads every few seconds while joined.
+        <div className="border-t px-4 py-2" data-testid="ticket-assist-live">
+          <div className="flex max-w-[78ch] flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="flex min-w-0 flex-1 basis-48 items-start gap-1.5 text-xs text-muted-foreground">
+              {live.joined && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />}
+              <p className="min-w-0 break-words [overflow-wrap:anywhere]">
+                <span role="status" aria-live="polite" data-testid="ticket-assist-live-status">
+                  {live.joined ? (
+                    <>
+                      {liveRequester
+                        ? t('ticketWorkbench.assistLive.status', { name: liveRequester })
+                        : t('ticketWorkbench.assistLive.statusUnnamed')}
+                      {live.tookOverFrom && <> {t('ticketWorkbench.assistLive.tookOver', { name: live.tookOverFrom })}</>}
+                    </>
+                  ) : live.error === 'presence_taken' ? (
+                    t('ticketWorkbench.assistLive.ended.presence_taken', { name: live.takenBy || t('ticketWorkbench.assistLive.anotherTechnician') })
+                  ) : live.error ? (
+                    t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${live.error}`)
+                  ) : null}
+                </span>
+                {/* Its own region, so switching reply / internal announces only this sentence. */}
+                <span role="status" aria-live="polite" data-testid="ticket-assist-live-internal">
+                  {live.joined && composerMode === 'internal' && <> {t('ticketWorkbench.assistLive.internalNote')}</>}
+                </span>
+              </p>
+            </div>
+            {live.available && (
+              <button
+                type="button"
+                onClick={() => void (live.joined ? live.leave() : live.join())}
+                disabled={live.joining}
+                className="ml-auto inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                data-testid="ticket-assist-live-toggle"
+                data-joined={live.joined ? 'true' : 'false'}
+              >
+                {live.joined
+                  ? t('ticketWorkbench.assistLive.leave')
+                  : live.joining
+                    ? t('ticketWorkbench.assistLive.joining')
+                    : t('ticketWorkbench.assistLive.join')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {merged ? (
         <p className="border-t bg-muted/30 px-4 py-3 text-sm text-muted-foreground" data-testid="ticket-merged-readonly">
           {t('ticketWorkbench.mergedBanner.readOnly')}
@@ -305,6 +410,7 @@ export default function TicketComposerZone({
             logTimeOpen={logTimeOpen}
             contentClassName="max-w-[78ch]"
             focusRequest={composerFocus}
+            onModeChange={setComposerMode}
           />
       )}
     </div>

@@ -214,7 +214,11 @@ export function ticketRowFromRecord(row: typeof tickets.$inferSelect): TicketRow
   return { ...row, changeXid: String(row.partnerFeedXid) } as unknown as TicketRow;
 }
 
-/** The public DTO for one live ticket row. Pure: no I/O, no secret inspection. */
+/**
+ * The public DTO for one live ticket row. Pure: no I/O, no secret inspection.
+ * The W03 device-link and requester-verification provenance (#4176) is not
+ * part of it.
+ */
 export function toPartnerTicketRecord(row: TicketRow, ref: TicketExternalRef | null): PartnerTicketExportRecord {
   const withoutRevision = {
     id: row.id!,

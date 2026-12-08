@@ -6,14 +6,16 @@
  * Sessions are scoped to the device (no user ID required).
  */
 
-import { Hono } from 'hono';
+import type { HelperAiStreamEvent } from '@breeze/shared/types/ai';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { streamSSE } from 'hono/streaming';
-import { eq, and, desc, sql, asc, isNull } from 'drizzle-orm';
+import { eq, and, desc, sql, asc } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
-import { aiSessions, aiMessages, devices } from '../../db/schema';
+import { aiSessions, aiMessages, deviceHardware, devices } from '../../db/schema';
 import { streamingSessionManager } from '../../services/streamingSessionManager';
+import { createProposeRequestTool } from '../../services/assistRequests/proposeTool';
 import { buildHelperSystemPrompt } from '../../services/helperAiAgent';
 import {
   clientToolsSchema,
@@ -26,7 +28,13 @@ import {
   CLIENT_DECLARED_MCP_SERVER_NAME,
   type ClientToolDeclaration,
 } from '../../services/clientSessionTools';
-import { getHelperAllowedMcpToolNames, getHelperAllowedTools, type HelperPermissionLevel } from '../../services/helperToolFilter';
+import {
+  getHelperAllowedMcpToolNames,
+  getHelperAllowedTools,
+  helperDisplayToolAllowed,
+  helperSupportsRequestProposal,
+  type HelperPermissionLevel,
+} from '../../services/helperToolFilter';
 import { createBreezeMcpServer } from '../../services/aiAgentSdkTools';
 import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { sanitizeUserMessage } from '../../services/aiInputSanitizer';
@@ -36,8 +44,13 @@ import { checkBudgetDetailed, checkSystemAiRateLimit } from '../../services/aiCo
 import { aiDenialClientCode, type AiDenialClientCode } from '../../services/aiDenialCode';
 import { getEffectiveAiBudget } from '../../services/effectiveSettings';
 import { getRedis, rateLimiter } from '../../services';
-import { createSessionPreToolUse, createSessionPostToolUse, settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
-import { helperAuth, helperDbAccessContext, type HelperDevice } from '../../middleware/helperAuth';
+import { settleBlockedTurnForNewMessage } from '../../services/aiAgentSdk';
+import { helperRequestRoutes } from './requests';
+import { assistRequestsAvailability } from '../../services/assistRequests/availability';
+import { helperOwnedSessionConditions } from '../../services/assistRequests/access';
+import { principalRateLimitSuffix } from '../../services/helperPrincipalTokens';
+import { allowAssistPrincipal, requireAssistPrincipal } from '../../middleware/helperPrincipalAuth';
+import { helperAuth, helperDbAccessContext } from '../../middleware/helperAuth';
 import { toolExposureRefusal } from '../../services/aiModels/sessionToolExposure';
 import type { ActiveSession } from '../../services/streamingSessionManager';
 import { LlmUnavailableError } from '../../services/llm/llmConfigResolver';
@@ -49,6 +62,7 @@ import { turnBindingFrom } from '../../services/aiModels/turnBinding';
 import { captureException } from '../../services/sentry';
 import { persistAutoSessionTitle } from '../../services/aiSessionTitle';
 import { callerVerificationEnabled } from '../../config/env';
+import { assistFirstTab, resolveAssistantState, type AssistCapabilitiesWire } from './assistCapabilities';
 import {
   callerHelperBranding,
   callerHelperLogo,
@@ -65,19 +79,32 @@ const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const HELPER_RATE_LIMIT = 30;
 const HELPER_RATE_WINDOW_SECONDS = 60;
 const DEFAULT_PERMISSION_LEVEL: HelperPermissionLevel = 'basic';
-// `/api/v1/helper/` is skipped by the global rate limiter (helper tokens have
-// their own auth path), so screenshot upload needs its own per-device budget:
-// without one, one device can post requests fast enough to exhaust the shared
-// screenshot storage before the per-device byte/count quota below ever gets a
-// chance to reject it.
+// Upload rate is per authenticated owner on a device. Device credentials
+// retain the device bucket. Storage enforces its own per-device quota.
 const HELPER_SCREENSHOT_RATE_LIMIT = envInt('HELPER_SCREENSHOT_RATE_LIMIT', 12);
 const HELPER_SCREENSHOT_RATE_WINDOW_SECONDS = envInt('HELPER_SCREENSHOT_RATE_WINDOW_SECONDS', 60);
 
 export const helperRoutes = new Hono();
 
-// Helper auth middleware (helper-scoped token based) — extracted to
-// ../../middleware/helperAuth for reuse; behavior unchanged.
+const personalPaths = ['/chat/*', '/screenshots'];
+for (const path of personalPaths) helperRoutes.use(path, allowAssistPrincipal);
+helperRoutes.use('/requests/*', allowAssistPrincipal);
+helperRoutes.use('/config', allowAssistPrincipal);
 helperRoutes.use('*', helperAuth);
+for (const path of personalPaths) helperRoutes.use(path, requireAssistPrincipal);
+
+helperRoutes.route('/requests', helperRequestRoutes);
+
+// #13240: a policy that turns the assistant off is enforced here, not only by
+// the tabs Assist shows. The routes that start or drive an assistant turn
+// refuse (each lists it first in its own chain); Assist itself, the session
+// list, history, close and flag still work.
+const requireAssistant: MiddlewareHandler = async (c, next) => {
+  if (c.get('helperSettings')?.assistantEnabled === false) {
+    return c.json({ error: 'The assistant is turned off for this device.', code: 'assistant_off' }, 403);
+  }
+  await next();
+};
 
 // ============================================
 // Helper Pre-flight Checks
@@ -90,62 +117,70 @@ function clientToolsFromSession(session: typeof aiSessions.$inferSelect): Client
   return Array.isArray(raw) ? (raw as ClientToolDeclaration[]) : [];
 }
 
-/**
- * Ownership predicate every helper session route must apply in addition to
- * `deviceId = <this device>`: `ai_sessions` is org-axis scoped only, so a
- * device-id match alone still reaches a technician's device-bound session (or
- * an agent run) for the SAME device — those have a `userId`/`agentId` set and
- * never carry `contextSnapshot.source = 'helper'`. Sessions this route itself
- * creates always set `userId: null` and `contextSnapshot.source: 'helper'`
- * (see the POST /chat/sessions handler below), so this predicate limits every
- * helper-token read/write to sessions the helper itself created. Portal-client
- * and AI-agent sessions keep `userId` null (single-principal check), so their
- * principal columns are excluded explicitly rather than trusting the stamp.
- */
-function helperOwnedSessionConditions() {
-  return [
-    isNull(aiSessions.userId),
-    isNull(aiSessions.clientUserId),
-    isNull(aiSessions.agentId),
-    sql`${aiSessions.contextSnapshot}->>'source' = 'helper'`,
-  ];
+/** Device and client-declared tools each keep their own server. Both bind the personal card to this turn. */
+function helperMcpServerFactory(
+  level: HelperPermissionLevel,
+  clientTools: ClientToolDeclaration[],
+  sessionId: string,
+  canPropose: (() => Promise<boolean>) | undefined,
+  capabilities: readonly string[] | undefined,
+): NonNullable<Parameters<typeof streamingSessionManager.getOrCreate>[8]> {
+  const onlyTools = new Set(getHelperAllowedTools(level));
+  return (getAuth, onPreToolUse, onPostToolUse, getSession) => {
+    const proposal = canPropose ? createProposeRequestTool(
+      sessionId,
+      async () => {
+        const session = getSession();
+        const permitted = await canPropose();
+        return permitted && session.state === 'processing' && streamingSessionManager.get(sessionId) === session
+          && helperDisplayToolAllowed('propose_request', session.allowedTools, capabilities);
+      },
+      event => getSession().eventBus.publish(event),
+      () => getSession().eventBus.hasHelperSubscriber(),
+    ) : undefined;
+    if (clientTools.length) {
+      return {
+        name: CLIENT_DECLARED_MCP_SERVER_NAME,
+        server: createClientDeclaredMcpServer(clientTools, (toolName, input, sdkToolUseId) =>
+          dispatchClientDeclaredTool(getSession(), toolName, input, sdkToolUseId), proposal),
+      };
+    }
+    return {
+      name: 'breeze',
+      server: createBreezeMcpServer(getAuth, onPreToolUse, onPostToolUse, getSession, [], {
+        onlyTools, helperRequestProposal: proposal,
+      }),
+    };
+  };
 }
 
-
-/**
- * A-W04 (#6151): the device-scoped Breeze server for a session without client
- * tools. Only the permission level's tools are REGISTERED (not merely
- * allow-listed), so the other ~190 definitions never ride along on the
- * model's input. No tenant tools: none are in Helper's allowlist. Helper
- * recreates its SDK session every turn, so a level change applies on the next
- * message.
- */
-function helperMcpServerFactory(level: HelperPermissionLevel) {
-  const onlyTools = new Set(getHelperAllowedTools(level));
-  return (
-    getAuth: Parameters<typeof createBreezeMcpServer>[0],
-    onPreToolUse: Parameters<typeof createBreezeMcpServer>[1],
-    onPostToolUse: Parameters<typeof createBreezeMcpServer>[2],
-    getSession: Parameters<typeof createBreezeMcpServer>[3],
-  ) => ({
-    server: createBreezeMcpServer(getAuth, onPreToolUse, onPostToolUse, getSession, [], { onlyTools }),
-    name: 'breeze',
+function helperChatPrompt(
+  c: Context, permissionLevel: HelperPermissionLevel, hasClientTools: boolean, requestsAvailable = false,
+) {
+  const device = c.get('helperDevice');
+  return buildHelperSystemPrompt({
+    hostname: device.hostname, deviceId: device.id, orgId: device.orgId, permissionLevel,
+    osType: device.osType, osVersion: device.osVersion, agentVersion: device.agentVersion,
+    hasClientTools, partnerName: c.get('helperPromptPartnerName'), requestsAvailable,
   });
 }
 
 async function runHelperPreFlight(
   sessionId: string,
   content: string,
-  device: HelperDevice,
+  c: Context,
+  requestsAvailable: boolean,
 ): Promise<
   | { ok: true; session: typeof aiSessions.$inferSelect; sanitizedContent: string; systemPrompt: string; maxBudgetUsd: number | undefined; allowedTools: string[]; permissionLevel: HelperPermissionLevel; clientTools: ClientToolDeclaration[]; model: ResolvedModel }
   | { ok: false; error: string; status: number; code?: ResolveFailureReason; billingCode?: AiDenialClientCode }
 > {
+  const device = c.get('helperDevice');
+  const principalKey = c.get('helperPrincipal')?.principalKey;
   // Fetch session
   const [session] = await db
     .select()
     .from(aiSessions)
-    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(principalKey)))
     .limit(1);
 
   if (!session) {
@@ -235,20 +270,10 @@ async function runHelperPreFlight(
   const clientTools = clientToolsFromSession(session);
   const hasClientTools = clientTools.length > 0;
 
-  const systemPrompt = buildHelperSystemPrompt({
-    hostname: device.hostname,
-    deviceId: device.id,
-    orgId: device.orgId,
-    permissionLevel,
-    osType: device.osType,
-    osVersion: device.osVersion,
-    agentVersion: device.agentVersion,
-    hasClientTools,
-  });
-
+  const systemPrompt = helperChatPrompt(c, permissionLevel, hasClientTools, requestsAvailable);
   const allowedTools = hasClientTools
-    ? clientDeclaredToolMcpNames(clientTools)
-    : getHelperAllowedMcpToolNames(permissionLevel);
+    ? clientDeclaredToolMcpNames(clientTools, requestsAvailable)
+    : getHelperAllowedMcpToolNames(permissionLevel, requestsAvailable);
 
   return { ok: true, session, sanitizedContent, systemPrompt, maxBudgetUsd: undefined, allowedTools, permissionLevel, clientTools, model };
 }
@@ -271,6 +296,7 @@ function generateSessionTitle(content: string): string {
 
 helperRoutes.post(
   '/chat/sessions',
+  requireAssistant,
   zValidator('json', z.object({
     helperUser: z.string().max(100).optional(),
     clientTools: clientToolsSchema.optional(),
@@ -279,6 +305,7 @@ helperRoutes.post(
     const device = c.get('helperDevice');
     const auth = c.get('auth');
     const body = c.req.valid('json') ?? {};
+    const principal = c.get('helperPrincipal');
     // W03 (#7601): the session is created on the registry's `helper`
     // offering for the DEVICE's partner (never a body field). No user: the
     // helper is device-initiated, so no permission gate applies.
@@ -302,16 +329,7 @@ helperRoutes.post(
     const clientTools = body.clientTools ?? [];
     const hasClientTools = clientTools.length > 0;
 
-    const systemPrompt = buildHelperSystemPrompt({
-      hostname: device.hostname,
-      deviceId: device.id,
-      orgId: device.orgId,
-      permissionLevel,
-      osType: device.osType,
-      osVersion: device.osVersion,
-      agentVersion: device.agentVersion,
-      hasClientTools,
-    });
+    const systemPrompt = helperChatPrompt(c, permissionLevel, hasClientTools);
 
     // #6473 — mirrors createSession in services/aiAgent.ts: without this,
     // Helper-originated sessions also fell back to the ai_sessions schema
@@ -340,7 +358,9 @@ helperRoutes.post(
           hostname: device.hostname,
           osType: device.osType,
           source: 'helper',
-          ...(body.helperUser ? { helperUser: body.helperUser } : {}),
+          ...(principal
+            ? { principalKey: principal.principalKey, helperUser: principal.displayUsername }
+            : body.helperUser ? { helperUser: body.helperUser } : {}),
           ...(hasClientTools ? { clientTools } : {}),
         },
       })
@@ -350,7 +370,10 @@ helperRoutes.post(
       return c.json({ error: 'Failed to create session' }, 500);
     }
 
-    return c.json({ id: session.id, orgId: device.orgId }, 201);
+    return c.json({
+      id: session.id, orgId: device.orgId,
+      ...(principal ? { helperUser: principal.displayUsername } : {}),
+    }, 201);
   },
 );
 
@@ -360,14 +383,18 @@ helperRoutes.post(
 
 helperRoutes.post(
   '/chat/sessions/:id/messages',
+  requireAssistant,
   zValidator('json', z.object({
     content: z.string().min(1).max(10000),
+    capabilities: z.array(z.string().regex(/^[a-z_]{1,64}$/)).max(16).optional()
+      .describe('Capabilities supported by the Assist client for this turn. Include request_proposal to display support request cards. Only recognized capabilities affect the turn.'),
   })),
   async (c) => {
     const device = c.get('helperDevice');
     const auth = c.get('auth');
     const sessionId = c.req.param('id');
-    const { content } = c.req.valid('json');
+    const { content, capabilities } = c.req.valid('json');
+    const canPropose = helperSupportsRequestProposal(capabilities) ? c.get('helperCanProposeRequest') : undefined;
 
     // #3127: this route is registered in selfManagedDbContextRoutes, so
     // helperAuth holds no request transaction across the handler. Each DB phase
@@ -382,7 +409,7 @@ helperRoutes.post(
       runOutsideDbContext(() => withDbAccessContext(helperDbContext, fn));
 
     // Pre-flight checks
-    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, device));
+    const preflight = await inRequestDb(() => runHelperPreFlight(sessionId, content, c, Boolean(canPropose)));
     if (!preflight.ok) {
       if (preflight.code) {
         return c.json({ error: preflight.error, code: preflight.code, recoverable: true }, preflight.status as 409);
@@ -396,22 +423,7 @@ helperRoutes.post(
     const { session: dbSession, sanitizedContent, systemPrompt, allowedTools, permissionLevel, clientTools, model } = preflight;
     const binding = turnBindingFrom(model);
 
-    // When the session declared client tools, build the generic client-declared
-    // MCP server: each model tool call publishes `client_tool_request` and parks
-    // a resolver until the helper posts to /tool-results. Sessions without
-    // declarations pass no factory and keep the built-in device MCP path.
-    const mcpServerFactory = clientTools.length > 0
-      ? (
-          _getAuth: unknown,
-          _onPreToolUse: unknown,
-          _onPostToolUse: unknown,
-          getSession: () => ActiveSession,
-        ) => ({
-          server: createClientDeclaredMcpServer(clientTools, (toolName, input, sdkToolUseId) =>
-            dispatchClientDeclaredTool(getSession(), toolName, input, sdkToolUseId)),
-          name: CLIENT_DECLARED_MCP_SERVER_NAME,
-        })
-      : helperMcpServerFactory(permissionLevel);
+    const mcpServerFactory = helperMcpServerFactory(permissionLevel, clientTools, sessionId, canPropose, capabilities);
 
     const priorSession = streamingSessionManager.get(sessionId);
     if (priorSession?.state === 'processing') {
@@ -459,7 +471,7 @@ helperRoutes.post(
     const subscriptionId = crypto.randomUUID();
     let subscribedSession: ActiveSession | null = null;
     const dispatch = await inRequestDb(async (): Promise<
-      | { kind: 'dispatched'; activeSession: ActiveSession; events: ReturnType<ActiveSession['eventBus']['subscribe']> }
+      | { kind: 'dispatched'; activeSession: ActiveSession; events: AsyncIterable<HelperAiStreamEvent> }
       | { kind: 'refused'; response: Response }
       | { kind: 'failed'; error: unknown }
     > => {
@@ -480,7 +492,7 @@ helperRoutes.post(
           reservedMaxBudgetUsd,
           model,
           allowedTools,
-          mcpServerFactory as Parameters<typeof streamingSessionManager.getOrCreate>[8],
+          mcpServerFactory,
           // Device-initiated: the ledger attributes no Breeze user. #11395: the
           // per-level factory registers the Breeze registry, so a tool profile
           // narrows it; client-declared tools are the client's own set.
@@ -532,7 +544,7 @@ helperRoutes.post(
       // Subscribe BEFORE the turn is pushed: the session event bus has no
       // replay, and a fast transport can publish the turn's events (even its
       // error and done) before the SSE callback below would run (#7783).
-      const events = activeSession.eventBus.subscribe(subscriptionId);
+      const events = activeSession.eventBus.subscribe(subscriptionId, 'helper');
       subscribedSession = activeSession;
       activeSession.inputController.pushMessage(sanitizedContent);
       streamingSessionManager.startTurnTimeout(activeSession);
@@ -553,6 +565,7 @@ helperRoutes.post(
     const { activeSession, events } = dispatch;
 
     return streamSSE(c, async (stream) => {
+      stream.onAbort(() => activeSession.eventBus.unsubscribe(subscriptionId));
       try {
         for await (const event of events) {
           await stream.writeSSE({
@@ -585,6 +598,7 @@ helperRoutes.post(
 
 helperRoutes.post(
   '/chat/sessions/:id/tool-results',
+  requireAssistant,
   zValidator('json', z.object({
     toolUseId: z.string().min(1).max(200),
     output: z.unknown().optional(),
@@ -599,7 +613,7 @@ helperRoutes.post(
     const [session] = await db
       .select({ id: aiSessions.id })
       .from(aiSessions)
-      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
       .limit(1);
 
     if (!session) {
@@ -657,8 +671,14 @@ helperRoutes.get('/device-info', async (c) => {
       status: devices.status,
       lastSeenAt: devices.lastSeenAt,
       agentVersion: devices.agentVersion,
+      // #13240 W02: what the device page shows, for values the OS does not
+      // let a normal account read (This computer keeps the local ones).
+      serialNumber: deviceHardware.serialNumber,
+      model: deviceHardware.model,
+      manufacturer: deviceHardware.manufacturer,
     })
     .from(devices)
+    .leftJoin(deviceHardware, eq(deviceHardware.deviceId, devices.id))
     .where(eq(devices.id, device.id))
     .limit(1);
 
@@ -674,6 +694,9 @@ helperRoutes.get('/device-info', async (c) => {
     status: row.status,
     lastSeenAt: row.lastSeenAt,
     agentVersion: row.agentVersion,
+    serialNumber: row.serialNumber ?? null,
+    model: row.model ?? null,
+    manufacturer: row.manufacturer ?? null,
   });
 });
 
@@ -740,7 +763,35 @@ helperRoutes.get('/config', async (c) => {
     branding = { ...baseBranding, logo };
   }
 
+  // #13240 W02: what Assist may offer. Its own short reads, after the
+  // transaction above; a failed check keeps the assistant on (never hides
+  // the tab on a blip) and is reported.
+  const settings = c.get('helperSettings');
+  let assistantState: AssistCapabilitiesWire['assistant']['state'] = 'on';
+  try {
+    assistantState = await resolveAssistantState({
+      settings,
+      partnerId,
+      orgId: device.orgId,
+      inDeviceContext: (fn) =>
+        runOutsideDbContext(() => withDbAccessContext(helperDbAccessContext({ orgId: device.orgId, partnerId }), fn)),
+    });
+  } catch (err) {
+    console.warn('[helper] assistant availability unknown', {
+      deviceId: device.id,
+      orgId: device.orgId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err, c, { service: 'helperRoutes', orgId: device.orgId });
+  }
+  const capabilities: AssistCapabilitiesWire = {
+    assistant: { state: assistantState },
+    requests: { state: assistRequestsAvailability(device, partnerId, settings, c.get('helperPrincipal')) },
+    firstTab: assistFirstTab(settings),
+  };
+
   return c.json({
+    ...capabilities,
     // Resolved by helperAuth (services/helperSettings — same resolver as the
     // agent heartbeat); helperAuth refuses a disabled device before this runs.
     enabled: c.get('helperEnabled') === true,
@@ -757,6 +808,7 @@ helperRoutes.get('/config', async (c) => {
 
 helperRoutes.post(
   '/screenshots',
+  requireAssistant,
   zValidator('json', z.object({
     imageBase64: z.string().max(2_000_000),
     width: z.number().int().min(1).max(10000),
@@ -770,7 +822,9 @@ helperRoutes.post(
 
     const redis = getRedis();
     if (redis) {
-      const rateKey = `helper_screenshot_rate:${device.id}`;
+      const principal = c.get('helperPrincipal');
+      const deviceKey = `helper_screenshot_rate:${device.id}`;
+      const rateKey = principal ? `${deviceKey}:${principalRateLimitSuffix(principal.principalKey)}` : deviceKey;
       const rateCheck = await rateLimiter(
         redis,
         rateKey,
@@ -788,7 +842,7 @@ helperRoutes.post(
       const [session] = await db
         .select({ id: aiSessions.id })
         .from(aiSessions)
-        .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+        .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
         .limit(1);
       if (!session) {
         return c.json({ error: 'Session not found' }, 404);
@@ -832,11 +886,12 @@ helperRoutes.post(
 
 helperRoutes.get('/chat/sessions', async (c) => {
   const device = c.get('helperDevice');
+  const principal = c.get('helperPrincipal');
   const helperUser = c.req.query('helperUser');
 
-  const conditions = [eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()];
+  const conditions = [eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(principal?.principalKey)];
 
-  if (helperUser) {
+  if (helperUser && !principal) {
     conditions.push(
       sql`${aiSessions.contextSnapshot}->>'helperUser' = ${helperUser}`,
     );
@@ -862,7 +917,7 @@ helperRoutes.get('/chat/sessions', async (c) => {
       id: s.id,
       title: s.title,
       status: s.status,
-      helperUser: (s.contextSnapshot as Record<string, unknown> | null)?.helperUser ?? null,
+      helperUser: principal ? principal.displayUsername : (s.contextSnapshot as Record<string, unknown> | null)?.helperUser ?? null,
       turnCount: s.turnCount,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
@@ -882,7 +937,7 @@ helperRoutes.get('/chat/sessions/:id/messages', async (c) => {
   const [session] = await db
     .select({ id: aiSessions.id })
     .from(aiSessions)
-    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
     .limit(1);
 
   if (!session) {
@@ -916,7 +971,7 @@ helperRoutes.delete('/chat/sessions/:id', async (c) => {
   const [session] = await db
     .select()
     .from(aiSessions)
-    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+    .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
     .limit(1);
 
   if (!session) {
@@ -950,7 +1005,7 @@ helperRoutes.post(
     const [session] = await db
       .select({ id: aiSessions.id })
       .from(aiSessions)
-      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions()))
+      .where(and(eq(aiSessions.id, sessionId), eq(aiSessions.deviceId, device.id), ...helperOwnedSessionConditions(c.get('helperPrincipal')?.principalKey)))
       .limit(1);
 
     if (!session) {

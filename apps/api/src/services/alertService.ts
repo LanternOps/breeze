@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { BUILTIN_ALERT_LIFECYCLE } from '@breeze/shared';
 import type { MonitorKind, AlertResolutionReason, ResolvedAlertLifecycle } from '@breeze/shared';
-import { db, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
 import {
   alerts,
   alertRules,
@@ -35,6 +35,7 @@ import { alertOwnerKey, isDeviceOwned } from './alertOwner';
 import { resolveDeviceSiteId } from './deviceSiteResolver';
 import { captureException } from './sentry';
 import { scheduleStagedAlertDispatch } from './subjectAlertOutbox';
+import { stageRetiredSubjectResolution } from './hardwareHealth/retirementOutbox';
 import { stagedTriggerDispatch, type SubjectAlertDispatch } from './alertDispatchEnvelope';
 import { resolveMonitorsForDevice } from './monitors/monitorResolver';
 import { applyOverrides, getMonitorKindSpec } from './monitors/kinds';
@@ -48,6 +49,8 @@ import {
 import { fireEscalationLatch } from './monitors/escalationLatch';
 import { isSubjectMonitorKind } from './monitors/subjectMonitorKinds';
 import { evaluateSubjectAlerts } from './alertSubjects';
+import { runWithDiskRunwayDay } from './alertConditions/handlers/diskRunway';
+import { refreshOpenDiskRunwayAlertMessages } from './monitors/diskRunway/messageRefresh';
 import { resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from './featureConfigResolver';
 import {
   readClosedCursors, readOpenCursors, advanceOpenCursors, advanceOpenRuleCursors,
@@ -1260,16 +1263,49 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
  * `device_sweep` is the per-device alert worker job: every rule EXCEPT
  * `network_check` monitors, which have no per-device verdict (one probe per
  * org, read back off `network_monitor_results`) and would otherwise raise one
- * alert per online device the policy reaches.
+ * alert per online device the policy reaches, and `disk_runway` monitors
+ * (#13090), whose evidence changes once a day and which must also be
+ * evaluated for offline devices.
  *
  * `network_check` is the device-independent sweep
  * (`services/monitors/networkCheckAlertSweep.ts`): ONLY the `network_check`
  * monitors in `monitorIds` — the checks this device is the resolved alert
  * device for — evaluated whether or not the device is online.
+ *
+ * `disk_runway` is the nightly pass after each org's stored volume forecasts
+ * (`services/monitors/diskRunway/orgSweep.ts`): ONLY `disk_runway` monitors,
+ * evaluated whether or not the device is online.
  */
 type DeviceEvaluationMode =
   | { kind: 'device_sweep' }
-  | { kind: 'network_check'; monitorIds: ReadonlySet<string> };
+  | { kind: 'network_check'; monitorIds: ReadonlySet<string> }
+  | { kind: 'disk_runway' };
+
+/**
+ * What one pass does with one applicable rule. `count_only` skips the
+ * evaluation but still counts the monitor as evaluated: the per-device sweep
+ * does that for the kinds another pass owns, or its detach scan would close
+ * their open episode as `monitor_detached` every minute.
+ */
+type RuleDisposition = 'evaluate' | 'count_only' | 'skip';
+
+function ruleDisposition(
+  mode: DeviceEvaluationMode,
+  rule: RuleWithTemplate['rule'],
+  monitor: RuleWithTemplate['monitor'],
+): RuleDisposition {
+  const kind = monitor?.kind;
+  switch (mode.kind) {
+    case 'device_sweep':
+      return kind === 'network_check' || kind === 'disk_runway' ? 'count_only' : 'evaluate';
+    case 'network_check':
+      return kind === 'network_check' && !!rule.managedByMonitorId && mode.monitorIds.has(rule.managedByMonitorId)
+        ? 'evaluate'
+        : 'skip';
+    case 'disk_runway':
+      return kind === 'disk_runway' ? 'evaluate' : 'skip';
+  }
+}
 
 /**
  * Evaluate all rules for a device and create alerts as needed
@@ -1292,6 +1328,22 @@ export async function evaluateNetworkCheckAlertsForDevice(
 ): Promise<string[]> {
   if (monitorIds.size === 0) return [];
   return evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds });
+}
+
+/**
+ * #13090 — evaluate the `disk_runway` monitors for one device after the
+ * nightly forecast for `today` (the UTC day the scan ran for, which the
+ * handler counts days from). Same pipeline as the per-device sweep (subject
+ * path, cooldown, dedupe per rule+device+volume); only the rule selection and
+ * the detach scan differ. The device may be OFFLINE: only this pass can close
+ * its alert. Must run with no DB context held, so each rule's transaction is
+ * top-level and the caller can drain the subject outbox after it returns.
+ */
+export async function evaluateDiskRunwayAlertsForDevice(deviceId: string, today: string): Promise<string[]> {
+  if (hasDbAccessContext()) {
+    throw new Error('evaluateDiskRunwayAlertsForDevice must run with no DB context held');
+  }
+  return runWithDiskRunwayDay(today, () => evaluateDeviceAlertsInMode(deviceId, { kind: 'disk_runway' }));
 }
 
 /**
@@ -1341,7 +1393,7 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     const applicableRules = await getApplicableRules(deviceId);
 
     if (applicableRules.length === 0) {
-      return null;
+      return { suppressAlerts, applicableRules, device: null };
     }
 
     // Get device info for template interpolation
@@ -1361,6 +1413,18 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   if (!prelude) {
     return [];
   }
+  if (!prelude.device) {
+    // #13081 — no rule applies any more (the device's last monitor was
+    // detached, or its only policy was unassigned or deactivated). Every open
+    // episode left on it belongs to a monitor that stopped applying, so the
+    // detach scan still runs and resolves their alerts; returning before it
+    // left them open forever. A failed monitor resolution throws above, so an
+    // empty list here is a real zero.
+    if (mode.kind === 'device_sweep' && !prelude.suppressAlerts) {
+      await detachUnresolvedMonitors(deviceId, new Set());
+    }
+    return [];
+  }
   const { suppressAlerts, applicableRules, device } = prelude;
 
   const createdAlerts: string[] = [];
@@ -1369,15 +1433,12 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   // device (attachment removed, policy unassigned, attachment disabled), which
   // closes its open episode as `monitor_detached` after the loop.
   const evaluatedMonitorIds = new Set<string>();
+  let ruleFailures = 0;
+  let firstRuleError: unknown;
 
   const evidenceRuleIds = new Set(applicableRules.filter(({ rule, monitor, effectiveConditions }) => {
     if (suppressAlerts || isSubjectMonitorKind(monitor?.kind)) return false;
-    const isNetworkCheck = monitor?.kind === 'network_check';
-    if (mode.kind === 'device_sweep') {
-      if (isNetworkCheck) return false;
-    } else if (!isNetworkCheck || !rule.managedByMonitorId || !mode.monitorIds.has(rule.managedByMonitorId)) {
-      return false;
-    }
+    if (ruleDisposition(mode, rule, monitor) !== 'evaluate') return false;
     return evidenceLeafPaths(effectiveConditions).length > 0;
   }).map(({ rule }) => rule.id));
   let closedCursors = new Map<string, ClosedCursorEntry>();
@@ -1400,20 +1461,17 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     // Subject monitors still evaluate recovery during maintenance; new breaches remain suppressed.
     if (suppressAlerts && !isSubjectMonitorKind(monitor?.kind)) continue;
     // #6353 — a network_check has ONE verdict per org, evaluated by the
-    // device-independent sweep on the check's alert device. The per-device
-    // sweep skips it (but still counts it as evaluated, or the detach scan
-    // below would close the alert device's open episode every minute); the
-    // network_check sweep evaluates nothing else, and only the checks this
-    // device was resolved as the alert device for.
-    const isNetworkCheck = monitor?.kind === 'network_check';
-    if (mode.kind === 'device_sweep') {
-      if (isNetworkCheck) {
-        if (rule.managedByMonitorId) evaluatedMonitorIds.add(rule.managedByMonitorId);
-        continue;
-      }
-    } else if (!isNetworkCheck || !rule.managedByMonitorId || !mode.monitorIds.has(rule.managedByMonitorId)) {
+    // device-independent sweep on the check's alert device; #13090 — a
+    // disk_runway monitor is evaluated by the nightly pass after each
+    // forecast. The per-device sweep skips both (but still counts them as
+    // evaluated, or the detach scan below would close their open episode
+    // every minute); each of those passes evaluates nothing else.
+    const disposition = ruleDisposition(mode, rule, monitor);
+    if (disposition === 'count_only') {
+      if (rule.managedByMonitorId) evaluatedMonitorIds.add(rule.managedByMonitorId);
       continue;
     }
+    if (disposition === 'skip') continue;
 
     // #10859 — counted BEFORE the evaluation. The monitor resolves to this
     // device whether or not its evaluation succeeds. Counting it only on
@@ -1442,6 +1500,8 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
       );
       createdAlerts.push(...ruleAlertIds);
     } catch (error) {
+      ruleFailures++;
+      firstRuleError ??= error;
       console.error(`[AlertService] Error evaluating rule ${rule.id} for device ${deviceId}:`, error);
       // Also the only guard around the hardware subject transaction (W03):
       // report it, or a recurring failure silently stops hardware alerts.
@@ -1454,9 +1514,20 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   }
 
   // Only the per-device sweep saw every monitor that resolves to this device;
-  // the network_check pass saw a subset and must not detach the rest.
+  // the network_check and disk_runway passes saw a subset and must not detach
+  // the rest.
   if (mode.kind === 'device_sweep' && !suppressAlerts) {
     await detachUnresolvedMonitors(deviceId, evaluatedMonitorIds);
+  }
+
+  // #13090 — the nightly pass counts a device whose disk_runway rule failed
+  // (each failure is already reported above), so the device is not read as
+  // evaluated. Thrown after every rule ran: one bad rule still costs only itself.
+  if (mode.kind === 'disk_runway' && ruleFailures > 0) {
+    throw new Error(
+      `disk_runway evaluation failed for device ${deviceId} (${ruleFailures} rule(s))`,
+      { cause: firstRuleError },
+    );
   }
 
   return createdAlerts;
@@ -1531,6 +1602,17 @@ async function evaluateRuleForDevice(input: {
       });
       if (monitor && !suppressAlerts) {
         await recordMonitorEvaluation({ monitor, deviceId, orgId: device.orgId, observation });
+      }
+      // #13177 — an open disk_runway alert's dated message follows the stored
+      // forecast. Text only, nothing outbound; from the unfiltered evidence, so
+      // a maintenance window does not block it (it opens nothing). Inside the
+      // rule's transaction on purpose: a failure fails this rule (rolling back
+      // its opens and recoveries with it), so the nightly job counts the
+      // device and its retry repeats the whole rule.
+      if (monitor?.kind === 'disk_runway') {
+        await refreshOpenDiskRunwayAlertMessages({
+          ruleId: rule.id, deviceId, messageTemplate: template.messageTemplate, subjects: evidence.subjects,
+        });
       }
     });
     return subjectAlertIds;
@@ -1680,18 +1762,25 @@ async function evaluateRuleForDevice(input: {
  * device but no longer resolves to it. One indexed read per sweep
  * (`monitor_device_state_device_idx`).
  *
- * #10859 — runs in its own system context (or joins the caller's). The catch
- * sits outside that context so a failure raised at COMMIT is reported here
- * too, rather than failing the device's evaluation after its rules have
- * already committed.
+ * #10859 — the read runs in its own system context (or joins the caller's).
+ * The catch sits outside that context so a failure raised at COMMIT is
+ * reported here too, rather than failing the device's evaluation after its
+ * rules have already committed.
+ *
+ * #13081 — each monitor is detached on its own, caught outside its isolated
+ * call: `detachMonitorAndRetireAlerts` publishes `alert.resolved` and writes
+ * cooldown state as it goes, so one failing monitor must neither roll back
+ * the others after their events went out nor stop the rest of the device's
+ * clean-up. The failed pair keeps its episode open and is retried next sweep.
  */
 async function detachUnresolvedMonitors(
   deviceId: string,
   evaluatedMonitorIds: Set<string>
 ): Promise<void> {
+  let open: Array<{ monitorId: string }>;
   try {
-    await withSystemDbAccessContext(async () => {
-      const open = await db
+    open = await withSystemDbAccessContext(
+      () => db
         .select({ monitorId: monitorDeviceState.monitorId })
         .from(monitorDeviceState)
         .where(
@@ -1699,13 +1788,9 @@ async function detachUnresolvedMonitors(
             eq(monitorDeviceState.deviceId, deviceId),
             isNotNull(monitorDeviceState.currentEpisodeId)
           )
-        );
-
-      for (const row of open) {
-        if (evaluatedMonitorIds.has(row.monitorId)) continue;
-        await detachMonitorFromDevice(row.monitorId, deviceId);
-      }
-    }, 'alertEvaluation.detach');
+        ),
+      'alertEvaluation.detach',
+    );
   } catch (error) {
     console.error(`[AlertService] Failed to detach stale monitor episodes for device ${deviceId}:`, error);
     captureException(error, undefined, {
@@ -1713,7 +1798,75 @@ async function detachUnresolvedMonitors(
       issue: 'episode_detach_failed',
       deviceId,
     });
+    return;
   }
+
+  for (const row of open) {
+    if (evaluatedMonitorIds.has(row.monitorId)) continue;
+    try {
+      await detachMonitorAndRetireAlerts(row.monitorId, deviceId);
+    } catch (error) {
+      console.error(
+        `[AlertService] Failed to detach monitor ${row.monitorId} from device ${deviceId}:`,
+        error,
+      );
+      captureException(error, undefined, {
+        area: 'monitors',
+        issue: 'episode_detach_failed',
+        deviceId,
+        monitorId: row.monitorId,
+      });
+    }
+  }
+}
+
+export const MONITOR_DETACHED_RESOLUTION_NOTE =
+  'Resolved automatically: the monitor no longer applies to this device (removed from its policy, or the policy was unassigned or deactivated).';
+
+/**
+ * #13081 — the monitor no longer resolves to this device: close its open
+ * episode AND resolve its open alerts on the device, `source_retired`, in one
+ * transaction. Without the second half the alert stayed open forever: nothing
+ * evaluates a detached monitor again, so auto-resolve never fires.
+ *
+ * Same contract as hardware retirement (`hardwareHealth/retire.ts`): every
+ * open alert of the pair is resolved whatever its lifecycle (requires-human
+ * included: the source is gone, there is nothing left to recover), and a
+ * subject alert's recovery envelope is staged in the retirement outbox in the
+ * same transaction, published only after commit by `drainRetirementOutbox`.
+ * A device-level alert takes resolveAlert's synchronous path, as the
+ * auto-resolve sweep does inside its own transaction. If anything here fails,
+ * the episode stays open too, so the next sweep retries the pair.
+ *
+ * Caller: the per-device sweep's detach scan (`detachUnresolvedMonitors`),
+ * which catches each call on its own. Not the network-check sweep: a check's
+ * alert device can move between sweeps while the check is still failing
+ * (`monitors/networkCheckAlertDevice.ts`), and the monitor has not stopped
+ * applying then, so that sweep only closes the old device's episode.
+ */
+export async function detachMonitorAndRetireAlerts(
+  monitorId: string,
+  deviceId: string,
+  now: Date = new Date(),
+): Promise<{ resolved: number }> {
+  return withSystemDbAccessContextIsolated(async () => {
+    await detachMonitorFromDevice(monitorId, deviceId, now);
+    const open = await db
+      .select({ id: alerts.id, subjectKey: alerts.subjectKey })
+      .from(alerts)
+      .where(and(
+        eq(alerts.monitorId, monitorId),
+        eq(alerts.deviceId, deviceId),
+        inArray(alerts.status, [...RESOLVABLE_ALERT_STATUSES]),
+      ));
+    let resolved = 0;
+    for (const alert of open) {
+      if (!await resolveAlert(alert.id, MONITOR_DETACHED_RESOLUTION_NOTE, undefined, true, 'source_retired')) continue;
+      if (alert.subjectKey) await stageRetiredSubjectResolution(alert.id);
+      resolved++;
+    }
+    return { resolved };
+  });
 }
 
 /**

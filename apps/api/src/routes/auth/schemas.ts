@@ -1,7 +1,7 @@
 import { REATTACH_TARGET_VERSION_PATTERN } from '../../services/deviceReattach/protocol';
 import { TPM_BASELINE_VERSION_PATTERN } from '../../services/tpmBaseline/version';
 import { z } from 'zod';
-import { isMfaRecoveryCode, orgPaymentSettingsPatchSchema, partnerPaymentSettingsPatchSchema, launchPurchaseSelectionSchema, signupIntentSchema, migrationWindowOpenStepUpResourceSchema, MCP_UNATTENDED_PROPOSAL_CEILINGS, WISP_ACKNOWLEDGE_MAX_ATTEMPTS } from '@breeze/shared';
+import { isMfaRecoveryCode, orgPaymentSettingsPatchSchema, partnerPaymentSettingsPatchSchema, launchPurchaseSelectionSchema, signupIntentSchema, migrationWindowOpenStepUpResourceSchema, MCP_UNATTENDED_PROPOSAL_CEILINGS, WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_ACKNOWLEDGE_KINDS } from '@breeze/shared';
 import { envFlag } from '../../utils/envFlag';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
@@ -405,7 +405,8 @@ export const wispGrantStepUpResource = z.object({
 // `.strict()` and FIRST in `stepUpResource`, like wispGrantStepUpResource.
 const wispAcknowledgeAttemptResource = z.object({
   intentId: z.string().uuid(),
-  kind: z.enum(['failed', 'did_not_hold']),
+  // W03b: `unconfirmed` is a policy-authorised attempt that could not be confirmed.
+  kind: z.enum(WISP_ACKNOWLEDGE_KINDS),
   adverseAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
 }).strict();
 export const wispAcknowledgeFailuresStepUpResource = z.object({

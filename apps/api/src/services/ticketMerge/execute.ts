@@ -146,7 +146,7 @@ export async function mergeTickets(
   const dst0 = pre.get(dstId);
   if (!src0 || !dst0) throw new TicketServiceError('Ticket not found', 404);
   const [cheap] = evaluateMergeEligibility(src0, dst0, {
-    orgStatus: null, ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
+    assistReplyNonceConflict: false, assistOwners: new Map(), orgStatus: null, ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
     openOrHiddenWindowIds: new Set(), pendingSourceIntents: 0,
   }, { sourceAccessible: true, survivorAccessible: true }).filter((r) => r.code === 'MERGE_SAME_TICKET' || r.code === 'MERGE_CROSS_ORG');
   if (cheap) throw MergeRefusedError.from(cheap);
@@ -305,10 +305,15 @@ async function mergeInTx(
   }
   await tx.update(tickets).set(patch).where(eq(tickets.id, srcId));
 
-  // The survivor: tags union; it keeps its device, or takes the source's.
+  // The survivor: tags union; it keeps its device (and that device's link
+  // stamps), or takes the source's, stamped 'merge' (W03, W00 C5): an
+  // unconfirmed link a technician must confirm before it is trusted.
   const tags = [...new Set([...(dstTags?.tags ?? []), ...(detail!.tags ?? [])])];
+  const survivorDevice = !dst.deviceId && src.deviceId
+    ? { deviceId: src.deviceId, deviceLinkSource: 'merge' as const }
+    : {};
   await tx.update(tickets)
-    .set({ tags, deviceId: dst.deviceId ?? src.deviceId, updatedAt: now })
+    .set({ tags, ...survivorDevice, updatedAt: now })
     .where(and(eq(tickets.id, dstId), eq(tickets.orgId, orgId)));
 
   // The internal merge note on the survivor (D1: the source's description can

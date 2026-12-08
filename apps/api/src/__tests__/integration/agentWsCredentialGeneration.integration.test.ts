@@ -81,7 +81,7 @@ describe('agent websocket credential generation (real PostgreSQL)', () => {
   runDb('broadcasts a hash-targeted revocation through real Redis for peer instances', async () => {
     const redis = getRedis();
     if (!redis) throw new Error('Redis is required for this integration test');
-    const subscriber = redis.duplicate({ connectionName: 'credential-revocation-integration-peer' });
+    const subscriber = redis.duplicate({ connectionName: 'credential-revocation-integration-peer', commandTimeout: undefined });
     const received = new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('revocation broadcast timed out')), 2_000);
       subscriber.on('message', (channel, message) => {

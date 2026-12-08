@@ -11,7 +11,8 @@ import { z } from 'zod';
  *    agent's behaviour before this control existed.
  *  - `allow`: the newest release Windows Update offers is reported and goes
  *    through the ring's normal approval rules (a `feature` category override
- *    with auto-approve installs it automatically).
+ *    with auto-approve installs it automatically). Windows only: a
+ *    non-Microsoft `feature` patch is always manual (isNonWindowsFeatureUpdate).
  *  - `pin`: only the named release passes; the agent also writes the Windows
  *    Update for Business TargetReleaseVersion policy so Windows itself offers
  *    and holds at that release.
@@ -75,6 +76,31 @@ export function isWindowsFeatureUpdateCandidate(patch: {
   title: string;
 }): boolean {
   return patch.source === 'microsoft' && patch.category === 'feature' && parseWindowsFeatureUpdateTitle(patch.title) !== null;
+}
+
+/**
+ * Whether a patch is a feature update from a platform the ring's
+ * feature-update policy does not govern: any non-Microsoft patch with the
+ * `feature` category (#13529). In practice that is a macOS major upgrade
+ * (macOS 15 → 26); a Linux or third-party row reported as `feature` is
+ * treated the same.
+ *
+ * The block / allow / pin policy above and a Feature Updates category rule
+ * were designed for Windows. Until rings get a control for other platforms,
+ * such a patch is never auto-approved: the approval evaluator returns
+ * "awaiting manual approval" before any category rule or ring-level
+ * auto-approve can admit it. An explicit manual approval still installs it.
+ *
+ * `category` is the effective category (the shared classification, else the
+ * device's own report) and is compared case- and whitespace-insensitively.
+ * Every Microsoft `feature` patch is excluded, including one that is not a
+ * Windows release (a .NET Feature Pack): those keep the ordinary rules.
+ */
+export function isNonWindowsFeatureUpdate(patch: {
+  source?: string | null;
+  category?: string | null;
+}): boolean {
+  return patch.source !== 'microsoft' && typeof patch.category === 'string' && patch.category.trim().toLowerCase() === 'feature';
 }
 
 /** The policy decision for one feature-update title. `pin` is an exact product + release match. */

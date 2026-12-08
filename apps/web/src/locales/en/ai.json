@@ -720,7 +720,12 @@
       "open": "Open",
       "opening": "Opening…",
       "grantEnded": "Wisp is no longer on for this scope. Confirm it is you to turn it on again.",
-      "unattendedReadsTitle": "Turn on unattended reads"
+      "unattendedReadsTitle": "Turn on unattended reads",
+      "actingTitle": "Let Wisp act within policy",
+      "actingExplain": "This lets Wisp restart a stopped service without asking, but only where your AI agent policy allows it and two people have promoted that kind of restart. You can lower this at any time.",
+      "actingNeedsFactor": "Turning this on needs a passkey or an authenticator app. Set one up in your profile first.",
+      "levelNotAvailable": "Acting within policy is not switched on for this organization.",
+      "grantChanged": "This Wisp grant changed while you were confirming. Close this and try again."
     },
     "header": {
       "scopeAll": "All organizations",
@@ -770,7 +775,9 @@
         "act_within_policy": "Act within policy: Breeze's policy may accept fixes that have earned trust",
         "full_auto": "Full auto: Breeze's policy may accept every qualified fix you could do yourself",
         "notAvailable": "Not available yet",
-        "applies": "Applies from the next check. Concerns, nudges and digests continue at every level."
+        "applies": "Applies from the next check. Concerns, nudges and digests continue at every level.",
+        "actingUnavailable": "Not switched on for this organization yet.",
+        "actingHelp": "Wisp may restart one stopped service on its own, only where your policy allows it and two people have promoted that kind of restart. Turning this on asks you to confirm it is you."
       },
       "summaryRefine": {
         "title": "Model-written session notes",
@@ -825,7 +832,9 @@
       "summaryRefineOff": "Session notes turned off",
       "summaryRefineFailed": "Couldn't change session notes",
       "autonomySaved": "Saved. Applies from the next check.",
-      "autonomyFailed": "Couldn't change how far Wisp may act"
+      "autonomyFailed": "Couldn't change how far Wisp may act",
+      "actingOn": "Wisp may now act within your policy",
+      "actingOnFailed": "Couldn't let Wisp act within policy"
     },
     "spend": {
       "meter": "{{spent}} of {{budget}} today",
@@ -982,7 +991,10 @@
       "unread": "Unread",
       "specialistResult": "Specialist report",
       "firstLook": "First look",
-      "couldntLook": "Couldn't look yet"
+      "couldntLook": "Couldn't look yet",
+      "actionReport": "Action report",
+      "unknownKind": "Update",
+      "unknownBody": "Wisp posted an update this version of the app cannot show yet."
     },
     "checkIn": {
       "runNow": "Run now",
@@ -1128,6 +1140,12 @@
       "readiness": "Readiness"
     },
     "reviewApproval": "Review approval",
+    "ack": {
+      "button": "Acknowledge",
+      "notFound": "This attempt is no longer waiting for acknowledgement.",
+      "lookupFailed": "Could not read the attempt to acknowledge. Try again.",
+      "withheld": "You can only see part of this organization, so you cannot acknowledge this here."
+    },
     "openLink": "Open",
     "useful": "Useful",
     "notUseful": "Not useful",
@@ -1146,7 +1164,9 @@
       "not_run": {
         "service_running": "Not run: {{target}}. The service was running when it was approved.",
         "unconfirmed": "Not run: {{target}}. Monitoring could not confirm the service was down at release.",
-        "other": "Not run: {{target}}. Breeze stopped it before it ran, so nothing was sent."
+        "other": "Not run: {{target}}. Breeze stopped it before it ran, so nothing was sent.",
+        "withdrawn": "Not run: {{target}}. Wisp withdrew it before sending, so nothing was sent.",
+        "not_sent": "Not run: {{target}}. It could not be delivered, so nothing was sent."
       },
       "declined": "Denied: {{target}}",
       "expired": "Not decided in time: {{target}}",
@@ -1178,6 +1198,44 @@
         "did_not_hold": "Wisp did this: {{target}}. It did not hold: the problem came back.",
         "unknown": "Wisp did this: {{target}}. Breeze could not tell whether it held.",
         "not_checked": "Wisp did this: {{target}}. Breeze cannot check this kind of fix."
+      },
+      "attempt": {
+        "inProgress": "Handled by Wisp under your policy, in progress.",
+        "done": "Wisp did this on its own under your policy: {{target}}.",
+        "restarted": {
+          "checking": "Wisp did this on its own under your policy: {{target}}. Checking whether it held.",
+          "held": "Wisp did this on its own under your policy: {{target}}. It held.",
+          "did_not_hold": "Wisp did this on its own under your policy: {{target}}. It did not hold: the problem came back.",
+          "unknown": "Wisp did this on its own under your policy: {{target}}. Breeze could not tell whether it held.",
+          "not_checked": "Wisp did this on its own under your policy: {{target}}. Breeze cannot check this kind of fix."
+        },
+        "failed": "Wisp tried this under your policy and it failed: {{target}}.",
+        "withdrawn": "Wisp did not do this: {{target}}. {{reason}}",
+        "notSent": "Wisp did not do this: {{target}}. The device could not be reached, so nothing was sent.",
+        "unconfirmed": "Wisp could not confirm whether this ran: {{target}}. Unattended restarts are paused here until someone reviews it.",
+        "why": {
+          "switchedOff": "Acting on its own was switched off before it could be sent.",
+          "shape": "It no longer matched what Wisp is allowed to do on its own.",
+          "policy": "Your AI agent policy did not allow it when it was checked.",
+          "runStopped": "The check that proposed it was stopped.",
+          "runSlotUsed": "Wisp had already acted once for this check.",
+          "kill": "The AI kill switch was on.",
+          "wispOff": "Wisp was switched off for this partner.",
+          "agent": "The AI agent was turned off or changed.",
+          "grant": "Your delegation to Wisp changed.",
+          "standing": "A standing instruction says not to do this.",
+          "promotion": "Wisp's permission to act on its own here had changed.",
+          "pausedHere": "Unattended restarts here are paused until someone reviews an earlier attempt.",
+          "history": "An earlier restart of this service has not been proven to hold yet.",
+          "repeat": "Wisp already acted on this device in the last 24 hours.",
+          "cap": "A limit on how much Wisp may do on its own was reached.",
+          "deviceUnreachable": "The device was not reachable.",
+          "observation": "The service was no longer seen stopped.",
+          "level": "Wisp's level for this check was lower than acting.",
+          "finalCheck": "A final check before sending did not pass.",
+          "expired": "The time allowed to send it ran out.",
+          "other": "Something changed before it could be sent."
+        }
       }
     },
     "review": {

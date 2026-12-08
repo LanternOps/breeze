@@ -17,6 +17,7 @@ export const BACKUP_FAILURE_CATEGORIES = [
   'device_offline',
   'timeout',
   'storage',
+  'staging_volume_low',
   'agent',
   'configuration',
   'source_access',
@@ -49,6 +50,15 @@ export type BackupFailureCause = (typeof BACKUP_FAILURE_CAUSES)[number];
 // a storage upload error outrank the file-access wording inside it.
 const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }> = [
   {
+    // #13126: the Hyper-V helper's fixed token for a staging volume that is too
+    // small or ran low (agent/cmd/breeze-backup/exec_hyperv_preflight.go,
+    // exec_hyperv_guard.go). First, so it outranks storage's "no space left on
+    // device" and the "Access is denied." an unreadable volume can quote.
+    // Not storage: that is the backup destination, this is the host's own disk.
+    category: 'staging_volume_low',
+    pattern: /\bstaging_volume_low\b/,
+  },
+  {
     category: 'device_offline',
     // "dispatch outcome" is the non-offline send failure: the socket was there,
     // so it says nothing about the device.
@@ -74,9 +84,12 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
       /\bbackup helper exited\b|\bagent closed the backup helper session\b|\bbackup run never started\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b/i,
   },
   {
+    // #13128: the Hyper-V helper's refusal of a policy staging location it
+    // cannot use (agent/cmd/breeze-backup/exec_hyperv_staging_policy.go). Before
+    // source_access, whose "Access is denied." the creation failure can quote.
     category: 'configuration',
     pattern:
-      /\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
+      /\bhyperv_checkpoint_(?:unsupported|consistency)\b|\bhyper-v staging location ".*?" on this device's backup policy\b|\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
   },
   {
     category: 'source_access',

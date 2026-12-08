@@ -102,6 +102,7 @@ export const ORG_MOVE_PARITY: Readonly<Record<string, OrgMoveParityEntry>> = {
   'table:ticket_parts': { moveOnly: TICKET_CHAIN },
   'table:ticket_alert_links': { moveOnly: TICKET_CHAIN },
   'table:ticket_outbox': { moveOnly: TICKET_CHAIN },
+  'table:assist_requests': { moveOnly: TICKET_CHAIN },
   'table:ticket_attachments': { moveOnly: TICKET_CHAIN },
   'table:ticket_email_links': { moveOnly: TICKET_CHAIN },
   'table:ticket_checklist_items': { moveOnly: TICKET_CHAIN },

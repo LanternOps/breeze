@@ -2,10 +2,16 @@
 title: PAM API
 description: REST reference for the Privileged Access Management endpoints -- elevation requests, approvals, revocation, rules, and the actuation surface.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   label: PAM API
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="pam" />
 
 This reference covers the Privileged Access Management (PAM) REST surface: the admin control plane under `/api/v1/pam`, the device actuation endpoint, and the agent-side ingest endpoint. For the administrative workflow these endpoints back, see [Privileged Access Management](/features/pam/); for the trust model, see the [PAM Security Model](/security/pam/).
 

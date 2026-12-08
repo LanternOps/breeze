@@ -13,6 +13,7 @@
  * rows, so this file is unit-testable against fixtures with no DB.
  */
 
+import { effectiveRunVerdict } from './runVerdict';
 import type {
   ActionIntentApprovalScope,
   ActionIntentStatus,
@@ -342,6 +343,8 @@ export interface RunTraceIntentRowInput {
   /** W2 #11085 — the caller's own pending approval row, when the route joined one. */
   actionLabel?: string | null;
   approvalRequestId?: string | null;
+  /** That row's impact text (`approval_requests.risk_summary`), as the Approvals inbox shows it. */
+  riskSummary?: string | null;
 }
 
 /**
@@ -427,10 +430,11 @@ function mapDenied(action: { tool: string; reason: string }): AiAgentRunTraceEnt
  * the wire until someone deliberately adds it here too, matching every other
  * mapper in this file.
  *
- * P2-4 (#4191) compile-forward fix: `TicketProposalOutcome` is now a type
- * alias onto `TicketTriageProposal` (`@breeze/shared`); this projects the new
- * shape's fields (`version`, `summary`, `fields`, `device`, `draftReply`,
- * `draftResolutionNote`, `notes`) rather than the retired
+ * P2-4 (#4191) compile-forward fix: `TicketProposalOutcome` is a type alias
+ * onto `StoredTicketTriageProposal` (`@breeze/shared`, v1 | v2 since W01);
+ * this projects its fields (`version`, `summary`, `fields`, `device`,
+ * `draftReply`, `draftResolutionNote`, `notes`, and for v2 only
+ * `draftReplyClass` and `deviceWork`) rather than the retired
  * `proposedReply`/`proposedStatus`/`proposedPriority` fields.
  *
  * Task A10 wires `intentIds`/`draftsWritten` in: `intentIds` is the run's own
@@ -497,6 +501,9 @@ export function mapTicketProposal(
     draftReply: pickDraftText(proposal.draftReply, draftRows, 'reply'),
     draftResolutionNote: pickDraftText(proposal.draftResolutionNote, draftRows, 'resolution_note'),
     notes: proposal.notes,
+    // W01 (#4176): v2-only fields, by name. A stored v1 proposal has neither.
+    ...(proposal.version === 2 && proposal.draftReplyClass ? { draftReplyClass: proposal.draftReplyClass } : {}),
+    ...(proposal.version === 2 && proposal.deviceWork ? { deviceWork: proposal.deviceWork } : {}),
     intentIds: intentIds.length > 0 ? intentIds : undefined,
     draftsWritten: draftRows.length > 0
       ? draftRows.map((row) => ({ kind: row.kind, draftId: row.id }))
@@ -541,7 +548,17 @@ function mapIntentRow(row: RunTraceIntentRowInput): AiAgentRunIntentSummaryDto {
     decidedVia: row.decidedVia,
     actionLabel: row.actionLabel ?? null,
     approvalRequestId: row.approvalRequestId ?? null,
+    riskSummary: row.riskSummary ?? null,
   };
+}
+
+/**
+ * The run page's intent projection, shared with the ticket-scoped run read
+ * (#4176 W05, routes/tickets/aiWork.ts) so both surfaces return the same
+ * fields, including the caller's own `approvalRequestId`.
+ */
+export function projectRunTraceIntents(rows: readonly RunTraceIntentRowInput[]): AiAgentRunIntentSummaryDto[] {
+  return rows.map(mapIntentRow);
 }
 
 const WORKSPACE_STEP_LANGUAGES = new Set(['bash', 'python', 'node']);
@@ -711,7 +728,7 @@ export function buildRunTrace(
     modeAtStart: run.modeAtStart,
     status: run.status,
     summary: run.summary,
-    runVerdict: outcome.runVerdict ?? null,
+    runVerdict: effectiveRunVerdict(run.status, outcome.runVerdict),
     // The SAME helper the runs list and the agents list use — not a second
     // count derived from `trace`/`sweep` below. `runVerdict` alone understates
     // a run (a sweep that found six problems and could execute none of them
@@ -730,7 +747,7 @@ export function buildRunTrace(
     maxTurnsExceeded: outcome.maxTurnsExceeded ?? false,
     trace: buildTraceEntries(outcome),
     ledger: ledgerRows.map(mapLedgerRow),
-    intents: intents.map(mapIntentRow),
+    intents: projectRunTraceIntents(intents),
     ticketProposal: outcome.ticketProposal
       ? mapTicketProposal(outcome.ticketProposal, run.intentIds, draftRows, outcome.ticketTriageSkipped)
       : null,

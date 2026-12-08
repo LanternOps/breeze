@@ -43,7 +43,7 @@ import type {
   CreateCustomerEmailDomainInput, UpdateCustomerEmailDomainInput
 } from '@breeze/shared';
 import type { TicketSlaPriority } from './ticketSla';
-import { readTicketingInboundSettings } from '@breeze/shared';
+import { readAiReplyDisclosureSettings, readTicketingInboundSettings } from '@breeze/shared';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -449,7 +449,12 @@ export async function getTicketConfig(partnerId: string) {
     isHosted: isHosted(),
   };
 
-  return { statuses, priorities, inbound };
+  // W07 (#4176): the partner's AI reply disclosure wording for the
+  // AiReplyDisclosureCard. `null` = the default wording. The revision is
+  // server-owned and not exposed.
+  const aiReplies = { line: readAiReplyDisclosureSettings(settings).line };
+
+  return { statuses, priorities, inbound, aiReplies };
 }
 
 export async function createTicketStatus(partnerId: string, input: CreateTicketStatusInput) {

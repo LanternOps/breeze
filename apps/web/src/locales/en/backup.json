@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Loading...",
     "loadingBackupOverview": "Loading backup overview...",
-    "alpha": "Alpha",
     "tryAgain": "Try again",
     "activeInstantBoots": "Active instant boots",
     "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running."
@@ -290,6 +289,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "A protected Hyper-V host exists, but discovery requires the host to be online.",
     "hyperVBackup": "Hyper-V Backup",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Manage VMs, checkpoints, restore-as-VM, and instant boot operations.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Manage VMs, checkpoints, and restore-as-VM operations.",
     "discoverHyperVHost": "Discover Hyper-V host",
     "selectProtectedHost": "Select protected host",
     "noProtectedHyperVHosts": "No protected Hyper-V hosts",
@@ -389,7 +389,7 @@
     "selective": "Selective",
     "expiresInHours": "Expires in hours",
     "optionalTargetConfigJson": "Optional target config JSON",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\":\"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"optional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Stored on the token for the recovery agent. Leave blank if you do not need overrides.",
     "createToken": "Create token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "The plaintext token is only returned once, so copy the command immediately after creation.",
@@ -606,7 +606,8 @@
     "sendAlertWhenSlaIsBreached": "Send alert when SLA is breached",
     "active": "Active",
     "enableSlaMonitoring": "Enable SLA monitoring",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "scopeRequired": "Choose at least one device or device group."
   },
   "sLADashboard": {
     "loadingSlaData": "Loading SLA data...",
@@ -630,7 +631,12 @@
     "device": "Device",
     "eventType": "Event Type",
     "detected": "Detected",
-    "resolved": "Resolved"
+    "resolved": "Resolved",
+    "notMeasured": "Not measured",
+    "noSlaConfiguredPrompt": "No SLA configured. Add an SLA config to start measuring backup compliance.",
+    "noTargetedConfigsPrompt": "No active SLA config targets a device or group, so nothing is being measured.",
+    "unscopedConfigsWarning": "{{count}} SLA config(s) target no devices or groups. They are not measured and do not count toward compliance. Edit them to choose a scope.",
+    "noTargets": "No targets"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -723,6 +729,7 @@
     "loadingVmRestoreOptions": "Loading VM restore options...",
     "vmRestoreWizard": "VM Restore Wizard",
     "restoreABackupAsAHyperVVirtual": "Restore a backup as a Hyper-V virtual machine or instant boot.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restore a backup as a Hyper-V virtual machine.",
     "selectBackupSnapshot": "Select backup snapshot",
     "chooseTheSnapshotToRestoreAsAVirtual": "Choose the snapshot to restore as a virtual machine.",
     "noSnapshotsAvailable": "No snapshots available.",
@@ -772,7 +779,8 @@
     "rebuildErrorSnapshotNotFound": "This snapshot no longer exists. Refresh the page and pick another snapshot.",
     "rebuildErrorHostNotFound": "The selected rebuild host no longer exists. Pick another host.",
     "enterAVmNameToContinue": "Enter a VM name to continue.",
-    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore."
+    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
+    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -848,7 +856,8 @@
     "executeErrorInvalidSourceReference": "Cannot start: a recovery group references a recovery source that is not a valid identifier. Edit the group and reselect its source.",
     "executeErrorInvalidStepConfig": "Cannot start: a recovery group has an invalid step configuration. Edit the group and correct its settings.",
     "executeErrorResourceNotFound": "Cannot start: a snapshot this plan references no longer exists. Edit the affected group and choose a current snapshot.",
-    "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission."
+    "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission.",
+    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",
@@ -1034,6 +1043,13 @@
     "hypervConsistencyLabel": "Consistency",
     "hypervConsistencyApp": "Application-Consistent (VSS)",
     "hypervConsistencyCrash": "Crash-Consistent",
+    "hypervMethodLabel": "Backup method",
+    "hypervMethodExport": "Export (copies the VM locally first)",
+    "hypervMethodCheckpoint": "Checkpoint (no local copy)",
+    "hypervMethodHelp": "Checkpoint takes a production checkpoint and uploads the VM's disks from where they are. Some VMs cannot use it (pass-through or shared disks, Hyper-V Replica); those backups fail with the reason.",
+    "hypervMethodOffNote": "This is set to the checkpoint method, but the server has that method turned off for this organization. The setting is kept, and Hyper-V backups use the export method until it is turned on.",
+    "hypervMethodCheckFailedNote": "Could not check whether the checkpoint method is available. The stored setting is kept; reopen this page to check again.",
+    "hypervConsistencyCheckpointNote": "The checkpoint method always tries an application-consistent checkpoint first.",
     "hypervExcludeVmsLabel": "Exclude VMs",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "No VMs excluded.",
@@ -1136,6 +1152,7 @@
       "history": "Last 28 days",
       "errors": "Errors",
       "verifiedBootable": "Verified bootable",
+      "lastTestRestore": "Last test restore",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1143,6 +1160,14 @@
       "failed": "Failed",
       "never_run": "Never run",
       "not_applicable": "n/a"
+    },
+    "testRestore": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "partial": "Partial",
+      "pending": "Pending",
+      "running": "Running",
+      "never": "Never"
     },
     "dataSource": {
       "files": "Files & folders",
@@ -1241,6 +1266,10 @@
     "storage": {
       "label": "Storage problem",
       "hint": "Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space."
+    },
+    "staging_volume_low": {
+      "label": "Staging drive low on space",
+      "hint": "The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs)."
     },
     "agent": {
       "label": "Agent problem",

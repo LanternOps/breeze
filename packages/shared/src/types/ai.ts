@@ -276,6 +276,16 @@ export type AiStreamErrorCode =
   | 'topology_limit'
   | 'topology_failed';
 
+export interface AssistRequestProposalEvent {
+  type: 'request_proposal';
+  proposalId: string;
+  subject: string;
+  summary: string;
+  wantsPerson: boolean;
+}
+
+export type HelperAiStreamEvent = AiStreamEvent | AssistRequestProposalEvent;
+
 export type AiStreamEvent =
   | { type: 'message_start'; messageId: string }
   /**

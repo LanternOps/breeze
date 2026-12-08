@@ -49,9 +49,19 @@ vi.mock('../../prompt/NotificationsTab', () => ({
   ),
 }));
 
+// Tray events and commands come from Tauri; outside it `listen` is skipped.
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ status: 500, body: '' })) }));
+
+import { listen } from '@tauri-apps/api/event';
+import { resetWelcomeForTests } from '../../welcome/Welcome';
 import AppShell from './AppShell';
+import { installDropGuard } from '../../shell/dropGuard';
+import { CAPABILITIES_WAIT_MS, resetCapabilitiesForTests, useCapabilitiesStore } from '../../shell/capabilitiesStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { resetRequestsForTests, useRequestsStore } from '../../requests/requestsStore';
+import { summary } from '../../requests/testFixtures';
 
 function setChatState(overrides: Record<string, unknown> = {}) {
   const state = {
@@ -63,16 +73,15 @@ function setChatState(overrides: Record<string, unknown> = {}) {
     isStreaming: false,
     error: null,
     username: 'todd',
-    pendingApproval: null,
+    approvalNeeded: false,
     isFlagged: false,
     sessions: [],
     sessionsLoading: false,
     initialize: vi.fn(),
     sendMessage: vi.fn(),
     clearMessages: vi.fn(),
-    approveExecution: vi.fn(),
     flagSession: vi.fn(),
-    setUsername: vi.fn(),
+    principalChanged: vi.fn(),
     loadSession: vi.fn(),
     loadSessions: vi.fn(),
     ...overrides,
@@ -130,6 +139,8 @@ function setWidth(px: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Welcome has been seen unless a test says otherwise (#13240 W01 Task 5).
+  localStorage.setItem('breeze-assist-welcome-seen', '1');
   setChatState();
   setWorkspaceState();
 });
@@ -138,274 +149,275 @@ beforeEach(() => {
 // test don't leak into the next.
 afterEach(() => {
   setWidth(1024);
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
+
+const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
+const header = () => screen.getByTestId('shell-header');
 
 it('renders exactly one shell header, even with the Files panel embedded', () => {
   setWorkspaceState({ available: true });
-
   render(<AppShell />);
-
-  expect(document.querySelectorAll('.helper-header')).toHaveLength(1);
+  fireEvent.click(tab('Files'));
+  expect(screen.getAllByTestId('shell-header')).toHaveLength(1);
 });
 
-it('lands on Files as the default main view when the workspace capability is available', () => {
+it('opens on Home by default, even when Files is available', () => {
   setWorkspaceState({ available: true });
-
   render(<AppShell />);
-
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-});
-
-it('falls back to chat as the default main view when the workspace capability is unavailable', () => {
-  setWorkspaceState({ available: false });
-
-  render(<AppShell />);
-
-  expect(screen.getByTestId('chat-view')).toBeInTheDocument();
-});
-
-it('shows Files, Chat, and History nav when the workspace capability is available', () => {
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-
-  expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument();
-});
-
-it('hides the Files nav when the workspace capability is unavailable', () => {
-  setWorkspaceState({ available: false });
-
-  render(<AppShell />);
-
-  expect(screen.queryByRole('tab', { name: 'Files' })).not.toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument();
-});
-
-it('swaps the main region to History without unmounting the shell header', () => {
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole('tab', { name: 'History' }));
-
-  // The shell header survives the swap (one, still present)...
-  expect(document.querySelectorAll('.helper-header')).toHaveLength(1);
-  // ...and SessionHistory now occupies the main region (its empty-state copy).
-  expect(screen.getByText('No conversations yet')).toBeInTheDocument();
+  expect(tab('Home')).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByTestId('home-tab')).toBeInTheDocument();
   expect(screen.queryByTestId('workspace-panel')).not.toBeInTheDocument();
 });
 
-it('returns to the previous main view when leaving History via Back', () => {
+it('shows Home, Assistant, This computer and Files tabs; Requests stays hidden while off', () => {
   setWorkspaceState({ available: true });
-
   render(<AppShell />);
-  fireEvent.click(screen.getByRole('tab', { name: 'History' }));
-  expect(screen.getByText('No conversations yet')).toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-
-  // Back from History restores Files (the view we came from).
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+    'Home',
+    'Assistant',
+    'This computer',
+    'Files',
+  ]);
 });
 
-it('renders the Flag and New actions whenever a chat is on screen', () => {
-  // Chat context: chat-scoped actions present (Flag needs an active session).
-  setChatState({ sessionId: 's1' });
+it('hides the Files tab when the workspace capability is unavailable', () => {
   setWorkspaceState({ available: false });
+  render(<AppShell />);
+  expect(screen.queryByRole('tab', { name: 'Files' })).not.toBeInTheDocument();
+});
 
+it('the slim header shows the logo, the app name and the tabs on every tab but Home', () => {
+  setWorkspaceState({ available: true });
+  render(<AppShell />);
+  expect(header()).toHaveAttribute('data-variant', 'band');
+  for (const name of ['Assistant', 'This computer', 'Files']) {
+    fireEvent.click(tab(name));
+    expect(header()).toHaveAttribute('data-variant', 'slim');
+    expect(within(header()).getByTestId('shell-logo')).toBeInTheDocument();
+    expect(within(header()).getByText('Breeze Assist')).toBeInTheDocument();
+    expect(within(header()).getByRole('tablist')).toBeInTheDocument();
+  }
+  fireEvent.click(tab('Home'));
+  expect(header()).toHaveAttribute('data-variant', 'band');
+});
+
+it('switches tabs without unmounting the shell header', () => {
+  render(<AppShell />);
+  const before = header();
+  fireEvent.click(tab('Assistant'));
+  expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+  fireEvent.click(tab('This computer'));
+  expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  expect(header()).toBe(before);
+});
+
+describe('tray events', () => {
+  const handlers = new Map<string, () => void>();
+  beforeEach(() => {
+    handlers.clear();
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    vi.mocked(listen).mockImplementation(async (event: string, cb: unknown) => {
+      handlers.set(event, cb as () => void);
+      return () => handlers.delete(event);
+    });
+  });
+
+  it('show-device-info opens the computer tab', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-device-info')!());
+    expect(tab('This computer')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  });
+
+  it('show-assistant opens the assistant tab', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-assistant')!());
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('show-welcome (a click on the first-run notice) shows Welcome', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    expect(screen.queryByTestId('welcome')).toBeNull();
+    act(() => handlers.get('show-welcome')!());
+    expect(screen.getByTestId('welcome')).toBeInTheDocument();
+    resetWelcomeForTests();
+  });
+
+  it('show-send-request (tray "Send a request") opens the form when requests are on and the assistant when off', async () => {
+    const { unmount } = render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-send-request')!());
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+    unmount();
+
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-send-request')!());
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('request-form')).toBeInTheDocument();
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  it('show-requests (tray "My requests", a click on a reply notice) opens the Requests tab', async () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    expect(handlers.has('requests-unread-updated')).toBe(true);
+    act(() => handlers.get('show-requests')!());
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  it('does not follow the unread count while requests are off', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    expect(handlers.has('requests-unread-updated')).toBe(false);
+  });
+
+  it('show-notifications opens the notifications list', async () => {
+    promptList.entries = [{ promptId: 'notice:a:1' }];
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-notifications')!());
+    expect(screen.getByTestId('notifications-tab')).toHaveTextContent('1 notifications');
+    promptList.entries = [];
+  });
+});
+
+describe('assistant', () => {
+  it('renders the Flag and New actions in the assistant header', () => {
+    setChatState({ sessionId: 's1' });
+    render(<AppShell />);
+    expect(screen.queryByRole('button', { name: 'Flag' })).not.toBeInTheDocument();
+    fireEvent.click(tab('Assistant'));
+    expect(screen.getByRole('button', { name: 'Flag' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument();
+  });
+
+  it('past conversations open from the assistant header and go back to the chat', () => {
+    setChatState({
+      sessions: [{ id: 's1', title: 'Past conversation', updatedAt: new Date().toISOString(), turnCount: 2 }],
+    });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    fireEvent.click(screen.getByRole('button', { name: 'Past conversations' }));
+    expect(screen.getByText('Past conversation')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Past conversations' }));
+    fireEvent.click(screen.getByText('Past conversation'));
+    expect(useChatStore.getState().loadSession).toHaveBeenCalledWith('s1');
+    expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+  });
+
+  it('shows the chat error banner on the assistant tab', () => {
+    setChatState({ error: 'stream disconnected' });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    expect(screen.getByText('stream disconnected')).toBeInTheDocument();
+  });
+});
+
+describe('files and the chat side panel', () => {
+  const openFiles = () => {
+    render(<AppShell />);
+    fireEvent.click(tab('Files'));
+  };
+
+  it('opens a chat side panel on wide windows while the Files panel stays mounted', () => {
+    setWidth(1000);
+    setWorkspaceState({ available: true });
+    openFiles();
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('chat-toggle'));
+    const panel = screen.getByTestId('chat-panel');
+    expect(within(panel).getByTestId('chat-view')).toBeInTheDocument();
+    expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
+  });
+
+  it('closing the chat panel unmounts it while the Files panel stays put', () => {
+    setWidth(1000);
+    setWorkspaceState({ available: true });
+    openFiles();
+    fireEvent.click(screen.getByTestId('chat-toggle'));
+    fireEvent.click(screen.getByTestId('chat-toggle'));
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
+  });
+
+  it('on narrow windows the chat toggle opens the assistant tab instead of a panel', () => {
+    setWidth(500);
+    setWorkspaceState({ available: true });
+    openFiles();
+    fireEvent.click(screen.getByTestId('chat-toggle'));
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('workspace-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+  });
+
+  it('converts an open panel to the assistant tab across the breakpoint without losing composer text', () => {
+    setWidth(1000);
+    setWorkspaceState({ available: true });
+    openFiles();
+    fireEvent.click(screen.getByTestId('chat-toggle'));
+    fireEvent.change(screen.getByPlaceholderText('Ask me anything...'), { target: { value: 'draft in flight' } });
+    setWidth(500);
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Ask me anything...')).toHaveValue('draft in flight');
+  });
+
+  it('shows the approval line when a chat panel is open on Files', () => {
+    setWidth(1000);
+    setChatState({ approvalNeeded: true });
+    setWorkspaceState({ available: true });
+    openFiles();
+    fireEvent.click(screen.getByTestId('chat-toggle'));
+    expect(screen.getByText('This step needs approval from your IT team.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(allow|deny)$/i })).toBeNull();
+  });
+});
+
+// #10190 (W02, dormant): Notifications appears only while the list has entries.
+it('Notifications appears only when there are entries', () => {
+  promptList.entries = [];
   const { unmount } = render(<AppShell />);
-  expect(screen.getByRole('button', { name: 'Flag' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Notifications' })).not.toBeInTheDocument();
   unmount();
 
-  // Files context with the panel CLOSED: no chat on screen, so the actions are gone.
-  setWidth(1000);
-  setChatState({ sessionId: 's1' });
-  setWorkspaceState({ available: true });
-
-  const { unmount: unmount2 } = render(<AppShell />);
-  expect(screen.queryByRole('button', { name: 'Flag' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'New' })).not.toBeInTheDocument();
-
-  // Open the chat side panel on Files: a chat is now on screen, so the
-  // chat-scoped actions render (plan Task 2 — chat==='chat' OR panel open).
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-  expect(screen.getByRole('button', { name: 'Flag' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument();
-  unmount2();
-});
-
-it('opens a chat side panel on wide windows while the Files panel stays mounted', () => {
-  setWidth(1000);
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-  expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
-
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-
-  const panel = screen.getByTestId('chat-panel');
-  expect(panel).toBeInTheDocument();
-  // ChatView lives inside the side panel...
-  expect(within(panel).getByTestId('chat-view')).toBeInTheDocument();
-  // ...and Files is still mounted alongside it (not swapped away).
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-});
-
-it('closing the chat panel unmounts it while the Files panel stays put', () => {
-  setWidth(1000);
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-  expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
-
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-
-  expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-});
-
-it('on narrow windows the chat toggle full-swaps to chat instead of opening a panel', () => {
-  setWidth(500);
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-
-  // Full swap: chat occupies the main region, Files is gone, no side panel.
-  expect(screen.getByTestId('chat-view')).toBeInTheDocument();
-  expect(screen.queryByTestId('workspace-panel')).not.toBeInTheDocument();
-  expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
-});
-
-it('converts an open panel to a full swap across the breakpoint without losing composer text', () => {
-  setWidth(1000);
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-
-  const composer = screen.getByPlaceholderText('Ask me anything...');
-  fireEvent.change(composer, { target: { value: 'draft in flight' } });
-  expect(composer).toHaveValue('draft in flight');
-
-  // Shrink below the breakpoint with the panel open.
-  setWidth(500);
-
-  // Panel is gone, chat is now the full main view, and the draft survived the
-  // move because it lives in shell state (single definition), not in ChatView.
-  expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
-  expect(screen.getByTestId('chat-view')).toBeInTheDocument();
-  expect(screen.getByPlaceholderText('Ask me anything...')).toHaveValue('draft in flight');
-});
-
-it('shows the tool-approval popup when a chat panel is open on Files', () => {
-  setWidth(1000);
-  setChatState({
-    pendingApproval: {
-      executionId: 'e1',
-      description: 'Run diagnostics on this device',
-      input: {},
-    },
-  });
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-  // Main view is Files; open the chat as a side panel.
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-  expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
-
-  // The approval popup must surface even though Files is the main view — without
-  // the hoist it would silently hang until the server timeout.
-  expect(screen.getByText('Approval Required')).toBeInTheDocument();
-  expect(screen.getByText('Run diagnostics on this device')).toBeInTheDocument();
-});
-
-it('shows the chat error banner when a chat panel is open on Files', () => {
-  setWidth(1000);
-  setChatState({ error: 'stream disconnected' });
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-  fireEvent.click(screen.getByTestId('chat-toggle'));
-  expect(screen.getByTestId('chat-panel')).toBeInTheDocument();
-
-  expect(screen.getByText('stream disconnected')).toBeInTheDocument();
-});
-
-it('routes to the chat view when a past conversation is selected from History', () => {
-  setWorkspaceState({ available: true });
-  setChatState({
-    sessions: [
-      { id: 's1', title: 'Past conversation', updatedAt: new Date().toISOString(), turnCount: 2 },
-    ],
-  });
-
-  render(<AppShell />);
-  // Files → History.
-  fireEvent.click(screen.getByRole('tab', { name: 'History' }));
-  expect(screen.getByText('Past conversation')).toBeInTheDocument();
-
-  // Selecting a session must land on chat (not back on Files, where the loaded
-  // session would never be shown).
-  fireEvent.click(screen.getByText('Past conversation'));
-
-  expect(screen.getByTestId('chat-view')).toBeInTheDocument();
-  expect(screen.queryByTestId('workspace-panel')).not.toBeInTheDocument();
-});
-
-// #10190 (W02, dormant): the Notifications tab appears only while the list
-// has entries, so a build that advertises no prompt kind looks unchanged.
-it('hides the Notifications tab while the notification list is empty', () => {
-  promptList.entries = [];
-  setWorkspaceState({ available: true });
-
-  render(<AppShell />);
-
-  expect(screen.queryByRole('tab', { name: 'Notifications' })).not.toBeInTheDocument();
-  expect(screen.queryByTestId('notifications-tab')).not.toBeInTheDocument();
-});
-
-it('shows the Notifications tab while the list has entries and opens the list', () => {
   promptList.entries = [{ promptId: 'notice:a:1' }];
-  setWorkspaceState({ available: true });
-
   render(<AppShell />);
-  fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
-
+  fireEvent.click(tab('Notifications'));
   expect(screen.getByTestId('notifications-tab')).toHaveTextContent('1 notifications');
-  expect(document.querySelectorAll('.helper-header')).toHaveLength(1);
   promptList.entries = [];
 });
 
 // #10190 W04: message cards are in the one list, so a message alone shows it.
 it('shows the Notifications tab for a message card alone', () => {
-  promptList.entries = [];
   promptList.messages = [{ messageId: 'm-1' }];
-  setWorkspaceState({ available: true });
-
   render(<AppShell />);
-  fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
-
+  fireEvent.click(tab('Notifications'));
   expect(screen.getByTestId('notifications-tab')).toHaveTextContent('1 notifications');
   promptList.messages = [];
 });
 
-// #10190 W06 (OD-6 (b)): "Report a problem" on the remote-session pill. After
-// the agent answers `accepted`, Rust (lib.rs `open_request_support`) sets the
-// main window's hash to `#request-support/<locale>/<sessionId>` (the session
-// prompt's locale) and shows the window; the shell opens the Request Support
-// flow (the chat) with a draft in that locale naming the session, then clears
-// the hash so a reload does not repeat it.
+// #10190 W06 (OD-6 (b)): "Report a problem" on the remote-session pill. Rust
+// sets `#request-support/<locale>/<sessionId>` and shows the window; the shell
+// opens the assistant with a draft in that locale naming the session, then
+// clears the hash so a reload does not repeat it.
 describe('Request Support from the session pill', () => {
   const SESSION = '8d1f6c2e-0b5a-4f7e-9a3c-2e4b6d8f0a1c';
   const box = () => screen.getByPlaceholderText('Ask me anything...') as HTMLTextAreaElement;
@@ -413,41 +425,89 @@ describe('Request Support from the session pill', () => {
     window.history.replaceState(null, '', window.location.pathname);
   });
 
-  it('report a problem opens request support with the session id after accepted', () => {
-    setWorkspaceState({ available: true });
+  it('the request-support hash still opens the assistant with the report draft', async () => {
     window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
-
     render(<AppShell />);
-
-    expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+    await act(async () => {});
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
     expect(box().value).toBe(`Problem with remote session ${SESSION}: `);
     expect(window.location.hash).toBe('');
   });
 
-  it("pre-fills the draft in the session prompt's locale", () => {
-    setWorkspaceState({ available: true });
+  it('the request-support hash opens the form when requests are on and the assistant when off', async () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
     window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
     render(<AppShell />);
+    await act(async () => {});
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem mit der Remotesitzung ${SESSION}: `);
+    expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+    resetRequestsForTests();
+  });
+
+  it("pre-fills the draft in the session prompt's locale", async () => {
+    window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
+    render(<AppShell />);
+    await act(async () => {});
     expect(box().value).toBe(`Problem mit der Remotesitzung ${SESSION}: `);
   });
 
-  it('opens it when the hash arrives while the window is already up', () => {
-    setWorkspaceState({ available: true });
+  it('opens it when the hash arrives while the window is already up', async () => {
     render(<AppShell />);
-    expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-
-    act(() => {
+    await act(async () => {});
+    expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+    await act(async () => {
       window.history.replaceState(null, '', `#request-support/pt-BR/${SESSION}`);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-
     expect(screen.getByTestId('chat-view')).toBeInTheDocument();
     expect(box().value).toBe(`Problema com a sessão remota ${SESSION}: `);
     expect(window.location.hash).toBe('');
   });
 
-  it('ignores any other hash, a malformed locale and a malformed session id', () => {
-    setWorkspaceState({ available: true });
+  describe('on a cold start, before the server has answered', () => {
+    const hold = () => useCapabilitiesStore.setState({ refresh: () => new Promise<void>(() => {}) });
+    afterEach(() => {
+      vi.useRealTimers();
+      resetCapabilitiesForTests();
+      resetRequestsForTests();
+    });
+
+    it('the hash waits for the capabilities and opens the form when they say requests are on', async () => {
+      resetCapabilitiesForTests();
+      resetRequestsForTests();
+      hold();
+      window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+      render(<AppShell />);
+      await act(async () => {});
+      expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+      await act(async () =>
+        useCapabilitiesStore.setState({ server: { assistant: 'on', requests: 'on', firstTab: 'home' }, answered: true }),
+      );
+      expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem with remote session ${SESSION}: `);
+    });
+
+    it('with no answer it opens the assistant after a bounded wait, as today', async () => {
+      vi.useFakeTimers();
+      resetCapabilitiesForTests();
+      hold();
+      window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+      render(<AppShell />);
+      await act(async () => {});
+      expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(CAPABILITIES_WAIT_MS));
+      expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+      expect(box().value).toBe(`Problem with remote session ${SESSION}: `);
+    });
+  });
+
+  it('ignores any other hash, a malformed locale and a malformed session id', async () => {
     for (const hash of [
       '#request-support/en/bad<id>',
       `#request-support/EN/${SESSION}`,
@@ -456,9 +516,167 @@ describe('Request Support from the session pill', () => {
     ]) {
       window.history.replaceState(null, '', hash);
       const { unmount } = render(<AppShell />);
-      expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
+      await act(async () => {});
+      expect(screen.getByTestId('home-tab')).toBeInTheDocument();
       expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
       unmount();
     }
+  });
+});
+
+// #13240 W02 (Task 12): the shell follows what the server says Assist may
+// offer (last answer kept in localStorage, read at start).
+describe('server capabilities', () => {
+  const seed = (caps: Record<string, unknown>) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify(caps));
+    resetCapabilitiesForTests({ keepStorage: true });
+  };
+  afterEach(() => {
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  it('the first tab follows the server\'s firstTab', () => {
+    seed({ assistant: 'on', requests: 'off', firstTab: 'computer' });
+    render(<AppShell />);
+    expect(tab('This computer')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  });
+
+  it('opens on Home when the first tab is unavailable', () => {
+    seed({ assistant: 'off', requests: 'off', firstTab: 'assistant' });
+    render(<AppShell />);
+    expect(tab('Home')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('the assistant tab and tile are hidden when the server says off', () => {
+    seed({ assistant: 'off', requests: 'off', firstTab: 'home' });
+    render(<AppShell />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Home', 'This computer']);
+    expect(screen.queryByRole('button', { name: /Ask the assistant/ })).toBeNull();
+    // Home and This computer keep working.
+    expect(screen.getByTestId('home-computer')).toBeInTheDocument();
+    fireEvent.click(tab('This computer'));
+    expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+  });
+
+  it('the Requests tab appears when requests are on, with Home tiles in place of the contact card', () => {
+    seed({ assistant: 'on', requests: 'on', firstTab: 'home' });
+    render(<AppShell />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Home', 'Assistant', 'Requests', 'This computer']);
+    expect(screen.getByRole('button', { name: /My requests/ })).toBeInTheDocument();
+  });
+
+  it('the Requests tab badge counts requests with unread replies', async () => {
+    seed({ assistant: 'on', requests: 'on', firstTab: 'home' });
+    resetRequestsForTests();
+    useRequestsStore.setState({
+      requests: [
+        summary({ id: 'a', unread: true }),
+        summary({ id: 'b', unread: true, state: 'waiting' }),
+        summary({ id: 'c', unread: false }),
+      ],
+    });
+    render(<AppShell />);
+    await act(async () => {});
+    const requests = tab(/^Requests/);
+    expect(within(requests).getByTestId('tab-badge')).toHaveTextContent('2');
+    expect(requests).toHaveAccessibleName('Requests 2 requests with new replies');
+    act(() => useRequestsStore.setState({ requests: [summary({ id: 'a', unread: true })] }));
+    expect(tab(/^Requests/)).toHaveAccessibleName('Requests 1 request with a new reply');
+    act(() => useRequestsStore.setState({ requests: [summary({ id: 'a', unread: false })] }));
+    expect(within(tab(/^Requests/)).queryByTestId('tab-badge')).toBeNull();
+    resetRequestsForTests();
+  });
+
+  it('paused keeps the tab and shows the unavailable line', () => {
+    seed({ assistant: 'paused', requests: 'off', firstTab: 'home' });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    expect(screen.getByText("The assistant isn't available right now.")).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+    // Requests are off: no button to a tab that does not exist.
+    expect(screen.queryByRole('button', { name: 'Send a request' })).toBeNull();
+  });
+});
+
+describe('drops never navigate the window', () => {
+  let removeGuard: () => void = () => {};
+  beforeEach(() => {
+    removeGuard = installDropGuard();
+  });
+  afterEach(() => {
+    removeGuard();
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  /** Drop `types` on `target` and say whether the page cancelled it. */
+  function dropOn(target: Element, types: string[], files: File[] = []): { over: boolean; drop: boolean } {
+    const fire = (type: 'dragover' | 'drop') => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types, files } });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let over = false;
+    let drop = false;
+    act(() => {
+      over = fire('dragover');
+      drop = fire('drop');
+    });
+    return { over, drop };
+  }
+
+  it.each([
+    ['a link', ['text/uri-list', 'text/plain'], [] as File[]],
+    ['text', ['text/plain'], [] as File[]],
+    ['a file', ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })]],
+  ])('%s dropped on the Assistant tab is cancelled', (_name, types, files) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    expect(dropOn(screen.getByRole('main'), types, files)).toEqual({ over: true, drop: true });
+  });
+
+  it.each([
+    ['a link', ['text/uri-list'], [] as File[]],
+    ['a file', ['Files'], [new File(['x'], 'shot.png', { type: 'image/png' })]],
+  ])('%s dropped on the Requests tab outside the picker is cancelled', (_name, types, files) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'requests' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
+    render(<AppShell />);
+    expect(screen.getByTestId('requests-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('screenshot-picker')).toBeNull();
+    expect(dropOn(screen.getByTestId('requests-tab'), types, files)).toEqual({ over: true, drop: true });
+  });
+
+  it('text dragged into the chat composer is left to the browser; a file is cancelled', () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    const composer = within(screen.getByRole('main')).getByRole('textbox');
+    expect(dropOn(composer, ['text/plain'])).toEqual({ over: false, drop: false });
+    expect(dropOn(composer, ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })])).toEqual({ over: true, drop: true });
+  });
+
+  it('text dragged into the request text box is left to the browser; a file is cancelled', () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'requests' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
+    useRequestsStore.setState({ view: { kind: 'form' } });
+    render(<AppShell />);
+    const text = within(screen.getByTestId('request-form')).getAllByRole('textbox')[0]!;
+    expect(text.tagName).toBe('TEXTAREA');
+    expect(dropOn(text, ['text/plain'])).toEqual({ over: false, drop: false });
+    expect(dropOn(text, ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })])).toEqual({ over: true, drop: true });
+  });
+
+  it('a drop on the header is cancelled too', () => {
+    render(<AppShell />);
+    expect(dropOn(header(), ['text/uri-list'])).toEqual({ over: true, drop: true });
   });
 });

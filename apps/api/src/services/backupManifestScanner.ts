@@ -32,8 +32,12 @@ const MANIFEST_ENTRY_MAX_DEPTH = 32;
 const MANIFEST_ID_MAX_CHARS = 4096;
 /** Largest requested top-level value (ManifestScanOptions.fields), in characters. */
 const MANIFEST_FIELD_MAX_CHARS = 4096;
-/** Longer than any key the scanner looks for: the rest of a long key is dropped. */
-const TOP_LEVEL_KEY_MAX_CHARS = 16;
+/**
+ * Longer than any key a caller requests (the longest is reconcile's
+ * `checkpointSchemaVersion`, 23 characters, #13125 W05a). A longer key in the
+ * document is skipped whole, never matched; requesting a longer name throws.
+ */
+const TOP_LEVEL_KEY_MAX_CHARS = 32;
 const TOKEN_CHARGE = 8;
 
 /**

@@ -1,0 +1,210 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import TicketRequesterBlock from './TicketRequesterBlock';
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchMock(...a),
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => toastMock(...a) }));
+
+// These render nothing unless their own flags are on; not under test here.
+vi.mock('../callerVerification/CallerVerificationEntry', () => ({ CallerVerificationEntry: () => null }));
+vi.mock('../callerVerification/TicketVerificationBadge', () => ({ TicketVerificationBadge: () => null }));
+vi.mock('../aiOperator/OffboardPersonLauncher', () => ({ default: () => null }));
+vi.mock('../aiOperator/OnboardPersonLauncher', () => ({ default: () => null }));
+
+const res = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function ticket(trust: unknown) {
+  return {
+    id: 'tk-1', orgId: 'org-1', submittedBy: null, submitterName: 'Pat', submitterEmail: 'pat@example.com',
+    requesterContactId: 'contact-1', requesterContactTrust: trust,
+  } as never;
+}
+
+function renderBlock(trust: unknown, onContactConfirmed = vi.fn()) {
+  render(
+    <TicketRequesterBlock
+      ticket={ticket(trust)}
+      merged={false}
+      callerRevision={0}
+      onCallerChanged={vi.fn()}
+      onSave={vi.fn()}
+      onContactConfirmed={onContactConfirmed}
+    />,
+  );
+  return onContactConfirmed;
+}
+
+describe('TicketRequesterBlock requester contact trust', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    toastMock.mockReset();
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).startsWith('/tickets/requesters')) return res({ data: [] });
+      if (String(url).endsWith('/confirm-requester')) return res({ data: { confirmed: ['contact-1'], alreadyConfirmed: [], notFound: [] } });
+      return res({}, 404);
+    });
+  });
+
+  it('the requester chip confirms through runAction and refetches the ticket', async () => {
+    const onContactConfirmed = renderBlock({ createdVia: 'email', confirmed: false });
+    expect(screen.getByTestId('ticket-requester-unconfirmed')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('ticket-requester-confirm'));
+    await waitFor(() => expect(onContactConfirmed).toHaveBeenCalledTimes(1));
+    const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/confirm-requester'));
+    expect(call?.[0]).toBe('/orgs/contacts/contact-1/confirm-requester');
+    expect(call?.[1]).toMatchObject({ method: 'POST' });
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('a failed confirm toasts and does not refetch', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).startsWith('/tickets/requesters')) return res({ data: [] });
+      return res({ error: 'nope' }, 500);
+    });
+    const onContactConfirmed = renderBlock({ createdVia: 'ai', confirmed: false });
+    fireEvent.click(screen.getByTestId('ticket-requester-confirm'));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(onContactConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing for a confirmed, trusted, or absent contact', () => {
+    renderBlock({ createdVia: 'email', confirmed: true });
+    expect(screen.queryByTestId('ticket-requester-unconfirmed')).toBeNull();
+  });
+
+  it('shows nothing for a staff-created contact or when trust is null', () => {
+    renderBlock({ createdVia: 'staff', confirmed: false });
+    expect(screen.queryByTestId('ticket-requester-confirm')).toBeNull();
+  });
+
+  it('shows nothing when the ticket has no trust payload', () => {
+    renderBlock(null);
+    expect(screen.queryByTestId('ticket-requester-confirm')).toBeNull();
+  });
+});
+
+describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
+  /** The visible words, without the direction isolates around each value. */
+  const words = (testId: string) => (screen.getByTestId(testId).textContent ?? '').replace(/[\u2068\u2069]/g, '');
+  const ASSIST = {
+    entryPoint: 'form', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez',
+    deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
+  };
+  function renderAssist(assist: Record<string, unknown> | null, extra: Record<string, unknown> = {}) {
+    render(
+      <TicketRequesterBlock
+        ticket={{
+          id: 'tk-1', orgId: 'org-1', source: 'assist', submittedBy: null, submitterName: 'dlopez',
+          submitterEmail: null, requesterContactId: null, requesterContactTrust: null, assist, ...extra,
+        } as never}
+        merged={false}
+        callerRevision={0}
+        onCallerChanged={vi.fn()}
+        onSave={vi.fn()}
+        onContactConfirmed={vi.fn()}
+      />,
+    );
+  }
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => res({ data: [] }));
+  });
+
+  it('the requester block shows the account line and the contact hint', () => {
+    renderAssist(ASSIST);
+    expect(words('ticket-requester-assist-account')).toBe('OS account dlopez on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.');
+    expect(words('ticket-requester-assist-contact-hint')).toBe('Best way to reach them: Teams, after 2pm');
+    // The contact picker stays: a technician links the contact by hand.
+    expect(screen.getByTestId('ticket-workbench-requester-edit')).toBeTruthy();
+  });
+
+  it('has defined wording when the account name or the device is missing', () => {
+    renderAssist({ ...ASSIST, ownerDisplayName: null });
+    expect(words('ticket-requester-assist-account')).toBe('An OS account on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.');
+  });
+
+  it.each([
+    [{ deviceHostname: null }, 'OS account dlopez, confirmed by the Breeze agent. Not linked to a contact.'],
+    [{ ownerDisplayName: null, deviceHostname: null }, 'An OS account, confirmed by the Breeze agent. Not linked to a contact.'],
+    [{ ownerDisplayName: '   ' }, 'An OS account on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact.'],
+  ])('missing parts %o', (over, text) => {
+    renderAssist({ ...ASSIST, ...over });
+    expect(words('ticket-requester-assist-account')).toBe(text);
+  });
+
+  it('drops "Not linked to a contact" once a technician has linked one', () => {
+    renderAssist(ASSIST, { requesterContactId: 'contact-1' });
+    const line = screen.getByTestId('ticket-requester-assist-account');
+    expect(words('ticket-requester-assist-account')).toBe('OS account dlopez on DANA-LT-042, confirmed by the Breeze agent.');
+    expect(line).not.toHaveTextContent('Not linked');
+  });
+
+  it('omits the hint line when there is no hint, and shows nothing for an ordinary ticket', () => {
+    renderAssist({ ...ASSIST, contactHint: null });
+    expect(screen.queryByTestId('ticket-requester-assist-contact-hint')).toBeNull();
+    document.body.innerHTML = '';
+    renderAssist(null);
+    expect(screen.queryByTestId('ticket-requester-assist-account')).toBeNull();
+  });
+
+  it('shows the blocking flag; Wants a person is the focus header chip, not repeated here (#13240 W07)', () => {
+    renderAssist({ ...ASSIST, blocking: true, wantsPerson: true });
+    expect(screen.getByTestId('ticket-requester-assist-blocking')).toHaveTextContent('Stopping their work');
+    expect(screen.queryByText('Wants a person')).toBeNull();
+    expect(screen.queryByTestId('ticket-requester-assist-wants-person')).toBeNull();
+    document.body.innerHTML = '';
+    renderAssist(ASSIST);
+    expect(screen.queryByTestId('ticket-requester-assist-blocking')).toBeNull();
+  });
+
+  it('isolates the direction of each requester value inside the sentence (right-to-left account name)', () => {
+    const rtlName = 'דנה';
+    renderAssist({ ...ASSIST, ownerDisplayName: rtlName, deviceHostname: 'DANA-LT-042', contactHint: 'טלפון 050' });
+    const FSI = '\u2068';
+    const PDI = '\u2069';
+    expect(screen.getByTestId('ticket-requester-assist-account').textContent).toBe(
+      `OS account ${FSI}${rtlName}${PDI} on ${FSI}DANA-LT-042${PDI}, confirmed by the Breeze agent. Not linked to a contact.`,
+    );
+    expect(screen.getByTestId('ticket-requester-assist-contact-hint').textContent).toBe(
+      `Best way to reach them: ${FSI}טלפון 050${PDI}`,
+    );
+  });
+
+  it('offers the assistant conversation only when the request has one, and opens it in a drawer', async () => {
+    renderAssist(ASSIST);
+    expect(screen.queryByTestId('ticket-requester-assist-conversation')).toBeNull();
+    document.body.innerHTML = '';
+
+    fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('/assist-conversation')
+      ? res({ messages: [{ role: 'user', text: 'Printer offline', createdAt: '2026-12-07T10:00:01.000Z' }], truncated: false })
+      : res({ data: [] })));
+    renderAssist({ ...ASSIST, entryPoint: 'chat', hasConversation: true });
+    const link = screen.getByTestId('ticket-requester-assist-conversation');
+    expect(link).toHaveTextContent('View the assistant conversation');
+    expect(screen.queryByTestId('ticket-assist-conversation')).toBeNull();
+    fireEvent.click(link);
+    expect(await screen.findByTestId('ticket-assist-conversation')).toBeTruthy();
+    expect(await screen.findByText('Printer offline')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1/assist-conversation');
+  });
+
+  it('renders requester-supplied text as text, never as markup or a link, and lets it wrap', () => {
+    const hint = '<a href="https://evil.example">call me</a> ' + 'x'.repeat(200);
+    renderAssist({ ...ASSIST, ownerDisplayName: '<b>dlopez</b>', contactHint: hint });
+    const line = screen.getByTestId('ticket-requester-assist-account');
+    const hintLine = screen.getByTestId('ticket-requester-assist-contact-hint');
+    expect(words('ticket-requester-assist-account')).toContain('OS account <b>dlopez</b> on DANA-LT-042');
+    expect(line.querySelector('b')).toBeNull();
+    expect(hintLine.querySelector('a')).toBeNull();
+    expect(words('ticket-requester-assist-contact-hint')).toBe(`Best way to reach them: ${hint}`);
+    expect(hintLine.className).toContain('break-words');
+    expect(line.className).toContain('break-words');
+  });
+});

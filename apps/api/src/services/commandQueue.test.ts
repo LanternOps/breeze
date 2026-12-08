@@ -34,6 +34,7 @@ import { cancelledCommandError } from './commandCancelMessage';
 import { decryptCommandForDelivery } from './sensitiveCommandPayload';
 import { TrustDeniedError } from './partnerTrust.commands';
 import { captureException } from './sentry';
+import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
 
 const partnerTrustCommandMocks = vi.hoisted(() => ({
   assertDeviceExecuteAllowed: vi.fn(),
@@ -2327,6 +2328,42 @@ describe('command queue service', () => {
       expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'mssql_backup' }));
     });
 
+    it('refuses a Hyper-V backup with a staging location to a protocol-1 helper, writing no row (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This device's backup policy sets a Hyper-V staging location/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('refuses a checkpoint-method Hyper-V backup to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', backupMethod: 'checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('refuses a restore of a hyperv_checkpoint snapshot to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupIntegrityProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_restore', { snapshotId: 'snap-1', vmName: 'vm', backupKind: 'hyperv_checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('lets an export Hyper-V backup through to a helper reporting checkpoint capability 0 (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
+    });
+
+    it('lets a Hyper-V backup with a staging location through to a protocol-2 helper (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
+    });
+
     it('lets a backup through for a device that has not reported its helper yet (delivery waits for the report)', async () => {
       const insertValues = mockDevice({ ...device, backupReadProtocolVersion: null, backupWriteProtocolVersion: null });
       await executeCommand('dev-sql', 'hyperv_backup', backupPayload, { userId: 'user-1', timeoutMs: 10 });
@@ -3182,5 +3219,30 @@ describe('terminalCommandProvenance — a row parked after its result could not 
       expect({ status: result.status, agentStatus: result.agentStatus, provenance: result.provenance, commandId: result.commandId })
         .toEqual({ status: row.result.status, agentStatus, provenance: 'agent_result', commandId: row.id });
     }
+  });
+});
+
+// #12321 — the BitLocker-suspend key may only ever be added by the server's own
+// restart rules. Both insert lanes refuse a caller payload that carries it,
+// before any read, so no route or AI tool can write such a row.
+describe('#12321 suspendBitLocker fence', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('queueCommand refuses a payload carrying suspendBitLocker before any read or insert', async () => {
+    await expect(queueCommand('d1', 'reboot', { suspendBitLocker: true }, 'u1')).rejects.toBeInstanceOf(
+      RestartSuspendKeyRefusedError,
+    );
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('executeCommand refuses a payload carrying suspendBitLocker with no row written', async () => {
+    const result = await executeCommand('d1', 'reboot', { suspendBitLocker: false });
+    expect(result).toMatchObject({ status: 'failed', provenance: 'no_row' });
+    expect(result.error).toMatch(/suspendBitLocker/);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });

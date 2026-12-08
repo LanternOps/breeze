@@ -1,13 +1,25 @@
 mod app_shell;
+mod attachment_fetch;
+mod navigation;
 mod chrome;
 mod ipc;
+mod notify;
+mod requests_unread;
+mod screen_capture;
 mod requirements;
 mod single_instance;
+mod this_computer;
 mod timestamp;
+mod tray_icon;
+mod tray_menu;
 mod ui_context;
 mod workspace_open;
 
+use crate::attachment_fetch::ATTACHMENT_MAX_BYTES;
 use crate::ipc::token::HelperToken;
+use crate::ipc::token::{
+    credential_for_path, select_credential, CredentialKind, PrincipalState, PrincipalToken,
+};
 use futures_util::StreamExt;
 use reqwest::{header::HeaderMap, Client, Identity, Method};
 use serde::{Deserialize, Serialize};
@@ -285,10 +297,40 @@ struct HelperConfig {
     /// Runtime branding (BRZ-7567); absent = Breeze defaults. Validated on load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     branding: Option<ui_context::HelperBranding>,
+    /// Breeze Assist policy fields (#13240 W02), written by the agent
+    /// (agent/internal/helper/manager.go `Config`). Absent keys keep today's
+    /// behaviour: the assistant on, Home first, no notice, no links.
+    /// `assistant_enabled: false` turns off the assistant inside Assist only.
+    #[serde(default = "default_true")]
+    assistant_enabled: bool,
+    /// The tab the window opens on; anything Assist does not know reads as `home`.
+    #[serde(default = "default_first_tab")]
+    first_tab: String,
+    #[serde(default)]
+    first_run_notice: bool,
+    #[serde(default)]
+    custom_links: Vec<CustomLink>,
 }
+
+/// One extra tray link from the policy (https only; shown by #13240 W03).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CustomLink {
+    label: String,
+    url: String,
+}
+
+/// Tabs the window may open on (`packages/shared` `ASSIST_FIRST_TABS`).
+const ASSIST_FIRST_TABS: [&str; 4] = ["home", "assistant", "requests", "computer"];
+pub(crate) const MAX_CUSTOM_LINKS: usize = 8;
+pub(crate) const MAX_CUSTOM_LINK_LABEL: usize = 40;
+pub(crate) const MAX_CUSTOM_LINK_URL: usize = 500;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_first_tab() -> String {
+    "home".to_string()
 }
 
 impl Default for HelperConfig {
@@ -303,6 +345,10 @@ impl Default for HelperConfig {
             last_checkin: None,
             locale: None,
             branding: None,
+            assistant_enabled: true,
+            first_tab: default_first_tab(),
+            first_run_notice: false,
+            custom_links: Vec::new(),
         }
     }
 }
@@ -312,6 +358,11 @@ impl HelperConfig {
     fn sanitized(mut self) -> Self {
         self.branding = self.branding.take().and_then(ui_context::HelperBranding::sanitized);
         self.locale = self.locale.take().map(|l| chrome::sanitize_locale_tag(&l)).filter(|l| !l.is_empty());
+        if !ASSIST_FIRST_TABS.contains(&self.first_tab.as_str()) {
+            self.first_tab = default_first_tab();
+        }
+        self.custom_links.retain(CustomLink::valid);
+        self.custom_links.truncate(MAX_CUSTOM_LINKS);
         self
     }
 
@@ -499,6 +550,9 @@ fn write_status_file(chat_active: bool) {
 
 struct HttpClientState {
     client: Client,
+    /// The same client with no redirects: the unread fetch (W08) and the
+    /// screenshot routes (W06) answer any 3xx as a failure.
+    no_redirect_client: Client,
     config: AgentConfigFull,
 }
 
@@ -517,6 +571,14 @@ static HELPER_TOKEN: OnceLock<HelperToken> = OnceLock::new();
 
 fn helper_token() -> &'static HelperToken {
     HELPER_TOKEN.get_or_init(HelperToken::new)
+}
+
+/// The signed-in person's own credential (W04 #13240). In memory only; read
+/// only by `helper_fetch` through `select_credential`.
+static PRINCIPAL_TOKEN: OnceLock<PrincipalToken> = OnceLock::new();
+
+fn principal_token() -> &'static PrincipalToken {
+    PRINCIPAL_TOKEN.get_or_init(PrincipalToken::new)
 }
 
 /// Admits at most one IPC client driver at a time. The driver exits for good
@@ -570,7 +632,7 @@ fn start_ipc_driver() -> bool {
     let desktop_ctx = ctx.desktop_ctx.clone();
     tauri::async_runtime::spawn(async move {
         let _guard = guard;
-        crate::ipc::client::run(token, stop, desktop_ctx).await;
+        crate::ipc::client::run(token, principal_token().clone(), stop, desktop_ctx).await;
     });
     true
 }
@@ -582,6 +644,20 @@ fn start_ipc_driver() -> bool {
 /// case fall back to the bundled roots alone (the pre-#7550 behavior) rather
 /// than taking Assist offline, and log why.
 fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
+    build_client_with(cfg, reqwest::redirect::Policy::default)
+}
+
+/// [`build_client`] that follows no redirect: the unread fetch (W08) and the
+/// screenshot routes (W06) answer any 3xx as a failure and make no second
+/// request.
+fn build_no_redirect_client(cfg: &AgentConfigFull) -> Result<Client, String> {
+    build_client_with(cfg, reqwest::redirect::Policy::none)
+}
+
+fn build_client_with(
+    cfg: &AgentConfigFull,
+    redirect: fn() -> reqwest::redirect::Policy,
+) -> Result<Client, String> {
     let identity = match (&cfg.mtls_cert_pem, &cfg.mtls_key_pem) {
         (Some(cert_pem), Some(key_pem)) => {
             // reqwest Identity expects PEM with both cert and key concatenated.
@@ -597,7 +673,8 @@ fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
     let builder = |native_roots: bool| {
         let mut b = Client::builder()
             .use_rustls_tls()
-            .tls_built_in_native_certs(native_roots);
+            .tls_built_in_native_certs(native_roots)
+            .redirect(redirect());
         if let Some(identity) = identity.clone() {
             b = b.identity(identity);
         }
@@ -660,12 +737,34 @@ async fn ensure_http_state() -> Result<(), String> {
     let lock = get_http_state_lock();
     let mut guard = lock.lock().await;
     if guard.is_none() {
-        let cfg = load_agent_config_full()?;
-        let client = build_client(&cfg)?;
-        *guard = Some(HttpClientState {
-            client,
-            config: cfg,
-        });
+        *guard = Some(build_http_state(load_agent_config_full()?)?);
+    }
+    Ok(())
+}
+
+/// Both clients for `cfg`, and the config they were built from.
+fn build_http_state(cfg: AgentConfigFull) -> Result<HttpClientState, String> {
+    Ok(HttpClientState {
+        client: build_client(&cfg)?,
+        no_redirect_client: build_no_redirect_client(&cfg)?,
+        config: cfg,
+    })
+}
+
+/// The client a `helper_fetch` call is sent with: the shared one, or for the
+/// screenshot routes the one that follows no redirect.
+fn client_for(state: &HttpClientState, follow_redirects: bool) -> Client {
+    if follow_redirects {
+        state.client.clone()
+    } else {
+        state.no_redirect_client.clone()
+    }
+}
+
+/// A call sent without following redirects takes a 3xx answer as its failure.
+fn refuse_redirect(follow_redirects: bool, status: u16) -> Result<(), String> {
+    if !follow_redirects && (300..400).contains(&status) {
+        return Err(attachment_fetch::ERR_REDIRECT.to_string());
     }
     Ok(())
 }
@@ -851,6 +950,21 @@ fn get_consent_request(
     }
     app.try_state::<std::sync::Arc<crate::ipc::desktop::ConsentBridge>>()
         .and_then(|bridge| bridge.current())
+}
+
+/// The label the session banner shows. The banner page pulls it on mount, so
+/// a `banner-show` event emitted before its listener was ready is never lost
+/// (#13047). Only the banner window may read it.
+#[tauri::command]
+fn get_banner_state(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Option<crate::ipc::desktop::BannerView> {
+    if !crate::ipc::desktop::banner_window_allowed(window.label()) {
+        return None;
+    }
+    app.try_state::<std::sync::Arc<crate::ipc::desktop::BannerState>>()
+        .and_then(|state| crate::ipc::desktop::banner_view_for(window.label(), &state))
 }
 
 /// The pending caller-verification request for this window. Only the window
@@ -1120,7 +1234,9 @@ fn request_support_script(session_id: &str, locale: &str) -> Option<String> {
 }
 
 /// Open the main window's Request Support flow pre-filled for the remote
-/// session (#10190 W06, OD-6 (b)). The ONE prompt path to the main window
+/// session (#10190 W06, OD-6 (b)). The shell opens the send form with the
+/// draft when requests are on, and the assistant when they are off
+/// (#13240 W05). The ONE prompt path to the main window
 /// besides the tray (#8138): called only from the IPC loop's
 /// `prompt_action_result` handler, with what the tracker hands out once after
 /// the agent `accepted` the person's own "Report a problem" click
@@ -1275,6 +1391,51 @@ fn os_username() -> String {
     name
 }
 
+/// The signed-in OS account as Home and Welcome greet it (#13240 W01). Display
+/// text only: nothing on the server is keyed on it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OsAccount {
+    username: String,
+    real_name: Option<String>,
+}
+
+/// Longest real name kept (code points); longer ones are dropped, not cut.
+const MAX_REAL_NAME: usize = 120;
+
+/// The account with its real name, or `None` when the name is empty, equals
+/// the username, or is not plain single-line text.
+fn os_account_from(username: String, real_name: Option<String>) -> OsAccount {
+    let real_name = real_name
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty() && r.chars().count() <= MAX_REAL_NAME)
+        .filter(|r| !r.eq_ignore_ascii_case(&username))
+        .filter(|r| {
+            !r.chars().any(|c| {
+                c.is_control()
+                    || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+            })
+        });
+    OsAccount { username, real_name }
+}
+
+#[tauri::command]
+fn get_os_account(window: tauri::WebviewWindow) -> Result<OsAccount, String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    Ok(current_os_account())
+}
+
+/// The signed-in account (shared by Home's greeting and This computer).
+pub(crate) fn current_os_account() -> OsAccount {
+    let username = os_username();
+    // The real name is read only for the account whoami itself reports: when
+    // Assist runs as SYSTEM and the name came from the environment, the
+    // process's own real name is not that person's.
+    let own = whoami::username().map(|u| u == username).unwrap_or(false);
+    let real_name = if own { whoami::realname().ok() } else { None };
+    os_account_from(username, real_name)
+}
+
 #[tauri::command]
 fn get_helper_config(window: tauri::WebviewWindow) -> Result<HelperConfig, String> {
     crate::ipc::message::deny_message_window(window.label())?;
@@ -1346,6 +1507,17 @@ struct HelperFetchRequest {
     /// being returned in the response. Each chunk is emitted under the event
     /// name `helper-fetch-stream` with a unique `stream_id`.
     stream: Option<bool>,
+    /// Screenshot upload bytes, base64 (W06 #13240). Accepted only as
+    /// `attachment_fetch` allows: `POST` to a request's attachments route,
+    /// with `body_content_type` from the image allowlist and no `body`.
+    #[serde(default)]
+    body_base64: Option<String>,
+    #[serde(default)]
+    body_content_type: Option<String>,
+    /// Return a success body as base64 in `body_base64` (W06): only for `GET`
+    /// on a request attachment's download route.
+    #[serde(default)]
+    response_base64: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1353,6 +1525,9 @@ struct HelperFetchResponse {
     status: u16,
     headers: HashMap<String, String>,
     body: String,
+    /// A checked image body, base64, when `response_base64` was asked and the
+    /// answer is a success; `body` is then empty.
+    body_base64: Option<String>,
     /// Populated only when `stream: true` was requested. The frontend should
     /// listen for `helper-fetch-stream` events with this `stream_id`.
     stream_id: Option<String>,
@@ -1473,6 +1648,189 @@ fn validate_portal_open_url(portal_url: &str, api_url: Option<&str>) -> Result<S
     Err("Portal URL must target an approved Breeze portal origin".to_string())
 }
 
+enum HelperSendError {
+    Url(String),
+    NoToken(String),
+    Request { error: reqwest::Error, url: String },
+}
+
+/// Send one API request with the credential `kind` calls for (see
+/// `select_credential`). When no credential may be used, nothing is sent.
+#[allow(clippy::too_many_arguments)]
+async fn send_helper_request(
+    client: Client,
+    method: Method,
+    url: reqwest::Url,
+    header_map: HeaderMap,
+    body: Option<Vec<u8>>,
+    timeout: Option<std::time::Duration>,
+    kind: CredentialKind,
+    principal: &PrincipalToken,
+    device_token: impl FnOnce() -> Result<String, String>,
+) -> Result<reqwest::Response, HelperSendError> {
+    let request_url = url.to_string();
+    let token = select_credential(kind, principal, device_token).map_err(HelperSendError::NoToken)?;
+
+    let mut req_builder = client.request(method, url).headers(header_map);
+
+    // Set Authorization header last so it cannot be overridden.
+    req_builder = req_builder.header("Authorization", format!("Bearer {}", token));
+    drop(token);
+
+    if let Some(body) = body {
+        req_builder = req_builder.body(body);
+    }
+    if let Some(timeout) = timeout {
+        req_builder = req_builder.timeout(timeout);
+    }
+
+    req_builder
+        .send()
+        .await
+        .map_err(|error| HelperSendError::Request {
+            error,
+            url: request_url,
+        })
+}
+
+/// The server asked for the per-person credential on a personal route
+/// (`401 { code: 'principal_required' }`).
+fn is_principal_required(kind: CredentialKind, status: u16, body: &str) -> bool {
+    kind == CredentialKind::Principal
+        && status == 401
+        && serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(|c| c == "principal_required"))
+            .unwrap_or(false)
+}
+
+/// The per-person credential's state for the main window: status and the
+/// account name, never the value. Changes arrive as `principal-updated`.
+#[tauri::command]
+async fn principal_state(window: tauri::WebviewWindow) -> Result<PrincipalState, String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    Ok(principal_token().state())
+}
+
+/// A `helper_fetch` call checked against the configured API, before
+/// anything is sent: the path after the configured base, the method, the
+/// headers and the body to send, and whether the answer is returned as bytes.
+#[derive(Debug)]
+struct PreparedFetch {
+    method: Method,
+    relative_path: String,
+    query: Option<String>,
+    headers: HeaderMap,
+    body: Option<Vec<u8>>,
+    response_base64: bool,
+    /// Set for a screenshot upload only (`attachment_fetch::UPLOAD_TIMEOUT`).
+    timeout: Option<std::time::Duration>,
+    /// False for the screenshot routes, which are sent with the client that
+    /// follows no redirect.
+    follow_redirects: bool,
+}
+
+/// After a transport error, `helper_fetch` re-reads the agent config and
+/// sends once more: on a failed connect, or on a timeout of anything but an
+/// upload (an upload that timed out is cancelled and left to the person).
+fn retry_after_transport_error(connect: bool, timeout: bool, upload: bool) -> bool {
+    connect || (timeout && !upload)
+}
+
+fn prepare_fetch(
+    api_url: &str,
+    request: &HelperFetchRequest,
+    window_label: &str,
+) -> Result<PreparedFetch, String> {
+    // Validate that the request URL targets the configured API server.
+    // This prevents SSRF and token leakage to arbitrary hosts.
+    request_url_allowed(api_url, &request.url)?;
+
+    let configured_url = reqwest::Url::parse(api_url)
+        .map_err(|e| format!("Configured API URL is invalid: {}", e))?;
+    let requested_url =
+        reqwest::Url::parse(&request.url).map_err(|e| format!("Request URL is invalid: {}", e))?;
+    let configured_path = configured_url.path().trim_end_matches('/');
+    let relative_path = requested_url
+        .path()
+        .strip_prefix(configured_path)
+        .unwrap_or(requested_url.path())
+        .to_string();
+    let query = requested_url.query().map(str::to_string);
+
+    let method: Method = request
+        .method
+        .as_deref()
+        .unwrap_or("GET")
+        .parse()
+        .map_err(|e| format!("Invalid HTTP method: {}", e))?;
+
+    // Screenshot bytes (W06): only on the exact attachment routes.
+    let binary = attachment_fetch::binary_plan(
+        &method,
+        &relative_path,
+        query.as_deref(),
+        &attachment_fetch::BinaryAsk {
+            body: request.body.as_deref(),
+            body_base64: request.body_base64.as_deref(),
+            body_content_type: request.body_content_type.as_deref(),
+            response_base64: request.response_base64.unwrap_or(false),
+            stream: request.stream.unwrap_or(false),
+        },
+    )?;
+
+    let binary_ask = binary.body.is_some() || binary.response_base64;
+    if binary_ask && window_label != attachment_fetch::MAIN_WINDOW_LABEL {
+        return Err(attachment_fetch::ERR_WINDOW.to_string());
+    }
+    let timeout = binary.body.is_some().then_some(attachment_fetch::UPLOAD_TIMEOUT);
+
+    let mut headers = HeaderMap::new();
+    if let Some(content_type) = binary.content_type {
+        // An upload carries only its allowlisted type, never the caller's headers.
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            reqwest::header::HeaderValue::from_static(content_type),
+        );
+    } else if let Some(hdrs) = &request.headers {
+        // Apply caller-specified headers (excluding Authorization which is always set by us)
+        for (k, v) in hdrs {
+            // Prevent overriding the Authorization header
+            if k.eq_ignore_ascii_case("authorization") {
+                continue;
+            }
+            let name = k
+                .parse::<reqwest::header::HeaderName>()
+                .map_err(|e| format!("Invalid header name '{}': {}", k, e))?;
+            let val = v
+                .parse::<reqwest::header::HeaderValue>()
+                .map_err(|e| format!("Invalid header value for '{}': {}", k, e))?;
+            headers.insert(name, val);
+        }
+    }
+
+    let body = binary.body.or_else(|| request.body.clone().map(String::into_bytes));
+    Ok(PreparedFetch {
+        method,
+        relative_path,
+        query,
+        headers,
+        body,
+        response_base64: binary.response_base64,
+        timeout,
+        follow_redirects: !binary_ask,
+    })
+}
+
+/// The Requests tab marked a thread read: refresh the unread badge (W08).
+/// Takes and returns nothing; the fetch stays in Rust.
+#[tauri::command]
+fn requests_unread_refresh(window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    crate::requests_unread::trigger(crate::requests_unread::Trigger::AfterRead);
+    Ok(())
+}
+
 #[tauri::command]
 async fn helper_fetch(
     app: AppHandle,
@@ -1485,6 +1843,29 @@ async fn helper_fetch(
     // Prefer the IPC-delivered token; fall back to the token the agent left
     // on disk (see select_bearer_token).
     let ipc_token = helper_token().get().await;
+    // Every check on the call runs first, before anything is sent.
+    let api_url = {
+        let lock = get_http_state_lock();
+        let guard = lock.lock().await;
+        guard
+            .as_ref()
+            .ok_or_else(|| "HTTP state not initialized".to_string())?
+            .config
+            .api_url
+            .clone()
+    };
+    let PreparedFetch {
+        method,
+        relative_path,
+        query: request_query,
+        headers: header_map,
+        body: request_body,
+        response_base64,
+        timeout,
+        follow_redirects,
+    } = prepare_fetch(&api_url, &request, window.label())?;
+    let is_upload = timeout.is_some();
+
     let (client, file_token, api_url) = {
         let lock = get_http_state_lock();
         let mut guard = lock.lock().await;
@@ -1495,59 +1876,19 @@ async fn helper_fetch(
             refresh_missing_file_token(&mut state.config, &agent_config_path());
         }
         (
-            state.client.clone(),
+            client_for(state, follow_redirects),
             state.config.file_token.clone(),
             state.config.api_url.clone(),
         )
     };
 
-    // Validate that the request URL targets the configured API server.
-    // This prevents SSRF and token leakage to arbitrary hosts.
-    request_url_allowed(&api_url, &request.url)?;
+    use HelperSendError as SendError;
 
-    let configured_url = reqwest::Url::parse(&api_url)
-        .map_err(|e| format!("Configured API URL is invalid: {}", e))?;
-    let requested_url =
-        reqwest::Url::parse(&request.url).map_err(|e| format!("Request URL is invalid: {}", e))?;
-    let configured_path = configured_url.path().trim_end_matches('/');
-    let relative_path = requested_url
-        .path()
-        .strip_prefix(configured_path)
-        .unwrap_or(requested_url.path())
-        .to_string();
-    let request_query = requested_url.query().map(str::to_string);
-
-    // Build the request
-    let method: Method = request
-        .method
-        .as_deref()
-        .unwrap_or("GET")
-        .parse()
-        .map_err(|e| format!("Invalid HTTP method: {}", e))?;
-
-    // Apply caller-specified headers (excluding Authorization which is always set by us)
-    let mut header_map = HeaderMap::new();
-    if let Some(hdrs) = &request.headers {
-        for (k, v) in hdrs {
-            // Prevent overriding the Authorization header
-            if k.eq_ignore_ascii_case("authorization") {
-                continue;
-            }
-            let name = k
-                .parse::<reqwest::header::HeaderName>()
-                .map_err(|e| format!("Invalid header name '{}': {}", k, e))?;
-            let val = v
-                .parse::<reqwest::header::HeaderValue>()
-                .map_err(|e| format!("Invalid header value for '{}': {}", k, e))?;
-            header_map.insert(name, val);
-        }
-    }
-
-    enum SendError {
-        Url(String),
-        NoToken(String),
-        Request { error: reqwest::Error, url: String },
-    }
+    // The credential is chosen by the path alone (W04 #13240): personal
+    // routes carry only the per-person credential, every other route only
+    // the device credential. The retry below re-reads the per-person
+    // credential, so one dropped in between is never sent.
+    let credential_kind = credential_for_path(&relative_path);
 
     // Construct the URL and request from the supplied state snapshot on every
     // call. The retry supplies a snapshot loaded after invalidation, so both
@@ -1556,7 +1897,7 @@ async fn helper_fetch(
         let ipc_token = ipc_token.clone();
         let method = method.clone();
         let header_map = header_map.clone();
-        let body = request.body.clone();
+        let body = request_body.clone();
         let relative_path = relative_path.clone();
         let request_query = request_query.clone();
 
@@ -1568,30 +1909,26 @@ async fn helper_fetch(
             url.set_query(request_query.as_deref());
             let request_url = url.to_string();
             request_url_allowed(&api_url, &request_url).map_err(SendError::Url)?;
-            let token = select_bearer_token(ipc_token, file_token).map_err(SendError::NoToken)?;
-
-            let mut req_builder = client.request(method, url).headers(header_map);
-
-            // Set Authorization header last so it cannot be overridden.
-            req_builder = req_builder.header("Authorization", format!("Bearer {}", token));
-
-            if let Some(body) = body {
-                req_builder = req_builder.body(body);
-            }
-
-            req_builder
-                .send()
-                .await
-                .map_err(|error| SendError::Request {
-                    error,
-                    url: request_url,
-                })
+            send_helper_request(
+                client,
+                method,
+                url,
+                header_map,
+                body,
+                timeout,
+                credential_kind,
+                principal_token(),
+                || select_bearer_token(ipc_token, file_token),
+            )
+            .await
         }
     };
 
     let response = match send_once(client, file_token, api_url).await {
         Ok(response) => response,
-        Err(SendError::Request { error, .. }) if error.is_connect() || error.is_timeout() => {
+        Err(SendError::Request { error, .. })
+            if retry_after_transport_error(error.is_connect(), error.is_timeout(), is_upload) =>
+        {
             // Transport failure — the agent may have swapped server_url.
             // Re-read agent.yaml and retry exactly once.
             invalidate_http_state().await;
@@ -1604,7 +1941,7 @@ async fn helper_fetch(
                     .as_ref()
                     .ok_or_else(|| "HTTP state not initialized".to_string())?;
                 (
-                    state.client.clone(),
+                    client_for(state, follow_redirects),
                     state.config.file_token.clone(),
                     state.config.api_url.clone(),
                 )
@@ -1631,6 +1968,7 @@ async fn helper_fetch(
     };
 
     let status = response.status().as_u16();
+    refuse_redirect(follow_redirects, status)?;
 
     // Collect response headers
     let mut resp_headers = HashMap::new();
@@ -1642,6 +1980,18 @@ async fn helper_fetch(
 
     let wants_stream = request.stream.unwrap_or(false);
     let is_success = status >= 200 && status < 300;
+
+    if response_base64 && is_success {
+        // A screenshot for the thread (W06): an image type, at most 10 MiB.
+        let body_base64 = attachment_fetch::read_attachment_body(response, ATTACHMENT_MAX_BYTES).await?;
+        return Ok(HelperFetchResponse {
+            status,
+            headers: resp_headers,
+            body: String::new(),
+            body_base64: Some(body_base64),
+            stream_id: None,
+        });
+    }
 
     if wants_stream && is_success {
         // Stream mode: emit chunks via Tauri events.
@@ -1705,6 +2055,7 @@ async fn helper_fetch(
             status,
             headers: resp_headers,
             body: String::new(),
+            body_base64: None,
             stream_id: Some(stream_id),
         })
     } else {
@@ -1714,10 +2065,17 @@ async fn helper_fetch(
             .await
             .map_err(|e| format!("Failed to read response body: {}", e))?;
 
+        if is_principal_required(credential_kind, status, &body) {
+            // From now on personal routes wait for the per-person credential.
+            principal_token().note_principal_required();
+            let _ = app.emit("principal-updated", principal_token().state());
+        }
+
         Ok(HelperFetchResponse {
             status,
             headers: resp_headers,
             body,
+            body_base64: None,
             stream_id: None,
         })
     }
@@ -1748,23 +2106,8 @@ fn uuid_v4() -> String {
 // Tray menu builder
 // ---------------------------------------------------------------------------
 
-/// Tray menu item ids, in display order. The tray icon itself is always drawn
-/// (#8138) — it is the only way back to a window that starts hidden, and on
-/// Linux (appindicator) left-click does not fire, so "Open Breeze Assist" is
-/// unconditional. There is deliberately no "Exit": the agent's session watcher
-/// respawns an exited helper within ~30s, so Exit only made the window return.
-fn tray_menu_item_ids(config: &HelperConfig) -> Vec<&'static str> {
-    let mut ids = vec!["open_assist"];
-    if config.show_request_support {
-        ids.push("request_support");
-    }
-    if config.show_open_portal {
-        ids.push("open_portal");
-    }
-    if config.show_device_info {
-        ids.push("device_info");
-    }
-    ids
+fn tray_reload_baseline(rendered: &HelperConfig) -> String {
+    serde_norway::to_string(rendered).unwrap_or_default()
 }
 
 /// Native title of the main window: the branded product name, else the
@@ -1774,29 +2117,6 @@ fn main_window_title() -> String {
     match cfg.branding.as_ref().and_then(|b| b.display_name.clone()) {
         Some(name) => name,
         None => ui_context::catalog_string("native.main.title", cfg.ui_locale()),
-    }
-}
-
-/// A tray entry's text: the session-locale catalog string, with the approved
-/// identity slots (product, support and portal labels) taken from branding.
-/// Entry meaning never changes: only the name on it does.
-fn tray_menu_label(id: &str, config: &HelperConfig) -> String {
-    let locale = config.ui_locale();
-    let branding = config.branding.as_ref();
-    let text = |key: &str| ui_context::catalog_string(key, locale);
-    match id {
-        "open_assist" => match branding.and_then(|b| b.display_name.as_deref()) {
-            Some(name) => ui_context::catalog_string("tray.openAssistNamed", locale).replace("{name}", name),
-            None => text("tray.openAssist"),
-        },
-        "request_support" => branding
-            .and_then(|b| b.support_label.clone())
-            .unwrap_or_else(|| text("tray.requestSupport")),
-        "open_portal" => branding
-            .and_then(|b| b.portal_label.clone())
-            .unwrap_or_else(|| text("tray.openPortal")),
-        "device_info" => text("tray.deviceInfo"),
-        _ => String::new(),
     }
 }
 
@@ -1812,15 +2132,6 @@ fn chat_menu_label(summary: &crate::ipc::chat::TraySummary) -> Option<String> {
     })
 }
 
-fn chat_tooltip(summary: &crate::ipc::chat::TraySummary) -> String {
-    let base = format!("Breeze Assist v{}", env!("CARGO_PKG_VERSION"));
-    match summary.total_unread {
-        0 => base,
-        1 => format!("{base} - 1 unread chat message"),
-        n => format!("{base} - {n} unread chat messages"),
-    }
-}
-
 fn chat_summary(app: &AppHandle) -> crate::ipc::chat::TraySummary {
     app.try_state::<std::sync::Arc<crate::ipc::chat::ChatBridge>>()
         .map(|b| b.tracker().summary())
@@ -1832,16 +2143,9 @@ fn chat_summary(app: &AppHandle) -> crate::ipc::chat::TraySummary {
 pub(crate) fn refresh_chat_tray(app: &AppHandle) {
     let summary = chat_summary(app);
     let Some(tray) = app.tray_by_id("main") else { return };
-    let _ = tray.set_tooltip(Some(&chat_tooltip(&summary)));
+    let tooltip = tray_menu::tray_tooltip(&load_helper_config(), summary.total_unread);
+    let _ = tray.set_tooltip(Some(&tooltip));
     refresh_tray_menu(app);
-}
-
-/// The tray's Notifications entry (#10190): hidden while the list is empty;
-/// "(N)" is the number of entries. Windows 11 hides most tray icons in the
-/// overflow, so the on-screen card, not this entry, is what people rely on.
-/// The label is the shared catalog's `chrome.notificationsCount` (W03).
-fn notifications_menu_label(count: usize, locale: &str) -> Option<String> {
-    (count > 0).then(|| chrome::chrome_string("chrome.notificationsCount", locale, &[("count", &count.to_string())]))
 }
 
 /// The tray's language: the last branding sync's locale, else the OS UI
@@ -1899,24 +2203,65 @@ fn open_chat_from_tray(app: &AppHandle) {
     }
 }
 
+/// What the tray shows beside the config: the chat entry (#8743), the
+/// notification list (#10190; hidden while empty, "(N)" entries; Windows 11
+/// hides most tray icons in the overflow, so the on-screen card is what
+/// people rely on) and the open request count (W08 Task 35,
+/// `requests_unread`; hidden while none is open or requests are unavailable).
+fn tray_extras(app: &AppHandle) -> tray_menu::TrayExtras {
+    tray_menu::TrayExtras {
+        chat_label: chat_menu_label(&chat_summary(app)),
+        notifications: notification_list_len(app),
+        open_requests: crate::requests_unread::tray_open_requests(),
+        notifications_locale: tray_locale(app),
+    }
+}
+
+/// The custom links of the tray menu as it was last built, so a click opens
+/// the link its item was labelled with (`tray_menu::custom_link_target`).
+#[derive(Default)]
+struct TrayLinks(std::sync::Mutex<Vec<tray_menu::LinkSnapshot>>);
+
 fn build_tray_menu(
     app: &AppHandle,
     config: &HelperConfig,
 ) -> Result<tauri::menu::Menu<tauri::Wry>, tauri::Error> {
     let mut builder = MenuBuilder::new(app);
-    if let Some(label) = chat_menu_label(&chat_summary(app)) {
-        let item = MenuItemBuilder::with_id("open_chat", label).build(app)?;
+    for (id, label) in tray_menu::tray_menu_entries(config, &tray_extras(app)) {
+        let item = MenuItemBuilder::with_id(id, tray_menu::menu_label(&label)).build(app)?;
         builder = builder.item(&item);
     }
-    if let Some(label) = notifications_menu_label(notification_list_len(app), tray_locale(app)) {
-        let item = MenuItemBuilder::with_id("notifications", label).build(app)?;
-        builder = builder.item(&item);
+    let menu = builder.build()?;
+    if app.try_state::<TrayLinks>().is_none() {
+        app.manage(TrayLinks::default());
     }
-    for id in tray_menu_item_ids(config) {
-        let item = MenuItemBuilder::with_id(id, tray_menu_label(id, config)).build(app)?;
-        builder = builder.item(&item);
+    if let Some(links) = app.try_state::<TrayLinks>() {
+        *links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = tray_menu::custom_link_snapshot(config);
     }
-    builder.build()
+    Ok(menu)
+}
+
+/// A custom tray link (#9849): the user's own click. It opens only when the
+/// link its item was labelled with is still a valid link of the config as it
+/// is now (the agent may have rewritten it since the menu was built), and
+/// only through the shell `open` call. Otherwise nothing opens and the menu
+/// is rebuilt from the current config.
+fn open_custom_link(app: &AppHandle, id: &str) {
+    let snapshot = app
+        .try_state::<TrayLinks>()
+        .map(|links| links.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
+        .unwrap_or_default();
+    match tray_menu::custom_link_target(&snapshot, &load_helper_config(), id) {
+        Some(url) => {
+            if let Err(e) = tauri_plugin_shell::ShellExt::shell(app).open(&url, None::<open::Program>) {
+                log_helper_error(&format!("[helper] Custom link could not be opened: {}", e));
+            }
+        }
+        None => {
+            log_helper_error(&format!("[helper] Custom link {} is not in the current config; menu rebuilt", id));
+            refresh_tray_menu(app);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1945,6 +2290,9 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // The first-run notice (#13240 W03), raised from Rust only: the
+        // capabilities grant the webviews no notification permission.
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
@@ -1960,9 +2308,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_agent_config,
             helper_fetch,
+            principal_state,
+            requests_unread_refresh,
             hide_window,
             minimize_window,
             get_os_username,
+            get_os_account,
+            this_computer::get_this_computer,
             get_helper_config,
             get_ui_context,
             update_chat_active,
@@ -1971,6 +2323,7 @@ pub fn run() {
             submit_consent,
             consent_presented,
             get_consent_request,
+            get_banner_state,
             get_caller_verify_request,
             get_caller_verify_logo,
             submit_caller_verify,
@@ -1988,6 +2341,8 @@ pub fn run() {
             get_notification_list,
             prompt_list_action,
             workspace_open::open_workspace_path,
+            screen_capture::capture_available,
+            screen_capture::capture_screen,
         ])
         .setup(move |app| {
             // macOS (#8399): menu-bar only. Accessory removes the Dock icon,
@@ -1998,12 +2353,13 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             // Create main window manually (not from config) so we can set
-            // a custom WebView2 data directory when running as SYSTEM.
-            // The agent service spawns this process with a SYSTEM token
-            // (session ID overridden to the user's session), causing WebView2's
-            // default data path to resolve to the SYSTEM profile directory
-            // (systemprofile\AppData\Local) which may not exist or be accessible
-            // when running in a user session rather than Session 0.
+            // a custom WebView2 data directory if the profile resolves to
+            // SYSTEM's (systemprofile\AppData\Local). The agent now spawns
+            // Assist with the signed-in user's token only, never SYSTEM
+            // (#10379: AcquireInteractiveUserToken + CreateProcessAsUser in
+            // agent/internal/helper/install_windows.go); the guard below stays
+            // for a process started some other way.
+            let dev_url = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
             let wb = tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
@@ -2013,6 +2369,12 @@ pub fn run() {
             .inner_size(920.0, 640.0)
             .min_inner_size(360.0, 520.0)
             .resizable(true)
+            // The window loads the app itself and nothing else; a drop or a
+            // link never takes it anywhere.
+            .on_navigation(move |url| navigation::main_window_navigation_allowed(url, dev_url.as_ref()))
+            // Screenshots dropped on a request (W06) arrive as page drop
+            // events; the native file-drop handler would take them first.
+            .disable_drag_drop_handler()
             .center()
             // #8138: start in the tray. The agent spawns the helper on logon,
             // agent/helper updates and watcher restarts; a visible-by-default
@@ -2064,13 +2426,19 @@ pub fn run() {
             // Intercept window close to hide instead of destroy.
             // Preserves React state and allows re-showing from tray.
             let close_window = window.clone();
-            window.on_window_event(move |event| {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            window.on_window_event(move |event| match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     if let Err(e) = close_window.hide() {
                         eprintln!("[helper] Failed to hide window on close: {}", e);
                     }
                 }
+                // Shown or brought forward: refresh the unread badge (W08,
+                // debounced in `requests_unread`).
+                tauri::WindowEvent::Focused(true) => {
+                    crate::requests_unread::trigger(crate::requests_unread::Trigger::WindowShown)
+                }
+                _ => {}
             });
 
             let handle = app.handle().clone();
@@ -2084,11 +2452,8 @@ pub fn run() {
             // Load initial config and build tray context menu
             let config = load_helper_config();
             if let Some(tray) = app.tray_by_id("main") {
-                // Set tray tooltip with version
-                let _ = tray.set_tooltip(Some(&format!(
-                    "Breeze Assist v{}",
-                    env!("CARGO_PKG_VERSION")
-                )));
+                // "{display name} Support", else "Breeze Assist" (spec §7).
+                let _ = tray.set_tooltip(Some(&tray_menu::tray_tooltip(&config, 0)));
 
                 // Build and set the context menu (shown on right-click)
                 match build_tray_menu(&handle, &config) {
@@ -2122,7 +2487,22 @@ pub fn run() {
             // Handle menu item clicks
             let menu_handle = handle.clone();
             app.on_menu_event(move |app_handle, event| match event.id().as_ref() {
-                "open_assist" | "request_support" => {
+                "open_assist" => {
+                    show_window(&menu_handle);
+                }
+                // "My requests ({open})" (#13240 W08): the Requests tab.
+                "my_requests" => {
+                    if let Err(e) = menu_handle.emit(notify::SHOW_REQUESTS_EVENT, ()) {
+                        eprintln!("[helper] Failed to emit {}: {}", notify::SHOW_REQUESTS_EVENT, e);
+                    }
+                    show_window(&menu_handle);
+                }
+                // "Send a request" (#13240 W05): the shell opens the send
+                // form, or the assistant when requests are off.
+                "send_request" => {
+                    if let Err(e) = menu_handle.emit("show-send-request", ()) {
+                        eprintln!("[helper] Failed to emit show-send-request: {}", e);
+                    }
                     show_window(&menu_handle);
                 }
                 // Endpoint live chat (#8743): the user asked for the chat window.
@@ -2161,27 +2541,42 @@ pub fn run() {
                         }
                     }
                 }
-                "device_info" => {
+                "this_computer" => {
                     if let Err(e) = menu_handle.emit("show-device-info", ()) {
                         eprintln!("[helper] Failed to emit show-device-info: {}", e);
                     }
                     show_window(&menu_handle);
                 }
+                id if id.starts_with("link_") => open_custom_link(app_handle, id),
                 _ => {}
             });
 
             // Periodic config reload — rebuild tray menu every 60s on config change
             let reload_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                let mut last_config =
-                    serde_norway::to_string(&load_helper_config()).unwrap_or_default();
+                // Start from the snapshot used to build the menu above.
+                let mut last_config = tray_reload_baseline(&config);
+                let mut last_first_run_notice = config.first_run_notice;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    // The partner's tray icon gives way to the Breeze icon once
+                    // the agent connection has been away for five minutes.
+                    if let Some(prompts) = reload_handle.try_state::<std::sync::Arc<crate::ipc::prompt::PromptBridge>>() {
+                        prompts.lapse_tray_icon(std::time::Instant::now());
+                    }
                     let new_config = load_helper_config();
+                    // The first-run notice follows the setting: turned on while
+                    // Assist runs, it is raised now (still once per account).
+                    if notify::first_run_notice_turned_on(last_first_run_notice, new_config.first_run_notice) {
+                        notify::spawn_first_run_notice(&reload_handle, true);
+                    }
+                    last_first_run_notice = new_config.first_run_notice;
                     let new_yaml = serde_norway::to_string(&new_config).unwrap_or_default();
                     if new_yaml != last_config {
                         eprintln!("[helper] Config changed, rebuilding tray menu");
                         if let Some(tray) = reload_handle.tray_by_id("main") {
+                            let unread = chat_summary(&reload_handle).total_unread;
+                            let _ = tray.set_tooltip(Some(&tray_menu::tray_tooltip(&new_config, unread)));
                             match build_tray_menu(&reload_handle, &new_config) {
                                 Ok(menu) => {
                                     if let Err(e) = tray.set_menu(Some(menu)) {
@@ -2212,6 +2607,9 @@ pub fn run() {
             // Tauri command (which the React consent window invokes).
             let bridge = std::sync::Arc::new(crate::ipc::desktop::ConsentBridge::default());
             app.manage(bridge.clone());
+            // Session banner (#13047): the label on screen, for a banner page
+            // that mounts after its `banner-show` event.
+            app.manage(std::sync::Arc::new(crate::ipc::desktop::BannerState::default()));
             // Caller verification (W02): pending prompts for the
             // `caller-verify-<id>` windows, shared with the IPC loop.
             let caller_verify =
@@ -2233,7 +2631,21 @@ pub fn run() {
             // relabels the tray (#10190 W03).
             let identity_app = app.handle().clone();
             prompts.set_identity_notifier(move || crate::ipc::desktop::publish_prompt_identity(&identity_app));
+            // Every applied branding sync sets the tray icon: the partner's,
+            // or the Breeze icon (#13240 W03). Assist keeps no branding across
+            // a restart, so the tray starts on the Breeze icon from
+            // tauri.conf.json until the agent's first sync of the session.
+            let tray_icon_app = app.handle().clone();
+            prompts.set_tray_icon_notifier(move |png| tray_icon::apply_tray_icon(&tray_icon_app, png));
             app.manage(prompts.clone());
+            // A click on a notice shows the main window on Welcome. Registered
+            // before any notice is raised, or the click is not reported.
+            notify::register_notice_click(app.handle());
+            // The unread badge, tray count and reply notice (W08 Task 35).
+            crate::requests_unread::start(app.handle());
+            // Once per OS account, when the policy turns it on; it waits for
+            // the MSP's name and never opens a window (#13240 W03).
+            notify::spawn_first_run_notice(app.handle(), load_helper_config().first_run_notice);
             let desktop_ctx = crate::ipc::client::DesktopCtx {
                 app: app.handle().clone(),
                 bridge,
@@ -2253,6 +2665,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            // The per-person credential is dropped (and zeroed) on exit.
+            if matches!(_event, tauri::RunEvent::Exit) {
+                principal_token().clear();
+            }
             #[cfg(target_os = "macos")]
             match _event {
                 // Re-opening the app from Finder while it runs hidden in the
@@ -2275,6 +2691,181 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tray entry's label from the menu builder's pure half.
+    fn tray_label(id: &str, cfg: &HelperConfig) -> String {
+        tray_menu::tray_menu_entries(cfg, &tray_menu::TrayExtras::default())
+            .into_iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, l)| l)
+            .unwrap_or_default()
+    }
+
+    fn tray_ids(cfg: &HelperConfig) -> Vec<&'static str> {
+        tray_menu::tray_menu_entries(cfg, &tray_menu::TrayExtras::default())
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn notifications_label(count: usize, locale: &'static str) -> Option<String> {
+        let extras = tray_menu::TrayExtras { notifications: count, notifications_locale: locale, ..Default::default() };
+        tray_menu::tray_menu_entries(&HelperConfig::default(), &extras)
+            .into_iter()
+            .find(|(id, _)| *id == "notifications")
+            .map(|(_, l)| l)
+    }
+
+    // --- W04 (#13240): the per-person credential in helper_fetch ---
+
+    /// A one-request-per-connection HTTP server that records each request's
+    /// Authorization header and answers `status` with `body`.
+    async fn fake_server(
+        status: u16,
+        body: &'static str,
+    ) -> (std::net::SocketAddr, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf).to_string();
+                let auth = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("authorization: ").or_else(|| l.strip_prefix("Authorization: ")))
+                    .unwrap_or("")
+                    .to_string();
+                log.lock().unwrap().push(auth);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        (addr, seen)
+    }
+
+    async fn fetch(
+        addr: std::net::SocketAddr,
+        path: &str,
+        principal: &PrincipalToken,
+    ) -> Result<reqwest::Response, String> {
+        let url = reqwest::Url::parse(&format!("http://{addr}{path}")).unwrap();
+        send_helper_request(
+            Client::new(),
+            Method::GET,
+            url,
+            HeaderMap::new(),
+            None,
+            None,
+            credential_for_path(path),
+            principal,
+            || Ok("brz_device".to_string()),
+        )
+        .await
+        .map_err(|e| match e {
+            HelperSendError::Url(m) | HelperSendError::NoToken(m) => m,
+            HelperSendError::Request { error, .. } => error.to_string(),
+        })
+    }
+
+    const PERSONAL: [&str; 3] = [
+        "/api/v1/helper/chat/sessions",
+        "/api/v1/helper/chat/sessions/s1/messages",
+        "/api/v1/helper/screenshots",
+    ];
+
+    #[tokio::test]
+    async fn personal_route_without_principal_token_sends_no_request() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        // Delivered then cleared (clear frame / disconnect), and refused by
+        // the server: neither may fall back to the device credential.
+        let cleared = PrincipalToken::new();
+        cleared.set("brz_p_x".into(), "2999-01-01T00:00:00Z", "Dana".into());
+        cleared.clear();
+        let required = PrincipalToken::new();
+        required.note_principal_required();
+        let expired = PrincipalToken::new();
+        expired.set("brz_p_x".into(), "2001-01-01T00:00:00Z", "Dana".into());
+        for principal in [&cleared, &required, &expired] {
+            for path in PERSONAL {
+                let r = fetch(addr, path, principal).await;
+                assert_eq!(r.err().as_deref(), Some(crate::ipc::token::PRINCIPAL_UNAVAILABLE), "{path}");
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(seen.lock().unwrap().is_empty(), "requests reached the server: {:?}", seen.lock().unwrap());
+    }
+
+    #[tokio::test]
+    async fn each_route_carries_only_its_own_credential() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        let principal = PrincipalToken::new();
+        principal.set("brz_p_live".into(), "2999-01-01T00:00:00Z", "Dana".into());
+        for path in PERSONAL {
+            fetch(addr, path, &principal).await.unwrap();
+        }
+        for path in ["/api/v1/helper/config", "/api/v1/helper/device-info"] {
+            fetch(addr, path, &principal).await.unwrap();
+        }
+        let got = seen.lock().unwrap().clone();
+        assert_eq!(
+            got,
+            vec![
+                "Bearer brz_p_live", "Bearer brz_p_live", "Bearer brz_p_live",
+                "Bearer brz_device", "Bearer brz_device",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn not_supported_keeps_the_device_credential_on_personal_routes() {
+        let (addr, seen) = fake_server(200, "{}").await;
+        let principal = PrincipalToken::new();
+        fetch(addr, "/api/v1/helper/chat/sessions", &principal).await.unwrap();
+        assert_eq!(seen.lock().unwrap().clone(), vec!["Bearer brz_device"]);
+    }
+
+    #[test]
+    fn principal_required_is_read_only_from_a_401_on_a_personal_route() {
+        let body = r#"{"code":"principal_required"}"#;
+        assert!(is_principal_required(CredentialKind::Principal, 401, body));
+        assert!(!is_principal_required(CredentialKind::Principal, 403, body));
+        assert!(!is_principal_required(CredentialKind::Device, 401, body));
+        assert!(!is_principal_required(CredentialKind::Principal, 401, r#"{"error":"Invalid agent credentials"}"#));
+        assert!(!is_principal_required(CredentialKind::Principal, 401, "not json"));
+    }
+
+    /// The per-person credential is read in exactly one place, and no command
+    /// or event can carry it: the value is never handed to the webview.
+    #[test]
+    fn principal_value_is_read_only_by_send_helper_request() {
+        let lib = include_str!("lib.rs");
+        let prod = &lib[..lib.find("\nmod tests {").expect("tests")];
+        assert_eq!(prod.matches("select_credential(").count(), 1, "one reader");
+        let send = &prod[prod.find("async fn send_helper_request").expect("send fn")..];
+        let send = &send[..send.find("\n}\n").unwrap()];
+        assert!(send.contains("select_credential("), "the reader is send_helper_request");
+        // principal_state returns status and name only.
+        let cmd = &prod[prod.find("async fn principal_state").expect("command")..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        assert!(cmd.contains("-> Result<PrincipalState, String>"), "{cmd}");
+        // Dropped on exit.
+        let run = &prod[prod.find(".run(|_app, _event|").expect("run loop")..];
+        let exit = run.find("RunEvent::Exit)").expect("exit arm");
+        assert!(run[exit..exit + 120].contains("principal_token().clear()"), "the exit path clears the credential");
+    }
 
     // #7550: Assist must trust the OS certificate store (self-hosted servers
     // on a private CA installed in LocalMachine\Root / keychain / system
@@ -2421,6 +3012,57 @@ mod tests {
         assert!(cfg.show_request_support);
     }
 
+    // #13240 W02: the Assist policy fields the agent writes
+    // (agent/internal/helper/manager.go `Config`). A config without them
+    // (an older agent or server) keeps today's behaviour.
+    #[test]
+    fn helper_config_defaults_new_fields() {
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>("portal_url: https://p.example\n")
+            .expect("parse a config without the Assist fields")
+            .sanitized();
+        assert!(cfg.assistant_enabled, "the assistant is on by default");
+        assert_eq!(cfg.first_tab, "home");
+        assert!(!cfg.first_run_notice, "the first-run notice is off by default");
+        assert!(cfg.custom_links.is_empty());
+        assert_eq!(HelperConfig::default().first_tab, "home");
+        assert!(HelperConfig::default().assistant_enabled);
+
+        let yaml = "assistant_enabled: false\nfirst_tab: computer\nfirst_run_notice: true\ncustom_links:\n  - label: Portal\n    url: https://portal.example.test\n";
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>(yaml).unwrap().sanitized();
+        assert!(!cfg.assistant_enabled);
+        assert_eq!(cfg.first_tab, "computer");
+        assert!(cfg.first_run_notice);
+        assert_eq!(cfg.custom_links.len(), 1);
+        assert_eq!(cfg.custom_links[0].label, "Portal");
+
+        // A value Assist does not know falls back to its default; a bad link is dropped.
+        let yaml = "first_tab: files\ncustom_links:\n  - label: Bad\n    url: http://plain.example.test\n  - label: ''\n    url: https://x.example.test\n";
+        let cfg: HelperConfig = serde_norway::from_str::<HelperConfig>(yaml).unwrap().sanitized();
+        assert_eq!(cfg.first_tab, "home");
+        assert!(cfg.custom_links.is_empty());
+
+        // The webview reads these keys from get_helper_config.
+        let json = serde_json::to_value(HelperConfig::default()).unwrap();
+        assert_eq!(json["assistant_enabled"], true);
+        assert_eq!(json["first_tab"], "home");
+    }
+
+    #[test]
+    fn tray_reload_uses_the_config_rendered_at_startup() {
+        let mut rendered = HelperConfig {
+            show_device_info: false,
+            portal_url: Some("https://before.example.test".into()),
+            ..HelperConfig::default()
+        };
+        let baseline = tray_reload_baseline(&rendered);
+        let snapshot: HelperConfig = serde_norway::from_str(&baseline).unwrap();
+        assert!(!snapshot.show_device_info);
+        assert_eq!(snapshot.portal_url, rendered.portal_url);
+
+        rendered.portal_url = Some("https://after.example.test".into());
+        assert_ne!(tray_reload_baseline(&rendered), baseline);
+    }
+
     // #8487: the YAML crate was swapped (serde_yaml -> serde_norway). Pin the
     // on-disk format the helper writes (status file) and the config it
     // re-serialises for change detection, so a future swap can't silently
@@ -2478,9 +3120,10 @@ mod tests {
         assert!(!out.contains("locale") && !out.contains("branding"), "unset fields are not written: {out}");
         // An unbranded session is Breeze: default title and tray labels.
         let cfg = cfg.sanitized();
-        assert_eq!(tray_menu_label("request_support", &cfg), "Request Support");
-        assert_eq!(tray_menu_label("open_portal", &cfg), "Open Breeze Portal");
-        assert_eq!(tray_menu_label("open_assist", &cfg), "Open Breeze Assist");
+        let cfg = HelperConfig { locale: Some("en".into()), ..cfg };
+        assert_eq!(tray_label("send_request", &cfg), "Send a request");
+        assert_eq!(tray_label("open_portal", &cfg), "Open Breeze Portal");
+        assert_eq!(tray_label("open_assist", &cfg), "Open Breeze Assist");
     }
 
     #[test]
@@ -2498,11 +3141,31 @@ mod tests {
     fn branding_fills_only_identity_slots_in_the_tray() {
         let cfg: HelperConfig = serde_norway::from_str(BRANDED_YAML).unwrap();
         let cfg = cfg.sanitized();
-        assert_eq!(tray_menu_label("request_support", &cfg), "Get help");
-        assert_eq!(tray_menu_label("open_assist", &cfg), "Abrir Example Assist");
+        assert_eq!(tray_label("send_request", &cfg), "Get help");
+        assert_eq!(tray_label("open_assist", &cfg), "Abrir Example Assist");
         // No portal_label set: localized default, not the Breeze English one.
-        assert_eq!(tray_menu_label("open_portal", &cfg), "Abrir o portal do Breeze");
-        assert_eq!(tray_menu_label("device_info", &cfg), "Informações do dispositivo");
+        assert_eq!(tray_label("open_portal", &cfg), "Abrir o portal do Breeze");
+        assert_eq!(tray_label("this_computer", &cfg), "Este computador");
+    }
+
+    #[test]
+    fn os_account_drops_real_name_equal_to_username() {
+        let a = os_account_from("dana".into(), Some("Dana".into()));
+        assert_eq!(a.username, "dana");
+        assert_eq!(a.real_name, None, "case-insensitive match is the same name");
+        let b = os_account_from("dlopez".into(), Some("  Dana Lopez ".into()));
+        assert_eq!(b.real_name.as_deref(), Some("Dana Lopez"));
+        assert_eq!(os_account_from("dana".into(), Some("   ".into())).real_name, None);
+        assert_eq!(os_account_from("dana".into(), None).real_name, None);
+    }
+
+    #[test]
+    fn os_account_drops_a_real_name_that_is_not_plain_text() {
+        for bad in ["Dana\nLopez", "Dana\u{202E}Lopez", "Dana\u{0}", "Dana\u{061C}Lopez", "Dana\u{00AD}", "Dana\u{180E}", &"x".repeat(121)] {
+            assert_eq!(os_account_from("dana".into(), Some(bad.into())).real_name, None, "{bad:?}");
+        }
+        let json = serde_json::to_value(os_account_from("dlopez".into(), Some("Dana Lopez".into()))).unwrap();
+        assert_eq!(json, serde_json::json!({ "username": "dlopez", "realName": "Dana Lopez" }));
     }
 
     #[test]
@@ -2762,6 +3425,22 @@ mod tests {
     // window's hash (AppShell reads `#request-support/<sessionId>`). Only a
     // session id of the prompt-id charset gets a script, and the script only
     // sets the hash: the id is a JSON string literal, never spliced code.
+    // #13240 W05 Task 26: the tray's "Send a request" asks the shell for the
+    // send form (the shell opens the assistant instead when requests are
+    // off), and shows the window as the person's own click.
+    #[test]
+    fn send_request_menu_emits_show_send_request() {
+        let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
+        let start = lib.find("\"send_request\" => {").expect("the send_request menu arm");
+        let arm = &lib[start..];
+        let arm = &arm[..arm.find("\n                }").expect("end of the arm")];
+        assert!(arm.contains("menu_handle.emit(\"show-send-request\", ())"), "{arm}");
+        assert!(arm.contains("show_window(&menu_handle)"), "{arm}");
+        assert!(!arm.contains("show-assistant"), "{arm}");
+        let shell = include_str!("../../src/components/shell/AppShell.tsx");
+        assert!(shell.contains("listen('show-send-request'"), "the shell listens for it");
+    }
+
     #[test]
     fn request_support_script_sets_only_a_validated_hash() {
         let id = "8d1f6c2e-0b5a-4f7e-9a3c-2e4b6d8f0a1c";
@@ -2835,15 +3514,15 @@ mod tests {
 
     #[test]
     fn tray_notifications_entry_hidden_while_the_list_is_empty() {
-        assert_eq!(notifications_menu_label(0, "en"), None);
-        assert_eq!(notifications_menu_label(1, "en").as_deref(), Some("Notifications (1)"));
-        assert_eq!(notifications_menu_label(12, "en").as_deref(), Some("Notifications (12)"));
-        // The static ids are untouched: the entry is added dynamically.
-        assert!(!tray_menu_item_ids(&HelperConfig::default()).contains(&"notifications"));
+        assert_eq!(notifications_label(0, "en"), None);
+        assert_eq!(notifications_label(1, "en").as_deref(), Some("Notifications (1)"));
+        assert_eq!(notifications_label(12, "en").as_deref(), Some("Notifications (12)"));
+        assert!(!tray_ids(&HelperConfig::default()).contains(&"notifications"));
         let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
-        let start = lib.find("fn build_tray_menu(").unwrap();
+        let start = lib.find("fn tray_extras(").unwrap();
         let end = lib[start..].find("\n}\n").map(|i| i + start).unwrap();
-        assert!(lib[start..end].contains("notifications_menu_label(notification_list_len(app), tray_locale(app))"));
+        assert!(lib[start..end].contains("notifications: notification_list_len(app)"));
+        assert!(lib[start..end].contains("notifications_locale: tray_locale(app)"));
         // W04: the count is the one list, prompts and message cards together.
         let start = lib.find("fn notification_list_len(").unwrap();
         let end = lib[start..].find("\n}\n").map(|i| i + start).unwrap();
@@ -2864,12 +3543,20 @@ mod tests {
             ("lib.rs", prod_of(include_str!("lib.rs"))),
             ("main.rs", prod_of(include_str!("main.rs"))),
             ("app_shell.rs", prod_of(include_str!("app_shell.rs"))),
+            ("attachment_fetch.rs", prod_of(include_str!("attachment_fetch.rs"))),
+            ("navigation.rs", prod_of(include_str!("navigation.rs"))),
             ("chrome.rs", prod_of(include_str!("chrome.rs"))),
             ("requirements.rs", prod_of(include_str!("requirements.rs"))),
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
+            ("this_computer.rs", prod_of(include_str!("this_computer.rs"))),
             ("timestamp.rs", prod_of(include_str!("timestamp.rs"))),
+            ("tray_icon.rs", prod_of(include_str!("tray_icon.rs"))),
+            ("tray_menu.rs", prod_of(include_str!("tray_menu.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
+            ("notify.rs", prod_of(include_str!("notify.rs"))),
+            ("requests_unread.rs", prod_of(include_str!("requests_unread.rs"))),
+            ("requests_unread_tests.rs", prod_of(include_str!("requests_unread_tests.rs"))),
             ("ipc/mod.rs", prod_of(include_str!("ipc/mod.rs"))),
             ("ipc/caller_verify.rs", prod_of(include_str!("ipc/caller_verify.rs"))),
             ("ipc/chat.rs", prod_of(include_str!("ipc/chat.rs"))),
@@ -3039,10 +3726,10 @@ mod tests {
     // of the last branding sync, else the OS UI language, else en.
     #[test]
     fn tray_notifications_label_is_localized() {
-        assert_eq!(notifications_menu_label(3, "de-DE").as_deref(), Some("Benachrichtigungen (3)"));
-        assert_eq!(notifications_menu_label(2, "pt-BR").as_deref(), Some("Notificações (2)"));
-        assert_eq!(notifications_menu_label(1, "xx").as_deref(), Some("Notifications (1)"));
-        assert_eq!(notifications_menu_label(0, "de-DE"), None);
+        assert_eq!(notifications_label(3, "de-DE").as_deref(), Some("Benachrichtigungen (3)"));
+        assert_eq!(notifications_label(2, "pt-BR").as_deref(), Some("Notificações (2)"));
+        assert_eq!(notifications_label(1, "en").as_deref(), Some("Notifications (1)"));
+        assert_eq!(notifications_label(0, "de-DE"), None);
         // A synced locale wins; without one the OS language is negotiated.
         assert_eq!(tray_locale_from(Some("tr-TR"), "de-AT"), "tr-TR");
         assert_eq!(tray_locale_from(None, "de-AT"), "de-DE");
@@ -3089,7 +3776,11 @@ mod tests {
         let lib = prod_of(include_str!("lib.rs"));
         let setup = &lib[lib.find("let prompts = std::sync::Arc::new(crate::ipc::prompt::PromptBridge::default());").unwrap()..];
         let setup = &setup[..setup.find("app.manage(prompts.clone());").unwrap()];
+        // Code only: a name in a comment does not count as wiring.
+        let setup: String = setup.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n");
         assert!(setup.contains("set_identity_notifier(") && setup.contains("publish_prompt_identity("));
+        // ... and its tray-icon notifier to the tray (#13240 W03).
+        assert!(setup.contains("set_tray_icon_notifier(") && setup.contains("tray_icon::apply_tray_icon("));
         // The card capability text names the identity command and notice.
         let cap = include_str!("../capabilities/prompt-card.json");
         assert!(cap.contains("get_prompt_identity") && cap.contains("prompt-identity-updated"));
@@ -3216,6 +3907,9 @@ mod tests {
             //    list (#10190 W04), the main window only.
             ("get_notification_list", "crate::ipc::desktop::list_window_allowed(window.label())"),
             ("prompt_list_action", "crate::ipc::desktop::list_window_allowed(window.label())"),
+            //  - get_banner_state: the session banner's label (#13047), the
+            //    `session-banner` window only.
+            ("get_banner_state", "crate::ipc::desktop::banner_window_allowed(window.label())"),
             //  - get_caller_verify_logo: the synced logo bytes for the caller-verify
             //    window of a live request only (#10190 W04).
             (
@@ -3259,6 +3953,14 @@ mod tests {
                 Some(("workspace_open", name)) => {
                     (prod_of(include_str!("workspace_open.rs")), name)
                 }
+                Some(("this_computer", name)) => (prod_of(include_str!("this_computer.rs")), name),
+                Some(("screen_capture", name)) => (
+                    include_str!("screen_capture/mod.rs")
+                        .split("\n#[cfg(test)]\nmod tests;")
+                        .next()
+                        .unwrap(),
+                    name,
+                ),
                 Some((module, _)) => panic!(
                     "{cmd}: command module `{module}` is unknown to this test; add its source here"
                 ),
@@ -3390,13 +4092,13 @@ mod tests {
         assert_eq!(chat_menu_label(&one).as_deref(), Some("Open chat"));
         let three = TraySummary { total_unread: 3, target: Some("a".into()), has_open: true };
         assert_eq!(chat_menu_label(&three).as_deref(), Some("Open chat (3)"));
-        assert!(chat_tooltip(&three).contains("3 unread chat messages"));
-        assert!(chat_tooltip(&TraySummary { total_unread: 1, ..TraySummary::default() }).contains("1 unread chat message"));
-        assert!(!chat_tooltip(&TraySummary::default()).contains("unread"));
+        let cfg = HelperConfig::default();
+        assert!(tray_menu::tray_tooltip(&cfg, three.total_unread).contains("3 unread chat messages"));
+        assert!(tray_menu::tray_tooltip(&cfg, 1).contains("1 unread chat message"));
+        assert!(!tray_menu::tray_tooltip(&cfg, 0).contains("unread"));
         // #11718: the tooltip names the product "Breeze Assist" (install identity stays "Breeze Helper").
-        assert!(chat_tooltip(&TraySummary::default()).starts_with("Breeze Assist v"));
-        // The static menu ids are untouched: the chat entry is added dynamically.
-        assert!(!tray_menu_item_ids(&HelperConfig::default()).contains(&"open_chat"));
+        assert_eq!(tray_menu::tray_tooltip(&cfg, 0), "Breeze Assist");
+        assert!(!tray_ids(&cfg).contains(&"open_chat"));
     }
 
     // #8743: a chat never raises the main Assist window, and the only chat
@@ -3455,16 +4157,8 @@ mod tests {
     #[test]
     fn tray_menu_has_no_exit_item() {
         let all_on = HelperConfig::default();
-        let ids = tray_menu_item_ids(&all_on);
-        assert_eq!(
-            ids,
-            vec![
-                "open_assist",
-                "request_support",
-                "open_portal",
-                "device_info"
-            ]
-        );
+        let ids = tray_ids(&all_on);
+        assert_eq!(ids, vec!["open_assist", "send_request", "this_computer", "open_portal"]);
 
         let all_off = HelperConfig {
             show_open_portal: false,
@@ -3474,7 +4168,7 @@ mod tests {
         };
         // The window starts hidden, and on Linux (appindicator) the menu is the
         // only way in — so "Open" survives even with every policy item off.
-        assert_eq!(tray_menu_item_ids(&all_off), vec!["open_assist"]);
+        assert_eq!(tray_ids(&all_off), vec!["open_assist"]);
     }
 
     #[test]

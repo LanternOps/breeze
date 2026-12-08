@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 If some of your customers are protected by a third-party backup product, Breeze can read that product's status and show it alongside Breeze's own backups. A device protected by the provider counts as covered, so it no longer shows up as "no backup" just because Breeze did not run the job.
 
@@ -55,6 +56,8 @@ The card also shows the last sync time, customer and device counts, how many dev
 
 ## Connecting NinjaOne SaaS Backup (Dropsuite)
 
+<BetaNote feature="backup_provider_dropsuite" />
+
 <Steps>
 1. Go to **Integrations**, open the **Backup** tab, click **Add connection** and choose **NinjaOne SaaS Backup (Dropsuite)** as the **Provider**.
 2. Enter a **Connection name** (for example, *Main NinjaOne SaaS Backup account*).
@@ -68,6 +71,8 @@ If the check fails, the form says what to fix: the reseller token or the authent
 A NinjaOne SaaS Backup connection card and its customer mapping table count **workload types** (mail, OneDrive and so on, each with at least one active item) instead of devices. In the mapping table, a count that is not current shows **Waiting for next sync** or **Last sync failed** instead of a number.
 
 ## Connecting Axcient x360Recover
+
+<BetaNote feature="backup_provider_axcient" />
 
 <Steps>
 1. In x360Portal, go to **Settings → API Keys** and create an API key with both **x360Recover** and **Billing** ticked. The key is shown once, so copy it.

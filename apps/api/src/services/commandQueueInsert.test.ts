@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { insertQueuedCommandInTransaction } from './commandQueueInsert';
 import { ParkedDeviceCommandRefusedError } from './unassignedPool/deliveryEligibility';
+import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
 
 /** A transaction whose eligibility resolver answers `parked` and whose insert echoes the row. */
 function fakeTx(orgType: string) {
@@ -19,6 +20,14 @@ describe('insertQueuedCommandInTransaction', () => {
     await expect(
       insertQueuedCommandInTransaction(tx, { ...base, type: 'script' }),
     ).rejects.toBeInstanceOf(ParkedDeviceCommandRefusedError);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('#12321: refuses a payload carrying suspendBitLocker and writes nothing', async () => {
+    const { tx, insert } = fakeTx('customer');
+    await expect(
+      insertQueuedCommandInTransaction(tx, { ...base, type: 'reboot_safe_mode', payload: { suspendBitLocker: true } }),
+    ).rejects.toBeInstanceOf(RestartSuspendKeyRefusedError);
     expect(insert).not.toHaveBeenCalled();
   });
 

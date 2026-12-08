@@ -1,6 +1,6 @@
 ---
 title: Single Sign-On (SSO)
-description: "Configure OIDC and SAML identity providers for organization SSO in Breeze RMM: attribute mapping, provisioning, enforcement, and partner-wide login."
+description: "Configure OpenID Connect (OIDC) identity providers for organization SSO in Breeze RMM: attribute mapping, provisioning, enforcement, and partner-wide login."
 sidebar:
   order: 11
   label: SSO
@@ -8,7 +8,7 @@ sidebar:
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Breeze RMM supports single sign-on through OpenID Connect (OIDC), at both the organization and the partner level. `saml` exists as a provider type and preset list, but SAML login is **not yet implemented end to end** -- see [Setting Up SAML](#setting-up-saml) below. SSO allows users to authenticate with their existing identity provider (IdP) instead of managing separate Breeze passwords. Each organization can configure one active SSO provider for its own users, and a partner (MSP) can configure a partner-owned provider for its own technicians (see [Partner-Wide SSO](#partner-wide-sso-technician-login)). Either kind of provider can optionally enforce SSO-only login to disable password-based authentication.
+Breeze RMM supports single sign-on through OpenID Connect (OIDC), at both the organization and the partner level. SSO allows users to authenticate with their existing identity provider (IdP) instead of managing separate Breeze passwords. Each organization can configure one active SSO provider for its own users, and a partner (MSP) can configure a partner-owned provider for its own technicians (see [Partner-Wide SSO](#partner-wide-sso-technician-login)). Either kind of provider can optionally enforce SSO-only login to disable password-based authentication.
 
 ---
 
@@ -18,7 +18,7 @@ Breeze RMM supports single sign-on through OpenID Connect (OIDC), at both the or
 |---------|-------------|
 | **SSO Provider** | A configured identity provider (IdP) record tied to a single owner (an organization or the partner). |
 | **Owner scope** | A provider is owned by either an **organization** (customer SSO) or the **partner** (MSP technician SSO) — exactly one of the two, never both. |
-| **Provider type** | `oidc` (OpenID Connect) or `saml` (SAML 2.0). |
+| **Provider type** | `oidc` (OpenID Connect). Providers created as `saml` before v0.132.0 are listed but cannot be used to sign in. They can still be renamed and deleted, but a provider's type cannot be changed after creation: to move to OIDC, delete the provider and create a new OIDC provider. |
 | **Provider status** | `inactive` (default on creation), `testing`, or `active`. Only `active` providers are used for login. |
 | **Auto-provisioning** | When enabled (default), users who authenticate via SSO are automatically created in Breeze if they do not already exist. |
 | **SSO enforcement** | When `enforceSSO` is `true`, password-based login is disabled for the organization. Users must authenticate through the IdP. |
@@ -41,16 +41,6 @@ Breeze ships with built-in presets that auto-configure scopes, attribute mapping
 | `okta` | Okta | `https://{domain}.okta.com` | `openid profile email groups` |
 | `google` | Google Workspace | `https://accounts.google.com` | `openid profile email` |
 | `auth0` | Auth0 | `https://{domain}.auth0.com` | `openid profile email` |
-
-### SAML Presets
-
-| Preset ID | Provider | SSO URL Template |
-|-----------|----------|-----------------|
-| `azure-ad-saml` | Microsoft Azure AD (SAML) | `https://login.microsoftonline.com/{tenant}/saml2` |
-| `okta-saml` | Okta (SAML) | `https://{domain}.okta.com/app/{appId}/sso/saml` |
-| `onelogin-saml` | OneLogin (SAML) | `https://{domain}.onelogin.com/trust/saml2/http-post/sso/{appId}` |
-| `adfs-saml` | AD FS | `https://{adfs-server}/adfs/ls` |
-| `google-saml` | Google Workspace (SAML) | `https://accounts.google.com/o/saml2/idp?idpid={idpId}` |
 
 You can retrieve the full list of presets (including attribute mappings) from the API:
 
@@ -151,7 +141,7 @@ curl https://breeze.yourdomain.com/api/v1/sso/presets \
 
 ### OIDC Discovery
 
-When you provide an `issuer` URL and the provider type is `oidc`, Breeze automatically fetches the IdP's `.well-known/openid-configuration` document and populates:
+When you provide an `issuer` URL, Breeze automatically fetches the IdP's `.well-known/openid-configuration` document and populates:
 
 - `authorizationUrl` -- Authorization endpoint
 - `tokenUrl` -- Token endpoint
@@ -159,14 +149,6 @@ When you provide an `issuer` URL and the provider type is `oidc`, Breeze automat
 - `jwksUrl` -- JSON Web Key Set URI
 
 If discovery fails (for example, if the IdP does not support well-known configuration), a warning is logged but the provider is still created. You can manually set these URLs via the `PATCH` endpoint afterward.
-
----
-
-## Setting Up SAML
-
-<Aside type="caution">
-  **SAML login is not implemented.** `saml` is a valid value for a provider's `type` column and the SSO service module contains standalone SAML XML helpers (metadata building, AuthnRequest construction, response parsing), but no route wires them up: there is no ACS endpoint, and the SSO login routes serve OIDC only -- picking a SAML-typed provider at login returns a `400` ("Only OIDC login is currently supported"). Do not point an IdP at a `/sso/saml/acs` URL; nothing listens there. Configure an OIDC connection instead (most IdPs, including Azure AD, Okta, and Google Workspace, support it).
-</Aside>
 
 ---
 
@@ -267,7 +249,7 @@ Each call Breeze makes to the provider during discovery and sign-in (discovery, 
 | `ownerScope` | `organization` or `partner` | No | `organization` | Who owns the provider. `organization` creates a customer SSO provider; `partner` creates a partner-wide provider for the MSP's own technicians. |
 | `orgId` | `uuid` | Depends | Inferred for org-scoped users | Target organization. Ignored when `ownerScope` is `partner` — a partner provider is owned by the caller's partner, never an organization. |
 | `name` | `string` | Yes | -- | Display name (1--255 characters). |
-| `type` | `oidc` or `saml` | Yes | -- | Provider protocol. |
+| `type` | `oidc` | Yes | -- | Provider protocol. Only `oidc` is accepted; `saml` returns `400`. |
 | `preset` | `string` | No | -- | OIDC preset ID: `azure-ad`, `okta`, `google` or `auth0`. Pre-fills scopes and attribute mapping when the request does not send them. Any other value returns `400`. |
 | `issuer` | `url` | No | -- | IdP issuer URL. Triggers OIDC discovery when set. |
 | `clientId` | `string` | No | -- | OAuth 2.0 Client ID. |
@@ -370,7 +352,7 @@ Discovery answers `{ "sso": null }` whenever it can't give a safe, unambiguous a
 - **It is keyed on the email's domain, never on the address itself**, and never reads the `users` table — a real address and a made-up one at the same domain get the identical answer. This is deliberate: a distinguishable answer per address would be an account-existence oracle.
 - **The domain must be verified.** Only a domain the organization has proven ownership of via DNS (the same domain-verification mechanism behind [Verified Email Required](#verified-email-required), `sso_verified_domains`) is eligible. An org with `allowedDomains` configured but no *verified* domain gets `{ "sso": null }` — `allowedDomains` is unverified free text and is deliberately not used here, since a hostile tenant on a shared instance could otherwise claim someone else's domain and have discovery point their users at an attacker-controlled IdP.
 - **If two organizations have verified the same domain, discovery refuses to guess** and returns `{ "sso": null }`.
-- **The named provider is the org's oldest active provider** — the same one `GET /api/v1/sso/login/:orgId` launches — not necessarily the one with `enforceSSO` set. If that provider is SAML rather than OIDC, discovery also returns `{ "sso": null }`, since the login entry route only supports OIDC today.
+- **The named provider is the org's oldest active provider** — the same one `GET /api/v1/sso/login/:orgId` launches — not necessarily the one with `enforceSSO` set. If that provider is a legacy `saml` provider, discovery also returns `{ "sso": null }`, since it cannot be used to sign in.
 
 An organization that hasn't verified a domain sees the password form exactly as before — this is pre-existing behavior, not a regression introduced by discovery.
 
@@ -466,7 +448,7 @@ If linking fails, the profile page surfaces one of these errors:
 | `org_id` | `uuid` | Organization this provider belongs to (foreign key, nullable). Set for organization providers. |
 | `partner_id` | `uuid` | Partner this provider belongs to (foreign key, nullable). Set for partner-wide providers. Exactly one of `org_id`/`partner_id` must be set — enforced by a database CHECK constraint. |
 | `name` | `varchar(255)` | Display name. |
-| `type` | `sso_provider_type` enum | `oidc` or `saml`. |
+| `type` | `sso_provider_type` enum | `oidc`. The enum also has a `saml` value, present only on legacy rows. |
 | `status` | `sso_provider_status` enum | `active`, `inactive`, or `testing`. |
 | `issuer` | `varchar(500)` | IdP issuer URL. |
 | `client_id` | `varchar(255)` | OAuth Client ID. |
@@ -476,9 +458,9 @@ If linking fails, the profile page surfaces one of these errors:
 | `userinfo_url` | `varchar(500)` | UserInfo endpoint. |
 | `jwks_url` | `varchar(500)` | JWKS URI. |
 | `scopes` | `varchar(500)` | Space-separated scopes. Default: `openid profile email`. |
-| `entity_id` | `varchar(500)` | SAML Entity ID. |
-| `sso_url` | `varchar(500)` | SAML SSO URL. |
-| `certificate` | `text` | SAML signing certificate. |
+| `entity_id` | `varchar(500)` | Unused (SAML is not supported). |
+| `sso_url` | `varchar(500)` | Unused (SAML is not supported). |
+| `certificate` | `text` | Unused (SAML is not supported). |
 | `attribute_mapping` | `jsonb` | Maps IdP claims to Breeze fields. |
 | `auto_provision` | `boolean` | Auto-create users. Default: `true`. |
 | `default_role_id` | `uuid` | Role for auto-provisioned users. |
@@ -497,7 +479,7 @@ If linking fails, the profile page surfaces one of these errors:
 | `provider_id` | `uuid` | SSO provider (foreign key). |
 | `external_id` | `varchar(255)` | User's `sub` claim from the IdP. |
 | `email` | `varchar(255)` | Email from the IdP. |
-| `profile` | `jsonb` | Full UserInfo/SAML profile data. |
+| `profile` | `jsonb` | Full UserInfo profile data. |
 | `access_token` | `text` | Encrypted IdP access token. |
 | `refresh_token` | `text` | Encrypted IdP refresh token. |
 | `token_expires_at` | `timestamp` | Token expiration. |
@@ -547,7 +529,7 @@ All routes are prefixed with `/api/v1/sso`, except where a full path starting wi
 | `GET` | `/sso/providers` | Authenticated | List SSO providers for the organization. Accepts `orgId` query parameter. Pass `?scope=partner` (partner-scope session required) to list the partner's own providers instead. |
 | `GET` | `/sso/providers/:id` | Authenticated | Get provider details. The `clientSecret` is not returned; `hasClientSecret` indicates if one is set. |
 | `POST` | `/sso/providers` | `organizations:write` + MFA | Create a new SSO provider. Returns with `status: inactive`. |
-| `PATCH` | `/sso/providers/:id` | `organizations:write` + MFA | Update provider configuration. |
+| `PATCH` | `/sso/providers/:id` | `organizations:write` + MFA | Update provider configuration. `type` cannot be changed: omit it, or send the provider's current type; any other value returns `400`. |
 | `DELETE` | `/sso/providers/:id` | `organizations:write` + MFA | Delete a provider and all associated sessions and identity links. |
 | `POST` | `/sso/providers/:id/status` | `organizations:write` + MFA | Set provider status (`active`, `inactive`, `testing`). |
 | `POST` | `/sso/providers/:id/test` | `organizations:write` + MFA | Test OIDC provider configuration by running discovery. |

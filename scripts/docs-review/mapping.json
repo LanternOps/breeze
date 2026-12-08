@@ -3285,7 +3285,8 @@
     {
       "pattern": "apps/helper/**",
       "docs": [
-        "agents/helper.mdx"
+        "agents/helper.mdx",
+        "features/breeze-assist-for-end-users.mdx"
       ]
     },
     {
@@ -5289,6 +5290,34 @@
       "pattern": "apps/web/src/components/settings/aiModels/OfferingToolsSection.tsx",
       "docs": [
         "features/bring-your-own-llm-key.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/routes/helper/**",
+      "docs": [
+        "agents/helper.mdx",
+        "features/breeze-assist-for-end-users.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/assistRequests/**",
+      "docs": [
+        "agents/helper.mdx",
+        "features/ticketing.mdx",
+        "features/breeze-assist-for-end-users.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/assistRollout.ts",
+      "docs": [
+        "deploy/environment.mdx",
+        "agents/helper.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/helperSettings.ts",
+      "docs": [
+        "agents/helper.mdx"
       ]
     }
   ]

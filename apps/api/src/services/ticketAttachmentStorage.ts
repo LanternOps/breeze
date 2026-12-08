@@ -95,7 +95,7 @@ export function putBytes(
  */
 export async function openBytes(
   row: AttachmentBytesRow,
-  scope?: { orgId: string },
+  scope?: { orgId: string; inContext?: <T>(fn: () => Promise<T>) => Promise<T> },
 ): Promise<{ body: Readable | Buffer | null; contentLength: number | null }> {
   if (row.storageBackend === 'artifact') {
     if (!row.artifactId || !scope) throw new AttachmentExpiredError();
@@ -107,7 +107,9 @@ export async function openBytes(
     // and would keep breaking new ones. Deferring it costs one dynamic import
     // on the artifact path only, which is already doing network I/O.
     const { resolveArtifact, openArtifactStream } = await import('./artifacts/artifactService');
-    const record = await resolveArtifact(row.artifactId, { orgId: scope.orgId });
+    const handle = row.artifactId;
+    const resolve = () => resolveArtifact(handle, { orgId: scope.orgId });
+    const record = await (scope.inContext ? scope.inContext(resolve) : resolve());
     if (!record) throw new AttachmentExpiredError();
     return {
       body: (await openArtifactStream(record)) as unknown as Readable,

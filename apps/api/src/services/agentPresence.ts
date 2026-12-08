@@ -106,6 +106,28 @@ export async function readAgentPresence(agentId: string): Promise<AgentPresenceL
   }
 }
 
+export type AgentPresenceLeaseRead = { lease: AgentPresenceLease | null } | { unavailable: true };
+
+/**
+ * Like {@link readAgentPresence}, but tells "no lease" (or a malformed one)
+ * apart from "Redis could not answer". The one-shot send (#12956 W03b, B20)
+ * refuses on either; the distinction is only its reason.
+ */
+export async function readAgentPresenceLease(agentId: string): Promise<AgentPresenceLeaseRead> {
+  let redis: ReturnType<typeof getRedis>;
+  try {
+    redis = getRedis();
+  } catch {
+    return { unavailable: true };
+  }
+  if (!redis) return { unavailable: true };
+  try {
+    return { lease: parseLease(await redis.get(presenceKey(agentId))) };
+  } catch {
+    return { unavailable: true };
+  }
+}
+
 export type AgentPresenceProbe = { present: boolean } | { unavailable: true };
 
 /**

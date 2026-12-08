@@ -12,6 +12,7 @@ This file holds rules and pointers. **The pointed-to docs are mandatory reading 
 | Writing or renaming a migration | `apps/api/migrations/README.md` |
 | Running a scoped test or a contract/integration suite; deciding which CI job catches what | `docs/agents/testing.md` (conventions: `.claude/skills/breeze-testing/SKILL.md`) |
 | Touching `pages/settings/**` or a `*Settings*` component | `docs/agents/settings.md` |
+| Adding or changing a page, list, table, filter, tab strip or overlay in `apps/web` | `docs/agents/ui-coherence.md` (how it looks: `apps/web/DESIGN.md`) |
 | Merging a PR, or deploying to the EU/US droplets | `docs/agents/merge-and-deploy.md` |
 | Bringing up / tearing down a local Docker stack | `docs/agents/local-stacks.md` (per-worktree: `.claude/skills/worktree-stack/SKILL.md`) |
 | Choosing a model | `docs/agents/model-routing.md` |

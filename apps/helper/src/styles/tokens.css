@@ -1,5 +1,9 @@
 /* Workspace design tokens. Light is default; dark is the rollback theme.  */
 :root {
+  /* layout: the one left/right edge the main window's header, band, tabs and
+     tab content share */
+  --ws-shell-gutter: 16px;
+
   /* color: canvas/surfaces */
   --ws-canvas: hsl(40 20% 98%);
   --ws-surface: hsl(0 0% 100%);
@@ -15,6 +19,11 @@
   --ws-accent: hsl(225 62% 48%);
   --ws-accent-contrast: hsl(0 0% 100%);
   --ws-accent-soft: hsl(225 62% 48% / 0.1);
+  /* color: the Home/Welcome band. Breeze defaults here, never var(--ws-accent):
+     an MSP colour reaches the band only through lib/brandBand.ts, which
+     checks that its ink reaches 4.5 (inline on <html>). */
+  --ws-band-bg: hsl(225 62% 48%);
+  --ws-band-fg: hsl(0 0% 100%);
   /* color: semantic */
   --ws-success: hsl(152 45% 34%);
   --ws-success-soft: hsl(152 45% 34% / 0.12);
@@ -50,6 +59,8 @@
   --ws-accent: hsl(225 70% 62%);
   --ws-accent-contrast: hsl(230 15% 10%);
   --ws-accent-soft: hsl(225 70% 62% / 0.14);
+  --ws-band-bg: hsl(225 70% 62%);
+  --ws-band-fg: hsl(230 15% 10%);
   --ws-success: hsl(152 40% 55%);
   --ws-success-soft: hsl(152 40% 55% / 0.14);
   --ws-warning: hsl(38 80% 58%);

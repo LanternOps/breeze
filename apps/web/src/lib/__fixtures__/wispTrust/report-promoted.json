@@ -2,9 +2,9 @@
   "status": 200,
   "body": {
     "data": {
-      "orgId": "513fef84-67bb-4cfe-a16b-ca45f9db64c1",
+      "orgId": "8780e4a6-1db0-489a-bd47-94f4e1a5aa3f",
       "windowDays": 30,
-      "generatedAt": "2026-12-02T06:33:40.348Z",
+      "generatedAt": "2026-12-02T21:24:38.230Z",
       "totals": {
         "proposed": 0,
         "notSent": 0,
@@ -16,6 +16,8 @@
         "notRunRunning": 0,
         "notRunUnconfirmed": 0,
         "notRunOther": 0,
+        "notRunWithdrawn": 0,
+        "notRunNotDelivered": 0,
         "done": 0,
         "failed": 0,
         "indeterminate": 0,
@@ -39,6 +41,8 @@
             "notRunRunning": 0,
             "notRunUnconfirmed": 0,
             "notRunOther": 0,
+            "notRunWithdrawn": 0,
+            "notRunNotDelivered": 0,
             "done": 0,
             "failed": 0,
             "indeterminate": 0,
@@ -61,8 +65,8 @@
             "earliestCreditedAt": null,
             "blockedReason": "below_assessment_threshold",
             "current": {
-              "id": "2a3f0866-f57c-4702-b7d0-62535ea8ca11",
-              "promotedAt": "2026-12-02T06:33:40.297Z",
+              "id": "e9269d10-9301-4ab2-870d-64b2f6e24c97",
+              "promotedAt": "2026-12-02T21:24:38.199Z",
               "requestedBy": "Requesting operator",
               "approvedBy": "Approving operator",
               "valid": true,
@@ -70,7 +74,16 @@
             },
             "pendingRequest": null,
             "requestRefusal": "promotion_not_removed",
-            "actingAvailable": false
+            "actingAvailable": false,
+            "acting": {
+              "available": false,
+              "policyOptIn": false,
+              "promotionValid": true,
+              "blocked": false,
+              "grantId": null,
+              "grantLevel": null,
+              "limitedBy": null
+            }
           }
         }
       ],

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AiOperatorMissingCapabilityDto, AiOperatorWorkflowDto } from '@breeze/shared';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AiOperatorMissingCapabilityDto, type AiOperatorWorkflowDto } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const showToast = vi.fn();
@@ -214,6 +214,37 @@ describe('RecipeCard add_agent_tools', () => {
     fireEvent.click(button);
     await waitFor(() => expect(screen.getByTestId('recipe-missing-error-agent.tools.google')).toHaveTextContent('multi-factor authentication'));
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('a full-allowlist refusal without a limit quotes the shared allowlist bound, not a literal', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') return json({ error: 'Tool allowlist is full', code: 'AGENT_TOOL_ALLOWLIST_FULL' }, 422);
+      return json({ data: { id: AGENT, name: 'Front desk', allOrgs: false, toolAllowlist: [] } });
+    });
+    render(<RecipeCard workflow={workflow({ readiness: 'setup_required', missingCapabilities: [toolsCap] })} onStart={vi.fn()} />);
+    const button = await screen.findByTestId('recipe-missing-action-agent.tools.google');
+    await waitFor(() => expect(button).toHaveTextContent('Front desk'));
+    fireEvent.click(button);
+    const expected = `This agent's tool list is full (${AI_AGENT_TOOL_ALLOWLIST_MAX} tools). Remove tools it no longer needs in Settings → AI Agents, then retry.`;
+    await waitFor(() => expect(screen.getByTestId('recipe-missing-error-agent.tools.google')).toHaveTextContent(expected, { normalizeWhitespace: true }));
+    expect(screen.getByTestId('recipe-missing-error-agent.tools.google').textContent).toBe(expected);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expected }));
+  });
+
+  it('a full-allowlist refusal that carries a limit quotes that limit', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') return json({ error: 'Tool allowlist is full', code: 'AGENT_TOOL_ALLOWLIST_FULL', limit: 7 }, 422);
+      return json({ data: { id: AGENT, name: 'Front desk', allOrgs: false, toolAllowlist: [] } });
+    });
+    render(<RecipeCard workflow={workflow({ readiness: 'setup_required', missingCapabilities: [toolsCap] })} onStart={vi.fn()} />);
+    const button = await screen.findByTestId('recipe-missing-action-agent.tools.google');
+    await waitFor(() => expect(button).toHaveTextContent('Front desk'));
+    fireEvent.click(button);
+    const expected = "This agent's tool list is full (7 tools). Remove tools it no longer needs in Settings → AI Agents, then retry.";
+    await waitFor(() => expect(screen.getByTestId('recipe-missing-error-agent.tools.google').textContent).toBe(expected));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expected }));
   });
 
   it('when the agent cannot be read, words the change at its widest reach rather than understating it', async () => {

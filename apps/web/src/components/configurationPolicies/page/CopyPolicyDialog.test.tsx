@@ -9,6 +9,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../../shared/Toast';
 import { i18n } from '@/lib/i18n';
+import { useFeaturesStore } from '../../../stores/featuresStore';
 import CopyPolicyDialog from './CopyPolicyDialog';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -36,6 +37,8 @@ const copyBodies = () =>
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
 
 beforeEach(() => {
+  // HP warranty collection is a hidden feature; most tests preview it.
+  useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['hp_warranty_collection'] });
   fetchMock.mockReset();
   vi.mocked(navigateTo).mockReset();
   route = () => undefined;
@@ -104,6 +107,20 @@ describe('CopyPolicyDialog', () => {
     expect(notices).toHaveTextContent('Warranty');
     expect(notices).toHaveTextContent(i18n.t('policies:configurationPolicies.copyPolicy.notices.consent_required'));
     expect(screen.queryByTestId('config-policy-copy-dropped')).toBeNull();
+  });
+
+  it('when HP warranty collection is not previewed, the notice does not tell the user to tick a switch that is not shown', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    route = (url, body) =>
+      url.endsWith('/copy') && body?.dryRun
+        ? res(200, { dryRun: true, carried: ['warranty'], dropped: [], notices: [{ featureType: 'warranty', code: 'consent_required' }] })
+        : undefined;
+    open();
+
+    const notices = await screen.findByTestId('config-policy-copy-notices');
+    expect(notices).toHaveTextContent(i18n.t('policies:configurationPolicies.copyPolicy.notices.consent_required_not_offered'));
+    expect(notices).toHaveTextContent('copied switched off');
+    expect(notices).not.toHaveTextContent(/Tick it/);
   });
 
   it('a real copy reports a licence notice the check did not show, in the same words', async () => {

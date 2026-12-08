@@ -19,7 +19,10 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
   CONCERN_FEEDBACK_NOTE_MAX,
   CONCERN_PATTERN_EVIDENCE_KEY,
+  CONCERN_ROLLUP_KIND,
+  emptyNeedsYouCount,
   LIVE_CONCERN_STATUSES,
+  deriveConcernAttempt,
   deriveConcernProposalState,
   deriveProposalVerification,
   isWispWatchableOpKey,
@@ -31,12 +34,14 @@ import {
   type ConcernSeverity,
   type ConcernStatus,
   type ConcernSubject,
+  type WispNeedsYouCount,
 } from '@breeze/shared';
 import { isPgUniqueViolation, pgErrorConstraint } from '@breeze/shared/pgErrors';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentFixWatches } from '../../db/schema/aiAgentFixWatches';
 import { approvalRequests } from '../../db/schema/approvals';
+import { effectiveIntentStatusSql, liveApprovalRequestSql } from './approvalReview';
 import { wispConcernRecipients, wispConcerns, type WispConcernRecipientRow, type WispConcernRow } from '../../db/schema/wispConcerns';
 import { wispGrants } from '../../db/schema/wisp';
 import { buildActionLabel } from '../actionIntents/actionLabel';
@@ -509,6 +514,22 @@ export async function snoozeConcern(id: string, by: { grantId: string; userId: s
   });
 }
 
+/** Snooze ended: a `snoozed` concern with no recipient still snoozed (or all gone) reads `open` again. */
+export async function wakeSnoozedConcerns(): Promise<number> {
+  // SKIP LOCKED: a concern mid snooze/dismiss (they hold the row lock) waits for the next tick.
+  const woken = await inSystemContext(() => db.update(wispConcerns)
+    .set({ status: 'open', updatedAt: sql`now()` })
+    .where(and(
+      eq(wispConcerns.status, 'snoozed'),
+      sql`${wispConcerns.id} IN (SELECT c.id FROM wisp_concerns c WHERE c.status = 'snoozed'
+        AND NOT EXISTS (SELECT 1 FROM wisp_concern_recipients r WHERE r.concern_id = c.id
+          AND r.dismissed_at IS NULL AND r.snoozed_until > now())
+        FOR UPDATE SKIP LOCKED)`,
+    ))
+    .returning({ id: wispConcerns.id }));
+  return woken.length;
+}
+
 export async function markAnswered(concernId: string, grantId: string, at: Date): Promise<void> {
   await inSystemContext(() => upsertRecipient(concernId, grantId, { nudgeCount: 0, answeredAt: at }));
 }
@@ -618,6 +639,18 @@ type ProposalIntentRow = {
   wispVerification: string | null;
   /** W02: `canonicalPolicyKey` stamped at insert; null on a row written before the keys. */
   wispOpKey: string | null;
+  /** W03b (C8): what `deriveConcernAttempt` reads of an unattended attempt. */
+  triggerKind: string | null;
+  wispDispatch: string | null;
+  wispCommandId: string | null;
+  wispUnattendedReason: string | null;
+  /**
+   * W03b (D11): a person can still review it now: `status` (read through
+   * `effectiveIntentStatusSql`, so past its decide-by deadline it reads
+   * `expired`) is pending and some person's request is live by database time
+   * (`liveApprovalRequestSql`, read with the labels, after the intent).
+   */
+  reviewOpen: boolean;
 };
 
 /**
@@ -713,6 +746,16 @@ function toProposal(intent: ProposalIntentRow, extras: ProposalExtras): ConcernP
       watchable: extras.watchable,
     }),
     notRun: state === 'not_run' ? wispNotRunReason(intent.errorCode) : null,
+    // W03b (C8): where a policy-decided Wisp attempt stands; null for any other row.
+    attempt: deriveConcernAttempt({
+      status: intent.status,
+      decidedVia: intent.decidedVia,
+      triggerKind: intent.triggerKind,
+      errorCode: intent.errorCode,
+      wispDispatch: intent.wispDispatch,
+      wispCommandId: intent.wispCommandId,
+      wispUnattendedReason: intent.wispUnattendedReason,
+    }),
   };
 }
 
@@ -740,7 +783,8 @@ function toConcern(
     outcome: c.outcome,
     signature: c.signature,
     childConcernIds: c.childConcernIds ?? [],
-    approvalIntentId: proposal?.state === 'awaiting_approval' ? proposal.intentId : null,
+    // W03b (D11): review is offered only while a person can still decide it.
+    approvalIntentId: proposal?.state === 'awaiting_approval' && shown?.intent.reviewOpen === true ? proposal.intentId : null,
     proposal,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
@@ -818,7 +862,7 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
       .select({
         id: actionIntents.id,
         orgId: actionIntents.orgId,
-        status: actionIntents.status,
+        status: effectiveIntentStatusSql,
         errorCode: actionIntents.errorCode,
         decidedVia: actionIntents.decidedVia,
         decidedByUserId: actionIntents.decidedByUserId,
@@ -828,6 +872,10 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
         createdAt: actionIntents.createdAt,
         wispVerification: actionIntents.wispVerification,
         wispOpKey: actionIntents.wispOpKey,
+        triggerKind: actionIntents.triggerKind,
+        wispDispatch: actionIntents.wispDispatch,
+        wispCommandId: actionIntents.wispCommandId,
+        wispUnattendedReason: actionIntents.wispUnattendedReason,
         watchState: aiAgentFixWatches.state,
       })
       .from(actionIntents)
@@ -839,7 +887,8 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
     const byId = new Map<string, ProposalIntentRow>();
     const watchStateById = new Map<string, string>();
     for (const { watchState, ...intent } of intentRows) {
-      byId.set(intent.id, intent);
+      // `reviewOpen` is settled by the label read below.
+      byId.set(intent.id, { ...intent, reviewOpen: false });
       if (watchState !== null) watchStateById.set(intent.id, watchState);
     }
     // #12978: each SHOWN intent's action label (wave map C8), only for intents
@@ -849,13 +898,25 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
     // page shows, so the card can never disagree with it. Only an intent with
     // none has its arguments read, to build the label from the stored intent.
     const shownIds = [...new Set(rows.map((row) => shownIntent(row.c, byId)?.id).filter((id): id is string => id !== undefined))];
+    // W03b (D11): the same read says whether any person's request for the
+    // intent is still pending and unexpired by database time
+    // (`liveApprovalRequestSql`); review is offered only then, and only while
+    // the intent itself still reads pending (inside its decide-by deadline).
     const labelRows = shownIds.length === 0 ? [] : await db
-      .selectDistinctOn([approvalRequests.intentId], { intentId: approvalRequests.intentId, actionLabel: approvalRequests.actionLabel })
+      .selectDistinctOn([approvalRequests.intentId], {
+        intentId: approvalRequests.intentId,
+        actionLabel: approvalRequests.actionLabel,
+        live: sql<boolean>`bool_or(${liveApprovalRequestSql}) OVER (PARTITION BY ${approvalRequests.intentId})`,
+      })
       .from(approvalRequests)
       .where(inArray(approvalRequests.intentId, shownIds))
       .orderBy(approvalRequests.intentId, asc(approvalRequests.createdAt));
     const labels = new Map<string, string>();
-    for (const l of labelRows) if (l.intentId && l.actionLabel) labels.set(l.intentId, l.actionLabel);
+    for (const l of labelRows) {
+      if (l.intentId && l.actionLabel) labels.set(l.intentId, l.actionLabel);
+      const intent = l.intentId ? byId.get(l.intentId) : undefined;
+      if (intent && l.live === true && intent.status === 'pending_approval') intent.reviewOpen = true;
+    }
     const unlabelled = shownIds.filter((id) => !labels.has(id));
     // W02 (wave map C8): only a done card shows verification. A done intent
     // written before the keys (no wisp_op_key) has its operation read from its
@@ -903,6 +964,60 @@ export async function listConcernsForCeiling(ceiling: GrantCeiling, f: { status?
   const statuses = f.status ?? [...LIVE_CONCERN_STATUSES];
   if (statuses.length === 0) return [];
   return selectWithRecipient(ceiling, and(visible, inArray(wispConcerns.status, statuses))!, LIST_LIMIT);
+}
+
+/**
+ * #12946: how many live concerns need the reader, counted in SQL over EVERY
+ * concern the ceiling may read (the same `visibilityWhere` the list uses), not
+ * the length of the list LIST_LIMIT caps. The SQL mirror of the shared rule
+ * (@breeze/shared `foldedUnderRollup`, `isReadinessNote`), pinned to it by
+ * wispNeedsYouCount.integration.test.ts:
+ *
+ * - open and snoozed concerns count;
+ * - a child of an OPEN rollup parent counts once, as the parent: the parent is
+ *   the same org's `incident` with `evidence.rollup` and the child's id in
+ *   `child_concern_ids` (rollups never cross orgs, so the parent is as visible
+ *   as the child); a snoozed parent folds nothing;
+ * - Wisp's own info-level readiness notes count nowhere.
+ *
+ * Not decided here: whether this should equal the digest's number, which
+ * covers only concerns nudged twice without an answer (#11961).
+ */
+export async function needsYouCountForCeiling(ceiling: GrantCeiling, f: { orgId?: string } = {}): Promise<WispNeedsYouCount> {
+  const count = emptyNeedsYouCount();
+  const visible = visibilityWhere(ceiling, f.orgId);
+  if (!visible) return count;
+  const rows = await inSystemContext(() => db
+    .select({ severity: wispConcerns.severity, n: sql<number>`count(*)::int` })
+    .from(wispConcerns)
+    .where(and(
+      visible,
+      inArray(wispConcerns.status, [...LIVE_CONCERN_STATUSES]),
+      sql`NOT (${wispConcerns.subjectKind} = 'readiness' AND ${wispConcerns.severity} = 'info')`,
+      sql`NOT EXISTS (
+        SELECT 1 FROM wisp_concerns rollup_parent
+        WHERE rollup_parent.partner_id = ${wispConcerns.partnerId}
+          AND rollup_parent.org_id = ${wispConcerns.orgId}
+          AND rollup_parent.status = 'open'
+          AND rollup_parent.subject_kind = 'incident'
+          AND rollup_parent.evidence->>'rollup' = ${CONCERN_ROLLUP_KIND}
+          AND ${wispConcerns.id} = ANY(rollup_parent.child_concern_ids)
+      )`,
+    ))
+    .groupBy(wispConcerns.severity));
+  // `bySeverity` sums to `total` (the web refuses a count that does not). The
+  // severity CHECK makes an unknown one impossible; were it to appear, it is
+  // reported rather than half-counted.
+  for (const row of rows) {
+    const n = Number(row.n);
+    if (!(row.severity in count.bySeverity)) {
+      captureException(new Error(`wisp needs-you count: unknown concern severity ${String(row.severity)}`), undefined, { grantId: ceiling.grantId });
+      continue;
+    }
+    count.bySeverity[row.severity] += n;
+    count.total += n;
+  }
+  return count;
 }
 
 /** A concern a person resolved, or this grant's grantor dismissed, inside the window. */

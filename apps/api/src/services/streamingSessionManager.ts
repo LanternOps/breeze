@@ -16,6 +16,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { unknownToolArgsHooks } from './aiSdkToolArgGuard';
 import type { Query, SDKResultMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { db, withDbAccessContext, withSystemDbAccessContext, runOutsideDbContext } from '../db';
+import { runDetachedFromRequest } from '../db/requestStatementBudget';
 import { dbWriteExpectingRows } from '../db/dbWriteExpectingRows';
 import { aiSessions, aiMessages } from '../db/schema';
 import { eq, and, inArray } from 'drizzle-orm';
@@ -777,6 +778,12 @@ export interface ActiveSession {
   toolSurfaceFingerprint?: string | null;
 }
 
+/** Assist delivers this card on the live stream; only the person can submit it. */
+function isLiveRequestProposal(session: ActiveSession, toolName: string): boolean {
+  return session.turnBinding.surface === 'helper'
+    && (toolName === 'propose_request' || toolName === `${session.mcpPrefix}propose_request`);
+}
+
 /**
  * #12421 W01: whether a session records tool-discovery telemetry. Only a
  * chat-surface session that registered the full chat registry behind tool
@@ -930,7 +937,10 @@ export class StreamingSessionManager {
     // the sweep starts clean. `markSessionsExpired` still re-enters the escape
     // per statement — that is what actually guarantees the write's context,
     // and it does not depend on this construction-order accident holding.
-    this.evictionTimer = setInterval(() => this.evictStaleSessions(), EVICTION_INTERVAL_MS);
+    // Created detached from any request statement budget for the same reason:
+    // eviction is background work, whoever constructs the manager.
+    this.evictionTimer = runDetachedFromRequest(() =>
+      setInterval(() => this.evictStaleSessions(), EVICTION_INTERVAL_MS));
   }
 
   /**
@@ -1538,8 +1548,11 @@ export class StreamingSessionManager {
     try {
       // #11004: query() spawns the CLI subprocess synchronously on the main
       // thread. Detached from the request's timer so the long-lived
-      // background processor never retains it.
-      timePreStreamPhase('spawn', () => exitPreStreamTiming(() => runOutsideDbContextSafe(() => {
+      // background processor never retains it. Detached from the request's
+      // statement budget too: the processor is reused by later turns from
+      // other callers, so the tool calls it runs carry no request limit
+      // (requestStatementBudget.ts).
+      timePreStreamPhase('spawn', () => exitPreStreamTiming(() => runOutsideDbContextSafe(() => runDetachedFromRequest(() => {
         const childEnv = child.env;
         const toolSearchPolicy = resolveToolSearchPolicy({
           surfaceSearch: options?.toolSearch === true,
@@ -1596,7 +1609,7 @@ export class StreamingSessionManager {
           captureException(err);
           console.error('[StreamingSessionManager] Background processor error:', err);
         }).finally(() => stderrLog.flush());
-      })));
+      }))));
     } catch (err) {
       // The subprocess never started (a rejected child env, a query() throw).
       // Release the egress grant here — the session was never registered in
@@ -2024,6 +2037,7 @@ export class StreamingSessionManager {
                 // would misattribute the next postToolUse and turn its result
                 // into a #3094 "rejected before execution" drop.
                 && !isSdkBuiltinToolUse(event.content_block.name)
+                && !isLiveRequestProposal(session, event.content_block.name)
               ) {
                 const block = event.content_block;
 
@@ -2144,7 +2158,10 @@ export class StreamingSessionManager {
             // W04 (#11397): persisted exactly as streamed, a constrained
             // profile's refused-batch note included.
             const promptMode = session.toolExposure?.promptMode;
-            const assistantContent = syntheticErrorText ?? message.message.content
+            const transcriptBlocks = message.message.content.filter(block =>
+              block.type !== 'tool_use' || !isLiveRequestProposal(session, block.name));
+            if (transcriptBlocks.length === 0 && message.message.content.length > 0 && syntheticErrorText === null) break;
+            const assistantContent = syntheticErrorText ?? transcriptBlocks
               .filter((b: { type: string }) => b.type === 'text')
               .map((b: { type: string; text?: string }) => presentRefusedToolCallNote(b.text ?? '', promptMode))
               .join('\n\n');
@@ -2163,7 +2180,7 @@ export class StreamingSessionManager {
                     // land here in cleartext.
                     contentBlocks: (syntheticErrorText !== null
                       ? [{ type: 'text', text: syntheticErrorText }]
-                      : message.message.content.map((b) =>
+                      : transcriptBlocks.map((b) =>
                         b.type === 'tool_use'
                           ? { ...b, input: redactSensitiveToolInput(b.input as Record<string, unknown>) }
                           : b.type === 'text'
@@ -2179,7 +2196,7 @@ export class StreamingSessionManager {
               console.error('[StreamingSessionManager] Failed to save assistant message:', err);
             }
 
-            for (const block of message.message.content) {
+            for (const block of transcriptBlocks) {
               // ToolSearch stays in the assistant row's contentBlocks above but
               // gets no tool row or tool card (A-W04).
               if (block.type === 'tool_use' && !isSdkBuiltinToolUse(block.name)) {
@@ -2995,7 +3012,8 @@ export class StreamingSessionManager {
    */
   private markSessionsExpired(sessionIdsByOrg: Map<string, string[]>): void {
     if (sessionIdsByOrg.size === 0) return;
-    void (async () => {
+    // Background work: never bounded by a request's statement budget.
+    void runDetachedFromRequest(() => (async () => {
       // One org per statement, one statement at a time. A single tick can
       // retire a whole cohort that idled out together, and a transaction per
       // session would put up to MAX_ACTIVE_SESSIONS (200) of them against a
@@ -3046,7 +3064,7 @@ export class StreamingSessionManager {
           );
         }
       }
-    })().catch((err) => {
+    })()).catch((err) => {
       // The loop body is fully guarded, so arriving here means the guard itself
       // threw. Terminate the promise regardless: this helper's whole purpose is
       // that an eviction never silently leaves a row 'active'.

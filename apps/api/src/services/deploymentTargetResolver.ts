@@ -5,12 +5,17 @@ import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGro
 import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
 import { evaluateFilter } from './filterEngine';
 import {
-  partitionGroupsByExecutionFieldProvenance,
   auditRefusedExecutionGroups,
+  claimRefusalAuditWindow,
+  isMissingRequestedGroup,
+  resolveExecutionSafeGroupIds,
+  warningForRefusedInlineFilter,
   warningsForRefusedExecutionGroups,
   inlineFilterHasExecutionRefusedFields,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+import { collectGroupRefs } from './groupFilterRefs';
+import { hasAmbiguousRuleNode } from './deviceGroupTargetJudge';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 
 export type DeploymentTargetConfig = SharedDeploymentTargetConfig;
@@ -18,6 +23,13 @@ export type DeploymentTargetConfig = SharedDeploymentTargetConfig;
 export interface ResolveTargetOptions {
   orgId: string;
   targetConfig: DeploymentTargetConfig;
+  /**
+   * Resolve for this one device only: every statement that selects devices
+   * also requires `devices.id = onlyDeviceId`, and everything that decides
+   * whether the target can be used (group judgement, refusals, warnings) runs
+   * as without it. The result is the full result restricted to the device.
+   */
+  onlyDeviceId?: string;
 }
 
 export interface ResolvedDeploymentTargets {
@@ -30,7 +42,15 @@ export interface ResolvedDeploymentTargets {
    * alone is not enough visibility.
    */
   warnings: string[];
+  /**
+   * The requested groups refused as execution targets, each with its reason
+   * and the group that decided it. A requested group not found in the org is
+   * left out of the target set without a refusal, as before.
+   */
+  refusedGroups: RefusedExecutionGroup[];
 }
+
+const NONE_REFUSED: RefusedExecutionGroup[] = [];
 
 /**
  * Resolve deployment targets to org-scoped device IDs, plus any
@@ -42,12 +62,13 @@ export interface ResolvedDeploymentTargets {
 export async function resolveDeploymentTargetsWithWarnings(
   options: ResolveTargetOptions,
 ): Promise<ResolvedDeploymentTargets> {
-  const { orgId, targetConfig } = options;
+  const { orgId, targetConfig, onlyDeviceId } = options;
+  const onlyDevice = onlyDeviceId === undefined ? undefined : eq(devices.id, onlyDeviceId);
 
   switch (targetConfig.type) {
     case 'devices': {
       const requestedIds = targetConfig.deviceIds ?? [];
-      if (requestedIds.length === 0) return { deviceIds: [], warnings: [] };
+      if (requestedIds.length === 0) return { deviceIds: [], warnings: [], refusedGroups: NONE_REFUSED };
 
       const validDevices = await db
         .select({ id: devices.id })
@@ -56,23 +77,24 @@ export async function resolveDeploymentTargetsWithWarnings(
           and(
             eq(devices.orgId, orgId),
             inArray(devices.id, requestedIds),
+            onlyDevice,
           ),
         );
 
-      return { deviceIds: validDevices.map((device) => device.id), warnings: [] };
+      return { deviceIds: validDevices.map((device) => device.id), warnings: [], refusedGroups: NONE_REFUSED };
     }
 
     case 'groups': {
       const requestedIds = targetConfig.groupIds ?? [];
-      if (requestedIds.length === 0) return { deviceIds: [], warnings: [] };
+      if (requestedIds.length === 0) return { deviceIds: [], warnings: [], refusedGroups: NONE_REFUSED };
 
       const partnerGroupIds = await findPartnerOwnedGroupIds(requestedIds);
       const partnerGroupWarnings = partnerGroupIds.length > 0 ? [partnerGroupTargetRefusal(partnerGroupIds).error] : [];
       const orgGroupIds = requestedIds.filter((id) => !partnerGroupIds.includes(id));
-      if (orgGroupIds.length === 0) return { deviceIds: [], warnings: partnerGroupWarnings };
+      if (orgGroupIds.length === 0) return { deviceIds: [], warnings: partnerGroupWarnings, refusedGroups: NONE_REFUSED };
       const { allowedGroupIds, refusedGroups } = await filterOutExecutionRefusedGroups(orgId, orgGroupIds);
       if (allowedGroupIds.length === 0) {
-        return { deviceIds: [], warnings: [...partnerGroupWarnings, ...warningsForRefusedExecutionGroups(refusedGroups)] };
+        return { deviceIds: [], warnings: [...partnerGroupWarnings, ...warningsForRefusedExecutionGroups(refusedGroups)], refusedGroups };
       }
 
       const rows = await db
@@ -85,57 +107,80 @@ export async function resolveDeploymentTargetsWithWarnings(
             inArray(deviceGroupMemberships.groupId, allowedGroupIds),
             eq(deviceGroups.orgId, orgId),
             eq(devices.orgId, orgId),
+            onlyDevice,
           ),
         );
 
       return {
         deviceIds: [...new Set(rows.map((row) => row.deviceId))],
         warnings: [...partnerGroupWarnings, ...warningsForRefusedExecutionGroups(refusedGroups)],
+        refusedGroups,
       };
     }
 
     case 'filter': {
-      if (!targetConfig.filter) return { deviceIds: [], warnings: [] };
+      if (!targetConfig.filter) return { deviceIds: [], warnings: [], refusedGroups: NONE_REFUSED };
+      const filter = targetConfig.filter as FilterConditionGroup;
+
+      // A node that is both a condition and a group reads differently to the
+      // field and reference collectors below than to the engine: unreadable.
+      if (hasAmbiguousRuleNode(filter)) {
+        auditRefusedInlineFilter(orgId, { refusedFields: [], reason: 'unreadable_rules' });
+        return {
+          deviceIds: [],
+          warnings: ['This inline filter target was refused because its rules cannot be read; edit the filter and save it again.'],
+          refusedGroups: NONE_REFUSED,
+        };
+      }
 
       // Same field-provenance gate as the `groups` case, applied to an inline filter
       // attached directly to a deployment/automation/script run instead of a
       // saved `device_groups` row. There is no stored `filterFieldsUsed` to
       // read for an ad hoc filter, so it is classified live.
-      const refusedFields = inlineFilterHasExecutionRefusedFields(targetConfig.filter as FilterConditionGroup);
+      const refusedFields = inlineFilterHasExecutionRefusedFields(filter);
       if (refusedFields.length > 0) {
-        writeAuditEvent(requestLikeFromSnapshot({}), {
-          orgId,
-          action: 'deployment_target.filter_refused_agent_reported_fields',
-          resourceType: 'deployment_target',
-          resourceId: null,
-          result: 'success',
-          actorType: 'system',
-          details: { refusedFields },
-        });
+        auditRefusedInlineFilter(orgId, { refusedFields });
         return {
           deviceIds: [],
           warnings: [
             `This inline filter target was refused because it matches on agent-reported field(s) (${refusedFields.join(', ')}) that the device reports about itself.`,
           ],
+          refusedGroups: NONE_REFUSED,
         };
       }
 
-      const result = await evaluateFilter(targetConfig.filter as FilterConditionGroup, { orgId });
-      return { deviceIds: [...new Set(result.deviceIds)], warnings: [] };
+      // A group the filter includes or excludes decides its members too, so
+      // each one is judged as a group target of this org. Any refusal, a group
+      // not found included, refuses the whole filter.
+      const referenced = [...collectGroupRefs(filter)];
+      if (referenced.length > 0) {
+        const { refusedGroups } = await resolveExecutionSafeGroupIds(referenced, { orgId, members: { scope: 'group' } });
+        const refused = refusedGroups[0];
+        if (refused) {
+          auditRefusedInlineFilter(orgId, { refusedFields: refused.refusedFields, reason: refused.reason, causeGroupId: refused.causeGroupId });
+          return { deviceIds: [], warnings: [warningForRefusedInlineFilter(refused)], refusedGroups: NONE_REFUSED };
+        }
+      }
+
+      const result = await evaluateFilter(filter, {
+        orgId,
+        ...(onlyDeviceId === undefined ? {} : { allowedDeviceIds: [onlyDeviceId] }),
+      });
+      return { deviceIds: [...new Set(result.deviceIds)], warnings: [], refusedGroups: NONE_REFUSED };
     }
 
     case 'all': {
       const orgDevices = await db
         .select({ id: devices.id })
         .from(devices)
-        .where(eq(devices.orgId, orgId));
+        .where(and(eq(devices.orgId, orgId), onlyDevice));
 
-      return { deviceIds: orgDevices.map((device) => device.id), warnings: [] };
+      return { deviceIds: orgDevices.map((device) => device.id), warnings: [], refusedGroups: NONE_REFUSED };
     }
 
     default: {
       const _exhaustive: never = targetConfig.type;
-      return { deviceIds: [], warnings: [] };
+      return { deviceIds: [], warnings: [], refusedGroups: NONE_REFUSED };
     }
   }
 }
@@ -156,6 +201,38 @@ export async function resolveDeploymentTargets(
 }
 
 /**
+ * Records a refused inline filter at most once per window
+ * (`claimRefusalAuditWindow`). Everything else in the row is fixed, so two
+ * refusals write different rows exactly when their org or details differ; the
+ * key is built from the whole details object, with its keys and the refused
+ * fields in a stable order.
+ */
+function auditRefusedInlineFilter(orgId: string, details: Record<string, unknown>): void {
+  const action = 'deployment_target.filter_refused_agent_reported_fields';
+  if (!claimRefusalAuditWindow([orgId, action, refusalDetailsKey(details)])) return;
+  writeAuditEvent(requestLikeFromSnapshot({}), {
+    orgId,
+    action,
+    resourceType: 'deployment_target',
+    resourceId: null,
+    result: 'success',
+    actorType: 'system',
+    details,
+  });
+}
+
+/** `details` as [name, value] pairs sorted by name, `refusedFields` sorted, undefined values left out (as the stored row leaves them). */
+function refusalDetailsKey(details: Record<string, unknown>): Array<[string, unknown]> {
+  return Object.keys(details)
+    .sort()
+    .filter((name) => details[name] !== undefined)
+    .map((name) => {
+      const value = details[name];
+      return [name, name === 'refusedFields' && Array.isArray(value) ? [...value].sort() : value];
+    });
+}
+
+/**
  * A dynamic group's rules can match on agent-reported device attributes
  * (hostname, tags, custom fields, deviceRole, ...) — a device's own agent
  * reports the high-targeting-value subset of those (`filterEngine.ts`'s
@@ -164,18 +241,20 @@ export async function resolveDeploymentTargets(
  * resolveDeploymentTargets), the device's own report would decide whether it
  * is in the group and receives whatever that group's assignment grants.
  *
- * Default-safe behavior: a group whose stored `filterFieldsUsed` references
- * any execution-refused field (tier 3) is refused as an execution
- * target — its members are simply excluded from the resolved set, the same
- * way a group with no matching rows would be, and the refusal is
- * audit-logged plus surfaced as a warning. A static group, a dynamic group
- * whose rules key only on server-controlled fields, or one that keys only on
- * low-targeting-value agent-reported facts (OS/hardware/metrics — tier
- * 2, e.g. the docs' own "Windows Servers with >90% disk" example) is
- * unaffected. This does not change group membership itself, or any
- * non-execution read of a group (views, reports, alert scoping all read
- * device_group_memberships or evaluate a filter directly, not through this
- * resolver) — only whether the group is honored as a deployment target.
+ * Default-safe behavior: a group is judged by `deviceGroupTargetJudge.ts` on
+ * its current rules, on every group those rules reference and on whether its
+ * members are the ones its current definition explains. A refused group's
+ * members are simply excluded from the resolved set, the same way a group
+ * with no matching rows would be, and the refusal is audit-logged (against
+ * the requested group, naming the group that decided it) plus surfaced as a
+ * warning. A static group, a dynamic group whose rules key only on
+ * server-controlled fields, or one that keys only on low-targeting-value
+ * agent-reported facts (OS/hardware/metrics — tier 2, e.g. the docs' own
+ * "Windows Servers with >90% disk" example) is unaffected. This does not
+ * change group membership itself, or any non-execution read of a group
+ * (views, reports, alert scoping all read device_group_memberships or
+ * evaluate a filter directly, not through this resolver) — only whether the
+ * group is honored as a deployment target.
  *
  * There is intentionally no opt-in override yet: refusing every
  * execution-refused-field group is the conservative default pending
@@ -186,19 +265,14 @@ async function filterOutExecutionRefusedGroups(
   orgId: string,
   requestedGroupIds: string[],
 ): Promise<{ allowedGroupIds: string[]; refusedGroups: RefusedExecutionGroup[] }> {
-  // Scope the classification query to this org, same as before — a group id
-  // from another org simply won't be found and is dropped, matching the
-  // pre-existing (non-field-provenance-tiering) behavior of this resolver. One query (not the
-  // shared DB-fetching helper) so this stays the single lookup it always
-  // was; classification itself still goes through the shared pure function.
-  const groupsInfo = await db
-    .select({ id: deviceGroups.id, filterFieldsUsed: deviceGroups.filterFieldsUsed })
-    .from(deviceGroups)
-    .where(and(inArray(deviceGroups.id, requestedGroupIds), eq(deviceGroups.orgId, orgId)));
-
-  const { allowedGroupIds, refusedGroups } = partitionGroupsByExecutionFieldProvenance(groupsInfo);
+  // The requested groups are judged within this org — a group id from another
+  // org simply won't be found and is dropped, matching the pre-existing
+  // behavior of this resolver. A group they reference that is not found
+  // refuses the group that references it.
+  const judged = await resolveExecutionSafeGroupIds(requestedGroupIds, { orgId, members: { scope: 'group' } });
+  const refusedGroups = judged.refusedGroups.filter((group) => !isMissingRequestedGroup(group));
 
   auditRefusedExecutionGroups(orgId, 'device_group.execution_target_refused_agent_reported_fields', refusedGroups);
 
-  return { allowedGroupIds, refusedGroups };
+  return { allowedGroupIds: judged.allowedGroupIds, refusedGroups };
 }

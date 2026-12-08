@@ -82,6 +82,29 @@ const WRITERS: Record<string, Entry> = {
       'policyAuthorizationKey', 'policySnapshotDigest', 'policyClassificationVersion', 'policyReservationId', 'policyKillEpoch',
     ],
   },
+  // #12956 W03b (wave map C11): the Wisp unattended decision's authorising CAS, the
+  // row 4 shape for a Wisp card (already human_required): it requires pending_approval,
+  // no unattended reason yet, and the 120 s window by the statement's own clock.
+  'apps/api/src/services/wisp/unattendedDecision.ts::authorizeWispIntent': {
+    c1: 'row 4 (policy authorize CAS, Wisp unattended decision; requires no unattended reason and the window)', from: ['pending_approval'], sites: 1,
+    writes: [
+      'status', 'policy_decision_state', 'decided_via', 'decided_by_user_id', 'decided_assurance_level', 'decided_at', 'release_by',
+      'policy_authorization_key', 'policy_snapshot_digest', 'policy_classification_version', 'policy_reservation_id', 'policy_kill_epoch',
+      'wisp_unattended_reason', 'wisp_decision_promotion_id',
+    ],
+  },
+  // #12956 W03b Task 6 (wave map C11): the unattended delivery. The claim binds the
+  // command in the same transaction that inserted it, only while the release
+  // lease holds by the statement's own clock; the withdrawal cancels an
+  // authorised attempt that was never bound (a policy row only).
+  'apps/api/src/services/wisp/unattendedDelivery.ts::bindAttempt': {
+    c1: 'row 9 (Wisp unattended claim; requires the release lease by clock_timestamp())', from: ['approved'], sites: 1,
+    writes: ['status', 'execution_started_at', 'wisp_command_id'],
+  },
+  'apps/api/src/services/wisp/unattendedDelivery.ts::withdrawWispAttempt': {
+    c1: 'row 7 (Wisp unattended withdrawal; an unbound policy-authorised attempt only)', from: ['approved'], sites: 1,
+    writes: ['status', 'error_code'],
+  },
   'apps/api/src/services/actionIntents/intentService.ts::runDeferredHumanFanout': {
     c1: 'row 5 (policy degrade CAS; its winner runs row 6)', from: ['pending_approval'], sites: 1,
     writes: ['policyDecisionState'],
@@ -144,6 +167,11 @@ const WRITERS: Record<string, Entry> = {
     c1: 'row 13 (cancelOpenFlowRunIntents)', from: ['pending_approval', 'approved'], sites: 1,
     writes: ['status'],
   },
+  // W07 (#4176): an AI reply card whose draft no longer stands is withdrawn.
+  'apps/api/src/services/ticketReply/cancelOfferedReply.ts::cancelOfferedReplyIntent': {
+    c1: 'row 13 (a withdrawal of a stale offer, cancelOpenFlowRunIntents shape)', from: ['pending_approval'], sites: 1,
+    writes: ['status'],
+  },
   'apps/api/src/jobs/intentExpiryReaper.ts::reapExpiredIntents': {
     c1: 'row 14 (expiry reaper)', from: ['pending_approval', 'approved'], sites: 1, writes: ['status'],
   },
@@ -169,6 +197,19 @@ const WRITERS: Record<string, Entry> = {
   'apps/api/src/services/wisp/operationSuspension.ts::acknowledgeWispAttempts': {
     c1: 'non-status writer: wisp_ack_by_user_id, wisp_ack_reason', from: 'any', sites: 1, writes: ['wisp_ack_by_user_id', 'wisp_ack_reason'],
   },
+  // #12956 W03b (wave map C11): the decision's final refusal (`person:`) and the Ask
+  // sample (`sample:`); each only while the row is pending_approval with no reason yet.
+  'apps/api/src/services/wisp/unattendedDecision.ts::writeWispRefusal': {
+    c1: 'non-status writer: wisp_unattended_reason', from: 'any', sites: 1, writes: ['wisp_unattended_reason'],
+  },
+  'apps/api/src/services/wisp/unattendedDecision.ts::writeWispSample': {
+    c1: 'non-status writer: wisp_unattended_reason', from: 'any', sites: 1, writes: ['wisp_unattended_reason'],
+  },
+  // #12956 W03b (plan D12, C13): the report phase of a policy-authorised Wisp attempt,
+  // forward only (NULL → attempt → final); never a status.
+  'apps/api/src/services/wisp/actionReports.ts::reportOnTransaction': {
+    c1: 'non-status writer: wisp_reported', from: 'any', sites: 1, writes: ['wisp_reported'],
+  },
   'apps/api/src/jobs/aiToolOutputRetention.ts::nullIntentResultsBatch': {
     c1: 'non-status writer: result', from: 'any', sites: 1, writes: ['result'],
   },
@@ -188,11 +229,22 @@ const WRITERS: Record<string, Entry> = {
     c1: 'non-status writer: scope_device_id, scope_ticket_id', from: 'any', sites: 2,
     writes: ['scope_device_id', 'scope_ticket_id'],
   },
+  // #13217: an org merge clears the loser's ticket pointers before tickets repoint.
+  'apps/api/src/services/orgMergeIntentScope.ts::detachLoserTicketScopedIntents': {
+    c1: 'non-status writer: scope_ticket_id', from: 'any', sites: 1, writes: ['scope_ticket_id'],
+  },
   'apps/api/src/services/deviceInstallBoundary/handlers/workInFlight.ts::run': {
     c1: 'non-status writer: scope_device_id', from: 'any', sites: 1, writes: ['scope_device_id'],
   },
   'apps/api/src/services/callerVerification/dispatch.ts::markDispatch': {
     c1: 'non-status writer: dispatch_started_at', from: 'any', sites: 1, writes: ['dispatchStartedAt'],
+  },
+  // #12388 (#4176 W05): a resolved ticket or a superseded run pulls its pending
+  // cards' approval deadline to now(); the predicate is `a.status =
+  // 'pending_approval'`, so a decided or terminal card is never touched. The
+  // status change stays the expiry reaper's (row 16, closeOutUndecidedIntent).
+  'apps/api/src/services/aiAgents/ticketWorkCards.ts::expireTicketWorkCards': {
+    c1: 'non-status writer: approval_expires_at', from: 'any', sites: 1, writes: ['approval_expires_at'],
   },
 };
 

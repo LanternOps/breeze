@@ -14,7 +14,7 @@ import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessC
 import {
   acquireGroupOrgMembershipLocks, acquirePartnerGroupRowLocks, acquireMembershipExportOrgLock, membershipLockKeysQuery,
   findPartnerOwnedGroupIds, groupOwnerMatchesMembershipOrg, isPartnerOwnedGroup,
-  partnerGroupTargetRefusal, PARTNER_GROUP_READ_ONLY_BODY,
+  partnerGroupTargetRefusal, PARTNER_GROUP_READ_ONLY_BODY, PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE,
 } from './deviceGroupOwnership';
 
 const dialect = new PgDialect();
@@ -77,9 +77,16 @@ describe('deviceGroupOwnership', () => {
 
   it('returns the target refusal code, ids and explanatory message', () => {
     expect(partnerGroupTargetRefusal(['a', 'b'])).toEqual({
-      error: 'Partner-wide device groups can only be targeted by partner configuration policies (a, b)',
+      error: 'Partner-wide device groups cannot be used as a target here (a, b)',
       code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: ['a', 'b'],
     });
+  });
+
+  it('does not name which surfaces accept partner-wide groups, since that list changes', () => {
+    // Automations and script runs accept them now; a sentence that lists the
+    // accepting surfaces goes stale each time one is added.
+    expect(PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE).toBe('Partner-wide device groups cannot be used as a target here');
+    expect(partnerGroupTargetRefusal(['a']).error).toBe(`${PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE} (a)`);
   });
 
   it('exports the read-only refusal body', () => {

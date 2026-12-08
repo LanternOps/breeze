@@ -39,7 +39,9 @@ import { UacInterceptDetails } from './components/UacInterceptDetails';
 import { ScriptProposalDetails } from './components/ScriptProposalDetails';
 import { OperatorPlanDetails } from './components/OperatorPlanDetails';
 import { isOperatorPlanReadable } from './operatorPlanCopy';
-import { isOperatorPlanApproval } from '../../services/approvals';
+import { isOperatorPlanApproval, isTicketReplyApproval } from '../../services/approvals';
+import { TicketReplyDetails } from './components/TicketReplyDetails';
+import { canApproveTicketReply, type TicketReplyDetailDto } from './ticketReplyCopy';
 import { RiskBand } from './components/RiskBand';
 import { CustomerTenantBadge } from './components/CustomerTenantBadge';
 import { ApprovalButtons } from './components/ApprovalButtons';
@@ -108,6 +110,10 @@ export function ApprovalScreen() {
   // reports its own reset (to []) whenever the focused proposal changes, so
   // this doesn't need its own focus-tracking effect.
   const [acknowledgedPatterns, setAcknowledgedPatterns] = useState<string[]>([]);
+  // W07: the loaded text of a focused AI reply card; Approve stays off until
+  // the readable text is on screen. TicketReplyDetails resets it to null on
+  // every focus change.
+  const [ticketReplyDetail, setTicketReplyDetail] = useState<TicketReplyDetailDto | null>(null);
   const [proposalApproveBlocked, setProposalApproveBlocked] = useState<'acknowledge' | 'permission' | null>(null);
   // #4052: critical-tier re-auth. Held only in component state for the one
   // approve it is typed for: cleared the moment Approve is pressed and
@@ -507,6 +513,8 @@ export function ApprovalScreen() {
             />
           ) : isOperatorPlanApproval(focused) ? (
             <OperatorPlanDetails args={focused.actionArguments} />
+          ) : isTicketReplyApproval(focused) ? (
+            <TicketReplyDetails approvalId={focused.id} onDetailChange={setTicketReplyDetail} />
           ) : (
             <DetailsCollapse toolName={focused.actionToolName} args={focused.actionArguments} />
           )}
@@ -526,6 +534,7 @@ export function ApprovalScreen() {
             approveDisabled={
               (flowType === 'script_proposal' && proposalApproveBlocked !== null) ||
               (isOperatorPlanApproval(focused) && !isOperatorPlanReadable(focused.actionArguments)) ||
+              (isTicketReplyApproval(focused) && !canApproveTicketReply(ticketReplyDetail)) ||
               (needsReauth && !buildReauthFactor(effectiveReauthMode, reauthSecret))
             }
           />

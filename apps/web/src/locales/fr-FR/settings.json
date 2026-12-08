@@ -295,9 +295,9 @@
       "off": "Désactivée pour toutes les organisations"
     },
     "aiAccessHelp": "Il s'agit de l'interrupteur IA de vos clients, pas d'un réglage de budget. Lorsqu'il est défini, il remplace l'interrupteur IA propre à chaque organisation. Les champs de budget ci-dessous s'appliquent dans les deux cas.",
-    "offWarning": "L'IA est désactivée pour toutes les organisations de ce partenaire. Le chat, le helper, les compléments Office, les agents IA et l'enrichissement sont refusés tant que vous ne modifiez pas ce réglage.",
+    "offWarning": "L'IA est désactivée pour toutes les organisations de ce partenaire. Le chat, Breeze Assist, les compléments Office, les agents IA et l'enrichissement sont refusés tant que vous ne modifiez pas ce réglage.",
     "offConfirmTitle": "Désactiver l'IA pour toutes les organisations ?",
-    "offConfirmMessage": "Toutes les organisations de ce partenaire perdent l'IA : le chat, le helper, les compléments Office, les agents IA et l'enrichissement sont refusés, et les organisations ne peuvent pas la réactiver elles-mêmes. Rien ne change avant l'enregistrement.",
+    "offConfirmMessage": "Toutes les organisations de ce partenaire perdent l'IA : le chat, Breeze Assist, les compléments Office, les agents IA et l'enrichissement sont refusés, et les organisations ne peuvent pas la réactiver elles-mêmes. Rien ne change avant l'enregistrement.",
     "offConfirmAction": "Désactiver l'IA",
     "monthlyBudget": "Budget mensuel ($)",
     "dailyBudget": "Budget quotidien ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Générateur de scripts",
       "script_reviewer": "Réviseur de scripts",
       "office_chat": "Chat du complément Office",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze choisit le plus grand profil qui tient dans la fenêtre de contexte connue du modèle. Tant que la fenêtre est inconnue, tous les outils restent disponibles.",
           "full": "Tous les outils que chaque fonctionnalité propose aujourd’hui.",
-          "standard": "Outils de support courants et une invite plus courte (environ 40 outils dans le chat, moins dans le Helper, le générateur de scripts et Office).",
+          "standard": "Outils de support courants et une invite plus courte (environ 40 outils dans le chat, moins dans Breeze Assist, le générateur de scripts et Office).",
           "minimal": "Une douzaine d’outils en lecture seule et un prompt court, pour les petits modèles locaux.",
           "custom": "Uniquement les domaines d’outils et les outils que vous indiquez, sur chaque fonctionnalité qui utilise ce modèle."
         },
@@ -954,6 +954,7 @@
     "country": "Pays",
     "contact": "Contact",
     "contactDescription": "Contact principal pour votre MSP.",
+    "supportFallback": "Les utilisateurs voient le numéro de téléphone et l’adresse e-mail de l’assistance sur leurs appareils et dans le portail client. Si un champ d’assistance est vide, les appareils affichent le numéro de téléphone ou l’adresse e-mail de l’entreprise pour ce champ.",
     "contactName": "Nom du contact",
     "email": "E-mail",
     "phone": "Téléphone",
@@ -1009,11 +1010,25 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Icône Assist dans la zone de notification",
+    "trayIconPreview": "Aperçu de l’icône de la zone de notification",
+    "trayIconDefault": "Icône Breeze",
+    "uploadTrayIcon": "Télécharger l’icône",
+    "removeTrayIcon": "Supprimer l’icône de la zone de notification",
+    "trayIconRule": "PNG, carré, de 64 à 1 024 px de côté, 64 Ko au maximum.",
+    "trayIconHelp": "Assist affiche cette icône dans la zone de notification des ordinateurs de vos clients. Elle se définit ici, pour le partenaire uniquement : le logo du portail d’un client ne devient jamais l’icône de la zone de notification.",
+    "trayIconErrors": {
+      "not_png": "L’icône de la zone de notification doit être un fichier PNG.",
+      "not_square": "L’icône de la zone de notification doit être carrée : même largeur et même hauteur.",
+      "too_small": "L’icône de la zone de notification doit mesurer au moins 64 × 64 px.",
+      "too_large": "L’icône de la zone de notification doit mesurer au plus 1 024 × 1 024 px et peser au plus 64 Ko."
+    },
     "notSet": "Non défini — les organisations se configurent individuellement",
     "imageTooLarge": "L’image est trop grande après encodage (max 400 Ko). Essayez une image plus petite ou plus simple.",
     "readError": "Impossible de lire l’image. Veuillez essayer un autre fichier.",
     "blobError": "Les URL de blob sont temporaires et ne peuvent pas être enregistrées. Télécharge le fichier à la place.",
     "urlError": "URL non supporté. Utilisez un https:// URL ou téléchargez un fichier.",
+    "colorError": "Saisissez une couleur hexadécimale comme #2563eb (3 ou 6 chiffres) ou videz le champ.",
     "primaryColor": "Couleur primaire",
     "secondaryColor": "Couleur secondaire",
     "theme": "Thème",
@@ -2408,6 +2423,8 @@
       "email": "Email de support",
       "phone": "Téléphone d’assistance",
       "welcomeMessage": "Message de bienvenue",
+      "deviceContact": "Les appareils affichent les coordonnées d’assistance de {{partnerName}} définies dans les paramètres du partenaire.",
+      "deviceContactGeneric": "Les appareils affichent les coordonnées d’assistance définies dans les paramètres du partenaire.",
       "welcomeMessageHelp": "Affiché en haut de la page d'accueil du client dans le portail, et sur la page de connexion du portail lorsque l'organisation utilise un domaine personnalisé vérifié. Texte brut ; les sauts de ligne sont conservés.",
       "footerText": "Texte du bas de page",
       "footerTextHelp": "Affiché en bas du portail client et imprimé sur les devis et factures de cette organisation, à la place du pied de page des documents du partenaire. Laissez vide pour imprimer le pied de page du partenaire.",
@@ -2956,6 +2973,7 @@
       "noPatchAgent": "Aucun agent de correctifs ne s'applique à cette organisation.",
       "actRecipientsUnreachable": "Les rôles de notification sélectionnés n'ont aucun membre actif, personne ne pourrait donc être sollicité. Choisissez un rôle comptant des membres avant d'activer le mode Agir.",
       "invalidScriptIds": "Un ou plusieurs scripts ne peuvent pas être autorisés pour cet agent.",
+      "toolAllowlistTooLong": "Cet agent peut avoir au plus {{max}} autorisations d'outils. Vous en avez sélectionné {{selected}}. Décochez les capacités dont cet agent n'a pas besoin.",
       "scriptRejected": "Script {{id}} : {{reason}}",
       "scriptReject": {
         "not_found": "pas un script visible par le propriétaire de cet agent",
@@ -3081,6 +3099,12 @@
       "supervisedActionKeysFailed": "Impossible de charger la liste des actions décidables par politique ; l’autorisation sans surveillance ne peut pas être modifiée pour le moment.",
       "ticketAutonomousWrites": "Écritures autonomes de tickets",
       "ticketAutonomousWritesHint": "Dérogation d'organisation uniquement — les écritures autonomes de tickets nécessitent le mode action et cette activation au niveau de l'organisation",
+      "ticketWorkRuns": "Diagnostiquer les appareils des tickets",
+      "ticketWorkRunsHint": "Dérogation d'organisation uniquement. Lorsque l'appareil d'un ticket est confirmé, l'agent de support lit cet appareil et ajoute une note privée de constatations. Il ne modifie rien sans approbation. Ses notes sont visibles par toute personne pouvant lire les notes privées du ticket.",
+      "ticketReplyMode": "Réponses aux clients",
+      "ticketReplyModeDraft": "Brouillon qu'un technicien enverra",
+      "ticketReplyModeReview": "Envoyer en tant qu'assistant IA après validation par un technicien",
+      "ticketReplyModeHint": "Organisation uniquement. Un technicien valide chaque réponse. Le client est informé qu'un assistant IA l'a rédigée.",
       "alertCategories": "Catégories d'alertes",
       "alertCategoriesHint": "Seules les alertes dont la catégorie de modèle est listée ici réveillent cet agent. Laisser vide pour toute catégorie. Les alertes de correctifs portent « patching ».",
       "alertCategoriesPlaceholder": "p. ex. patching, monitor",
@@ -3152,6 +3176,7 @@
         "needs_attention": "Nécessite une attention",
         "partial": "Partiel",
         "no_action": "Aucune action requise",
+        "none": "Aucun verdict",
         "pending": "En attente"
       },
       "triggers": {
@@ -3677,6 +3702,28 @@
           "insufficientAuthority": "Vous n'avez pas la permission de saisie des temps requise pour voir les minutes de technicien enregistrées.",
           "siteRestricted": "La comparaison mesurée n'est pas affichée en accès restreint par site, car elle agrège des données de toute une organisation."
         }
+      },
+      "helpdesk": {
+        "title": "Brouillons et approbations du helpdesk",
+        "loading": "Chargement des brouillons et approbations du helpdesk…",
+        "error": "Impossible de charger les brouillons et approbations du helpdesk.",
+        "draftsHeading": "Brouillons de réponse de l’IA par type",
+        "agent": "Agent IA",
+        "replyClass": "Type de réponse",
+        "acceptance": "Envoyés sans modification",
+        "acceptanceHint": "Part des brouillons tranchés par un technicien qui ont été envoyés sans modification. Les envois après modification sont comptés séparément.",
+        "sentEdited": "Envoyés après modification",
+        "discarded": "Rejetés",
+        "superseded": "Remplacés par un brouillon plus récent",
+        "pending": "Pas encore tranchés",
+        "approvalsHeading": "Approbations sur les exécutions de tickets",
+        "cardsPerTicket": "Approbations par ticket",
+        "minutesToDecision": "Minutes médianes avant décision",
+        "expiredUndecided": "Expirées sans décision",
+        "agentFallback": "Agent du helpdesk",
+        "omittedSiteRestricted": "Masqué, car votre accès est limité à certains sites.",
+        "empty": "Aucun brouillon d’IA ni approbation de ticket sur cette période.",
+        "truncated": "Affichage des 100 lignes les plus actives."
       }
     },
     "wispTrust": {
@@ -3716,7 +3763,9 @@
         "didNotHold": "N’ont pas tenu",
         "unknown": "Impossible de déterminer",
         "checking": "Vérification en cours",
-        "notChecked": "Non vérifiables"
+        "notChecked": "Non vérifiables",
+        "notRunWithdrawn": "Retirées par Wisp avant l’envoi",
+        "notRunNotDelivered": "Non envoyées : l’appareil était injoignable"
       },
       "operation": {
         "restartService": "Redémarrer un service",
@@ -3744,7 +3793,10 @@
         "error": "Impossible de charger les corrections en pause.",
         "incomplete": "Certaines corrections en pause n’ont pas pu être affichées. Réessayez avant de décider quoi que ce soit.",
         "more": "Afficher plus",
-        "moreError": "Impossible de charger la suite. Réessayez."
+        "moreError": "Impossible de charger la suite. Réessayez.",
+        "unconfirmed": "Impossible de confirmer si cela a été exécuté, sur {{device}}, {{when}}.",
+        "lateCompleted": "L’appareil a depuis signalé que cela avait été exécuté.",
+        "lateFailed": "L’appareil a depuis signalé que cela avait échoué."
       },
       "ack": {
         "button": "Prendre en compte {{n}} sélectionnés",
@@ -3822,6 +3874,55 @@
           "personRequired": "Seule une personne connectée peut retirer une promotion.",
           "notAccepted": "Le serveur n’a pas accepté cette demande. Il utilise peut-être une version plus ancienne de Breeze.",
           "noSecondApprover": "Aucune seconde personne ne peut approuver cette promotion ici ; elle n’a donc pas été demandée."
+        }
+      },
+      "unattended": {
+        "heading": "Action autonome",
+        "notAvailable": "L’action autonome n’est pas disponible ici.",
+        "blocked": "Wisp est suspendu de l’action autonome ici jusqu’à ce que quelqu’un examine une tentative précédente.",
+        "on": "Wisp peut redémarrer seul un service arrêté ici, selon votre politique.",
+        "off": "Wisp n’agit pas encore seul ici.",
+        "needPolicy": "Votre politique des agents IA ne l’a pas autorisé.",
+        "needPromotion": "Ce type de redémarrage n’est pas promu.",
+        "needLevel": "Le niveau de Wisp est inférieur à agir dans le cadre de la politique.",
+        "numberUnavailable": "non disponible",
+        "ofTotal": "{{value}} sur {{total}}",
+        "missing": "({{n}} n’ont pas pu être comptées)",
+        "canaryUnavailable": "Les chiffres de l’action autonome ne sont pas disponibles.",
+        "canaryIntro": "Tentatives autorisées par la politique de Wisp sur cette période : {{n}}.",
+        "suspensions": "Pauses en attente d’une personne : {{open}}. Examinées trop lentement : {{breaches}}.",
+        "unattributed": "Comptés pour cette organisation et ce type de redémarrage sur cette période, mais non rattachés à cette autorisation : {{proposals}} propositions, {{candidates}} éligibles, {{askRows}} transmises à une personne.",
+        "rows": {
+          "provenHolds": "Redémarrages prouvés comme ayant tenu, par rapport au seuil de {{bar}}",
+          "authorized": "Autorisées par la politique",
+          "claimed": "Réservées pour l’envoi",
+          "deviceResult": "L’appareil a signalé un résultat",
+          "provenHold": "Ont tenu, prouvé après coup",
+          "failedResults": "L’appareil a signalé un échec",
+          "didNotHold": "N’a pas tenu, comme prouvé par la suite",
+          "socketAccepted": "Acceptées par la connexion à l’appareil",
+          "notSent": "Autorisées mais jamais envoyées",
+          "couldNotConfirm": "Impossible de confirmer si elles ont été exécutées",
+          "withdrawn": "Retirées avant l’envoi",
+          "deviceTimeouts": "L’appareil n’a pas répondu à temps",
+          "handedToPerson": "Confiées à une personne à la place",
+          "lateFailureRevocations": "Promotions terminées par un échec tardif",
+          "proposedAnyway": "Proposées alors que Wisp ne pouvait pas agir",
+          "exposureUsed": "Part de l’exposition autorisée qui a été utilisée",
+          "auditComplete": "Tentatives avec un enregistrement complet"
+        },
+        "unavailable": {
+          "not_persisted": "non enregistré",
+          "stored_as_failed": "enregistré comme un échec",
+          "external": "mesuré en dehors de Breeze"
+        },
+        "caveat": {
+          "different_population": "compte un groupe différent",
+          "point_in_time": "à l’instant présent",
+          "external": "mesuré en dehors de Breeze",
+          "first_gate_only": "première vérification seulement",
+          "individually_eligible_when_sampled": "chacune était admissible lors de l’échantillonnage",
+          "claim_not_write": "comptée à la réservation, pas à l’écriture"
         }
       }
     },
@@ -4195,7 +4296,6 @@
         "manage_processes": "Gérer les processus",
         "manage_quotes": "Gérer les devis",
         "manage_recovery_keys": "Gérer les clés de récupération",
-        "manage_saved_filters": "Gérer les filtres enregistrés",
         "manage_scheduled_tasks": "Gérer les tâches planifiées",
         "manage_security_policies": "Gérer les politiques de sécurité",
         "manage_security_recommendations": "Gérer les recommandations de sécurité",
@@ -4773,12 +4873,6 @@
           "list": "Lister les clés de récupération",
           "rotate": "Renouveler une clé de récupération"
         },
-        "manage_saved_filters": {
-          "create": "Créer un filtre enregistré",
-          "delete": "Supprimer un filtre enregistré",
-          "get": "Détails du filtre enregistré",
-          "list": "Lister les filtres enregistrés"
-        },
         "manage_scheduled_tasks": {
           "disable": "Désactiver une tâche planifiée",
           "enable": "Activer une tâche planifiée",
@@ -5091,6 +5185,14 @@
       "operationsCount_other": "{{selected}} opérations sur {{total}}",
       "capabilityCount_one": "{{count}} capacité",
       "capabilityCount_other": "{{count}} capacités",
+      "allowlistCapRefused_one": "Cela ajouterait {{count}} autorisation d'outil, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
+      "allowlistCapRefused_other": "Cela ajouterait {{count}} autorisations d'outils, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
+      "highImpactConfirm": {
+        "title": "Accorder les opérations de {{capability}} ?",
+        "message_one": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opération que cet agent peut utiliser.",
+        "message_other": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opérations que cet agent peut utiliser.",
+        "confirm": "Accorder"
+      },
       "summary": {
         "shadow_one": "Lit les données des postes, des alertes et du parc ; peut proposer {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}) ; n'exécute rien sans intervention.",
         "shadow_other": "Lit les données des postes, des alertes et du parc ; peut proposer {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}}) ; n'exécute rien sans intervention.",
@@ -5135,7 +5237,8 @@
         "patch": "S'exécute selon un calendrier, ou lorsqu'il est déclenché manuellement, pour examiner les correctifs manquants.",
         "helpdesk": "S'exécute quand un ticket est créé, reçoit sa première réponse ou est marqué comme résolu.",
         "maintenanceWindows": "Attend la fin des fenêtres de maintenance.",
-        "ticketWrites": "Écrit des mises à jour de ticket sans attendre un technicien."
+        "ticketWrites": "Écrit des mises à jour de ticket sans attendre un technicien.",
+        "ticketReplyReview": "Les réponses aux clients sont envoyées en tant qu'assistant IA après validation par un technicien"
       },
       "canRead": "Données d'appareils, d'alertes et de parc pour {{scope}} : inventaire, métriques, journaux, correctifs, sauvegardes, tickets et historique d'audit ({{count}} outils en lecture seule, toujours actifs).",
       "mayProposeNone": "Cet agent ne propose encore aucune opération.",
@@ -6091,10 +6194,6 @@
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rôle cloné, mais l’application des permissions modifiées a échoué. Modifier le nouveau rôle pour réessayer.",
     "failedToDeleteRole": "Impossible de supprimer le rôle",
     "anErrorOccurred": "Une erreur s’est produite"
-  },
-  "savedFiltersPage": {
-    "savedFilters": "Filtres enregistrés",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Créez et gérez des filtres réutilisables pour les appareils. Ces filtres peuvent être utilisés sur les listes d’appareils, les groupes dynamiques et le ciblage de déploiement."
   },
   "settingsSectionNav": {
     "settingsSection": "Section des paramètres",
@@ -8090,6 +8189,14 @@
         "invite": "Impossible de donner accès au portail.",
         "bulkInvite": "Impossible de donner accès au portail aux contacts sélectionnés."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Non confirmé",
+      "confirm": "Confirmer",
+      "confirmSelected": "Confirmer les {{count}} sélectionnés",
+      "confirmed": "Contact confirmé",
+      "hint": "S’applique aux nouveaux tickets de ce contact.",
+      "failed": "Le contact n’a pas pu être confirmé."
     }
   },
   "bulkContactImport": {
@@ -8618,7 +8725,8 @@
       "alert": "Alerte",
       "manual": "Manuel",
       "api": "API",
-      "ai": "IA"
+      "ai": "IA",
+      "assist": "Depuis Breeze Assist"
     },
     "priorities": {
       "low": "Basse",
@@ -9213,6 +9321,21 @@
       "tenantNotProven": "Prouvez le tenant Microsoft de cette organisation avant de créer un jeton de provisionnement.",
       "limit": "Cette organisation a déjà deux jetons de provisionnement actifs. Révoquez-en un d’abord.",
       "notFound": "Ce jeton de provisionnement n’existe plus."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Mention des réponses IA",
+      "description": "Chaque réponse envoyée en tant qu'assistant IA se termine par cette ligne. Le préfixe est fixe afin que les clients sachent toujours qu'un assistant IA a répondu.",
+      "label": "Phrase de mention",
+      "placeholder": "Votre entreprise utilise un assistant IA pour répondre aux demandes courantes. Répondez à ce message pour joindre notre équipe.",
+      "orgNote": "S'applique à toutes les organisations",
+      "save": "Enregistrer",
+      "lockedPrefix": "Assistant IA ·",
+      "invalid": "Saisissez une phrase simple de 20 à 250 caractères, sans lien ni accolades doubles.",
+      "saved": "Mention enregistrée",
+      "saveError": "Échec de l'enregistrement de la mention",
+      "loadFailed": "Échec du chargement de la mention"
     }
   }
 }

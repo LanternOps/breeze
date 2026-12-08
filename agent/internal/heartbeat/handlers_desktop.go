@@ -700,7 +700,7 @@ func handleListSessions(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 	}
 
-	items := sessionbroker.BuildSessionInfoItems(detected, helperByWinSession)
+	items := sessionbroker.BuildSessionInfoItems(detected, helperByWinSession, sessionbroker.SignInConsoleSessionID())
 
 	return tools.NewSuccessResult(map[string]any{
 		"sessions": items,

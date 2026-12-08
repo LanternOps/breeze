@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 By default a single Breeze API container does everything: it serves the
 dashboard and API, holds the WebSocket connections your agents connect to, and
@@ -179,6 +180,8 @@ job. If you maintain your own Compose file, copy the worker's `NODE_OPTIONS`
 line across.
 
 ## Container name and scaling
+
+<BetaNote feature="ha_scale_out" detail="Running more than one API or worker replica is Beta. Remote access needs a single Redis primary (see Rollout modes), and software uploads need session affinity or one replica (see TLS)." />
 
 From v0.128.0 the shipped Compose files no longer give the worker the fixed
 container name `breeze-worker`. Compose names it after your project (for

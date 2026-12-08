@@ -120,6 +120,13 @@ const EXPECTED_OUTCOME: Record<AgentRunSkipReason, 'succeeded' | 'failed'> = {
   max_concurrent_troubleshoot_runs: 'succeeded',
   troubleshoot_rate: 'succeeded',
   troubleshoot_requires_grant: 'succeeded',
+  // AI-run helpdesk loop W04 (#4176): ticket_work guards, pairing and per-ticket checks.
+  max_concurrent_ticket_work_runs: 'succeeded',
+  ticket_work_rate: 'succeeded',
+  ticket_work_requires_ticket_device: 'succeeded',
+  ticket_work_run_active: 'succeeded',
+  ticket_work_ceiling: 'succeeded',
+  ticket_work_device_changed: 'succeeded',
   ownership_mismatch: 'failed',
   device_not_in_org: 'failed',
 };

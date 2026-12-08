@@ -195,6 +195,7 @@ describe('RESP2 protocol pin', () => {
     const ctor = vi.fn();
     vi.doMock('ioredis', () => ({
       default: class {
+        options = {};
         constructor(...a: unknown[]) {
           ctor(...a);
         }

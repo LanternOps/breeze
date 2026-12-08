@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockSelect, mockInsert, mockDelete, mockEvaluateFilter, mockDeviceMatchesFilter } = vi.hoisted(() => ({
+const { mockUpdate, mockSelect, mockInsert, mockDelete, mockEvaluateFilter, mockDeviceMatchesFilter } = vi.hoisted(() => ({
+  mockUpdate: vi.fn(),
   mockSelect: vi.fn(),
   mockInsert: vi.fn(),
   mockDelete: vi.fn(),
@@ -13,7 +14,7 @@ vi.mock('../db', () => ({
   db: {
     select: mockSelect,
     insert: mockInsert,
-    update: vi.fn(),
+    update: mockUpdate,
     delete: mockDelete,
     execute: vi.fn().mockResolvedValue([]),
   },
@@ -82,6 +83,7 @@ describe('evaluateGroupMembership persisted site scope', () => {
     vi.resetAllMocks();
     mockDelete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
     mockInsert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    mockUpdate.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) });
   });
 
   it('passes the persisted group site to filter evaluation', async () => {

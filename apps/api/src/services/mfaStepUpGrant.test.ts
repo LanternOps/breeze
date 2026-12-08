@@ -629,6 +629,19 @@ describe('wisp_acknowledge_failures step-up (#12956 W02, R9)', () => {
     expect(wispAcknowledgeResourceDigest({ ...base, reason: `  ${base.reason}\n` })).toBe(digest);
   });
 
+  it('binds an attempt shown as unconfirmed (W03b, plan D7): its kind is part of the digest', async () => {
+    const { wispAcknowledgeResourceDigest } = await import('./mfaStepUpGrant');
+    const U = { ...A, kind: 'unconfirmed' as const };
+    const unconfirmed = wispAcknowledgeResourceDigest({ ...base, attempts: [U, B] });
+    expect(unconfirmed).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(unconfirmed).not.toBe(wispAcknowledgeResourceDigest(base));
+    expect(unconfirmed).not.toBe(wispAcknowledgeResourceDigest({ ...base, attempts: [{ ...A, kind: 'did_not_hold' as const }, B] }));
+    // A grant minted for the attempt shown as failed is never spent on it shown as unconfirmed.
+    const binding = { ...bind('wisp_acknowledge_failures'), resourceDigest: wispAcknowledgeResourceDigest({ ...base, attempts: [A] }) };
+    const id = await mintStepUpGrant(binding);
+    expect(await validateStepUpGrant(id!, { ...binding, resourceDigest: wispAcknowledgeResourceDigest({ ...base, attempts: [{ ...A, kind: 'unconfirmed' }] }) })).toBe(false);
+  });
+
   it('is never equal to another operation\'s digest', async () => {
     const { wispAcknowledgeResourceDigest, forceRebootResourceDigest } = await import('./mfaStepUpGrant');
     expect(wispAcknowledgeResourceDigest(base)).not.toBe(forceRebootResourceDigest({ deviceId: A.intentId }));

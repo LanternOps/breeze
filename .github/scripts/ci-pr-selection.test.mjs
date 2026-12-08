@@ -221,7 +221,7 @@ test('classifier: mapped docs name their sorted readers; unmapped docs and code 
   assert.equal(out.code, 'false');
   assert.equal(out.docs, 'true');
   assert.equal(out.path_readers, 'true');
-  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts');
+  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
   for (const file of ['docs/guide.md', 'apps/api/src/index.ts']) {
     const other = classify([file]);
     assert.equal(other.path_readers, 'false');

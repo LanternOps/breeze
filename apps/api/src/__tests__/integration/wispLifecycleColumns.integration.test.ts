@@ -953,6 +953,8 @@ describe('the CHECKs, the indexes and re-running the files', () => {
         FROM pg_constraint
        WHERE conrelid = 'public.action_intents'::regclass
          AND conname LIKE 'action_intents_wisp\\_%'
+         -- W03b's unattended CHECKs are proven by wispUnattendedColumns.integration.test.ts.
+         AND conname NOT LIKE 'action_intents_wisp\\_unattended\\_%'
          AND contype = 'c'
        ORDER BY conname`)) as unknown as Array<{ conname: string; convalidated: boolean }>;
     expect(rows.map((r) => r.conname)).toEqual([...CHECKS].sort());
@@ -998,7 +1000,8 @@ describe('the CHECKs, the indexes and re-running the files', () => {
     const checks = (await getTestDb().execute(sql`
       SELECT count(*)::int AS n, bool_and(convalidated) AS valid
         FROM pg_constraint
-       WHERE conrelid = 'public.action_intents'::regclass AND conname LIKE 'action_intents_wisp\\_%' AND contype = 'c'`)) as unknown as Array<{ n: number; valid: boolean }>;
+       WHERE conrelid = 'public.action_intents'::regclass AND conname LIKE 'action_intents_wisp\\_%'
+         AND conname NOT LIKE 'action_intents_wisp\\_unattended\\_%' AND contype = 'c'`)) as unknown as Array<{ n: number; valid: boolean }>;
     expect(checks[0]).toEqual({ n: CHECKS.length, valid: true });
     const indexes = (await getTestDb().execute(sql`
       SELECT count(*)::int AS n, bool_and(i.indisvalid) AS valid

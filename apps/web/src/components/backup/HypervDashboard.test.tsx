@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import HypervDashboard from './HypervDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -110,6 +111,7 @@ describe('HypervDashboard', () => {
 
     await screen.findByText('Hyper-V Backup');
     expect(screen.getByText(/Hyper-V VM backup and restore is in early access/i)).toBeTruthy();
+    expect(screen.getByTestId('maturity-badge-backup_hyperv').dataset.variant).toBe('banner');
   });
 
   it('renders VMs from the API vms payload shape used by the backend route', async () => {
@@ -119,5 +121,22 @@ describe('HypervDashboard', () => {
 
     expect(await screen.findByText('SQL-VM')).toBeTruthy();
     expect(screen.getByText('4')).toBeTruthy();
+  });
+
+  it('subtitle does not mention instant boot while it is not previewed', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<HypervDashboard />);
+
+    await screen.findByText('Hyper-V Backup');
+    expect(screen.getByText('Manage VMs, checkpoints, and restore-as-VM operations.')).toBeTruthy();
+    expect(screen.queryByText(/instant boot/i)).toBeNull();
+  });
+
+  it('subtitle mentions instant boot while it is previewed', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_instant_boot'] });
+    render(<HypervDashboard />);
+
+    await screen.findByText('Hyper-V Backup');
+    expect(screen.getByText('Manage VMs, checkpoints, restore-as-VM, and instant boot operations.')).toBeTruthy();
   });
 });

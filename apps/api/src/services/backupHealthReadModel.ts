@@ -24,9 +24,10 @@
  * proxy. Nothing here opens a system context.
  */
 
-import { and, eq, ilike, inArray, isNotNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import {
+  BACKUP_CRITICAL_AFTER_HOURS,
   deriveBackupHealth,
   saasWorkloadLabel,
   type BackupHealth,
@@ -277,6 +278,26 @@ function buildBreezeLeg(
       totalSize: latest.totalSize,
       errorsCount: latest.errorCount,
       hasJobs: sql<boolean>`(${latest.deviceId} is not null)`.as('hasJobs'),
+      // Newest REAL test restore (a simulated run proves nothing). Correlated
+      // on org_id + device_id so backup_verify_org_device_idx serves it.
+      lastTestRestoreAt: sql<Date | null>`(
+        select max(coalesce(bv.completed_at, bv.started_at))
+        from backup_verifications bv
+        where bv.org_id = ${devices.orgId}
+          and bv.device_id = ${devices.id}
+          and bv.verification_type = 'test_restore'
+          and coalesce(bv.details->>'simulated', 'false') <> 'true'
+      )`.as('lastTestRestoreAt'),
+      lastTestRestoreStatus: sql<string | null>`(
+        select bv.status
+        from backup_verifications bv
+        where bv.org_id = ${devices.orgId}
+          and bv.device_id = ${devices.id}
+          and bv.verification_type = 'test_restore'
+          and coalesce(bv.details->>'simulated', 'false') <> 'true'
+        order by coalesce(bv.completed_at, bv.started_at) desc nulls last
+        limit 1
+      )`.as('lastTestRestoreStatus'),
     })
     .from(devices)
     .innerJoin(organizations, eq(organizations.id, devices.orgId))
@@ -648,6 +669,8 @@ export async function getFirstPartyCoverageForDevices(
         totalSize: null,
         errorsCount: row.errorsCount,
         hasJobs: row.jobStatus != null,
+        lastTestRestoreAt: null,
+        lastTestRestoreStatus: null,
       },
       { now },
     );
@@ -663,6 +686,29 @@ export async function getFirstPartyCoverageForDevices(
 
 // ── attention items ────────────────────────────────────────────────────────
 
+/**
+ * Up to `opts.limit` critical provider rows for one org, for the dashboard's
+ * attention list.
+ *
+ * #12677: the cap has to apply to CRITICAL items, not to candidate rows. The
+ * old read took `limit * 4` unordered rows and classified them afterwards, so
+ * an org with more healthy rows than that could lose a failed device, depending
+ * on which rows Postgres happened to return. Now:
+ *   - SQL skips the one population it can prove is not critical: a completed
+ *     run whose last success is inside the critical window. It only narrows;
+ *     other non-critical rows (paused, unknown, ...) still come back, and every
+ *     row it keeps still goes through isConnectionStale + deriveBackupHealth,
+ *     which make the final call.
+ *   - The rest is read in id order, keyset-paged, until `opts.limit` critical
+ *     items are found or the rows run out.
+ *   - At most BACKUP_HEALTH_MAX_BATCHES pages per call, the same ceiling the
+ *     health-filtered list scan uses, so an org with thousands of paused or
+ *     stale rows cannot make one dashboard load walk the whole table. Reaching
+ *     it is logged with the org id; the caller still gets the items found.
+ *
+ * Tenant scoping is the org predicate (and, for a site-restricted caller, the
+ * device-id predicate) on every page, on the ambient RLS request transaction.
+ */
 export async function getProviderAttentionItems(
   orgId: string,
   opts: { allowedDeviceIds: string[] | null; limit: number; now?: Date },
@@ -679,7 +725,22 @@ export async function getProviderAttentionItems(
     );
   }
 
-  const rows = await db
+  const now = opts.now ?? new Date();
+  // deriveBackupHealth calls a completed row critical once its last success is
+  // >= BACKUP_CRITICAL_AFTER_HOURS old, so SQL keeps every row at or past that
+  // age. The extra millisecond covers Postgres microseconds that a JS Date
+  // truncates: a success 0.5 ms inside the window reads back as exactly 48 h
+  // old, which the classifier calls critical, so SQL must keep it too.
+  const recentSuccessCutoff = new Date(now.getTime() - BACKUP_CRITICAL_AFTER_HOURS * 3_600_000 + 1);
+  conditions.push(
+    or(
+      ne(backupProviderDevices.status, 'completed'),
+      isNull(backupProviderDevices.lastSuccessAt),
+      lt(backupProviderDevices.lastSuccessAt, recentSuccessCutoff),
+    ),
+  );
+
+  const readPage = (afterId: string | null) => db
     .select({
       id: backupProviderDevices.id,
       name: backupProviderDevices.vendorDeviceName,
@@ -699,37 +760,50 @@ export async function getProviderAttentionItems(
     .innerJoin(organizations, eq(organizations.id, backupProviderDevices.orgId))
     .leftJoin(backupProviderCustomers, eq(backupProviderCustomers.id, backupProviderDevices.customerId))
     .leftJoin(backupProviderConnections, eq(backupProviderConnections.id, backupProviderDevices.connectionId))
-    .where(and(...conditions))
-    .limit(opts.limit * 4);
+    .where(and(...conditions, afterId ? gt(backupProviderDevices.id, afterId) : undefined))
+    .orderBy(backupProviderDevices.id)
+    .limit(BACKUP_HEALTH_SCAN_BATCH);
 
-  const now = opts.now ?? new Date();
   const items: Array<{ id: string; title: string; description: string; severity: 'critical' }> = [];
-  for (const row of rows) {
-    const stale = isConnectionStale(
-      {
-        isActive: row.connectionIsActive,
-        lastSyncAt: row.connectionLastSyncAt,
-        syncIntervalMinutes: row.connectionSyncIntervalMinutes,
-      },
-      now,
-    );
-    const health = stale
-      ? 'unknown'
-      : deriveBackupHealth({ status: row.status, lastSuccessAt: row.lastSuccessAt, errorsCount: row.errorsCount, now }).health;
-    if (health !== 'critical') continue;
-    const saas = row.accountType === 'm365' || row.accountType === 'gws';
-    const customer = row.customerName ?? row.orgName;
-    const workload = saasWorkloadLabel(row.dataSources?.[0] ?? row.accountType);
-    items.push({
-      id: `provider:${row.id}`,
-      title: saas ? `${customer} — ${workload} backup needs attention` : `${row.name}: external backup needs attention`,
-      // D-11: the customer name is partner-axis, so it is null for an org
-      // token. The mapped org's name is the faithful stand-in — it IS the
-      // customer, spelled the way Breeze spells it.
-      description: saas ? `${customer} — ${workload} backup — ${row.status}` : `${row.name} (${customer}) — ${row.status}`,
-      severity: 'critical',
-    });
-    if (items.length >= opts.limit) break;
+  let afterId: string | null = null;
+  for (let batch = 0; batch < BACKUP_HEALTH_MAX_BATCHES; batch += 1) {
+    const rows = await readPage(afterId);
+    for (const row of rows) {
+      const stale = isConnectionStale(
+        {
+          isActive: row.connectionIsActive,
+          lastSyncAt: row.connectionLastSyncAt,
+          syncIntervalMinutes: row.connectionSyncIntervalMinutes,
+        },
+        now,
+      );
+      const health = stale
+        ? 'unknown'
+        : deriveBackupHealth({ status: row.status, lastSuccessAt: row.lastSuccessAt, errorsCount: row.errorsCount, now }).health;
+      if (health !== 'critical') continue;
+      const saas = row.accountType === 'm365' || row.accountType === 'gws';
+      const customer = row.customerName ?? row.orgName;
+      const workload = saasWorkloadLabel(row.dataSources?.[0] ?? row.accountType);
+      items.push({
+        id: `provider:${row.id}`,
+        title: saas ? `${customer} — ${workload} backup needs attention` : `${row.name}: external backup needs attention`,
+        // D-11: the customer name is partner-axis, so it is null for an org
+        // token. The mapped org's name is the faithful stand-in — it IS the
+        // customer, spelled the way Breeze spells it.
+        description: saas ? `${customer} — ${workload} backup — ${row.status}` : `${row.name} (${customer}) — ${row.status}`,
+        severity: 'critical',
+      });
+      if (items.length >= opts.limit) return items;
+    }
+    // A short page is the end of the rows.
+    if (rows.length < BACKUP_HEALTH_SCAN_BATCH) return items;
+    afterId = rows[rows.length - 1]!.id;
   }
+
+  // Logged so a partial attention list can be traced to its org. "May": a last
+  // full page can also be exactly the end of the rows.
+  console.warn(
+    `[backupHealthReadModel] provider attention scan for org ${orgId}${opts.allowedDeviceIds ? ' (site-restricted)' : ''} stopped after ${BACKUP_HEALTH_MAX_BATCHES} batches of ${BACKUP_HEALTH_SCAN_BATCH} rows with ${items.length} of ${opts.limit} items; later provider rows may not have been checked`,
+  );
   return items;
 }

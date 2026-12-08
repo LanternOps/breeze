@@ -170,9 +170,9 @@ export function createIngestJobRunner(deps: {
           // Never-drains guard: a batch that "processed" files without shrinking
           // the pending set, where every processed file errored, is wedged on
           // permanently-unclassifiable rows (their enrichment row stays
-          // model=NULL, so they never leave the pending predicate). Skipping the
-          // phase keeps the job moving; those files stay re-enrichable by the
-          // legacy admin loop, by design. We compare the fresh batch against
+          // model=NULL, so they stay pending until MAX_CLASSIFY_ATTEMPTS failures,
+          // after which they leave the pending predicate). Skipping the
+          // phase keeps the job moving. We compare the fresh batch against
           // BOTH baselines — the in-advance one (consecutive batches this call)
           // and the persisted one (across advance() calls) — so single-batch
           // budgets still trip the guard instead of re-burning LLM calls.

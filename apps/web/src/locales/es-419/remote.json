@@ -53,6 +53,7 @@
       "providerUnavailable": "Esa herramienta remota ya no está disponible para este dispositivo. Actualiza la página e inténtalo de nuevo."
     },
     "fallback": {
+      "linuxLimitation": "El visor para Linux todavía no puede abrir un escritorio remoto en un dispositivo cuyo agente se ejecuta como servicio, lo que incluye todos los dispositivos con Windows.",
       "linuxFirstRun": "En Linux, haz que el archivo descargado sea ejecutable (chmod +x) y ábrelo una vez. Eso registra el visor y, a partir de entonces, las sesiones se abren automáticamente.",
       "linuxFuse": "Si se cierra sin abrir ninguna ventana, necesita FUSE 2: instala libfuse2t64 (Debian 13 / Ubuntu 24.04+) o libfuse2 en versiones anteriores, o ejecútalo con --appimage-extract-and-run.",
       "title": "¿No se abrió el visor?",
@@ -108,7 +109,7 @@
       "remoteAccessPermission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador que lo agregue a tu rol.",
       "unsupportedOs": "macOS bloquea la entrada remota de teclado y mouse en la ventana de inicio de sesión, por lo que Escritorio remoto no puede controlar esta Mac allí. Habilite VNC Relay en la política de configuración del dispositivo para conectarse en la pantalla de inicio de sesión.",
       "virtualDisplay": "No hay ninguna pantalla capturable disponible para esta Mac. Habilite el relé VNC para conectarse a través de macOS Screen Sharing.",
-      "waylandUnsupported": "Este es un escritorio Wayland — el escritorio remoto requiere un agente más reciente",
+      "waylandUnsupported": "El escritorio remoto aún no es compatible con las sesiones de Wayland",
       "x11AuthFailed": "No se pudo autenticar en el servidor de pantalla (autoridad X)",
       "x11ConnectFailed": "No se pudo conectar al servidor de pantalla de este dispositivo"
     },
@@ -642,7 +643,9 @@
     "agentRestartConfirm": "Reiniciar el agente de Breeze desconectará brevemente este dispositivo de Breeze. ¿Continuar?",
     "agentStopBlocked": "El agente de Breeze no se puede detener desde aquí: hacerlo cortaría la administración remota de este dispositivo.",
     "allStatus": "Todo el estado",
+    "cannotStartMasked": "Las unidades enmascaradas no se pueden iniciar. Primero quite el enmascaramiento de la unidad en el dispositivo.",
     "cannotStopAgent": "No se puede detener al agente",
+    "cannotStopWatchdog": "El watchdog de Breeze no se puede detener. Use Reiniciar en su lugar.",
     "changeStartupType": "Cambiar tipo de inicio",
     "confirmAction": "Confirmar acción",
     "dependencies": "Dependencias",
@@ -669,8 +672,6 @@
     "stopService": "Detener servicio",
     "summary": "{{shown}} de los servicios {{total}} en {{device}}",
     "title": "Servicios",
-    "windowsOnlyDescription": "El Administrador de servicios solo está disponible para dispositivos Windows. {{device}} está ejecutando {{os}}.",
-    "windowsOnlyTitle": "Solo Windows",
     "monitorThis": "Monitorear esto"
   },
   "sessionHistory": {
