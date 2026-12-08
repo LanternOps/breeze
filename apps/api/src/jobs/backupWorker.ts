@@ -345,6 +345,12 @@ async function createDueScheduledBackupJobs(
           : {}),
       });
 
+      if (result?.skippedFor) {
+        // #13538: recorded on the skipped occurrence's row; logged here too.
+        console.warn(
+          `[BackupWorker] Scheduled backup for device ${entry.deviceId} (org ${orgId}, link ${entry.featureLinkId}) skipped: job ${result.skippedFor.id} of the same selection is still ${result.skippedFor.status}`
+        );
+      }
       if (result?.created) {
         createdAny = true;
         due.push({
