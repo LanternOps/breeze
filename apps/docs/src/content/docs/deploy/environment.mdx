@@ -192,6 +192,7 @@ deployment env vars.
 | `SMTP_TIMEOUT_MS` | `30000` | How long an outbound SMTP send may take before it is abandoned. Applies to **all** outbound mail. Without a bound, a wedged mail host can hold a send open for nodemailer's ten-minute default |
 | `MAILGUN_TIMEOUT_MS` | `120000` | The same bound for the Mailgun HTTP transport |
 | `EMAIL_SUPPORT_ADDRESS` | — | Support address printed in system emails that do not carry one of their own. Unset leaves it out. |
+| `EMAIL_REPLY_TO` | — | Reply-To for platform emails that do not set one of their own. Set it when the `EMAIL_FROM` domain cannot receive mail, or every reply bounces. One plain address, such as `support@example.com`. An invalid value logs a warning at startup and is ignored. Emails that set their own Reply-To keep it: ticket notifications still reply to the ticket inbox, and mail from a partner's own sending domain is never given this address. Unset sends no Reply-To. |
 
 Sending customer-facing mail from a partner's own domain, rather than from
 `EMAIL_FROM`, is set up separately — see [Custom sender

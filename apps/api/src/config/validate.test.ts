@@ -4803,3 +4803,40 @@ describe('INTERNAL_SERVICE_CIDRS validation (#9700)', () => {
     });
   });
 });
+
+// #3363: EMAIL_REPLY_TO is checked at boot, but never refuses it. A bad value is
+// ignored by the mail service, so the boot warning is the operator's one signal.
+describe('EMAIL_REPLY_TO (#3363)', () => {
+  const replyToWarnings = (spy: { mock: { calls: unknown[][] } }): string[] =>
+    spy.mock.calls
+      .flat()
+      .filter((m): m is string => typeof m === 'string' && m.includes('EMAIL_REPLY_TO'));
+
+  it('is declared in the env schema', () => {
+    expect(ENV_SCHEMA_KEYS).toContain('EMAIL_REPLY_TO');
+  });
+
+  it.each(['', 'support@example.com'])('boots with no warning for %j', (value) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, EMAIL_REPLY_TO: value }, () => {
+      expect(() => validateConfig()).not.toThrow();
+      expect(replyToWarnings(warnSpy)).toHaveLength(0);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it.each(['not-an-email', 'support@example.com, other@example.com', 'Support <support@example.com>'])(
+    'boots, and warns once without echoing the value, for %j',
+    (value) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, EMAIL_REPLY_TO: value }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = replyToWarnings(warnSpy);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('ignored');
+        expect(w[0]).not.toContain(value);
+      });
+      warnSpy.mockRestore();
+    },
+  );
+});

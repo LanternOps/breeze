@@ -11,6 +11,7 @@ import { validateM365CommunicationsRuntimeConfigAtBoot } from '../services/m365C
 import { getPortalEntraConfig } from './portalEntra';
 import { getPortalGoogleConfig } from './portalGoogle';
 import { warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
+import { parseEmailReplyTo } from '../services/emailReplyTo';
 import {
   OFFICIAL_RELEASE_REPOSITORY,
   RELEASE_SOURCE_REPOSITORY_SHAPE,
@@ -1158,6 +1159,14 @@ const envObjectSchema = z
     SMTP_HOST: z.string().optional(),
     MAILGUN_API_KEY: z.string().optional(),
     MAILGUN_DOMAIN: z.string().optional(),
+    // #3363: read by the mail service through services/emailReplyTo.ts, which
+    // ignores a malformed value. Declared so collectWarnings() reports such a
+    // value once at boot; never boot-refused (a reply address is not worth
+    // stopping password-reset mail over).
+    EMAIL_REPLY_TO: z
+      .string()
+      .optional()
+      .describe('Reply-To for platform emails whose sender sets none. One plain address; unset sends no Reply-To.'),
 
     // -- Partner sending domains (spec 2026-09-17) ---------------------------
     // ALL optional, and none is ever required by an upgrade. Declared as plain
@@ -3220,6 +3229,16 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
         message: 'is on but MCP_STATELESS_ENABLED is off, so the MCP Tasks extension stays inactive (no task handles, nothing advertised). Turn MCP_STATELESS_ENABLED on with it.',
       });
     }
+  }
+
+  // #3363: the mail service ignores a malformed EMAIL_REPLY_TO rather than
+  // stop sending, so this is the one place an operator hears about it. The
+  // value is not echoed: it is operator input and could be anything pasted.
+  if (parseEmailReplyTo(env.EMAIL_REPLY_TO).kind === 'invalid') {
+    warnings.push({
+      key: 'EMAIL_REPLY_TO',
+      message: 'is not a single plain email address (like support@example.com), so it is ignored and platform emails go out with no Reply-To. Remove any display name, angle brackets or second address.',
+    });
   }
 
   // Production: FORCE_HTTPS should be true

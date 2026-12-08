@@ -43,6 +43,7 @@ function resetEmailEnv() {
   delete process.env.MAILGUN_FROM;
   delete process.env.SMTP_TIMEOUT_MS;
   delete process.env.MAILGUN_TIMEOUT_MS;
+  delete process.env.EMAIL_REPLY_TO;
 }
 
 describe('email service', () => {
@@ -679,6 +680,122 @@ describe('email transport deadlines (#3905)', () => {
  * transport is production code, which is what makes the failure-semantics
  * assertions below worth having.
  */
+describe('email service — default Reply-To (EMAIL_REPLY_TO, #3363)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env = { ...originalEnv };
+    resetEmailEnv();
+    resendSendMock.mockResolvedValue({ id: 'resend-1' });
+    smtpSendMailMock.mockResolvedValue({ messageId: 'smtp-1' });
+    createTransportMock.mockReturnValue({ sendMail: smtpSendMailMock });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: vi.fn().mockResolvedValue('ok') });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  const MSG = { to: 'user@example.com', subject: 'Receipt', html: '<p>paid</p>', purpose: 'ops.alert' } as const;
+
+  function useResend() {
+    process.env.EMAIL_PROVIDER = 'resend';
+    process.env.RESEND_API_KEY = 're_test_123';
+    process.env.EMAIL_FROM = 'noreply@send-only.example.com';
+  }
+
+  async function service() {
+    const { getEmailService } = await import('./email');
+    return getEmailService()!;
+  }
+
+  it('applies the default on a platform send when the call site gives none (Resend)', async () => {
+    useResend();
+    process.env.EMAIL_REPLY_TO = 'support@example.com';
+    await (await service()).sendEmail(MSG);
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBe('support@example.com');
+  });
+
+  it('applies the default on SMTP', async () => {
+    process.env.EMAIL_PROVIDER = 'smtp';
+    process.env.SMTP_HOST = 'smtp.example.com';
+    process.env.SMTP_FROM = 'noreply@send-only.example.com';
+    process.env.EMAIL_REPLY_TO = 'support@example.com';
+    await (await service()).sendEmail(MSG);
+    expect(smtpSendMailMock.mock.calls[0]![0].replyTo).toBe('support@example.com');
+  });
+
+  it('applies the default on Mailgun', async () => {
+    process.env.EMAIL_PROVIDER = 'mailgun';
+    process.env.MAILGUN_API_KEY = 'mg-key-123';
+    process.env.MAILGUN_DOMAIN = 'mg.example.com';
+    process.env.MAILGUN_FROM = 'noreply@send-only.example.com';
+    process.env.EMAIL_REPLY_TO = 'support@example.com';
+    await (await service()).sendEmail(MSG);
+    const body = new URLSearchParams(String(fetchMock.mock.calls[0]![1]?.body ?? ''));
+    expect(body.getAll('h:Reply-To')).toEqual(['support@example.com']);
+  });
+
+  it('trims surrounding whitespace from the configured value', async () => {
+    useResend();
+    process.env.EMAIL_REPLY_TO = '  support@example.com  ';
+    await (await service()).sendEmail(MSG);
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBe('support@example.com');
+  });
+
+  it("the call site's Reply-To wins over the default", async () => {
+    useResend();
+    process.env.EMAIL_REPLY_TO = 'support@example.com';
+    await (await service()).sendEmail({ ...MSG, replyTo: 'billing-desk@example.com' });
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBe('billing-desk@example.com');
+  });
+
+  it("the ticket lane's per-partner Reply-To is unchanged by the default", async () => {
+    // ticketNotifyWorker sets replyTo to the partner's inbound ticket address
+    // so a customer's reply threads back into the ticket; the platform default
+    // must never displace it. partnerId null keeps this on the platform lane
+    // (the partner lane's own precedence is covered in its block below).
+    useResend();
+    process.env.EMAIL_REPLY_TO = 'support@example.com';
+    await (await service()).sendEmail({
+      ...MSG,
+      purpose: 'ticket.customer_notification',
+      trigger: 'internal',
+      partnerId: null,
+      partnerName: 'Acme MSP',
+      replyTo: 'acme@tickets.example.test',
+    });
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBe('acme@tickets.example.test');
+  });
+
+  it("unset means no Reply-To at all (today's behaviour)", async () => {
+    useResend();
+    await (await service()).sendEmail(MSG);
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBeUndefined();
+  });
+
+  it('blank means no Reply-To (compose maps an unset var as "")', async () => {
+    useResend();
+    process.env.EMAIL_REPLY_TO = '   ';
+    await (await service()).sendEmail(MSG);
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBeUndefined();
+  });
+
+  it.each([
+    'not-an-email',
+    'support@example.com, other@example.com',
+    'Support <support@example.com>',
+    'support@',
+  ])('an invalid value (%s) is ignored: the send still goes out, with no Reply-To', async (bad) => {
+    useResend();
+    process.env.EMAIL_REPLY_TO = bad;
+    const svc = await service();
+    expect(svc).not.toBeNull();
+    await expect(svc.sendEmail(MSG)).resolves.toBeUndefined();
+    expect(resendSendMock).toHaveBeenCalledTimes(1);
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBeUndefined();
+  });
+});
+
 describe('email service — the partner lane (spec §8.3, §8.4)', () => {
   const laneSend = vi.fn();
   const lookup = vi.fn();
@@ -755,6 +872,30 @@ describe('email service — the partner lane (spec §8.3, §8.4)', () => {
     lookup.mockResolvedValue({ ...IDENTITY, replyTo: null });
     await svc.sendEmail({ ...BASE, purpose: 'invoice.sent', trigger: 'internal', partnerId: PARTNER });
     expect(laneSend.mock.calls[0]![0].replyTo).toBeUndefined();
+  });
+
+  it('EMAIL_REPLY_TO never reaches the partner lane: the identity value wins, and none stays none', async () => {
+    // The partner lane sends from the partner's own domain. The platform's
+    // default reply address would route the partner's customers' replies to
+    // the platform operator instead of the partner.
+    process.env.EMAIL_REPLY_TO = 'support@example.com';
+    const svc = await service();
+    await svc.sendEmail({ ...BASE, purpose: 'invoice.sent', trigger: 'internal', partnerId: PARTNER });
+    expect(laneSend.mock.calls[0]![0].replyTo).toBe('help@acme.test');
+
+    laneSend.mockClear();
+    lookup.mockResolvedValue({ ...IDENTITY, replyTo: null });
+    await svc.sendEmail({ ...BASE, purpose: 'invoice.sent', trigger: 'internal', partnerId: PARTNER });
+    expect(laneSend.mock.calls[0]![0].replyTo).toBeUndefined();
+  });
+
+  it('the platform-lane fallback applies EMAIL_REPLY_TO when the call site gives none', async () => {
+    process.env.EMAIL_REPLY_TO = 'support@example.com';
+    const { PartnerLaneSendFailure } = await import('./emailDomains/provider');
+    laneSend.mockRejectedValue(new PartnerLaneSendFailure({ kind: 'domain_unusable' }));
+    await (await service()).sendEmail({ ...BASE, purpose: 'invoice.sent', trigger: 'internal', partnerId: PARTNER });
+    // Not help@acme.test: that identity's domain is the one that just refused us.
+    expect(resendSendMock.mock.calls[0]![0].replyTo).toBe('support@example.com');
   });
 
   it('a platform purpose never reaches the partner lane, whatever the registry says', async () => {
