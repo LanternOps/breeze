@@ -29,6 +29,7 @@ import { staleAgentCredentialRejection, terminalAgentAuthRejection } from './age
 
 export { staleAgentCredentialRejection };
 import { bufferAgentRequestBody } from './agentRequestBody';
+import { agentOrgDbContext } from './agentOrgDbContext';
 import {
   AGENT_ORG_RATE_WINDOW_SECONDS,
   computeReservedIngestLimit,
@@ -396,6 +397,35 @@ export async function suspendAgentToken(
 }
 
 /**
+ * #13612 — the agent report routes (inventory, state and posture uploads).
+ * Each opens ONE short org-scoped context of its own (agentOrgDbContext) around
+ * its database work only: body parsing and validation run before it, and
+ * event publishing, audit writes and the response after it commits. Under the
+ * request-long wrap each upload held a pooled connection idle-in-transaction
+ * across all of that (#13031). Unlike the routes that were already
+ * self-managed, these keep the #8839 body buffer: the middleware still reads
+ * the whole body under its receive deadlines before the handler runs.
+ *
+ * Merged into SELF_MANAGED_DB_CONTEXT_ACTIONS /
+ * SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS below, so the same absolute
+ * anchoring applies.
+ */
+const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
+  'process-sample',
+  'sessions',
+  'software',
+  'disks',
+  'network',
+  'connections',
+  'config-state',
+  'registry-state',
+]);
+const SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
+  ['security', 'status'],
+  ['management', 'posture'],
+];
+
+/**
  * Action segment of the CORE `/api/v1/agents/<agentId>/<action>` routes that
  * open their own withDbAccessContext around their DB work instead of relying
  * on the request-long wrap in agentAuthMiddleware. Matched through
@@ -446,7 +476,7 @@ export async function suspendAgentToken(
  * context for the device read + insert and runs the Redis work after it has
  * been released (see routes/agents/heartbeat.ts).
  */
-const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
+export const SELF_MANAGED_DB_CONTEXT_ACTIONS: ReadonlySet<string> = new Set([
   'assist-credentials',
   'heartbeat',
   'reliability',
@@ -467,6 +497,7 @@ const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
   // its own system transactions (routes/agents/rebind.ts); none of that may
   // run inside a request-long org transaction (#1105).
   'rebind',
+  ...SELF_MANAGED_REPORT_ACTIONS,
 ]);
 
 /**
@@ -480,7 +511,7 @@ const SELF_MANAGED_DB_CONTEXT_ACTIONS = new Set([
  * the request-long wrap, the same #1105 shape as elevation-requests. The
  * handler now opens its own org-scoped context after the limiter decides.
  */
-const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
+export const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
   ['assist-credentials', 'revoke'],
   ['pam', 'reconciliation-bindings'],
   // #9517: the elevation-unable report runs its per-device rate limit (a Redis
@@ -506,6 +537,7 @@ const SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [strin
   // Redis round-trip may run inside the request-long wrap (#1105).
   ['attestation', 'challenge'],
   ['attestation', 'complete'],
+  ...SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS,
 ];
 
 /**
@@ -1166,10 +1198,10 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     orgId: device.orgId,
     siteId: device.siteId,
     installIncarnation: device.installIncarnation,
-    // #4673 W02 — surfaced here (not just baked into the wrap below) because
-    // the three SELF_MANAGED_DB_CONTEXT_ACTIONS routes skip that wrap and
-    // hand-build their own org context; they read this to populate
-    // `currentPartnerId` themselves.
+    // #4673 W02 — surfaced here because the self-managed routes skip the
+    // request-long wrap below and open their own org context; they read this
+    // to populate `currentPartnerId` (the report routes through
+    // agentOrgDbContext, the same builder the wrap uses).
     partnerId: device.partnerId,
     role: match.role,
     // The exact hash that authenticated this request (current token). For a
@@ -1207,9 +1239,9 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // depends on the ambient context), but it is the same shape as the real hole
   // fixed above, and the failure mode is the worse direction: a handler that
   // ASSUMED the ambient context would run contextless, which under RLS means a
-  // silent zero-row read rather than an error. Now only the three core routes
-  // that genuinely self-manage their context opt out; everything else,
-  // extension routes included, keeps the wrap.
+  // silent zero-row read rather than an error. Now only the core routes listed
+  // in SELF_MANAGED_DB_CONTEXT_ACTIONS / SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS
+  // opt out; everything else, extension routes included, keeps the wrap.
   //
   // #6260 — the two-segment counterpart. Same ABSOLUTE anchoring: exact
   // length AND both segments must match, so a crafted extension tail
@@ -1230,15 +1262,24 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // no database access (routes/agents/commands.ts answerRowlessCommandResult),
   // so it needs no request-long transaction — otherwise one BEGIN/COMMIT per
   // proxied request from an older agent.
-  if (
-    (
-      isCoreAgentPath(pathSegments, agentId, CORE_AGENT_ACTION_INDEX + 1)
-      && SELF_MANAGED_DB_CONTEXT_ACTIONS.has(pathSegments[CORE_AGENT_ACTION_INDEX] ?? '')
-    )
+  const isSelfManagedSingleSegmentAction = isCoreAgentPath(pathSegments, agentId, CORE_AGENT_ACTION_INDEX + 1)
+    && SELF_MANAGED_DB_CONTEXT_ACTIONS.has(pathSegments[CORE_AGENT_ACTION_INDEX] ?? '');
+  const isSelfManaged = isSelfManagedSingleSegmentAction
     || isSelfManagedTwoSegmentAction
     || isStorageSessionPath
-    || isTunnelResultPath
-  ) {
+    || isTunnelResultPath;
+  // #13612 — the report routes are self-managed but keep the #8839 body
+  // buffer below (see SELF_MANAGED_REPORT_ACTIONS).
+  const isSelfManagedReportAction = (
+    isSelfManagedSingleSegmentAction
+    && SELF_MANAGED_REPORT_ACTIONS.has(pathSegments[CORE_AGENT_ACTION_INDEX] ?? '')
+  ) || SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS.some(
+    ([segment0, segment1]) =>
+      isCoreAgentPath(pathSegments, agentId, CORE_AGENT_ACTION_INDEX + 2)
+      && pathSegments[CORE_AGENT_ACTION_INDEX] === segment0
+      && pathSegments[CORE_AGENT_ACTION_INDEX + 1] === segment1,
+  );
+  if (isSelfManaged && !isSelfManagedReportAction) {
     await next();
     return;
   }
@@ -1249,42 +1290,21 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
   // a pooled connection idle-in-transaction for as long as a stalled upload
   // took to arrive — one tenant's misbehaving proxy drained the whole pool for
   // everyone (2026-10-15). The auth SELECT above stays first: it is short and
-  // rejects unauthenticated uploads before any body is read. Self-managed and
-  // storage-session routes (returned above) read their own bodies, unbuffered.
+  // rejects unauthenticated uploads before any body is read. The self-managed
+  // report routes (#13612) are buffered here too, so they keep the same
+  // receive deadlines; every other self-managed and storage-session route
+  // (returned above) reads its own body, unbuffered.
   const bodyRefusal = await bufferAgentRequestBody(c, { agentId: device.agentId, orgId: device.orgId });
   if (bodyRefusal) return bodyRefusal;
 
+  if (isSelfManaged) {
+    // A report route: its handler opens its own short org context.
+    await next();
+    return;
+  }
+
   await withDbAccessContext(
-    {
-      scope: 'organization',
-      orgId: device.orgId,
-      accessibleOrgIds: [device.orgId],
-      // Agents have no partner-AXIS access: this array gates
-      // `breeze_has_partner_access`, which admits WRITES to partner-owned rows.
-      // It stays empty. `currentPartnerId` below is a strictly separate,
-      // read-only axis — do not merge the two.
-      accessiblePartnerIds: [],
-      // #4673 W02 — the device org's owning MSP, from the `organizations` join
-      // in the auth select above. Feeds the `breeze.current_partner_id` GUC,
-      // which Wave 1's SELECT-ONLY branches
-      // (`org_id IS NULL AND partner_id = breeze_current_partner_id()`) read
-      // across the configuration-policy chain, plus the pre-existing catalog /
-      // cis_baselines / tenant_variables branches.
-      //
-      // This lets an agent SEE its own MSP's partner-wide config directly. Wave
-      // 3 then deleted the nested system-context escapes on the agent paths
-      // that used to compensate, so this field is now LOAD-BEARING: drop it and
-      // partner-wide event-log / monitoring / PAM / patch-source / CIS config
-      // silently stops reaching agents, with no error. Because every consuming
-      // policy is FOR SELECT, it grants no write targeting: a foreign partner's
-      // rows stay invisible, and UPDATE/DELETE still see only the org-owned
-      // rows they saw before.
-      //
-      // A parked device receives no configuration at all, so it does not get
-      // this read axis either: its allowed wrapped routes (token rotation,
-      // uninstall-intent) touch only its own device row.
-      currentPartnerId: isPreAssignment ? null : device.partnerId
-    },
+    agentOrgDbContext({ orgId: device.orgId, partnerId: device.partnerId, isPreAssignment }),
     async () => {
       await next();
     }
