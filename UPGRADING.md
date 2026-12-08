@@ -13,7 +13,7 @@ a new `valkey_data` volume. Let the job queues drain first: queued jobs and
 retries are not carried over. Recurring jobs are registered when the API
 starts, so restart the API and any worker containers if your upgrade did not
 recreate them. The old `redis_data` volume is left in place for a rollback.
-Steps and rollback: [Redis to Valkey](apps/docs/src/content/docs/deploy/upgrades.mdx).
+Steps and rollback: [Redis to Valkey](apps/docs/src/content/docs/deploy/upgrades.mdx#redis-to-valkey).
 
 Developers: set `REDIS_IMAGE_REF=valkey/valkey:9-alpine` in your root `.env`,
 or `pnpm dev` and `pnpm wt-stack up` stop at the message above.
