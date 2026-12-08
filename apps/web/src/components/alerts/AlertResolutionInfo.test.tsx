@@ -26,4 +26,12 @@ describe('AlertResolutionInfo (#13577)', () => {
     const { container } = render(<AlertResolutionInfo resolvedBy="u" resolutionReason="manual" />);
     expect(container.textContent).toBe('');
   });
+
+  it('does not say Automatically when a user resolved it, or for a manual resolve with no user', () => {
+    const { container, rerender } = render(<AlertResolutionInfo resolvedBy="user-uuid-1" resolutionReason="expired" />);
+    expect(container.textContent).not.toContain('Automatically');
+    expect(container.textContent).not.toContain('user-uuid-1');
+    rerender(<AlertResolutionInfo resolutionReason="manual" resolutionNote="By integration" />);
+    expect(container.textContent).toBe('By integration');
+  });
 });
