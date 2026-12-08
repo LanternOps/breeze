@@ -106,6 +106,19 @@ describe('TicketComposerZone AI reply card', () => {
     expect(screen.getByTestId('ticket-ai-draft-reply-send')).toBeEnabled();
   });
 
+  it('after a successful approval (canSendAsAi now false) shows Approved, not the notApprover line', () => {
+    renderZone(draftWith({ ...reviewState, canSendAsAi: false }), { aiSendOutcome: { 'draft-1': { kind: 'pending' } } });
+    expect(screen.getByText('Approved. The reply will appear in a moment.')).toBeInTheDocument();
+    expect(screen.queryByText("You can't approve this reply. Use Send as me.")).toBeNull();
+  });
+
+  it('a viewer who can approve sees neither line and the button is offered', () => {
+    renderZone(draftWith(reviewState));
+    expect(screen.queryByText("You can't approve this reply. Use Send as me.")).toBeNull();
+    expect(screen.queryByText('Approved. The reply will appear in a moment.')).toBeNull();
+    expect(screen.getByTestId('ticket-ai-draft-reply-send-as-ai')).toBeEnabled();
+  });
+
   it('shows the held reason from replyState.lastHold', () => {
     renderZone(draftWith({ ...reviewState, lastHold: 'reply_sensitive_topic' }));
     const hold = screen.getByTestId('ticket-ai-draft-reply-hold');
