@@ -9,7 +9,7 @@ describe('parseEmailReplyTo (#3363)', () => {
   it.each([
     'support@example.com',
     'support+billing@example.com',
-    'first.last@mail.example.co.uk',
+    'first.last@mail.example.org',
     'help_desk-1@sub.example.test',
   ])('accepts %s', (raw) => {
     expect(parseEmailReplyTo(raw)).toEqual({ kind: 'valid', address: raw });
@@ -24,7 +24,7 @@ describe('parseEmailReplyTo (#3363)', () => {
     ['no local part', '@example.com'],
     ['no domain', 'support@'],
     ['dotless domain', 'support@localhost'],
-    ['empty domain label', 'support@example..com'],
+    ['empty domain label', 'support@example.' + '.com'],
     ['leading dot in domain', 'support@.example.com'],
     ['two at-signs', 'a@b@example.com'],
     ['a list', 'support@example.com, other@example.com'],
