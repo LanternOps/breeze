@@ -18,6 +18,8 @@ vi.mock('@/lib/permissions', () => ({
 vi.mock('@/lib/authScope', () => ({
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: viewer.scope, orgId: null, partnerId: null } }),
 }));
+const wispServer = vi.hoisted(() => ({ state: 'on' as 'loading' | 'on' | 'off' | 'error' }));
+vi.mock('@/lib/wispVisibility', () => ({ useWispServerState: () => wispServer.state }));
 const mint = vi.hoisted(() => ({ mintStepUpGrant: vi.fn() }));
 vi.mock('@/lib/mfaStepUp', async (importOriginal) => ({ ...(await importOriginal<object>()), mintStepUpGrant: mint.mintStepUpGrant }));
 
@@ -66,6 +68,7 @@ beforeEach(() => {
   org.currentOrgId = ORG;
   viewer.canWrite = true;
   viewer.scope = 'organization';
+  wispServer.state = 'on';
   let page = 0;
   route = {
     report: () => json(200, { data: report() }),
@@ -116,6 +119,18 @@ const fillAndConfirm = async (reason = '  Checked the spooler logs  ', code = '1
 };
 
 describe('WispTrustSection: the report', () => {
+  it('does not ask for grants when the server has Wisp off, and still reads the report (#13579)', async () => {
+    wispServer.state = 'off';
+    await mount();
+    expect(gets('/wisp/grants')).toHaveLength(0);
+    expect(gets('/ai/agents/wisp-trust?')).toHaveLength(1);
+  });
+
+  it('asks for grants when the server has Wisp on', async () => {
+    await mount();
+    expect(gets('/wisp/grants').length).toBeGreaterThan(0);
+  });
+
   it('asks for a single organization when none is chosen, and reads nothing', async () => {
     org.currentOrgId = null;
     render(<WispTrustSection window={30} />);

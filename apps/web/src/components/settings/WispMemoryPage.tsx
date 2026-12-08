@@ -12,6 +12,7 @@ import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { asList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
+import { useWispServerState } from '@/lib/wispVisibility';
 
 type TabId = 'mine' | 'org' | 'partner' | 'users';
 type UserOption = { id: string; name?: string; email?: string };
@@ -36,6 +37,10 @@ const parseHashTab = (hash: string): TabId | undefined => {
  */
 export default function WispMemoryPage() {
   const { t } = useTranslation('settings');
+  const { t: tCommon } = useTranslation('common');
+  // Wisp routes answer 404 where Wisp is off: say so instead of "Failed to load".
+  // `error` (no usable answer) falls through to the normal read, which reports its own failure.
+  const wispState = useWispServerState();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
   const organizations = useOrgStore((s) => s.organizations);
   // UX only; the API re-checks. Undecodable token ⇒ treat as partner (server decides).
@@ -98,6 +103,10 @@ export default function WispMemoryPage() {
   }, [activeTab, orgId, userId]);
 
   const load = useCallback(async () => {
+    if (wispState === 'loading' || wispState === 'off') {
+      if (wispState === 'off') setLoading(false);
+      return;
+    }
     if (!listUrl) {
       setBlocks([]);
       setLoading(false);
@@ -120,7 +129,7 @@ export default function WispMemoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [listUrl]);
+  }, [listUrl, wispState]);
 
   useEffect(() => {
     void load();
@@ -160,6 +169,19 @@ export default function WispMemoryPage() {
     }
     useAiStore.getState().open();
   };
+
+  if (wispState === 'off') {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">{t('wispMemory.title')}</h1>
+        </div>
+        <p data-testid="wisp-memory-unavailable" className="rounded-lg border p-6 text-sm text-muted-foreground">
+          {tCommon('nav.wispLockedServer')}
+        </p>
+      </div>
+    );
+  }
 
   const selectClass = 'h-9 rounded-md border bg-background px-3 text-sm';
 
