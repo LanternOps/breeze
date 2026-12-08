@@ -39,6 +39,31 @@ func allocatedRanges(t *testing.T, path string) []holeRange {
 	return out[:returned/uint32(unsafe.Sizeof(out[0]))]
 }
 
+var procGetDiskFreeSpaceW = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetDiskFreeSpaceW")
+
+// allocationUnit is the granularity at which a restored file's holes can be
+// released on path's volume (#13574): the volume's cluster size, but never
+// less than sparseChunk, because the restore plans its holes in chunk-aligned
+// units and a file system cannot release a fraction of a cluster.
+func allocationUnit(t *testing.T, path string) int64 {
+	t.Helper()
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatalf("encode %s: %v", path, err)
+	}
+	root := make([]uint16, windows.MAX_PATH+1)
+	if err := windows.GetVolumePathName(p, &root[0], uint32(len(root))); err != nil {
+		t.Fatalf("GetVolumePathName(%s): %v", path, err)
+	}
+	var sectorsPerCluster, bytesPerSector, freeClusters, totalClusters uint32
+	if r, _, callErr := procGetDiskFreeSpaceW.Call(uintptr(unsafe.Pointer(&root[0])),
+		uintptr(unsafe.Pointer(&sectorsPerCluster)), uintptr(unsafe.Pointer(&bytesPerSector)),
+		uintptr(unsafe.Pointer(&freeClusters)), uintptr(unsafe.Pointer(&totalClusters))); r == 0 {
+		t.Fatalf("GetDiskFreeSpaceW(%s): %v", windows.UTF16ToString(root), callErr)
+	}
+	return max(int64(sparseChunk), int64(sectorsPerCluster)*int64(bytesPerSector))
+}
+
 func overlaps(a, b holeRange) bool {
 	return a.Offset < b.Offset+b.Length && b.Offset < a.Offset+a.Length
 }
@@ -82,20 +107,8 @@ func assertHoles(t *testing.T, path string, want []byte, holes []holeRange) {
 		t.Fatalf("restored file is not sparse")
 	}
 	allocated := allocatedRanges(t, path)
-	for _, a := range allocated {
-		for _, h := range holes {
-			// Only whole 64 KiB units can be released; a trailing partial
-			// unit may legitimately stay allocated.
-			whole := holeRange{Offset: h.Offset, Length: h.Length / sparseChunk * sparseChunk}
-			if whole.Length > 0 && overlaps(a, whole) {
-				t.Errorf("allocated range %v overlaps source hole %v (allocated=%v)", a, whole, allocated)
-			}
-		}
-	}
-	// The data chunks must still be allocated — a restore that released
-	// everything would pass the overlap check above vacuously.
-	if len(allocated) == 0 {
-		t.Fatalf("no allocated ranges at all; the data chunks were lost")
+	for _, problem := range sparseLayoutProblems(int64(len(want)), holes, allocated, allocationUnit(t, path)) {
+		t.Errorf("%s (allocated=%v)", problem, allocated)
 	}
 }
 
