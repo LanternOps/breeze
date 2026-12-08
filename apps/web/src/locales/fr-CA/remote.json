@@ -109,7 +109,7 @@
       "remoteAccessPermission": "Le bureau à distance requiert l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur de l’ajouter à votre rôle.",
       "unsupportedOs": "macOS bloque la saisie clavier et souris à distance dans la fenêtre de connexion : le Bureau à distance ne peut donc pas contrôler ce Mac à cet endroit. Activez le relais VNC dans la politique de configuration de l’appareil pour vous connecter à l’écran de connexion.",
       "virtualDisplay": "Aucun écran pouvant être capturé n’est disponible sur ce Mac. Activez le relais VNC pour vous connecter au moyen du partage d’écran macOS.",
-      "waylandUnsupported": "Il s’agit d’un bureau Wayland — le bureau à distance nécessite un agent plus récent",
+      "waylandUnsupported": "Le bureau à distance n’est pas encore pris en charge sur les sessions Wayland",
       "x11AuthFailed": "Impossible de s’authentifier auprès du serveur d’affichage (autorité X)",
       "x11ConnectFailed": "Impossible de se connecter au serveur d’affichage de cet appareil"
     },
