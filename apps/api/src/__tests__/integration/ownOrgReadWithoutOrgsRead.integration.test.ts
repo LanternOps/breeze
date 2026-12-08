@@ -10,6 +10,12 @@ import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { buildDbAccessContext } from '../../middleware/auth';
 import { db, withDbAccessContext } from '../../db';
 import { backupJobs } from '../../db/schema';
+import {
+  configPolicyAssignments,
+  configPolicyBackupSettings,
+  configPolicyFeatureLinks,
+  configurationPolicies,
+} from '../../db/schema/configurationPolicies';
 import { getTestDb } from './setup';
 import {
   assignUserToOrganization,
@@ -75,6 +81,8 @@ interface Fixture {
   orgA: { id: string; name: string; slug: string };
   orgB: string;
   siteA1: string;
+  siteA2: string;
+  cfgA: string;
   devA1: string;
   devA2: string;
   devB: string;
@@ -98,11 +106,11 @@ async function insertDevice(orgId: string, siteId: string): Promise<string> {
   return id;
 }
 
-async function insertJob(orgId: string, configId: string, deviceId: string): Promise<string> {
+async function insertJob(orgId: string, configId: string, deviceId: string, status = 'completed'): Promise<string> {
   const id = randomUUID();
   await getTestDb().execute(sql`
     INSERT INTO backup_jobs (id, org_id, config_id, device_id, status, type)
-    VALUES (${id}, ${orgId}, ${configId}, ${deviceId}, 'completed', 'manual')
+    VALUES (${id}, ${orgId}, ${configId}, ${deviceId}, ${status}, 'manual')
   `);
   return id;
 }
@@ -202,6 +210,8 @@ async function seed(): Promise<Fixture> {
     orgA: { id: orgA.id, name: orgARow!.name, slug: orgARow!.slug },
     orgB: orgB.id,
     siteA1,
+    siteA2,
+    cfgA,
     devA1,
     devA2,
     devB,
@@ -278,6 +288,65 @@ describe('organization users read their own organization without organizations:r
     const sla = await f.siteAdmin('/backup/sla/configs');
     expect(sla.status).toBe(200);
     expect(sla.body.data.map((c: any) => [c.id, c.targetDevices])).toEqual([[f.slaA, [f.devA1]]]);
+  });
+
+  // Strix on #13630: the run-all preview's counts all stay inside a
+  // site-restricted caller's sites. Before the fix only the online subset was
+  // site-filtered, so every out-of-site device landed in `offline`.
+  it('run-all preview: a site-restricted user counts only assigned devices in its own sites', async () => {
+    const tdb = getTestDb();
+    const [policy] = await tdb
+      .insert(configurationPolicies)
+      .values({ orgId: f.orgA.id, name: `run-all preview ${randomUUID()}` })
+      .returning({ id: configurationPolicies.id });
+    const [link] = await tdb
+      .insert(configPolicyFeatureLinks)
+      .values({ configPolicyId: policy!.id, featureType: 'backup' })
+      .returning({ id: configPolicyFeatureLinks.id });
+    await tdb.insert(configPolicyBackupSettings).values({
+      featureLinkId: link!.id,
+      orgId: f.orgA.id,
+      schedule: { frequency: 'daily', time: '03:00' },
+      retention: {},
+      paths: [],
+      backupMode: 'file',
+      targets: {},
+      destinationConfigId: f.cfgA,
+    });
+    await tdb.insert(configPolicyAssignments).values({
+      configPolicyId: policy!.id,
+      level: 'organization',
+      targetId: f.orgA.id,
+      priority: 0,
+    });
+
+    // Site 1 (the restricted user's): devA1 online and idle, one online with a
+    // running job, one offline. Site 2: devA2 offline, one online with a
+    // running job.
+    const site1Running = await insertDevice(f.orgA.id, f.siteA1);
+    const site1Offline = await insertDevice(f.orgA.id, f.siteA1);
+    const site2Running = await insertDevice(f.orgA.id, f.siteA2);
+    await tdb.execute(sql`
+      UPDATE devices SET status = CASE
+        WHEN id IN (${f.devA1}, ${site1Running}, ${site2Running}) THEN 'online'::device_status
+        ELSE 'offline'::device_status END
+      WHERE id IN (${f.devA1}, ${site1Running}, ${site1Offline}, ${f.devA2}, ${site2Running})
+    `);
+    await insertJob(f.orgA.id, f.cfgA, site1Running, 'running');
+    await insertJob(f.orgA.id, f.cfgA, site2Running, 'running');
+
+    const site = await f.siteAdmin('/backup/jobs/run-all/preview');
+    expect(site.status).toBe(200);
+    expect(site.body.data).toEqual({ deviceCount: 1, deviceIds: [f.devA1], alreadyRunning: 1, offline: 1 });
+    // Three assigned devices sit in site 1; the buckets never add up to more.
+    expect(site.body.data.deviceCount + site.body.data.alreadyRunning + site.body.data.offline).toBe(3);
+    const siteText = JSON.stringify(site.body);
+    for (const id of [f.devA2, site2Running]) expect(siteText).not.toContain(id);
+
+    // An unrestricted reader still sees all five.
+    const all = await f.admin('/backup/jobs/run-all/preview');
+    expect(all.status).toBe(200);
+    expect(all.body.data).toEqual({ deviceCount: 1, deviceIds: [f.devA1], alreadyRunning: 2, offline: 2 });
   });
 
   it('backup SLA configs: own org only, full targets for an unrestricted reader', async () => {

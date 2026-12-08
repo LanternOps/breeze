@@ -48,6 +48,24 @@ async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions
   return orgDevices.filter((d) => typeof d.siteId === 'string' && canAccessSite(perms, d.siteId)).map((d) => d.id);
 }
 
+/**
+ * The org's backup-assigned devices this caller may see, with their status.
+ * `resolveAllBackupAssignedDevices` is org-wide, so run-all and its preview
+ * apply the site ceiling here, before deriving any count: filtering only the
+ * online subset would put every other site's device into `offline`.
+ */
+async function loadSiteVisibleAssignedDevices(
+  orgId: string,
+  deviceIds: string[],
+  permissions: UserPermissions | undefined,
+): Promise<Array<{ id: string; status: string }>> {
+  const rows = await db
+    .select({ id: devices.id, siteId: devices.siteId, status: devices.status })
+    .from(devices)
+    .where(and(eq(devices.orgId, orgId), inArray(devices.id, deviceIds)));
+  return rows.filter((device) => canAccessDeviceSite(device, permissions));
+}
+
 async function markBackupJobDispatchFailed(jobId: string, error: string) {
   const now = new Date();
   await db
@@ -396,19 +414,14 @@ jobsRoutes.get('/jobs/run-all/preview', requireOrgReadOrOwnOrgRead(BACKUP_OWN_OR
     return c.json({ data: { deviceCount: 0, deviceIds: [], alreadyRunning: 0 } });
   }
 
-  const onlineDevices = await db
-    .select({ id: devices.id, siteId: devices.siteId })
-    .from(devices)
-    .where(
-      and(
-        eq(devices.orgId, orgId),
-        inArray(devices.id, Array.from(deviceIds)),
-        eq(devices.status, 'online')
-      )
-    );
-  const permissions = c.get('permissions') as UserPermissions | undefined;
+  const visibleDevices = await loadSiteVisibleAssignedDevices(
+    orgId,
+    Array.from(deviceIds),
+    c.get('permissions') as UserPermissions | undefined,
+  );
+  const visibleDeviceIds = visibleDevices.map((device) => device.id);
   const onlineDeviceIds = new Set(
-    onlineDevices.filter((device) => canAccessDeviceSite(device, permissions)).map((device) => device.id)
+    visibleDevices.filter((device) => device.status === 'online').map((device) => device.id)
   );
 
   // Check which devices already have a running/pending job
@@ -423,9 +436,9 @@ jobsRoutes.get('/jobs/run-all/preview', requireOrgReadOrOwnOrgRead(BACKUP_OWN_OR
     );
   const activeDeviceIds = new Set(activeJobs.map((j) => j.deviceId));
 
-  const eligibleIds = Array.from(deviceIds).filter((id) => onlineDeviceIds.has(id) && !activeDeviceIds.has(id));
-  const offlineDeviceIds = Array.from(deviceIds).filter((id) => !onlineDeviceIds.has(id));
-  const alreadyRunningDeviceIds = Array.from(deviceIds).filter((id) => onlineDeviceIds.has(id) && activeDeviceIds.has(id));
+  const eligibleIds = visibleDeviceIds.filter((id) => onlineDeviceIds.has(id) && !activeDeviceIds.has(id));
+  const offlineDeviceIds = visibleDeviceIds.filter((id) => !onlineDeviceIds.has(id));
+  const alreadyRunningDeviceIds = visibleDeviceIds.filter((id) => onlineDeviceIds.has(id) && activeDeviceIds.has(id));
 
   return c.json({
     data: {
@@ -481,22 +494,16 @@ jobsRoutes.post(
 
     if (deviceConfigMap.size === 0) return true;
 
-    const deviceIds = Array.from(deviceConfigMap.keys());
-    const onlineDevices = await db
-      .select({ id: devices.id, siteId: devices.siteId })
-      .from(devices)
-      .where(
-        and(
-          eq(devices.orgId, orgId),
-          inArray(devices.id, deviceIds),
-          eq(devices.status, 'online')
-        )
-      );
+    // Only devices inside the caller's sites are run or counted: an assigned
+    // device in another site is neither started nor reported as skipped.
+    const visibleDevices = await loadSiteVisibleAssignedDevices(orgId, Array.from(deviceConfigMap.keys()), permissions);
+    if (visibleDevices.length === 0) return true;
     const onlineDeviceIds = new Set(
-      onlineDevices.filter((device) => canAccessDeviceSite(device, permissions)).map((device) => device.id)
+      visibleDevices.filter((device) => device.status === 'online').map((device) => device.id)
     );
 
-    for (const [deviceId, { configId: fallbackConfigId, featureLinkId: fallbackFeatureLinkId }] of deviceConfigMap) {
+    for (const { id: deviceId } of visibleDevices) {
+      const { configId: fallbackConfigId, featureLinkId: fallbackFeatureLinkId } = deviceConfigMap.get(deviceId)!;
       if (!onlineDeviceIds.has(deviceId)) {
         recordBackupDispatchFailure('manual_backup', 'device_offline');
         skippedOffline.push(deviceId);
