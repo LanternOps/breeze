@@ -1429,5 +1429,107 @@
         "ip": "IP"
       }
     }
+  },
+  "previewFeatures": {
+    "title": "Önizleme özellikleri",
+    "description": "Tamamlanmamış bir özelliği tek bir iş ortağı için açın. Önizlemeler desteklenmez.",
+    "serverCount_one": "Sunucu: herkes için açık {{count}} önizleme",
+    "serverCount_other": "Sunucu: herkes için açık {{count}} önizleme",
+    "partnerLabel": "İş ortağı",
+    "searchPartners": "İş ortağı ara…",
+    "noPartner": {
+      "title": "İş ortağı seçilmedi",
+      "description": "Önizlemelerini görmek ve açıp kapatmak için bir iş ortağı seçin."
+    },
+    "columns": {
+      "feature": "Özellik",
+      "everyone": "Herkes",
+      "thisPartner": "Bu iş ortağı",
+      "switchedOn": "Açan"
+    },
+    "everyone": {
+      "on": "Açık (sunucu)",
+      "off": "Kapalı"
+    },
+    "thisPartner": {
+      "onForAll": "Hepsi için açık",
+      "notYet": "Henüz değil",
+      "switchLabel": "Bu iş ortağı için {{feature}}"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · “{{reason}}”",
+      "none": "—",
+      "unknownUser": "Bilinmeyen kullanıcı"
+    },
+    "where": {
+      "title": "Önizlemelerin açık olduğu yerler",
+      "partnerCount_one": "{{count}} iş ortağı",
+      "partnerCount_other": "{{count}} iş ortağı",
+      "serverWide": "Herkes için açık (sunucu)",
+      "serverOnly": "Şimdilik yalnızca sunucu genelinde"
+    },
+    "dialog": {
+      "onTitle": "{{feature}} özelliği {{partner}} için açılsın mı?",
+      "onConfirm": "Aç",
+      "unsupported": "Desteklenmeyen önizleme: çalışmayabilir ve değişebilir",
+      "offTitle": "{{feature}} özelliği {{partner}} için kapatılsın mı?",
+      "offConfirm": "Kapat",
+      "offMessage": "Özellik bu iş ortağı için kaybolur. Verileri korunur ve halihazırda çalışan işler tamamlanır.",
+      "reasonLabel": "Gerekçe",
+      "reasonHint": "En az {{min}} karakter. Gerekçe denetim günlüğünde saklanır."
+    },
+    "notice": {
+      "on": "{{feature}}, {{partner}} için açık",
+      "off": "{{feature}}, {{partner}} için kapalı"
+    },
+    "errors": {
+      "load": "Önizleme özellikleri yüklenemedi.",
+      "loadPartner": "Bu iş ortağının önizlemeleri yüklenemedi.",
+      "search": "İş ortakları aranamadı.",
+      "partnerNotFound": "İş ortağı bulunamadı. Silinmiş olabilir.",
+      "save": "Önizleme değiştirilemedi.",
+      "mfaRequired": "Bir önizleme özelliğini açmak veya kapatmak çok faktörlü kimlik doğrulama gerektirir. Profil güvenlik ayarlarınızda MFA'yı etkinleştirin ve tekrar deneyin.",
+      "notPreviewable": "Bu özellik henüz tek bir iş ortağı için açılamıyor.",
+      "unknownFeature": "Bu sunucu o özelliği tanımıyor."
+    },
+    "accessDenied": "Önizleme özelliklerini yalnızca platform yöneticileri açıp kapatabilir.",
+    "features": {
+      "c2c_backup": {
+        "name": "Bulut yedekleme",
+        "description": "Microsoft 365 verilerinin bulutlar arası yedeklenmesi."
+      },
+      "device_compare": {
+        "name": "Cihaz karşılaştırma",
+        "description": "Seçili cihazların donanım ve yazılımını yan yana karşılaştırın."
+      },
+      "session_recording": {
+        "name": "Oturum kaydı bağlantısı",
+        "description": "Oturum geçmişinde uzak oturum kaydına giden bağlantı."
+      },
+      "asset_circuits": {
+        "name": "Varlık devreleri",
+        "description": "Cihazlardaki ve ağ varlıklarındaki WAN devreleri; sağlayıcı ve hizmet verilen sitelerle birlikte."
+      },
+      "backup_client_encryption": {
+        "name": "Yedekleme şifrelemesi",
+        "description": "Yedekleme sayfasının Şifreleme sekmesi."
+      },
+      "backup_vm_restore_new": {
+        "name": "VM geri yükleme",
+        "description": "Bir yedeği yeni bir Hyper-V sanal makinesi olarak geri yükleyin."
+      },
+      "backup_instant_boot": {
+        "name": "Anında önyükleme",
+        "description": "Bir sanal makineyi doğrudan bir yedekten başlatın."
+      },
+      "hp_warranty_collection": {
+        "name": "HP garanti toplama",
+        "description": "HP garanti ayrıntılarını cihazdan toplayın."
+      },
+      "remote_multi_monitor": {
+        "name": "Ekran seçici (görüntüleyici)",
+        "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
+      }
+    }
   }
 }

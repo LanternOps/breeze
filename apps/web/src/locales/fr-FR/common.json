@@ -108,6 +108,7 @@
     "securityScans": "Analyses IOC",
     "system": "Système",
     "monitorConversion": "Conversion des moniteurs",
+    "previewFeatures": "Fonctionnalités en aperçu",
     "timeSync": "Synchronisation de l’heure",
     "aiModels": "Modèles d'IA",
     "autopay": "Autopay",

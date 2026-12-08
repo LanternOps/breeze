@@ -8675,7 +8675,13 @@
       }
     },
     "loadError": "Não foi possível carregar seu plano.",
-    "retry": "Tentar novamente"
+    "retry": "Tentar novamente",
+    "previews": {
+      "heading": "Recursos em prévia",
+      "description": "Um administrador da plataforma ativou estes recursos para a sua conta antes de ficarem prontos.",
+      "unsupported": "Prévia sem suporte: pode não funcionar e pode mudar.",
+      "since": "Desde {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Roteamento de tickets",

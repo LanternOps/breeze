@@ -8675,7 +8675,13 @@
       }
     },
     "loadError": "Impossibile caricare il tuo piano.",
-    "retry": "Riprova"
+    "retry": "Riprova",
+    "previews": {
+      "heading": "Funzionalità in anteprima",
+      "description": "Un amministratore della piattaforma ha attivato queste funzionalità per il tuo account prima che fossero complete.",
+      "unsupported": "Anteprima non supportata: potrebbe non funzionare e potrebbe cambiare.",
+      "since": "Dal {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Instradamento dei ticket",
