@@ -173,6 +173,8 @@
         "selectAChannel": "Select a channel...",
         "selectSoftware": "Select software...",
         "installsTheLatestVersionOfTheSelected": "Installs the latest version of the selected software; skips devices that already have it.",
+        "actionFieldRequired": "{{field}} is required",
+        "actionsRequired": "Add at least one action.",
         "onFailure": "On Failure",
         "untitledAutomation": "Untitled Automation",
         "schedule2": "schedule",

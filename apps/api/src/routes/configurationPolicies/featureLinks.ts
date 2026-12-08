@@ -80,6 +80,7 @@ import {
   linkIdParamSchema,
 } from './schemas';
 import { AutomationReferenceAuthorizationError } from '../../services/automationReferenceAuthorization';
+import { AutomationValidationError, normalizeAutomationActions } from '../../services/automationRuntime';
 import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
@@ -148,6 +149,30 @@ const MONITOR_NOT_ATTACHABLE_CONSTRAINT = 'config_policy_monitors_compat';
 
 function isMonitorNotAttachableDbError(err: unknown): boolean {
   return pgErrorCode(err) === '23514' && pgErrorConstraint(err) === MONITOR_NOT_ATTACHABLE_CONSTRAINT;
+}
+
+/**
+ * #13623: validate each automation item's actions with the same normaliser the
+ * write path uses, BEFORE any write, so an incomplete action (e.g. run_script
+ * without a script) answers 400 with its message instead of a 500. Pure
+ * function: no query, so no transaction/rollback interplay with the caller.
+ */
+function automationSettingsError(settings: unknown): string | null {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null;
+  const items = (settings as { items?: unknown }).items;
+  if (!Array.isArray(items)) return null;
+  for (const item of items) {
+    const actions = item && typeof item === 'object' && !Array.isArray(item)
+      ? (item as { actions?: unknown }).actions ?? []
+      : [];
+    try {
+      normalizeAutomationActions(actions);
+    } catch (error) {
+      if (error instanceof AutomationValidationError) return error.message;
+      throw error;
+    }
+  }
+  return null;
 }
 
 export const featureLinkRoutes = new Hono();
@@ -518,6 +543,11 @@ featureLinkRoutes.post(
       data.inlineSettings = parsed.data;
     }
 
+    if (data.featureType === 'automation') {
+      const automationError = automationSettingsError(data.inlineSettings);
+      if (automationError) return c.json({ error: automationError }, 400);
+    }
+
     if (data.featureType === 'hardware_monitoring' && data.inlineSettings) {
       const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
       if (!parsed.success) {
@@ -627,6 +657,9 @@ featureLinkRoutes.post(
             { userId: auth.user.id }
           );
     } catch (error) {
+      if (error instanceof AutomationValidationError) {
+        return c.json({ error: error.message }, 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }
@@ -934,6 +967,10 @@ featureLinkRoutes.patch(
         }
         data.inlineSettings = parsed.data;
       }
+      if (existingLink.featureType === 'automation') {
+        const automationError = automationSettingsError(data.inlineSettings);
+        if (automationError) return c.json({ error: automationError }, 400);
+      }
       if (existingLink.featureType === 'hardware_monitoring') {
         const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
         if (!parsed.success) {
@@ -996,6 +1033,9 @@ featureLinkRoutes.patch(
           })
         : await updateFeatureLink(linkId, data, id, { userId: auth.user.id });
     } catch (error) {
+      if (error instanceof AutomationValidationError) {
+        return c.json({ error: error.message }, 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }

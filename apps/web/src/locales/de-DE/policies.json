@@ -173,6 +173,8 @@
         "selectAChannel": "Wählen Sie einen Kanal...",
         "selectSoftware": "Software auswählen...",
         "installsTheLatestVersionOfTheSelected": "Installiert die neueste Version der ausgewählten Software; überspringt Geräte, die es bereits haben.",
+        "actionFieldRequired": "{{field}} ist erforderlich",
+        "actionsRequired": "Fügen Sie mindestens eine Aktion hinzu.",
         "onFailure": "Beim Scheitern",
         "untitledAutomation": "Automatisierung ohne Titel",
         "schedule2": "Zeitplan",
