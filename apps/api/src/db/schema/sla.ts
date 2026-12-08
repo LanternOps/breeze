@@ -25,6 +25,9 @@ export const backupSlaConfigs = pgTable(
     targetGroups: jsonb('target_groups').$type<string[]>().default([]),
     alertOnBreach: boolean('alert_on_breach').notNull().default(true),
     isActive: boolean('is_active').notNull().default(true),
+    // Stamped by the SLA worker after it checks this config's targets. NULL =
+    // never evaluated, so the dashboard reports it as not measured, not 100%.
+    lastEvaluatedAt: timestamp('last_evaluated_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
