@@ -1,7 +1,7 @@
 # Scheduled PostgreSQL compatibility run (#11416 W1, #11417).
 #
 # Breeze ships Postgres 16 and claims 17 and 18. This workflow is the evidence:
-# the full integration suite (16 shards, plus shard 1's ee-workspace boot,
+# the full integration suite (32 shards in 16 jobs, plus job 1's ee-workspace boot,
 # request-db-role and RLS coverage contracts) and both migration checks, on
 # each scheduled major in .github/scripts/postgres-versions.json:
 #   18 daily (53 3 * * *), 17 weekly on Sunday (53 4 * * 0).
@@ -280,10 +280,22 @@ jobs:
           timeout 60 bash -c 'until docker exec breeze-postgres-test pg_isready -U breeze_test -d breeze_test; do sleep 1; done'
           timeout 60 bash -c 'until docker exec breeze-redis-test redis-cli ping | grep -q PONG; do sleep 1; done'
 
+      - name: Start second test stack
+        env:
+          COMPOSE_PROJECT_NAME: breeze-test-b
+          BREEZE_TEST_PG_PORT: '5434'
+          BREEZE_TEST_REDIS_PORT: '6381'
+          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
+          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
+          BREEZE_TEST_NETWORK: breeze-test-network-b
+        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 60
+
       - name: Assert the server major
         env:
           DATABASE_URL: postgresql://breeze_test:breeze_test@localhost:5433/breeze_test
-        run: pnpm --filter @breeze/api exec tsx scripts/assert-postgres-major.ts "$PG_MAJOR"
+        run: |
+          pnpm --filter @breeze/api exec tsx scripts/assert-postgres-major.ts "$PG_MAJOR"
+          DATABASE_URL=postgresql://breeze_test:breeze_test@localhost:5434/breeze_test pnpm --filter @breeze/api exec tsx scripts/assert-postgres-major.ts "$PG_MAJOR"
 
       - name: Run integration tests
         env:
@@ -297,14 +309,24 @@ jobs:
           MFA_ENCRYPTION_KEY: ci-smoke-Nm4Rp8Ws2Kv6Tq0Yh3Bd7Fg1Jc5Le9Ax2
           NODE_ENV: test
           DB_CONTEXTLESS_WRITE_STRICT: 'true'
-        run: node .github/scripts/retry-shard.mjs --runner vitest --label integration-pg${PG_MAJOR}-${{ matrix.shard }} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze/api test:integration --shard=${{ matrix.shard }}/16
+        run: python3 .github/scripts/run-integration-pair.py ${{ matrix.shard }} node .github/scripts/retry-shard.mjs --runner vitest --label integration-pg${PG_MAJOR}-${{ matrix.shard }} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze/api test:integration
 
-      - name: Upload flake report
+      - name: Upload flake report a
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: flake-report-integration-pg${{ matrix.pg }}-${{ matrix.shard }}
-          path: flake-report-*.json
+          name: flake-report-integration-pg${{ matrix.pg }}-${{ matrix.shard }}-a
+          path: flake-report-integration-pg${{ matrix.pg }}-${{ matrix.shard }}-a.json
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+      - name: Upload flake report b
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flake-report-integration-pg${{ matrix.pg }}-${{ matrix.shard }}-b
+          path: flake-report-integration-pg${{ matrix.pg }}-${{ matrix.shard }}-b.json
           if-no-files-found: ignore
           retention-days: 14
           overwrite: true
@@ -393,8 +415,30 @@ jobs:
         if: failure()
         run: docker compose -f docker-compose.test.yml logs --tail=200 || true
 
+      - name: Show second stack logs on failure
+        if: failure()
+        env:
+          COMPOSE_PROJECT_NAME: breeze-test-b
+          BREEZE_TEST_PG_PORT: '5434'
+          BREEZE_TEST_REDIS_PORT: '6381'
+          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
+          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
+          BREEZE_TEST_NETWORK: breeze-test-network-b
+        run: docker compose -f docker-compose.test.yml logs --tail=200 || true
+
       - name: Teardown
         if: always()
+        run: docker compose -f docker-compose.test.yml down -v || true
+
+      - name: Teardown second stack
+        if: always()
+        env:
+          COMPOSE_PROJECT_NAME: breeze-test-b
+          BREEZE_TEST_PG_PORT: '5434'
+          BREEZE_TEST_REDIS_PORT: '6381'
+          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
+          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
+          BREEZE_TEST_NETWORK: breeze-test-network-b
         run: docker compose -f docker-compose.test.yml down -v || true
 
   # One rolling issue per major (postgres-compat.mjs notify). Scheduled runs

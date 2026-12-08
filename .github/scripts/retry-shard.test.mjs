@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -870,7 +871,11 @@ test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = 
 
 test('ci.yml: every flake-report upload overwrites (a "re-run failed jobs" attempt reuses the name)', () => {
   const uploads = ciYml.split(/\n(?= {6}- )/).filter((s) => /^\s+name: flake-report-/m.test(s));
-  assert.equal(uploads.length, 5);
+  assert.equal(uploads.length, 6); // Two independent integration reports.
+  for (const suffix of ['a', 'b']) {
+    const name = 'flake-report-integration-${{ matrix.shard }}-' + suffix;
+    assert.ok(uploads.some(s => s.includes(`name: ${name}\n`) && s.includes(`path: ${name}.json\n`)));
+  }
   for (const s of uploads) {
     assert.match(s, /uses: actions\/upload-artifact@/);
     assert.match(s, /^\s+overwrite: true$/m, s);
@@ -1151,4 +1156,145 @@ test('CLI: rejects a --stall-minutes that is not a positive number', () => {
   }
   // The control: a valid value is accepted (an unknown option is also exit 2).
   assert.equal(cli(['--runner', 'vitest', '--label', 'x', '--stall-minutes', '10', '--', 'true'], { cwd }).status, 0);
+});
+
+const pairScript = fileURLToPath(new URL('./run-integration-pair.py', import.meta.url));
+const stackA = {
+  DATABASE_URL: 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test',
+  DATABASE_URL_APP: 'postgresql://breeze_app:breeze_test@localhost:5433/breeze_test',
+  REDIS_URL: 'redis://localhost:6380',
+};
+
+// Exercise the actual entry point, including the wait status of a signalled child.
+test('integration pair exits zero only when both processes succeed', () => {
+  const child = `
+    const [label, shard] = process.argv.slice(-2);
+    const odd = label === 'integration-16-a';
+    const urls = ['DATABASE_URL', 'DATABASE_URL_APP', 'REDIS_URL'].map(k => new URL(process.env[k]).port);
+    require('node:assert/strict').deepEqual(urls, odd ? ['5433','5433','6380'] : ['5434','5434','6381']);
+    require('node:assert/strict').equal(shard, odd ? '--shard=31/32' : '--shard=32/32');
+    const mode = process.env[odd ? 'ODD' : 'EVEN'];
+    if (mode === 'signal') process.kill(process.pid, 'SIGTERM');
+    else process.exit(Number(mode));
+  `;
+  for (const [a, b, expected] of [['0', '0', 0], ['3', '0', 1], ['0', '4', 1], ['3', '4', 1], ['signal', '0', 1]]) {
+    const r = spawnSync('python3', [pairScript, '16', process.execPath, '-e', child, '--', '--label', 'integration-16'], {
+      encoding: 'utf8', env: { ...process.env, ...stackA, ODD: a, EVEN: b },
+    });
+    assert.equal(r.status, expected, r.stderr);
+    assert.match(r.stdout, new RegExp(`integration-16-a shard=31/32 exit=${a === 'signal' ? -15 : a}\\n`));
+    assert.match(r.stdout, new RegExp(`integration-16-b shard=32/32 exit=${b}\\n`));
+  }
+});
+
+test('only the failing process retries, and its second failure stays red', t => {
+  for (const repeat of [false, true]) {
+    const cwd = mkdtempSync(join(tmpdir(), 'integration-pair-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const child = `
+      const fs = require('node:fs');
+      const even = process.argv.at(-1) === '--shard=2/32';
+      fs.appendFileSync(even ? 'even' : 'odd', 'x');
+      // Both first attempts must start before either can finish.
+      const deadline = Date.now() + 5000;
+      while (!fs.existsSync(even ? 'odd' : 'even')) {
+        if (Date.now() > deadline) throw Error('sibling did not start');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+      if (even && (${repeat} || fs.statSync('even').size === 1)) {
+        console.log(${JSON.stringify(fixture('vitest-two-failures.txt'))});
+        process.exitCode = 1;
+      }
+    `;
+    const r = spawnSync('python3', [pairScript, '1', process.execPath, SCRIPT, '--runner', 'vitest',
+      '--label', 'integration-1', '--', process.execPath, '-e', child, '--'], {
+      cwd, encoding: 'utf8', env: { ...process.env, ...stackA, CI_BASE_SHA: '' },
+    });
+    assert.equal(r.status, repeat ? 1 : 0, r.stdout + r.stderr);
+    assert.equal(readFileSync(join(cwd, 'odd'), 'utf8'), 'x');
+    assert.equal(readFileSync(join(cwd, 'even'), 'utf8'), 'xx');
+    assert.equal(existsSync(join(cwd, 'flake-report-integration-1-a.json')), false);
+    const report = JSON.parse(readFileSync(join(cwd, 'flake-report-integration-1-b.json')));
+    assert.equal(report.attempts, 2);
+    assert.equal(report.exitCode, repeat ? 1 : 0);
+  }
+});
+
+for (const [signal, expected] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+  test(`integration pair replays finished and interrupted output on ${signal}`, t => {
+    const cwd = mkdtempSync(join(tmpdir(), 'integration-pair-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const child = `
+import os, signal, sys, time
+from pathlib import Path
+if sys.argv[-1] == '--shard=1/32':
+    print('finished failure', flush=True)
+    Path('pid').write_text(str(os.getpid()))
+    sys.exit(3)
+
+# Signal the wrapper only after the failed child has actually exited.
+deadline = time.monotonic() + 5
+while time.monotonic() < deadline:
+    try:
+        os.kill(int(Path('pid').read_text()), 0)
+    except (FileNotFoundError, ValueError):
+        pass
+    except ProcessLookupError:
+        break
+    time.sleep(0.02)
+else:
+    sys.exit('failed sibling did not exit')
+
+def received(signum, frame):
+    print('received ${signal}', end='', flush=True)
+    if signum == signal.SIGINT:
+        sys.exit(0)
+
+signal.signal(signal.${signal}, received)
+print('still running', flush=True)
+os.kill(os.getppid(), signal.${signal})
+time.sleep(6)
+print('grace expired')
+`;
+    const r = spawnSync('python3', [pairScript, '1', 'python3', '-c', child, '--label', 'integration-1'], {
+      cwd, encoding: 'utf8', timeout: 12_000, killSignal: 'SIGKILL',
+    });
+    assert.match(r.stdout, /::group::integration-process integration-1-a shard=1\/32 exit=3\n\[\d+\] finished failure/);
+    assert.match(r.stdout, /::group::integration-process integration-1-b shard=2\/32 exit=interrupted\n\[\d+\] still running/);
+    assert.match(r.stdout, new RegExp(`received ${signal}\\nintegration-process-end integration-1-b`));
+    assert.doesNotMatch(r.stdout, /grace expired/);
+    assert.equal(r.status, expected, r.stderr);
+  });
+}
+
+test('integration pair streams labelled failures before the slow child exits', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'integration-pair-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const lines = [
+    ...fixture('vitest-two-failures.txt').split('\n').filter(line => line.includes('2 failed') || line.includes(' FAIL ')).slice(0, 2),
+    '     × failed test', '     ✗ failed assertion', '::error::failure', '::warning::retry',
+  ];
+  const child = `
+    if (process.argv.at(-1) === '--shard=1/32') {
+      console.log(${JSON.stringify(lines.join('\n'))});
+      process.exitCode = 1;
+    } else {
+      const fs = require('node:fs');
+      const timeout = setTimeout(() => process.exit(4), 5000);
+      const interval = setInterval(() => {
+        if (fs.existsSync('release')) { clearTimeout(timeout); clearInterval(interval); }
+      }, 20);
+    }
+  `;
+  const pair = spawn('python3', [pairScript, '1', process.execPath, '-e', child, '--', '--label', 'integration-1'], { cwd });
+  let output = '';
+  pair.stdout.setEncoding('utf8').on('data', chunk => {
+    output += chunk;
+    if (!output.includes('::group::') && lines.every(line => output.includes(`[integration-1-a] ${line}\n`))) {
+      writeFileSync(join(cwd, 'release'), '');
+    }
+  });
+  const [code] = await once(pair, 'close');
+  assert.match(output, /integration-1-b shard=2\/32 exit=0/, output);
+  assert.equal(code, 1);
 });
