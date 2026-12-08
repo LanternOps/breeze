@@ -306,6 +306,12 @@ export type TerminalLogoutTransitionMutation = Readonly<{
  * Resolve and lock C1 before any user/family lock, then expose only the two
  * terminal state transitions needed by the logout service. The callback and
  * state mutation share one system transaction.
+ *
+ * A C1 that a concurrent or earlier ordinary logout already retired is still
+ * admitted (#13567): the caller re-runs its idempotent revocations, and
+ * `retireWithSuccessor` only acknowledges the retirement and returns the same
+ * deterministic C2 the winner installed. C1 is never reopened, and
+ * `markLogoutPending` refuses it. A logout-pending C1 is still refused.
  */
 export async function withTerminalLogoutTransition<T>(
   source: AuthBindingSource,
@@ -320,6 +326,24 @@ export async function withTerminalLogoutTransition<T>(
     const locked = await lockTransitionForResolution(tx, resolution);
     if (!locked) throw new AuthBindingUnavailableError('missing');
     const { transition, matchedKey } = locked;
+    if (transition.state === 'retired') {
+      return callback(Object.freeze({
+        tx,
+        transition: Object.freeze({
+          id: transition.id,
+          generation: transition.generation,
+          state: transition.state,
+          currentUserId: transition.currentUserId,
+          currentFamilyId: transition.currentFamilyId,
+          databaseNow: new Date(transition.databaseNow),
+        }),
+        retireWithSuccessor: () =>
+          ensureSuccessorTransition(tx, source.kind, transition, matchedKey, keyMaterials),
+        markLogoutPending: async () => {
+          throw new AuthIssuanceCapabilityError();
+        },
+      }));
+    }
     if (transition.state !== 'active') throw new AuthIssuanceCapabilityError();
     const invalidated = await tx
       .update(authBrowserTransitions)

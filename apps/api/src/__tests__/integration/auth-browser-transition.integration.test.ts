@@ -286,6 +286,71 @@ describe('guarded auth browser transition races', () => {
     expect(recovered).not.toBe(c1);
   });
 
+  runDb('a logout on a C1 another logout already retired returns the same C2 but still fails closed on a store failure (#13567)', async () => {
+    const { user, identity } = await fixture();
+    const binding = await freshBrowserBinding();
+    const capability = await beginAuthIssuance({ kind: 'browser', value: binding });
+    const issued = await finishAuthIssuance(capability, (tx) => issueUserSession(identity, {
+      tx,
+      capability,
+      expectedEpochs: { authEpoch: user.authEpoch, mfaEpoch: user.mfaEpoch },
+    }));
+    const input = {
+      binding: { kind: 'browser' as const, value: binding },
+      access: {
+        userId: user.id,
+        authEpoch: user.authEpoch,
+        mfaEpoch: user.mfaEpoch,
+        familyId: issued.familyId,
+      },
+      refreshToken: null,
+    };
+
+    const winner = await performOrdinaryTerminalLogout(input);
+    const loser = await performOrdinaryTerminalLogout(input);
+    expect(loser.replacement).toEqual(winner.replacement);
+    const [afterLoser] = await getTestDb().select({ authEpoch: users.authEpoch }).from(users)
+      .where(eq(users.id, user.id)).limit(1);
+    expect(afterLoser?.authEpoch).toBe(user.authEpoch + 1);
+
+    // The loser still writes the family revocation (idempotently). Make that
+    // write fail: the logout must throw, never report success.
+    const failpointClient = postgres(DATABASE_URL, { max: 1, onnotice: () => undefined });
+    const suffix = randomUUID().replaceAll('-', '');
+    try {
+      await failpointClient.unsafe(`
+        CREATE FUNCTION public.logout_family_failpoint_${suffix}() RETURNS trigger
+        LANGUAGE plpgsql AS $failpoint$
+        BEGIN
+          RAISE EXCEPTION 'injected family revocation failure';
+        END
+        $failpoint$
+      `);
+      await failpointClient.unsafe(`
+        CREATE TRIGGER logout_family_failpoint_${suffix}
+        BEFORE UPDATE ON refresh_token_families
+        FOR EACH ROW
+        WHEN (OLD.family_id = '${issued.familyId}'::uuid)
+        EXECUTE FUNCTION public.logout_family_failpoint_${suffix}()
+      `);
+      let failure: unknown;
+      try {
+        await performOrdinaryTerminalLogout(input);
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(Error);
+      expect(String(((failure as Error).cause as Error | undefined)?.message ?? (failure as Error).message))
+        .toContain('injected family revocation failure');
+    } finally {
+      await failpointClient.unsafe(
+        `DROP TRIGGER IF EXISTS logout_family_failpoint_${suffix} ON refresh_token_families`,
+      );
+      await failpointClient.unsafe(`DROP FUNCTION IF EXISTS public.logout_family_failpoint_${suffix}()`);
+      await closeClient(failpointClient);
+    }
+  });
+
   runDb('two CF completions consume one nonce and return the same deterministic C2', async () => {
     const { user, identity } = await fixture();
     const binding = await freshBrowserBinding();
