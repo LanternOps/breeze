@@ -1350,8 +1350,8 @@ export async function evaluateDiskRunwayAlertsForDevice(deviceId: string, today:
  * #10859 — DB context scoping.
  *
  * This evaluator opens its OWN short system contexts, one per unit of work:
- * the rule lookup (`alertEvaluation.prelude`), each rule
- * (`alertEvaluation.rule`), and the detach scan (`alertEvaluation.detach`).
+ * the rule lookup and open-episode read (`alertEvaluation.prelude`), and each rule
+ * (`alertEvaluation.rule`); each detach runs in its own isolated call.
  * The alert worker calls it with no ambient context. It used to wrap the whole
  * call in one, which kept a pooled connection in an open transaction across
  * all of a device's ~13 managed rules: 2–6 s per device, enough to pin the
@@ -1392,8 +1392,15 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
 
     const applicableRules = await getApplicableRules(deviceId);
 
+    // #13610 — the detach scan's open-episode read rides in this context, so a
+    // device with no rules and no open episode costs one transaction per sweep.
+    // `null` = not read (suppressed, or another mode) or the read failed.
+    const openEpisodes = mode.kind === 'device_sweep' && !suppressAlerts
+      ? await readOpenMonitorEpisodes(deviceId)
+      : null;
+
     if (applicableRules.length === 0) {
-      return { suppressAlerts, applicableRules, device: null };
+      return { suppressAlerts, applicableRules, device: null, openEpisodes };
     }
 
     // Get device info for template interpolation
@@ -1407,7 +1414,7 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
       return null;
     }
 
-    return { suppressAlerts, applicableRules, device };
+    return { suppressAlerts, applicableRules, device, openEpisodes };
   }, 'alertEvaluation.prelude');
 
   if (!prelude) {
@@ -1420,12 +1427,13 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     // detach scan still runs and resolves their alerts; returning before it
     // left them open forever. A failed monitor resolution throws above, so an
     // empty list here is a real zero.
-    if (mode.kind === 'device_sweep' && !prelude.suppressAlerts) {
-      await detachUnresolvedMonitors(deviceId, new Set());
+    // #13610 — only when the prelude found an open episode.
+    if (prelude.openEpisodes && prelude.openEpisodes.length > 0) {
+      await detachUnresolvedMonitors(deviceId, new Set(), prelude.openEpisodes);
     }
     return [];
   }
-  const { suppressAlerts, applicableRules, device } = prelude;
+  const { suppressAlerts, applicableRules, device, openEpisodes } = prelude;
 
   const createdAlerts: string[] = [];
   // #5290 — every monitor the sweep actually evaluated for this device. Any
@@ -1516,8 +1524,11 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   // Only the per-device sweep saw every monitor that resolves to this device;
   // the network_check and disk_runway passes saw a subset and must not detach
   // the rest.
-  if (mode.kind === 'device_sweep' && !suppressAlerts) {
-    await detachUnresolvedMonitors(deviceId, evaluatedMonitorIds);
+  // The open episodes come from the prelude's snapshot (#13610): a monitor
+  // evaluated above is skipped whatever its episode did meanwhile, and
+  // detachMonitorFromDevice is a no-op on an episode closed since.
+  if (mode.kind === 'device_sweep' && !suppressAlerts && openEpisodes) {
+    await detachUnresolvedMonitors(deviceId, evaluatedMonitorIds, openEpisodes);
   }
 
   // #13090 — the nightly pass counts a device whose disk_runway rule failed
@@ -1758,28 +1769,16 @@ async function evaluateRuleForDevice(input: {
 }
 
 /**
- * #5290 — close the open episode of every monitor that still has state for this
- * device but no longer resolves to it. One indexed read per sweep
- * (`monitor_device_state_device_idx`).
- *
- * #10859 — the read runs in its own system context (or joins the caller's).
- * The catch sits outside that context so a failure raised at COMMIT is
- * reported here too, rather than failing the device's evaluation after its
- * rules have already committed.
- *
- * #13081 — each monitor is detached on its own, caught outside its isolated
- * call: `detachMonitorAndRetireAlerts` publishes `alert.resolved` and writes
- * cooldown state as it goes, so one failing monitor must neither roll back
- * the others after their events went out nor stop the rest of the device's
- * clean-up. The failed pair keeps its episode open and is retried next sweep.
+ * #13610 — the detach scan's read: the monitors with an open episode on this
+ * device (`monitor_device_state_device_idx`). Runs inside the caller's held
+ * context (the prelude). Returns `null` when the read fails, reported and
+ * not thrown, so the sweep goes on without a detach scan as before. The
+ * catch sits outside `withDbTransaction` so a SQL error stops at its
+ * savepoint instead of poisoning the prelude.
  */
-async function detachUnresolvedMonitors(
-  deviceId: string,
-  evaluatedMonitorIds: Set<string>
-): Promise<void> {
-  let open: Array<{ monitorId: string }>;
+async function readOpenMonitorEpisodes(deviceId: string): Promise<Array<{ monitorId: string }> | null> {
   try {
-    open = await withSystemDbAccessContext(
+    return await withDbTransaction(
       () => db
         .select({ monitorId: monitorDeviceState.monitorId })
         .from(monitorDeviceState)
@@ -1789,7 +1788,6 @@ async function detachUnresolvedMonitors(
             isNotNull(monitorDeviceState.currentEpisodeId)
           )
         ),
-      'alertEvaluation.detach',
     );
   } catch (error) {
     console.error(`[AlertService] Failed to detach stale monitor episodes for device ${deviceId}:`, error);
@@ -1798,9 +1796,29 @@ async function detachUnresolvedMonitors(
       issue: 'episode_detach_failed',
       deviceId,
     });
-    return;
+    return null;
   }
+}
 
+/**
+ * #5290 — close the open episode of every monitor that still has state for this
+ * device but no longer resolves to it. One indexed read per sweep
+ * (`monitor_device_state_device_idx`).
+ *
+ * #13610 — the open episodes are read by the prelude
+ * (`readOpenMonitorEpisodes`) and passed in; this only detaches.
+ *
+ * #13081 — each monitor is detached on its own, caught outside its isolated
+ * call: `detachMonitorAndRetireAlerts` publishes `alert.resolved` and writes
+ * cooldown state as it goes, so one failing monitor must neither roll back
+ * the others after their events went out nor stop the rest of the device's
+ * clean-up. The failed pair keeps its episode open and is retried next sweep.
+ */
+async function detachUnresolvedMonitors(
+  deviceId: string,
+  evaluatedMonitorIds: Set<string>,
+  open: Array<{ monitorId: string }>,
+): Promise<void> {
   for (const row of open) {
     if (evaluatedMonitorIds.has(row.monitorId)) continue;
     try {

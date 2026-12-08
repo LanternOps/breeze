@@ -262,8 +262,8 @@ function pushSweep(rules: RuleSpec[], openStateRows: Array<{ monitorId: string }
     op: 'select:monitorDefinitions',
     rows: rules.map((r) => ({ id: r.monitorId, kind: r.kind ?? 'cpu', name: r.monitorId })),
   });
-  q.push({ op: 'select:sweepDevice', rows: [{ id: DEVICE_ID, orgId: DEVICE_ORG, hostname: 'ws-1' }] });
   q.push({ op: 'select:detachScan', rows: openStateRows });
+  q.push({ op: 'select:sweepDevice', rows: [{ id: DEVICE_ID, orgId: DEVICE_ORG, hostname: 'ws-1' }] });
 }
 
 const opsIn = (ctxId: number) => h.trace.filter((t) => t.ctxId === ctxId).map((t) => t.op);
@@ -322,13 +322,13 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
     // Contexts are sequential, never nested.
     expect(h.ctx.maxDepth).toBe(1);
 
-    // prelude, one per rule, detach.
+    // prelude (which also reads the open episodes), one per rule; the stale
+    // monitors it found are detached afterwards, none here.
     expect(h.ctx.labels).toEqual([
       'alertEvaluation.prelude',
       'alertEvaluation.rule',
       'alertEvaluation.rule',
       'alertEvaluation.rule',
-      'alertEvaluation.detach',
     ]);
     expect(opsIn(1)).toEqual([
       'resolveMaintenanceConfigForDevice',
@@ -339,12 +339,13 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
       'select:rules',
       'select:templates',
       'select:monitorDefinitions',
+      'withDbTransaction',
+      'select:detachScan',
       'select:sweepDevice',
     ]);
     expect(opsIn(2)).toEqual(['evaluateConditions:rule-1', 'recordMonitorEvaluation:monitor-1']);
     expect(opsIn(3)).toEqual(['evaluateConditions:rule-2', 'recordMonitorEvaluation:monitor-2']);
     expect(opsIn(4)).toEqual(['evaluateConditions:rule-3', 'recordMonitorEvaluation:monitor-3']);
-    expect(opsIn(5)).toEqual(['select:detachScan']);
 
     // The acceptance criterion, stated directly: no context saw two rules.
     const rulesPerContext = new Map<number, Set<string>>();
@@ -403,7 +404,6 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
 
     expect(opsIn(3)).toEqual(['evaluateConditions:rule-2', 'recordMonitorEvaluation:monitor-2']);
     expect(opsIn(4)).toEqual(['evaluateConditions:rule-3', 'recordMonitorEvaluation:monitor-3']);
-    expect(opsIn(5)).toEqual(['select:detachScan']);
     expect(h.captureExceptionMock).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'current transaction is aborted (COMMIT)' }),
       undefined,
@@ -482,6 +482,36 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
     expect(new Set(h.trace.map((t) => t.ctxId))).toEqual(new Set([1]));
   });
 
+  it('a device with no applicable rules and no open episodes opens exactly one context (#13610)', async () => {
+    h.resultsQueue.push({ op: 'select:device', rows: [{ id: DEVICE_ID, orgId: DEVICE_ORG, siteId: 'site-1' }] });
+    h.resultsQueue.push({ op: 'select:groupMemberships', rows: [] });
+    h.resultsQueue.push({ op: 'select:owningOrg', rows: [{ partnerId: null }] });
+    h.resultsQueue.push({ op: 'select:rules', rows: [] });
+    h.resultsQueue.push({ op: 'select:detachScan', rows: [] });
+
+    await expect(evaluateDeviceAlerts(DEVICE_ID)).resolves.toEqual([]);
+
+    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude']);
+    expect(h.detachMonitorFromDeviceMock).not.toHaveBeenCalled();
+  });
+
+  it('a failed open-episode read is reported, skips the detach scan and still evaluates the rules (#13610)', async () => {
+    pushSweep(THREE_RULES, [{ monitorId: 'monitor-stale' }]);
+    h.withDbTransaction.mockImplementationOnce(async () => {
+      throw new Error('read boom');
+    });
+
+    await expect(evaluateDeviceAlerts(DEVICE_ID)).resolves.toEqual([]);
+
+    expect(h.captureExceptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'read boom' }),
+      undefined,
+      expect.objectContaining({ issue: 'episode_detach_failed', deviceId: DEVICE_ID }),
+    );
+    expect(h.detachMonitorFromDeviceMock).not.toHaveBeenCalled();
+    expect(h.trace.filter((t) => t.op.startsWith('evaluateConditions:')).length).toBe(3);
+  });
+
   it('opens no rule context at all when no rule applies, but still runs the detach scan (#13081)', async () => {
     h.resultsQueue.push({ op: 'select:device', rows: [{ id: DEVICE_ID, orgId: DEVICE_ORG, siteId: 'site-1' }] });
     h.resultsQueue.push({ op: 'select:groupMemberships', rows: [] });
@@ -494,7 +524,7 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
     // The device's last monitor stopped applying: its episode is closed (and
     // its alerts resolved) even though no rule is left to evaluate, in a
     // context of its own after the scan's read.
-    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude', 'alertEvaluation.detach', 'isolated']);
+    expect(h.ctx.labels).toEqual(['alertEvaluation.prelude', 'isolated']);
     expect(h.detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-last', DEVICE_ID);
   });
 });
