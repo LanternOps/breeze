@@ -22,7 +22,7 @@ func TestApplyReportsNoDesktopSessionUntilAssistRuns(t *testing.T) {
 		return 0, fmt.Errorf("%w for uid 1001", errNoDesktopSession)
 	}
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		mgr.Apply(&Settings{Enabled: true})
 	}
 
