@@ -115,3 +115,30 @@ describe('configure_backup_sla — refuses an empty scope', () => {
     expect(mockDb.update).not.toHaveBeenCalled();
   });
 });
+
+describe('configure_backup_sla — a scope edit clears last_evaluated_at (#13573)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  function captureUpdate() {
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: () => ({ returning: () => Promise.resolve([{ id: 'c1' }]) }) }));
+    mockDb.update.mockImplementation(() => ({ set }));
+    mockDb.select.mockImplementation(() => chain([{ id: 'c1', orgId: 'org-1', targetDevices: [DEV], targetGroups: [] }]));
+    return set;
+  }
+
+  it('new targets: the config reads as not measured until the worker re-checks it', async () => {
+    const set = captureUpdate();
+    const parsed = JSON.parse(await handlerFor('configure_backup_sla')(
+      { action: 'update', configId: 'c1', targetDevices: [DEV] }, makeAuth()));
+    expect(parsed.success).toBe(true);
+    expect(set.mock.calls[0]![0]).toHaveProperty('lastEvaluatedAt', null);
+  });
+
+  it('a rename keeps the evaluation', async () => {
+    const set = captureUpdate();
+    const parsed = JSON.parse(await handlerFor('configure_backup_sla')(
+      { action: 'update', configId: 'c1', name: 'Renamed' }, makeAuth()));
+    expect(parsed.success).toBe(true);
+    expect(set.mock.calls[0]![0]).not.toHaveProperty('lastEvaluatedAt');
+  });
+});
