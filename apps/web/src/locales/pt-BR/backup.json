@@ -51,6 +51,7 @@
     "policyId": "ID da política",
     "featureLinkId": "ID do link de recurso",
     "errorLog": "Log de erros",
+    "warningLabel": "Aviso",
     "errorCount_one": "{{count}} erro",
     "errorCount_other": "{{count}} erros",
     "failedCount_one": "{{count}} com falha",
@@ -183,6 +184,7 @@
     "lastBackupFailed": "O último backup falhou",
     "lastBackupFailedWithCategory": "O último backup falhou: {{category}}",
     "lastBackupCompletedWithWarnings": "O último backup foi concluído com avisos",
+    "warningLabel": "Aviso",
     "lastBackupCompletedWithErrors": "O último backup foi concluído com erros",
     "writer": "Gravador",
     "state": "Estado",
@@ -1286,6 +1288,10 @@
     "cancelled": {
       "label": "Cancelado",
       "hint": "Interrompido por um usuário, ou pelo Breeze, antes de terminar."
+    },
+    "skipped": {
+      "label": "Ignorado",
+      "hint": "Um backup anterior desta seleção ainda estava em execução, então esta execução agendada foi ignorada. Nada falhou."
     },
     "unknown": {
       "label": "Outro erro",

@@ -51,6 +51,7 @@
     "policyId": "ID criterio",
     "featureLinkId": "ID collegamento funzionalità",
     "errorLog": "Log errori",
+    "warningLabel": "Avviso",
     "errorCount_one": "{{count}} errore",
     "errorCount_other": "{{count}} errori",
     "failedCount_one": "{{count}} non riuscito",
@@ -183,6 +184,7 @@
     "lastBackupFailed": "Ultimo backup non riuscito",
     "lastBackupFailedWithCategory": "Ultimo backup non riuscito: {{category}}",
     "lastBackupCompletedWithWarnings": "Ultimo backup completato con avvisi",
+    "warningLabel": "Avviso",
     "lastBackupCompletedWithErrors": "Ultimo backup completato con errori",
     "writer": "Writer",
     "state": "Stato",
@@ -1286,6 +1288,10 @@
     "cancelled": {
       "label": "Annullato",
       "hint": "Interrotto da un utente, o da Breeze, prima del completamento."
+    },
+    "skipped": {
+      "label": "Saltato",
+      "hint": "Un backup precedente di questa selezione era ancora in esecuzione, quindi questa esecuzione pianificata è stata saltata. Nessun errore."
     },
     "unknown": {
       "label": "Altro errore",
