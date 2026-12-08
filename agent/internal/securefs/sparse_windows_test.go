@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -107,8 +108,8 @@ func assertHoles(t *testing.T, path string, want []byte, holes []holeRange) {
 		t.Fatalf("restored file is not sparse")
 	}
 	allocated := allocatedRanges(t, path)
-	for _, problem := range sparseLayoutProblems(int64(len(want)), holes, allocated, allocationUnit(t, path)) {
-		t.Errorf("%s (allocated=%v)", problem, allocated)
+	if problems := sparseLayoutProblems(int64(len(want)), holes, allocated, allocationUnit(t, path)); len(problems) > 0 {
+		t.Errorf("restored sparse layout (allocated=%v):\n%s", allocated, strings.Join(problems, "\n"))
 	}
 }
 

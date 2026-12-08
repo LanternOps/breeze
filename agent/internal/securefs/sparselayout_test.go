@@ -24,6 +24,9 @@ import (
 // checked, and if no hole is checked at all that is itself a problem — the
 // call would otherwise pass vacuously.
 func sparseLayoutProblems(size int64, holes, allocated []holeRange, unit int64) []string {
+	if unit <= 0 {
+		return []string{fmt.Sprintf("allocation unit %d must be positive", unit)}
+	}
 	var problems []string
 	allocatedIn := func(r holeRange) int64 {
 		var n int64
@@ -97,10 +100,42 @@ func TestSparseLayoutProblems(t *testing.T) {
 		{"data chunk only partly allocated", []holeRange{{0, k / 2}, {17 * k, k}}, k, false},
 		{"nothing allocated", nil, k, false},
 		{"unit too large to check any hole", []holeRange{{0, size}}, 32 << 20, false},
+		{"zero unit", []holeRange{{0, k}, {17 * k, k}}, 0, false},
+		// The tolerance boundary: 7 of the interior hole's 16 units still
+		// allocated passes, 8 (half) fails.
+		{"interior hole 7 of 16 units allocated", []holeRange{{0, 8 * k}, {17 * k, k}}, k, true},
+		{"interior hole 8 of 16 units allocated", []holeRange{{0, 9 * k}, {17 * k, k}}, k, false},
+		// NTFS may round the last range up past the logical size.
+		{"allocation past size", []holeRange{{0, k}, {17 * k, k}, {size - 50, 4096}}, k, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			problems := sparseLayoutProblems(size, holes, tc.allocated, tc.unit)
+			if ok := len(problems) == 0; ok != tc.wantOK {
+				t.Fatalf("problems = %q, want ok=%v", problems, tc.wantOK)
+			}
+		})
+	}
+}
+
+// TestSparseLayoutProblemsLeadingHole: a file that starts with a hole (a VM
+// image, say) and ends in a partial data block.
+func TestSparseLayoutProblemsLeadingHole(t *testing.T) {
+	const k = sparseChunk
+	size := int64(4*k + 10)
+	holes := []holeRange{{0, 4 * k}}
+	cases := []struct {
+		name      string
+		allocated []holeRange
+		wantOK    bool
+	}{
+		{"hole released, tail allocated", []holeRange{{4 * k, k}}, true},
+		{"tail not allocated", nil, false},
+		{"hole kept allocated", []holeRange{{0, 4*k + 10}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			problems := sparseLayoutProblems(size, holes, tc.allocated, k)
 			if ok := len(problems) == 0; ok != tc.wantOK {
 				t.Fatalf("problems = %q, want ok=%v", problems, tc.wantOK)
 			}
