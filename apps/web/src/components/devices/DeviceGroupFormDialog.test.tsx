@@ -185,6 +185,16 @@ describe('DeviceGroupFormDialog', () => {
     expect(savedCall('POST')).toBeUndefined();
   });
 
+  it('treats a name of only spaces as missing and does not submit', async () => {
+    serve();
+    render(<DeviceGroupFormDialog open mode="create" devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), '   ');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(await screen.findByTestId('group-form-error')).toHaveTextContent(i18n.t('devices:deviceGroupForm.nameRequired'));
+    expect(savedCall('POST')).toBeUndefined();
+  });
+
   it('says in the user language that a dynamic group needs a condition', async () => {
     serve();
     render(<DeviceGroupFormDialog open mode="create" devices={[]} initialFilter={{ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }} onClose={vi.fn()} onSaved={vi.fn()} />);
