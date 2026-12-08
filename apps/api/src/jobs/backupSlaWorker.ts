@@ -18,7 +18,7 @@ import {
   devices,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../db/schema';
-import { eq, and, sql, isNull, desc, inArray } from 'drizzle-orm';
+import { eq, and, sql, isNull, desc, inArray, type Column } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { getEventBus } from '../services/eventBus';
@@ -147,7 +147,7 @@ async function loadScheduledBackupCoverageByOrg(orgId: string): Promise<Set<stri
 }
 
 /** `column` still holds `value` (jsonb equality; a SQL NULL matches only NULL). */
-function sameJsonb(column: typeof backupSlaConfigs.targetDevices, value: unknown) {
+function sameJsonb(column: Column, value: unknown) {
   return value == null ? isNull(column) : sql`${column} = ${JSON.stringify(value)}::jsonb`;
 }
 
