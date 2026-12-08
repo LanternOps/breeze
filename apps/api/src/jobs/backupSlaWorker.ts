@@ -174,6 +174,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
       scheduledCoverageByOrg.set(config.orgId, scheduledCoverage);
     }
 
+    let evaluatedDevices = 0;
     for (const deviceId of targetDeviceIds) {
       checked++;
 
@@ -258,9 +259,26 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
             breaches++;
           }
         }
+        evaluatedDevices++;
       } catch (err) {
         console.error(
           `[SlaWorker] Error checking device ${deviceId} for SLA ${config.id}:`,
+          err instanceof Error ? err.message : err
+        );
+      }
+    }
+
+    // Mark the config evaluated so the dashboard can tell "checked, no breach"
+    // from "never checked". Only when at least one device was actually checked.
+    if (evaluatedDevices > 0) {
+      try {
+        await db
+          .update(backupSlaConfigs)
+          .set({ lastEvaluatedAt: new Date() })
+          .where(eq(backupSlaConfigs.id, config.id));
+      } catch (err) {
+        console.error(
+          `[SlaWorker] Failed to stamp last_evaluated_at for SLA ${config.id}:`,
           err instanceof Error ? err.message : err
         );
       }

@@ -349,6 +349,7 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
             id: backupSlaConfigs.id,
             targetDevices: backupSlaConfigs.targetDevices,
             targetGroups: backupSlaConfigs.targetGroups,
+            lastEvaluatedAt: backupSlaConfigs.lastEvaluatedAt,
           })
           .from(backupSlaConfigs)
           .where(and(...configConditions)),
@@ -387,6 +388,7 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         activeConfigs: summary.activeConfigs,
         measuredConfigs: summary.measuredConfigs,
         unscopedConfigs: summary.unscopedConfigs,
+        unevaluatedConfigs: summary.unevaluatedConfigs,
         compliantConfigs: summary.compliantConfigs,
         activeBreaches,
         configsWithBreaches: breachedConfigRows.length,
@@ -527,6 +529,7 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         if (input.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = Number(input.rtoTargetMinutes);
         if (Array.isArray(input.targetDevices)) updateData.targetDevices = input.targetDevices;
         if (Array.isArray(input.targetGroups)) updateData.targetGroups = input.targetGroups;
+        if (Array.isArray(input.targetDevices) || Array.isArray(input.targetGroups)) updateData.lastEvaluatedAt = null;
         if (typeof input.alertOnBreach === 'boolean') updateData.alertOnBreach = input.alertOnBreach;
         if (typeof input.isActive === 'boolean') updateData.isActive = input.isActive;
 
