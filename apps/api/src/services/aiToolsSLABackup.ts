@@ -27,7 +27,7 @@ import {
 } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
-import { hasSlaTarget, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from './backupSlaSummary';
+import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from './backupSlaSummary';
 import type { AiTool } from './aiTools';
 import { resolveSiteAllowedDeviceIds, runFrozenDeviceIds, SITE_SCOPE_EMPTY_NOTE } from './aiToolsSiteScope';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
@@ -529,7 +529,12 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         if (input.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = Number(input.rtoTargetMinutes);
         if (Array.isArray(input.targetDevices)) updateData.targetDevices = input.targetDevices;
         if (Array.isArray(input.targetGroups)) updateData.targetGroups = input.targetGroups;
-        if (Array.isArray(input.targetDevices) || Array.isArray(input.targetGroups)) updateData.lastEvaluatedAt = null;
+        // A changed scope has not been evaluated yet: not measured until the worker re-checks it.
+        if (slaScopeChanged(
+          existing,
+          Array.isArray(input.targetDevices) ? input.targetDevices : existing.targetDevices,
+          Array.isArray(input.targetGroups) ? input.targetGroups : existing.targetGroups,
+        )) updateData.lastEvaluatedAt = null;
         if (typeof input.alertOnBreach === 'boolean') updateData.alertOnBreach = input.alertOnBreach;
         if (typeof input.isActive === 'boolean') updateData.isActive = input.isActive;
 

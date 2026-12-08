@@ -10,7 +10,7 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { resolveScopedOrgId } from './helpers';
-import { hasSlaTarget, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
+import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
 import {
   slaConfigCreateSchema,
   slaConfigUpdateSchema,
@@ -167,7 +167,9 @@ slaRoutes.patch(
     if (payload.targetDevices !== undefined) updateData.targetDevices = payload.targetDevices;
     if (payload.targetGroups !== undefined) updateData.targetGroups = payload.targetGroups;
     // A changed scope has not been evaluated yet: read as not measured until the worker re-checks it.
-    if (payload.targetDevices !== undefined || payload.targetGroups !== undefined) updateData.lastEvaluatedAt = null;
+    if (slaScopeChanged(existing, payload.targetDevices ?? existing.targetDevices, payload.targetGroups ?? existing.targetGroups)) {
+      updateData.lastEvaluatedAt = null;
+    }
     if (payload.alertOnBreach !== undefined) updateData.alertOnBreach = payload.alertOnBreach;
     if (payload.isActive !== undefined) updateData.isActive = payload.isActive;
 

@@ -9,6 +9,20 @@ export function hasSlaTarget(targetDevices: ScopeArray, targetGroups: ScopeArray
   return n(targetDevices) + n(targetGroups) > 0;
 }
 
+/**
+ * True when an edit changes which devices or groups the SLA targets (order and
+ * duplicates ignored). Only such an edit voids the last evaluation: a form that
+ * resends the same targets must not flip the config to "not measured".
+ */
+export function slaScopeChanged(
+  before: { targetDevices?: ScopeArray; targetGroups?: ScopeArray },
+  nextDevices: ScopeArray,
+  nextGroups: ScopeArray,
+): boolean {
+  const key = (v: ScopeArray) => (Array.isArray(v) ? [...new Set(v.map(String))].sort().join(',') : '');
+  return key(before.targetDevices) !== key(nextDevices) || key(before.targetGroups) !== key(nextGroups);
+}
+
 export type SlaConfigScope = {
   id: string;
   targetDevices?: unknown;

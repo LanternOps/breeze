@@ -22,9 +22,10 @@
  */
 import './setup';
 
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 // Seam for test 5: runs inside the worker pass, after it has read the configs
 // and before it evaluates their devices.
@@ -204,5 +205,68 @@ describe('backup SLA last_evaluated_at (#13573)', () => {
     await runPass();
     expect(await lastEvaluatedAt(id)).toBeInstanceOf(Date);
     expect((await dashboard()).compliancePercent).toBe(0);
+  });
+
+  it('a pass does not stamp when only the target groups were edited while it ran', async () => {
+    const id = await seedSlaConfig(orgId, [backedUpDevice]);
+    midPass.hook = async () => {
+      midPass.hook = null;
+      await getTestDb()
+        .update(backupSlaConfigs)
+        .set({ targetGroups: [randomUUID()], lastEvaluatedAt: null })
+        .where(eq(backupSlaConfigs.id, id));
+    };
+    await runPass();
+    expect(await lastEvaluatedAt(id)).toBeNull();
+  });
+
+  it('stamps a config whose group list is a JSON null rather than an array', async () => {
+    const id = await seedSlaConfig(orgId, [backedUpDevice]);
+    await getTestDb().execute(sql`UPDATE backup_sla_configs SET target_groups = 'null'::jsonb WHERE id = ${id}`);
+    await runPass();
+    expect(await lastEvaluatedAt(id)).toBeInstanceOf(Date);
+  });
+
+  it('a PATCH that resends the same targets keeps the evaluation', async () => {
+    const id = await seedSlaConfig(orgId, [backedUpDevice]);
+    await runPass();
+    const res = await client.patch(`/backup/sla/configs/${id}?orgId=${orgId}`, {
+      name: 'renamed',
+      targetDevices: [backedUpDevice],
+      targetGroups: [],
+    });
+    expect(res.status).toBe(200);
+    expect(await lastEvaluatedAt(id)).toBeInstanceOf(Date);
+    expect((await dashboard()).compliancePercent).toBe(100);
+  });
+
+  it('a failed stamp for one config does not undo the rest of the pass', async () => {
+    const failing = await seedSlaConfig(orgId, [backedUpDevice]);
+    const healthy = await seedSlaConfig(orgId, [neverBackedUpDevice]);
+    // Make the stamp UPDATE fail for one config only, inside the pass's transaction.
+    await getTestDb().execute(sql.raw(`
+      CREATE OR REPLACE FUNCTION pg_temp_sla_stamp_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.id = '${failing}'::uuid AND NEW.last_evaluated_at IS NOT NULL THEN
+          RAISE EXCEPTION 'injected stamp failure';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER sla_stamp_fail BEFORE UPDATE ON backup_sla_configs
+        FOR EACH ROW EXECUTE FUNCTION pg_temp_sla_stamp_fail();
+    `));
+    try {
+      const result = await runPass();
+      expect(result.breaches).toBeGreaterThan(0);
+    } finally {
+      await getTestDb().execute(sql.raw(`
+        DROP TRIGGER IF EXISTS sla_stamp_fail ON backup_sla_configs;
+        DROP FUNCTION IF EXISTS pg_temp_sla_stamp_fail();
+      `));
+    }
+    expect(await lastEvaluatedAt(failing)).toBeNull();
+    expect(await lastEvaluatedAt(healthy)).toBeInstanceOf(Date);
+    // The breach the pass found for the healthy config was committed.
+    expect((await dashboard())).toMatchObject({ measuredConfigs: 1, compliancePercent: 0 });
   });
 });

@@ -1,9 +1,25 @@
 import { describe, it, expect } from 'vitest';
-import { hasSlaTarget, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from './backupSlaSummary';
+import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from './backupSlaSummary';
 
 const DEV = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const NOW = new Date('2026-12-08T00:00:00Z');
 const GRP = '77777777-7777-4777-8777-777777777777';
+
+describe('slaScopeChanged (#13573)', () => {
+  const before = { targetDevices: [DEV], targetGroups: [GRP] };
+  it('same targets, in any order or repeated, are not a change', () => {
+    expect(slaScopeChanged(before, [DEV], [GRP])).toBe(false);
+    expect(slaScopeChanged({ targetDevices: [DEV, GRP], targetGroups: [] }, [GRP, DEV, DEV], [])).toBe(false);
+  });
+  it('an added, removed or swapped target is a change', () => {
+    expect(slaScopeChanged(before, [DEV, GRP], [GRP])).toBe(true);
+    expect(slaScopeChanged(before, [DEV], [])).toBe(true);
+    expect(slaScopeChanged(before, [], [GRP, DEV])).toBe(true);
+  });
+  it('a missing or null list equals an empty one', () => {
+    expect(slaScopeChanged({ targetDevices: [DEV], targetGroups: null }, [DEV], [])).toBe(false);
+  });
+});
 
 describe('hasSlaTarget', () => {
   it('is false for empty, null and non-array scopes', () => {

@@ -29,6 +29,7 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
   return typeof withSystem === 'function' ? withSystem(fn) : fn();
 };
+const inSavepoint = <T>(fn: () => Promise<T>): Promise<T> => dbModule.withDbTransactionIfHeld(fn);
 
 const SLA_QUEUE = 'backup-sla';
 
@@ -146,9 +147,50 @@ async function loadScheduledBackupCoverageByOrg(orgId: string): Promise<Set<stri
   );
 }
 
-/** `column` still holds `value` (jsonb equality; a SQL NULL matches only NULL). */
+/**
+ * `column` still holds `value`. jsonb equality; a null read back stands for
+ * either a SQL NULL or a JSON `null`, so it matches both.
+ */
 function sameJsonb(column: Column, value: unknown) {
-  return value == null ? isNull(column) : sql`${column} = ${JSON.stringify(value)}::jsonb`;
+  return value == null
+    ? sql`(${column} IS NULL OR ${column} = 'null'::jsonb)`
+    : sql`${column} = ${JSON.stringify(value)}::jsonb`;
+}
+
+/**
+ * Mark configs evaluated so the dashboard can tell "checked, no breach" from
+ * "never checked" (#13573). One UPDATE per config, after all checks, so the row
+ * locks are held only until the pass commits, not for the whole pass.
+ *
+ * Each UPDATE matches only while the targets are still the ones the pass read:
+ * a PATCH that changed them mid-pass cleared the stamp, and the new scope has
+ * not been checked. The pass runs in one transaction, so each UPDATE runs in a
+ * savepoint: a failed stamp is logged and skipped instead of aborting the
+ * transaction and losing the breach events already written.
+ */
+async function stampEvaluated(configs: Array<typeof backupSlaConfigs.$inferSelect>): Promise<void> {
+  const now = new Date();
+  for (const config of configs) {
+    try {
+      await inSavepoint(() =>
+        db
+          .update(backupSlaConfigs)
+          .set({ lastEvaluatedAt: now })
+          .where(
+            and(
+              eq(backupSlaConfigs.id, config.id),
+              sameJsonb(backupSlaConfigs.targetDevices, config.targetDevices),
+              sameJsonb(backupSlaConfigs.targetGroups, config.targetGroups),
+            ),
+          ),
+      );
+    } catch (err) {
+      console.error(
+        `[SlaWorker] Failed to stamp last_evaluated_at for SLA ${config.id}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
 }
 
 export async function checkCompliance(): Promise<{ checked: number; breaches: number }> {
@@ -160,6 +202,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
   let checked = 0;
   let breaches = 0;
   const scheduledCoverageByOrg = new Map<string, Set<string>>();
+  const evaluatedConfigs: Array<typeof backupSlaConfigs.$inferSelect> = [];
 
   for (const config of configs) {
     const targetDeviceIds = await resolveTargetDeviceIds(config);
@@ -273,31 +316,10 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
       }
     }
 
-    // Mark the config evaluated so the dashboard can tell "checked, no breach"
-    // from "never checked". Only when at least one device was actually checked,
-    // and only if the scope is still the one this pass read: a PATCH that
-    // changed the targets mid-pass cleared the stamp, and the new scope has not
-    // been checked yet. One UPDATE per config per pass.
-    if (evaluatedDevices > 0) {
-      try {
-        await db
-          .update(backupSlaConfigs)
-          .set({ lastEvaluatedAt: new Date() })
-          .where(
-            and(
-              eq(backupSlaConfigs.id, config.id),
-              sameJsonb(backupSlaConfigs.targetDevices, config.targetDevices),
-              sameJsonb(backupSlaConfigs.targetGroups, config.targetGroups),
-            ),
-          );
-      } catch (err) {
-        console.error(
-          `[SlaWorker] Failed to stamp last_evaluated_at for SLA ${config.id}:`,
-          err instanceof Error ? err.message : err
-        );
-      }
-    }
+    if (evaluatedDevices > 0) evaluatedConfigs.push(config);
   }
+
+  await stampEvaluated(evaluatedConfigs);
 
   if (breaches > 0) {
     console.log(`[SlaWorker] Compliance check: ${checked} devices, ${breaches} breaches`);

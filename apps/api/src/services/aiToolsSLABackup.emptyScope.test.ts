@@ -14,6 +14,7 @@ import type { AiTool } from './aiTools';
 
 const mockDb = db as unknown as Record<'select' | 'selectDistinct' | 'insert' | 'update', ReturnType<typeof vi.fn>>;
 const DEV = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const OTHER_DEV = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
 function handlerFor(name: string): AiTool['handler'] {
   const reg = new Map<string, AiTool>();
@@ -129,9 +130,17 @@ describe('configure_backup_sla — a scope edit clears last_evaluated_at (#13573
   it('new targets: the config reads as not measured until the worker re-checks it', async () => {
     const set = captureUpdate();
     const parsed = JSON.parse(await handlerFor('configure_backup_sla')(
-      { action: 'update', configId: 'c1', targetDevices: [DEV] }, makeAuth()));
+      { action: 'update', configId: 'c1', targetDevices: [DEV, OTHER_DEV] }, makeAuth()));
     expect(parsed.success).toBe(true);
     expect(set.mock.calls[0]![0]).toHaveProperty('lastEvaluatedAt', null);
+  });
+
+  it('resending the same targets keeps the evaluation', async () => {
+    const set = captureUpdate();
+    const parsed = JSON.parse(await handlerFor('configure_backup_sla')(
+      { action: 'update', configId: 'c1', targetDevices: [DEV], targetGroups: [] }, makeAuth()));
+    expect(parsed.success).toBe(true);
+    expect(set.mock.calls[0]![0]).not.toHaveProperty('lastEvaluatedAt');
   });
 
   it('a rename keeps the evaluation', async () => {
