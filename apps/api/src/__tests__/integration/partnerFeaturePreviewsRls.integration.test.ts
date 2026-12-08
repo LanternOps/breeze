@@ -9,15 +9,28 @@
  * for it, but can never switch one on or off for itself.
  */
 import './setup';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { cascadeDeletePartner } from '../../services/tenantCascade';
+import {
+  __resetPartnerFeaturePreviewCacheForTests,
+  disablePartnerFeaturePreview,
+  enablePartnerFeaturePreview,
+  previewKeysForPartner,
+} from '../../services/partnerFeaturePreviews';
+
+// The real previewable list ships empty in W1; the service-path cases need one key.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return { ...actual, PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['asset_circuits']) };
+});
 
 const partnerA = randomUUID();
 const partnerB = randomUUID();
 const orgA = randomUUID();
+const adminUser = randomUUID();
 
 function partnerContext(partnerId: string): DbAccessContext {
   return {
@@ -46,14 +59,28 @@ describe('partner_feature_previews — partner-axis read, system-only write', ()
         (${partnerB}, 'Preview B', ${`preview-b-${partnerB}`}, 'USD', 'free')`);
       await db.execute(sql`INSERT INTO organizations (id, partner_id, name, slug, status, currency_code) VALUES
         (${orgA}, ${partnerA}, 'Preview Org A', ${`preview-org-a-${orgA}`}, 'active', 'USD')`);
+      await db.execute(sql`INSERT INTO users (id, partner_id, email, name, status)
+        VALUES (${adminUser}, ${partnerA}, ${`preview-admin-${adminUser}@example.test`}, 'Preview Admin', 'active')`);
       await db.execute(sql`INSERT INTO partner_feature_previews (partner_id, feature_key, reason)
         VALUES (${partnerA}, 'asset_circuits', 'seeded grant for partner A')`);
     });
+    __resetPartnerFeaturePreviewCacheForTests();
+  });
+
+  let savedPreviewEnv: string | undefined;
+  beforeEach(() => {
+    savedPreviewEnv = process.env.BREEZE_PREVIEW_FEATURES;
+    delete process.env.BREEZE_PREVIEW_FEATURES;
+  });
+  afterEach(() => {
+    if (savedPreviewEnv === undefined) delete process.env.BREEZE_PREVIEW_FEATURES;
+    else process.env.BREEZE_PREVIEW_FEATURES = savedPreviewEnv;
   });
 
   afterAll(async () => {
     await withSystemDbAccessContext(async () => {
       await db.execute(sql`DELETE FROM partner_feature_previews WHERE partner_id IN (${partnerA}, ${partnerB})`);
+      await db.execute(sql`DELETE FROM users WHERE id = ${adminUser}`);
       await db.execute(sql`DELETE FROM organizations WHERE partner_id IN (${partnerA}, ${partnerB})`);
       await db.execute(sql`DELETE FROM partners WHERE id IN (${partnerA}, ${partnerB})`);
     });
@@ -169,6 +196,51 @@ describe('partner_feature_previews — partner-axis read, system-only write', ()
       INSERT INTO partner_feature_previews (partner_id, feature_key, reason)
       VALUES (${partnerA}, 'asset_circuits', 'second grant for the same key')`)))
       .rejects.toMatchObject({ cause: { code: '23505' } });
+  });
+
+  // ---- service path (Task 3) ------------------------------------------------
+
+  it("previewKeysForPartner resolves partner A's grant from an organization-scope request context", async () => {
+    const { resolved, bare } = await withDbAccessContext(orgContext, async () => ({
+      resolved: await previewKeysForPartner(partnerA),
+      bare: await db.execute(sql`SELECT feature_key FROM partner_feature_previews WHERE partner_id = ${partnerA}`),
+    }));
+    // CONTROL: the bare read in the same context is blind, so the grant can only
+    // have come through the resolver's own system-context read.
+    expect(bare).toHaveLength(0);
+    expect(resolved).toEqual(['asset_circuits']);
+    expect(await previewKeysForPartner(partnerB)).toEqual([]);
+  });
+
+  // Review focus 5: a platform administrator whose own request context is partner A
+  // writes partner B. Without the runOutsideDbContext escape the nested system context
+  // would keep A's settings and the write would fail 42501.
+  it('enable for partner B from inside a partner-A request context changes only partner B', async () => {
+    // CONTROL: partner A's context cannot write B directly.
+    await expect(withDbAccessContext(partnerContext(partnerA), () => db.execute(sql`
+      INSERT INTO partner_feature_previews (partner_id, feature_key, reason)
+      VALUES (${partnerB}, 'asset_circuits', 'cross-partner attempt')`))).rejects.toMatchObject({ cause: { code: '42501' } });
+
+    const result = await withDbAccessContext(partnerContext(partnerA), () =>
+      enablePartnerFeaturePreview({ partnerId: partnerB, key: 'asset_circuits', reason: 'trial for partner B', enabledBy: adminUser }));
+    expect(result).toEqual({ before: null });
+    const rows = await withSystemDbAccessContext(() => db.execute(sql`
+      SELECT partner_id, feature_key, reason, enabled_by FROM partner_feature_previews
+      WHERE partner_id IN (${partnerA}, ${partnerB}) ORDER BY (partner_id = ${partnerA}) DESC`));
+    expect(rows).toEqual([
+      { partner_id: partnerA, feature_key: 'asset_circuits', reason: 'seeded grant for partner A', enabled_by: null },
+      { partner_id: partnerB, feature_key: 'asset_circuits', reason: 'trial for partner B', enabled_by: adminUser },
+    ]);
+    expect(await previewKeysForPartner(partnerB)).toEqual(['asset_circuits']);
+
+    // A repeat keeps the first grant; disable removes B's row only.
+    const repeat = await enablePartnerFeaturePreview({ partnerId: partnerB, key: 'asset_circuits', reason: 'a second reason', enabledBy: adminUser });
+    expect(repeat.before).toMatchObject({ key: 'asset_circuits', reason: 'trial for partner B', enabledBy: adminUser });
+    const off = await withDbAccessContext(partnerContext(partnerA), () =>
+      disablePartnerFeaturePreview({ partnerId: partnerB, key: 'asset_circuits' }));
+    expect(off.before).toMatchObject({ key: 'asset_circuits', reason: 'trial for partner B' });
+    expect(await countRows(partnerB)).toBe(0);
+    expect(await countRows(partnerA)).toBe(1);
   });
 
   it('cascadeDeletePartner removes the rows with no hand registration', async () => {
