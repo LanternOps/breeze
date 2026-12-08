@@ -282,4 +282,37 @@ describe('loadTicketReplyStates (W07 #4176)', () => {
     h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: null }], []];
     expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ offeredIntentId: null, canSendAsAi: true, lastHold: null });
   });
+
+  // #13580: after a reload the card must tell "approved, waiting to send" (and
+  // "sent") apart from "this viewer may not approve"; both have canSendAsAi false.
+  it('approvalStatus: awaiting_decision for a standing offer, whether or not the viewer can decide it', async () => {
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: OFFERED }], [{ status: 'pending_approval', errorCode: null }], [{ id: VIEWER_ROW }]];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: 'awaiting_decision', canSendAsAi: true });
+    // A viewer who truly cannot approve: still awaiting a decision, not approved.
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: OFFERED }], [{ status: 'pending_approval', errorCode: null }], []];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: 'awaiting_decision', viewerApprovalRequestId: null, canSendAsAi: false });
+  });
+
+  it.each(['approved', 'executing'] as const)('approvalStatus: approved_pending_send once the offer is %s, with no stale hold', async (status) => {
+    h.selects = [
+      [{ submitterEmail: 'r@example.com' }],
+      [{ intentId: OFFERED }],
+      [{ status, errorCode: null }],
+      // An older not-offered hold for this draft must not show beside an approval.
+      [{ details: { draftId: D, hold: 'reply_daily_cap' } }],
+    ];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: 'approved_pending_send', canSendAsAi: false, lastHold: null, offeredIntentId: null });
+  });
+
+  it('approvalStatus: sent once the offer completed', async () => {
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: OFFERED }], [{ status: 'completed', errorCode: null }]];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: 'sent', canSendAsAi: false });
+  });
+
+  it.each(['failed', 'rejected', 'expired', 'cancelled'] as const)('approvalStatus: null when the offer was %s, or never made', async (status) => {
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: OFFERED }], [{ status, errorCode: status === 'failed' ? 'reply_daily_cap' : null }]];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: null, canSendAsAi: false });
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: null }], []];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: null, canSendAsAi: true });
+  });
 });
