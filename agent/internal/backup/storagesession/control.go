@@ -52,15 +52,17 @@ type sessionControl struct {
 	skewKnown bool
 
 	// Client-side pacing of control-plane calls (see pace) and the
-	// session's wall-clock time spent waiting out rate limiting: the union
-	// of every call's waits, which end no later than throttleUntil.
-	paceMu         sync.Mutex
-	paceInterval   time.Duration // 0 = unpaced
-	paceAllowance  time.Duration
-	paceTAT        time.Time
-	throttleMu     sync.Mutex
-	throttleWaited time.Duration
-	throttleUntil  time.Time
+	// wall-clock time the session has spent waiting out rate limiting since
+	// the control plane last admitted one of its calls (see throttleWait):
+	// the union of the waits in this throttled stretch. Every wait charged
+	// so far ends no later than throttleUntil.
+	paceMu          sync.Mutex
+	paceInterval    time.Duration // 0 = unpaced
+	paceAllowance   time.Duration
+	paceTAT         time.Time
+	throttleMu      sync.Mutex
+	throttleStretch time.Duration
+	throttleUntil   time.Time
 }
 
 const (
@@ -72,8 +74,11 @@ const (
 	// backup's size.
 	defaultControlCallsPerMinute = 20
 	controlCallBurst             = 10
-	// throttleSessionBudget bounds the time one session spends waiting out
-	// rate limiting in total; past it the session ends instead of spinning.
+	// throttleSessionBudget bounds one unbroken throttled stretch: the time
+	// a session spends waiting out rate limiting with no call admitted in
+	// between. Past it the session ends instead of spinning. A call the
+	// control plane admits gives the budget back, so brief throttling that
+	// clears never adds up over a long session (#13541).
 	throttleSessionBudget = 15 * time.Minute
 	// throttleMaxBackoff caps one rate-limit backoff step.
 	throttleMaxBackoff = 60 * time.Second
@@ -118,9 +123,10 @@ func (c *sessionControl) pace(ctx context.Context) error {
 // throttleWait is how long to wait after the attempt-th consecutive rate
 // limit answer: the stated Retry-After, but never less than an exponential
 // backoff with jitter (a control plane that keeps answering "retry in one
-// second" is not retried every second). The session's wall-clock time spent
-// throttled is bounded by throttleSessionBudget; past it the session ends.
-// Concurrent calls waiting out the same throttle are charged once.
+// second" is not retried every second). The wall-clock time of one throttled
+// stretch (since the last admitted call, see controlCallAdmitted) is bounded
+// by throttleSessionBudget; past it the session ends. Concurrent calls
+// waiting out the same throttle are charged once.
 func (c *sessionControl) throttleWait(retryAfter time.Duration, attempt int) (time.Duration, error) {
 	backoff := retryInitialDelay << min(attempt, 6)
 	backoff += time.Duration(rand.Int64N(int64(backoff)/2 + 1))
@@ -130,13 +136,47 @@ func (c *sessionControl) throttleWait(retryAfter time.Duration, attempt int) (ti
 	defer c.throttleMu.Unlock()
 	until := c.now().Add(wait)
 	if charge := min(wait, until.Sub(c.throttleUntil)); charge > 0 {
-		if c.throttleWaited+charge > throttleSessionBudget {
-			return 0, c.markLost(fmt.Errorf("the control plane kept rate limiting this session for %s", c.throttleWaited.Round(time.Second)))
+		if c.throttleStretch+charge > throttleSessionBudget {
+			return 0, c.markLost(fmt.Errorf("the control plane kept rate limiting this session: %s spent waiting with no call admitted (limit %s)",
+				c.throttleStretch.Round(time.Second), throttleSessionBudget))
 		}
-		c.throttleWaited += charge
+		c.throttleStretch += charge
 		c.throttleUntil = until
 	}
 	return wait, nil
+}
+
+// renewOp is the lease renewal call. It never ends a throttled stretch (see
+// admittedStatus).
+const renewOp = "renew"
+
+// admittedStatus reports whether the control plane's answer to a work call
+// (any call but renewOp) shows the call was admitted, ending a throttled
+// stretch: any answer but 429 and 5xx. The control plane refuses for rate
+// only with 429: at its request gate (also when the gate's store is
+// unavailable: it fails closed) and from the session's call and object
+// buckets. Any other answer from the API got past the gate and was not
+// refused for rate. A 5xx does not count: it may
+// come from a proxy in front of the API that the call never got past, it is
+// not progress, and a control plane alternating 429 and 503 must still end
+// the session after the budget. Transport errors (no answer at all) do not
+// count either. Nor does an admitted renew: it asks for no objects, so it
+// can be admitted while every call that does the session's work is still
+// refused, and the helper renews on its own schedule whether or not work is
+// getting through.
+func admittedStatus(status int) bool {
+	return status != http.StatusTooManyRequests && status < http.StatusInternalServerError
+}
+
+// controlCallAdmitted ends the current throttled stretch: the control plane
+// admitted a call, so the budget is given back in full. Waits already
+// charged keep throttleUntil, so a wait still running from before the
+// admission is not charged again to the next stretch. A session that has
+// already ended stays ended.
+func (c *sessionControl) controlCallAdmitted() {
+	c.throttleMu.Lock()
+	c.throttleStretch = 0
+	c.throttleMu.Unlock()
 }
 
 // clockSkewTolerance: a device clock within this of the control plane's
@@ -324,6 +364,9 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 	resp, err := c.control.Do(req)
 	if err == nil {
 		c.observeServerDate(resp.Header.Get("Date"), c.now())
+		if op != renewOp && admittedStatus(resp.StatusCode) {
+			c.controlCallAdmitted()
+		}
 	}
 	return resp, err
 }
@@ -427,7 +470,7 @@ func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff boo
 		}
 		return c.renewNotBefore.Sub(now), nil
 	}
-	resp, err := c.controlRequest(ctx, "renew", map[string]any{})
+	resp, err := c.controlRequest(ctx, renewOp, map[string]any{})
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, fmt.Errorf("storage session: renew cancelled: %w", ctx.Err())

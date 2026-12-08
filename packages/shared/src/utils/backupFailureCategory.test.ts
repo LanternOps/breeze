@@ -357,6 +357,8 @@ const CAUSE_CORPUS: CauseRow[] = [
   ['storage session: storage answered status 503', 'storage', 'storage_operation_failed'],
   ['could not ask to continue interrupted snapshot: storage session: renew rejected with status 410', 'storage', 'storage_session_expired'],
   ['session is no longer usable: the control plane kept rate limiting', 'storage', 'storage_session_expired'],
+  // #13541 wording: one unbroken throttled stretch, not a lifetime sum.
+  ['file upload failed: storage session: session is no longer usable: the control plane kept rate limiting this session: 15m0s spent waiting with no call admitted (limit 15m0s)', 'storage', 'storage_session_expired'],
   ['backup helper exited unexpectedly', 'agent', 'helper_stopped'],
   ['agent closed the backup helper session (keepalive timeout: no reply from the helper for 1m0s)', 'agent', 'helper_stopped'],
   ['backup run never started: the backup helper session ended while the run was queued (keepalive timeout: no reply from the helper for 1m0s); it had already been re-sent to a new helper 2 times', 'agent', 'never_started'],
