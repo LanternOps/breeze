@@ -63,6 +63,9 @@ export type Alert = AlertSubjectFields & {
   resolvedAt?: string;
   resolvedBy?: string;
   resolvedByName?: string | null;
+  // Why/how it resolved (#13577): stored note + machine reason, e.g. 'source_retired'.
+  resolutionNote?: string | null;
+  resolutionReason?: string | null;
   context?: Record<string, unknown>;
   contextData?: Record<string, unknown>;
   anomalyContext?: MetricAnomalyAlertContext | null;
