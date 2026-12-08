@@ -61,14 +61,14 @@ services:
       retries: 10
       start_period: 2s
 
-  # Redis for Tests
+  # Valkey for Tests
   redis-test:
-    image: redis:8-alpine
+    image: valkey/valkey:9-alpine
     container_name: ${BREEZE_TEST_REDIS_CONTAINER:-breeze-redis-test}
     # No persistence for speed. The password is a fixed, public, test-only
     # value (like the Postgres one above): the API refuses a Redis without a
     # password when it carries the hosted signal, whatever NODE_ENV says.
-    command: redis-server --appendonly no --save "" --requirepass breeze_test
+    command: valkey-server --appendonly no --save "" --requirepass breeze_test
     environment:
       # redis-cli in this container (the healthcheck, CI's readiness ping)
       # authenticates with this.
@@ -80,7 +80,7 @@ services:
     networks:
       - breeze-test-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 2s
       timeout: 5s
       retries: 10

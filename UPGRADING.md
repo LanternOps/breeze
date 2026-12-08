@@ -44,8 +44,8 @@ after deploying, the total repeat count should stay flat rather than roughly
 double:
 
 ```bash
-docker exec -i breeze-redis redis-cli --scan --pattern 'bull:*:repeat' \
-  | while read -r k; do printf '%s %s\n' "$(docker exec -i breeze-redis redis-cli ZCARD "$k")" "$k"; done \
+docker exec -i breeze-redis valkey-cli --scan --pattern 'bull:*:repeat' \
+  | while read -r k; do printf '%s %s\n' "$(docker exec -i breeze-redis valkey-cli ZCARD "$k")" "$k"; done \
   | sort -rn
 ```
 

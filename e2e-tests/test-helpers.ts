@@ -55,7 +55,7 @@ function redisCliArgs(): { args: string[]; cwd: string } {
        '-f', 'docker-compose.yml', '-f', 'docker-compose.override.yml.dev', '-f', 'docker-compose.override.yml.worktree']
     : null;
 
-  const args = composeBase ? [...composeBase, 'exec', '-T', 'redis', 'redis-cli'] : ['exec', 'breeze-redis', 'redis-cli'];
+  const args = composeBase ? [...composeBase, 'exec', '-T', 'redis', 'valkey-cli'] : ['exec', 'breeze-redis', 'valkey-cli'];
   if (process.env.REDIS_PASSWORD) {
     args.push('-a', process.env.REDIS_PASSWORD, '--no-auth-warning');
   }
