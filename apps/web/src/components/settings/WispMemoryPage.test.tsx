@@ -105,6 +105,13 @@ describe('WispMemoryPage', () => {
     expect(mocks.fetchWithAuth).not.toHaveBeenCalled();
   });
 
+  it('reads as before when the availability answer failed (error)', async () => {
+    mocks.wispState = 'error';
+    render(<WispMemoryPage />);
+    expect(await screen.findByText('reply-style')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-memory-unavailable')).toBeNull();
+  });
+
   it('still shows the load error when Wisp is on and the read fails (#13579)', async () => {
     mocks.fetchWithAuth.mockImplementation(async () => response({}, 500));
     render(<WispMemoryPage />);

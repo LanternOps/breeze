@@ -170,6 +170,8 @@ export default function WispMemoryPage() {
     useAiStore.getState().open();
   };
 
+  // No flash of the tabs and a spinner before an `off` answer replaces them.
+  if (wispState === 'loading') return null;
   if (wispState === 'off') {
     return (
       <div className="space-y-6">

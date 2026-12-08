@@ -126,6 +126,19 @@ describe('WispTrustSection: the report', () => {
     expect(gets('/ai/agents/wisp-trust?')).toHaveLength(1);
   });
 
+  it('still asks for grants when the availability answer failed (error)', async () => {
+    wispServer.state = 'error';
+    await mount();
+    expect(gets('/wisp/grants').length).toBeGreaterThan(0);
+  });
+
+  it('asks nothing until the availability answer arrives', async () => {
+    wispServer.state = 'loading';
+    render(<WispTrustSection window={30} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('asks for grants when the server has Wisp on', async () => {
     await mount();
     expect(gets('/wisp/grants').length).toBeGreaterThan(0);
