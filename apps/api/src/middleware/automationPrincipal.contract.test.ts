@@ -47,6 +47,10 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   'middleware/auth.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'middleware/auth.ts:if (auth && isAutomationPrincipal(auth)) {': 'automation',
 
+  // Own-organization read gate (#13578): a machine principal never takes the
+  // own-org path; it gets the strict organizations:read gate, which refuses it.
+  "middleware/orgReadOrOwnOrgRead.ts:if (auth.scope !== 'organization' || !auth.orgId || isAutomationPrincipal(auth)) {": 'automation',
+
   // --- RBAC / human-only / MFA gates ---------------------------------------
   // No role: the token-less fallbacks would grant everything.
   'services/aiGuardrails.ts:if (isAutomationPrincipal(auth)) {': 'automation',

@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
-import { requirePermission } from '../../middleware/auth';
 import {
   backupConfigs,
   backupJobs,
@@ -11,7 +10,7 @@ import {
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../../db/schema';
-import { PERMISSIONS, canAccessSite, type UserPermissions } from '../../services/permissions';
+import { canAccessSite, type UserPermissions } from '../../services/permissions';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
 import {
   backupJobHistoryOrderBy,
@@ -29,6 +28,7 @@ import {
   type BackupFailureCause,
 } from '@breeze/shared';
 import { getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { requireBackupOwnOrgRead } from './ownOrgRead';
 import { usageHistoryQuerySchema } from './schemas';
 import {
   getFirstPartyCoverageForDevices,
@@ -422,7 +422,7 @@ async function resolveOverdueDevices(
 
 dashboardRoutes.get(
   '/usage-history',
-  requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action),
+  requireBackupOwnOrgRead,
   zValidator('query', usageHistoryQuerySchema),
   async (c) => {
     const auth = c.get('auth');
@@ -523,7 +523,7 @@ dashboardRoutes.get(
   }
 );
 
-dashboardRoutes.get('/dashboard', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), async (c) => {
+dashboardRoutes.get('/dashboard', requireBackupOwnOrgRead, async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -781,7 +781,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
   }));
 }
 
-dashboardRoutes.get('/status/:deviceId', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), async (c) => {
+dashboardRoutes.get('/status/:deviceId', requireBackupOwnOrgRead, async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {

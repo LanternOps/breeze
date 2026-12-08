@@ -31,6 +31,7 @@ import { psaConnections } from '../db/schema/integrations';
 import { authMiddleware, requireMfa, requirePermission, requireScope, requirePartner, type AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { markPermissionGate } from '../middleware/permissionGate';
+import { isOwnOrgOnlyRead, requireOrgReadOrOwnOrgRead } from '../middleware/orgReadOrOwnOrgRead';
 import { wispEnabled } from '../config/env';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import { getEffectiveOrgSettings, assertNotLocked } from '../services/effectiveSettings';
@@ -550,12 +551,24 @@ orgRoutes.route('/', siteLocationRoutes);
 orgRoutes.route('/', partnerSettingsInheritanceRoutes);
 
 // GET / - List organizations accessible to the current user
-orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrgRead, async (c) => {
+orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrgReadOrOwnOrgRead(), async (c) => {
   const auth = c.get('auth') as AuthContext;
 
   // The per-partner 'quick_support' org stays inside accessibleOrgIds so RLS
   // lets a tech reach their own support session — it must never be enumerated.
   const conditions = [isNull(organizations.deletedAt), notHiddenOrgType()];
+
+  // #13578 — an organization user admitted without organizations:read (the
+  // built-in org roles) gets its own org as a name-level row, the same
+  // projection GET /organizations gives it. Devices names orgs from this list.
+  if (isOwnOrgOnlyRead(c)) {
+    const data = await db
+      .select({ id: organizations.id, name: organizations.name, slug: organizations.slug, status: organizations.status })
+      .from(organizations)
+      .where(and(...conditions, eq(organizations.id, auth.orgId as string)))
+      .orderBy(organizations.name);
+    return c.json({ data });
+  }
 
   if (auth.scope === 'organization' && auth.orgId) {
     conditions.push(eq(organizations.id, auth.orgId));
@@ -2573,7 +2586,7 @@ orgRoutes.get('/organizations/:id', requireScope('partner', 'system'), requireOr
 
 orgRoutes.get('/organizations/:id/effective-settings',
   requireScope('organization', 'partner', 'system'),
-  requireOrgRead,
+  requireOrgReadOrOwnOrgRead({ orgIdFrom: { param: 'id' } }),
   async (c) => {
     const auth = c.get('auth') as AuthContext;
     const id = c.req.param('id')!;
@@ -2586,6 +2599,15 @@ orgRoutes.get('/organizations/:id/effective-settings',
     }
 
     const result = await getEffectiveOrgSettings(id);
+    // #13578 — an organization user admitted without organizations:read gets
+    // only what the shell needs from its own org: the effective idle sign-out
+    // timeout it is already subject to. Not the rest of the security policy
+    // (IP allowlist), notifications, defaults, branding, AI budget, locks or
+    // the approval timeout, which stay behind organizations:read.
+    if (isOwnOrgOnlyRead(c)) {
+      const security = result.effective.security as Record<string, unknown> | undefined;
+      return c.json({ effective: { security: { sessionTimeout: security?.sessionTimeout } } });
+    }
     // #6475 — the interactive AI approval timeout is inherit-with-override
     // (org wins), so it is resolved by its own resolver rather than through
     // getEffectiveOrgSettings' partner-locks merge, and reported separately:
