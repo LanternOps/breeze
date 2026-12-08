@@ -151,12 +151,33 @@ func TestThrottleBudgetStretchesSeparatedByAnAdmittedCall(t *testing.T) {
 	}
 }
 
+func TestThrottleBudgetDoesNotChargeAWaitFromBeforeTheAdmissionAgain(t *testing.T) {
+	clock := &fakeClock{now: time.Now()}
+	c := &sessionControl{now: clock.Now}
+	// One worker waits [0,60]; another's call is admitted at 10s; a third
+	// is refused at 10s and waits [10,70]. Only [60,70] is new throttled
+	// time: [10,60] was already charged, to the stretch that just ended.
+	if _, err := c.throttleWait(throttleTestWait, 0); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(10 * time.Second)
+	c.controlCallAdmitted()
+	if _, err := c.throttleWait(throttleTestWait, 0); err != nil {
+		t.Fatal(err)
+	}
+	if want := 10 * time.Second; c.throttleStretch != want {
+		t.Fatalf("new stretch charged %s, want %s", c.throttleStretch, want)
+	}
+}
+
 func TestControlCallAdmissionRule(t *testing.T) {
 	for status, want := range map[int]bool{
 		http.StatusOK:                  true,
 		http.StatusNoContent:           true,
 		http.StatusConflict:            true, // previous_writer_active: past the limiter
 		http.StatusNotFound:            true,
+		http.StatusUnauthorized:        true, // fails the call, but not for rate
+		http.StatusForbidden:           true,
 		http.StatusTooManyRequests:     false,
 		http.StatusInternalServerError: false,
 		http.StatusBadGateway:          false,

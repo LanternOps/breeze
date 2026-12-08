@@ -156,14 +156,13 @@ const renewOp = "renew"
 // only with 429: at its request gate (also when the gate's store is
 // unavailable: it fails closed) and from the session's call and object
 // buckets. Any other answer from the API got past the gate and was not
-// refused for rate. A 5xx does not count: it may
-// come from a proxy in front of the API that the call never got past, it is
-// not progress, and a control plane alternating 429 and 503 must still end
-// the session after the budget. Transport errors (no answer at all) do not
-// count either. Nor does an admitted renew: it asks for no objects, so it
-// can be admitted while every call that does the session's work is still
-// refused, and the helper renews on its own schedule whether or not work is
-// getting through.
+// refused for rate, even a 4xx that fails the call.
+//
+// Not admitted: a 5xx (it may come from a proxy in front of the API that the
+// call never got past, it is not progress, and a control plane alternating
+// 429 and 503 must still end the session after the budget); a transport
+// error (no answer at all); and a renew, which asks for no objects, so it
+// can be admitted while every work call is still refused.
 func admittedStatus(status int) bool {
 	return status != http.StatusTooManyRequests && status < http.StatusInternalServerError
 }
