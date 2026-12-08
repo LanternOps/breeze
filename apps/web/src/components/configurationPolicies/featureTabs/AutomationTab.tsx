@@ -199,11 +199,27 @@ const requiredActionField: Record<
     labelKey: "configurationPolicies.featureTabs.automationTab.software",
   },
 };
+// Spellings the API also accepts for a stored action (written via the API or AI
+// tools); the form only authors the canonical key.
+const actionFieldAliases: Partial<Record<ActionType, string[]>> = {
+  run_script: ["script_id"],
+  send_notification: ["channelId", "notification_channel_id"],
+  create_alert: ["message"],
+  deploy_software: ["catalog_id"],
+};
 function isActionIncomplete(action: Action): boolean {
   const required = requiredActionField[action.type];
   if (!required) return false;
-  const value = action[required.key];
-  return typeof value !== "string" || value.trim() === "";
+  // The API accepts a restart_service command without a command string.
+  if (
+    action.type === "execute_command" &&
+    (action as { kind?: unknown }).kind === "restart_service"
+  )
+    return false;
+  const record = action as Record<string, unknown>;
+  return ![required.key as string, ...(actionFieldAliases[action.type] ?? [])].some(
+    (key) => typeof record[key] === "string" && (record[key] as string).trim() !== "",
+  );
 }
 function normalizeItem(item: AutomationItem): AutomationItem {
   if (!Array.isArray(item.actions))

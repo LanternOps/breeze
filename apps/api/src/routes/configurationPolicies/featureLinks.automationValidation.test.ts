@@ -108,6 +108,33 @@ describe('featureLinks routes — automation inlineSettings validation (#13623)'
     updateFeatureLinkMock.mockResolvedValue(LINK);
   });
 
+  it('a later item with an incomplete action is rejected with its own index', async () => {
+    const res = await post(app, {
+      items: [
+        { name: 'ok', actions: [{ type: 'run_script', scriptId: SCRIPT_ID }] },
+        { name: 'bad', actions: [{ type: 'run_script', scriptId: SCRIPT_ID }, { type: 'execute_command' }] },
+      ],
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe(
+      'actions[1] execute_command requires command',
+    );
+    expect(addFeatureLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('does not apply automation validation to other feature types', async () => {
+    const res = await app.request(`/${POLICY_ID}/features`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        featureType: 'monitoring',
+        inlineSettings: { items: [{ actions: [] }] },
+      }),
+    });
+    const body = (await res.json()) as { error?: string };
+    expect(body.error ?? '').not.toMatch(/actions/);
+  });
+
   for (const [label, run, writeMock] of [
     ['POST', post, addFeatureLinkMock],
     ['PATCH', patch, updateFeatureLinkMock],

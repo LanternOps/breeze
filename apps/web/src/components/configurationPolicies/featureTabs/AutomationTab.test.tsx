@@ -452,6 +452,55 @@ describe('AutomationTab — incomplete action validation (#13623)', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
+  it('treats a whitespace-only command as empty', async () => {
+    addAutomation();
+    fireEvent.change(screen.getByDisplayValue('Run Script'), { target: { value: 'execute_command' } });
+    fireEvent.change(screen.getByPlaceholderText(/systemctl restart nginx/i), {
+      target: { value: '   ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    expect(await screen.findByText('Command is required')).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('blocks on a second automation with an incomplete action and expands it', async () => {
+    addAutomation();
+    fillCommandAction();
+    fireEvent.click(screen.getAllByRole('button', { name: /Add Automation/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    expect(await screen.findByText('Script is required')).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('does not block a stored restart_service command or an API-alias field', async () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [{
+              name: 'Stored', enabled: true, triggerType: 'manual', cronExpression: '',
+              timezone: 'UTC', eventType: '', onFailure: 'stop',
+              actions: [
+                { type: 'execute_command', kind: 'restart_service' },
+                { type: 'run_script', script_id: 'script-1' },
+              ],
+            }],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+  });
+
   it('saves once the required field is filled', async () => {
     addAutomation();
     fillCommandAction();
