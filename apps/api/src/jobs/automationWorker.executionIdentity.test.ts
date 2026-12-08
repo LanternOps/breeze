@@ -62,6 +62,7 @@ vi.mock('../services/automationRuntime', () => ({
   createAutomationRunRecord: vi.fn(),
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
+  recordConfigPolicyAutomationRunNotStarted: vi.fn(async () => null),
   formatScheduleTriggerKey: vi.fn(),
   isCronDue: vi.fn(() => true),
   normalizeAutomationTrigger: vi.fn(),
@@ -88,6 +89,7 @@ vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }))
 import { __testOnly, collectDueConfigPolicyScheduleDispatches } from './automationWorker';
 import { db } from '../db';
 import { configPolicyEffectiveFeatureLinks, configurationPolicies } from '../db/schema';
+import { recordConfigPolicyAutomationRunNotStarted } from '../services/automationRuntime';
 import {
   resolveAutomationsForDeviceWithPolicy,
   scanScheduledAutomations,
@@ -211,6 +213,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     queueAdd.mockClear();
     queueGetJob.mockClear();
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockReset();
+    vi.mocked(recordConfigPolicyAutomationRunNotStarted).mockClear();
   });
 
   it('does not schedule the shadowed parent when the converted child has no legacy executables', async () => {
@@ -278,6 +281,12 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({
       skipped: 'config_policy_inactive',
     });
+    // #13622 — and the slot leaves a visible run row saying why.
+    expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'completed',
+      reason: expect.stringContaining('archived'),
+      occurrenceKey: expect.stringContaining(':schedule:'),
+    }));
   });
 
   it('skips when the automation is no longer effective for the assigned policy', async () => {
@@ -291,6 +300,8 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({
       skipped: 'automation_not_effective_for_policy',
     });
+    // Not this policy's automation any more: no run row is recorded against it.
+    expect(recordConfigPolicyAutomationRunNotStarted).not.toHaveBeenCalled();
   });
 
   it('keeps only devices whose WINNING automation assignment is this dispatch policy', async () => {

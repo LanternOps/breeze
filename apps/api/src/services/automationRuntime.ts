@@ -3215,6 +3215,9 @@ const AUTOMATION_TARGET_AUTHORITY_LOST =
  */
 const CONFIG_POLICY_TARGET_ORG_CHANGED =
   'device_org_changed: target device left the organization this configuration policy run was admitted for';
+/** #13622 — the partner-owned policy form; same `device_org_changed` code. */
+const CONFIG_POLICY_TARGET_PARTNER_CHANGED =
+  'device_org_changed: target device is no longer in an organization of the partner that owns this configuration policy';
 
 /**
  * A target device id that no longer resolves to any device row at all (hard
@@ -4542,7 +4545,7 @@ async function admitConfigPolicyAutomationRun(
     occurrenceKey?: string;
   },
   actions: readonly AutomationAction[] | null,
-  requireOrgId: boolean,
+  requireOwner: boolean,
 ): Promise<{
   run: AutomationRunRow;
   context: { configPolicyId: string; orgId: string | null; partnerId: string | null };
@@ -4561,8 +4564,12 @@ async function admitConfigPolicyAutomationRun(
         `Could not resolve configurationPolicies.id for config policy automation ${options.automation.id} (featureLinkId=${options.automation.featureLinkId}, configPolicyId=${options.configPolicyId})`,
       );
     }
-    if (requireOrgId && !context.orgId) {
-      throw new Error(`Could not resolve orgId for config policy automation ${options.automation.id}`);
+    // #13622 — a partner-owned policy (org_id NULL, #1724) is a valid owner:
+    // its run fans out to the devices of the partner's organizations, the same
+    // way a partner-wide standalone automation does. Only a policy with
+    // NEITHER owner (which the XOR check makes unreachable) is refused.
+    if (requireOwner && !context.orgId && !context.partnerId) {
+      throw new Error(`Configuration policy ${context.configPolicyId} has no owner (config policy automation ${options.automation.id})`);
     }
 
     const resolvedReferences = actions
@@ -4625,6 +4632,112 @@ async function admitConfigPolicyAutomationRun(
 }
 
 /**
+ * #13622 — records a config-policy occurrence that did NOT run as a terminal
+ * `automation_runs` row carrying the reason, so a slot that cannot run is a
+ * visible record and not only a worker log line.
+ *
+ * Inserted directly rather than through `admitConfigPolicyAutomationRun`: the
+ * reasons recorded here include "the admission itself failed", so this must
+ * not depend on the context resolution or reference checks that failed.
+ * `configPolicyId` is the ASSIGNED policy id the job carries, which is already
+ * a `configuration_policies.id` (#5080).
+ *
+ * Keyed on the occurrence like an admitted run: if the occurrence already has
+ * a run (a replay, or a first attempt that did run), nothing is written and
+ * null is returned, so a recorded skip never overwrites or duplicates a run.
+ * There is no `skipped` run status (adding one is a migration), so a
+ * deliberate skip is `completed` with zero devices and a warning log; an error
+ * is `failed`.
+ */
+export async function recordConfigPolicyAutomationRunNotStarted(options: {
+  automation: Pick<ConfigPolicyAutomationRow, 'id' | 'name'>;
+  configPolicyId: string;
+  triggeredBy: string;
+  status: 'completed' | 'failed';
+  reason: string;
+  targetDeviceIds?: readonly string[];
+  occurrenceKey?: string;
+  details?: Record<string, unknown>;
+}): Promise<AutomationRunRow | null> {
+  const devicesTargeted = options.targetDeviceIds?.length ?? 0;
+  const failed = options.status === 'failed';
+  return withAutomationRuntimeDb(async () => {
+    const insert = db
+      .insert(automationRuns)
+      .values({
+        automationId: null,
+        configPolicyId: options.configPolicyId,
+        configItemName: options.automation.name,
+        triggeredBy: options.triggeredBy,
+        status: options.status,
+        devicesTargeted,
+        devicesSucceeded: 0,
+        devicesFailed: failed ? devicesTargeted : 0,
+        occurrenceKey: options.occurrenceKey ?? null,
+        completedAt: new Date(),
+        logs: [
+          logEntry(options.reason, failed ? 'error' : 'warning', {
+            details: {
+              triggeredBy: options.triggeredBy,
+              configPolicyAutomationId: options.automation.id,
+              configItemName: options.automation.name,
+              ...options.details,
+            },
+          }),
+        ],
+      });
+    const [run] = options.occurrenceKey
+      ? await insert.onConflictDoNothing({
+        target: [automationRuns.configPolicyId, automationRuns.occurrenceKey],
+        // Must match automation_runs_config_policy_occurrence_uq's predicate.
+        where: sql.raw('automation_id IS NULL AND occurrence_key IS NOT NULL'),
+      }).returning()
+      : await insert.returning();
+    return run ?? null;
+  });
+}
+
+/**
+ * Admits a config-policy run; when admission throws, records the occurrence as
+ * a failed run with the error before rethrowing (#13622). Recording is best
+ * effort: if it fails too (the database is the likely cause of both), the
+ * ORIGINAL error is what propagates.
+ */
+async function admitConfigPolicyRunOrRecordFailure(
+  options: {
+    automation: ConfigPolicyAutomationRow;
+    configPolicyId: string;
+    targetDeviceIds: string[];
+    triggeredBy: string;
+    occurrenceKey?: string;
+  },
+  actions: readonly AutomationAction[] | null,
+): Promise<Awaited<ReturnType<typeof admitConfigPolicyAutomationRun>>> {
+  try {
+    return await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(options, actions, true));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    try {
+      await recordConfigPolicyAutomationRunNotStarted({
+        automation: options.automation,
+        configPolicyId: options.configPolicyId,
+        triggeredBy: options.triggeredBy,
+        status: 'failed',
+        reason: `Config policy automation run could not start: ${message}`,
+        targetDeviceIds: options.targetDeviceIds,
+        ...(options.occurrenceKey ? { occurrenceKey: options.occurrenceKey } : {}),
+      });
+    } catch (recordError) {
+      console.error(
+        `[AutomationRuntime] Could not record the failed admission of config policy automation ${options.automation.id} (policy ${options.configPolicyId}):`,
+        recordError,
+      );
+    }
+    throw error;
+  }
+}
+
+/**
  * Creates an automationRuns record for a config policy automation execution.
  * Uses `automationId: null` and fills `configPolicyId` + `configItemName`.
  *
@@ -4679,11 +4792,10 @@ export async function executeConfigPolicyAutomationRun(
     // Legacy/corrupt rows still produce an observable failed run, matching the
     // pre-authorization runtime contract. No action can be dispatched because
     // parsing failed, so this branch deliberately skips reference resolution.
-    const admission = await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(
+    const admission = await admitConfigPolicyRunOrRecordFailure(
       { automation, configPolicyId, targetDeviceIds, triggeredBy, occurrenceKey },
       null,
-      true,
-    ));
+    );
     // A replay of an occurrence that already finished reports that outcome;
     // it must not relabel it.
     const finished = terminalRunOutcome(admission.run);
@@ -4708,15 +4820,19 @@ export async function executeConfigPolicyAutomationRun(
       devicesFailed: targetDeviceIds.length,
     };
   }
-  const admission = await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(
+  const admission = await admitConfigPolicyRunOrRecordFailure(
     { automation, configPolicyId, targetDeviceIds, triggeredBy, occurrenceKey },
     actions,
-    true,
-  ));
+  );
   if (!admission.resolvedReferences) {
     throw new Error('Config policy automation admission did not resolve references');
   }
-  const orgId = admission.context.orgId!;
+  // #13622 — the policy's owner: an organization, or (partner-owned policy,
+  // org_id NULL) a partner whose organizations the run may reach.
+  const owner: AutomationOwnerAxes = {
+    orgId: admission.context.orgId,
+    partnerId: admission.context.partnerId,
+  };
   const run = admission.run;
   // #3189 — same short-circuit as the standalone runner.
   const finished = terminalRunOutcome(run);
@@ -4733,7 +4849,7 @@ export async function executeConfigPolicyAutomationRun(
   // automationWorker's `enqueueConfigPolicyRun`, and `admitConfigPolicyAutomationRun`
   // above validates the POLICY owner, not the devices. So this read is the only
   // place the device side of the boundary can be enforced, and without
-  // `eq(devices.orgId, orgId)` a device moved to another tenant between enqueue
+  // the owner-org predicate a device moved to another tenant between enqueue
   // and dispatch is still actioned by the source org's policy automation.
   //
   // Intersecting against the live org here is the same shape
@@ -4742,7 +4858,16 @@ export async function executeConfigPolicyAutomationRun(
   // authority and deliberately do NOT take the standalone per-action
   // `reauthorizeStandaloneTargets` path; this is the admission-time clamp that
   // path's absence would otherwise leave open.
-  const deviceRows = targetDeviceIds.length > 0
+  //
+  // #13622 — the owner org set comes from `automationOwnerOrgIds`, the same
+  // fan-out a partner-wide standalone automation uses: the policy's own org,
+  // or for a partner-owned policy every organization of THAT partner (never a
+  // quick-support or holding org). Read at run time, so an organization moved
+  // to another partner after the dispatch was queued is not reached (#2286).
+  const ownerOrgIds = targetDeviceIds.length > 0
+    ? await withAutomationRuntimeDb(() => automationOwnerOrgIds(owner))
+    : [];
+  const deviceRows = targetDeviceIds.length > 0 && ownerOrgIds.length > 0
     ? await withAutomationRuntimeDb(() => db
       .select({
         id: devices.id,
@@ -4758,9 +4883,13 @@ export async function executeConfigPolicyAutomationRun(
         customFields: devices.customFields,
       })
       .from(devices)
-      .where(and(inArray(devices.id, targetDeviceIds), eq(devices.orgId, orgId))))
+      .where(and(inArray(devices.id, targetDeviceIds), inArray(devices.orgId, ownerOrgIds))))
     : [];
-  // Targets that still exist but have left the policy's org. Recorded as failed
+  const targetLeftOwnerMessage = owner.orgId
+    ? CONFIG_POLICY_TARGET_ORG_CHANGED
+    : CONFIG_POLICY_TARGET_PARTNER_CHANGED;
+  // Targets that still exist but have left the policy's org (or, for a
+  // partner-owned policy, its partner's organizations). Recorded as failed
   // rather than dropped, for the reason in recordPreRunDeniedDeviceResults.
   const admittedIds = new Set(deviceRows.map((device) => device.id));
   const deniedDeviceIds = targetDeviceIds.filter((id) => !admittedIds.has(id));
@@ -4803,14 +4932,14 @@ export async function executeConfigPolicyAutomationRun(
   await withAutomationRuntimeDb(() => recordPreRunDeniedDeviceResults(
     run.id,
     deniedDevices,
-    CONFIG_POLICY_TARGET_ORG_CHANGED,
+    targetLeftOwnerMessage,
   ));
   await settleDeniedResumedDevices(
     run.id,
     deniedDeviceIds,
     resumedDeviceIds,
     actions.length,
-    CONFIG_POLICY_TARGET_ORG_CHANGED,
+    targetLeftOwnerMessage,
   );
 
   const notificationChannelIds = new Set<string>();
@@ -4825,7 +4954,10 @@ export async function executeConfigPolicyAutomationRun(
 
   const syntheticAutomation = {
     id: automation.id,
-    orgId,
+    // NULL for a partner-owned policy, exactly as on a partner-wide standalone
+    // automation: every action sink takes the DEVICE's org (#2133).
+    orgId: owner.orgId,
+    partnerId: owner.partnerId,
     name: automation.name,
     createdBy: null,
     // Config-policy automations are never agent-managed (#3824): managed rows
@@ -4864,7 +4996,7 @@ export async function executeConfigPolicyAutomationRun(
   const { devicesSucceeded, hasNonterminalActions } = actionOutcome;
   const devicesFailed = actionOutcome.devicesFailed + deniedDeviceIds.length;
   if (deniedDeviceIds.length > 0) {
-    logs.push(logEntry(CONFIG_POLICY_TARGET_ORG_CHANGED, 'error', {
+    logs.push(logEntry(targetLeftOwnerMessage, 'error', {
       details: { deviceIds: [...deniedDeviceIds], phase: 'pre_run' },
     }));
   }

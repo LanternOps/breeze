@@ -36,6 +36,7 @@ import {
   createAutomationRunRecord,
   executeAutomationRun,
   executeConfigPolicyAutomationRun,
+  recordConfigPolicyAutomationRunNotStarted,
   formatScheduleTriggerKey,
   isCronDue,
   normalizeAutomationTrigger,
@@ -1384,10 +1385,31 @@ async function processTriggerConfigPolicySchedule(
     );
     return { skipped: 'config_policy_not_found' };
   }
+  // #13622 — a slot this dispatch was due to run but does not leaves a terminal
+  // run row with the reason (see recordConfigPolicyAutomationRunNotStarted),
+  // keyed on the same occurrence an admitted run would take, so a replay of
+  // this job never records it twice and never shadows a run that did happen.
+  // Only for reasons an operator can act on: not for a missing or disabled
+  // automation or a deleted policy (nothing left to attach the row to), not
+  // for an automation the policy no longer inherits (it is not this policy's
+  // automation any more), and not for `no_winning_devices` (a sibling dispatch
+  // of the same slot runs those devices).
+  const recordSlotNotRun = (reason: string, details: Record<string, unknown> = {}) =>
+    recordConfigPolicyAutomationRunNotStarted({
+      automation: cpAutomation,
+      configPolicyId: assignedPolicyId,
+      triggeredBy: `schedule:${data.slotKey}`,
+      status: 'completed',
+      reason,
+      occurrenceKey: `${cpAutomation.id}:schedule:${data.slotKey}`,
+      details: { slotKey: data.slotKey, ...details },
+    });
+
   if (policyOwner.status !== 'active') {
     console.warn(
       `[AutomationWorker] Config-policy automation ${cpAutomation.id}: assigned policy ${assignedPolicyId} is ${policyOwner.status}, not active — skipping the run`,
     );
+    await recordSlotNotRun(`Skipped: the configuration policy is ${policyOwner.status}, not active`);
     return { skipped: 'config_policy_inactive' };
   }
 
@@ -1439,6 +1461,9 @@ async function processTriggerConfigPolicySchedule(
   const allDeviceIds = Array.from(allDeviceIdSet);
 
   if (allDeviceIds.length === 0) {
+    await recordSlotNotRun('Skipped: the policy\'s assignments resolve to no devices', {
+      assignmentTargets,
+    });
     return { skipped: 'no_target_devices' };
   }
 
@@ -1462,6 +1487,10 @@ async function processTriggerConfigPolicySchedule(
   }
 
   if (eligibleDeviceIds.length === 0) {
+    await recordSlotNotRun(
+      'Skipped: every target device is in a maintenance window that suppresses automations, or its maintenance status could not be checked',
+      { devicesConsidered: allDeviceIds.length },
+    );
     return { skipped: 'all_devices_in_maintenance' };
   }
 
@@ -1973,4 +2002,5 @@ export const __testOnly = {
   processTriggerEvent,
   processTriggerSchedule,
   processExecuteRun,
+  processExecuteConfigPolicyRun,
 };
