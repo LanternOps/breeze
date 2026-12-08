@@ -4642,13 +4642,38 @@ async function admitConfigPolicyAutomationRun(
  * `configPolicyId` is the ASSIGNED policy id the job carries, which is already
  * a `configuration_policies.id` (#5080).
  *
- * Keyed on the occurrence like an admitted run: if the occurrence already has
- * a run (a replay, or a first attempt that did run), nothing is written and
- * null is returned, so a recorded skip never overwrites or duplicates a run.
+ * Keyed on `<occurrenceKey>:not-run` (CONFIG_POLICY_NOT_RUN_SUFFIX), NOT the
+ * occurrence key an admitted run takes. A replay of the same decision
+ * conflicts and writes nothing (null is returned), so the record is never
+ * duplicated; and because the key differs from a real run's, a "did not run"
+ * row can never be returned as the reused run of a later attempt that does
+ * run (a stall replay after a transient refusal), which would otherwise
+ * short-circuit it as already finished.
  * There is no `skipped` run status (adding one is a migration), so a
  * deliberate skip is `completed` with zero devices and a warning log; an error
  * is `failed`.
  */
+export const CONFIG_POLICY_NOT_RUN_SUFFIX = ':not-run';
+
+/**
+ * The reason text stored on a failed-admission row. `automation_runs.logs` is
+ * readable by the policy's tenant, so a database error (whose message carries
+ * the SQL text and its parameters) is reduced to a generic sentence; the full
+ * error stays in the server log and Sentry. Errors this runtime raises itself
+ * are kept verbatim.
+ */
+function configPolicyAdmissionFailureReason(error: unknown): string {
+  if (error instanceof AutomationReferenceAuthorizationError) {
+    return 'an action references a script, package or notification channel this policy\'s owner cannot use';
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'PostgresError' || name === 'DrizzleQueryError' || message.startsWith('Failed query')) {
+    return 'a database error (see the server log)';
+  }
+  return message;
+}
+
 export async function recordConfigPolicyAutomationRunNotStarted(options: {
   automation: Pick<ConfigPolicyAutomationRow, 'id' | 'name'>;
   configPolicyId: string;
@@ -4673,7 +4698,9 @@ export async function recordConfigPolicyAutomationRunNotStarted(options: {
         devicesTargeted,
         devicesSucceeded: 0,
         devicesFailed: failed ? devicesTargeted : 0,
-        occurrenceKey: options.occurrenceKey ?? null,
+        occurrenceKey: options.occurrenceKey
+          ? `${options.occurrenceKey}${CONFIG_POLICY_NOT_RUN_SUFFIX}`
+          : null,
         completedAt: new Date(),
         logs: [
           logEntry(options.reason, failed ? 'error' : 'warning', {
@@ -4716,14 +4743,13 @@ async function admitConfigPolicyRunOrRecordFailure(
   try {
     return await withAutomationRuntimeDb(() => admitConfigPolicyAutomationRun(options, actions, true));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     try {
       await recordConfigPolicyAutomationRunNotStarted({
         automation: options.automation,
         configPolicyId: options.configPolicyId,
         triggeredBy: options.triggeredBy,
         status: 'failed',
-        reason: `Config policy automation run could not start: ${message}`,
+        reason: `Config policy automation run could not start: ${configPolicyAdmissionFailureReason(error)}`,
         targetDeviceIds: options.targetDeviceIds,
         ...(options.occurrenceKey ? { occurrenceKey: options.occurrenceKey } : {}),
       });
@@ -4732,6 +4758,7 @@ async function admitConfigPolicyRunOrRecordFailure(
         `[AutomationRuntime] Could not record the failed admission of config policy automation ${options.automation.id} (policy ${options.configPolicyId}):`,
         recordError,
       );
+      captureException(recordError);
     }
     throw error;
   }

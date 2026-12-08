@@ -616,10 +616,33 @@ describe('executeConfigPolicyAutomationRun', () => {
       status: 'failed',
       devicesTargeted: 2,
       devicesFailed: 2,
-      occurrenceKey: 'cpa-1:schedule:202601011000',
+      // Keyed APART from the real run's occurrence, so a later attempt that
+      // does admit is never handed this row back as an already-finished run.
+      occurrenceKey: 'cpa-1:schedule:202601011000:not-run',
       completedAt: expect.any(Date),
     }));
     expect(JSON.stringify(recorded.logs)).toContain('Could not resolve configurationPolicies.id');
+  });
+
+  it('does not copy a database error\'s SQL text into the tenant-readable run log', async () => {
+    const dbError = Object.assign(
+      new Error('Failed query: select "id" from "configuration_policies" where ... params: secret-param'),
+      { name: 'DrizzleQueryError' },
+    );
+    vi.mocked(db.transaction).mockRejectedValueOnce(dbError);
+    const valuesMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'run-db' }]),
+      onConflictDoNothing: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'run-db' }]) }),
+    });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+    await expect(
+      executeConfigPolicyAutomationRun(makeConfigPolicyAutomation(), 'cp-1', ['dev-1'], 'scheduler'),
+    ).rejects.toBe(dbError);
+    const logs = JSON.stringify(valuesMock.mock.calls[0]![0].logs);
+    expect(logs).toContain('a database error');
+    expect(logs).not.toContain('secret-param');
+    expect(logs).not.toContain('Failed query');
   });
 
   it('refuses a policy with neither an organization nor a partner owner, and records why', async () => {

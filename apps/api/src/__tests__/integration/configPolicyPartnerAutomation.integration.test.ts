@@ -11,9 +11,10 @@
  *
  *  - one run for the policy's slot, reaching exactly the devices of the two
  *    organizations it is assigned to, each recorded under its OWN organization;
- *  - no device of another partner (even through a stale device-level
- *    assignment) and no device of an unassigned organization of the same
- *    partner is reached;
+ *  - a target moved, after the slot was queued, to another partner's org or
+ *    into the partner's quick-support org is refused at run time; no device of
+ *    another partner and no device of an unassigned org of the same partner is
+ *    reached;
  *  - a second tick for the same slot does not run again;
  *  - an org-owned control policy is unchanged;
  *  - a slot whose assignments resolve to no devices leaves a visible run row
@@ -234,9 +235,15 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
     const deviceUnassigned = await seedDevice(orgUnassigned.id, siteUnassigned.id);
     const deviceOther = await seedDevice(orgOther.id, siteOther.id);
 
-    // A device of orgA that is moved to ANOTHER partner's organization after
-    // the slot was queued and before it executes.
+    // The partner's own quick-support org: never an owner org of a partner
+    // policy (same rule as partner-wide standalone automations).
+    const orgQuickSupport = await createOrganization({ partnerId: partner.id, type: 'quick_support' });
+    const siteQuickSupport = await createSite({ orgId: orgQuickSupport.id });
+    // Devices of orgA moved after the slot was queued and before it executes:
+    // one to ANOTHER partner's organization, one into the partner's own
+    // quick-support org.
     const deviceMoved = await seedDevice(orgA.id, siteA.id);
+    const deviceToQuickSupport = await seedDevice(orgA.id, siteA.id);
 
     const partnerPolicy = await seedPolicy({ partnerId: partner.id, name: `Partner baseline ${randomUUID()}` });
     const partnerAutomation = await seedScheduledAutomation(partnerPolicy, 'Partner nightly');
@@ -252,12 +259,16 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
     // The schedule stage resolved exactly the assigned orgs' devices.
     expect(partnerJobs).toHaveLength(1);
     expect(partnerJobs[0]!.data.configPolicyId).toBe(partnerPolicy);
-    expect(partnerJobs[0]!.data.targetDeviceIds).toEqual([deviceA, deviceB, deviceMoved].sort());
+    expect(partnerJobs[0]!.data.targetDeviceIds).toEqual([deviceA, deviceB, deviceMoved, deviceToQuickSupport].sort());
 
-    // Between enqueue and execute, one target leaves the partner entirely.
+    // Between enqueue and execute, one target leaves the partner entirely and
+    // one moves into the partner's quick-support org.
     await asSystem(() => db.update(devices)
       .set({ orgId: orgOther.id, siteId: siteOther.id })
       .where(eq(devices.id, deviceMoved)));
+    await asSystem(() => db.update(devices)
+      .set({ orgId: orgQuickSupport.id, siteId: siteQuickSupport.id })
+      .where(eq(devices.id, deviceToQuickSupport)));
 
     await execute(partnerJobs);
     await tick(controlAutomation);
@@ -268,7 +279,7 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
     const partnerRun = partnerRuns[0]!;
     expect(partnerRun.automationId).toBeNull();
     expect(partnerRun.occurrenceKey).toBe(`${partnerAutomation}:schedule:${SLOT_KEY}`);
-    expect(partnerRun.devicesTargeted).toBe(3);
+    expect(partnerRun.devicesTargeted).toBe(4);
 
     const partnerResults = await asSystem(() => db
       .select({
@@ -280,16 +291,22 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
       .from(automationRunDeviceResults)
       .where(eq(automationRunDeviceResults.runId, partnerRun.id)));
     const byDevice = new Map(partnerResults.map((row) => [row.deviceId, row]));
-    expect(partnerResults).toHaveLength(3);
+    expect(partnerResults).toHaveLength(4);
     expect(byDevice.get(deviceA)).toEqual(expect.objectContaining({ orgId: orgA.id }));
     expect(byDevice.get(deviceA)!.status).not.toBe('failed');
     expect(byDevice.get(deviceB)).toEqual(expect.objectContaining({ orgId: orgB.id }));
     expect(byDevice.get(deviceB)!.status).not.toBe('failed');
-    // The moved device is recorded as refused under its NEW org, never acted on.
+    // The moved devices are recorded as refused under their NEW org, never acted on.
+    const partnerRefusal = 'device_org_changed: target device is no longer in an organization of the partner that owns this configuration policy';
     expect(byDevice.get(deviceMoved)).toEqual(expect.objectContaining({
       orgId: orgOther.id,
       status: 'failed',
-      error: expect.stringContaining('device_org_changed'),
+      error: expect.stringContaining(partnerRefusal),
+    }));
+    expect(byDevice.get(deviceToQuickSupport)).toEqual(expect.objectContaining({
+      orgId: orgQuickSupport.id,
+      status: 'failed',
+      error: expect.stringContaining(partnerRefusal),
     }));
     expect(byDevice.has(deviceUnassigned)).toBe(false);
     expect(byDevice.has(deviceOther)).toBe(false);
@@ -304,7 +321,7 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
 
     // Device commands: the partner policy reached A and B, the control reached
     // its own device; the moved device and the other partner's device got nothing.
-    const allDevices = [deviceA, deviceB, deviceMoved, deviceUnassigned, deviceOther];
+    const allDevices = [deviceA, deviceB, deviceMoved, deviceToQuickSupport, deviceUnassigned, deviceOther];
     const expectedCommands = [deviceA, deviceB, deviceUnassigned].sort();
     expect(await commandDeviceIds(allDevices)).toEqual(expectedCommands);
 
@@ -338,7 +355,8 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
       automationId: null,
       status: 'completed',
       devicesTargeted: 0,
-      occurrenceKey: `${automation}:schedule:${SLOT_KEY}`,
+      // Keyed apart from a real run of the slot (`:not-run`).
+      occurrenceKey: `${automation}:schedule:${SLOT_KEY}:not-run`,
       completedAt: expect.any(Date),
     }));
     expect(JSON.stringify(runs[0]!.logs)).toContain('resolve to no devices');
