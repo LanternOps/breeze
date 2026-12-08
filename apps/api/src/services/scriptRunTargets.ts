@@ -122,6 +122,8 @@ export type ResolveScriptRunTargetsResult =
       deviceIds: string[];
       warnings: string[];
       resolvedGroups: ResolvedScriptRunGroup[];
+      /** Each resolved device's organization, as the read that resolved it found it. */
+      resolvedDeviceOrgIds: Record<string, string>;
       /** Only when a partner group is in the target: the run per organization, for its audit rows. */
       byOrg?: Record<string, ScriptRunOrgScope>;
     }
@@ -371,7 +373,8 @@ export async function resolveScriptRunTargets(input: {
     };
   }
 
-  if (partnerGroupIds.length === 0) return { ok: true, deviceIds: finalIds, warnings, resolvedGroups };
+  const resolvedDeviceOrgIds = Object.fromEntries(finalIds.map((deviceId) => [deviceId, orgByDevice.get(deviceId)!]));
+  if (partnerGroupIds.length === 0) return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, resolvedDeviceOrgIds };
 
   // Each organization's record names only what that organization may see: its
   // own groups and the partner's groups, with members counted among its own
@@ -386,5 +389,5 @@ export async function resolveScriptRunTargets(input: {
     };
     byOrg[orgId].deviceIds.push(deviceId);
   }
-  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, byOrg };
+  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, resolvedDeviceOrgIds, byOrg };
 }

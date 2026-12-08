@@ -1340,6 +1340,7 @@ scriptRoutes.post(
       target: NonNullable<typeof data.target>;
       warnings: string[];
       resolvedGroups: ResolvedScriptRunGroup[];
+      resolvedDeviceOrgIds: Record<string, string>;
       byOrg?: Record<string, ScriptRunOrgScope>;
     } | null = null;
     let deviceIds: string[];
@@ -1376,6 +1377,7 @@ scriptRoutes.post(
         target,
         warnings: resolution.warnings,
         resolvedGroups: resolution.resolvedGroups,
+        resolvedDeviceOrgIds: resolution.resolvedDeviceOrgIds,
         ...(resolution.byOrg ? { byOrg: resolution.byOrg } : {}),
       };
       deviceIds = resolution.deviceIds;
@@ -1430,7 +1432,9 @@ scriptRoutes.post(
       deviceOrgIds: result.deviceOrgIds,
       scriptOrgId: result.script.orgId ?? null,
       auditOrgId: result.auditOrgId,
-      groups: groupRun ? { resolvedGroups: groupRun.resolvedGroups, byOrg: groupRun.byOrg } : undefined,
+      groups: groupRun
+        ? { resolvedGroups: groupRun.resolvedGroups, resolvedDeviceOrgIds: groupRun.resolvedDeviceOrgIds, byOrg: groupRun.byOrg }
+        : undefined,
     });
     const auditScopes = split
       ? split.orgScopes.map((share) => {
@@ -1491,12 +1495,12 @@ scriptRoutes.post(
       }
     }
 
-    // `script.execute` is written only when at least one device was admitted.
-    // A group run: per organization with an admitted device (its group-target
-    // rows record the rest). A device-id run has no other row, so every
-    // organization of the run gets one, and its remainder (ids admission did
-    // not find on a multi-organization run, an organization-owned script's
-    // devices in other organizations) one row against no organization.
+    // `script.execute` is written only when at least one device of the run was
+    // admitted, and then for every organization scope, each with its own
+    // per-device results. A device-id run's remainder (ids no organization is
+    // known for, an organization-owned script's devices in other
+    // organizations) gets one more row against no organization; a group run's
+    // remainder is on its group-target row.
     const runAdmitted = result.admission.targets.some(isAdmitted);
     const executeScopes = !groupRun && split?.remainder
       ? [...auditScopes, {
@@ -1508,7 +1512,7 @@ scriptRoutes.post(
       }]
       : auditScopes;
     for (const scope of executeScopes) {
-      if (groupRun ? !scope.targets.some(isAdmitted) : !runAdmitted) continue;
+      if (!runAdmitted) continue;
       const batchIds = [...new Set(
         scope.targets.flatMap((target) => target.batchId ? [target.batchId] : []),
       )];
@@ -1558,43 +1562,47 @@ type ScriptRunAuditShare = { orgId: string; deviceIds: string[]; resolvedGroups:
  * an organization names another organization's devices, groups, member
  * counts or admission targets.
  *
+ * A device belongs to the organization admission read it in
+ * (`deviceOrgIds`), where its execution, command and batch were created; a
+ * group run's device admission did not find keeps the organization the
+ * resolver read it in (`resolvedDeviceOrgIds`).
+ *
  * Returns null when the run is recorded as one row under `auditOrgId`, as it
- * always was: no partner group in the target, every device admission or the
- * resolver placed in one organization, every requested organization group in
- * that organization, and `auditOrgId` that organization or none. A
+ * always was: no partner group in the target, every placed device in one
+ * organization, every requested organization group in that organization, and
+ * `auditOrgId` that organization or none. A device-id run's ids admission did
+ * not find stay on that row: their organization cannot be read. A
  * partner-group run (#13193) is always split.
  *
- * Otherwise a device belongs to the organization admission read it in
- * (`deviceOrgIds`), where its execution, command and batch were created; a
- * group run's device admission did not find keeps the organization it was
- * resolved in. Each organization's scope names only its own groups and the
- * partner's, with members counted among its own devices (`byOrg`; without
- * it, an organization group's members are all in its own organization).
+ * Otherwise each organization's scope names only its own devices, its own
+ * groups and the partner's, with members counted among its own devices
+ * (`byOrg`; without it, an organization group's members are all in its own
+ * organization).
  *
  * `remainder` is recorded once against no organization. It holds an
  * organization-owned script's devices in other organizations (denied
  * `script_org_mismatch`) with their groups, so no row naming the script is
  * written under another organization; organization groups of an organization
- * with no scope; and ids no organization is known for, unless the run's
- * devices sit in one organization, whose scope then keeps them.
+ * with no scope; and every id no organization is known for.
  */
 function scriptRunAuditScopes(input: {
   deviceIds: string[];
   deviceOrgIds: Record<string, string>;
   scriptOrgId: string | null;
   auditOrgId: string | null;
-  groups?: { resolvedGroups: ResolvedScriptRunGroup[]; byOrg?: Record<string, ScriptRunOrgScope> };
+  groups?: {
+    resolvedGroups: ResolvedScriptRunGroup[];
+    resolvedDeviceOrgIds: Record<string, string>;
+    byOrg?: Record<string, ScriptRunOrgScope>;
+  };
 }): { orgScopes: ScriptRunAuditShare[]; remainder: { deviceIds: string[]; resolvedGroups: ResolvedScriptRunGroup[] } | null } | null {
   const byOrg = input.groups?.byOrg ?? {};
   const resolvedGroups = input.groups?.resolvedGroups ?? [];
-  const resolvedOrgByDevice = new Map<string, string>();
-  for (const [orgId, share] of Object.entries(byOrg)) {
-    for (const deviceId of share.deviceIds) resolvedOrgByDevice.set(deviceId, orgId);
-  }
+  const resolvedOrgIds = input.groups?.resolvedDeviceOrgIds ?? {};
   const deviceIdsByOrg = new Map<string, string[]>();
   const unplaced: string[] = [];
   for (const deviceId of input.deviceIds) {
-    const orgId = input.deviceOrgIds[deviceId] ?? resolvedOrgByDevice.get(deviceId);
+    const orgId = input.deviceOrgIds[deviceId] ?? resolvedOrgIds[deviceId];
     if (!orgId) {
       unplaced.push(deviceId);
       continue;
@@ -1637,10 +1645,7 @@ function scriptRunAuditScopes(input: {
       remainderGroups.set(group.id, { ...group });
     }
   }
-  if (unplaced.length > 0) {
-    if (deviceIdsByOrg.size === 1 && orgScopes.length === 1) orgScopes[0]!.deviceIds.push(...unplaced);
-    else remainderIds.push(...unplaced);
-  }
+  remainderIds.push(...unplaced);
   return {
     orgScopes,
     remainder: remainderIds.length > 0 || remainderGroups.size > 0

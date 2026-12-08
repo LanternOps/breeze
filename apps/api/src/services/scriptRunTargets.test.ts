@@ -123,6 +123,7 @@ describe('resolveScriptRunTargets', () => {
       deviceIds: [id(1), id(2)],
       warnings: [],
       resolvedGroups: [{ id: G1, orgId: O1, memberCount: 2, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O1 },
     });
     expect(resolveDeploymentTargetsWithWarnings).toHaveBeenCalledWith({
       orgId: O1,
@@ -397,6 +398,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       deviceIds: [id(1), id(2)],
       warnings: [],
       resolvedGroups: [{ id: PG1, orgId: null, memberCount: 2, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O2 },
       byOrg: {
         [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
         [O2]: { deviceIds: [id(2)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
@@ -427,6 +429,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       deviceIds: [id(1)],
       warnings: [],
       resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1 },
       byOrg: { [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] } },
     });
   });

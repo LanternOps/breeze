@@ -129,6 +129,21 @@ describe('createAutomationRunRecord — automation.started organizations', () =>
     expect(startedOrgIds()).toEqual([]);
   });
 
+  it('a partner-wide automation does not publish to an organization with no partner', async () => {
+    deviceOrgRows([
+      { orgId: 'org-a', partnerId: PARTNER },
+      { orgId: 'org-unowned', partnerId: null },
+    ]);
+
+    await createAutomationRunRecord({
+      automation: automation({ orgId: null, partnerId: PARTNER }),
+      triggeredBy: 'event:alert.triggered',
+      boundDeviceIds: ['dev-a', 'dev-unowned'],
+    });
+
+    expect(startedOrgIds()).toEqual(['org-a']);
+  });
+
   it('an organization-owned automation publishes to its own organization only, without reading device organizations', async () => {
     deviceOrgRows([{ orgId: 'org-other', partnerId: OTHER_PARTNER }]);
 
