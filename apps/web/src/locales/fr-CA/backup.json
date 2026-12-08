@@ -51,6 +51,7 @@
     "policyId": "Politique ID",
     "featureLinkId": "Lien de fonctionnalité ID",
     "errorLog": "Journal d’erreurs",
+    "warningLabel": "Avertissement",
     "errorCount_one": "{{count}} erreur",
     "errorCount_other": "{{count}} erreurs",
     "failedCount_one": "{{count}} en échec",
@@ -183,6 +184,7 @@
     "lastBackupFailed": "Échec de la dernière sauvegarde",
     "lastBackupFailedWithCategory": "Échec de la dernière sauvegarde : {{category}}",
     "lastBackupCompletedWithWarnings": "Dernière sauvegarde terminée avec des avertissements",
+    "warningLabel": "Avertissement",
     "lastBackupCompletedWithErrors": "Dernière sauvegarde terminée avec des erreurs",
     "writer": "Écrivain",
     "state": "État",
@@ -1287,6 +1289,10 @@
     "cancelled": {
       "label": "Annulée",
       "hint": "Arrêtée par un utilisateur, ou par Breeze, avant la fin."
+    },
+    "skipped": {
+      "label": "Ignorée",
+      "hint": "Une sauvegarde précédente de cette sélection était encore en cours, donc cette exécution planifiée a été ignorée. Rien n’a échoué."
     },
     "unknown": {
       "label": "Autre erreur",

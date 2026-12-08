@@ -160,7 +160,7 @@ const createGroupSchema = z.object({
   ownerScope: z.enum(['organization', 'partner']).default('organization'),
   orgId: z.string().guid().optional(),
   siteId: z.string().guid().optional(),
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1, 'Group name is required').max(255),
   description: groupDescriptionField,
   type: z.enum(['static', 'dynamic']).default('static'),
   rules: z.any().optional(),
@@ -177,7 +177,7 @@ const createGroupSchema = z.object({
 });
 
 const updateGroupSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
+  name: z.string().trim().min(1, 'Group name is required').max(255).optional(),
   description: groupDescriptionField,
   siteId: z.string().guid().nullable().optional(),
   type: z.enum(['static', 'dynamic']).optional(),

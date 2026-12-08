@@ -51,6 +51,7 @@
     "policyId": "Politika Kimliği",
     "featureLinkId": "Özellik Bağlantı Kimliği",
     "errorLog": "Hata Günlüğü",
+    "warningLabel": "Uyarı",
     "errorCount_one": "{{count}} hatası",
     "errorCount_other": "{{count}} hatalar",
     "failedCount_one": "{{count}} başarısız oldu",
@@ -183,6 +184,7 @@
     "lastBackupFailed": "Son yedekleme başarısız oldu",
     "lastBackupFailedWithCategory": "Son yedekleme başarısız oldu: {{category}}",
     "lastBackupCompletedWithWarnings": "Son yedekleme uyarılarla tamamlandı",
+    "warningLabel": "Uyarı",
     "lastBackupCompletedWithErrors": "Son yedekleme hatalarla tamamlandı",
     "writer": "Yazar",
     "state": "Eyalet",
@@ -1287,6 +1289,10 @@
     "cancelled": {
       "label": "İptal edildi",
       "hint": "Bitmeden önce bir kullanıcı veya Breeze tarafından durduruldu."
+    },
+    "skipped": {
+      "label": "Atlandı",
+      "hint": "Bu seçimin önceki bir yedeklemesi hâlâ çalışıyordu, bu nedenle bu zamanlanmış çalıştırma atlandı. Hiçbir şey başarısız olmadı."
     },
     "unknown": {
       "label": "Diğer hata",

@@ -179,7 +179,8 @@ export default function TicketComposerZone({
                 <p className="italic" data-testid="ticket-ai-draft-reply-disclosure">{reviewState.disclosureLine}</p>
               )}
               <p>{t('ticketWorkbench.aiDraft.reviewHint')}</p>
-              {!reviewState.canSendAsAi && <p>{t('ticketWorkbench.aiDraft.notApprover')}</p>}
+              {/* canSendAsAi also turns false once the approval is recorded (pending send), so exclude that state. */}
+              {!reviewState.canSendAsAi && sendOutcome?.kind !== 'pending' && <p>{t('ticketWorkbench.aiDraft.notApprover')}</p>}
               {sendOutcome?.kind === 'confirming' && <p>{t('ticketWorkbench.aiDraft.stepUpHint')}</p>}
               {sendOutcome?.kind === 'pending' && <p>{t('ticketWorkbench.aiDraft.pendingSent')}</p>}
               {sendOutcome?.kind === 'needs_device' && (

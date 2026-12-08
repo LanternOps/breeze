@@ -36,7 +36,7 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
-import { stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
+import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import AlphaBadge from '../shared/AlphaBadge';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
@@ -650,9 +650,15 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   const cfg = jobStatusConfig[jStatus] ?? jobStatusConfig.pending;
                   const Icon = cfg.icon;
                   const errorCount = job.errorCount ?? 0;
-                  const jobDiagnostic = splitReparseSkipNotice(
+                  const rawJobDiagnostic = splitReparseSkipNotice(
                     stripInlineIndexDropNote(job.errorLog ? stripInternalTagPrefix(job.errorLog) : null).warning
                   ).diagnostic;
+                  const jobSkipped = isSkippedBackupMessage(jStatus, rawJobDiagnostic);
+                  const jobDiagnostic = jobSkipped && rawJobDiagnostic
+                    ? formatSkipReason(rawJobDiagnostic, (iso) => formatTime(iso, effectiveZone))
+                    : rawJobDiagnostic;
+                  // A completed job's text is a degradation note, not an error.
+                  const jobDiagnosticSeverity = jobSkipped ? 'neutral' : jStatus === 'completed' ? 'warning' : 'error';
                   return (
                     <tr key={job.id} className="border-b last:border-0">
                       <td className="py-2 pr-4 capitalize text-foreground">
@@ -687,7 +693,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                       </td>
                       <td className="py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} />
+                          <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={jobSkipped} />
                           {errorCount > 0 ? (
                             <span
                               data-testid="backup-job-error-count"
@@ -700,13 +706,21 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                             !job.failureCategory && !jobDiagnostic && <span className="text-muted-foreground">0</span>
                           )}
                           {jobDiagnostic && (
-                            <span
-                              data-testid="backup-job-error-summary"
-                              title={jobDiagnostic}
-                              className="text-xs text-muted-foreground"
-                            >
-                              {truncateErrorSummary(jobDiagnostic)}
-                            </span>
+                            <>
+                              {jobDiagnosticSeverity === 'warning' && (
+                                <span data-testid="backup-job-warning-label" className="text-xs font-semibold text-warning">
+                                  {t('deviceBackupTab.warningLabel')}:
+                                </span>
+                              )}
+                              <span
+                                data-testid="backup-job-error-summary"
+                                data-severity={jobDiagnosticSeverity}
+                                title={jobDiagnostic}
+                                className={cn('text-xs', jobDiagnosticSeverity === 'warning' ? 'text-warning' : 'text-muted-foreground')}
+                              >
+                                {truncateErrorSummary(jobDiagnostic)}
+                              </span>
+                            </>
                           )}
                         </div>
                       </td>
