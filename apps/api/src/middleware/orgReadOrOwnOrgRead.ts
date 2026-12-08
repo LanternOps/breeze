@@ -103,7 +103,18 @@ export function requireOrgReadOrOwnOrgRead(options: OrgReadOrOwnOrgReadOptions =
     c.set('permissions', userPerms);
     ownOrgOnlyReads.add(c);
     return next();
-  }, grant
-    ? `organizations:read|own-org+${grant.resource}:${grant.action}`
-    : 'organizations:read|own-org');
+  }, gateLabel(options));
+}
+
+/**
+ * The gate's label names where it reads the organization and which grant an
+ * organization user needs, so a registration test fails if a route drops
+ * either (for example `organizations:read|own-org@query:orgId+backup:read`).
+ */
+function gateLabel(options: OrgReadOrOwnOrgReadOptions): string {
+  const from = options.orgIdFrom
+    ? 'param' in options.orgIdFrom ? `@param:${options.orgIdFrom.param}` : `@query:${options.orgIdFrom.query}`
+    : '';
+  const grant = options.orgScopeGrant ? `+${options.orgScopeGrant.resource}:${options.orgScopeGrant.action}` : '';
+  return `organizations:read|own-org${from}${grant}`;
 }

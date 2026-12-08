@@ -79,6 +79,7 @@ interface Fixture {
   devA2: string;
   devB: string;
   jobs: { a1: string; a2: string; b: string };
+  vaults: { a1: string; a2: string; b: string };
   slaA: string;
   admin: Client;
   siteAdmin: Client;
@@ -142,6 +143,13 @@ async function seed(): Promise<Fixture> {
     a2: await insertJob(orgA.id, cfgA, devA2),
     b: await insertJob(orgB.id, cfgB, devB),
   };
+  const vaults = { a1: randomUUID(), a2: randomUUID(), b: randomUUID() };
+  await getTestDb().execute(sql`
+    INSERT INTO local_vaults (id, org_id, device_id, vault_path) VALUES
+      (${vaults.a1}, ${orgA.id}, ${devA1}, 'D:\\vault-a1'),
+      (${vaults.a2}, ${orgA.id}, ${devA2}, 'D:\\vault-a2'),
+      (${vaults.b}, ${orgB.id}, ${devB}, 'D:\\vault-b')
+  `);
   const slaA = randomUUID();
   await getTestDb().execute(sql`
     INSERT INTO backup_sla_configs (id, org_id, name, rpo_target_minutes, rto_target_minutes, target_devices) VALUES
@@ -198,6 +206,7 @@ async function seed(): Promise<Fixture> {
     devA2,
     devB,
     jobs,
+    vaults,
     slaA,
     admin: await org(admin, adminRole.id),
     siteAdmin: await org(siteAdmin, adminRole.id),
@@ -291,6 +300,50 @@ describe('organization users read their own organization without organizations:r
     expect(jobs.status).toBe(200);
     expect(jobs.body.data).toHaveLength(2);
   });
+
+  // Every backup read opened to organization users, run for each caller type.
+  // `site1` reads target a site-1 row (the site-restricted user's own site);
+  // `site2` reads (where the route names one row) target the other site.
+  const OPENED_BACKUP_READS: Array<{ path: (f: Fixture) => string; site2?: (f: Fixture) => string }> = [
+    { path: () => '/backup/jobs' },
+    { path: (f) => `/backup/jobs/${f.jobs.a1}`, site2: (f) => `/backup/jobs/${f.jobs.a2}` },
+    { path: () => '/backup/jobs/run-all/preview' },
+    { path: () => '/backup/usage-history' },
+    { path: () => '/backup/dashboard' },
+    { path: (f) => `/backup/status/${f.devA1}`, site2: (f) => `/backup/status/${f.devA2}` },
+    { path: () => '/backup/sla/configs' },
+    { path: () => '/backup/sla/events' },
+    { path: () => '/backup/sla/dashboard' },
+    { path: () => '/backup/health' },
+    { path: () => '/backup/verifications' },
+    { path: () => '/backup/recovery-readiness' },
+    { path: () => '/backup/vault' },
+    { path: (f) => `/backup/vault/${f.vaults.a1}/status`, site2: (f) => `/backup/vault/${f.vaults.a2}/status` },
+  ];
+
+  it.each(OPENED_BACKUP_READS.map((r) => [r.path({ jobs: { a1: ':job' }, devA1: ':device', vaults: { a1: ':vault' } } as never), r] as const))(
+    '%s: own org 200 with no other-org ids; other org refused; no backup:read refused; site restriction kept',
+    async (_label, read) => {
+      const path = read.path(f);
+      const withQuery = (p: string, q: string) => `${p}${p.includes('?') ? '&' : '?'}${q}`;
+      const otherOrgIds = [f.orgB, f.devB, f.jobs.b, f.vaults.b];
+      const site2Ids = [f.devA2, f.jobs.a2, f.vaults.a2];
+
+      const own = await f.admin(path);
+      expect(own.status).toBe(200);
+      const ownText = JSON.stringify(own.body);
+      for (const id of otherOrgIds) expect(ownText).not.toContain(id);
+
+      expect((await f.admin(withQuery(path, `orgId=${f.orgB}`))).status).toBe(403);
+      expect((await f.viewer(path)).status).toBe(403);
+
+      const site = await f.siteAdmin(path);
+      expect(site.status).toBe(200);
+      const siteText = JSON.stringify(site.body);
+      for (const id of [...otherOrgIds, ...site2Ids]) expect(siteText).not.toContain(id);
+      if (read.site2) expect([403, 404]).toContain((await f.siteAdmin(read.site2(f))).status);
+    },
+  );
 
   it('unauthenticated stays 401', async () => {
     const res = await f.app.request(`/orgs/organizations/${f.orgA.id}/effective-settings`);

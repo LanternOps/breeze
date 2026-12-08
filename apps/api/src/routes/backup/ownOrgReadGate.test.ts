@@ -20,7 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { permissionGateLabel } from '../../middleware/permissionGate';
 import { backupRoutes } from './index';
 
-const OWN_ORG_GATE = 'organizations:read|own-org+backup:read';
+const OWN_ORG_GATE = 'organizations:read|own-org@query:orgId+backup:read';
 
 const OPEN_FOR_OWN_ORG = [
   '/jobs',
