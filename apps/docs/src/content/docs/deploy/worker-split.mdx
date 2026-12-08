@@ -181,7 +181,11 @@ line across.
 
 ## Container name and scaling
 
-<BetaNote feature="ha_scale_out" detail="Running more than one API or worker replica is Beta. Remote access needs a single Redis primary (see Rollout modes), and software uploads need session affinity or one replica (see TLS)." />
+<BetaNote feature="ha_scale_out" detail="Running more than one worker replica is Beta." />
+
+<Aside type="caution" title="Run one API container">
+  More than one `api` replica is not supported yet. The shipped Compose files and proxy configuration run a single API, and a remote desktop, terminal or tunnel session connects only when the device and the technician reach the same API process. To add capacity, give the host more CPU and memory, move background jobs to the `worker` service, and scale the workers.
+</Aside>
 
 From v0.128.0 the shipped Compose files no longer give the worker the fixed
 container name `breeze-worker`. Compose names it after your project (for
