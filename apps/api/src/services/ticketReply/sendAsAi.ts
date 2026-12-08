@@ -280,7 +280,9 @@ export interface TicketReplyState {
    * Where the draft's AI reply offer stands, independent of the viewer (#13580):
    * `awaiting_decision` (offered, nobody has decided), `approved_pending_send`
    * (approved, the release worker has not published it yet), `sent`
-   * (published), or null (never offered, or held/expired/cancelled/rejected).
+   * (published; defensive, since the release consumes the draft in the same
+   * transaction, so a sent draft normally leaves the active list), or null
+   * (never offered, or held/expired/cancelled/rejected).
    * `canSendAsAi` is false both after an approval and for a viewer who may not
    * approve; this tells the two apart.
    */

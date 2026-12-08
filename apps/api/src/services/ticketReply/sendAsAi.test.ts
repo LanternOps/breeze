@@ -311,7 +311,7 @@ describe('loadTicketReplyStates (W07 #4176)', () => {
 
   it.each(['failed', 'rejected', 'expired', 'cancelled'] as const)('approvalStatus: null when the offer was %s, or never made', async (status) => {
     h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: OFFERED }], [{ status, errorCode: status === 'failed' ? 'reply_daily_cap' : null }]];
-    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: null, canSendAsAi: false });
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: null, canSendAsAi: false, lastHold: status === 'failed' ? 'reply_daily_cap' : null });
     h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: null }], []];
     expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ approvalStatus: null, canSendAsAi: true });
   });

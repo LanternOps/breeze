@@ -628,6 +628,11 @@ describe('W07 reviewed AI replies: approval ceremony and the generic decide', ()
     expect(replies).toHaveLength(1);
     expect(replies[0]!.content.startsWith(edited)).toBe(true);
     expect(replies[0]!.aiNotePurpose).toBe('reply');
+
+    // Once published the draft is consumed, so a reload no longer lists the card.
+    const sentList = await client.get(`/tickets/${w.ticket.id}/ai-drafts`);
+    expect(sentList.status).toBe(200);
+    expect(((await sentList.json()) as { data: Array<{ id: string }> }).data.some((d) => d.id === draft.id)).toBe(false);
   });
 
   it('the generic decide of a ticket_ai_reply row keeps the Tier-3 ladder: POST /approvals/:id/approve with no proof is 403 step_up_required', async () => {
