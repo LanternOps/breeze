@@ -7,7 +7,7 @@ name are unchanged, but the container refuses to start on a Redis image:
 
     [redis] REDIS_IMAGE_REF must be a Valkey image (valkey/valkey). See UPGRADING.md.
 
-If you pin `REDIS_IMAGE_REF`, set it to a reviewed digest of a Valkey 9.x image
+Set `REDIS_IMAGE_REF` to a reviewed digest of a Valkey 9.x image
 before you deploy. Valkey cannot read a Redis data volume, so it starts empty on
 a new `valkey_data` volume. Let the job queues drain first: queued jobs and
 retries are not carried over. Recurring jobs are registered when the API

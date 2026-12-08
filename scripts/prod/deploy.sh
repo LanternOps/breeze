@@ -207,7 +207,7 @@ require_sha256_digest BREEZE_BINARIES_IMAGE_DIGEST
 require_digest_ref CADDY_IMAGE_REF
 require_digest_ref CLOUDFLARED_IMAGE_REF
 require_digest_ref REDIS_IMAGE_REF
-[[ ! "${REDIS_IMAGE_REF}" =~ ^(docker\.io/)?(library/)?redis[:@] ]] || { echo "[deploy] REDIS_IMAGE_REF must be a Valkey image (valkey/valkey). See UPGRADING.md." >&2; exit 1; }
+[[ ! "${REDIS_IMAGE_REF}" =~ ^((index\.)?docker\.io/)?(library/)?redis[:@] ]] || { echo "[deploy] REDIS_IMAGE_REF must be a Valkey image (valkey/valkey). See UPGRADING.md." >&2; exit 1; }
 require_digest_ref COTURN_IMAGE_REF
 require_digest_ref BILLING_IMAGE_REF
 

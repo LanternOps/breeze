@@ -5104,7 +5104,7 @@ print_upgrade_compose_reminder() {
   log "  https://raw.githubusercontent.com/${repo}/v${target}/docker-compose.yml"
   log "  https://raw.githubusercontent.com/${repo}/v${target}/.env.example"
   log "Release notes: https://github.com/${repo}/releases/tag/v${target}"
-  [[ ! "$(get_env_value REDIS_IMAGE_REF)" =~ ^(docker\.io/)?(library/)?redis[:@] ]] \
+  [[ ! "$(get_env_value REDIS_IMAGE_REF)" =~ ^((index\.)?docker\.io/)?(library/)?redis[:@] ]] \
     || warn "REDIS_IMAGE_REF is a Redis image; a Compose file with Valkey stops the redis service. See UPGRADING.md (Valkey replaces Redis)."
 }
 
