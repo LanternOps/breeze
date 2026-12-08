@@ -5,6 +5,7 @@ import type { AdminPartnerPreviewRow, AdminPreviewFeatureRow, HiddenFeatureKey }
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
 import { useHashState } from '@/lib/useHashState';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { showToast } from '../shared/Toast';
@@ -97,7 +98,7 @@ export default function PreviewFeaturesAdmin() {
   }, [loadFeatures]);
 
   const clearSelection = useCallback(() => {
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    replaceUrl(`${window.location.pathname}${window.location.search}`);
     setPartnerId('');
   }, [setPartnerId]);
 
