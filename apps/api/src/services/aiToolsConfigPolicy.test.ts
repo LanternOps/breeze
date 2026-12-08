@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // RMM-QA-176 D9: ENABLE_2FA is a module constant (routes/auth/schemas.ts:10)
 // that middleware/auth.ts's hasSatisfiedMfa short-circuits on. The established
@@ -79,7 +79,31 @@ vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
   },
+  // The automation execute gate loads automationRuntime (for its action
+  // normalizer) at call time; that module imports these.
+  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  withDbTransaction: vi.fn((fn: () => unknown) => fn()),
+  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
 }));
+
+// The calling user's permissions, read by the automation execute gate
+// (automationExecuteGate.ts) for an automation that acts on devices. Default:
+// devices:execute held, so cases about other rules keep their meaning.
+const { userPermissionsState } = vi.hoisted(() => ({
+  userPermissionsState: {
+    value: {
+      permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }],
+      partnerId: null,
+      orgId: null,
+      roleId: 'role-1',
+      scope: 'organization',
+    } as unknown,
+  },
+}));
+vi.mock('./permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./permissions')>();
+  return { ...actual, getUserPermissions: vi.fn(async () => userPermissionsState.value) };
+});
 
 const { ruleSetGateMock } = vi.hoisted(() => ({
   ruleSetGateMock: vi.fn(async (): Promise<unknown> => ({ ok: true })),
@@ -663,6 +687,90 @@ describe('configuration policy AI tools', () => {
 
     expect(JSON.parse(output).success).toBe(true);
     expect(vi.mocked(addFeatureLink)).toHaveBeenCalled();
+  });
+
+  describe('device-acting automations need the caller\'s devices:execute (same gate as the HTTP routes)', () => {
+    const EXECUTE_HELD = userPermissionsState.value;
+    const WRITE_ONLY = {
+      permissions: [{ resource: 'devices', action: 'write' }],
+      partnerId: null, orgId: null, roleId: 'role-1', scope: 'organization',
+    };
+    const commandItem = (command: string, over: Record<string, unknown> = {}) => ({
+      name: 'Restart spooler', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', timezone: 'UTC',
+      actions: [{ type: 'execute_command', command, shell: 'powershell' }], onFailure: 'stop', ...over,
+    });
+    const notifyItem = { name: 'Ping', triggerType: 'schedule', cronExpression: '0 3 * * *', actions: [{ type: 'send_notification', notificationChannelId: 'chan-1' }] };
+
+    function tool() {
+      const tools = new Map<string, any>();
+      registerConfigPolicyTools(tools);
+      return tools.get('manage_policy_feature_link')!;
+    }
+    function storedPolicy(stored: unknown) {
+      vi.mocked(getConfigPolicy).mockResolvedValue({
+        id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy',
+        featureLinks: [{ id: 'link-1', featureType: 'automation', inlineSettings: stored }],
+      } as any);
+      const chain: Record<string, unknown> = {};
+      chain.from = () => chain;
+      chain.where = () => chain;
+      chain.limit = async () => [{ featureType: 'automation', inlineSettings: null }];
+      vi.mocked(db.select).mockReturnValue(chain as any);
+      vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+    }
+    const update = (inlineSettings: unknown, auth = makeAuth()) =>
+      tool().handler({ action: 'update', configPolicyId: POLICY_ID, featureLinkId: 'link-1', inlineSettings }, auth);
+    const add = (inlineSettings: unknown, auth = makeAuth()) => {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: 'org-1', partnerId: 'partner-1', name: 'Policy' } as any);
+      vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', configPolicyId: POLICY_ID, featureType: 'automation' } as any);
+      return tool().handler({ action: 'add', configPolicyId: POLICY_ID, featureType: 'automation', inlineSettings }, auth);
+    };
+
+    beforeEach(() => {
+      userPermissionsState.value = WRITE_ONLY;
+    });
+    afterEach(() => {
+      userPermissionsState.value = EXECUTE_HELD;
+    });
+
+    it('refuses adding a command automation without devices:execute, before validation and the write', async () => {
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the permissions cannot be read (fails closed)', async () => {
+      userPermissionsState.value = null;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('refuses an autonomous agent principal, which has no role of its own', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const output = JSON.parse(await add({ items: [commandItem('whoami')] }, { ...makeAuth(), principal: { kind: 'ai_agent' } }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('adds a notification-only automation without devices:execute', async () => {
+      const output = JSON.parse(await add({ items: [notifyItem] }));
+      expect(output.success).toBe(true);
+    });
+
+    it('refuses changing a stored command without devices:execute', async () => {
+      storedPolicy({ items: [commandItem('whoami')] });
+      const output = JSON.parse(await update({ items: [commandItem('Remove-Item C:\\temp -Recurse')] }));
+      expect(output.code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+    });
+
+    it('allows renaming a stored command automation and removing another without devices:execute', async () => {
+      storedPolicy({ items: [commandItem('whoami'), commandItem('hostname', { name: 'Other' })] });
+      const output = JSON.parse(await update({ items: [commandItem('whoami', { name: 'Renamed' }), notifyItem] }));
+      expect(output.success).toBe(true);
+      expect(vi.mocked(updateFeatureLink)).toHaveBeenCalled();
+    });
   });
 
   it('applies the same guard to an update, not just an add (#4888)', async () => {

@@ -22,6 +22,14 @@ import {
 } from '@breeze/shared/validators';
 import { checkSecurityAgentsLinkWrite, SecurityAgentsLinkWriteError } from './securityAgents/securityAgentsLinkWrite';
 import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/securityRuleSetGate';
+import {
+  AUTOMATION_EXECUTE_REQUIRED_CODE,
+  AUTOMATION_EXECUTE_REQUIRED_MESSAGE,
+  automationWriteActsOnDevicesBeyond,
+  checkAutomationExecuteAllowed,
+} from '../routes/configurationPolicies/automationExecuteGate';
+import { isAutomationPrincipal } from '../middleware/principalKind';
+import { getUserPermissions } from './permissions';
 import { checkOemUpdatesLinkWrite, OemUpdatesLinkWriteError } from './oemUpdates/oemUpdatesLinkWrite';
 import {
   oemUpdatesPreviousForWrite,
@@ -237,6 +245,32 @@ function rejectElevatedAutomationActions(raw: unknown): string | null {
     }
   }
   return null;
+}
+
+/**
+ * The HTTP feature-link routes' automation gate (automationExecuteGate.ts) on
+ * this door to the same write: an automation that runs a script, runs a command
+ * or deploys software needs the calling user's devices:execute plus an
+ * MFA-satisfied session, compared with the stored link exactly as the routes
+ * compare. Without it the assistant would be a way around that gate. An
+ * autonomous principal has no role of its own, so it is refused.
+ */
+async function automationExecuteToolRefusal(
+  auth: AuthContext,
+  previous: unknown,
+  next: unknown,
+): Promise<string | null> {
+  if (!(await automationWriteActsOnDevicesBeyond(previous, next))) return null;
+  if (isAutomationPrincipal(auth)) {
+    return JSON.stringify({ error: AUTOMATION_EXECUTE_REQUIRED_MESSAGE, code: AUTOMATION_EXECUTE_REQUIRED_CODE });
+  }
+  const perms = await getUserPermissions(auth.user.id, {
+    partnerId: auth.partnerId || undefined,
+    orgId: auth.orgId || undefined,
+    scope: auth.scope,
+  });
+  const gate = checkAutomationExecuteAllowed(auth, perms ?? undefined);
+  return gate.allowed ? null : JSON.stringify(gate.body);
 }
 
 /**
@@ -1349,6 +1383,12 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           if (refusal) return refusal;
         }
 
+        // Authorization before validation, as on the HTTP route.
+        if (featureType === 'automation') {
+          const refusal = await automationExecuteToolRefusal(auth, null, input.inlineSettings ?? null);
+          if (refusal) return refusal;
+        }
+
         let inlineSettings: unknown = input.inlineSettings;
         const validated = validateInlineSettingsForFeature(featureType, inlineSettings);
         if ('error' in validated) return JSON.stringify({ error: validated.error });
@@ -1412,6 +1452,15 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
 
         if (existingFeatureType === 'oem_updates') {
           const refusal = oemUpdatesToolRefusal(input.featurePolicyId, existingInlineSettings, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
+        // Compared with the stored link as the routes read it (normalized rows,
+        // else the JSON mirror), so both doors decide alike.
+        if (existingFeatureType === 'automation' && input.inlineSettings !== undefined) {
+          const stored = policy.featureLinks?.find((l: { id: string }) => l.id === featureLinkId)?.inlineSettings
+            ?? existingInlineSettings;
+          const refusal = await automationExecuteToolRefusal(auth, stored, input.inlineSettings);
           if (refusal) return refusal;
         }
 

@@ -119,6 +119,7 @@
     "featureTabs": {
       "featureHidden": "Questa opzione non è disponibile su questo server.",
       "automationTab": {
+        "executeRequired": "Le automazioni che eseguono script o comandi o distribuiscono software agiscono su ogni dispositivo raggiunto da questa policy, quindi aggiungerle o modificarle richiede l'autorizzazione devices:execute e l'MFA. Puoi comunque rinominarle, disattivarle o rimuoverle, e modificare le automazioni che inviano solo notifiche o avvisi. Chiedi a chi ha questa autorizzazione di salvare la modifica.",
         "schedule": "Pianificazione",
         "event": "Evento",
         "manual": "Manuale",

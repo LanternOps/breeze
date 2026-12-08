@@ -119,6 +119,7 @@
     "featureTabs": {
       "featureHidden": "Diese Option ist auf diesem Server nicht verfügbar.",
       "automationTab": {
+        "executeRequired": "Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, wirken auf jedes Gerät, das diese Richtlinie erreicht. Deshalb erfordert das Hinzufügen oder Ändern die Berechtigung devices:execute und MFA. Umbenennen, Deaktivieren oder Entfernen ist weiterhin möglich, ebenso das Bearbeiten von Automatisierungen, die nur benachrichtigen oder Warnungen auslösen. Bitten Sie jemanden mit dieser Berechtigung, die Änderung zu speichern.",
         "schedule": "Zeitplan",
         "event": "Ereignis",
         "manual": "Manuell",

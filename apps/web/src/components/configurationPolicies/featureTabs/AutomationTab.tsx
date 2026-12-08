@@ -8,6 +8,7 @@ import {
   Clock,
   Radio,
   Hand,
+  AlertTriangle,
 } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
@@ -204,6 +205,9 @@ function triggerSummary(item: AutomationItem): string {
   if (item.triggerType === "event") return item.eventType || "No event";
   return "Manual";
 }
+// The API's refusal code for a save that adds or changes a device-acting
+// automation without devices:execute (automationExecuteGate.ts).
+const EXECUTE_REQUIRED = "AUTOMATION_EXECUTE_REQUIRED";
 export default function AutomationTab({
   policyId,
   existingLink,
@@ -211,7 +215,11 @@ export default function AutomationTab({
   parentLink,
 }: FeatureTabProps) {
   const { t } = useTranslation("policies");
-  const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const { save, remove, saving, error, errorDetail, clearError } =
+    useFeatureLink(policyId);
+  // An automation that runs a script or command or deploys software needs
+  // devices:execute + MFA; the API decides and this tab explains its refusal.
+  const executeRequired = errorDetail?.code === EXECUTE_REQUIRED;
   const isInherited = !!parentLink && !existingLink;
   const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
@@ -333,12 +341,24 @@ export default function AutomationTab({
       icon={<Zap className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={saving}
-      error={error}
+      error={executeRequired ? undefined : error}
       onSave={handleSave}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
       {...change.shellProps}
     >
+      {executeRequired && (
+        <div
+          role="alert"
+          data-testid="automation-execute-required"
+          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            {t("configurationPolicies.featureTabs.automationTab.executeRequired")}
+          </p>
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">

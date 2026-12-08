@@ -119,6 +119,7 @@
     "featureTabs": {
       "featureHidden": "Bu seçenek bu sunucuda kullanılamıyor.",
       "automationTab": {
+        "executeRequired": "Komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar bu ilkenin ulaştığı her cihazda işlem yapar; bu nedenle bunları eklemek veya değiştirmek devices:execute iznini ve MFA'yı gerektirir. Yine de bunları yeniden adlandırabilir, devre dışı bırakabilir veya kaldırabilir, yalnızca bildirim gönderen ya da uyarı oluşturan otomasyonları düzenleyebilirsiniz. Bu değişikliği kaydetmesi için bu izne sahip birinden isteyin.",
         "schedule": "Program",
         "event": "Etkinlik",
         "manual": "Kılavuz",

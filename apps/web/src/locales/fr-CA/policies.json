@@ -119,6 +119,7 @@
     "featureTabs": {
       "featureHidden": "Cette option n’est pas offerte sur ce serveur.",
       "automationTab": {
+        "executeRequired": "Les automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels agissent sur chaque appareil que cette politique atteint : les ajouter ou les modifier exige l'autorisation devices:execute et la MFA. Vous pouvez toujours les renommer, les désactiver ou les retirer, et modifier les automatisations qui ne font qu'envoyer des notifications ou des alertes. Demandez à une personne qui a cette autorisation d'enregistrer ce changement.",
         "schedule": "Calendrier",
         "event": "Événement",
         "manual": "Manuel",

@@ -119,6 +119,7 @@
     "featureTabs": {
       "featureHidden": "This option is not available on this server.",
       "automationTab": {
+        "executeRequired": "Automations that run scripts or commands or deploy software act on every device this policy reaches, so adding or changing them needs the devices:execute permission and MFA. You can still rename, disable or remove them, and edit automations that only notify or raise alerts. Ask someone who has that permission to save this change.",
         "schedule": "Schedule",
         "event": "Event",
         "manual": "Manual",

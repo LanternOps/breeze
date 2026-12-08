@@ -84,6 +84,7 @@ import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnables
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
 import { mayArmSecurityAgents } from './securityAgentsGate';
+import { checkAutomationLinkWrite } from './automationExecuteGate';
 import {
   uncollectableComplianceRegistryPathMessage,
   uncollectableComplianceRegistryPaths,
@@ -361,6 +362,15 @@ featureLinkRoutes.post(
       });
       if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
       data.inlineSettings = check.inlineSettings;
+    }
+
+    // An automation that runs a script, runs a command or deploys software acts
+    // on every device the policy reaches: devices:execute + MFA, like the
+    // sibling device-acting links. Authorization before validation, so a caller
+    // without the grant learns nothing from the validation messages.
+    if (data.featureType === 'automation') {
+      const gate = await checkAutomationLinkWrite(auth, c.get('permissions') as UserPermissions | undefined, null, data.inlineSettings);
+      if (!gate.allowed) return c.json(gate.body, 403);
     }
 
     // Validate the referenced feature policy exists (only when a policy ID is provided)
@@ -773,6 +783,19 @@ featureLinkRoutes.patch(
       });
       if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
       if (data.inlineSettings !== undefined) data.inlineSettings = check.inlineSettings;
+    }
+
+    // Same gate as POST, compared with the stored link: only a write that makes
+    // devices do something they were not already doing needs devices:execute.
+    // A featurePolicyId-only edit changes nothing the runtime reads.
+    if (existingLink.featureType === 'automation' && data.inlineSettings !== undefined) {
+      const gate = await checkAutomationLinkWrite(
+        auth,
+        c.get('permissions') as UserPermissions | undefined,
+        existingLink.inlineSettings ?? null,
+        data.inlineSettings,
+      );
+      if (!gate.allowed) return c.json(gate.body, 403);
     }
 
     if (existingLink.featureType === 'containment') {
