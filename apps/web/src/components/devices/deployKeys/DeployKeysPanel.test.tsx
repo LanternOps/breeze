@@ -3,14 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { fetchMock, mintMock, toastMock, tierMock } = vi.hoisted(() => ({
+const { fetchMock, mintMock, toastMock, tierMock, authUser } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   mintMock: vi.fn(),
   toastMock: vi.fn(),
   tierMock: vi.fn(),
+  authUser: { current: { mfaEnabled: false, hasPassword: true } as { mfaEnabled?: boolean; hasPassword?: boolean } },
 }));
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: fetchMock,
+  useAuthStore: (select: (s: { user: typeof authUser.current }) => unknown) => select({ user: authUser.current }),
+}));
 vi.mock('../../../lib/mfaStepUp', () => ({
   mintStepUpGrant: mintMock,
   StepUpMintError: class StepUpMintError extends Error {},
@@ -23,10 +27,11 @@ vi.mock('../../../lib/reauthTier', () => ({
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: toastMock }));
 vi.mock('./DeployKeyIssueDialog', () => ({
-  default: (props: { rotateFrom: { id: string } | null; partnerId: string; onClose: () => void }) => (
+  default: (props: { rotateFrom: { id: string } | null; partnerId: string; requestPartnerId?: string | null; onClose: () => void }) => (
     <div data-testid="issue-dialog-stub">
       <span data-testid="issue-dialog-mode">{props.rotateFrom ? `rotate:${props.rotateFrom.id}` : 'mint'}</span>
       <span data-testid="issue-dialog-partner">{props.partnerId}</span>
+      <span data-testid="issue-dialog-request-partner">{props.requestPartnerId ?? ''}</span>
       <button type="button" data-testid="issue-dialog-close" onClick={props.onClose}>close</button>
     </div>
   ),
@@ -98,6 +103,7 @@ beforeEach(() => {
   mintMock.mockReset();
   toastMock.mockReset();
   tierMock.mockReset();
+  authUser.current = { mfaEnabled: false, hasPassword: true };
 });
 
 describe('DeployKeysPanel — list', () => {
@@ -142,7 +148,34 @@ describe('DeployKeysPanel — list', () => {
     routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(403, { error: 'denied' }) });
     render(<DeployKeysPanel />);
     expect(await screen.findByTestId('deploy-keys-denied')).toBeTruthy();
+    expect(screen.queryByTestId('deploy-keys-denied-mfa')).toBeNull();
     expect(screen.queryByTestId('deploy-keys-panel')).toBeNull();
+  });
+
+  // #13250 review: a session without MFA is refused with 403 MFA_REQUIRED,
+  // which no role fixes; the tab says how to get an MFA-assured session.
+  it('on a 403 MFA_REQUIRED, points to setting up MFA instead of AccessDenied', async () => {
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(403, { error: 'MFA required', code: 'MFA_REQUIRED' }) });
+    render(<DeployKeysPanel />);
+    const mfa = await screen.findByTestId('deploy-keys-denied-mfa');
+    expect(screen.queryByTestId('deploy-keys-denied')).toBeNull();
+    expect(mfa.textContent).toMatch(/Multi-factor sign-in required/);
+    expect(screen.getByTestId('deploy-keys-denied-mfa-setup').getAttribute('href')).toBe('/settings/profile');
+  });
+
+  it('on a 403 MFA_REQUIRED with a factor already enrolled, asks to sign in again with it', async () => {
+    authUser.current = { mfaEnabled: true, hasPassword: true };
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(403, { error: 'MFA required', code: 'MFA_REQUIRED' }) });
+    render(<DeployKeysPanel />);
+    expect((await screen.findByTestId('deploy-keys-denied-mfa')).textContent).toMatch(/sign in again with your second factor/);
+    expect(screen.queryByTestId('deploy-keys-denied-mfa-setup')).toBeNull();
+  });
+
+  it('on a 403 MFA_REQUIRED for an SSO-only account, names the identity provider road', async () => {
+    authUser.current = { mfaEnabled: false, hasPassword: false };
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(403, { error: 'MFA required', code: 'MFA_REQUIRED' }) });
+    render(<DeployKeysPanel />);
+    expect((await screen.findByTestId('deploy-keys-denied-mfa')).textContent).toMatch(/identity provider/);
   });
 
   it('shows a load failure with a retry', async () => {
@@ -327,5 +360,46 @@ describe('DeployKeysPanel — the enrollment switch', () => {
     const on = await screen.findByTestId('deploy-key-switch-on') as HTMLButtonElement;
     expect(on.disabled).toBe(true);
     expect(on.title).toMatch(/not enabled on this Breeze instance/);
+  });
+});
+
+// #13250 review: the routes answer 400 to a system-scope caller without
+// `?partnerId=`; the page passes the partner of the current context.
+describe('DeployKeysPanel — system scope', () => {
+  const Q = `?partnerId=${PARTNER}`;
+
+  it('names the partner on the list, the kill switch, revoke and the issue dialog', async () => {
+    const user = userEvent.setup();
+    routeFetch({
+      [`GET /pre-assignment/deploy-keys${Q}`]: () => json(200, listing()),
+      [`POST /pre-assignment/switch${Q}`]: () => json(200, { enabled: false, previous: true }),
+      [`POST /pre-assignment/deploy-keys/${KEY}/revoke${Q}`]: () => json(200, {
+        deployKey: keyRow({ status: 'revoked' }),
+        alreadyRevoked: false,
+        expiry: { matched: 3, expired: 3, skipped: 0, failed: 0 },
+      }),
+    });
+    render(<DeployKeysPanel partnerId={PARTNER} />);
+    expect(await screen.findByTestId(`deploy-key-row-${KEY}`)).toBeTruthy();
+
+    await user.click(screen.getByTestId('deploy-key-switch-off'));
+    await waitFor(() => expect(posts(`/pre-assignment/switch${Q}`)).toEqual([{ enabled: false }]));
+
+    await openMenu(user);
+    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId('deploy-key-revoke-confirm'));
+    await waitFor(() => expect(posts(`/pre-assignment/deploy-keys/${KEY}/revoke${Q}`)).toHaveLength(1));
+
+    await user.click(screen.getByTestId('deploy-keys-mint'));
+    expect(screen.getByTestId('issue-dialog-request-partner').textContent).toBe(PARTNER);
+  });
+
+  it('partner scope sends no partnerId', async () => {
+    const user = userEvent.setup();
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing()) });
+    render(<DeployKeysPanel />);
+    await screen.findByTestId(`deploy-key-row-${KEY}`);
+    await user.click(screen.getByTestId('deploy-keys-mint'));
+    expect(screen.getByTestId('issue-dialog-request-partner').textContent).toBe('');
   });
 });

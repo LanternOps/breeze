@@ -24,6 +24,7 @@ import TicketMoveOrgDialog from './TicketMoveOrgDialog';
 import TicketEndpointLine from './TicketEndpointLine';
 import { useTicketEndpoint } from './useTicketEndpoint';
 import { useTicketAiAssist } from './useTicketAiAssist';
+import { useAssistLive } from './useAssistLive';
 import { useMergedTicketRefs } from './useMergedTicketRefs';
 import type { TicketType } from './ticketType';
 import type { TicketDetail, TicketStatus, TicketPriority } from './ticketConfig';
@@ -74,6 +75,12 @@ interface Props {
 }
 
 type FocusTab = 'conversation' | 'details';
+
+/** Equal for Join live's reload: `slaBusinessMinutesRemaining` is recomputed on every read, so it is left out. */
+function sameTicket(a: TicketDetail, b: TicketDetail): boolean {
+  const strip = ({ slaBusinessMinutesRemaining: _sla, ...rest }: TicketDetail) => rest;
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+}
 
 export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, onDeleted, onMerged, onReady, expanded, namesPage, resolveRequestToken, composeRequest, refreshToken, assignees: assigneesProp, categories = [], resolveToast = true }: Props) {
   const { t } = useTranslation('tickets');
@@ -160,15 +167,34 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // `background: true` reconciles after a mutation without the loading flag — no
   // skeleton, no aria-busy, and a failed reconcile is swallowed so it can't wipe
   // out an already-applied optimistic update or surface a spurious error pane.
-  const load = useCallback(async (opts?: { background?: boolean }) => {
+  //
+  // `keepIfUnchanged` (Join live's 3 s feed reload, #13240 W08) keeps the same
+  // ticket object when the server's copy is identical, so a quiet tick re-runs
+  // nothing that depends on `ticket` (the AI panels refetch on every new
+  // object, and the triage panel would flicker its loading line). The
+  // comparison leaves out `slaBusinessMinutesRemaining`, which the server
+  // recomputes on every read and would otherwise make every tick a change.
+  //
+  // Every answer is checked against what is current when it lands: one asked
+  // for another ticket is dropped (it must never paint over the ticket now on
+  // screen), and a background answer asked for before a newer local change
+  // (`mutationEpochRef`, bumped by afterMutation) is dropped too.
+  const currentTicketIdRef = useRef(ticketId);
+  currentTicketIdRef.current = ticketId;
+  const mutationEpochRef = useRef(0);
+  const load = useCallback(async (opts?: { background?: boolean; keepIfUnchanged?: boolean }) => {
     const background = opts?.background ?? false;
+    const requestedId = ticketId;
+    const epoch = mutationEpochRef.current;
+    const stale = () => currentTicketIdRef.current !== requestedId || (background && mutationEpochRef.current !== epoch);
     if (!background) {
       setLoading(true);
       setError(undefined);
       setErrorKind(undefined);
     }
     try {
-      const res = await fetchWithAuth(`/tickets/${ticketId}`);
+      const res = await fetchWithAuth(`/tickets/${requestedId}`);
+      if (stale()) return;
       if (res.status === 404 || res.status === 403) {
         if (background) return; // keep the current view; a reconcile 404 isn't a load failure
         setTicket(null);
@@ -178,13 +204,18 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
       }
       if (!res.ok) throw new Error(stableT('ticketWorkbench.loadFailed'));
       const body = await res.json();
-      setTicket(body.data);
+      if (stale()) return;
+      if (opts?.keepIfUnchanged) {
+        const next = body.data as TicketDetail;
+        setTicket((prev) => (prev && prev.id === next?.id && sameTicket(prev, next) ? prev : next));
+      } else setTicket(body.data);
     } catch (e) {
-      if (background) return; // swallow — the mutation already succeeded
+      if (background || stale()) return; // swallow — the mutation already succeeded
       setError(e instanceof Error ? e.message : stableT('ticketWorkbench.loadFailed'));
       setErrorKind('load');
     } finally {
-      if (!background) setLoading(false);
+      // A load for a ticket no longer on screen leaves the current one's flag alone.
+      if (!background && currentTicketIdRef.current === requestedId) setLoading(false);
     }
   }, [ticketId, stableT]);
 
@@ -235,6 +266,8 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // controlled selects bind to `ticket.*`, so without the optimistic patch they
   // snap back to the old value until the reconcile GET lands — the visible lag.
   const afterMutation = useCallback((optimistic?: Partial<TicketDetail>) => {
+    // Any background load already in flight predates this change: drop its answer.
+    mutationEpochRef.current += 1;
     if (optimistic) {
       setTicket((t) => (t ? { ...t, ...optimistic } : t));
       onTicketPatched?.(ticketId, optimistic);
@@ -246,6 +279,11 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   const ai = useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraftId, setResolveDraftId, t });
   const { aiDraftsRef, setAiDrafts, refetchAiDrafts } = ai;
   const { mergedInto, mergedFromNumbers } = useMergedTicketRefs(ticket, ticketId);
+  // Join live: the same background reload every mutation uses (the composer
+  // stays mounted, keyed by ticket id), skipped when nothing changed.
+  const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
+  const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
+  const assistLive = useAssistLive({ ticketId, ticket, reloadFeed: reloadLiveFeed, reloadTicket: reloadAfterRefusedJoin });
 
   // Bulk actions in the queue mutate tickets behind the pane's back; the parent
   // bumps refreshToken after a bulk apply so the detail can't go stale. The ref
@@ -841,6 +879,7 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
             templateVars={templateVars}
             toolbarExtra={askAi}
             composerFocus={composerFocus}
+            live={canEdit ? assistLive : null}
           />
         </div>
         <aside

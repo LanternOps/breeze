@@ -72,7 +72,6 @@
     "toolSources": "Tool-Quellen",
     "aiAgents": "KI-Agenten",
     "customFields": "Benutzerdefinierte Felder",
-    "savedFilters": "Gespeicherte Filter",
     "moreSettings": "Weitere Einstellungen",
     "users": "Benutzer",
     "roles": "Rollen",
@@ -494,28 +493,6 @@
       "any": "Mindestens eine (ODER)",
       "remove": "Gruppe entfernen"
     },
-    "saved": {
-      "title": "Gespeicherte Filter",
-      "edit": "Filter bearbeiten",
-      "create": "Filter erstellen",
-      "new": "Neuer Filter",
-      "nameRequired": "Der Name ist erforderlich",
-      "namePlaceholder": "z. B. Windows-Server",
-      "description": "Beschreibung (optional)",
-      "descriptionPlaceholder": "Beschreiben Sie, welche Elemente dieser Filter erfasst",
-      "conditions": "Bedingungen",
-      "saveChanges": "Änderungen speichern",
-      "search": "Filter suchen…",
-      "noMatches": "Keine Filter entsprechen der Suche",
-      "empty": "Noch keine Filter gespeichert. Erstellen Sie einen Filter zur Wiederverwendung in Gruppen und Bereitstellungen.",
-      "createFirst": "Ersten Filter erstellen",
-      "created": "Erstellt am {{date}}",
-      "deleteConfirm": "Diesen Filter löschen?",
-      "duplicate": "Duplizieren",
-      "saveFailed": "Filter konnte nicht gespeichert werden",
-      "deleteFailed": "Filter konnte nicht gelöscht werden",
-      "ownerOrgHint": "Gespeicherte Filter gehören zu einer Organisation. Wählen Sie die Organisation aus, der dieser Filter gehört."
-    },
     "targets": {
       "modes": {
         "all": "Alle Geräte",
@@ -531,10 +508,11 @@
       "selectedGroups": "{{count}} Gruppen ausgewählt",
       "noGroups": "Keine Gerätegruppen verfügbar",
       "deviceCount": "{{count}} Geräte",
-      "loadSaved": "Gespeicherten Filter laden:",
-      "select": "Auswählen",
       "dynamic": "Dynamisch",
-      "refusedGroup": "Als Ziel nicht verfügbar: Die Regeln dieser Gruppe beruhen auf Feldern, die ein Gerät selbst meldet ({{fields}})."
+      "refusedGroup": "Als Ziel nicht verfügbar: Die Regeln dieser Gruppe beruhen auf Feldern, die ein Gerät selbst meldet ({{fields}}).",
+      "savedGroupNotSelected": "„{{name}}“ wurde als Gerätegruppe gespeichert, aber nicht ausgewählt: Das Ziel ist weiterhin dieser Filter.",
+      "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen.",
+      "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein."
     },
     "preview": {
       "title": "Übereinstimmende Geräte",

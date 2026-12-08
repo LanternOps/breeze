@@ -1397,7 +1397,9 @@
     "managedByPartner": "Gestito dal tuo fornitore di servizi. Le regole di appartenenza non sono mostrate; vedi i dispositivi della tua organizzazione.",
     "partnerDynamicType": "Dinamico · Tutte le org.",
     "partnerDeleteWarning": "Questa operazione rimuove il gruppo da ogni organizzazione ed elimina le relative assegnazioni dei criteri.",
-    "policyRefusedForGroup": "Non è stato applicato nulla. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Non è stato applicato nulla. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitora questo gruppo",
+    "moreActionsFor": "Altre azioni per {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Impossibile recuperare l'inventario hardware",
@@ -1712,7 +1714,29 @@
     "thisDevice": "(questo dispositivo)",
     "fillSuccess": "fill-success",
     "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online"
+    "online": "Online",
+    "addMember": {
+      "addGuest": "Aggiungi VM guest",
+      "addProfile": "Aggiungi profilo di avvio",
+      "titleGuest": "Aggiungi VM guest a questo host",
+      "titleProfile": "Aggiungi profili di avvio a questa macchina",
+      "descriptionGuest": "Scegli dispositivi di questa organizzazione non ancora collegati. Ognuno diventa una VM guest annidata sotto il server host.",
+      "descriptionProfile": "Scegli dispositivi di questa organizzazione non ancora collegati. Ognuno diventa un altro profilo di avvio di questa macchina.",
+      "remaining_one": "Puoi aggiungere ancora {{count}} dispositivo.",
+      "remaining_other": "Puoi aggiungere ancora fino a {{count}} dispositivi.",
+      "search": "Cerca dispositivi",
+      "loading": "Caricamento dispositivi…",
+      "loadFailed": "Impossibile caricare i dispositivi.",
+      "empty": "Nessun dispositivo non collegato trovato in questa organizzazione.",
+      "truncated": "Vengono mostrati i primi {{max}} risultati. Cerca per restringere l’elenco.",
+      "cancel": "Annulla",
+      "confirm_one": "Aggiungi {{count}} dispositivo",
+      "confirm_other": "Aggiungi {{count}} dispositivi",
+      "groupFull": "Questo gruppo ha già il massimo di {{max}} dispositivi.",
+      "added_one": "{{count}} dispositivo aggiunto al gruppo.",
+      "added_other": "{{count}} dispositivi aggiunti al gruppo.",
+      "addFailed": "Impossibile aggiungere dispositivi a questo gruppo"
+    }
   },
   "deviceList": {
     "diskUsage": "Utilizzo dei dischi",
@@ -2961,6 +2985,19 @@
       "invalidRelay": "con selezione del relay non valida",
       "policyNotReady": "bloccati dalla loro policy Wake-on-LAN (non pronti)",
       "policyLookupFailed": "la cui policy Wake-on-LAN non è stato possibile verificare — riprovare"
+    },
+    "linkGroup": {
+      "spansGroups": "Questi dispositivi fanno già parte di gruppi di collegamento diversi: {{names}}. Seleziona dispositivi di un solo gruppo al massimo, oppure scollegane prima uno.",
+      "alreadyMultiboot": "Già collegati come profili multi-boot: {{names}}. Scollegali prima per usarli in un gruppo host VM + guest.",
+      "alreadyVmHost": "Già in un gruppo host VM + guest: {{names}}. Scollegali prima per collegarli come profili multi-boot.",
+      "nothingToAdd": "Tutti i dispositivi selezionati fanno già parte di questo gruppo di collegamento.",
+      "tooMany": "Aggiungi al massimo {{max}} dispositivi alla volta a un gruppo di collegamento.",
+      "addFailed": "Impossibile aggiungere i dispositivi al gruppo di collegamento",
+      "theHost": "il server host",
+      "guestsAdded_one": "{{count}} VM guest aggiunta sotto {{host}}.",
+      "guestsAdded_other": "{{count}} VM guest aggiunte sotto {{host}}.",
+      "profilesAdded_one": "{{count}} profilo di avvio aggiunto al gruppo collegato.",
+      "profilesAdded_other": "{{count}} profili di avvio aggiunti al gruppo collegato."
     }
   },
   "filterAddDropdown": {
@@ -3876,27 +3913,6 @@
     },
     "label": "Filtri rapidi"
   },
-  "savedViewsMenu": {
-    "applyTitle": "Applica \"{{name}}\"",
-    "buildFilterFirst": "Crea prima un filtro",
-    "defaultAppliedTitle": "Vista predefinita — applicata al caricamento",
-    "deleteTitle": "Elimina \"{{name}}\"",
-    "empty": "Non ci sono ancora viste salvate. Crea un filtro, quindi salvalo come vista.",
-    "manageAll": "Gestisci tutte le viste",
-    "ownerOrgHint": "Le viste appartengono a una sola organizzazione. Scegli quella a cui appartiene questa vista.",
-    "saveCurrent": "Salva filtro corrente come vista...",
-    "saveCurrentTitle": "Salva il filtro corrente come vista",
-    "setDefaultTitle": "Imposta come vista predefinita",
-    "title": "Viste salvate",
-    "toasts": {
-      "deleteFailed": "Impossibile eliminare la vista",
-      "deleted": "Vista \"{{name}}\" eliminata",
-      "saveFailed": "Impossibile salvare la vista",
-      "saved": "Vista \"{{name}}\" salvata"
-    },
-    "viewNamePlaceholder": "Nome vista...",
-    "views": "Viste"
-  },
   "scriptPickerModal": {
     "allCategories": "Tutte le categorie",
     "availableCount": "{{count}} script disponibili",
@@ -4332,7 +4348,15 @@
       "parkedAt": "In attesa da",
       "lastSeen": "Ultimo contatto"
     },
-    "selectionCap": "Si possono assegnare al massimo {{max}} dispositivi per lotto."
+    "selectionCap": "Si possono assegnare al massimo {{max}} dispositivi per lotto.",
+    "partnerRequired": "L'area di attesa appartiene a un partner. Scegli un'organizzazione di quel partner per vedere i dispositivi in attesa e le chiavi di distribuzione.",
+    "mfaRequired": {
+      "title": "Accesso con autenticazione a più fattori richiesto",
+      "setUp": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. <link>Configura la MFA nel tuo profilo</link>, poi accedi di nuovo.",
+      "signInAgain": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. Esci e accedi di nuovo con il tuo secondo fattore.",
+      "sso": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. La tua organizzazione ti fa accedere tramite un provider di identità: chiedi all'amministratore di abilitare l'attendibilità MFA per esso, oppure registra un fattore nelle impostazioni del profilo.",
+      "action": "Questa azione richiede una sessione con accesso tramite autenticazione a più fattori. Accedi di nuovo con il tuo secondo fattore, poi riprova."
+    }
   },
   "deployKeys": {
     "title": "Chiavi di distribuzione",
@@ -5476,5 +5500,93 @@
       "device_not_found": "Dispositivo non trovato, oppure non puoi esaminarne la chiave TPM."
     },
     "reviewNeedsAccess": "Un utente del partner autorizzato a modificare ed eliminare i dispositivi può esaminarlo."
+  },
+  "deviceGroupForm": {
+    "description": "Descrizione (facoltativa)",
+    "partnerRefusedReason": "Non disponibile: la regola usa una condizione relativa a un’organizzazione o a un gruppo di dispositivi, che non è consentita nei gruppi a livello di partner.",
+    "lagHint": "La finestra temporale di questa regola è inferiore a {{minutes}} minuti. Le regole che dipendono dal tempo vengono rivalutate ogni {{minutes}} minuti, quindi l’aggiornamento dell’appartenenza al gruppo può avere un ritardo massimo di {{minutes}} minuti.",
+    "notSavedTitle": "Non salvato con il gruppo",
+    "nameRequired": "Il nome del gruppo è obbligatorio.",
+    "conditionRequired": "Aggiungi almeno una condizione di filtro a un gruppo dinamico."
+  },
+  "groupEvaluation": {
+    "evaluated": "Valutato {{time}}",
+    "pending": "Non ancora valutato · una valutazione è in coda",
+    "pendingSince": "Valutazione in coda · ultima valutazione: {{time}}",
+    "evaluating": "Valutazione in corso…",
+    "refresh": "Aggiorna",
+    "refreshFailed": "Impossibile aggiornare il gruppo",
+    "stillQueued": "Ancora in coda. Ricontrolla tra poco.",
+    "retryAfter_one": "Il gruppo è stato aggiornato meno di un minuto fa. Riprova tra {{count}} secondo.",
+    "retryAfter_other": "Il gruppo è stato aggiornato meno di un minuto fa. Riprova tra {{count}} secondi."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtro salvato non è stato convertito in un gruppo di dispositivi",
+    "title_other": "{{count}} filtri salvati non sono stati convertiti in gruppi di dispositivi",
+    "intro": "È in corso la conversione dei filtri salvati in gruppi di dispositivi. Non è stato possibile convertire questi filtri. Aprine uno nell’editor per correggere la regola e salvarlo come gruppo, oppure scaricalo.",
+    "openInEditor": "Apri nell’editor",
+    "download": "Scarica JSON",
+    "loadFailed": "Impossibile caricare i filtri salvati che non sono stati convertiti.",
+    "retry": "Riprova",
+    "truncated": "Ci sono altri filtri salvati non convertiti oltre a quelli elencati qui. Scegli un’organizzazione per restringere l’elenco.",
+    "retryStateUnavailable": "Alcuni filtri salvati la cui conversione non è riuscita potrebbero non essere elencati al momento.",
+    "reasons": {
+      "invalid_json": "Impossibile leggere la regola salvata.",
+      "invalid_filter": "La regola usa un campo, un operatore o un valore non ammesso nei gruppi di dispositivi.",
+      "partner_group_reference": "La regola fa riferimento a un gruppo a livello di partner che un gruppo dell’organizzazione non può usare.",
+      "cycle": "La regola fa riferimento a gruppi che a loro volta fanno riferimento al filtro.",
+      "id_conflict": "Esiste già un gruppo di dispositivi con lo stesso ID.",
+      "evaluation_failed": "Non è stato ancora possibile valutare la regola. La valutazione verrà ritentata automaticamente.",
+      "classification_failed": "Non è stato possibile controllare questo filtro salvato. Aprilo nell’editor e salvalo di nuovo; se compare ancora qui, contatta l’assistenza.",
+      "unknown": "Impossibile convertire il filtro."
+    }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Gruppi",
+    "title": "Gruppi di dispositivi",
+    "showing": "Visualizzazione",
+    "searchPlaceholder": "Cerca gruppi",
+    "createdByMe": "Creati da me",
+    "all": "Tutti",
+    "savedFilters": "Filtri salvati",
+    "empty": "Non ci sono ancora gruppi di dispositivi. Crea un filtro e salvalo come gruppo.",
+    "noMatches": "Nessun gruppo corrisponde alla ricerca.",
+    "loadFailed": "Impossibile caricare i gruppi di dispositivi.",
+    "retry": "Riprova",
+    "applyTitle": "Mostra i dispositivi del gruppo «{{name}}»",
+    "applySavedFilterTitle": "Applica il filtro salvato «{{name}}»",
+    "editRuleTitle": "Modifica la regola del gruppo «{{name}}» come filtro",
+    "setDefaultTitle": "Mostra questo gruppo all’apertura dell’elenco dei dispositivi",
+    "defaultSetTitle": "Questo gruppo viene mostrato all’apertura dell’elenco dei dispositivi. Seleziona per disattivare la visualizzazione.",
+    "manage": "Gestisci i gruppi di dispositivi",
+    "saveAsGroup": "Salva come gruppo…",
+    "saveAsGroupTitle": "Salva il filtro corrente come gruppo di dispositivi",
+    "buildFilterFirst": "Crea prima un filtro",
+    "listShowsGroup": "L’elenco mostra un gruppo. Per creare un nuovo gruppo a partire da questo, modifica prima la regola del gruppo.",
+    "notSaved": {
+      "search": "Testo di ricerca",
+      "vpn": "Filtro VPN",
+      "deviceClass": "Classe di dispositivo",
+      "sort": "Criterio di ordinamento",
+      "columns": "Selezione delle colonne",
+      "pageSize": "Dimensione della pagina"
+    },
+    "makePartnerWide": "Crea un gruppo a livello di partner…",
+    "makePartnerWideTitle": "Crea un gruppo per tutte le organizzazioni con la stessa regola",
+    "makePartnerWideConfirmTitle": "Creare un gruppo a livello di partner a partire da «{{name}}»?",
+    "makePartnerWideMessage": "Verrà creato un nuovo gruppo per tutte le organizzazioni con la stessa regola. Il gruppo dell’organizzazione «{{name}}» rimarrà invariato e continuerà a essere usato ovunque sia già utilizzato.",
+    "makePartnerWideConfirm": "Crea un gruppo a livello di partner",
+    "partnerWideCreated": "È stato creato il gruppo a livello di partner «{{name}}»",
+    "partnerWideFailed": "Impossibile creare il gruppo a livello di partner",
+    "editingRule": "Modifica della regola del gruppo «{{name}}» in corso",
+    "ruleChanged": "Il filtro non corrisponde più alla regola del gruppo.",
+    "saveAsNewGroup": "Salva come nuovo gruppo…",
+    "updateGroup": "Aggiorna gruppo…",
+    "updateConfirmTitle": "Aggiornare la regola del gruppo «{{name}}»?",
+    "updateConfirmMessage": "La nuova regola si applica ovunque venga usato questo gruppo. Tutti i criteri, le automazioni e le destinazioni che fanno riferimento al gruppo agiranno sui dispositivi che corrispondono alla nuova regola.",
+    "updateConfirmStale": "Qualcuno ha modificato la regola di questo gruppo dopo che hai iniziato a modificarla. L’aggiornamento sostituisce quella modifica con il tuo filtro.",
+    "updateConfirm": "Aggiorna gruppo",
+    "updated": "La regola del gruppo «{{name}}» è stata aggiornata",
+    "updateFailed": "Impossibile aggiornare il gruppo"
   }
 }

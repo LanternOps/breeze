@@ -125,6 +125,16 @@ export async function repointTicketChildren(
 
   // ticket_outbox stays on the tombstone (history).
 
+  // Transfer a pending handoff from the live source before folding it.
+  // Reading the live flag also preserves a technician's earlier clear.
+  await tx.execute(sql`
+    UPDATE assist_requests AS target SET wants_person = true
+      FROM assist_requests AS source
+     WHERE target.ticket_id = ${dstId}::uuid AND source.ticket_id = ${srcId}::uuid
+       AND target.org_id = ${orgId}::uuid AND source.org_id = target.org_id
+       AND source.folded_into_request_id IS NULL AND target.folded_into_request_id IS NULL
+       AND source.wants_person AND NOT target.wants_person`);
+
   // Keep each request on its original ticket and point the whole chain directly at the survivor.
   counts.assist_requests = await affected(tx, sql`
     UPDATE assist_requests AS r SET folded_into_request_id = target.id

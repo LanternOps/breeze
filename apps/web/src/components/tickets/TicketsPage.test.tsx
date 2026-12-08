@@ -1560,6 +1560,72 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     expect(screen.getByTestId('ticket-list-imported-only')).not.toBeChecked();
   });
 
+  it('the filter adds wantsPerson=true to the query and wantsPerson=1 to the hash; off removes both (#13240 W07)', async () => {
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    const toggle = screen.getByTestId('ticket-list-wants-person');
+    expect(toggle).not.toBeChecked();
+    expect(ticketFetchUrls().every((u) => !u.includes('wantsPerson'))).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(window.location.hash).toBe('#wantsPerson=1');
+
+    // Other hash writers keep the segment, and it composes with the other filters.
+    fireEvent.click(screen.getByTestId('ticket-list-imported-only'));
+    await waitFor(() => expect(window.location.hash).toBe('#imported=1&wantsPerson=1'));
+    expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true');
+    fireEvent.click(screen.getByTestId('ticket-list-imported-only'));
+    await waitFor(() => expect(window.location.hash).toBe('#wantsPerson=1'));
+    fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&wantsPerson=1'));
+
+    fireEvent.click(screen.getByTestId('ticket-list-wants-person'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).not.toContain('wantsPerson'));
+    expect(window.location.hash).toBe('#T-2026-0001');
+  });
+
+  it('the sort, type and Show merged writers keep wantsPerson=1 (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&wantsPerson=1'));
+    fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: 'problem' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&wantsPerson=1'));
+    fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&merged=1&wantsPerson=1'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(ticketFetchUrls().at(-1)).toContain('showMerged=true');
+    expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
+  });
+
+  it('Wants a person counts as a filter, and clearing the filters turns it off (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi((url) => (url.includes('wantsPerson=true') ? [] : [healthy]));
+    render(<TicketsPage />);
+    await screen.findByTestId('tickets-queue-empty');
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(ticketFetchUrls().at(-1)).not.toContain('wantsPerson');
+    expect(window.location.hash).not.toContain('wantsPerson=');
+    expect(screen.getByTestId('ticket-list-wants-person')).not.toBeChecked();
+  });
+
+  it('a reload with #wantsPerson=1 restores the filter and is not read as a selection (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+  });
+
   it('a reload with #imported=1 restores the filter and is not read as a selection (#8313)', async () => {
     window.location.hash = '#imported=1';
     mockListApi([healthy]);

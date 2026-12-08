@@ -197,6 +197,7 @@ apps/api/src/__tests__/portalAccountWriters.contract.test.ts
 apps/api/src/__tests__/portalIdentityFacts.contract.test.ts
 apps/api/src/__tests__/portalUsersInsertBrowserAccess.contract.test.ts
 apps/api/src/__tests__/processLocalCaches.contract.test.ts
+apps/api/src/__tests__/redisConnectionTimeout.contract.test.ts
 apps/api/src/__tests__/restartSuspendKey.contract.test.ts
 apps/api/src/__tests__/rolePermissionsReaders.contract.test.ts
 apps/api/src/__tests__/singleTableCorrelatedSubquery.contract.test.ts
@@ -537,6 +538,7 @@ apps/api/src/services/alertCooldownFallback.contract.test.ts
 apps/api/src/services/alertLifecycle/singleReader.contract.test.ts
 apps/api/src/services/approvals/chatPlanApproval.contract.test.ts
 apps/api/src/services/approvals/chatToolApproval.contract.test.ts
+apps/api/src/services/assistRequests/proposalBoundary.contract.test.ts
 apps/api/src/services/attestation/androidKeyAttestation.test.ts
 apps/api/src/services/attestation/appleAppAttest.test.ts
 apps/api/src/services/auditDirectInsertTracking.test.ts
@@ -861,6 +863,7 @@ apps/web/src/locales/humanizedKeyRegression.test.ts
 apps/web/src/locales/monitoringNoInternalWaveNames.test.ts
 apps/web/src/locales/navigationNames.test.ts
 apps/web/src/locales/partnerBrandingCopy.test.ts
+apps/web/src/locales/partnerGroupTargetRefusalCopy.test.ts
 apps/web/src/locales/printersPluralCoverage.test.ts
 apps/web/src/locales/restorePointsLanguage.test.ts
 apps/web/src/locales/scriptProposalKeys.test.ts

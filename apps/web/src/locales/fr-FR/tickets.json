@@ -96,7 +96,8 @@
     "checklistTitle": "Liste de contrôle : {{done}} étapes sur {{total}} terminées",
     "merged": "Fusionné",
     "ageTitle": "Ouvert le {{created}} · Mis à jour le {{updated}}",
-    "imported": "Importé"
+    "imported": "Importé",
+    "wantsPerson": "Souhaite parler à une personne"
   },
   "ticketArchivedList": {
     "emptyTitle": "Pas de tickets archivés.",
@@ -562,6 +563,8 @@
         "MERGE_IMPORT_WINDOW": "Un ticket dans une fenêtre d'importation ouverte ne peut pas être fusionné.",
         "MERGE_APPROVAL_STATE": "Les tickets avec des demandes d'approbation ou un budget ne peuvent pas être fusionnés.",
         "MERGE_WORK_KIND_MISMATCH": "Le support et le travail de projet ne peuvent pas être fusionnés.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Une demande envoyée depuis Breeze Assist ne peut être fusionnée qu’avec une autre demande de la même personne sur le même ordinateur.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Ces deux demandes ne peuvent pas être fusionnées, car la même réponse a été envoyée aux deux. Demandez au demandeur de la renvoyer, ou gardez-les séparées.",
         "MERGE_PENDING_INTENTS": "Ce ticket a des actions d'IA en attente. Attendez qu'elles se terminent ou annulez-les.",
         "ORG_MERGING": "Cette organisation est en cours de fusion. Réessayez plus tard.",
         "MERGE_SCOPE_DENIED": "Vous n'avez pas accès à un appareil ou à un site de l'un de ces tickets."
@@ -736,7 +739,38 @@
       "message": "Cela masque le ticket de toutes les files d’attente. Un administrateur peut le restaurer depuis la file d’attente Archivée.",
       "confirm": "Supprimer le ticket"
     },
-    "typeLabel": "Type de ticket"
+    "typeLabel": "Type de ticket",
+    "continuedNotice": {
+      "text": "Cette conversation continue dans le ticket {{number}}.",
+      "open": "Ouvrir {{number}}"
+    },
+    "assistLive": {
+      "join": "Rejoindre en direct",
+      "joining": "Connexion…",
+      "leave": "Quitter",
+      "status": "Vous êtes en direct avec {{name}}. Vos réponses publiques s'affichent immédiatement dans Assist.",
+      "statusUnnamed": "Vous êtes en direct. Vos réponses publiques s'affichent immédiatement dans Assist.",
+      "internalNote": "Les notes internes restent internes.",
+      "tookOver": "Vous avez pris le relais de {{name}}.",
+      "anotherTechnician": "Un autre technicien",
+      "joinFailed": "Impossible de rejoindre en direct",
+      "leaveFailed": "Vous avez quitté. Assist peut encore vous afficher pendant une minute.",
+      "refused": {
+        "ticket_closed": "Ce ticket est fermé, il n'est donc pas possible de le rejoindre en direct.",
+        "not_assist_ticket": "Ce ticket n'a aucune demande Assist ouverte à rejoindre.",
+        "presence_unavailable": "La participation en direct n'est pas disponible pour le moment. Réessayez dans un instant."
+      },
+      "ended": {
+        "not_found": "Vous n'êtes plus en direct : ce ticket n'est plus disponible pour vous.",
+        "forbidden": "Vous n'êtes plus en direct : vous ne pouvez plus répondre sur ce ticket.",
+        "not_assist_ticket": "Vous n'êtes plus en direct : ce ticket n'est plus lié à une demande Assist.",
+        "ticket_closed": "Vous n'êtes plus en direct : le ticket est fermé.",
+        "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Reconnectez-vous dans un instant.",
+        "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Reconnectez-vous une fois qu'elle est rétablie.",
+        "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment.",
+        "presence_taken": "{{name}} a rejoint la demande en direct. Vous n'êtes plus en direct."
+      }
+    }
   },
   "billingOutcome": {
     "included": "Inclus",
@@ -956,6 +990,38 @@
         "hint": "S’applique aux nouveaux tickets de ce contact.",
         "confirmed": "Contact confirmé",
         "failed": "Le contact n’a pas pu être confirmé."
+      },
+      "assist": {
+        "account": "Compte système {{name}} sur {{host}}, confirmé par l’agent Breeze.",
+        "accountNoHost": "Compte système {{name}}, confirmé par l’agent Breeze.",
+        "accountNoName": "Un compte système sur {{host}}, confirmé par l’agent Breeze.",
+        "accountUnknown": "Un compte système, confirmé par l’agent Breeze.",
+        "notLinked": "Non associé à un contact.",
+        "contactHint": "Meilleur moyen de joindre la personne : {{hint}}",
+        "blocking": "Ne peut plus travailler",
+        "conversation": {
+          "open": "Voir la conversation avec l’assistant",
+          "title": "Conversation avec l’assistant",
+          "provenance": "Rédigée par l’utilisateur final et l’assistant sur l’appareil.",
+          "scope": "Affiche la conversation jusqu’à l’envoi de la demande.",
+          "loading": "Chargement de la conversation…",
+          "empty": "Cette conversation ne contient aucun message.",
+          "truncated": "Affichage des messages les plus récents.",
+          "shortened": "Les messages longs sont raccourcis.",
+          "notAvailable": "Cette conversation n’est pas disponible.",
+          "failed": "Impossible de charger la conversation.",
+          "roleUser": "Utilisateur final",
+          "roleAssistant": "Assistant IA",
+          "fromTicket": "Du ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "D’un ticket antérieur",
+          "relatedHeading": "Autres conversations sur cette demande",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "Un ticket antérieur",
+          "back": "Retour à la conversation de ce ticket",
+          "showingRelated": "Affichage de la conversation du ticket {{number}}.",
+          "showingRelatedUnknown": "Affichage de la conversation d’un ticket antérieur.",
+          "showingHome": "Affichage de la conversation de ce ticket."
+        }
       }
     },
     "endpoint": {

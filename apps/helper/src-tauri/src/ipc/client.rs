@@ -634,6 +634,19 @@ where
                     }
                 }
                 publish_principal_state(desktop_ctx.map(|c| &c.app), principal);
+                // A credential arrived: the unread badge may be refreshed (W08).
+                if principal.state().status == super::token::PrincipalStatus::Ready {
+                    crate::requests_unread::trigger(crate::requests_unread::Trigger::Credential);
+                }
+            }
+            "assist_requests_changed" => {
+                // A hint that this person's requests changed (W08). Never
+                // logged; a malformed revision is ignored. The fetch decides.
+                if let Some(revision) =
+                    env.payload.as_ref().and_then(|p| crate::requests_unread::hint_from_payload(p.get()))
+                {
+                    crate::requests_unread::trigger(crate::requests_unread::Trigger::Hint(revision));
+                }
             }
             "consent_request" => match parse_payload::<ConsentRequest>(&env.payload) {
                 Ok(req) => match consent.on_request(&env.id, &req) {

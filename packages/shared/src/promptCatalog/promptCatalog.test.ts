@@ -83,6 +83,21 @@ describe('prompt catalog files', () => {
     expect(common['notify.firstRun.title']!.en).toBe('{name} Support is on this computer');
   });
 
+  it('carries the request reply notice strings (#13240 W08)', () => {
+    const common = PROMPT_CATALOG.common.messages as Record<string, Record<string, string>>;
+    for (const key of ['notify.requestReply.title', 'notify.requestReply.titleGeneric', 'notify.requestReply.body']) {
+      expect(Object.keys(common[key] ?? {}), key).toEqual([...PROMPT_LOCALES]);
+    }
+    expect(common['notify.requestReply.title']!.en).toBe('{name} replied to your request.');
+    expect(common['notify.requestReply.body']!.en).toBe('Open your requests from the tray to read the reply.');
+    // The title names the partner and nothing else; the generic title and the body take no parameter.
+    for (const locale of PROMPT_LOCALES) {
+      expect(common['notify.requestReply.title']![locale]!.match(/\{\w+\}/g), locale).toEqual(['{name}']);
+      expect(common['notify.requestReply.titleGeneric']![locale], locale).not.toMatch(/\{/);
+      expect(common['notify.requestReply.body']![locale], locale).not.toMatch(/\{/);
+    }
+  });
+
   it('pins the eight locales', () => {
     expect([...PROMPT_LOCALES]).toEqual(['en', 'de-DE', 'es-419', 'fr-FR', 'fr-CA', 'it-IT', 'pt-BR', 'tr-TR']);
   });

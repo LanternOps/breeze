@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/helper"
+	"github.com/breeze-rmm/agent/internal/parked"
 )
 
 func TestPrincipalTokensReconnectLimit(t *testing.T) {
@@ -233,34 +234,47 @@ func TestPrincipalTokensConcurrentPassAndClose(t *testing.T) {
 	}
 }
 
-func TestPrincipalClaimHeartbeatPayload(t *testing.T) {
+func TestPrincipalAndAssistRevisionsCapabilitiesHeartbeatPayload(t *testing.T) {
 	const serverURL = "https://primary.example"
-	hb := principalTestHeartbeat(serverURL)
-	hb.helperMgr = helper.New(t.Context(), nil, nil, "", helper.WithMachineInstallOwner(true))
-	hb.principalTokens = hb.newHeartbeatPrincipalTokens()
-	var claims []int
-	hb.setHTTPClient(&http.Client{Transport: failoverRoundTripper(func(req *http.Request) (*http.Response, error) {
-		var body struct {
-			Capabilities struct {
-				Claim *int `json:"assistPrincipalProtocolVersion"`
-			} `json:"securityCapabilities"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body.Capabilities.Claim == nil {
-			t.Fatal("heartbeat POST omitted the claim")
-		}
-		claims = append(claims, *body.Capabilities.Claim)
-		return failoverResponse(req, http.StatusOK, `{"commands":[]}`), nil
-	})})
-	for _, want := range []int{0, 1} {
-		if want == 1 {
-			hb.principalTokens.capable = func() bool { return assistPrincipalProtocolFor("2.0.0", "2.0.0") == 1 }
-		}
-		if _, ok := hb.doHeartbeatPost(serverURL, &HeartbeatPayload{Status: "ok"}); !ok {
-			t.Fatal("heartbeat POST failed")
-		}
-		if len(claims) != want+1 || claims[want] != want {
-			t.Fatalf("sent claims = %v", claims)
-		}
+	for _, mode := range []string{"assigned", "parked"} {
+		t.Run(mode, func(t *testing.T) {
+			hb := principalTestHeartbeat(serverURL)
+			hb.parkedState = parked.New()
+			hb.observeParkedBeat(mode == "parked")
+			hb.principalTokens = hb.newHeartbeatPrincipalTokens()
+
+			var body struct {
+				Capabilities map[string]json.RawMessage `json:"securityCapabilities"`
+			}
+			hb.setHTTPClient(&http.Client{Transport: failoverRoundTripper(func(req *http.Request) (*http.Response, error) {
+				body.Capabilities = nil
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				return failoverResponse(req, http.StatusOK, `{"commands":[]}`), nil
+			})})
+
+			// Backup probes can reuse a payload after the installed build changes.
+			payload := &HeartbeatPayload{Status: "ok"}
+			for _, tc := range []struct {
+				installed, principal, revisions string
+			}{
+				{"1.9.9", "0", ""},
+				{"2.0.0", "1", "1"},
+				{"1.9.9", "0", ""},
+			} {
+				hb.principalTokens.capable = func() bool { return assistPrincipalProtocolFor(tc.installed, "2.0.0") == 1 }
+				if _, ok := hb.doHeartbeatPost(serverURL, payload); !ok {
+					t.Fatal("heartbeat POST failed")
+				}
+				if got := string(body.Capabilities["assistPrincipalProtocolVersion"]); got != tc.principal {
+					t.Errorf("installed %s: principal claim = %q, want %q", tc.installed, got, tc.principal)
+				}
+				if got := string(body.Capabilities["assistRevisionsProtocolVersion"]); got != tc.revisions {
+					t.Errorf("installed %s: revisions claim = %q, want %q", tc.installed, got, tc.revisions)
+				}
+			}
+		})
 	}
 }
 

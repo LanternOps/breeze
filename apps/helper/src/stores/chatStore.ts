@@ -12,11 +12,19 @@ import {
   type ClientToolDeclaration,
 } from '../lib/workspaceChatTools';
 import { useWorkspaceStore } from './workspaceStore';
+import { useCapabilitiesStore } from '../shell/capabilitiesStore';
+import {
+  checkRequestProposal,
+  newProposalCard,
+  type ProposalCardState,
+} from '../assistant/requestProposal';
 
 interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant' | 'tool_use' | 'tool_result';
+  role: 'user' | 'assistant' | 'tool_use' | 'tool_result' | 'request_proposal';
   content: string;
+  /** For `request_proposal`: the card in `proposals` shown at this place. */
+  proposalId?: string;
   toolName?: string;
   toolInput?: Record<string, unknown>;
   toolOutput?: unknown;
@@ -43,7 +51,7 @@ type ConnectionState =
   | 'connected'
   | 'error';
 
-interface ChatState {
+export interface ChatState {
   connectionState: ConnectionState;
   connectionError: string | null;
   agentConfig: AgentConfig | null;
@@ -70,6 +78,8 @@ interface ChatState {
   principalBlocked: boolean;
   /** The step that hit `principalBlocked`, run once when the credential is ready. */
   pendingRetry: (() => Promise<void>) | null;
+  /** The assistant's request proposals in this chat, by proposal id (#13240 W07). */
+  proposals: Record<string, ProposalCardState>;
 
   initialize: () => Promise<void>;
   /** Record the credential's state; on becoming ready, run the waiting step. */
@@ -387,11 +397,51 @@ async function handleClientToolRequest(event: {
   }
 }
 
+/**
+ * The cards this window can show, declared on every chat turn: the API offers
+ * the request proposal tool only to a turn that declares `request_proposal`,
+ * which Assist does while requests are on for this person (the card's rule).
+ */
+function turnCapabilities(): { capabilities?: string[] } {
+  return useCapabilitiesStore.getState().server?.requests === 'on' ? { capabilities: ['request_proposal'] } : {};
+}
+
+/** Chats that already logged an ignored proposal (one content-free line per chat). */
+const proposalLogged = new Set<string>();
+
+function logIgnoredProposal(sessionId: string | null, reason: string): void {
+  const key = sessionId ?? '';
+  if (proposalLogged.has(key)) return;
+  proposalLogged.add(key);
+  console.warn(`[assist] request_proposal ignored: ${reason}`);
+}
+
+/** Test seam: forget which chats logged an ignored proposal. */
+export function resetProposalLogForTests(): void {
+  proposalLogged.clear();
+}
+
+/**
+ * The chat with `card` added at its end: the card in `proposals`, and a
+ * marker message where it shows. Used by the stream and by Talk to a person.
+ */
+export function withProposalCard(s: ChatState, card: ProposalCardState): Pick<ChatState, 'messages' | 'proposals'> {
+  const id = card.proposal.proposalId;
+  const marker: ChatMessage = { id: `proposal-${id}`, role: 'request_proposal', content: '', proposalId: id, createdAt: new Date() };
+  return { messages: [...s.messages, marker], proposals: { ...s.proposals, [id]: card } };
+}
+
+/**
+ * Apply stream events to the chat. `streamSessionId` is the chat the stream
+ * belongs to: a request proposal is shown only in that chat, and only while
+ * it is the one on screen.
+ */
 export async function processSSELines(
   lines: string[],
   currentAssistantId: { value: string | null },
   set: (fn: (s: ChatState) => Partial<ChatState>) => void,
   setDirect: (partial: Partial<ChatState>) => void,
+  streamSessionId: string | null = null,
 ): Promise<void> {
   const pending: Promise<void>[] = [];
   for (const line of lines) {
@@ -496,6 +546,40 @@ export async function processSSELines(
 
         case 'done': {
           setDirect({ isStreaming: false });
+          break;
+        }
+
+        case 'request_proposal': {
+          // Shown only while requests are on for this person (the Requests
+          // tab's availability); a malformed or repeated proposal is ignored.
+          const checked = checkRequestProposal(event);
+          if (!checked.ok) {
+            logIgnoredProposal(streamSessionId, checked.reason);
+            break;
+          }
+          if (useCapabilitiesStore.getState().server?.requests !== 'on') {
+            logIgnoredProposal(streamSessionId, 'requests_off');
+            break;
+          }
+          if (!streamSessionId) {
+            logIgnoredProposal(streamSessionId, 'no_session');
+            break;
+          }
+          const sessionId = streamSessionId;
+          const proposal = checked.proposal;
+          let ignored: string | null = null;
+          set((s) => {
+            if (s.sessionId !== sessionId) {
+              ignored = 'other_chat';
+              return {};
+            }
+            if (s.proposals[proposal.proposalId]) {
+              ignored = 'duplicate';
+              return {};
+            }
+            return withProposalCard(s, newProposalCard(proposal, sessionId));
+          });
+          if (ignored) logIgnoredProposal(streamSessionId, ignored);
           break;
         }
 
@@ -641,6 +725,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   principalStatus: 'not_supported',
   principalBlocked: false,
   pendingRetry: null,
+  proposals: {},
 
   principalChanged: (status: PrincipalStatus) => {
     const previous = get().principalStatus;
@@ -827,7 +912,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         createdAt: new Date(m.createdAt),
       }));
 
-      set({ sessionId: id, messages, error: null, approvalNeeded: false });
+      set({ sessionId: id, messages, error: null, approvalNeeded: false, proposals: {} });
     } catch (err) {
       if (isPrincipalUnavailable(err)) {
         set({ principalBlocked: true, pendingRetry: () => get().loadSession(id), error: null });
@@ -915,6 +1000,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Send message and process SSE stream
       let buffer = '';
       const currentAssistantId = { value: null as string | null };
+      const streamSessionId = currentSessionId;
 
       const streamResult = await helperStreamRequest(
         agentConfig,
@@ -922,21 +1008,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content: trimmed }),
+          body: JSON.stringify({ content: trimmed, ...turnCapabilities() }),
         },
         // onChunk
         (text: string) => {
           buffer += text;
           const lines = buffer.split('\n');
           buffer = lines.pop() ?? '';
-          processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial));
+          processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
         },
         // onDone
         (error?: string) => {
           // Process any remaining buffer
           if (buffer.trim()) {
             const lines = buffer.split('\n');
-            processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial));
+            processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
           }
           if (error) {
             set(() => ({ error, isStreaming: false }));
@@ -1031,6 +1117,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       error: null,
       approvalNeeded: false,
       isFlagged: false,
+      proposals: {},
     });
   },
 

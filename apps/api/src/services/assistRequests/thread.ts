@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import type { AssistRequestThread, AssistThreadMessage } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { ownedRequestConditions, resolveOwnedRequestHead, type RequestDevice, type RequestPrincipal } from './access';
+import { ownedRequestFamily, resolveOwnedRequestHead, type RequestDevice, type RequestPrincipal } from './access';
 import { getOwnedRequestDetail } from './list';
+import { readAssistPresence } from './presence';
+import { assistStaffName } from './staffName';
 
 const MAX_MESSAGES = 500;
 
@@ -20,22 +22,17 @@ function messageDelta(messages: AssistThreadMessage[], since?: string) {
   return { messages: messages.slice(start), cursor };
 }
 
-export async function getAssistRequestThread(
-  device: RequestDevice, principal: RequestPrincipal, id: string, since?: string,
-): Promise<AssistRequestThread | null> {
+async function readThreadRows(
+  device: RequestDevice, principal: RequestPrincipal, id: string,
+) {
   // Capture the sequence before fetching the display. A later staff commit can remain unread.
   const head = await resolveOwnedRequestHead(device, principal, id);
   if (!head) return null;
-  const request = await getOwnedRequestDetail(device, principal, head);
-  if (!request) return null;
-  const owner = ownedRequestConditions(device, principal);
+  const detail = await getOwnedRequestDetail(device, principal, head);
+  if (!detail) return null;
+  const { ticketId, ...request } = detail;
   const rows = await db.execute<AssistThreadMessage & Record<string, unknown>>(sql`
-    WITH RECURSIVE family AS (
-      SELECT id, ticket_id FROM assist_requests WHERE id = ${head} AND ${owner}
-      UNION
-      SELECT assist_requests.id, assist_requests.ticket_id FROM assist_requests
-        JOIN family ON family.id = assist_requests.folded_into_request_id WHERE ${owner}
-    ), visible AS (
+    WITH RECURSIVE family AS (${ownedRequestFamily(device, principal, head)}), visible AS (
       SELECT t.id, f.id AS request_id, t.description, t.created_at, t.submitter_name, t.merged_into_ticket_id
       FROM tickets t JOIN family f ON f.ticket_id = t.id
       WHERE t.org_id = ${device.orgId} AND t.deleted_at IS NULL
@@ -71,5 +68,17 @@ export async function getAssistRequestThread(
   const truncated = rows.length > MAX_MESSAGES;
   // One extra chronological row identifies a full window while keeping the opening in slot zero.
   const messages = truncated ? [rows[0]!, ...rows.slice(2)] : [...rows];
-  return { request, live: null, truncated, ...messageDelta(messages, since) };
+  return { request, ticketId, truncated, messages };
+}
+
+export async function getAssistRequestThread(
+  device: RequestDevice, principal: RequestPrincipal, id: string, since: string | undefined,
+  inHelper: <T>(read: () => Promise<T>) => Promise<T>,
+): Promise<AssistRequestThread | null> {
+  const data = await inHelper(() => readThreadRows(device, principal, id));
+  if (!data) return null;
+  const messages = data.messages.map(message => message.from === 'staff' && message.authorName !== null
+    ? { ...message, authorName: assistStaffName(message.authorName) } : message);
+  const live = await readAssistPresence(data.ticketId);
+  return { request: data.request, live, truncated: data.truncated, ...messageDelta(messages, since) };
 }

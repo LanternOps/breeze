@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { assistReplySchema, assistRequestCreateSchema } from '../index';
 
 const clientNonce = '9da20723-60bc-4b02-a6e2-c2c7aaaa23d3';
@@ -8,7 +9,7 @@ describe('assistRequestCreateSchema', () => {
   it('derives ownership exclusively from the caller and defaults form flags', () => {
     expect(assistRequestCreateSchema.parse({
       ...form, ownerKey: 'someone', deviceId: 'another', orgId: 'elsewhere',
-      agentId: 'agent', principalKey: 'other',
+      agentId: 'agent', principalKey: 'other', attachmentIds: [clientNonce],
     })).toEqual({ entryPoint: 'form', text: 'Printer offline', clientNonce, wantsPerson: false, blocking: false });
   });
 
@@ -47,12 +48,13 @@ describe('assistReplySchema', () => {
 
   it('accepts the maximum body length and attachment count', () => {
     expect(assistReplySchema.safeParse({
-      clientNonce, body: 'a'.repeat(10_000), attachmentIds: Array(5).fill(clientNonce),
+      clientNonce, body: 'a'.repeat(10_000), attachmentIds: Array.from({ length: 5 }, () => randomUUID()),
     }).success).toBe(true);
   });
 
   it.each([
-    { body: 'x'.repeat(10_001) }, { attachmentIds: Array(6).fill(clientNonce) },
+    { body: 'x'.repeat(10_001) }, { attachmentIds: Array.from({ length: 6 }, () => randomUUID()) },
+    { attachmentIds: [clientNonce, clientNonce] }, { attachmentIds: [clientNonce, clientNonce.toUpperCase()] },
     { clientNonce: undefined }, { clientNonce: 'x' }, { attachmentIds: ['x'] },
   ])('enforces reply bounds and identifiers (case %#)', (fields) => {
     expect(assistReplySchema.safeParse({ clientNonce, body: 'Hello', ...fields }).success).toBe(false);

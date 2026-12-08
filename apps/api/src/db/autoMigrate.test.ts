@@ -1697,3 +1697,24 @@ describe('webhook scheduled delivery migrations', () => {
     expect(getTableConfig(webhookDeliveries).indexes.map(index => index.config.name)).toContain('webhook_deliveries_scheduled_due_idx');
   });
 });
+
+describe('Assist attachment migration', () => {
+  const migration = readFileSync(path.resolve(__dirname, '../../migrations/2027-02-11-120100-ticket-attachments-assist-request.sql'), 'utf8');
+
+  it('checks, creates and validates the request FK by its Drizzle name', async () => {
+    const { ticketAttachments } = await import('./schema/ticketAttachments');
+    const fk = getTableConfig(ticketAttachments).foreignKeys.find(key => key.reference().columns.includes(ticketAttachments.assistRequestId));
+    const name = fk!.getName();
+    expect(migration).toContain(`conname = '${name}'`);
+    expect(migration).toContain(`ADD CONSTRAINT ${name}`);
+    expect(migration).toContain(`VALIDATE CONSTRAINT ${name}`);
+  });
+
+  it('rebuilds the pending index concurrently on replay and verifies the result', () => {
+    const drop = migration.indexOf('DROP INDEX CONCURRENTLY IF EXISTS public.ticket_attachments_pending_request_idx;');
+    const build = migration.indexOf('CREATE INDEX CONCURRENTLY IF NOT EXISTS ticket_attachments_pending_request_idx');
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(build).toBeGreaterThan(drop);
+    expect(migration.indexOf('AND indisvalid')).toBeGreaterThan(build);
+  });
+});

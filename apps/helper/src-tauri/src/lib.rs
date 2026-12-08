@@ -1,7 +1,11 @@
 mod app_shell;
+mod attachment_fetch;
+mod navigation;
 mod chrome;
 mod ipc;
 mod notify;
+mod requests_unread;
+mod screen_capture;
 mod requirements;
 mod single_instance;
 mod this_computer;
@@ -11,6 +15,7 @@ mod tray_menu;
 mod ui_context;
 mod workspace_open;
 
+use crate::attachment_fetch::ATTACHMENT_MAX_BYTES;
 use crate::ipc::token::HelperToken;
 use crate::ipc::token::{
     credential_for_path, select_credential, CredentialKind, PrincipalState, PrincipalToken,
@@ -545,6 +550,9 @@ fn write_status_file(chat_active: bool) {
 
 struct HttpClientState {
     client: Client,
+    /// The same client with no redirects: the unread fetch (W08) and the
+    /// screenshot routes (W06) answer any 3xx as a failure.
+    no_redirect_client: Client,
     config: AgentConfigFull,
 }
 
@@ -636,6 +644,20 @@ fn start_ipc_driver() -> bool {
 /// case fall back to the bundled roots alone (the pre-#7550 behavior) rather
 /// than taking Assist offline, and log why.
 fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
+    build_client_with(cfg, reqwest::redirect::Policy::default)
+}
+
+/// [`build_client`] that follows no redirect: the unread fetch (W08) and the
+/// screenshot routes (W06) answer any 3xx as a failure and make no second
+/// request.
+fn build_no_redirect_client(cfg: &AgentConfigFull) -> Result<Client, String> {
+    build_client_with(cfg, reqwest::redirect::Policy::none)
+}
+
+fn build_client_with(
+    cfg: &AgentConfigFull,
+    redirect: fn() -> reqwest::redirect::Policy,
+) -> Result<Client, String> {
     let identity = match (&cfg.mtls_cert_pem, &cfg.mtls_key_pem) {
         (Some(cert_pem), Some(key_pem)) => {
             // reqwest Identity expects PEM with both cert and key concatenated.
@@ -651,7 +673,8 @@ fn build_client(cfg: &AgentConfigFull) -> Result<Client, String> {
     let builder = |native_roots: bool| {
         let mut b = Client::builder()
             .use_rustls_tls()
-            .tls_built_in_native_certs(native_roots);
+            .tls_built_in_native_certs(native_roots)
+            .redirect(redirect());
         if let Some(identity) = identity.clone() {
             b = b.identity(identity);
         }
@@ -714,12 +737,34 @@ async fn ensure_http_state() -> Result<(), String> {
     let lock = get_http_state_lock();
     let mut guard = lock.lock().await;
     if guard.is_none() {
-        let cfg = load_agent_config_full()?;
-        let client = build_client(&cfg)?;
-        *guard = Some(HttpClientState {
-            client,
-            config: cfg,
-        });
+        *guard = Some(build_http_state(load_agent_config_full()?)?);
+    }
+    Ok(())
+}
+
+/// Both clients for `cfg`, and the config they were built from.
+fn build_http_state(cfg: AgentConfigFull) -> Result<HttpClientState, String> {
+    Ok(HttpClientState {
+        client: build_client(&cfg)?,
+        no_redirect_client: build_no_redirect_client(&cfg)?,
+        config: cfg,
+    })
+}
+
+/// The client a `helper_fetch` call is sent with: the shared one, or for the
+/// screenshot routes the one that follows no redirect.
+fn client_for(state: &HttpClientState, follow_redirects: bool) -> Client {
+    if follow_redirects {
+        state.client.clone()
+    } else {
+        state.no_redirect_client.clone()
+    }
+}
+
+/// A call sent without following redirects takes a 3xx answer as its failure.
+fn refuse_redirect(follow_redirects: bool, status: u16) -> Result<(), String> {
+    if !follow_redirects && (300..400).contains(&status) {
+        return Err(attachment_fetch::ERR_REDIRECT.to_string());
     }
     Ok(())
 }
@@ -905,6 +950,21 @@ fn get_consent_request(
     }
     app.try_state::<std::sync::Arc<crate::ipc::desktop::ConsentBridge>>()
         .and_then(|bridge| bridge.current())
+}
+
+/// The label the session banner shows. The banner page pulls it on mount, so
+/// a `banner-show` event emitted before its listener was ready is never lost
+/// (#13047). Only the banner window may read it.
+#[tauri::command]
+fn get_banner_state(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Option<crate::ipc::desktop::BannerView> {
+    if !crate::ipc::desktop::banner_window_allowed(window.label()) {
+        return None;
+    }
+    app.try_state::<std::sync::Arc<crate::ipc::desktop::BannerState>>()
+        .and_then(|state| crate::ipc::desktop::banner_view_for(window.label(), &state))
 }
 
 /// The pending caller-verification request for this window. Only the window
@@ -1174,7 +1234,9 @@ fn request_support_script(session_id: &str, locale: &str) -> Option<String> {
 }
 
 /// Open the main window's Request Support flow pre-filled for the remote
-/// session (#10190 W06, OD-6 (b)). The ONE prompt path to the main window
+/// session (#10190 W06, OD-6 (b)). The shell opens the send form with the
+/// draft when requests are on, and the assistant when they are off
+/// (#13240 W05). The ONE prompt path to the main window
 /// besides the tray (#8138): called only from the IPC loop's
 /// `prompt_action_result` handler, with what the tracker hands out once after
 /// the agent `accepted` the person's own "Report a problem" click
@@ -1445,6 +1507,17 @@ struct HelperFetchRequest {
     /// being returned in the response. Each chunk is emitted under the event
     /// name `helper-fetch-stream` with a unique `stream_id`.
     stream: Option<bool>,
+    /// Screenshot upload bytes, base64 (W06 #13240). Accepted only as
+    /// `attachment_fetch` allows: `POST` to a request's attachments route,
+    /// with `body_content_type` from the image allowlist and no `body`.
+    #[serde(default)]
+    body_base64: Option<String>,
+    #[serde(default)]
+    body_content_type: Option<String>,
+    /// Return a success body as base64 in `body_base64` (W06): only for `GET`
+    /// on a request attachment's download route.
+    #[serde(default)]
+    response_base64: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1452,6 +1525,9 @@ struct HelperFetchResponse {
     status: u16,
     headers: HashMap<String, String>,
     body: String,
+    /// A checked image body, base64, when `response_base64` was asked and the
+    /// answer is a success; `body` is then empty.
+    body_base64: Option<String>,
     /// Populated only when `stream: true` was requested. The frontend should
     /// listen for `helper-fetch-stream` events with this `stream_id`.
     stream_id: Option<String>,
@@ -1586,7 +1662,8 @@ async fn send_helper_request(
     method: Method,
     url: reqwest::Url,
     header_map: HeaderMap,
-    body: Option<String>,
+    body: Option<Vec<u8>>,
+    timeout: Option<std::time::Duration>,
     kind: CredentialKind,
     principal: &PrincipalToken,
     device_token: impl FnOnce() -> Result<String, String>,
@@ -1602,6 +1679,9 @@ async fn send_helper_request(
 
     if let Some(body) = body {
         req_builder = req_builder.body(body);
+    }
+    if let Some(timeout) = timeout {
+        req_builder = req_builder.timeout(timeout);
     }
 
     req_builder
@@ -1632,6 +1712,125 @@ async fn principal_state(window: tauri::WebviewWindow) -> Result<PrincipalState,
     Ok(principal_token().state())
 }
 
+/// A `helper_fetch` call checked against the configured API, before
+/// anything is sent: the path after the configured base, the method, the
+/// headers and the body to send, and whether the answer is returned as bytes.
+#[derive(Debug)]
+struct PreparedFetch {
+    method: Method,
+    relative_path: String,
+    query: Option<String>,
+    headers: HeaderMap,
+    body: Option<Vec<u8>>,
+    response_base64: bool,
+    /// Set for a screenshot upload only (`attachment_fetch::UPLOAD_TIMEOUT`).
+    timeout: Option<std::time::Duration>,
+    /// False for the screenshot routes, which are sent with the client that
+    /// follows no redirect.
+    follow_redirects: bool,
+}
+
+/// After a transport error, `helper_fetch` re-reads the agent config and
+/// sends once more: on a failed connect, or on a timeout of anything but an
+/// upload (an upload that timed out is cancelled and left to the person).
+fn retry_after_transport_error(connect: bool, timeout: bool, upload: bool) -> bool {
+    connect || (timeout && !upload)
+}
+
+fn prepare_fetch(
+    api_url: &str,
+    request: &HelperFetchRequest,
+    window_label: &str,
+) -> Result<PreparedFetch, String> {
+    // Validate that the request URL targets the configured API server.
+    // This prevents SSRF and token leakage to arbitrary hosts.
+    request_url_allowed(api_url, &request.url)?;
+
+    let configured_url = reqwest::Url::parse(api_url)
+        .map_err(|e| format!("Configured API URL is invalid: {}", e))?;
+    let requested_url =
+        reqwest::Url::parse(&request.url).map_err(|e| format!("Request URL is invalid: {}", e))?;
+    let configured_path = configured_url.path().trim_end_matches('/');
+    let relative_path = requested_url
+        .path()
+        .strip_prefix(configured_path)
+        .unwrap_or(requested_url.path())
+        .to_string();
+    let query = requested_url.query().map(str::to_string);
+
+    let method: Method = request
+        .method
+        .as_deref()
+        .unwrap_or("GET")
+        .parse()
+        .map_err(|e| format!("Invalid HTTP method: {}", e))?;
+
+    // Screenshot bytes (W06): only on the exact attachment routes.
+    let binary = attachment_fetch::binary_plan(
+        &method,
+        &relative_path,
+        query.as_deref(),
+        &attachment_fetch::BinaryAsk {
+            body: request.body.as_deref(),
+            body_base64: request.body_base64.as_deref(),
+            body_content_type: request.body_content_type.as_deref(),
+            response_base64: request.response_base64.unwrap_or(false),
+            stream: request.stream.unwrap_or(false),
+        },
+    )?;
+
+    let binary_ask = binary.body.is_some() || binary.response_base64;
+    if binary_ask && window_label != attachment_fetch::MAIN_WINDOW_LABEL {
+        return Err(attachment_fetch::ERR_WINDOW.to_string());
+    }
+    let timeout = binary.body.is_some().then_some(attachment_fetch::UPLOAD_TIMEOUT);
+
+    let mut headers = HeaderMap::new();
+    if let Some(content_type) = binary.content_type {
+        // An upload carries only its allowlisted type, never the caller's headers.
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            reqwest::header::HeaderValue::from_static(content_type),
+        );
+    } else if let Some(hdrs) = &request.headers {
+        // Apply caller-specified headers (excluding Authorization which is always set by us)
+        for (k, v) in hdrs {
+            // Prevent overriding the Authorization header
+            if k.eq_ignore_ascii_case("authorization") {
+                continue;
+            }
+            let name = k
+                .parse::<reqwest::header::HeaderName>()
+                .map_err(|e| format!("Invalid header name '{}': {}", k, e))?;
+            let val = v
+                .parse::<reqwest::header::HeaderValue>()
+                .map_err(|e| format!("Invalid header value for '{}': {}", k, e))?;
+            headers.insert(name, val);
+        }
+    }
+
+    let body = binary.body.or_else(|| request.body.clone().map(String::into_bytes));
+    Ok(PreparedFetch {
+        method,
+        relative_path,
+        query,
+        headers,
+        body,
+        response_base64: binary.response_base64,
+        timeout,
+        follow_redirects: !binary_ask,
+    })
+}
+
+/// The Requests tab marked a thread read: refresh the unread badge (W08).
+/// Takes and returns nothing; the fetch stays in Rust.
+#[tauri::command]
+fn requests_unread_refresh(window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::ipc::message::deny_message_window(window.label())?;
+    crate::requests_unread::trigger(crate::requests_unread::Trigger::AfterRead);
+    Ok(())
+}
+
 #[tauri::command]
 async fn helper_fetch(
     app: AppHandle,
@@ -1644,6 +1843,29 @@ async fn helper_fetch(
     // Prefer the IPC-delivered token; fall back to the token the agent left
     // on disk (see select_bearer_token).
     let ipc_token = helper_token().get().await;
+    // Every check on the call runs first, before anything is sent.
+    let api_url = {
+        let lock = get_http_state_lock();
+        let guard = lock.lock().await;
+        guard
+            .as_ref()
+            .ok_or_else(|| "HTTP state not initialized".to_string())?
+            .config
+            .api_url
+            .clone()
+    };
+    let PreparedFetch {
+        method,
+        relative_path,
+        query: request_query,
+        headers: header_map,
+        body: request_body,
+        response_base64,
+        timeout,
+        follow_redirects,
+    } = prepare_fetch(&api_url, &request, window.label())?;
+    let is_upload = timeout.is_some();
+
     let (client, file_token, api_url) = {
         let lock = get_http_state_lock();
         let mut guard = lock.lock().await;
@@ -1654,53 +1876,11 @@ async fn helper_fetch(
             refresh_missing_file_token(&mut state.config, &agent_config_path());
         }
         (
-            state.client.clone(),
+            client_for(state, follow_redirects),
             state.config.file_token.clone(),
             state.config.api_url.clone(),
         )
     };
-
-    // Validate that the request URL targets the configured API server.
-    // This prevents SSRF and token leakage to arbitrary hosts.
-    request_url_allowed(&api_url, &request.url)?;
-
-    let configured_url = reqwest::Url::parse(&api_url)
-        .map_err(|e| format!("Configured API URL is invalid: {}", e))?;
-    let requested_url =
-        reqwest::Url::parse(&request.url).map_err(|e| format!("Request URL is invalid: {}", e))?;
-    let configured_path = configured_url.path().trim_end_matches('/');
-    let relative_path = requested_url
-        .path()
-        .strip_prefix(configured_path)
-        .unwrap_or(requested_url.path())
-        .to_string();
-    let request_query = requested_url.query().map(str::to_string);
-
-    // Build the request
-    let method: Method = request
-        .method
-        .as_deref()
-        .unwrap_or("GET")
-        .parse()
-        .map_err(|e| format!("Invalid HTTP method: {}", e))?;
-
-    // Apply caller-specified headers (excluding Authorization which is always set by us)
-    let mut header_map = HeaderMap::new();
-    if let Some(hdrs) = &request.headers {
-        for (k, v) in hdrs {
-            // Prevent overriding the Authorization header
-            if k.eq_ignore_ascii_case("authorization") {
-                continue;
-            }
-            let name = k
-                .parse::<reqwest::header::HeaderName>()
-                .map_err(|e| format!("Invalid header name '{}': {}", k, e))?;
-            let val = v
-                .parse::<reqwest::header::HeaderValue>()
-                .map_err(|e| format!("Invalid header value for '{}': {}", k, e))?;
-            header_map.insert(name, val);
-        }
-    }
 
     use HelperSendError as SendError;
 
@@ -1717,7 +1897,7 @@ async fn helper_fetch(
         let ipc_token = ipc_token.clone();
         let method = method.clone();
         let header_map = header_map.clone();
-        let body = request.body.clone();
+        let body = request_body.clone();
         let relative_path = relative_path.clone();
         let request_query = request_query.clone();
 
@@ -1735,6 +1915,7 @@ async fn helper_fetch(
                 url,
                 header_map,
                 body,
+                timeout,
                 credential_kind,
                 principal_token(),
                 || select_bearer_token(ipc_token, file_token),
@@ -1745,7 +1926,9 @@ async fn helper_fetch(
 
     let response = match send_once(client, file_token, api_url).await {
         Ok(response) => response,
-        Err(SendError::Request { error, .. }) if error.is_connect() || error.is_timeout() => {
+        Err(SendError::Request { error, .. })
+            if retry_after_transport_error(error.is_connect(), error.is_timeout(), is_upload) =>
+        {
             // Transport failure — the agent may have swapped server_url.
             // Re-read agent.yaml and retry exactly once.
             invalidate_http_state().await;
@@ -1758,7 +1941,7 @@ async fn helper_fetch(
                     .as_ref()
                     .ok_or_else(|| "HTTP state not initialized".to_string())?;
                 (
-                    state.client.clone(),
+                    client_for(state, follow_redirects),
                     state.config.file_token.clone(),
                     state.config.api_url.clone(),
                 )
@@ -1785,6 +1968,7 @@ async fn helper_fetch(
     };
 
     let status = response.status().as_u16();
+    refuse_redirect(follow_redirects, status)?;
 
     // Collect response headers
     let mut resp_headers = HashMap::new();
@@ -1796,6 +1980,18 @@ async fn helper_fetch(
 
     let wants_stream = request.stream.unwrap_or(false);
     let is_success = status >= 200 && status < 300;
+
+    if response_base64 && is_success {
+        // A screenshot for the thread (W06): an image type, at most 10 MiB.
+        let body_base64 = attachment_fetch::read_attachment_body(response, ATTACHMENT_MAX_BYTES).await?;
+        return Ok(HelperFetchResponse {
+            status,
+            headers: resp_headers,
+            body: String::new(),
+            body_base64: Some(body_base64),
+            stream_id: None,
+        });
+    }
 
     if wants_stream && is_success {
         // Stream mode: emit chunks via Tauri events.
@@ -1859,6 +2055,7 @@ async fn helper_fetch(
             status,
             headers: resp_headers,
             body: String::new(),
+            body_base64: None,
             stream_id: Some(stream_id),
         })
     } else {
@@ -1878,6 +2075,7 @@ async fn helper_fetch(
             status,
             headers: resp_headers,
             body,
+            body_base64: None,
             stream_id: None,
         })
     }
@@ -2008,12 +2206,13 @@ fn open_chat_from_tray(app: &AppHandle) {
 /// What the tray shows beside the config: the chat entry (#8743), the
 /// notification list (#10190; hidden while empty, "(N)" entries; Windows 11
 /// hides most tray icons in the overflow, so the on-screen card is what
-/// people rely on) and the open request count (W08 Task 35 counts them).
+/// people rely on) and the open request count (W08 Task 35,
+/// `requests_unread`; hidden while none is open or requests are unavailable).
 fn tray_extras(app: &AppHandle) -> tray_menu::TrayExtras {
     tray_menu::TrayExtras {
         chat_label: chat_menu_label(&chat_summary(app)),
         notifications: notification_list_len(app),
-        open_requests: 0,
+        open_requests: crate::requests_unread::tray_open_requests(),
         notifications_locale: tray_locale(app),
     }
 }
@@ -2110,6 +2309,7 @@ pub fn run() {
             read_agent_config,
             helper_fetch,
             principal_state,
+            requests_unread_refresh,
             hide_window,
             minimize_window,
             get_os_username,
@@ -2123,6 +2323,7 @@ pub fn run() {
             submit_consent,
             consent_presented,
             get_consent_request,
+            get_banner_state,
             get_caller_verify_request,
             get_caller_verify_logo,
             submit_caller_verify,
@@ -2140,6 +2341,8 @@ pub fn run() {
             get_notification_list,
             prompt_list_action,
             workspace_open::open_workspace_path,
+            screen_capture::capture_available,
+            screen_capture::capture_screen,
         ])
         .setup(move |app| {
             // macOS (#8399): menu-bar only. Accessory removes the Dock icon,
@@ -2150,12 +2353,13 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             // Create main window manually (not from config) so we can set
-            // a custom WebView2 data directory when running as SYSTEM.
-            // The agent service spawns this process with a SYSTEM token
-            // (session ID overridden to the user's session), causing WebView2's
-            // default data path to resolve to the SYSTEM profile directory
-            // (systemprofile\AppData\Local) which may not exist or be accessible
-            // when running in a user session rather than Session 0.
+            // a custom WebView2 data directory if the profile resolves to
+            // SYSTEM's (systemprofile\AppData\Local). The agent now spawns
+            // Assist with the signed-in user's token only, never SYSTEM
+            // (#10379: AcquireInteractiveUserToken + CreateProcessAsUser in
+            // agent/internal/helper/install_windows.go); the guard below stays
+            // for a process started some other way.
+            let dev_url = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
             let wb = tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
@@ -2165,6 +2369,12 @@ pub fn run() {
             .inner_size(920.0, 640.0)
             .min_inner_size(360.0, 520.0)
             .resizable(true)
+            // The window loads the app itself and nothing else; a drop or a
+            // link never takes it anywhere.
+            .on_navigation(move |url| navigation::main_window_navigation_allowed(url, dev_url.as_ref()))
+            // Screenshots dropped on a request (W06) arrive as page drop
+            // events; the native file-drop handler would take them first.
+            .disable_drag_drop_handler()
             .center()
             // #8138: start in the tray. The agent spawns the helper on logon,
             // agent/helper updates and watcher restarts; a visible-by-default
@@ -2216,13 +2426,19 @@ pub fn run() {
             // Intercept window close to hide instead of destroy.
             // Preserves React state and allows re-showing from tray.
             let close_window = window.clone();
-            window.on_window_event(move |event| {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            window.on_window_event(move |event| match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     if let Err(e) = close_window.hide() {
                         eprintln!("[helper] Failed to hide window on close: {}", e);
                     }
                 }
+                // Shown or brought forward: refresh the unread badge (W08,
+                // debounced in `requests_unread`).
+                tauri::WindowEvent::Focused(true) => {
+                    crate::requests_unread::trigger(crate::requests_unread::Trigger::WindowShown)
+                }
+                _ => {}
             });
 
             let handle = app.handle().clone();
@@ -2271,14 +2487,21 @@ pub fn run() {
             // Handle menu item clicks
             let menu_handle = handle.clone();
             app.on_menu_event(move |app_handle, event| match event.id().as_ref() {
-                "open_assist" | "my_requests" => {
+                "open_assist" => {
                     show_window(&menu_handle);
                 }
-                // Until the Requests tab exists (W05 Task 26), "Send a
-                // request" opens the assistant.
+                // "My requests ({open})" (#13240 W08): the Requests tab.
+                "my_requests" => {
+                    if let Err(e) = menu_handle.emit(notify::SHOW_REQUESTS_EVENT, ()) {
+                        eprintln!("[helper] Failed to emit {}: {}", notify::SHOW_REQUESTS_EVENT, e);
+                    }
+                    show_window(&menu_handle);
+                }
+                // "Send a request" (#13240 W05): the shell opens the send
+                // form, or the assistant when requests are off.
                 "send_request" => {
-                    if let Err(e) = menu_handle.emit("show-assistant", ()) {
-                        eprintln!("[helper] Failed to emit show-assistant: {}", e);
+                    if let Err(e) = menu_handle.emit("show-send-request", ()) {
+                        eprintln!("[helper] Failed to emit show-send-request: {}", e);
                     }
                     show_window(&menu_handle);
                 }
@@ -2384,6 +2607,9 @@ pub fn run() {
             // Tauri command (which the React consent window invokes).
             let bridge = std::sync::Arc::new(crate::ipc::desktop::ConsentBridge::default());
             app.manage(bridge.clone());
+            // Session banner (#13047): the label on screen, for a banner page
+            // that mounts after its `banner-show` event.
+            app.manage(std::sync::Arc::new(crate::ipc::desktop::BannerState::default()));
             // Caller verification (W02): pending prompts for the
             // `caller-verify-<id>` windows, shared with the IPC loop.
             let caller_verify =
@@ -2415,6 +2641,8 @@ pub fn run() {
             // A click on a notice shows the main window on Welcome. Registered
             // before any notice is raised, or the click is not reported.
             notify::register_notice_click(app.handle());
+            // The unread badge, tray count and reply notice (W08 Task 35).
+            crate::requests_unread::start(app.handle());
             // Once per OS account, when the policy turns it on; it waits for
             // the MSP's name and never opens a window (#13240 W03).
             notify::spawn_first_run_notice(app.handle(), load_helper_config().first_run_notice);
@@ -2539,6 +2767,7 @@ mod tests {
             Method::GET,
             url,
             HeaderMap::new(),
+            None,
             None,
             credential_for_path(path),
             principal,
@@ -3196,6 +3425,22 @@ mod tests {
     // window's hash (AppShell reads `#request-support/<sessionId>`). Only a
     // session id of the prompt-id charset gets a script, and the script only
     // sets the hash: the id is a JSON string literal, never spliced code.
+    // #13240 W05 Task 26: the tray's "Send a request" asks the shell for the
+    // send form (the shell opens the assistant instead when requests are
+    // off), and shows the window as the person's own click.
+    #[test]
+    fn send_request_menu_emits_show_send_request() {
+        let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
+        let start = lib.find("\"send_request\" => {").expect("the send_request menu arm");
+        let arm = &lib[start..];
+        let arm = &arm[..arm.find("\n                }").expect("end of the arm")];
+        assert!(arm.contains("menu_handle.emit(\"show-send-request\", ())"), "{arm}");
+        assert!(arm.contains("show_window(&menu_handle)"), "{arm}");
+        assert!(!arm.contains("show-assistant"), "{arm}");
+        let shell = include_str!("../../src/components/shell/AppShell.tsx");
+        assert!(shell.contains("listen('show-send-request'"), "the shell listens for it");
+    }
+
     #[test]
     fn request_support_script_sets_only_a_validated_hash() {
         let id = "8d1f6c2e-0b5a-4f7e-9a3c-2e4b6d8f0a1c";
@@ -3298,6 +3543,8 @@ mod tests {
             ("lib.rs", prod_of(include_str!("lib.rs"))),
             ("main.rs", prod_of(include_str!("main.rs"))),
             ("app_shell.rs", prod_of(include_str!("app_shell.rs"))),
+            ("attachment_fetch.rs", prod_of(include_str!("attachment_fetch.rs"))),
+            ("navigation.rs", prod_of(include_str!("navigation.rs"))),
             ("chrome.rs", prod_of(include_str!("chrome.rs"))),
             ("requirements.rs", prod_of(include_str!("requirements.rs"))),
             ("single_instance.rs", prod_of(include_str!("single_instance.rs"))),
@@ -3308,6 +3555,8 @@ mod tests {
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
             ("notify.rs", prod_of(include_str!("notify.rs"))),
+            ("requests_unread.rs", prod_of(include_str!("requests_unread.rs"))),
+            ("requests_unread_tests.rs", prod_of(include_str!("requests_unread_tests.rs"))),
             ("ipc/mod.rs", prod_of(include_str!("ipc/mod.rs"))),
             ("ipc/caller_verify.rs", prod_of(include_str!("ipc/caller_verify.rs"))),
             ("ipc/chat.rs", prod_of(include_str!("ipc/chat.rs"))),
@@ -3658,6 +3907,9 @@ mod tests {
             //    list (#10190 W04), the main window only.
             ("get_notification_list", "crate::ipc::desktop::list_window_allowed(window.label())"),
             ("prompt_list_action", "crate::ipc::desktop::list_window_allowed(window.label())"),
+            //  - get_banner_state: the session banner's label (#13047), the
+            //    `session-banner` window only.
+            ("get_banner_state", "crate::ipc::desktop::banner_window_allowed(window.label())"),
             //  - get_caller_verify_logo: the synced logo bytes for the caller-verify
             //    window of a live request only (#10190 W04).
             (
@@ -3702,6 +3954,13 @@ mod tests {
                     (prod_of(include_str!("workspace_open.rs")), name)
                 }
                 Some(("this_computer", name)) => (prod_of(include_str!("this_computer.rs")), name),
+                Some(("screen_capture", name)) => (
+                    include_str!("screen_capture/mod.rs")
+                        .split("\n#[cfg(test)]\nmod tests;")
+                        .next()
+                        .unwrap(),
+                    name,
+                ),
                 Some((module, _)) => panic!(
                     "{cmd}: command module `{module}` is unknown to this test; add its source here"
                 ),

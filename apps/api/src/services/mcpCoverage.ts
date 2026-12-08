@@ -233,7 +233,16 @@ export type McpExemptReason =
    * human to look at; an AI tool would only re-emit that data in bulk, past the
    * tool-output limits, without adding a capability. Decided in #11129.
    */
-  | 'staff_ui_render';
+  | 'staff_ui_render'
+  /**
+   * A technician reading the assistant conversation an end user had on their
+   * own computer, behind a Breeze Assist request (#13240 W07, #13247). The text
+   * is the person's own and the assistant's answers to them; each read is
+   * audited against the technician who opened it. An AI tool would carry
+   * end-user-written text into another model's context in bulk and make the
+   * audited, per-ticket human read an unattended one.
+   */
+  | 'human_only_personal_conversation';
 
 export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'accessReviews.ts': { tools: ['manage_access_reviews'] }, // W11 (#6781): list/get/create/decide items; completing a review (revokes members) stays human-only
@@ -815,6 +824,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'tickets/aiDrafts.ts': { tools: ['manage_tickets'] },
   'tickets/approvals.ts': { exempt: 'human_only_approval', note: 'Customer work approval staff actions (#4617 spec §6.5): recording a customer decision on their behalf, writing off held time, and raising/cancelling/re-asking a request commit or withhold the customer\'s money and are human-only. The one read, GET /tickets/:id/approval-summary, is exposed read-only as get_ticket_approval_status; nothing else here is reachable by an AI tool.' },
   'tickets/approvalSettings.ts': { exempt: 'human_only_approval', note: 'Customer work approval POLICY (partner default + org override, #4617 spec §6.5): AI may read request status, but may not set the policy that decides when a customer must consent to billable work.' },
+  'tickets/assistConversation.ts': { exempt: 'human_only_personal_conversation', note: 'GET /tickets/:id/assist-conversation (#13247): the read-only, audited technician view of the assistant conversation behind an Assist request. The request itself (source, requester line, flags) is readable through manage_tickets get.' },
+  'tickets/assistPresence.ts': { exempt: 'human_only_personal_conversation', note: 'A technician joins and leaves a personal Assist conversation from their ticket view.' },
   'tickets/attachments.ts': { tools: ['manage_ticket_attachments'] }, // W06 (#6776): list, read_content (text only), attach_from_artifact, delete; multipart upload stays human
   'tickets/bulk.ts': { tools: ['manage_tickets'] }, // W06 (#6776): bulk_update (assign/status/priority); bulk delete deliberately not exposed
   'tickets/checklist.ts': { tools: ['manage_ticket_checklist', 'manage_tickets'] },

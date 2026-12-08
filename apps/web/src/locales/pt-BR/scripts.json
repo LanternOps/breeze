@@ -213,8 +213,8 @@
     "empty": {
       "noActions": "Nenhuma ação definida. Clique em \"Adicionar ação\" para criar uma."
     },
-    "partnerGroupsNote": "Automações de todo o parceiro não podem ter grupos de dispositivos ou dispositivos específicos como alvo, pois cada um pertence a uma única organização. Use Todos os dispositivos ou um filtro avançado.",
-    "partnerTargetBlocked": "Esta automação de todo o parceiro tem grupos de dispositivos ou dispositivos específicos como alvo, o que não é compatível. Altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar."
+    "partnerTargetBlocked": "Esta automação de todo o parceiro tem dispositivos específicos ou grupos de dispositivos de uma organização como alvo, o que não é compatível. Remova-os ou altere o alvo para Todos os dispositivos, os grupos de dispositivos do parceiro ou um filtro avançado antes de salvar.",
+    "groupsTargetEmpty": "Selecione pelo menos um grupo de dispositivos ou altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar."
   },
   "automationList": {
     "elevated": "Privilégios elevados",
@@ -763,7 +763,9 @@
         "tooManyTargets": "Estes grupos resultam em {{count}} dispositivos, acima do limite de {{max}} por execução. Desmarque um grupo ou divida a execução.",
         "perGroup": "Dispositivos por grupo: {{groups}}.",
         "groupNotFound": "{{count}} grupo(s) selecionado(s) não existem mais ou não estão acessíveis. Recarregue a lista e tente novamente.",
-        "noTargets": "Os grupos selecionados não contêm dispositivos que esta execução possa atingir; nada foi executado."
+        "noTargets": "Os grupos selecionados não contêm dispositivos que esta execução possa atingir; nada foi executado.",
+        "partnerGroupNeedsAllOrgs": "Para executar um script em um grupo de dispositivos de todo o parceiro, é necessário ter acesso a todas as organizações do parceiro.",
+        "partnerGroupNotForThisRun": "Grupos de dispositivos de todo o parceiro não podem ser usados nesta execução."
       }
     }
   },

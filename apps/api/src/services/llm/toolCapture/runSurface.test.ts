@@ -74,17 +74,38 @@ describe('runSurfaceCapture', () => {
       const expected = buildHelperSystemPrompt({ ...HELPER_CAPTURE_FIXTURE, permissionLevel });
       // Every capability in the builder is gated by this list. Check the whole
       // list (including tools with no prose capability) against SDK permissions.
-      for (const tool of getHelperAllowedTools(permissionLevel)) {
+      for (const tool of getHelperAllowedTools(permissionLevel, HELPER_CAPTURE_FIXTURE.requestsAvailable)) {
         expect(surface.allowedTools, `${surface.id}: ${tool}`).toContain(`mcp__breeze__${tool}`);
       }
       expect(expected).toContain('## Your Capabilities');
       expect(getCaptureSystemPrompt(surface)).toBe(expected);
       expect(getCaptureSystemPrompt(surface)).not.toContain('## Available Tools by Domain');
       queryMock.mockReturnValueOnce(messages([]));
-      await runSurfaceCapture({ ...baseOpts, surface });
+      const capture = await runSurfaceCapture({ ...baseOpts, surface });
+      expect(capture.registeredToolNames).not.toContain('propose_request');
       expect(queryMock.mock.lastCall![0].options.systemPrompt).toBe(expected);
     },
   );
+
+  it('registers the offered proposal with a deny-bound capture handler', async () => {
+    const surface = CAPTURE_SURFACES['helper-basic-requests'];
+    expect(surface).toBeDefined();
+    queryMock.mockReturnValueOnce(messages([]));
+    const capture = await runSurfaceCapture({ ...baseOpts, surface });
+    expect(capture.registeredToolNames).toContain('propose_request');
+    const registry = queryMock.mock.lastCall![0].options.mcpServers.breeze.instance._registeredTools;
+    expect(registry.propose_request).toBeDefined();
+    const result = await registry.propose_request.handler({ subject: 'Printer', summary: 'Offline' }, {});
+    expect(result.isError).toBe(true);
+  });
+
+  it('reserves proposals for personal Assist sessions when capturing technician chat', async () => {
+    queryMock.mockReturnValueOnce(messages([]));
+    const capture = await runSurfaceCapture({ ...baseOpts, surface: CAPTURE_SURFACES.chat });
+    const options = queryMock.mock.lastCall![0].options;
+    expect(capture.registeredToolNames).not.toContain('propose_request');
+    expect(options.allowedTools).not.toContain('mcp__breeze__propose_request');
+  });
 
   it('sends the production full agent prompt with synthetic context', async () => {
     const surface = CAPTURE_SURFACES['agent-full'];

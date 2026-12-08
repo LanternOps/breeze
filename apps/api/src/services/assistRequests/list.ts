@@ -4,35 +4,42 @@ import { db } from '../../db';
 import { assistRequests, ticketComments, tickets, users } from '../../db/schema';
 import { ownedRequestConditions, type RequestDevice, type RequestPrincipal } from './access';
 
+type RequestDetail = AssistRequestSummary & { activitySeq: string; ticketId: string };
+
 async function summaries(device: RequestDevice, principal: RequestPrincipal, condition: SQL, limit: number) {
+  const providerReplyAt = sql`case when ${ticketComments.authorType} is distinct from 'assist' then ${ticketComments.createdAt} end`;
   const latest = db.select({
-    authorName: sql<string | null>`coalesce(${ticketComments.authorName}, ${users.name})`.as('reply_author'),
-    createdAt: ticketComments.createdAt,
+    authorName: ticketComments.authorName,
+    userId: ticketComments.userId,
+    replyAt: providerReplyAt.mapWith(ticketComments.createdAt).as('provider_reply_at'),
+    // Every visible comment contributes to activity, including a later requester reply.
+    activityAt: sql`max(${ticketComments.createdAt}) over ()`.as('comment_activity_at'),
   }).from(ticketComments)
-    .leftJoin(users, eq(users.id, ticketComments.userId))
     .where(and(eq(ticketComments.ticketId, tickets.id), eq(ticketComments.commentType, 'comment'),
       eq(ticketComments.isPublic, true), isNull(ticketComments.deletedAt)))
-    .orderBy(desc(ticketComments.createdAt), desc(ticketComments.id)).limit(1).as('latest_public_reply');
-  const lastActivity = sql`greatest(${tickets.updatedAt}, ${latest.createdAt}, ${assistRequests.createdAt})`;
+    .orderBy(sql`${providerReplyAt} desc nulls last`, desc(ticketComments.id)).limit(1).as('latest_public_reply');
+  const lastActivity = sql`greatest(${tickets.updatedAt}, ${latest.activityAt}, ${assistRequests.createdAt})`;
   const rows = await db.select({
-    id: assistRequests.id, number: sql<string>`coalesce(${tickets.internalNumber}, ${tickets.ticketNumber})`,
+    id: assistRequests.id, ticketId: assistRequests.ticketId, number: sql<string>`coalesce(${tickets.internalNumber}, ${tickets.ticketNumber})`,
     subject: tickets.subject, status: tickets.status, createdAt: assistRequests.createdAt,
-    lastActivityAt: lastActivity.mapWith(assistRequests.createdAt), lastReplyBy: latest.authorName,
+    lastActivityAt: lastActivity.mapWith(assistRequests.createdAt), lastReplyAt: latest.replyAt,
+    lastReplyBy: sql<string | null>`case when ${latest.replyAt} is not null then coalesce(${latest.authorName}, ${users.name}) end`,
     activitySeq: assistRequests.staffActivitySeq, unread: sql<boolean>`${assistRequests.staffActivitySeq} > ${assistRequests.readSeq}`,
   }).from(assistRequests).innerJoin(tickets, eq(tickets.id, assistRequests.ticketId))
     .leftJoinLateral(latest, sql`true`)
+    .leftJoin(users, eq(users.id, latest.userId))
     .where(and(ownedRequestConditions(device, principal), condition, isNull(tickets.deletedAt)))
     .orderBy(desc(lastActivity), desc(assistRequests.id)).limit(limit);
-  return rows.map((row): AssistRequestSummary & { activitySeq: string } => ({
-    activitySeq: row.activitySeq.toString(),
+  return rows.map((row): RequestDetail => ({
+    ticketId: row.ticketId, activitySeq: row.activitySeq.toString(),
     id: row.id, number: row.number, subject: row.subject,
     state: row.status === 'pending' ? 'waiting' : row.status === 'resolved' || row.status === 'closed' ? 'done' : 'open',
     createdAt: row.createdAt.toISOString(), lastActivityAt: row.lastActivityAt.toISOString(),
-    unread: row.unread, lastReplyBy: row.lastReplyBy,
+    unread: row.unread, lastReplyBy: row.lastReplyBy, lastReplyAt: row.lastReplyAt?.toISOString() ?? null,
   }));
 }
 
-function publicSummary({ activitySeq: _sequence, ...summary }: AssistRequestSummary & { activitySeq: string }) {
+function publicSummary({ activitySeq: _sequence, ticketId: _ticketId, ...summary }: RequestDetail) {
   return summary;
 }
 

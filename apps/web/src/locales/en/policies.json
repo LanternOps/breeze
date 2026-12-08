@@ -646,7 +646,7 @@
         "computerTabSwitch": "This computer tab",
         "computerTabSwitchHelp": "Shows the This computer tab in Assist, with this computer's name, IP addresses and serial number, and This computer in the menu of the Assist icon.",
         "requestsSwitch": "Requests in Assist",
-        "requestsSwitchHelp": "Adds Send a request to the menu of the Assist icon. It opens Assist on its Assistant tab.",
+        "requestsSwitchHelp": "Adds Send a request to the menu of the Assist icon. Where requests are available, it opens the request form; otherwise it opens Assist on its Assistant tab.",
         "customPortalURL": "Custom Portal URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (defaults to server URL)",
         "leaveBlankToUseTheDefaultBreeze": "Leave blank to use the default Breeze server URL.",

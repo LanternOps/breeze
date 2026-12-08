@@ -1,12 +1,15 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AutomationForm from './AutomationForm';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+  fetchWithAuth: vi.fn(),
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -64,40 +67,280 @@ describe('AutomationForm groups target mode (#8599)', () => {
     expect((screen.getByRole('checkbox', { name: /Windows servers/ }) as HTMLInputElement).disabled).toBe(false);
   });
 
-  it('does not offer Device Groups for a partner-wide automation and says why', () => {
-    render(<AutomationForm defaultValues={{ ...advancedDefaults, ownerScope: 'partner' }} />);
-    expect(screen.queryByRole('button', { name: /Device Groups/i })).toBeNull();
-    expect(screen.getByRole('button', { name: /All Devices/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Advanced Filter/i })).toBeTruthy();
-    expect(screen.getByTestId('automation-target-partner-note').textContent).toMatch(/single organization/i);
-  });
-
-  it('hides Device Groups when the owner switches to partner-wide on create', () => {
-    render(
-      <AutomationForm
-        showOwnerScope
-        defaultValues={{ ...advancedDefaults, ownerScope: 'organization' }}
-        ownerOrgId={ORG}
-      />,
-    );
-    expect(screen.getByRole('button', { name: /Device Groups/i })).toBeTruthy();
-    fireEvent.click(screen.getByTestId('automation-owner-partner'));
-    expect(screen.queryByRole('button', { name: /Device Groups/i })).toBeNull();
-  });
-
-  it('blocks saving a stored partner-wide groups target and explains how to fix it', async () => {
+  it('blocks saving a partner-wide automation that targets specific devices', () => {
     const onSubmit = vi.fn();
     render(
       <AutomationForm
         onSubmit={onSubmit}
-        defaultValues={{ name: 'Old', ownerScope: 'partner', targetConfig: { type: 'groups', groupIds: ['g-1'] } }}
+        defaultValues={{ name: 'Old', ownerScope: 'partner', targetConfig: { type: 'devices', deviceIds: ['d-1'] } }}
       />,
     );
-    const notice = screen.getByTestId('automation-target-partner-blocked');
-    expect(notice.textContent).toMatch(/All Devices or an Advanced Filter/i);
+    expect(screen.getByTestId('automation-target-partner-blocked')).toBeTruthy();
     const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+// A blocked submit would otherwise run the async handleSubmit; give it time.
+const flushSubmit = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+describe('AutomationForm empty groups target (#13184)', () => {
+  it.each(['organization', 'partner'] as const)(
+    'blocks saving a %s automation whose groups target names no group, says why, and lifts the block once one is selected',
+    async (ownerScope) => {
+      if (ownerScope === 'partner') {
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url === '/device-groups?ownerScope=partner') {
+            return respond({ data: [{ id: 'p-1', name: 'All web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['osType'], deviceCount: 12 }] });
+          }
+          if (url.startsWith('/device-groups')) return respond({ data: groups });
+          return respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } });
+        });
+      }
+      const onSubmit = vi.fn();
+      render(<AutomationForm onSubmit={onSubmit} ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope }} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+      const notice = await screen.findByTestId('automation-target-groups-empty');
+      expect(notice.getAttribute('role')).toBe('alert');
+      expect(notice.textContent).toMatch(/at least one device group/i);
+      const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      fireEvent.click(save);
+      await flushSubmit();
+      expect(onSubmit).not.toHaveBeenCalled();
+
+      fireEvent.click(await screen.findByRole('checkbox', { name: ownerScope === 'partner' ? /All web servers/ : /Front desk/ }));
+      expect(screen.queryByTestId('automation-target-groups-empty')).toBeNull();
+      expect(save.disabled).toBe(false);
+    },
+  );
+});
+
+describe('AutomationForm partner groups for a partner-wide automation (#13184 W4b)', () => {
+  const partnerGroups = [
+    { id: 'p-1', name: 'All web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['osType'], deviceCount: 12 },
+    { id: 'p-2', name: 'Named partner hosts', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['hostname'], deviceCount: 2 },
+  ];
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/device-groups?ownerScope=partner') return respond({ data: partnerGroups });
+      if (url.startsWith('/device-groups')) return respond({ data: groups });
+      return respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } });
+    });
+  });
+
+  const groupRequests = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/device-groups'));
+
+  it("offers the partner's groups, never an organization's, and submits groupIds", async () => {
+    const onSubmit = vi.fn();
+    render(<AutomationForm onSubmit={onSubmit} ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope: 'partner' }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /All web servers/ }));
+    expect(screen.queryByRole('checkbox', { name: /Front desk/ })).toBeNull();
+    expect(groupRequests()).toEqual(['/device-groups?ownerScope=partner']);
+    expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
+    // The note that partner-wide automations cannot target groups is retired:
+    // neither its text nor its key renders, whatever element would carry it.
+    expect(document.body.textContent).not.toContain('cannot target specific device groups');
+    expect(document.body.textContent).not.toContain('partnerGroupsNote');
+
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['p-1'] });
+  });
+
+  it('flags a partner group whose rules the server would refuse', async () => {
+    render(<AutomationForm defaultValues={{ ...advancedDefaults, ownerScope: 'partner' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+    const refused = (await screen.findByRole('checkbox', { name: /Named partner hosts/ })) as HTMLInputElement;
+    expect(refused.disabled).toBe(true);
+    expect(screen.getByTestId('group-refused-p-2').textContent).toContain('hostname');
+  });
+
+  it("keeps a stored target of the partner's groups savable", async () => {
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        onSubmit={onSubmit}
+        defaultValues={{ name: 'Old', ownerScope: 'partner', targetConfig: { type: 'groups', groupIds: ['p-1'] } }}
+      />,
+    );
+    expect(((await screen.findByTestId('group-checkbox-p-1')) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['p-1'] });
+  });
+
+  it('blocks saving a stored organization group on a partner-wide automation and explains how to fix it', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        onSubmit={onSubmit}
+        defaultValues={{ name: 'Old', ownerScope: 'partner', targetConfig: { type: 'groups', groupIds: ['p-1', 'g-1'] } }}
+      />,
+    );
+    expect(await screen.findByTestId('group-unavailable-g-1')).toBeTruthy();
+    const notice = await screen.findByTestId('automation-target-partner-blocked');
+    expect(notice.textContent).toMatch(/organization's device groups/i);
+    const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Removing the organization group lifts the block.
+    fireEvent.click(screen.getByTestId('group-checkbox-g-1'));
+    await waitFor(() => expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull());
+    expect(save.disabled).toBe(false);
+  });
+
+  it('clears the selected groups when the owner changes', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        onSubmit={onSubmit}
+        showOwnerScope
+        ownerOrgId={ORG}
+        defaultValues={{ ...advancedDefaults, ownerScope: 'organization' }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Front desk/ }));
+
+    fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    expect(await screen.findByRole('checkbox', { name: /All web servers/ })).toBeTruthy();
+    expect(screen.queryByTestId('group-unavailable-g-1')).toBeNull();
+    expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
+
+    // No group is selected any more: an empty groups target is not saved.
+    expect(screen.getByTestId('automation-target-groups-empty').textContent).toMatch(/at least one device group/i);
+    const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    await flushSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('AutomationForm Save as group from the target picker (#13184)', () => {
+  const osFilter = { operator: 'AND' as const, conditions: [{ field: 'osType', operator: 'equals' as const, value: 'windows' }] };
+
+  function serveSave(saved: Record<string, unknown> | { status: number; body: unknown }) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/device-groups' && init?.method === 'POST') {
+        if ('status' in saved && typeof saved.status === 'number') {
+          return new Response(JSON.stringify(saved.body), { status: saved.status, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ data: saved }), { status: 201, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.startsWith('/device-groups')) return respond({ data: groups });
+      return respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } });
+    });
+  }
+
+  async function saveAsGroup(name: string) {
+    fireEvent.click(screen.getByTestId('target-save-as-group'));
+    fireEvent.change(await screen.findByTestId('group-name-input'), { target: { value: name } });
+    fireEvent.click(screen.getByTestId('group-form-submit'));
+  }
+
+  // A bubbled submit runs the automation's async handleSubmit; give it time.
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it('saving the group does not submit the automation, and the target switches to the group by reference', async () => {
+    serveSave({ id: 'g-new', name: 'Windows fleet', type: 'dynamic', filterFieldsUsed: ['osType'], deviceCount: 4 });
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        onSubmit={onSubmit}
+        ownerOrgId={ORG}
+        defaultValues={{ name: 'Tidy', ownerScope: 'organization', targetConfig: { type: 'filter', filter: osFilter } }}
+      />,
+    );
+
+    await saveAsGroup('Windows fleet');
+    await waitFor(() => expect(screen.queryByTestId('device-group-form-dialog')).toBeNull());
+    await flush();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    expect((screen.getByTestId('group-checkbox-g-new') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['g-new'] });
+  });
+
+  it('lists the saved group with its device count', async () => {
+    serveSave({ id: 'g-new', name: 'Windows fleet', type: 'dynamic', filterFieldsUsed: ['osType'], deviceCount: 4 });
+    render(
+      <AutomationForm
+        ownerOrgId={ORG}
+        defaultValues={{ name: 'Tidy', ownerScope: 'organization', targetConfig: { type: 'filter', filter: osFilter } }}
+      />,
+    );
+
+    await saveAsGroup('Windows fleet');
+    const checkbox = (await screen.findByTestId('group-checkbox-g-new')) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(checkbox.closest('label')!.textContent).toContain('4 devices');
+  });
+
+  it('does not switch to a saved group whose rule the automation would refuse, and says why', async () => {
+    serveSave({ id: 'g-new', name: 'Web hosts', type: 'dynamic', filterFieldsUsed: ['hostname'], deviceCount: 2 });
+    const onSubmit = vi.fn();
+    render(<AutomationForm onSubmit={onSubmit} ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope: 'organization' }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Advanced Filter/i }));
+    fireEvent.change(screen.getByTestId('value-text-input'), { target: { value: 'web' } });
+    await saveAsGroup('Web hosts');
+    await waitFor(() => expect(screen.queryByTestId('device-group-form-dialog')).toBeNull());
+
+    // Still on the filter tab, with the reason shown.
+    expect(screen.getByTestId('target-save-as-group')).toBeTruthy();
+    const note = screen.getByTestId('target-saved-group-refused');
+    expect(note.textContent).toContain('Web hosts');
+    expect(note.textContent).toContain('Unavailable as a target');
+    expect(note.textContent).toContain('hostname');
+
+    // The target is still the filter.
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toMatchObject({
+      type: 'filter',
+      filter: { conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] },
+    });
+
+    // The group is listed, with its note, and cannot be ticked.
+    fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
+    expect((screen.getByTestId('group-checkbox-g-new') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByTestId('group-refused-g-new').textContent).toContain('hostname');
+  });
+
+  it('a refused save leaves the picker on the filter tab with the target unchanged', async () => {
+    serveSave({ status: 400, body: { error: 'A group with this name already exists' } });
+    const onSubmit = vi.fn();
+    render(
+      <AutomationForm
+        onSubmit={onSubmit}
+        ownerOrgId={ORG}
+        defaultValues={{ name: 'Tidy', ownerScope: 'organization', targetConfig: { type: 'filter', filter: osFilter } }}
+      />,
+    );
+
+    await saveAsGroup('Windows fleet');
+    expect((await screen.findByTestId('group-form-error')).textContent).toContain('already exists');
+    fireEvent.click(within(screen.getByTestId('device-group-form-dialog')).getByRole('button', { name: /^Cancel$/i }));
+    await waitFor(() => expect(screen.queryByTestId('device-group-form-dialog')).toBeNull());
+    await flush();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    expect(screen.getByTestId('target-save-as-group')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'filter', filter: osFilter });
   });
 });

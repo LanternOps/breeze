@@ -96,7 +96,8 @@
     "checklistTitle": "Checklist: {{done}} passaggi su {{total}} completati",
     "merged": "Unito",
     "ageTitle": "Aperto {{created}} · Aggiornato {{updated}}",
-    "imported": "Importato"
+    "imported": "Importato",
+    "wantsPerson": "Vuole parlare con una persona"
   },
   "ticketArchivedList": {
     "emptyTitle": "Nessun ticket archiviato.",
@@ -562,6 +563,8 @@
         "MERGE_IMPORT_WINDOW": "Un ticket in una finestra di importazione aperta non può essere unito.",
         "MERGE_APPROVAL_STATE": "I ticket con richieste di approvazione o un budget non possono essere uniti.",
         "MERGE_WORK_KIND_MISMATCH": "Il lavoro di supporto e quello di progetto non possono essere uniti.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Una richiesta inviata da Breeze Assist può essere unita solo a un’altra richiesta della stessa persona sullo stesso computer.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Queste due richieste non possono essere unite perché la stessa risposta è stata inviata a entrambe. Chiedi al richiedente di inviarla di nuovo oppure tienile separate.",
         "MERGE_PENDING_INTENTS": "Questo ticket ha azioni IA in sospeso. Attendi che terminino o annullale.",
         "ORG_MERGING": "Questa organizzazione è in fase di unione. Riprova più tardi.",
         "MERGE_SCOPE_DENIED": "Non hai accesso a un dispositivo o a un sito di uno di questi ticket."
@@ -736,7 +739,38 @@
       "message": "Nasconde il ticket da tutte le code. Un amministratore può ripristinarlo dalla coda Archiviati.",
       "confirm": "Elimina ticket"
     },
-    "typeLabel": "Tipo di ticket"
+    "typeLabel": "Tipo di ticket",
+    "continuedNotice": {
+      "text": "Questa conversazione continua nel ticket {{number}}.",
+      "open": "Apri {{number}}"
+    },
+    "assistLive": {
+      "join": "Partecipa in diretta",
+      "joining": "Connessione…",
+      "leave": "Esci",
+      "status": "Sei in diretta con {{name}}. Le tue risposte pubbliche compaiono subito in Assist.",
+      "statusUnnamed": "Sei in diretta. Le tue risposte pubbliche compaiono subito in Assist.",
+      "internalNote": "Le note interne restano interne.",
+      "tookOver": "Hai preso il posto di {{name}}.",
+      "anotherTechnician": "Un altro tecnico",
+      "joinFailed": "Impossibile partecipare in diretta",
+      "leaveFailed": "Sei uscito. Assist potrebbe mostrarti ancora per un massimo di un minuto.",
+      "refused": {
+        "ticket_closed": "Questo ticket è chiuso, quindi non è possibile partecipare in diretta.",
+        "not_assist_ticket": "Questo ticket non ha una richiesta Assist aperta a cui partecipare.",
+        "presence_unavailable": "La partecipazione in diretta non è disponibile al momento. Riprova tra un attimo."
+      },
+      "ended": {
+        "not_found": "Non sei più in diretta: questo ticket non è più disponibile per te.",
+        "forbidden": "Non sei più in diretta: non puoi più rispondere a questo ticket.",
+        "not_assist_ticket": "Non sei più in diretta: questo ticket non è più collegato a una richiesta Assist.",
+        "ticket_closed": "Non sei più in diretta: il ticket è chiuso.",
+        "unavailable": "Non sei più in diretta: la presenza in diretta non è disponibile al momento. Partecipa di nuovo tra un attimo.",
+        "connection": "Non sei più in diretta: la connessione a Breeze si è interrotta. Partecipa di nuovo quando torna disponibile.",
+        "away": "Non sei più in diretta perché questa scheda è rimasta in background per un po'.",
+        "presence_taken": "{{name}} partecipa ora in diretta. Non sei più in diretta."
+      }
+    }
   },
   "billingOutcome": {
     "included": "Incluso",
@@ -956,6 +990,38 @@
         "hint": "Si applica ai nuovi ticket di questo contatto.",
         "confirmed": "Contatto confermato",
         "failed": "Impossibile confermare il contatto."
+      },
+      "assist": {
+        "account": "Account di sistema {{name}} su {{host}}, confermato dall’agente Breeze.",
+        "accountNoHost": "Account di sistema {{name}}, confermato dall’agente Breeze.",
+        "accountNoName": "Un account di sistema su {{host}}, confermato dall’agente Breeze.",
+        "accountUnknown": "Un account di sistema, confermato dall’agente Breeze.",
+        "notLinked": "Non collegato a un contatto.",
+        "contactHint": "Modo migliore per contattare la persona: {{hint}}",
+        "blocking": "Non riesce a lavorare",
+        "conversation": {
+          "open": "Visualizza la conversazione con l’assistente",
+          "title": "Conversazione con l’assistente",
+          "provenance": "Scritta dall’utente finale e dall’assistente sul dispositivo.",
+          "scope": "Mostra la conversazione fino al momento in cui è stata inviata la richiesta.",
+          "loading": "Caricamento della conversazione…",
+          "empty": "Questa conversazione non contiene messaggi.",
+          "truncated": "Vengono mostrati i messaggi più recenti.",
+          "shortened": "I messaggi lunghi vengono abbreviati.",
+          "notAvailable": "Questa conversazione non è disponibile.",
+          "failed": "Impossibile caricare la conversazione.",
+          "roleUser": "Utente finale",
+          "roleAssistant": "Assistente",
+          "fromTicket": "Dal ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "Da un ticket precedente",
+          "relatedHeading": "Altre conversazioni su questa richiesta",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "Un ticket precedente",
+          "back": "Torna alla conversazione di questo ticket",
+          "showingRelated": "Conversazione del ticket {{number}} visualizzata.",
+          "showingRelatedUnknown": "Conversazione di un ticket precedente visualizzata.",
+          "showingHome": "Conversazione di questo ticket visualizzata."
+        }
       }
     },
     "endpoint": {

@@ -1,9 +1,11 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { helperRoutes } from '../../routes/helper';
 import { describe, expect, it, vi } from 'vitest';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
-import { aiSessions, assistRequests, auditLogs, devices, partners, tickets } from '../../db/schema';
+import { aiSessions, assistRequests, auditLogs, devices, organizations, partners, ticketComments, tickets } from '../../db/schema';
 import { createAssistRequest } from '../../services/assistRequests/create';
 import { listAssistRequests } from '../../services/assistRequests/list';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -296,6 +298,58 @@ async function activeRequest() {
   return { ...f, id, ticketId: r!.ticketId };
 }
 
+describe('Assist request summary replies', () => {
+  it('shows the latest provider reply and counts a later requester reply as activity', async () => {
+    const f = await activeRequest();
+    const providerAt = new Date(Date.now() + 60_000);
+    const requesterAt = new Date(providerAt.getTime() + 60_000);
+    await getTestDb().insert(ticketComments).values([
+      { ticketId: f.ticketId, content: 'Investigating', authorType: 'user', authorName: 'Lee' },
+      { ticketId: f.ticketId, content: 'Please retry', authorName: 'Pat', createdAt: providerAt },
+      { ticketId: f.ticketId, content: 'Trying now', authorType: 'assist', authorName: 'Dana', createdAt: requesterAt },
+    ]);
+    const [summary] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(summary).toMatchObject({
+      lastReplyBy: 'Pat', lastReplyAt: providerAt.toISOString(), lastActivityAt: requesterAt.toISOString(),
+    });
+  });
+
+  it('returns null reply fields for a conversation with only requester messages', async () => {
+    const f = await activeRequest();
+    await getTestDb().insert(ticketComments).values({
+      ticketId: f.ticketId, content: 'More details', authorType: 'assist', authorName: 'Dana',
+    });
+    const [summary] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(summary).toMatchObject({ lastReplyBy: null, lastReplyAt: null });
+  });
+
+  it('shows the visible provider comment in the request detail', async ({ onTestFinished }) => {
+    const f = await activeRequest();
+    const providerAt = new Date('2026-01-01T12:00:00.123Z');
+    const later = new Date(providerAt.getTime() + 60_000);
+    const comment = { ticketId: f.ticketId, authorType: 'user', authorName: 'Lee', createdAt: later };
+    await getTestDb().insert(ticketComments).values([
+      { ...comment, content: 'Please retry', authorName: 'Pat', createdAt: providerAt },
+      { ...comment, content: 'Private note', isPublic: false },
+      { ...comment, content: 'Removed reply', deletedAt: later },
+      { ...comment, content: 'Pending', commentType: 'status_change' },
+    ]);
+    const { mintPrincipalToken } = await import('../../services/helperPrincipalTokens');
+    await getTestDb().update(organizations).set({ settings: { helper: { enabled: true } } })
+      .where(eq(organizations.id, f.device.orgId));
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const { token } = await f.inHelper(() => mintPrincipalToken({
+      ...f.device, ...f.principal, deviceId: f.device.id, winSessionId: null,
+    }));
+    const app = new Hono().route('/api/v1/helper', helperRoutes);
+    const response = await app.request('/api/v1/helper/requests/' + f.id, { headers: { authorization: 'Bearer ' + token } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ request: { lastReplyBy: 'Pat', lastReplyAt: providerAt.toISOString() } });
+  });
+});
+
 describe('Assist request thread and replies', () => {
   it('shows the opening description and public comments with their public attachment metadata', async () => {
     const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
@@ -308,7 +362,7 @@ describe('Assist request thread and replies', () => {
     await getTestDb().execute(sql`INSERT INTO ticket_attachments
       (org_id,ticket_id,comment_id,storage_backend,data,content_type,byte_size,original_filename,sha256,attached_at)
       VALUES (${f.device.orgId},${f.ticketId},${c!.id},'db',decode('01','hex'),'image/png',1,'sample.png',repeat('1',64),now())`);
-    const thread = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id));
+    const thread = await getAssistRequestThread(f.device, f.principal, f.id, undefined, f.inHelper);
     expect(thread?.messages).toEqual([
       expect.objectContaining({ from: 'you', body: f.input.text, attachments: [] }),
       expect.objectContaining({ from: 'staff', authorName:'Pat', body: 'public', attachments: [
@@ -316,7 +370,7 @@ describe('Assist request thread and replies', () => {
       ] }),
     ]);
     expect(thread?.live).toBeNull();
-    const delta = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id, thread!.cursor));
+    const delta = await getAssistRequestThread(f.device, f.principal, f.id, thread!.cursor, f.inHelper);
     expect(delta?.messages).toEqual([]);
   });
   it('returns the missing result for a different owner on thread, reply and read', async () => {
@@ -326,7 +380,7 @@ describe('Assist request thread and replies', () => {
     const other = { ...f.principal, principalKey: 'win:other' };
     const reply = { body: 'text', attachmentIds: [], clientNonce: randomUUID() };
     for (const id of [f.id, randomUUID()]) {
-      expect(await f.inHelper(() => getAssistRequestThread(f.device, other, id))).toBeNull();
+      expect(await getAssistRequestThread(f.device, other, id, undefined, f.inHelper)).toBeNull();
       expect(await f.inHelper(() => replyToAssistRequest(f.device, other, id, reply))).toBeNull();
       expect(await f.inHelper(() => readAssistRequest(f.device, other, id, '3'))).toBeNull();
     }
@@ -370,7 +424,7 @@ describe('Assist request thread and replies', () => {
     const list = await f.inHelper(() => listAssistRequests(f.device, f.principal));
     expect(list).toHaveLength(1);
     expect(a?.body).toEqual({request:list[0]});
-    const thread = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, list[0]!.id));
+    const thread = await getAssistRequestThread(f.device, f.principal, list[0]!.id, undefined, f.inHelper);
     expect(thread?.messages.map(m => m.body)).toEqual([f.input.text, input.body]);
   });
   it('moves read only through displayed activity and preserves a newer cursor', async () => {
@@ -484,7 +538,7 @@ describe('Assist request redirects and write bindings', () => {
         }).where(eq(assistRequests.id, f.id));
       });
       // System visibility isolates the service's ownership predicate from the database RLS policy.
-      expect.soft(await withSystemDbAccessContext(() => getAssistRequestThread(f.device, f.principal, f.id))).toBeNull();
+      expect.soft(await getAssistRequestThread(f.device, f.principal, f.id, undefined, withSystemDbAccessContext)).toBeNull();
       expect.soft(await replyToAssistRequest(f.device, f.principal, f.id, {
         body: 'Follow-up', clientNonce: randomUUID(), attachmentIds: [],
       }, withSystemDbAccessContext)).toBeNull();
@@ -501,12 +555,12 @@ describe('Assist request redirects and write bindings', () => {
     await getTestDb().update(assistRequests).set({ foldedIntoRequestId: middle.id }).where(eq(assistRequests.id, f.id));
     await getTestDb().update(assistRequests).set({ ownerKey: 'win:S-1-5-21-109', foldedIntoRequestId: head.id })
       .where(eq(assistRequests.id, middle.id));
-    expect(await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id))).toBeNull();
+    expect(await getAssistRequestThread(f.device, f.principal, f.id, undefined, f.inHelper)).toBeNull();
     expect(await readAssistRequest(f.device, f.principal, f.id, '1', f.inHelper)).toBeNull();
     expect(await replyToAssistRequest(f.device, f.principal, f.id, {
       body: 'Follow-up', clientNonce: randomUUID(), attachmentIds: [],
     }, f.inHelper)).toBeNull();
-    const visible = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, head.id));
+    const visible = await getAssistRequestThread(f.device, f.principal, head.id, undefined, f.inHelper);
     expect(visible?.messages.map(m => m.id)).toEqual([head.id]);
   });
 
@@ -561,7 +615,7 @@ describe('Assist conversation history', () => {
   it('keeps the description and newest messages within a 500-message thread', async () => {
     const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
     const f = await activeRequest();
-    const view = (since?: string) => f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id, since));
+    const view = (since?: string) => getAssistRequestThread(f.device, f.principal, f.id, since, f.inHelper);
     await getTestDb().execute(sql`INSERT INTO ticket_comments(ticket_id, content, created_at)
       SELECT ${f.ticketId}, 'Reply ' || i, now() + i * interval '1 second' FROM generate_series(1, 499) i`);
     const full = await view();
@@ -590,7 +644,7 @@ describe('Assist conversation history', () => {
       { ...f.input, text: 'Another conversation', clientNonce: randomUUID() }, f.inHelper);
     await getTestDb().update(assistRequests).set({ foldedIntoRequestId: f.id }).where(eq(assistRequests.id, foreign!.request.id));
     const head = next && 'request' in next.body ? next.body.request.id : undefined;
-    const view = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.id));
+    const view = await getAssistRequestThread(f.device, f.principal, f.id, undefined, f.inHelper);
     expect(view?.request.id).toBe(head);
     expect(view?.messages.map(message => message.body)).toEqual([f.input.text, 'Second opening']);
   });
@@ -674,7 +728,7 @@ it('applies each request ownership column and the ticket org to folded thread me
       }
     });
   }
-  const thread = await withSystemDbAccessContext(() => getAssistRequestThread(f.device, f.principal, f.id));
+  const thread = await getAssistRequestThread(f.device, f.principal, f.id, undefined, withSystemDbAccessContext);
   expect(thread?.messages.map(m => m.id).sort()).toEqual(positive.sort());
 });
 
@@ -715,7 +769,7 @@ describe('staff activity on a continued ticket', () => {
     await withDbAccessContext({ ...f.ctx, userId: f.staff.userId }, () =>
       addTicketComment(f.ticketId, { isPublic: true, content }, f.staff));
     const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
-    const head = await f.inHelper(() => getAssistRequestThread(f.device, f.principal, f.continuation.id));
+    const head = await getAssistRequestThread(f.device, f.principal, f.continuation.id, undefined, f.inHelper);
     expect(head?.messages).toContainEqual(expect.objectContaining({ from: 'staff', body: content }));
     expect(head?.request).toMatchObject({ id: f.continuation.id, unread: false });
     expect(await foldedSeq()).toBe(before);

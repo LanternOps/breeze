@@ -97,6 +97,8 @@ type DeviceGroup = {
   parentId: string | null;
   ownerScope: 'organization' | 'partner';
   evaluation: GroupEvaluation | null;
+  /** The signed-in person created the group; false for an API key, a group with no creator, and a redacted group. */
+  createdByMe: boolean;
   deviceCount: number;
   createdAt: string;
   updatedAt: string;
@@ -335,8 +337,26 @@ async function getDeviceCountForGroup(groupId: string, auth?: AuthContext): Prom
   return Number(result?.count ?? 0);
 }
 
+/**
+ * True when the signed-in person created this group (#13184 W3b, the Devices
+ * list "Created by me" section). Only an interactive session counts: an API
+ * key carries its minter's user id, and a key is not that person. The creator's
+ * id itself is never returned.
+ */
+function isCreatedByCaller(
+  group: typeof deviceGroups.$inferSelect,
+  viewer: Pick<AuthContext, 'principal' | 'user'>,
+  redact: boolean,
+): boolean {
+  if (redact || !group.createdBy) return false;
+  // Same rule as isInteractiveUserSession; written here because the route
+  // tests mock the auth module whole.
+  return viewer.principal?.kind === 'user_session' && viewer.user?.id === group.createdBy;
+}
+
 function mapGroupRow(
   group: typeof deviceGroups.$inferSelect,
+  viewer: Pick<AuthContext, 'principal' | 'user'>,
   deviceCount: number,
   redact: boolean,
   deviceIds?: string[],
@@ -356,6 +376,7 @@ function mapGroupRow(
     parentId: group.parentId,
     ownerScope: group.orgId === null ? 'partner' : 'organization',
     evaluation: redact ? null : groupEvaluationState(group),
+    createdByMe: isCreatedByCaller(group, viewer, redact),
     deviceCount,
     createdAt: group.createdAt.toISOString(),
     updatedAt: group.updatedAt.toISOString(),
@@ -560,6 +581,7 @@ groupRoutes.get(
     const data = results.map((group) =>
       mapGroupRow(
         group,
+        auth,
         countMap.get(group.id) ?? 0,
         redactPartnerGroup(group, auth),
         membershipMap?.get(group.id),
@@ -627,6 +649,7 @@ groupRoutes.get(
     return c.json({
       data: mapGroupRow(
         group,
+        auth,
         deviceCount,
         redactPartnerGroup(group, auth),
         undefined,
@@ -667,7 +690,7 @@ groupRoutes.post(
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const group = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.create', resourceType: 'device_group', resourceId: group.id, resourceName: group.name });
-      return c.json({ data: mapGroupRow(group, 0, false) }, 201);
+      return c.json({ data: mapGroupRow(group, auth, 0, false) }, 201);
     }
     const perms = c.get('permissions') as UserPermissions | undefined;
 
@@ -767,7 +790,7 @@ groupRoutes.post(
 
     // Membership was materialized before responding (dynamic groups are
     // evaluated in this request), so the 201 carries a count the caller can trust.
-    return c.json({ data: mapGroupRow(group, saved.deviceCount, redactPartnerGroup(group, auth)) }, 201);
+    return c.json({ data: mapGroupRow(group, auth, saved.deviceCount, redactPartnerGroup(group, auth)) }, 201);
   }
 );
 
@@ -804,7 +827,7 @@ groupRoutes.patch(
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const updated = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.update', resourceType: 'device_group', resourceId: id, resourceName: updated.name, details: { changedFields: Object.keys(payload) } });
-      return c.json({ data: mapGroupRow(updated, await getDeviceCountForGroup(id, auth), false) });
+      return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false) });
     }
 
     const perms = c.get('permissions') as UserPermissions | undefined;
@@ -855,7 +878,7 @@ groupRoutes.patch(
       }
     });
 
-    return c.json({ data: mapGroupRow(updated, saved.deviceCount, redactPartnerGroup(updated, auth)) });
+    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth)) });
   }
 );
 
@@ -978,7 +1001,7 @@ groupRoutes.delete(
       details: { peripheralReconciliationFailed },
     });
 
-    return c.json({ data: mapGroupRow(group, 0, redactPartnerGroup(group, auth)) });
+    return c.json({ data: mapGroupRow(group, auth, 0, redactPartnerGroup(group, auth)) });
   }
 );
 

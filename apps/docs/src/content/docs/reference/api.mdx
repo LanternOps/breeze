@@ -447,11 +447,13 @@ correlation endpoints remain active.
 | `GET` | `/scripts/executions/:id` | Get execution details |
 | `POST` | `/scripts/executions/:id/cancel` | Cancel execution |
 
-`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`.
+`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. Unreleased: for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
 
 | Status | Code | Meaning |
 |---|---|---|
-| `404` | `GROUP_NOT_FOUND` | A group does not exist or is not accessible (one message for both). `groupIds` lists them. |
+| `403` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | A partner user without access to all organizations named their partner's group. |
+| `400` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | An organization user or system scope named a partner-wide group. |
+| `404` | `GROUP_NOT_FOUND` | A group does not exist or is not accessible (one message for both, including another partner's group). `groupIds` lists them. |
 | `400` | `NO_TARGETS` | Every group was refused as an execution target, or the groups have no members. |
 | `400` | `TOO_MANY_TARGETS` | The groups resolve to more than 500 devices. Includes `count` and `perGroupCounts`; nothing is dispatched. |
 
@@ -1335,11 +1337,15 @@ Core ticket CRUD follows the standard REST pattern under `/tickets`; the endpoin
 |---|---|---|
 | `GET` | `/tickets?deleted=only` | List soft-deleted tickets (the Archived queue). Requires `tickets:manage`. |
 | `GET` | `/tickets?ticketType=incident,problem` | Filter the list by ticket type (`incident`, `service_request`, `problem`, `change`; one to four, comma-separated). Combines with the other list filters. Create and `PATCH` accept `ticketType`; an invalid value returns `400`. |
+| `GET` | `/tickets?wantsPerson=true` | Only tickets whose Breeze Assist request asked for a person; `false` lists every other ticket, tickets with no request included. Combines with the other list filters. |
+| `GET` | `/tickets`, `/tickets/:id` | Each ticket carries `assist`: `null`, or for a request sent from Breeze Assist `{ entryPoint, wantsPerson, blocking, ownerDisplayName, deviceHostname, contactHint, hasConversation }`, where `entryPoint` is `form` or `chat`. `deviceHostname` is `null` when your site and device access does not cover the computer it was sent from. The detail also carries `continuedAs`: `null`, or `{ ticketId, ticketNumber }` of the ticket where the person's conversation continues, when you can open it. Additive fields. |
+| `GET` | `/tickets/:id/assist-conversation` | The assistant conversation behind a request sent from the assistant, read-only: what the person typed and the assistant's written answers, oldest first, up to when the request was sent, at most the newest 500 messages (`truncated`, `shortened` flags). Requires `tickets:read` and access to the computer's site. Each read is written to the audit log first; `503` when that write fails. `404` when there is no conversation to show. |
 | `GET` | `/tickets/:id/links` | List the ticket's related-ticket links. Requires `tickets:read`. Counterparts outside your site scope are left out; deleted counterparts are flagged. |
 | `POST` | `/tickets/:id/links` | Link two tickets in the same organization: `{ targetTicketId \| targetTicketNumber, linkType }`, where `linkType` is `related`, `caused_by`, `resolves` or `duplicate_of`. Requires `tickets:write`. Refusals: `422` for a self or cross-organization link, `409` for an existing link, a `caused_by`/`resolves` cycle (`LINK_CYCLE`), a duplicate rule (`SOURCE_ALREADY_DUPLICATE`, `SOURCE_HAS_DUPLICATES`, `DUPLICATE_TARGET_IS_DUPLICATE`) or the 50-link cap (`LINK_LIMIT`). |
 | `DELETE` | `/tickets/:id/links/:linkId` | Remove a link. Requires `tickets:write`. |
 | `DELETE` | `/tickets/:id` | Soft-delete a ticket. Requires `tickets:manage`. Reversible; by-id operations on a deleted ticket return `404`. |
 | `POST` | `/tickets/:id/restore` | Restore a soft-deleted ticket. Requires `tickets:manage`. |
+| `GET` | `/tickets/:id/merge-preview`, `POST /tickets/:id/merge` | A merge involving a Breeze Assist request is refused with `MERGE_ASSIST_OWNER_MISMATCH` unless both tickets are requests from the same person on the same computer, sent since the computer was last enrolled or moved, and with `MERGE_ASSIST_REPLY_NONCE_CONFLICT` when both hold the same reply. |
 | `POST` | `/tickets/bulk` | Bulk `assign` / status change / `delete` across up to 100 ticket IDs. The `delete` action requires `tickets:manage`; `assign` and status changes require `tickets:write`. Returns per-ticket `updated`/`skipped`/`failed` counts. |
 | `POST` | `/tickets/:id/attachments` | Upload one file (`multipart/form-data`, field `file`) and get back a **pending** attachment. Requires `tickets:write`. |
 | `GET` | `/tickets/:id/attachments/:attachmentId/content` | Stream an attachment's bytes. Requires `tickets:read`. |

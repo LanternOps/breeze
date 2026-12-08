@@ -1,4 +1,7 @@
-import { useT } from '../i18n/uiContext';
+import { formatRelativeTime } from '../i18n/relativeTime';
+import { useT, useUiContext } from '../i18n/uiContext';
+import { useRequestsStore, type RequestSummary } from '../requests/requestsStore';
+import { stateLabelKey } from '../requests/stateLabel';
 import { useCapabilities } from '../shell/capabilities';
 import { usePartnerName } from '../shell/identity';
 import { useShellNav } from '../shell/nav';
@@ -20,6 +23,25 @@ export function HomeTab() {
   const { go } = useShellNav();
   const partner = usePartnerName();
   const welcome = useWelcome();
+  const { locale } = useUiContext();
+  const requests = useRequestsStore((s) => s.requests);
+  const showRequests = useRequestsStore((s) => s.show);
+  const active = requests?.filter((r) => r.state !== 'done').length ?? 0;
+  const latest: RequestSummary | undefined = requests?.[0];
+  // The latest line names a person only for a reply from the provider's
+  // side (`lastReplyBy`); an unread change with no such reply shows the
+  // state and the unread mark.
+  const latestLine = latest ? `${latest.subject} · ${latestStatus(latest)}` : undefined;
+  function latestStatus(r: RequestSummary): string {
+    if (r.unread && r.lastReplyBy) {
+      return t('home.tile.requestReplied', {
+        name: r.lastReplyBy,
+        time: formatRelativeTime(r.lastReplyAt || r.lastActivityAt, locale),
+      });
+    }
+    const state = t(stateLabelKey(r.state));
+    return r.unread ? `${state} · ${t('requests.list.unread')}` : state;
+  }
 
   return (
     <div className="ws-home" data-testid="home-tab">
@@ -40,9 +62,20 @@ export function HomeTab() {
                 icon={TileIcons.request}
                 title={partner ? t('home.tile.request', { partnerName: partner }) : t('home.tile.requestGeneric')}
                 hint={t('home.tile.requestHint')}
-                onPress={() => go('requests')}
+                onPress={() => {
+                  showRequests({ kind: 'form' });
+                  go('requests');
+                }}
               />
-              <ActionTile icon={TileIcons.list} title={t('home.tile.myRequests')} onPress={() => go('requests')} />
+              <ActionTile
+                icon={TileIcons.list}
+                title={active > 0 ? t('home.tile.myRequestsCount', { count: active }) : t('home.tile.myRequests')}
+                hint={latestLine}
+                onPress={() => {
+                  showRequests({ kind: 'list' });
+                  go('requests');
+                }}
+              />
             </>
           )}
         </div>

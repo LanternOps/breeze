@@ -101,6 +101,8 @@ const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in 
 
 interface CapabilitiesState {
   server: ServerCapabilities | null;
+  /** A refresh has finished at least once in this window (answered or failed). */
+  answered: boolean;
   local: LocalAssistConfig | null;
   refresh: () => Promise<void>;
   loadLocal: () => Promise<void>;
@@ -111,15 +113,10 @@ let refreshing: Promise<void> | null = null;
 
 export const useCapabilitiesStore = create<CapabilitiesState>((set) => ({
   server: readCache(),
+  answered: false,
   local: null,
 
-  refresh: () => {
-    if (refreshing) return refreshing;
-    refreshing = fetchServerCapabilities(set).finally(() => {
-      refreshing = null;
-    });
-    return refreshing;
-  },
+  refresh: () => refreshServer(),
 
   loadLocal: async () => {
     if (!inTauri()) return;
@@ -130,6 +127,16 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set) => ({
     }
   },
 }));
+
+/** One refresh at a time; `answered` once it has finished, either way. */
+function refreshServer(): Promise<void> {
+  if (refreshing) return refreshing;
+  refreshing = fetchServerCapabilities(useCapabilitiesStore.setState).finally(() => {
+    refreshing = null;
+    useCapabilitiesStore.setState({ answered: true });
+  });
+  return refreshing;
+}
 
 async function fetchServerCapabilities(set: (partial: Partial<CapabilitiesState>) => void): Promise<void> {
   const config = useChatStore.getState().agentConfig;
@@ -197,6 +204,29 @@ export function startCapabilitiesRefresh({ random = Math.random }: { random?: ()
   };
 }
 
+/** How long an action that depends on the capabilities waits for the first answer. */
+export const CAPABILITIES_WAIT_MS = 5_000;
+
+/**
+ * Resolves once a refresh has finished in this window, or after `ms`
+ * (an unreachable server must not hold the action back: it then uses what
+ * is known).
+ */
+export function waitForCapabilities(ms: number = CAPABILITIES_WAIT_MS): Promise<void> {
+  if (useCapabilitiesStore.getState().answered) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      stop();
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    const stop = useCapabilitiesStore.subscribe((state) => {
+      if (state.answered) done();
+    });
+  });
+}
+
 /** Test seam: forget what is known (and the stored answer, unless `keepStorage`). */
 export function resetCapabilitiesForTests({ keepStorage = false }: { keepStorage?: boolean } = {}): void {
   if (!keepStorage) {
@@ -206,5 +236,11 @@ export function resetCapabilitiesForTests({ keepStorage = false }: { keepStorage
       /* storage unavailable */
     }
   }
-  useCapabilitiesStore.setState({ server: readCache(), local: null });
+  refreshing = null;
+  useCapabilitiesStore.setState({
+    server: readCache(),
+    local: null,
+    answered: false,
+    refresh: () => refreshServer(),
+  });
 }

@@ -120,7 +120,28 @@ After the merge:
 
 A merge cannot be undone. It is refused when the tickets belong to different organizations (move one first), when either ticket has a customer approval request or a budget, when either is tied to a service deliverable or an open migration import, when one is planned work and the other a support ticket, or when the duplicate has AI actions waiting for approval. The preview names the reason before you confirm.
 
+A request sent from Breeze Assist merges only with another request from the same person on the same computer, sent since the computer was last enrolled or moved (see [Requests sent from Breeze Assist](#requests-sent-from-breeze-assist)).
+
 Merging needs ticket edit permission and access to both tickets' sites and devices. The AI assistant can preview and perform a merge through its ticket tool, under the same rules and with approval.
+
+### Requests sent from Breeze Assist
+
+A person can send a request from Breeze Assist on their computer. The ticket's source is **Breeze Assist**, its device is the computer it came from, and it starts at High priority when they said the problem is stopping them from working. A person sends one from the request form, or from the assistant, which can suggest a request that the person then sends (see [Breeze Assist: Requests](/agents/helper/#requests) for what the person sees and what requests need on the server and the device).
+
+- **The requester line.** Under the requester's name the ticket reads, for example, "OS account dlopez on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact." The Breeze agent on that computer confirmed which signed-in account sent the request. It is the computer's account name, not a contact in Breeze.
+- **Setting the contact.** Pick the contact by hand with the requester editor, as for any ticket. Once a contact is set, "Not linked to a contact" goes away.
+- **Best way to reach them.** If the person typed how to reach them, it appears below the requester line as "Best way to reach them: …". Breeze shows it as typed and does not send anything to it.
+- **Flags.** "Stopping their work" shows below the requester line when the person chose it. "Wants a person" shows on the ticket's queue row and in its header, and the **Wants a person** filter in the queue lists only those tickets.
+- **The assistant conversation.** When the person sent the request from a conversation with the assistant, the requester line offers **View the assistant conversation**. It opens a read-only panel with what the person typed and the assistant's written answers, oldest first, as plain text, up to the moment the request was sent. Tool activity and other internal steps are not shown. Anyone who can open the ticket and has access to the computer's site can open the conversation; the link appears only for them. The panel shows the most recent 500 messages, and a very long message is shortened. Each opening is recorded in the audit log as "Opened the assistant conversation" before the conversation is shown. After a merge or a continued request, the conversation is available from the ticket that carries the request forward: the panel says which ticket it was started on, and lists the request's other conversations under **Other conversations on this request**, each of which opens in the same panel.
+- **Replies.** Public replies appear in the person's Breeze Assist thread, with your public name, and the person is notified that you replied (the notification carries no ticket text). Internal notes do not appear.
+- **Screenshots.** A picture the person attached is with the ticket's attachments, on the comment it came with. Pictures attached to your internal notes are not shown to the person.
+- **Join live.** When you join an open Assist request, the person sees that a technician is present, along with your public name when available. If another technician joins, they take over and you see that you’re no longer live. Choose **Leave** to clear your presence, or close the view and it expires within 45 seconds. Public replies stay in the thread.
+- **A continued conversation.** When the person replies to a closed request, Breeze opens a new ticket for the reply. The closed ticket then shows "This conversation continues on ticket T-…" at the top of its conversation, with a link to the new ticket. Reply there. A merged request shows the same notice when its conversation has moved on to a ticket other than the one it was merged into.
+- **Merging.** A request sent from Breeze Assist merges only with another request from the same person on the same computer, sent since the computer was last enrolled or moved. Merging it with an ordinary ticket, or with a request from another person or computer, is refused in the merge preview. Two requests that received the same reply cannot be merged either; ask the person to send the reply again, or keep the tickets separate.
+
+#### Join live
+
+On an open request from Breeze Assist, the composer offers **Join live** to anyone who can edit the ticket. While you are joined, the person sees in Breeze Assist that you are here now, the conversation refreshes every few seconds, and the button reads **Leave**. Your public replies appear in their Breeze Assist thread right away; internal notes stay internal. You leave when you click **Leave**, open another ticket or close the page, and also after the tab has been in the background for about half a minute. Breeze Assist may still show you for up to a minute after you leave. When another technician joins the same request, they take over and you are no longer live. Joining does not add anything to the ticket: no comment, no activity entry.
 
 ### Deleting and Restoring Tickets
 

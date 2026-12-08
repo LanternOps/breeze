@@ -379,6 +379,8 @@ type SecurityCapabilities struct {
 	// can hold one (principal_tokens.go). Runtime, not compiled: it is 1 only
 	// with an Assist build at or above minPrincipalCapableAssistVersion.
 	AssistPrincipalProtocolVersion int `json:"assistPrincipalProtocolVersion"`
+	// AssistRevisionsProtocolVersion advertises owner-scoped revision delivery.
+	AssistRevisionsProtocolVersion int `json:"assistRevisionsProtocolVersion,omitempty"`
 }
 
 type PamReconciliationStatus struct {
@@ -447,7 +449,8 @@ type HeartbeatResponse struct {
 	// AssistIdentity (#13240 W04) says whether this device may mint
 	// per-person Assist credentials now; absent = do not mint. Sent only to
 	// an agent claiming assistPrincipalProtocolVersion 1.
-	AssistIdentity *AssistIdentityDirective `json:"assistIdentity,omitempty"`
+	AssistIdentity  *AssistIdentityDirective `json:"assistIdentity,omitempty"`
+	AssistRevisions json.RawMessage          `json:"assistRevisions,omitempty"`
 }
 
 type HelperSettings struct {
@@ -6067,9 +6070,12 @@ func (h *Heartbeat) postHeartbeat(baseURL string, payload *HeartbeatPayload) boo
 func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (*HeartbeatResponse, bool) {
 	payload.ServerURL = baseURL
 	// A backup probe may reuse a payload. Recheck the installed build on every POST.
-	payload.SecurityCapabilities.AssistPrincipalProtocolVersion = 0
+	caps := &payload.SecurityCapabilities
+	caps.AssistPrincipalProtocolVersion = 0
+	caps.AssistRevisionsProtocolVersion = 0
 	if h.principalTokens != nil && h.principalTokens.capable() {
-		payload.SecurityCapabilities.AssistPrincipalProtocolVersion = assistPrincipalProtocolCurrent
+		caps.AssistPrincipalProtocolVersion = assistPrincipalProtocolCurrent
+		caps.AssistRevisionsProtocolVersion = 1
 	}
 	// Fresh per POST: the backup probe reuses the primary's payload and must
 	// carry the episode the primary's failure just started (#8868).
@@ -6133,10 +6139,20 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		// Decommissioned / quarantined / tenant-inactive. Not counted by the
-		// auth monitor (unchanged), but it is still "running, rejected by the
-		// server", which a watchdog restart cannot fix (#2796).
+		// Decommissioned / quarantined / tenant-inactive. It is "running,
+		// rejected by the server", which a watchdog restart cannot fix (#2796).
 		h.noteAuthRejectedLiveness()
+		// #12714: a removed device whose uninstall drain is over gets this
+		// refusal on every request, for good, unless it is restored. Count it
+		// like a 401 so the shared auth monitor backs the agent off (to one
+		// request per 30 minutes) instead of letting it call at full cadence
+		// forever; a restore heals on the next backoff-gated retry. Other 403s
+		// stay uncounted, as before.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, decommissionedRefusalMaxBody))
+		if isDecommissionedRefusal(body) && h.authMon != nil {
+			log.Warn("heartbeat refused: device has been decommissioned", "server", baseURL)
+			h.authMon.RecordAuthFailure()
+		}
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -6370,6 +6386,7 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 	h.applyPromptIdentity(response)
 	h.applyPromptHostSettings(response)
 	h.applyAssistIdentity(response)
+	h.principalTokens.applyAssistRevisions(response.AssistRevisions)
 	h.ackNetworkContext(response.NetworkContextReceipt)
 	// Bare-metal recovery W04a: only clear the marker once the server has
 	// actually acked it — a failed/lost beat must resend it next time.

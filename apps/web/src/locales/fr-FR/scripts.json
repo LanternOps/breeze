@@ -213,8 +213,8 @@
     "empty": {
       "noActions": "Aucune action définie. Cliquez sur \"Ajouter une action\" pour en créer une."
     },
-    "partnerGroupsNote": "Les automatisations à l'échelle du partenaire ne peuvent pas cibler des groupes d'appareils ou des appareils précis, car chacun appartient à une seule organisation. Utilisez Tous les appareils ou un filtre avancé.",
-    "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des groupes d'appareils ou des appareils précis, ce qui n'est pas pris en charge. Remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer."
+    "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des appareils précis ou des groupes d'appareils d'une organisation, ce qui n'est pas pris en charge. Retirez-les ou remplacez la cible par Tous les appareils, les groupes d'appareils du partenaire ou un filtre avancé avant d'enregistrer.",
+    "groupsTargetEmpty": "Sélectionnez au moins un groupe d'appareils ou remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer."
   },
   "automationList": {
     "elevated": "Privilèges élevés",
@@ -763,7 +763,9 @@
         "tooManyTargets": "Ces groupes représentent {{count}} appareils, au-delà de la limite de {{max}} par exécution. Désélectionnez un groupe ou scindez l'exécution.",
         "perGroup": "Appareils par groupe : {{groups}}.",
         "groupNotFound": "{{count}} groupe(s) sélectionné(s) n'existent plus ou ne sont pas accessibles. Rechargez la liste et réessayez.",
-        "noTargets": "Les groupes sélectionnés ne contiennent aucun appareil que cette exécution puisse cibler ; rien n'a été exécuté."
+        "noTargets": "Les groupes sélectionnés ne contiennent aucun appareil que cette exécution puisse cibler ; rien n'a été exécuté.",
+        "partnerGroupNeedsAllOrgs": "Pour exécuter un script sur un groupe d'appareils à l'échelle du partenaire, vous devez avoir accès à toutes les organisations du partenaire.",
+        "partnerGroupNotForThisRun": "Les groupes d'appareils à l'échelle du partenaire ne peuvent pas être utilisés pour cette exécution."
       }
     }
   },

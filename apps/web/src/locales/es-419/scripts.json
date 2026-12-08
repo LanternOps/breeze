@@ -213,8 +213,8 @@
     "empty": {
       "noActions": "No hay acciones definidas. Haga clic en \"Agregar acción\" para crear una."
     },
-    "partnerGroupsNote": "Las automatizaciones de todo el socio no pueden apuntar a grupos de dispositivos ni a dispositivos específicos, porque cada uno pertenece a una sola organización. Use Todos los dispositivos o un filtro avanzado.",
-    "partnerTargetBlocked": "Esta automatización de todo el socio apunta a grupos de dispositivos o dispositivos específicos, lo cual no es compatible. Cambie el destino a Todos los dispositivos o a un filtro avanzado antes de guardar."
+    "partnerTargetBlocked": "Esta automatización de todo el socio apunta a dispositivos específicos o a grupos de dispositivos de una organización, lo cual no es compatible. Quítelos o cambie el destino a Todos los dispositivos, a los grupos de dispositivos del socio o a un filtro avanzado antes de guardar.",
+    "groupsTargetEmpty": "Seleccione al menos un grupo de dispositivos o cambie el destino a Todos los dispositivos o a un filtro avanzado antes de guardar."
   },
   "automationList": {
     "elevated": "Privilegios elevados",
@@ -763,7 +763,9 @@
         "tooManyTargets": "Estos grupos equivalen a {{count}} dispositivos, por encima del límite de {{max}} por ejecución. Quite un grupo o divida la ejecución.",
         "perGroup": "Dispositivos por grupo: {{groups}}.",
         "groupNotFound": "{{count}} grupo(s) seleccionado(s) ya no existen o no son accesibles. Vuelva a cargar la lista e inténtelo de nuevo.",
-        "noTargets": "Los grupos seleccionados no contienen dispositivos a los que esta ejecución pueda dirigirse; no se ejecutó nada."
+        "noTargets": "Los grupos seleccionados no contienen dispositivos a los que esta ejecución pueda dirigirse; no se ejecutó nada.",
+        "partnerGroupNeedsAllOrgs": "Para ejecutar un script en un grupo de dispositivos de todo el socio necesita acceso a todas las organizaciones del socio.",
+        "partnerGroupNotForThisRun": "Los grupos de dispositivos de todo el socio no se pueden usar en esta ejecución."
       }
     }
   },

@@ -383,6 +383,10 @@
   },
   "deploy": {
     "title": "Monitor bereitstellen",
+    "monitor": "Bereitzustellender Monitor",
+    "selectMonitor": "Wählen Sie einen Monitor aus",
+    "noMonitorsForPartnerGroup": "Kein Monitor kann diese Gruppe überwachen. Eine partnerweite Gruppe nimmt nur partnerweite Monitore an, und es gibt keine.",
+    "noMonitorsForOrganizationGroup": "Kein Monitor kann diese Gruppe überwachen. Eine Organisationsgruppe nimmt nur Monitore dieser Organisation und partnerweite Monitore an, und es gibt keine.",
     "existingPolicy": "An eine vorhandene Konfigurationsrichtlinie anhängen",
     "newPolicy": "Richtlinie erstellen für",
     "levels": {
@@ -403,7 +407,8 @@
       "loadGroups": "Gerätegruppen konnten nicht geladen werden.",
       "attach": "Monitor konnte nicht angehängt werden",
       "detach": "Monitor konnte nicht gelöst werden",
-      "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie."
+      "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
+      "loadMonitors": "Monitore konnten nicht geladen werden."
     },
     "partnerWideGroups": "Alle Org. (partnerweit)",
     "organizationGroups": "Organisationsgruppen"

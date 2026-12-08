@@ -96,7 +96,8 @@
     "checklistTitle": "Checklist: {{done}} of {{total}} steps done",
     "merged": "Merged",
     "ageTitle": "Opened {{created}} · Updated {{updated}}",
-    "imported": "Imported"
+    "imported": "Imported",
+    "wantsPerson": "Wants a person"
   },
   "ticketArchivedList": {
     "emptyTitle": "No archived tickets.",
@@ -562,6 +563,8 @@
         "MERGE_IMPORT_WINDOW": "A ticket in an open import window cannot be merged.",
         "MERGE_APPROVAL_STATE": "Tickets with approval requests or a budget cannot be merged.",
         "MERGE_WORK_KIND_MISMATCH": "Support and project work cannot be merged together.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "These two requests cannot be merged because the same reply was sent to both. Ask the requester to send it again, or keep them separate.",
         "MERGE_PENDING_INTENTS": "This ticket has pending AI actions. Wait for them to finish or cancel them.",
         "ORG_MERGING": "This organization is being merged. Try again later.",
         "MERGE_SCOPE_DENIED": "You do not have access to a device or site on one of these tickets."
@@ -736,7 +739,38 @@
       "message": "This hides the ticket from all queues. An admin can restore it from the Archived queue.",
       "confirm": "Delete ticket"
     },
-    "typeLabel": "Ticket type"
+    "typeLabel": "Ticket type",
+    "continuedNotice": {
+      "text": "This conversation continues on ticket {{number}}.",
+      "open": "Open {{number}}"
+    },
+    "assistLive": {
+      "join": "Join live",
+      "joining": "Joining…",
+      "leave": "Leave",
+      "status": "You are live with {{name}}. Your public replies appear in Assist right away.",
+      "statusUnnamed": "You are live. Your public replies appear in Assist right away.",
+      "internalNote": "Internal notes stay internal.",
+      "tookOver": "You took over from {{name}}.",
+      "anotherTechnician": "Another technician",
+      "joinFailed": "Could not join live",
+      "leaveFailed": "You have left. Assist may show you for up to a minute longer.",
+      "refused": {
+        "ticket_closed": "This ticket is closed, so it cannot be joined live.",
+        "not_assist_ticket": "This ticket has no open Assist request to join.",
+        "presence_unavailable": "Join live is not available right now. Try again in a moment."
+      },
+      "ended": {
+        "not_found": "You are no longer live: this ticket is no longer available to you.",
+        "forbidden": "You are no longer live: you can no longer reply on this ticket.",
+        "not_assist_ticket": "You are no longer live: this ticket is no longer linked to an Assist request.",
+        "ticket_closed": "You are no longer live: the ticket is closed.",
+        "unavailable": "You are no longer live: live presence is unavailable right now. Join again in a moment.",
+        "connection": "You are no longer live: the connection to Breeze was lost. Join again once it is back.",
+        "away": "You are no longer live because this tab was in the background for a while.",
+        "presence_taken": "{{name}} joined live. You are no longer live."
+      }
+    }
   },
   "billingOutcome": {
     "included": "Included",
@@ -956,6 +990,38 @@
         "hint": "Applies to new tickets from this contact.",
         "confirmed": "Contact confirmed",
         "failed": "The contact could not be confirmed."
+      },
+      "assist": {
+        "account": "OS account {{name}} on {{host}}, confirmed by the Breeze agent.",
+        "accountNoHost": "OS account {{name}}, confirmed by the Breeze agent.",
+        "accountNoName": "An OS account on {{host}}, confirmed by the Breeze agent.",
+        "accountUnknown": "An OS account, confirmed by the Breeze agent.",
+        "notLinked": "Not linked to a contact.",
+        "contactHint": "Best way to reach them: {{hint}}",
+        "blocking": "Stopping their work",
+        "conversation": {
+          "open": "View the assistant conversation",
+          "title": "Assistant conversation",
+          "provenance": "Written by the end user and the assistant on the device.",
+          "scope": "Shows the conversation up to when the request was sent.",
+          "loading": "Loading the conversation…",
+          "empty": "This conversation has no messages.",
+          "truncated": "Showing the most recent messages.",
+          "shortened": "Long messages are shortened.",
+          "notAvailable": "This conversation is not available.",
+          "failed": "The conversation could not be loaded.",
+          "roleUser": "End user",
+          "roleAssistant": "Assistant",
+          "fromTicket": "From ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "From an earlier ticket",
+          "relatedHeading": "Other conversations on this request",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "An earlier ticket",
+          "back": "Back to this ticket's conversation",
+          "showingRelated": "Showing the conversation on ticket {{number}}.",
+          "showingRelatedUnknown": "Showing the conversation on an earlier ticket.",
+          "showingHome": "Showing this ticket's conversation."
+        }
       }
     },
     "endpoint": {

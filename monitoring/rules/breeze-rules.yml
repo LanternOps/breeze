@@ -552,7 +552,7 @@ groups:
     rules:
       - alert: FailedLoginSpike
         expr: |
-          sum(increase(breeze_failed_logins_total{job=~"breeze-api.*"}[5m])) by (tenant) > 50
+          sum(increase(breeze_failed_logins_total{job=~"breeze-api.*",reason!="refresh_store_unavailable"}[5m])) by (tenant) > 50
         for: 5m
         labels:
           severity: warning

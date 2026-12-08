@@ -39,3 +39,19 @@ describe('buildHelperSystemPrompt — device capabilities vs client tools', () =
     expect(prompt).toContain('## Important Rules');
   });
 });
+
+it('the helper prompt names the partner and forbids claiming a request was sent', () => {
+  const prompt = buildHelperSystemPrompt({ ...BASE, partnerName: 'Example MSP', requestsAvailable: true });
+  for (const phrase of [
+    'Example MSP', 'propose_request', 'real attempt', 'asks for a person', 'wantsPerson',
+    'technician', "person’s language", 'passwords', 'keys', 'codes',
+  ]) expect(prompt).toContain(phrase);
+  expect(prompt).toMatch(/never (say|claim) (that )?a request (was sent or exists|exists or was sent)/i);
+});
+
+it('omits proposal instructions when requests are unavailable', () => {
+  const prompt = buildHelperSystemPrompt({ ...BASE, partnerName: 'Example MSP', requestsAvailable: false });
+  expect(prompt).toContain('Example MSP');
+  expect(prompt).not.toContain('propose_request');
+  expect(prompt).not.toContain('wantsPerson');
+});

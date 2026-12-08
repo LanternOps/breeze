@@ -103,7 +103,9 @@ func TestVolumeIdentitiesOfHandleRecordVolumeRoots(t *testing.T) {
 // the volume it is on, when that volume is reached through its volume root.
 func TestReadFileRefusesOtherNameAtVolumeRoot(t *testing.T) {
 	dir := t.TempDir()
-	secret := filepath.Join(dir, "vol", "ProgramData", "Breeze", "secrets.yaml")
+	// Either hard-link name can be returned for the open file on macOS.
+	// Both names must pass the path checks so the test exercises file identity.
+	secret := filepath.Join(dir, "vol", "records", "original.txt")
 	writeScanFixture(t, secret, "x")
 	link := filepath.Join(dir, "vol", "docs", "notes.txt")
 	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
@@ -121,8 +123,10 @@ func TestReadFileRefusesOtherNameAtVolumeRoot(t *testing.T) {
 
 	// Control: with no protected file recorded at that root, the link reads.
 	stubVolumeSources(t, root)
-	if result := ReadFile(map[string]any{"path": link}); result.Status == "failed" {
-		t.Fatalf("control: status=%s (%s), want the read to pass", result.Status, result.Error)
+	for _, path := range []string{secret, link} {
+		if result := ReadFile(map[string]any{"path": path}); result.Status == "failed" {
+			t.Fatalf("control: read %s: %s", path, result.Error)
+		}
 	}
 
 	stubVolumeSources(t, root, secret)

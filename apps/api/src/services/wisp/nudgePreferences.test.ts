@@ -103,13 +103,21 @@ describe('upsertNudgePrefs', () => {
 describe('bookkeeping (workers)', () => {
   it('markDigestSent / markBriefSent upsert the stamp in system context', async () => {
     const at = new Date('2026-10-24T08:00:00Z');
-    await markDigestSent(USER, PARTNER, at);
+    await markDigestSent(USER, PARTNER, at, 'fp');
     await markBriefSent(USER, PARTNER, at);
     expect(h.inSystemContext).toHaveBeenCalledTimes(2);
-    expect(h.inserts[0]!.values).toMatchObject({ userId: USER, partnerId: PARTNER, lastDigestAt: at });
-    expect(h.inserts[0]!.conflict!.set).toMatchObject({ lastDigestAt: at });
+    expect(h.inserts[0]!.values).toMatchObject({ userId: USER, partnerId: PARTNER, lastDigestAt: at, lastDigestFingerprint: 'fp' });
+    expect(h.inserts[0]!.conflict!.set).toMatchObject({ lastDigestAt: at, lastDigestFingerprint: 'fp' });
     expect(h.inserts[1]!.values).toMatchObject({ userId: USER, partnerId: PARTNER, lastBriefAt: at });
     expect(h.inserts[1]!.conflict!.set).toMatchObject({ lastBriefAt: at });
+  });
+
+  it('markDigestSent without a fingerprint keeps the stored one', async () => {
+    const at = new Date('2026-10-24T08:00:00Z');
+    await markDigestSent(USER, PARTNER, at);
+    expect(h.inserts[0]!.values).not.toHaveProperty('lastDigestFingerprint');
+    expect(h.inserts[0]!.conflict!.set).not.toHaveProperty('lastDigestFingerprint');
+    expect(h.inserts[0]!.conflict!.set).toMatchObject({ lastDigestAt: at });
   });
 
   it('loadNudgeBookkeeping maps stored rows; no ids → no query', async () => {

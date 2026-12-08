@@ -1397,7 +1397,9 @@
     "managedByPartner": "Managed by your service provider. Membership rules are not shown; you see the devices from your organization.",
     "partnerDynamicType": "Dynamic · All orgs",
     "partnerDeleteWarning": "This removes the group from every organization and deletes its policy assignments.",
-    "policyRefusedForGroup": "Nothing was applied. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Nothing was applied. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitor this group",
+    "moreActionsFor": "More actions for {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Failed to fetch hardware inventory",
@@ -1712,7 +1714,29 @@
     "thisDevice": "(this device)",
     "fillSuccess": "fill-success",
     "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online"
+    "online": "Online",
+    "addMember": {
+      "addGuest": "Add guest VM",
+      "addProfile": "Add boot profile",
+      "titleGuest": "Add guest VMs to this host",
+      "titleProfile": "Add boot profiles to this machine",
+      "descriptionGuest": "Pick devices in this organization that are not linked yet. Each one becomes a guest VM nested under the host server.",
+      "descriptionProfile": "Pick devices in this organization that are not linked yet. Each one becomes another boot profile of this machine.",
+      "remaining_one": "You can add {{count}} more device.",
+      "remaining_other": "You can add up to {{count}} more devices.",
+      "search": "Search devices",
+      "loading": "Loading devices…",
+      "loadFailed": "Could not load devices.",
+      "empty": "No unlinked devices found in this organization.",
+      "truncated": "Showing the first {{max}} matches. Search to narrow the list.",
+      "cancel": "Cancel",
+      "confirm_one": "Add {{count}} device",
+      "confirm_other": "Add {{count}} devices",
+      "groupFull": "This group already has the maximum of {{max}} devices.",
+      "added_one": "Added {{count}} device to the group.",
+      "added_other": "Added {{count}} devices to the group.",
+      "addFailed": "Could not add devices to this group"
+    }
   },
   "deviceList": {
     "diskUsage": "Disk Usage",
@@ -2961,6 +2985,19 @@
       "invalidRelay": "with invalid relay override",
       "policyNotReady": "blocked by their Wake-on-LAN policy (not ready)",
       "policyLookupFailed": "whose Wake-on-LAN policy could not be checked — retry"
+    },
+    "linkGroup": {
+      "spansGroups": "These devices are already in different link groups: {{names}}. Select devices from one group at most, or unlink one first.",
+      "alreadyMultiboot": "Already linked as multi-boot profiles: {{names}}. Unlink them first to use them in a VM host + guests group.",
+      "alreadyVmHost": "Already in a VM host + guests group: {{names}}. Unlink them first to link them as multi-boot profiles.",
+      "nothingToAdd": "Every selected device is already in this link group.",
+      "tooMany": "Add at most {{max}} devices to a link group at a time.",
+      "addFailed": "Could not add the devices to the link group",
+      "theHost": "the host server",
+      "guestsAdded_one": "Added {{count}} guest VM under {{host}}.",
+      "guestsAdded_other": "Added {{count}} guest VMs under {{host}}.",
+      "profilesAdded_one": "Added {{count}} boot profile to the linked group.",
+      "profilesAdded_other": "Added {{count}} boot profiles to the linked group."
     }
   },
   "filterAddDropdown": {
@@ -3896,27 +3933,6 @@
       "markFailedFailed": "Failed to mark the command failed"
     }
   },
-  "savedViewsMenu": {
-    "applyTitle": "Apply \"{{name}}\"",
-    "buildFilterFirst": "Build a filter first",
-    "defaultAppliedTitle": "Default view — applied on load",
-    "deleteTitle": "Delete \"{{name}}\"",
-    "empty": "No saved views yet. Build a filter, then save it as a view.",
-    "manageAll": "Manage all views",
-    "ownerOrgHint": "Views belong to one organization. Choose which one owns this view.",
-    "saveCurrent": "Save current as view…",
-    "saveCurrentTitle": "Save the current filter as a view",
-    "setDefaultTitle": "Set as default view",
-    "title": "Saved views",
-    "toasts": {
-      "deleteFailed": "Could not delete view",
-      "deleted": "Deleted view \"{{name}}\"",
-      "saveFailed": "Could not save view",
-      "saved": "Saved view \"{{name}}\""
-    },
-    "viewNamePlaceholder": "View name…",
-    "views": "Views"
-  },
   "scriptPickerModal": {
     "allCategories": "All Categories",
     "availableCount": "{{count}} script(s) available",
@@ -4332,7 +4348,15 @@
       "parkedAt": "Waiting since",
       "lastSeen": "Last seen"
     },
-    "selectionCap": "At most {{max}} devices can be assigned in one batch."
+    "selectionCap": "At most {{max}} devices can be assigned in one batch.",
+    "partnerRequired": "The holding area belongs to one partner. Choose an organization of that partner to see its waiting devices and deploy keys.",
+    "mfaRequired": {
+      "title": "Multi-factor sign-in required",
+      "setUp": "The holding area needs a session signed in with multi-factor authentication. <link>Set up MFA in your profile</link>, then sign in again.",
+      "signInAgain": "The holding area needs a session signed in with multi-factor authentication. Sign out and sign in again with your second factor.",
+      "sso": "The holding area needs a session signed in with multi-factor authentication. Your organization signs you in through an identity provider — ask your administrator to enable MFA trust for it, or enroll a factor in your profile settings.",
+      "action": "This action needs a session signed in with multi-factor authentication. Sign in again with your second factor, then try again."
+    }
   },
   "deployKeys": {
     "title": "Deploy keys",
@@ -5476,5 +5500,93 @@
       "device_not_found": "The device was not found, or you cannot review its TPM key."
     },
     "reviewNeedsAccess": "A partner user who can edit and delete devices can review it."
+  },
+  "deviceGroupForm": {
+    "description": "Description (optional)",
+    "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
+    "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
+    "notSavedTitle": "Not saved with the group",
+    "nameRequired": "Group name is required.",
+    "conditionRequired": "Add at least one filter condition to a dynamic group."
+  },
+  "groupEvaluation": {
+    "evaluated": "Evaluated {{time}}",
+    "pending": "Not evaluated yet · an evaluation is queued",
+    "pendingSince": "Evaluation queued · last evaluated {{time}}",
+    "evaluating": "Evaluating…",
+    "refresh": "Refresh",
+    "refreshFailed": "Could not refresh the group",
+    "stillQueued": "Still queued. Check back shortly.",
+    "retryAfter_one": "Refreshed less than a minute ago. Try again in {{count}} second.",
+    "retryAfter_other": "Refreshed less than a minute ago. Try again in {{count}} seconds."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} saved filter was not converted to a device group",
+    "title_other": "{{count}} saved filters were not converted to device groups",
+    "intro": "Saved filters are becoming device groups. These could not be converted. Open one in the editor to fix its rule and save it as a group, or download it.",
+    "openInEditor": "Open in editor",
+    "download": "Download JSON",
+    "loadFailed": "Could not load the saved filters that were not converted.",
+    "retry": "Retry",
+    "truncated": "More saved filters were not converted than are listed here. Pick an organization to narrow the list.",
+    "retryStateUnavailable": "Some saved filters that failed conversion may not be listed right now.",
+    "reasons": {
+      "invalid_json": "Its stored rule could not be read.",
+      "invalid_filter": "Its rule uses a field, comparison or value that device groups do not accept.",
+      "partner_group_reference": "Its rule refers to a partner-wide group, which an organization group cannot use.",
+      "cycle": "Its rule refers to groups that refer back to it.",
+      "id_conflict": "A device group with the same id already exists.",
+      "evaluation_failed": "It could not be evaluated yet; it is retried automatically.",
+      "classification_failed": "This saved filter could not be checked. Open it in the editor and save it again; if it still appears here, contact support.",
+      "unknown": "It could not be converted."
+    }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Groups",
+    "title": "Device groups",
+    "showing": "Showing",
+    "searchPlaceholder": "Search groups",
+    "createdByMe": "Created by me",
+    "all": "All",
+    "savedFilters": "Saved filters",
+    "empty": "No device groups yet. Build a filter, then save it as a group.",
+    "noMatches": "No groups match your search.",
+    "loadFailed": "Could not load device groups.",
+    "retry": "Retry",
+    "applyTitle": "Show the devices in \"{{name}}\"",
+    "applySavedFilterTitle": "Apply the saved filter \"{{name}}\"",
+    "editRuleTitle": "Edit the rule of \"{{name}}\" as a filter",
+    "setDefaultTitle": "Show this group when the Devices list opens",
+    "defaultSetTitle": "Shown when the Devices list opens. Select to stop.",
+    "manage": "Manage device groups",
+    "saveAsGroup": "Save as group…",
+    "saveAsGroupTitle": "Save the current filter as a device group",
+    "buildFilterFirst": "Build a filter first",
+    "listShowsGroup": "The list shows a group. To start a new group from it, edit the group's rule first.",
+    "notSaved": {
+      "search": "Search text",
+      "vpn": "VPN filter",
+      "deviceClass": "Device class",
+      "sort": "Sort order",
+      "columns": "Column choice",
+      "pageSize": "Page size"
+    },
+    "makePartnerWide": "Make partner-wide…",
+    "makePartnerWideTitle": "Create a group for all organizations with the same rule",
+    "makePartnerWideConfirmTitle": "Make \"{{name}}\" partner-wide?",
+    "makePartnerWideMessage": "This creates a new group for all organizations with the same rule. The organization group \"{{name}}\" stays as it is, and everything that uses it keeps using it.",
+    "makePartnerWideConfirm": "Create partner-wide group",
+    "partnerWideCreated": "Created the partner-wide group \"{{name}}\"",
+    "partnerWideFailed": "Could not create the partner-wide group",
+    "editingRule": "Editing the rule of \"{{name}}\"",
+    "ruleChanged": "The filter no longer matches the group's rule.",
+    "saveAsNewGroup": "Save as new group…",
+    "updateGroup": "Update group…",
+    "updateConfirmTitle": "Update the rule of \"{{name}}\"?",
+    "updateConfirmMessage": "The new rule applies everywhere this group is used. Every policy, automation and target that names the group will act on the devices the new rule matches.",
+    "updateConfirmStale": "Someone changed this group's rule after you started editing it. Updating replaces their change with your filter.",
+    "updateConfirm": "Update group",
+    "updated": "Updated the rule of \"{{name}}\"",
+    "updateFailed": "Could not update the group"
   }
 }

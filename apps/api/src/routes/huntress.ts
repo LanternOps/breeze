@@ -20,10 +20,7 @@ import {
 } from '../jobs/huntressSync';
 import { extractHuntressWebhookAccountId } from '../services/huntressClient';
 import { verifyHuntressWebhookRequest } from '../services/huntressWebhookSignature';
-import {
-  releaseHuntressWebhookMessage,
-  reserveHuntressWebhookMessage,
-} from '../services/huntressWebhookReplay';
+import { reserveHuntressWebhookMessage } from '../services/huntressWebhookReplay';
 import { getRedis } from '../services/redis';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { rateLimiter } from '../services/rate-limit';
@@ -340,17 +337,17 @@ huntressRoutes.post('/webhook', async (c) => {
   // verified webhook-id before ingesting. Redis unavailable -> 503 so Svix
   // retries, the same fail-closed choice as the Resend receiver.
   const redis = getRedis();
-  let reservationKey: string | null = null;
+  let releaseReservation: (() => Promise<void>) | undefined;
   if (signatureCheck.scheme === 'standard-webhooks') {
     const reservation = await reserveHuntressWebhookMessage(redis, integration.id, signatureCheck.messageId);
     if (reservation.status === 'unavailable') {
-      console.error(`[huntress] Webhook replay guard unavailable; asking Huntress to retry integration=${integration.id}`);
+      if (!redis) console.error(`[huntress] Webhook replay guard unavailable; asking Huntress to retry integration=${integration.id}`);
       return c.json({ error: 'Service Unavailable' }, 503);
     }
     if (reservation.status === 'duplicate') {
       return c.json({ accepted: true, duplicate: true, integrationId: integration.id });
     }
-    reservationKey = reservation.key;
+    releaseReservation = reservation.release;
   }
 
   try {
@@ -373,9 +370,7 @@ huntressRoutes.post('/webhook', async (c) => {
     captureException(error instanceof Error ? error : new Error(String(error)));
     // Ingest is upsert-based, so a retry is safe: release the reservation so
     // Huntress's retry is processed rather than answered as a duplicate.
-    if (redis && reservationKey) {
-      await releaseHuntressWebhookMessage(redis, reservationKey);
-    }
+    await releaseReservation?.();
     return c.json({ error: 'Webhook ingestion failed' }, 500);
   }
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AiStreamEvent } from '@breeze/shared/types/ai';
+import type { AiStreamEvent, AssistRequestProposalEvent } from '@breeze/shared/types/ai';
 import {
   ATTACH_REPLAY_MAX_BYTES,
   SCREENSHOT_REPLAY_PLACEHOLDER,
@@ -46,6 +46,47 @@ describe('SessionEventBus (#9427)', () => {
     const plain = bus.subscribe('p');
     bus.publish(delta('x'));
     expect(await drain(plain, 1)).toEqual([delta('x')]);
+  });
+
+  it('identifies a live helper subscriber through subscription changes', () => {
+    const bus = new SessionEventBus();
+    bus.subscribe('console');
+    bus.subscribeSequenced('attach');
+    expect(bus.hasHelperSubscriber()).toBe(false);
+    bus.subscribe('window', 'helper');
+    expect(bus.hasHelperSubscriber()).toBe(true);
+    bus.unsubscribe('window');
+    expect(bus.hasHelperSubscriber()).toBe(false);
+    bus.subscribe('window', 'helper');
+    bus.subscribe('window');
+    expect(bus.hasHelperSubscriber()).toBe(false);
+    bus.subscribe('window', 'helper');
+    bus.closeAll();
+    expect(bus.hasHelperSubscriber()).toBe(false);
+  });
+
+  it('ends the card delivery window when the turn publishes done', () => {
+    const bus = new SessionEventBus();
+    bus.subscribe('window', 'helper');
+    bus.publish({ type: 'done' });
+    expect(bus.hasHelperSubscriber()).toBe(false);
+  });
+
+  it('delivers an Assist proposal only to live subscribers', async () => {
+    const bus = new SessionEventBus();
+    const sub = bus.subscribe('helper', 'helper');
+    const consoleStream = bus.subscribe('console');
+    const attach = bus.subscribeSequenced('attach');
+    const proposal: AssistRequestProposalEvent = {
+      type: 'request_proposal', proposalId: '045f99a4-447c-471b-8615-bab68fb31775',
+      subject: 'Printer', summary: 'Printer is offline', wantsPerson: true,
+    };
+    bus.publish(proposal);
+    bus.publish({ type: 'done' });
+    expect(await drain(sub, 2)).toEqual([proposal, { type: 'done' }]);
+    expect(await drain(consoleStream, 1)).toEqual([{ type: 'done' }]);
+    expect(await drain(attach, 1)).toEqual([{ seq: 1, event: { type: 'done' } }]);
+    expect(bus.snapshot().replay).toEqual([{ type: 'done' }]);
   });
 
   it('snapshot() covers every event of the bus so far', () => {

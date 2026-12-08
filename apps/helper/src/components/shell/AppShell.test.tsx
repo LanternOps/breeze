@@ -56,9 +56,12 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ status: 50
 import { listen } from '@tauri-apps/api/event';
 import { resetWelcomeForTests } from '../../welcome/Welcome';
 import AppShell from './AppShell';
-import { resetCapabilitiesForTests } from '../../shell/capabilitiesStore';
+import { installDropGuard } from '../../shell/dropGuard';
+import { CAPABILITIES_WAIT_MS, resetCapabilitiesForTests, useCapabilitiesStore } from '../../shell/capabilitiesStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { resetRequestsForTests, useRequestsStore } from '../../requests/requestsStore';
+import { summary } from '../../requests/testFixtures';
 
 function setChatState(overrides: Record<string, unknown> = {}) {
   const state = {
@@ -149,7 +152,7 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const tab = (name: string) => screen.getByRole('tab', { name });
+const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
 const header = () => screen.getByTestId('shell-header');
 
 it('renders exactly one shell header, even with the Files panel embedded', () => {
@@ -228,7 +231,7 @@ describe('tray events', () => {
     expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
   });
 
-  it('show-assistant (tray "Send a request") opens the assistant tab', async () => {
+  it('show-assistant opens the assistant tab', async () => {
     render(<AppShell />);
     await act(async () => {});
     act(() => handlers.get('show-assistant')!());
@@ -242,6 +245,42 @@ describe('tray events', () => {
     act(() => handlers.get('show-welcome')!());
     expect(screen.getByTestId('welcome')).toBeInTheDocument();
     resetWelcomeForTests();
+  });
+
+  it('show-send-request (tray "Send a request") opens the form when requests are on and the assistant when off', async () => {
+    const { unmount } = render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-send-request')!());
+    expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+    unmount();
+
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-send-request')!());
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('request-form')).toBeInTheDocument();
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  it('show-requests (tray "My requests", a click on a reply notice) opens the Requests tab', async () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    expect(handlers.has('requests-unread-updated')).toBe(true);
+    act(() => handlers.get('show-requests')!());
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  it('does not follow the unread count while requests are off', async () => {
+    render(<AppShell />);
+    await act(async () => {});
+    expect(handlers.has('requests-unread-updated')).toBe(false);
   });
 
   it('show-notifications opens the notifications list', async () => {
@@ -386,24 +425,43 @@ describe('Request Support from the session pill', () => {
     window.history.replaceState(null, '', window.location.pathname);
   });
 
-  it('the request-support hash still opens the assistant with the report draft', () => {
+  it('the request-support hash still opens the assistant with the report draft', async () => {
     window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
     render(<AppShell />);
+    await act(async () => {});
     expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
     expect(box().value).toBe(`Problem with remote session ${SESSION}: `);
     expect(window.location.hash).toBe('');
   });
 
-  it("pre-fills the draft in the session prompt's locale", () => {
+  it('the request-support hash opens the form when requests are on and the assistant when off', async () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
     window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
     render(<AppShell />);
+    await act(async () => {});
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem mit der Remotesitzung ${SESSION}: `);
+    expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+    resetRequestsForTests();
+  });
+
+  it("pre-fills the draft in the session prompt's locale", async () => {
+    window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
+    render(<AppShell />);
+    await act(async () => {});
     expect(box().value).toBe(`Problem mit der Remotesitzung ${SESSION}: `);
   });
 
-  it('opens it when the hash arrives while the window is already up', () => {
+  it('opens it when the hash arrives while the window is already up', async () => {
     render(<AppShell />);
+    await act(async () => {});
     expect(screen.getByTestId('home-tab')).toBeInTheDocument();
-    act(() => {
+    await act(async () => {
       window.history.replaceState(null, '', `#request-support/pt-BR/${SESSION}`);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
@@ -412,7 +470,44 @@ describe('Request Support from the session pill', () => {
     expect(window.location.hash).toBe('');
   });
 
-  it('ignores any other hash, a malformed locale and a malformed session id', () => {
+  describe('on a cold start, before the server has answered', () => {
+    const hold = () => useCapabilitiesStore.setState({ refresh: () => new Promise<void>(() => {}) });
+    afterEach(() => {
+      vi.useRealTimers();
+      resetCapabilitiesForTests();
+      resetRequestsForTests();
+    });
+
+    it('the hash waits for the capabilities and opens the form when they say requests are on', async () => {
+      resetCapabilitiesForTests();
+      resetRequestsForTests();
+      hold();
+      window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+      render(<AppShell />);
+      await act(async () => {});
+      expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+      await act(async () =>
+        useCapabilitiesStore.setState({ server: { assistant: 'on', requests: 'on', firstTab: 'home' }, answered: true }),
+      );
+      expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem with remote session ${SESSION}: `);
+    });
+
+    it('with no answer it opens the assistant after a bounded wait, as today', async () => {
+      vi.useFakeTimers();
+      resetCapabilitiesForTests();
+      hold();
+      window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+      render(<AppShell />);
+      await act(async () => {});
+      expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(CAPABILITIES_WAIT_MS));
+      expect(tab('Assistant')).toHaveAttribute('aria-selected', 'true');
+      expect(box().value).toBe(`Problem with remote session ${SESSION}: `);
+    });
+  });
+
+  it('ignores any other hash, a malformed locale and a malformed session id', async () => {
     for (const hash of [
       '#request-support/en/bad<id>',
       `#request-support/EN/${SESSION}`,
@@ -421,6 +516,7 @@ describe('Request Support from the session pill', () => {
     ]) {
       window.history.replaceState(null, '', hash);
       const { unmount } = render(<AppShell />);
+      await act(async () => {});
       expect(screen.getByTestId('home-tab')).toBeInTheDocument();
       expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
       unmount();
@@ -464,6 +560,35 @@ describe('server capabilities', () => {
     expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
   });
 
+  it('the Requests tab appears when requests are on, with Home tiles in place of the contact card', () => {
+    seed({ assistant: 'on', requests: 'on', firstTab: 'home' });
+    render(<AppShell />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Home', 'Assistant', 'Requests', 'This computer']);
+    expect(screen.getByRole('button', { name: /My requests/ })).toBeInTheDocument();
+  });
+
+  it('the Requests tab badge counts requests with unread replies', async () => {
+    seed({ assistant: 'on', requests: 'on', firstTab: 'home' });
+    resetRequestsForTests();
+    useRequestsStore.setState({
+      requests: [
+        summary({ id: 'a', unread: true }),
+        summary({ id: 'b', unread: true, state: 'waiting' }),
+        summary({ id: 'c', unread: false }),
+      ],
+    });
+    render(<AppShell />);
+    await act(async () => {});
+    const requests = tab(/^Requests/);
+    expect(within(requests).getByTestId('tab-badge')).toHaveTextContent('2');
+    expect(requests).toHaveAccessibleName('Requests 2 requests with new replies');
+    act(() => useRequestsStore.setState({ requests: [summary({ id: 'a', unread: true })] }));
+    expect(tab(/^Requests/)).toHaveAccessibleName('Requests 1 request with a new reply');
+    act(() => useRequestsStore.setState({ requests: [summary({ id: 'a', unread: false })] }));
+    expect(within(tab(/^Requests/)).queryByTestId('tab-badge')).toBeNull();
+    resetRequestsForTests();
+  });
+
   it('paused keeps the tab and shows the unavailable line', () => {
     seed({ assistant: 'paused', requests: 'off', firstTab: 'home' });
     render(<AppShell />);
@@ -472,5 +597,86 @@ describe('server capabilities', () => {
     expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
     // Requests are off: no button to a tab that does not exist.
     expect(screen.queryByRole('button', { name: 'Send a request' })).toBeNull();
+  });
+});
+
+describe('drops never navigate the window', () => {
+  let removeGuard: () => void = () => {};
+  beforeEach(() => {
+    removeGuard = installDropGuard();
+  });
+  afterEach(() => {
+    removeGuard();
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
+  /** Drop `types` on `target` and say whether the page cancelled it. */
+  function dropOn(target: Element, types: string[], files: File[] = []): { over: boolean; drop: boolean } {
+    const fire = (type: 'dragover' | 'drop') => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types, files } });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let over = false;
+    let drop = false;
+    act(() => {
+      over = fire('dragover');
+      drop = fire('drop');
+    });
+    return { over, drop };
+  }
+
+  it.each([
+    ['a link', ['text/uri-list', 'text/plain'], [] as File[]],
+    ['text', ['text/plain'], [] as File[]],
+    ['a file', ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })]],
+  ])('%s dropped on the Assistant tab is cancelled', (_name, types, files) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    expect(dropOn(screen.getByRole('main'), types, files)).toEqual({ over: true, drop: true });
+  });
+
+  it.each([
+    ['a link', ['text/uri-list'], [] as File[]],
+    ['a file', ['Files'], [new File(['x'], 'shot.png', { type: 'image/png' })]],
+  ])('%s dropped on the Requests tab outside the picker is cancelled', (_name, types, files) => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'requests' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
+    render(<AppShell />);
+    expect(screen.getByTestId('requests-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('screenshot-picker')).toBeNull();
+    expect(dropOn(screen.getByTestId('requests-tab'), types, files)).toEqual({ over: true, drop: true });
+  });
+
+  it('text dragged into the chat composer is left to the browser; a file is cancelled', () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    fireEvent.click(tab('Assistant'));
+    const composer = within(screen.getByRole('main')).getByRole('textbox');
+    expect(dropOn(composer, ['text/plain'])).toEqual({ over: false, drop: false });
+    expect(dropOn(composer, ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })])).toEqual({ over: true, drop: true });
+  });
+
+  it('text dragged into the request text box is left to the browser; a file is cancelled', () => {
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'requests' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    resetRequestsForTests();
+    useRequestsStore.setState({ view: { kind: 'form' } });
+    render(<AppShell />);
+    const text = within(screen.getByTestId('request-form')).getAllByRole('textbox')[0]!;
+    expect(text.tagName).toBe('TEXTAREA');
+    expect(dropOn(text, ['text/plain'])).toEqual({ over: false, drop: false });
+    expect(dropOn(text, ['Files'], [new File(['x'], 'doc.pdf', { type: 'application/pdf' })])).toEqual({ over: true, drop: true });
+  });
+
+  it('a drop on the header is cancelled too', () => {
+    render(<AppShell />);
+    expect(dropOn(header(), ['text/uri-list'])).toEqual({ over: true, drop: true });
   });
 });

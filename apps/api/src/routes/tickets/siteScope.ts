@@ -116,7 +116,7 @@ export async function filterAlertsBySiteScope<T extends { deviceId: string | nul
  * callers (partner/system scope, or org users without a site restriction).
  * Exported for direct unit testing of the tri-state contract.
  */
-export function ticketSiteScopeCondition(auth: AuthContext): SQL | undefined {
+export function ticketSiteScopeCondition(auth: Pick<AuthContext, 'allowedSiteIds'>): SQL | undefined {
   const allowed = auth.allowedSiteIds;
   if (!allowed) return undefined;
   if (allowed.length === 0) return isNull(tickets.deviceId);
@@ -157,7 +157,7 @@ export function ticketListReachConditions(auth: AuthContext): SQL[] {
  * visible on both axes, as there. Shared by GET /tickets/:id/links and the
  * manage_tickets `list_links` action so the two cannot drift.
  */
-export function ticketCounterpartScopeCondition(auth: AuthContext): SQL | undefined {
+export function ticketCounterpartScopeCondition(auth: Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>): SQL | undefined {
   const site = ticketSiteScopeCondition(auth);
   const allowed = auth.allowedDeviceIds;
   if (!allowed) return site;

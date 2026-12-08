@@ -124,11 +124,19 @@ export async function deviceGroupIdsTakenByAnyOwner(ids: readonly string[]): Pro
   return new Set(rows.map((row) => row.id));
 }
 
+/**
+ * The one sentence every target surface answers with when it refuses a
+ * partner-wide group. It does not list the surfaces that accept them: that
+ * list grows (configuration policies, partner-wide automations, fleet-scope
+ * script runs) and a sentence that names it goes stale.
+ */
+export const PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE = 'Partner-wide device groups cannot be used as a target here';
+
 export function partnerGroupTargetRefusal(ids: string[]): {
   error: string; code: 'PARTNER_GROUP_TARGET_UNSUPPORTED'; groupIds: string[];
 } {
   return {
-    error: `Partner-wide device groups can only be targeted by partner configuration policies (${ids.join(', ')})`,
+    error: `${PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE} (${ids.join(', ')})`,
     code: ERROR_CODES.PARTNER_GROUP_TARGET_UNSUPPORTED,
     groupIds: ids,
   };

@@ -88,6 +88,7 @@ x-api-env: &api-env
   BREEZE_ADMISSION_WS_MAX_SETUPS: ${BREEZE_ADMISSION_WS_MAX_SETUPS:-}
   REDIS_HOST: redis
   REDIS_PORT: 6379
+  REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS-5000}
   REDIS_PASSWORD_FILE: /run/secrets/redis_password
   REMOTE_ACCESS_ADMISSION_MODE: ${REMOTE_ACCESS_ADMISSION_MODE:?Set REMOTE_ACCESS_ADMISSION_MODE to open or closed}
   REMOTE_WS_AUTH_MODE: ${REMOTE_WS_AUTH_MODE:?Set REMOTE_WS_AUTH_MODE to post_upgrade or pre_upgrade}
@@ -1111,6 +1112,10 @@ services:
       HOST: 0.0.0.0
       PORT: 4321
       PUBLIC_API_URL: https://${BREEZE_DOMAIN}
+      # Server-side rendering reaches the API over the internal network, as the
+      # portal does: the login page resolves partner branding before it is sent
+      # (#13209). Unset, the page falls back to the browser-side lookup.
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://api:3001}
       PUBLIC_BILLING_URL: https://${BREEZE_DOMAIN}
       PUBLIC_SENTRY_DSN_WEB: ${PUBLIC_SENTRY_DSN_WEB:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}

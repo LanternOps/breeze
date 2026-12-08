@@ -5,7 +5,7 @@ import {
   dmarcAuthenticatedDomain,
   leadingAuthservId,
   parseAuthClausesOrNull,
-  splitAuthClauses,
+  quotedFromDmarcClause,
   stampsUnreadableReason,
   type AuthClause,
 } from './authenticationResults';
@@ -226,10 +226,7 @@ function providerStamp(headersJson: string | undefined): ProviderStamp {
     return { kind: 'unreadable' };
   }
   const clauses = parseAuthClausesOrNull(top);
-  const parts = splitAuthClauses(top);
-  if (clauses === null || parts === null) return { kind: 'unreadable' };
-  const dmarcAt = parts.findIndex((p, i) => i > 0 && /^\s*dmarc\s*=/i.test(p));
-  if (dmarcAt > 0 && parts.slice(dmarcAt).some((p) => p.includes('"'))) return { kind: 'unreadable' };
+  if (clauses === null || quotedFromDmarcClause(top)) return { kind: 'unreadable' };
   return { kind: 'stamp', value: top, clauses };
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildSenderAuth, dkimIdentitiesAllowStamps, dmarcAuthenticatedDomain, envelopeAllowsStamps, mechanism, parseAuthClauses, parseAuthClausesOrNull, splitAuthClauses } from './authenticationResults';
+import { buildSenderAuth, dkimIdentitiesAllowStamps, dmarcAuthenticatedDomain, envelopeAllowsStamps, mechanism, parseAuthClauses, parseAuthClausesOrNull, quotedFromDmarcClause, splitAuthClauses } from './authenticationResults';
 
 describe('parseAuthClauses', () => {
   it('reads each clause with lowercased properties and drops the authserv-id', () => {
@@ -293,6 +293,23 @@ describe('DMARC clause position and properties', () => {
   it('refuses a DMARC clause carrying a property DMARC writers do not write', () => {
     expect(parseAuthClausesOrNull('mx.example; dmarc=pass header.from=b.example smtp.mailfrom=b.example')).toBeNull();
     expect(parseAuthClausesOrNull('mx.example; dmarc=pass action=none policy.dmarc=reject reason=x header.from=b.example')).not.toBeNull();
+  });
+});
+
+describe('quotedFromDmarcClause', () => {
+  it.each([
+    ['mx.example; spf=none smtp.helo="h"; dmarc=pass header.from="b.example"', true],
+    ['mx.example; dmarc=pass header.from=b.example; compauth=pass reason="1"', true],
+    ['mx.example; dmarc=fail header.from="b.example"', true],
+    ['mx.example; DMARC = pass header.from="b.example"', true],
+    // A value that does not split cannot be shown to be plain.
+    ['mx.example; spf=none smtp.helo="h; dmarc=pass header.from=b.example', true],
+    ['mx.example; spf=none smtp.helo="h"; dmarc=pass header.from=b.example', false],
+    ['mx.example; spf=pass smtp.mailfrom="a@b.example"; dmarc=pass (p=none) header.from=b.example; compauth=pass reason=100', false],
+    ['mx.example; dkim=pass header.d=b.example; spf=pass smtp.mailfrom="a@b.example"', false],
+    ['mx.example; dmarc=pass header.from=b.example', false],
+  ] as const)('%s → %s', (value, want) => {
+    expect(quotedFromDmarcClause(value)).toBe(want);
   });
 });
 

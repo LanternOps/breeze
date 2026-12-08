@@ -12,6 +12,8 @@ import { ticketAiWorkRoutes } from './aiWork';
 import { ticketChecklistRoutes } from './checklist';
 import { ticketLinkRoutes } from './links';
 import { ticketDeviceLinkRoutes } from './deviceLink';
+import { ticketAssistConversationRoutes } from './assistConversation';
+import { ticketAssistPresenceRoutes } from './assistPresence';
 
 export const ticketsRoutes = new Hono();
 
@@ -50,4 +52,7 @@ ticketsRoutes.route('/', ticketLinkRoutes);
 // device confirm BEFORE core /:id routes so /:id/device/confirm is not
 // captured by a shorter /:id route (#4176 W03).
 ticketsRoutes.route('/', ticketDeviceLinkRoutes);
+// assist-conversation (#13240 W07) BEFORE core /:id routes, same rule.
+ticketsRoutes.route('/', ticketAssistConversationRoutes);
+ticketsRoutes.route('/', ticketAssistPresenceRoutes);
 ticketsRoutes.route('/', ticketsApiRoutes);
