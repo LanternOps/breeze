@@ -106,7 +106,7 @@ Breeze runs [Valkey](https://valkey.io) 9 instead of Redis. Valkey speaks the sa
 1. Let the job queues drain. Queued one-off jobs and pending retries are not carried over.
 2. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of a Valkey 9.x image, for example `valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66`. `deploy.sh` refuses a tag without a digest. With a Redis image, the container stops with `REDIS_IMAGE_REF must be a Valkey image`.
 3. Take the target release's Compose file and run `docker compose up -d`. Agents reconnect on their own. If you keep a generated or customized Compose file (external proxy, local `./data` storage), replace only its `redis` service with the target release's and add the top-level `valkey_data` volume; in local `./data` mode, mount `./data/valkey:/data` instead. The old service's command does not run on the Valkey image.
-   Recurring jobs are registered, and remote sessions pin the Valkey instance, only when the API starts. A release upgrade recreates the API. If yours did not, run `docker compose restart api` (and any worker containers) as well.
+   Recurring jobs are registered, and remote sessions connect to Valkey, only when the API starts. A release upgrade recreates the API. If yours did not, run `docker compose restart api` (and any worker containers) as well.
 4. Check that Valkey runs as its own user: `docker compose exec redis ps -o user,args` shows `valkey   valkey-server *:6379`.
 
 The new volume starts empty, with the effects listed in [The Valkey data volume](/security/backup/#the-valkey_data-volume).
