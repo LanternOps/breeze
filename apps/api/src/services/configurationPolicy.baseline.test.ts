@@ -185,7 +185,7 @@ describe('resolveEffectiveConfig — device_group membership gated by field prov
 
     await resolveEffectiveConfig('dev-1', systemAuth);
 
-    expect(mockResolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-1']);
+    expect(mockResolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-1'], { members: { scope: 'device', deviceId: 'dev-1' } });
   });
 
   it('audits and excludes a refused group from device_group-level assignment matching', async () => {

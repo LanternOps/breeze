@@ -107,6 +107,7 @@ vi.mock('../db', () => ({
   // #10859 — the evaluator scopes its own contexts; their boundaries are
   // asserted in alertService.contextScoping.test.ts.
   withSystemDbAccessContext: async (fn: () => Promise<unknown>) => fn(),
+  withSystemDbAccessContextIsolated: async (fn: () => Promise<unknown>) => fn(),
 }));
 vi.mock('./alertSubjects', () => ({ evaluateSubjectAlerts: vi.fn(async () => 'ok') }));
 
@@ -490,7 +491,7 @@ describe('evaluateDeviceAlerts — monitor episodes (#5290)', () => {
     await evaluateDeviceAlerts(DEVICE_ID);
 
     expect(detachMonitorFromDeviceMock).toHaveBeenCalledTimes(1);
-    expect(detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-gone', DEVICE_ID);
+    expect(detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-gone', DEVICE_ID, expect.any(Date));
   });
 
   it('does not let an episode-service failure abort the sweep or the alert', async () => {

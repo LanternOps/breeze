@@ -485,7 +485,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const thinArms = new Set([...summary.matchAll(/^ {14}([a-z0-9-]+)\) \[\[ "\$\{\w+_RESULT\}" != "skipped" \]\] \|\| \w+_RESULT=success ;;$/gmu)].map((m) => m[1]));
 const thinOpt = (name) => (thinArms.has(name) ? `(?:${escape(` && !contains(needs.changes.outputs.thin_skip, ',${name},')`)})?` : '');
 test('W05: the thin clause is allowed only on a job CI Success can count as satisfied', () => {
-  assert.equal(thinArms.size, 28);
+  assert.equal(thinArms.size, 29);
   assert.equal(thinOpt('smoke-test'), '');
   assert.ok(new RegExp(`^    if: ${escape(APP_IF)}${thinOpt('test-shared')}$`, 'mu').test(job('test-shared')));
   assert.ok(!new RegExp(`^    if: ${escape(APP_IF)}${thinOpt('test-shared')}$`, 'mu')
@@ -552,7 +552,7 @@ test('ci-success needs test-remote-desktop-ui and asserts it in both branches (#
 });
 test('jobs that must never be area-gated are not', () => {
   for (const name of ['changes', 'lint', 'typecheck', 'security-audit', 'workspace-runtime', 'docs-check', 'ci-success',
-    'auth-browser-transition-browser-contract', 'test-document-ui', 'test-remote-desktop-ui', 'test-viewer', 'test-mobile']) {
+    'auth-browser-transition-browser-contract', 'test-document-ui', 'test-remote-desktop-ui', 'test-viewer', 'test-helper', 'test-mobile']) {
     assert.doesNotMatch(job(name), /^    if: .*outputs\.(api|web|portal|addins|m365|rust) ==/mu, name);
   }
 });

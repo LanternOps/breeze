@@ -2,7 +2,9 @@ package heartbeat
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/inbox"
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/parked"
 	"github.com/breeze-rmm/agent/internal/prompthost"
 	"github.com/breeze-rmm/agent/internal/promptidentity"
 	"github.com/breeze-rmm/agent/internal/promptkinds"
@@ -30,14 +33,57 @@ const (
 	hbLogoB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQj18LAAHMASx1OSTTAAAAAElFTkSuQmCC"
 )
 
-func TestCapabilityAdvertised(t *testing.T) {
-	caps := compiledSecurityCapabilities()
-	if caps.PromptIdentityProtocolVersion != 1 {
-		t.Fatalf("PromptIdentityProtocolVersion = %d, want 1", caps.PromptIdentityProtocolVersion)
+func promptIdentityBeat(t *testing.T) []byte {
+	t.Helper()
+	h := &Heartbeat{}
+	raw, err := json.Marshal(HeartbeatPayload{SecurityCapabilities: h.securityCapabilitiesForBeat()})
+	if err != nil {
+		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(caps)
-	if !bytes.Contains(raw, []byte(`"promptIdentityProtocolVersion":1`)) {
-		t.Fatalf("capability not on the wire: %s", raw)
+	return raw
+}
+
+func TestCapabilityAdvertised(t *testing.T) {
+	raw := promptIdentityBeat(t)
+	var beat struct {
+		SecurityCapabilities map[string]any `json:"securityCapabilities"`
+	}
+	if err := json.Unmarshal(raw, &beat); err != nil {
+		t.Fatal(err)
+	}
+	caps := beat.SecurityCapabilities
+	if caps["promptIdentityProtocolVersion"] != float64(1) || caps["promptIdentitySupportVersion"] != float64(1) || caps["promptIdentityTrayIconVersion"] != float64(1) {
+		t.Fatalf("unexpected heartbeat capabilities: %s", raw)
+	}
+}
+
+func TestLegacyAPIReturnsBasePromptIdentity(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var beat struct {
+			SecurityCapabilities struct {
+				Version int `json:"promptIdentityProtocolVersion"`
+			} `json:"securityCapabilities"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&beat); err != nil {
+			t.Fatal(err)
+		}
+		var response HeartbeatResponse
+		if beat.SecurityCapabilities.Version == 1 {
+			response.PromptIdentity = identityBlock(hbScopeA)
+		}
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Fatal(err)
+		}
+	})
+	raw := promptIdentityBeat(t)
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/heartbeat", bytes.NewReader(raw)))
+	var response HeartbeatResponse
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(response.PromptIdentity, identityBlock(hbScopeA)) {
+		t.Fatalf("legacy API omitted base branding: %s", response.PromptIdentity)
 	}
 }
 
@@ -45,15 +91,20 @@ func TestCapabilityAdvertised(t *testing.T) {
 // and a server that serves the fixture logo.
 func identityHeartbeat(t *testing.T, logo func(w http.ResponseWriter, r *http.Request)) (*Heartbeat, string, *atomic.Int32) {
 	t.Helper()
+	return brandingHeartbeat(t, "logo", logo)
+}
+
+func brandingHeartbeat(t *testing.T, asset string, handler http.HandlerFunc) (*Heartbeat, string, *atomic.Int32) {
+	t.Helper()
 	var logoCalls atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/agents/", func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/prompt-identity/logo") {
+		if !strings.HasSuffix(r.URL.Path, "/prompt-identity/"+asset) {
 			http.NotFound(w, r)
 			return
 		}
 		logoCalls.Add(1)
-		logo(w, r)
+		handler(w, r)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -66,9 +117,9 @@ func identityHeartbeat(t *testing.T, logo func(w http.ResponseWriter, r *http.Re
 	}
 	h.promptListStore = st
 	h.initPromptIdentity(dir)
-	orig := startPromptLogoFetch
-	startPromptLogoFetch = func(f func()) { f() }
-	t.Cleanup(func() { startPromptLogoFetch = orig })
+	orig := startPromptAssetFetch
+	startPromptAssetFetch = func(f func()) { f() }
+	t.Cleanup(func() { startPromptAssetFetch = orig })
 	return h, dir, &logoCalls
 }
 
@@ -77,8 +128,12 @@ func fixtureLogoHandler(t *testing.T) func(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		t.Fatal(err)
 	}
+	return fixtureAssetHandler(hbLogoSha, png)
+}
+
+func fixtureAssetHandler(sha string, png []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("sha256") != hbLogoSha || r.Header.Get("Authorization") == "" {
+		if r.URL.Query().Get("sha256") != sha || r.Header.Get("Authorization") == "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -291,5 +346,170 @@ func TestScopeChangeClosesOpenPromptsBeforeAnythingElse(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if n := len(envelopesOf(probe, ipc.TypePromptClose)); n != 1 {
 		t.Fatalf("an unchanged scope closed prompts (%d closes)", n)
+	}
+}
+
+// #8318 D-1a: a parked beat may carry the identity block, but the logo route
+// is refused while parked, so the logo is fetched on the first full beat.
+func TestPromptLogoWaitsForAssignmentWhileParked(t *testing.T) {
+	h, _, logoCalls := identityHeartbeat(t, fixtureLogoHandler(t))
+	st := parked.New()
+	h.SetParkedState(st)
+	prev := startParkedResume
+	startParkedResume = func(*Heartbeat, []startupTask) {}
+	t.Cleanup(func() { startParkedResume = prev })
+
+	h.processHeartbeatResponse(&HeartbeatResponse{Parked: true, PromptIdentity: identityBlock(hbScopeA)})
+	h.processHeartbeatResponse(&HeartbeatResponse{Parked: true, PromptIdentity: identityBlock(hbScopeA)})
+	if n := logoCalls.Load(); n != 0 {
+		t.Fatalf("logo requests while parked = %d, want 0", n)
+	}
+
+	h.processHeartbeatResponse(&HeartbeatResponse{PromptIdentity: identityBlock(hbScopeA)})
+	if n := logoCalls.Load(); n != 1 {
+		t.Fatalf("logo requests after assignment = %d, want 1", n)
+	}
+}
+
+func trayBlock(data []byte, size int) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"state":"set","scopeId":%q,"partnerName":"Example IT","trayIcon":{"sha256":"%x","bytes":%d}}`, hbScopeA, sha256.Sum256(data), size))
+}
+
+func trayIconFixture(t *testing.T) promptidentity.TrayIcon {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "shared", "src", "fixtures", "prompt-host", "v3", "branding_sync.tray_icon.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct{ TrayIcon promptidentity.TrayIcon }
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	return fixture.TrayIcon
+}
+
+func TestStore_FetchTrayIcon_VerifiesSha256AndPngMagic(t *testing.T) {
+	icon := trayIconFixture(t)
+	png := icon.Data
+	served := png
+	var announced []byte
+	h, dir, calls := brandingHeartbeat(t, "tray-icon", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" || r.URL.Query().Get("sha256") != fmt.Sprintf("%x", sha256.Sum256(announced)) {
+			http.Error(w, "expected authenticated digest request", http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write(served)
+	})
+	announced = png
+	h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: trayBlock(png, len(png))})
+	path := filepath.Join(dir, "branding", "tray.bin")
+	checkLastGood := func(t *testing.T) {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, png) {
+			t.Fatalf("last verified tray icon = %x, err = %v", got, err)
+		}
+	}
+	checkLastGood(t)
+	replacement := bytes.Clone(png)
+	replacement[len(replacement)-1] ^= 1
+	oversizedDimensions := bytes.Clone(png)
+	binary.BigEndian.PutUint32(oversizedDimensions[16:20], 1025)
+	binary.BigEndian.PutUint32(oversizedDimensions[20:24], 1025)
+	big := make([]byte, 65_537)
+	copy(big, png)
+	for _, tc := range []struct {
+		name               string
+		announcement, body []byte
+		size               int
+	}{
+		{"digest", replacement, png, len(png)},
+		{"PNG signature", []byte("GIF89a"), []byte("GIF89a"), 6},
+		{"byte cap", big, big, 65_536},
+		{"dimension cap", oversizedDimensions, oversizedDimensions, len(oversizedDimensions)},
+		{"announced size", append(bytes.Clone(png), 2), append(bytes.Clone(png), 2), len(png)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			announced, served = tc.announcement, tc.body
+			block := trayBlock(announced, tc.size)
+			before := calls.Load()
+			h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: block})
+			h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: block})
+			if calls.Load() != before+1 {
+				t.Fatalf("fetch attempts = %d, want 1", calls.Load()-before)
+			}
+			checkLastGood(t)
+		})
+	}
+}
+
+func observeTrayIconSyncs(t *testing.T, h *Heartbeat) *helperProbe {
+	t.Helper()
+	probe := newHelperProbe(t, ipc.HelperRoleAssist, "dana", "501", []string{ipc.ScopePrompt})
+	probe.session.ApplyPromptAuthForTest(ipc.HelperRoleAssist, ipc.AuthRequest{PromptProtocolVersion: 1, PromptKinds: []string{"notice.info@1"}, PromptIdentityProtocolVersion: 3})
+	broker := newTestBrokerWithSessions(t, probe.session)
+	h.promptHost = prompthost.New(prompthost.Deps{Broker: prompthost.NewBrokerDirectory(broker), Identity: h.promptIdentity})
+	return probe
+}
+
+func TestStore_ClearsTrayIconWhenBlockOmitsIt(t *testing.T) {
+	icon := trayIconFixture(t)
+	png := icon.Data
+	h, dir, calls := brandingHeartbeat(t, "tray-icon", fixtureAssetHandler(icon.Sha256, png))
+	probe := observeTrayIconSyncs(t, h)
+	h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: trayBlock(png, len(png))})
+	h.applyPromptIdentity(&HeartbeatResponse{})
+	path := filepath.Join(dir, "branding", "tray.bin")
+	if _, err := os.Stat(path); err != nil || calls.Load() != 1 {
+		t.Fatalf("cached tray icon: %v, requests %d", err, calls.Load())
+	}
+	h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: json.RawMessage(fmt.Sprintf(`{"state":"set","scopeId":%q,"partnerName":"Example IT"}`, hbScopeA))})
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("after removal: %v", err)
+	}
+	eventually(t, func() bool { return len(envelopesOf(probe, ipc.TypePromptBrandingSync)) == 3 }, "sync after tray icon removal")
+	frames := envelopesOf(probe, ipc.TypePromptBrandingSync)
+	var set, removed ipc.PromptBrandingSync
+	if err := json.Unmarshal(frames[1].Payload, &set); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(frames[2].Payload, &removed); err != nil {
+		t.Fatal(err)
+	}
+	if set.TrayIcon == nil || set.TrayIcon.Sha256 != icon.Sha256 || removed.TrayIcon != nil || removed.PartnerName != "Example IT" {
+		t.Fatalf("branding frames before and after removal: %s, %s", frames[1].Payload, frames[2].Payload)
+	}
+}
+
+func TestVerifiedTrayIconSurvivesMetadataWriteFailure(t *testing.T) {
+	icon := trayIconFixture(t)
+	png := icon.Data
+	var partial string
+	h, dir, _ := brandingHeartbeat(t, "tray-icon", func(w http.ResponseWriter, r *http.Request) {
+		// Force only the post-download metadata write to fail.
+		if err := os.Mkdir(partial, 0o755); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(filepath.Join(partial, "occupied"), []byte("test"), 0o644); err != nil {
+			t.Error(err)
+		}
+		fixtureAssetHandler(icon.Sha256, png)(w, r)
+	})
+	partial = filepath.Join(dir, "branding", "identity.json.partial")
+	probe := observeTrayIconSyncs(t, h)
+	h.applyPromptIdentity(&HeartbeatResponse{PromptIdentity: trayBlock(png, len(png))})
+	// One sync applies the announced identity and one publishes the downloaded image.
+	eventually(t, func() bool { return len(envelopesOf(probe, ipc.TypePromptBrandingSync)) == 2 }, "sync after verified tray icon download")
+	frames := envelopesOf(probe, ipc.TypePromptBrandingSync)
+	var branding ipc.PromptBrandingSync
+	if err := json.Unmarshal(frames[1].Payload, &branding); err != nil || branding.TrayIcon == nil || branding.TrayIcon.Data != base64.StdEncoding.EncodeToString(png) {
+		t.Fatalf("verified icon in sync = %+v, err = %v", branding.TrayIcon, err)
+	}
+	if err := os.RemoveAll(partial); err != nil {
+		t.Fatal(err)
+	}
+	h.applyPromptIdentity(&HeartbeatResponse{})
+	if id, _ := promptidentity.Open(dir, promptidentity.Options{}).Current(); id.TrayIcon == nil {
+		t.Fatal("metadata retry did not persist the verified icon")
 	}
 }

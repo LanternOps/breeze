@@ -13,10 +13,13 @@ import { cn, widthPercentClass } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { ReportType } from './ReportsList';
 import { TicketSlaPerformancePreview } from './TicketSlaPerformancePreview';
+import HardwareLifecycleStoragePreview from './HardwareLifecycleStoragePreview';
 import { useTranslation } from 'react-i18next';
 import {
   deviceCountSourcesNote,
   endpointCoverageCounts,
+  storageReportDay,
+  type HardwareLifecycleStorageSection,
   type ThreatDetectionSummary,
   type ThreatSourceStatus,
 } from '@breeze/shared';
@@ -268,8 +271,15 @@ export default function ReportPreview({
           computers?: { total?: number; byReplacement?: Record<string, number> };
           otherEquipmentCount?: number;
           recommendations?: string[];
+          generatedAt?: string;
+          storage?: HardwareLifecycleStorageSection | null;
         };
         const bands = s.computers?.byReplacement ?? {};
+        // A run stored before the Storage section existed has no `storage` key:
+        // it checked nothing, so it draws no section at all (never "nothing will fill").
+        const storage = typeof s.storage === 'object' && s.storage !== null && !Array.isArray(s.storage) ? s.storage : null;
+        // Relative labels count from the run's own generated day (UTC), never the clock.
+        const storageToday = storageReportDay(s.generatedAt) ?? storageReportDay(data.generatedAt) ?? storage?.forecastsComputedFor ?? null;
         const tiles: { key: string; value: number; tone: string }[] = [
           { key: 'onTrack', value: bands.supported ?? 0, tone: 'text-success' },
           { key: 'dueSoon', value: bands.due_soon ?? 0, tone: 'text-warning' },
@@ -297,6 +307,7 @@ export default function ReportPreview({
                 </ul>
               </div>
             )}
+            {storage && storageToday && <HardwareLifecycleStoragePreview storage={storage} today={storageToday} />}
           </div>
         );
       })()}

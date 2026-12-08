@@ -4,7 +4,6 @@
  * role:
  *
  *   manage_tags:add               out-of-site device -> denied, tags unchanged
- *   manage_saved_filters:delete   cross-org          -> not found, row survives
  *   manage_notification_channels  update/delete/test cross-org -> not found;
  *                                 partner-wide channel without
  *                                 canManagePartnerWidePolicies -> refused;
@@ -26,13 +25,11 @@ import {
   catalogItems,
   devices,
   notificationChannels,
-  savedFilters,
   webhookDeliveries,
   webhooks,
 } from '../../db/schema';
 import { createCatalogItemWithPrice, createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { registerDeviceTools } from '../../services/aiToolsDevice';
-import { registerUITools } from '../../services/aiToolsUI';
 import { registerAlertTools } from '../../services/aiToolsAlerts';
 import { registerIntegrationTools } from '../../services/aiToolsIntegrations';
 import { registerCatalogTools } from '../../services/aiToolsCatalog';
@@ -54,7 +51,6 @@ vi.mock('../../jobs/webhookDeliveryQueue', () => ({ enqueueWebhookAttempt: queue
 
 const registry = new Map<string, AiTool>();
 registerDeviceTools(registry);
-registerUITools(registry);
 registerAlertTools(registry);
 registerIntegrationTools(registry);
 registerCatalogTools(registry);
@@ -69,7 +65,7 @@ function orgAuth(opts: { userId: string; partnerId: string; orgId: string; allow
   const { allowedSiteIds } = opts;
   return {
     user: { id: opts.userId, email: 'op@example.com', name: 'Op', isPlatformAdmin: false },
-    // Interactive session that cleared MFA: manage_tags / manage_saved_filters writes are MFA-gated.
+    // Interactive session that cleared MFA: manage_tags writes are MFA-gated.
     token: { mfa: true } as any,
     partnerId: opts.partnerId,
     orgId: opts.orgId,
@@ -86,7 +82,7 @@ function orgAuth(opts: { userId: string; partnerId: string; orgId: string; allow
 function partnerAuth(opts: { userId: string; partnerId: string; accessibleOrgIds: string[]; partnerOrgAccess: 'all' | 'selected' }): AuthContext {
   return {
     user: { id: opts.userId, email: 'op@example.com', name: 'Op', isPlatformAdmin: false },
-    // Interactive session that cleared MFA: manage_tags / manage_saved_filters writes are MFA-gated.
+    // Interactive session that cleared MFA: manage_tags writes are MFA-gated.
     token: { mfa: true } as any,
     partnerId: opts.partnerId,
     orgId: null,
@@ -206,26 +202,6 @@ describe('manage_tags — site axis', () => {
     const denied = await run('manage_tags', f.orgCtxA, f.orgUnrestricted, { action: 'add', deviceId: devC.id, tags: ['x'] });
     expect(denied).toEqual({ error: 'Device not found or access denied' });
     expect(await deviceTags(devC.id)).toEqual([]);
-  });
-});
-
-describe('manage_saved_filters — org axis', () => {
-  let f: Fixture;
-  beforeEach(async () => {
-    f = await seedFixture();
-  });
-
-  it('delete: another org\'s filter is not found and survives; own filter is deleted', async () => {
-    const [foreign] = await adminDb().insert(savedFilters).values({ orgId: f.orgB, name: 'foreign', conditions: { all: [] } }).returning();
-    const [own] = await adminDb().insert(savedFilters).values({ orgId: f.orgA, name: 'own', conditions: { all: [] } }).returning();
-
-    const denied = await run('manage_saved_filters', f.orgCtxA, f.orgUnrestricted, { action: 'delete', filterId: foreign.id });
-    expect(denied).toEqual({ error: 'Saved filter not found or access denied' });
-    expect(await adminDb().select().from(savedFilters).where(eq(savedFilters.id, foreign.id))).toHaveLength(1);
-
-    const ok = await run('manage_saved_filters', f.orgCtxA, f.orgUnrestricted, { action: 'delete', filterId: own.id });
-    expect(ok.success).toBe(true);
-    expect(await adminDb().select().from(savedFilters).where(eq(savedFilters.id, own.id))).toHaveLength(0);
   });
 });
 

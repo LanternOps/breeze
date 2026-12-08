@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { DispatchOutcome } from '../services/agentCommandRelay';
 
 // Mock db module — backupWorker uses `import * as dbModule from '../db'`
@@ -339,6 +339,110 @@ describe('resolveBackupTargets', () => {
         vmName: 'SQL-01',
         consistencyType: 'application',
       },
+    });
+  });
+
+  describe('Hyper-V staging location (#13128)', () => {
+    function mockVms(names: string[]) {
+      mockDb.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(names.map((vmName) => ({ vmName }))),
+        }),
+      });
+    }
+
+    it('forwards targets.stagingDir on every hyperv_backup payload', async () => {
+      mockVms(['DC-01', 'SQL-01']);
+      const result = await resolveBackupTargets('hyperv', { stagingDir: 'D:\\S' }, 'device-id');
+      expect(result.map((r) => r.payload)).toEqual([
+        { vmName: 'DC-01', consistencyType: 'application', stagingDir: 'D:\\S' },
+        { vmName: 'SQL-01', consistencyType: 'application', stagingDir: 'D:\\S' },
+      ]);
+    });
+
+    it('omits it when unset', async () => {
+      mockVms(['DC-01']);
+      const result = await resolveBackupTargets('hyperv', {}, 'device-id');
+      expect(result[0]!.payload).not.toHaveProperty('stagingDir');
+    });
+
+    it('drops an invalid stored value', async () => {
+      mockVms(['DC-01']);
+      const result = await resolveBackupTargets('hyperv', { stagingDir: '\\\\evil\\share' }, 'device-id');
+      expect(result[0]!.payload).not.toHaveProperty('stagingDir');
+    });
+  });
+
+  describe('Hyper-V backup method (#13229)', () => {
+    const ORG_LISTED = '11111111-1111-4111-8111-111111111111';
+    const ORG_OTHER = '22222222-2222-4222-8222-222222222222';
+
+    function mockVms(names: string[]) {
+      mockDb.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(names.map((vmName) => ({ vmName }))),
+        }),
+      });
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('forwards backupMethod checkpoint on every hyperv_backup payload when the flag is on', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      mockVms(['DC-01', 'SQL-01']);
+      const result = await resolveBackupTargets('hyperv', { method: 'checkpoint' }, 'device-id', ORG_LISTED);
+      expect(result.map((r) => r.payload)).toEqual([
+        { vmName: 'DC-01', consistencyType: 'application', backupMethod: 'checkpoint' },
+        { vmName: 'SQL-01', consistencyType: 'application', backupMethod: 'checkpoint' },
+      ]);
+    });
+
+    it('dispatches export while the flag is off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', undefined);
+      mockVms(['DC-01']);
+      const result = await resolveBackupTargets(
+        'hyperv',
+        { consistencyType: 'crash', method: 'checkpoint', crashConsistentFallback: true, stagingDir: 'D:\\S' },
+        'device-id',
+        ORG_LISTED,
+      );
+      // Byte-for-byte today's export payload.
+      expect(result[0]!.payload).toStrictEqual({ vmName: 'DC-01', consistencyType: 'crash', stagingDir: 'D:\\S' });
+    });
+
+    it('canary: only the listed org gets the checkpoint method', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', ORG_LISTED);
+      mockVms(['DC-01']);
+      const listed = await resolveBackupTargets('hyperv', { method: 'checkpoint' }, 'device-id', ORG_LISTED);
+      expect(listed[0]!.payload).toMatchObject({ backupMethod: 'checkpoint' });
+      const other = await resolveBackupTargets('hyperv', { method: 'checkpoint' }, 'device-id', ORG_OTHER);
+      expect(other[0]!.payload).toStrictEqual({ vmName: 'DC-01', consistencyType: 'application' });
+      // No org at all (a caller that did not pass one) never gets a canary method.
+      const none = await resolveBackupTargets('hyperv', { method: 'checkpoint' }, 'device-id');
+      expect(none[0]!.payload).not.toHaveProperty('backupMethod');
+    });
+
+    it('forwards allowCrashConsistent only with method checkpoint', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      mockVms(['DC-01']);
+      const checkpoint = await resolveBackupTargets(
+        'hyperv', { method: 'checkpoint', crashConsistentFallback: true }, 'device-id', ORG_LISTED,
+      );
+      expect(checkpoint[0]!.payload).toMatchObject({ backupMethod: 'checkpoint', allowCrashConsistent: true });
+      const exportMethod = await resolveBackupTargets(
+        'hyperv', { method: 'export', crashConsistentFallback: true }, 'device-id', ORG_LISTED,
+      );
+      expect(exportMethod[0]!.payload).toStrictEqual({ vmName: 'DC-01', consistencyType: 'application' });
+    });
+
+    it('sends today\'s export payload for targets written before the method existed, flag on', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      mockVms(['DC-01']);
+      const result = await resolveBackupTargets('hyperv', { consistencyType: 'application' }, 'device-id', ORG_LISTED);
+      expect(result[0]!.payload).toStrictEqual({ vmName: 'DC-01', consistencyType: 'application' });
     });
   });
 
@@ -1701,6 +1805,105 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
     // storage_identity is still stamped on the job row for a hyperv target.
     const entry = updateLog.find((u) => u.payload.storageIdentity !== undefined);
     expect(entry?.payload.storageIdentity).toBe('local::/tmp/gc-test');
+  });
+
+  describe('Hyper-V checkpoint method through the whole dispatch (#13229)', () => {
+    function wireCheckpointPolicy(helper: Record<string, unknown>, orgId = 'org-1') {
+      mockDb.select.mockImplementation(((cols?: Record<string, unknown>) => {
+        const keys = cols ? Object.keys(cols) : [];
+        if (keys.length === 1 && keys[0] === 'orgId') return { from: () => ({ where: () => ({ limit: async () => [{ orgId }] }) }) };
+        if (keys.length === 0) return { from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ ...CONFIG_ROW, orgId }]) }) }) };
+        if (keys.length === 1 && keys[0] === 'status') return { from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) };
+        if (keys[0] === 'agentId') return { from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ agentId: 'agent-1', ...helper }]) }) }) };
+        if (keys.includes('featureLinkId')) return { from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ featureLinkId: null, backupMode: 'hyperv', modeTargets: { consistencyType: 'application', method: 'checkpoint', crashConsistentFallback: true } }]) }) }) };
+        if (keys.length === 1 && keys[0] === 'vmName') return { from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ vmName: 'DC-01' }]) }) };
+        throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);
+      }) as never);
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('dispatches export while the flag is off, with no job failed for it', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      let captured: { type?: string; payload?: Record<string, unknown> } | undefined;
+      agentRelayMock.dispatchCommandToAgent.mockImplementation((async (_agentId: string, command: any) => {
+        captured = command;
+        return { status: 'sent', via: 'local' };
+      }) as any);
+      wireCheckpointPolicy(REPORTED_OLD_HELPER);
+
+      const result = await __testOnly.processDispatchBackup(DATA as any);
+
+      expect(result).toEqual({ dispatched: true });
+      expect(captured?.type).toBe('hyperv_backup');
+      expect(captured?.payload).toMatchObject({ vmName: 'DC-01', consistencyType: 'application', jobId: 'job-1' });
+      expect(captured?.payload).not.toHaveProperty('backupMethod');
+      expect(captured?.payload).not.toHaveProperty('allowCrashConsistent');
+      expect(updateLog.some((u) => u.payload.status === 'failed')).toBe(false);
+    });
+
+    it('with the flag on, sends backupMethod to the capability gate, which refuses an old helper', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      agentRelayMock.dispatchCommandToAgent.mockClear();
+      agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' } as never);
+      updateLog.length = 0;
+      // A helper that reported no checkpoint capability (0). A stored NULL
+      // ("not reported yet") is left to the delivery-time gate instead.
+      wireCheckpointPolicy({ ...REPORTED_OLD_HELPER, backupHypervCheckpointProtocolVersion: 0 });
+
+      await __testOnly.processDispatchBackup(DATA as any);
+
+      // Nothing reaches the agent; the job fails with the update-the-agent message.
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+      const failed = updateLog.find((u) => u.payload.status === 'failed');
+      expect(String(failed?.payload.errorLog)).toContain('checkpoint method');
+    });
+
+    it.each([
+      ['listed', true],
+      ['not listed', false],
+    ])('canary: a profile-created job for an org %s reaches the agent with the right method', async (_label, listed) => {
+      const ORG = '11111111-1111-4111-8111-111111111111';
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', listed ? ORG : '22222222-2222-4222-8222-222222222222');
+      let captured: { payload?: Record<string, unknown> } | undefined;
+      agentRelayMock.dispatchCommandToAgent.mockImplementation((async (_agentId: string, command: any) => {
+        captured = command;
+        return { status: 'sent', via: 'local' };
+      }) as any);
+      wireCheckpointPolicy({ ...REPORTED_OLD_HELPER, backupHypervCheckpointProtocolVersion: 1 }, ORG);
+
+      // The job row a profile fan-out creates carries backupMode + modeTargets (the hyperv selection spec).
+      await __testOnly.processDispatchBackup({ ...DATA, orgId: ORG } as any);
+
+      if (listed) {
+        expect(captured?.payload).toMatchObject({ backupMethod: 'checkpoint', allowCrashConsistent: true });
+      } else {
+        expect(captured?.payload).toBeDefined();
+        expect(captured?.payload).not.toHaveProperty('backupMethod');
+      }
+    });
+
+    it('with the flag on, dispatches backupMethod checkpoint and jobId to a capable helper', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      let captured: { type?: string; payload?: Record<string, unknown> } | undefined;
+      agentRelayMock.dispatchCommandToAgent.mockImplementation((async (_agentId: string, command: any) => {
+        captured = command;
+        return { status: 'sent', via: 'local' };
+      }) as any);
+      wireCheckpointPolicy({ ...REPORTED_OLD_HELPER, backupHypervCheckpointProtocolVersion: 1 });
+
+      await __testOnly.processDispatchBackup(DATA as any);
+
+      expect(captured?.payload).toMatchObject({
+        vmName: 'DC-01',
+        jobId: 'job-1',
+        backupMethod: 'checkpoint',
+        allowCrashConsistent: true,
+      });
+    });
   });
 });
 

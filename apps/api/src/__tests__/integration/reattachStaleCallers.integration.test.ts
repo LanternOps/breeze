@@ -723,7 +723,7 @@ describe('token-authenticated re-enroll (F3) under #8318 §6.4', () => {
 
     const redis = getRedis();
     if (!redis) throw new Error('Redis is required for this integration test');
-    const subscriber = redis.duplicate({ connectionName: 'reattach-reenroll-revocation' });
+    const subscriber = redis.duplicate({ connectionName: 'reattach-reenroll-revocation', commandTimeout: undefined });
     const received = new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('revocation broadcast timed out')), 5_000);
       subscriber.on('message', (channel, message) => {

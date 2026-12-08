@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2171,6 +2172,63 @@ describe('sweepUnreferencedBackupObjects', () => {
     expect(result.deleted).toBe(1);
     expect(result.skippedIdentities).toBe(0);
     expect(result.blockedIdentities).toBe(0);
+  });
+
+  // #13226 (W05a Task 3): a Hyper-V checkpoint backup uploads every disk of
+  // the chain, bases included, and lists each in manifest `files[]`; no
+  // attachment names a base disk. GC must mark every `files[].backupPath`
+  // live, ancestors included, or it sweeps the base of a differencing chain.
+  // The expected keys are literals, not derived from the fixture, so a
+  // manifest that drops an entry is caught rather than mirrored.
+  describe('hyperv_checkpoint manifest (#13226)', () => {
+    const CHECKPOINT_SNAPSHOT_ID = 'hyperv-app01-1764867000-a1b2c3d4';
+    const EXPECTED_CHECKPOINT_KEYS = [
+      'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx',
+      'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx',
+      'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data.vhdx',
+      'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data~3.vhdx',
+      'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx',
+      'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmgs',
+      'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.VMRS',
+    ];
+    const CHECKPOINT_MANIFEST_KEY = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/manifest.json';
+    const UNLISTED_KEY = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/stale-upload.vhdx';
+    const checkpointFixtureText = readFileSync(
+      new URL('../../../../packages/shared/src/validators/__fixtures__/hyperv-checkpoint-manifest.v1.json', import.meta.url),
+      'utf8',
+    );
+
+    it('marks every disk of a hyperv_checkpoint manifest live', async () => {
+      pushRunLevel([destination]);
+      pushIdentity({ retained: [{ snapshotId: CHECKPOINT_SNAPSHOT_ID }] });
+
+      const served = checkpointFixtureText;
+      fetchBackupObjectTextMock.mockImplementation(async ({ key }) => {
+        if (key === CHECKPOINT_MANIFEST_KEY) return served;
+        throw notFoundError();
+      });
+
+      const old = new Date(Date.now() - 72 * 60 * 60 * 1000); // past the 48h grace
+      rootListingMock.mockResolvedValueOnce([
+        { key: CHECKPOINT_MANIFEST_KEY, lastModified: old },
+        ...EXPECTED_CHECKPOINT_KEYS.map((key) => ({ key, lastModified: old })),
+        { key: UNLISTED_KEY, lastModified: old },
+      ]);
+      deleteBackupObjectKeysMock.mockImplementation(async ({ keys }: { keys: string[] }) => ({
+        deletedKeys: keys,
+        failedKeys: [],
+      }));
+
+      const result = await sweepUnreferencedBackupObjects();
+
+      const deleted = deleteBackupObjectKeysMock.mock.calls.flatMap((call) => (call[0] as { keys: string[] }).keys);
+      for (const key of EXPECTED_CHECKPOINT_KEYS) expect(deleted).not.toContain(key);
+      expect(deleted).not.toContain(CHECKPOINT_MANIFEST_KEY);
+      expect(deleted).toEqual([UNLISTED_KEY]);
+      expect(result.deleted).toBe(1);
+      expect(result.skippedIdentities).toBe(0);
+      expect(result.blockedIdentities).toBe(0);
+    });
   });
 
   it('marks snapshots/<id>/layout.json live without fetching it, so the sweep never deletes a retained layout manifest', async () => {

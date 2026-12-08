@@ -17,7 +17,12 @@ vi.mock('react-i18next', () => ({
 }));
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth,
+  // #13279: the step approvals read the signed-in account for the re-auth field.
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
+  fetchAndApplyPreferences: vi.fn(async () => undefined),
+}));
 const decideIntentApproval = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/intentApprovals', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/intentApprovals')>()),
@@ -62,6 +67,11 @@ beforeEach(() => {
 });
 
 describe('AiRunCard (spec §5.5)', () => {
+  it('the card title carries the ai_analysis_runs Beta badge', () => {
+    const { getByTestId } = render(<AiRunCard runId={RUN} initialStatus="queued" run={undefined} />);
+    expect(getByTestId('maturity-badge-ai_analysis_runs')).toBeTruthy();
+  });
+
   it('renders the queued state from the tool result before any poll returns', () => {
     const { getByTestId } = render(<AiRunCard runId={RUN} initialStatus="queued" run={undefined} />);
     expect(getByTestId('ai-run-card-status').textContent).toContain('queued');
@@ -102,6 +112,16 @@ describe('AiRunCard (spec §5.5)', () => {
       .toContain('aiRunCard.resultOnRunPage');
     expect((await findByTestId('ai-run-card-open')).getAttribute('href'))
       .toBe(`/ai-agents/runs/${RUN}`);
+  });
+
+  it('polls pollPath when given, and hides the full-run link', async () => {
+    const { findByTestId, queryByTestId } = render(
+      <AiRunCard runId={RUN} initialStatus="queued" run={undefined} pollPath="/tickets/T/ai-work/runs/R1" />,
+    );
+    await findByTestId('ai-run-card-summary');
+    expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/T/ai-work/runs/R1');
+    expect(fetchWithAuth).not.toHaveBeenCalledWith(`/ai/agents/runs/${RUN}`);
+    expect(queryByTestId('ai-run-card-open')).toBeNull();
   });
 
   it('omits that notice when the result was delivered live into this conversation', async () => {
@@ -616,7 +636,9 @@ describe('AiRunCard (spec §5.5)', () => {
           fireEvent.click(getByTestId('ai-run-card-step-approve-a'));
           await vi.advanceTimersByTimeAsync(0);
         });
-        expect(decideIntentApproval).toHaveBeenCalledWith('req-a', 'approve', undefined, 'supervised');
+        expect(decideIntentApproval).toHaveBeenCalledWith('req-a', 'approve', undefined, 'supervised', expect.objectContaining({
+          reauthRequiredMessage: expect.any(String),
+        }));
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
         expect(getAllByTestId('ai-run-card-step-approval')).toHaveLength(1);
         expect(getAllByTestId('ai-run-card-step-approval')[0].textContent).toContain('Label b');
@@ -1016,5 +1038,44 @@ describe('analysis chain surface (W06)', () => {
     expect((await findByTestId('ai-run-card-artifact-o1')).getAttribute('href')).toBe('/api/v1/ai/artifacts/o1');
     for (const id of ['o2', 'x1', 's1']) expect(queryByTestId(`ai-run-card-artifact-${id}`)).toBeNull();
     expect(queryByTestId('ai-run-card-files')).not.toBeNull();
+  });
+});
+
+describe('AiRunCard step approvals show what the step does', () => {
+  const awaiting = (intent: Record<string, unknown>) => detail({
+    status: 'awaiting_approval',
+    intents: [{
+      id: 'i1', status: 'pending_approval', actionName: 'manage_groups', approvalScope: 'supervised',
+      decidedVia: null, actionLabel: 'Create dynamic device group (see request for rule): "Web"', approvalRequestId: 'req-i1',
+      ...intent,
+    }],
+  });
+  const card = () => render(
+    <AiRunCard
+      runId={RUN}
+      initialStatus="running"
+      run={{ runId: RUN, status: 'awaiting_approval', summary: null, artifacts: [], progress: [], pendingIntentCount: 1 }}
+    />,
+  );
+
+  it('shows the impact text under the label and before the Approve and Deny buttons, kept as written', async () => {
+    const summary = 'Creates device group "Web" with the rule:\nHostname starts with "web"';
+    fetchWithAuth.mockResolvedValue(awaiting({ riskSummary: summary }));
+    const { findByTestId } = card();
+    const approve = await findByTestId('ai-run-card-step-approve-i1');
+    const impact = await findByTestId('ai-run-card-step-impact-i1');
+    expect(impact.textContent).toBe(summary);
+    expect(impact.className).toContain('break-words');
+    expect(impact.className).toContain('whitespace-pre-wrap');
+    // Before the buttons in reading order.
+    expect(impact.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows only the label when the step has no impact text', async () => {
+    fetchWithAuth.mockResolvedValue(awaiting({ riskSummary: null }));
+    const { findByTestId, queryByTestId, getByText } = card();
+    await findByTestId('ai-run-card-step-approve-i1');
+    expect(getByText('Create dynamic device group (see request for rule): "Web"')).toBeTruthy();
+    expect(queryByTestId('ai-run-card-step-impact-i1')).toBeNull();
   });
 });

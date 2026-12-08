@@ -313,4 +313,205 @@ describe('PartnerBrandingTab — low-resolution logo warning (#12041)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('logo-low-res-warning')).toBeNull();
   });
+
+  // #11823: a non-hex colour used to show nothing and still save "successfully".
+  it('shows an inline error for an invalid brand colour and none for a valid one', () => {
+    const { rerender } = render(<PartnerBrandingTab data={{ primaryColor: 'notacolor', secondaryColor: '#0f766e' }} onChange={vi.fn()} />);
+    const input = screen.getByLabelText('Primary Color', { selector: 'input[type="text"]' });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('partner-branding-primary-color-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('partner-branding-secondary-color-error')).not.toBeInTheDocument();
+    rerender(<PartnerBrandingTab data={{ primaryColor: '#abc' }} onChange={vi.fn()} />);
+    expect(screen.queryByTestId('partner-branding-primary-color-error')).not.toBeInTheDocument();
+  });
+
+  it('refuses an http logo URL on blur with the inline error and does not set it', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={{}} onChange={onChange} />);
+    const input = screen.getByLabelText(/paste/i);
+    fireEvent.change(input, { target: { value: 'http://insecure.example/logo.png' } });
+    fireEvent.blur(input);
+    expect(await screen.findByText(/URL not supported/i)).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+// #13240 W03: the partner's Assist tray icon. The bytes are saved as they
+// were uploaded (no canvas re-encode), so the checks read the PNG header.
+function pngFile(width: number, height: number, opts: { size?: number; type?: string; name?: string } = {}): File {
+  const size = opts.size ?? 200;
+  const bytes = new Uint8Array(size);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  bytes.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  bytes.set([8, 6, 0, 0, 0], 24);
+  return new File([bytes], opts.name ?? 'icon.png', { type: opts.type ?? 'image/png' });
+}
+
+const trayInput = () => document.getElementById('tray-icon-file-input') as HTMLInputElement;
+
+async function base64Of(file: File): Promise<string> {
+  const bytes = await new Promise<Uint8Array>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.readAsArrayBuffer(file);
+  });
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
+describe('PartnerBrandingTab — tray icon (#13240)', () => {
+  it('uploads a tray icon beside the logo and shows the size rule', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    expect(screen.getByText('Assist tray icon')).toBeInTheDocument();
+    expect(screen.getByTestId('tray-icon-rule')).toHaveTextContent('PNG, square, 64 to 1,024 px per side, at most 64 KB.');
+    // The tray icon sits directly after the logo, in the same grid.
+    const logo = screen.getByText('Logo');
+    const tray = screen.getByText('Assist tray icon');
+    expect(logo.compareDocumentPosition(tray) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(trayInput()).toHaveAttribute('accept', 'image/png');
+
+    const file = pngFile(64, 64);
+    fireEvent.change(trayInput(), { target: { files: [file] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(onChange).toHaveBeenCalledWith({ trayIconUrl: `data:image/png;base64,${await base64Of(file)}` });
+  });
+
+  it('accepts the largest allowed icon', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(1024, 1024, { size: 65_536 })] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  });
+
+  it('rejects a non-square image before saving', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(128, 64)] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent('The tray icon must be square: the same width and height.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_png', () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(60).fill(0)])], 'a.jpg', { type: 'image/jpeg' }), 'The tray icon must be a PNG file.'],
+    ['not_png', () => new File([new Uint8Array(64)], 'renamed.png', { type: 'image/png' }), 'The tray icon must be a PNG file.'],
+    ['too_small', () => pngFile(32, 32), 'The tray icon must be at least 64 × 64 px.'],
+    ['too_large', () => pngFile(2048, 2048), 'The tray icon must be at most 1,024 × 1,024 px and 64 KB.'],
+    ['too_large', () => pngFile(64, 64, { size: 65_537 }), 'The tray icon must be at most 1,024 × 1,024 px and 64 KB.'],
+  ])('refuses %s before saving', async (_code, make, message) => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [make()] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent(message);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('remove saves null', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const trayIconUrl = `data:image/png;base64,${await base64Of(pngFile(64, 64))}`;
+    render(<PartnerBrandingTab data={{ trayIconUrl }} onChange={onChange} />);
+    expect(screen.getByRole('img', { name: 'Tray icon preview' })).toHaveAttribute('src', trayIconUrl);
+    await user.click(screen.getByRole('button', { name: 'Remove tray icon' }));
+    expect(onChange).toHaveBeenCalledWith({ trayIconUrl: null });
+  });
+
+  it('shows the Breeze icon note and no Remove when there is no tray icon', () => {
+    render(<PartnerBrandingTab data={{ trayIconUrl: null }} onChange={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Remove tray icon' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('tray-icon-help')).toHaveTextContent(/portal logo never becomes the tray icon/);
+  });
+});
+
+describe('PartnerBrandingTab — upload controls (#13240)', () => {
+  const logoInput = () => document.getElementById('logo-file-input') as HTMLInputElement;
+
+  async function tabTo(user: ReturnType<typeof userEvent.setup>, target: HTMLElement): Promise<boolean> {
+    for (let i = 0; i < 40; i++) {
+      await user.tab();
+      if (document.activeElement === target) return true;
+    }
+    return false;
+  }
+
+  it('the tray icon and logo uploads are reachable from the keyboard with a visible focus ring', async () => {
+    const user = userEvent.setup();
+    render(<PartnerBrandingTab data={defaultData} onChange={vi.fn()} />);
+    for (const input of [logoInput(), trayInput()]) {
+      // Visually hidden, still in the tab order (`hidden` is display:none).
+      expect(input).not.toHaveClass('hidden');
+      expect(input).toHaveClass('sr-only');
+      expect(input.closest('label')).toHaveClass('focus-within:ring-2');
+    }
+    expect(await tabTo(user, logoInput())).toBe(true);
+    expect(await tabTo(user, trayInput())).toBe(true);
+  });
+
+  it('accepts a real PNG whose file type is empty', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(64, 64, { type: '', name: 'icon' })] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(onChange.mock.calls[0][0].trayIconUrl).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
+  });
+
+  it('reports a 200 KB JPEG as too large, as the API does', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(200_000).fill(0)])], 'big.jpg', { type: 'image/jpeg' });
+    fireEvent.change(trayInput(), { target: { files: [jpeg] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent('The tray icon must be at most 1,024 × 1,024 px and 64 KB.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the read message when the file cannot be read', async () => {
+    class FailingReader {
+      result: ArrayBuffer | null = null;
+      error = new Error('unreadable');
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsArrayBuffer() {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    }
+    vi.stubGlobal('FileReader', FailingReader);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    fireEvent.change(trayInput(), { target: { files: [pngFile(64, 64)] } });
+    expect(await screen.findByTestId('tray-icon-error')).toHaveTextContent('Could not read image. Please try a different file.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('the same tray icon file can be chosen again after Remove', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const file = pngFile(64, 64);
+    const { rerender } = render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    await user.upload(trayInput(), file);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(trayInput().value).toBe('');
+    const saved = onChange.mock.calls[0][0];
+    rerender(<PartnerBrandingTab data={saved} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Remove tray icon' }));
+    rerender(<PartnerBrandingTab data={{ trayIconUrl: null }} onChange={onChange} />);
+    await user.upload(trayInput(), file);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
+    expect(onChange.mock.calls[2][0]).toEqual(saved);
+  });
+
+  it('the same logo file can be chosen again after a successful upload', async () => {
+    const user = userEvent.setup();
+    mockCanvas('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    mockImageLoad('load');
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={defaultData} onChange={onChange} />);
+    await user.upload(logoInput(), makeFile());
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(logoInput().value).toBe('');
+  });
 });

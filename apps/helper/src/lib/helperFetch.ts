@@ -76,7 +76,7 @@ export async function helperRequest(
   config: AgentConfig,
   url: string,
   options: { method?: string; headers?: Record<string, string>; body?: string },
-): Promise<{ ok: boolean; status: number; body: string }> {
+): Promise<{ ok: boolean; status: number; body: string; headers?: Record<string, string> }> {
   const invoke = await getTauriInvoke();
 
   if (invoke) {
@@ -94,6 +94,7 @@ export async function helperRequest(
       ok: resp.status >= 200 && resp.status < 300,
       status: resp.status,
       body: resp.body,
+      headers: resp.headers ?? {},
     };
   }
 
@@ -108,5 +109,9 @@ export async function helperRequest(
   });
 
   const body = await res.text();
-  return { ok: res.ok, status: res.status, body };
+  const headers: Record<string, string> = {};
+  res.headers?.forEach((value, name) => {
+    headers[name] = value;
+  });
+  return { ok: res.ok, status: res.status, body, headers };
 }

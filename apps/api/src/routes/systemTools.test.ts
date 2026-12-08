@@ -341,6 +341,31 @@ describe('system tools routes', () => {
     expect(body.meta.total).toBe(1);
   });
 
+  it('keeps a masked systemd unit apart from a disabled one (#13357)', async () => {
+    mockDeviceSelect();
+    mockExecuteCommand.mockResolvedValue({
+      status: 'completed',
+      stdout: JSON.stringify({
+        services: [
+          { name: 'brzlab-masked', displayName: 'brzlab-masked', status: 'Stopped', startupType: 'Masked' },
+          { name: 'brzlab-off', displayName: 'brzlab-off', status: 'Stopped', startupType: 'Disabled' },
+          // An agent from before #13357 reports a masked unit as Disabled.
+          { name: 'old-agent-masked', displayName: 'old-agent-masked', status: 'Stopped', startupType: 'Disabled' },
+        ],
+        total: 3,
+        page: 1,
+        limit: 50,
+        totalPages: 1
+      })
+    });
+
+    const res = await app.request(`/system-tools/devices/${deviceId}/services`);
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.map((s: { startType: string }) => s.startType)).toEqual(['masked', 'disabled', 'disabled']);
+  });
+
   it('forwards a high services limit and clamps it to the route maximum (500)', async () => {
     mockDeviceSelect();
     mockExecuteCommand.mockResolvedValue({

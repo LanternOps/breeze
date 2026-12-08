@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Cargando...",
     "loadingBackupOverview": "Cargando descripción general de la copia de seguridad...",
-    "alpha": "Alfa",
     "tryAgain": "Intentar otra vez",
     "activeInstantBoots": "Botas instantáneas activas",
     "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución."
@@ -52,6 +51,7 @@
     "policyId": "ID de la política",
     "featureLinkId": "Enlace de característica ID",
     "errorLog": "Registro de errores",
+    "warningLabel": "Advertencia",
     "errorCount_one": "error {{count}}",
     "errorCount_other": "errores {{count}}",
     "failedCount_one": "{{count}} con error",
@@ -184,6 +184,7 @@
     "lastBackupFailed": "La última copia de seguridad falló",
     "lastBackupFailedWithCategory": "La última copia de seguridad falló: {{category}}",
     "lastBackupCompletedWithWarnings": "La última copia de seguridad se completó con advertencias",
+    "warningLabel": "Advertencia",
     "lastBackupCompletedWithErrors": "La última copia de seguridad se completó con errores",
     "writer": "Escritor",
     "state": "Estado",
@@ -290,6 +291,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Existe un host Hyper-V protegido, pero el descubrimiento requiere que el host esté en línea.",
     "hyperVBackup": "Copia de seguridad de Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Administre máquinas virtuales, puntos de control, restauración como VM y operaciones de arranque instantáneo.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Administre VM, puntos de control y operaciones de restauración como VM.",
     "discoverHyperVHost": "Descubra el host Hyper-V",
     "selectProtectedHost": "Seleccionar host protegido",
     "noProtectedHyperVHosts": "Sin hosts Hyper-V protegidos",
@@ -389,7 +391,7 @@
     "selective": "Selectivo",
     "expiresInHours": "Caduca en horas",
     "optionalTargetConfigJson": "Configuración de destino opcional JSON",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notas\":\"opcional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"opcional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Almacenado en el token para el agente de recuperación. Déjelo en blanco si no necesita anulaciones.",
     "createToken": "Crear token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "El token de texto plano solo se devuelve una vez, así que copie el comando inmediatamente después de su creación.",
@@ -606,7 +608,8 @@
     "sendAlertWhenSlaIsBreached": "Enviar alerta cuando se infringe SLA",
     "active": "Activo",
     "enableSlaMonitoring": "Habilitar monitoreo SLA",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "scopeRequired": "Elija al menos un dispositivo o grupo de dispositivos."
   },
   "sLADashboard": {
     "loadingSlaData": "Cargando datos de SLA...",
@@ -630,7 +633,12 @@
     "device": "Dispositivo",
     "eventType": "Tipo de evento",
     "detected": "Detectado",
-    "resolved": "Resuelto"
+    "resolved": "Resuelto",
+    "notMeasured": "No medido",
+    "noSlaConfiguredPrompt": "No hay un SLA configurado. Agregue una configuración de SLA para empezar a medir el cumplimiento de los respaldos.",
+    "noTargetedConfigsPrompt": "Ninguna configuración de SLA activa apunta a un dispositivo o grupo, por lo que no se está midiendo nada.",
+    "unscopedConfigsWarning": "{{count}} configuración(es) de SLA no apuntan a ningún dispositivo ni grupo. No se miden y no cuentan para el cumplimiento. Edítelas para elegir un alcance.",
+    "noTargets": "Sin destinos"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",
@@ -723,6 +731,7 @@
     "loadingVmRestoreOptions": "Cargando opciones de restauración de VM...",
     "vmRestoreWizard": "Asistente de restauración VM",
     "restoreABackupAsAHyperVVirtual": "Restaure una copia de seguridad como una máquina virtual Hyper-V o un arranque instantáneo.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restaure una copia de seguridad como una máquina virtual de Hyper-V.",
     "selectBackupSnapshot": "Seleccionar instantánea de respaldo",
     "chooseTheSnapshotToRestoreAsAVirtual": "Elija la instantánea para restaurar como una máquina virtual.",
     "noSnapshotsAvailable": "No hay instantáneas disponibles.",
@@ -772,7 +781,8 @@
     "rebuildErrorSnapshotNotFound": "Esta instantánea ya no existe. Actualice la página y elija otra instantánea.",
     "rebuildErrorHostNotFound": "El host de reconstrucción seleccionado ya no existe. Elija otro host.",
     "enterAVmNameToContinue": "Ingrese un nombre de VM para continuar.",
-    "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración."
+    "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración.",
+    "noRestoreModeAvailable": "Esta instantánea no se puede restaurar como VM. Solo está disponible el motor de reconstrucción, que necesita una instantánea de equipo completo marcada como restaurable en bare metal. Elija una de esas instantáneas."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -848,7 +858,8 @@
     "executeErrorInvalidSourceReference": "No se puede iniciar: un grupo de recuperación hace referencia a una fuente de recuperación cuyo identificador no es válido. Edite el grupo y vuelva a seleccionar la fuente.",
     "executeErrorInvalidStepConfig": "No se puede iniciar: un grupo de recuperación tiene una configuración de paso no válida. Edite el grupo y corrija sus ajustes.",
     "executeErrorResourceNotFound": "No se puede iniciar: una instantánea a la que hace referencia este plan ya no existe. Edite el grupo afectado y elija una instantánea actual.",
-    "executeErrorBackupWriteRequired": "No se puede iniciar: este plan contiene un grupo de reconstrucción bare-metal, que requiere el permiso de escritura de respaldos."
+    "executeErrorBackupWriteRequired": "No se puede iniciar: este plan contiene un grupo de reconstrucción bare-metal, que requiere el permiso de escritura de respaldos.",
+    "executeErrorStepTypeUnavailable": "No se puede iniciar: este plan tiene un grupo cuyo tipo de paso no está disponible en este servidor. Cambia el tipo de paso de ese grupo y vuelve a iniciar el plan."
   },
   "dRExecutionView": {
     "executionDetails": "Detalles de ejecución",
@@ -1034,6 +1045,13 @@
     "hypervConsistencyLabel": "Consistencia",
     "hypervConsistencyApp": "Consistente con la aplicación (VSS)",
     "hypervConsistencyCrash": "Consistente ante fallos",
+    "hypervMethodLabel": "Método de respaldo",
+    "hypervMethodExport": "Exportar (copia primero la VM de forma local)",
+    "hypervMethodCheckpoint": "Punto de control (sin copia local)",
+    "hypervMethodHelp": "El punto de control crea un punto de control de producción y sube los discos de la VM desde donde están. Algunas VM no pueden usarlo (discos de paso a través o compartidos, Hyper-V Replica); esos respaldos fallan e indican el motivo.",
+    "hypervMethodOffNote": "Está configurado el método de punto de control, pero el servidor lo tiene desactivado para esta organización. La configuración se conserva y los respaldos de Hyper-V usan el método de exportación hasta que se active.",
+    "hypervMethodCheckFailedNote": "No se pudo comprobar si el método de punto de control está disponible. La configuración guardada se conserva; vuelva a abrir esta página para comprobarlo de nuevo.",
+    "hypervConsistencyCheckpointNote": "El método de punto de control siempre intenta primero un punto de control consistente con las aplicaciones.",
     "hypervExcludeVmsLabel": "Excluir VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "No hay VM excluidas.",
@@ -1092,6 +1110,7 @@
       "no_backups": "Sin copias de seguridad",
       "completed": "Completado",
       "overdue": "Sin copia de seguridad reciente",
+      "firstBackupRunning": "Primera copia de seguridad en curso",
       "completed_with_errors": "Completado con errores",
       "in_progress": "En proceso",
       "unsuccessful": "Sin éxito",
@@ -1136,6 +1155,7 @@
       "history": "Últimos 28 días",
       "errors": "Errores",
       "verifiedBootable": "Arranque verificado",
+      "lastTestRestore": "Última restauración de prueba",
       "agent": "Agente"
     },
     "verifiedBootable": {
@@ -1143,6 +1163,14 @@
       "failed": "Fallido",
       "never_run": "Nunca ejecutado",
       "not_applicable": "n/d"
+    },
+    "testRestore": {
+      "passed": "Aprobada",
+      "failed": "Fallida",
+      "partial": "Parcial",
+      "pending": "Pendiente",
+      "running": "En curso",
+      "never": "Nunca"
     },
     "dataSource": {
       "files": "Archivos y carpetas",
@@ -1242,6 +1270,10 @@
       "label": "Problema de almacenamiento",
       "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Pruebe la configuración de almacenamiento y revise sus credenciales y el espacio libre."
     },
+    "staging_volume_low": {
+      "label": "Poco espacio en la unidad de preparación",
+      "hint": "El host de Hyper-V se quedó sin espacio para la copia temporal que hace de cada VM antes de cargarla. Libere espacio en el volumen indicado en el mensaje o mueva la preparación a un volumen con más espacio (consulte la documentación de copias de seguridad de Hyper-V)."
+    },
     "agent": {
       "label": "Problema del agente",
       "hint": "El componente de copia de seguridad del dispositivo se detuvo de forma inesperada. Actualice el agente y vuelva a ejecutar la copia de seguridad. Si sigue ocurriendo, revise los registros del agente del dispositivo."
@@ -1257,6 +1289,10 @@
     "cancelled": {
       "label": "Cancelada",
       "hint": "Detenida por un usuario, o por Breeze, antes de terminar."
+    },
+    "skipped": {
+      "label": "Omitida",
+      "hint": "Una copia de seguridad anterior de esta selección todavía se estaba ejecutando, por lo que se omitió esta ejecución programada. No hubo ningún error."
     },
     "unknown": {
       "label": "Otro error",

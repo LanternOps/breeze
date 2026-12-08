@@ -174,10 +174,9 @@ export const TOOL_RATE_LIMITS: Record<string, { limit: number; windowSeconds: nu
   trigger_agent_upgrade: { limit: 5, windowSeconds: 600 },
   trigger_agent_restart: { limit: 5, windowSeconds: 600 },
   create_remote_session: { limit: 10, windowSeconds: 300 },
-  // Notification channel & saved filter tools
+  // Alert delivery and notification channels
   manage_delivery: { limit: 10, windowSeconds: 300 },
   manage_notification_channels: { limit: 10, windowSeconds: 300 },
-  manage_saved_filters: { limit: 15, windowSeconds: 300 },
   // CIS hardening tools
   get_cis_compliance: { limit: 30, windowSeconds: 300 },
   get_cis_device_report: { limit: 30, windowSeconds: 300 },

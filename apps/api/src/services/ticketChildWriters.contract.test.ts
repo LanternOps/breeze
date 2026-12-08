@@ -32,6 +32,7 @@ const SRC = path.resolve(__dirname, '..');
 
 const DRIZZLE_TABLE_VARS: Record<string, TicketChildTable> = {
   ticketComments: 'ticket_comments',
+  assistRequests: 'assist_requests',
   ticketAttachments: 'ticket_attachments',
   timeEntries: 'time_entries',
   ticketParts: 'ticket_parts',
@@ -279,6 +280,15 @@ describe('ticket-child writer registry (#8972 W0, spec §3.5)', () => {
   it('every ticket-child writer is registered', () => {
     const missing = [...new Set(writes.map((w) => w.key))].filter((k) => !(k in TICKET_CHILD_WRITERS)).sort();
     expect(missing, 'classify each in services/ticketChildWriters.ts').toEqual([]);
+  });
+
+  it('classifies every ticket_comments writer for Assist activity', () => {
+    for (const [key, entry] of Object.entries(TICKET_CHILD_WRITERS)) {
+      if (!entry.tables.includes('ticket_comments')) continue;
+      const writers = scanned(relOfKey(key)).functions.get(key) ?? [];
+      const bumps = writers.some((fn) => callIndex(fn.text, ['noteAssistStaffActivity']) >= 0);
+      expect(entry.assistActivity, key).toBe(bumps ? 'bump' : 'none');
+    }
   });
 
   it('every registered writer names every table it writes', () => {

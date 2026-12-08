@@ -805,6 +805,8 @@ describe('POST /devices/:id/move-org', () => {
         'security_agent_device_status',
         'device_oem_update_status',
         'device_oem_policy_side',
+        'device_volume_usage_daily',
+        'device_volumes',
         'device_wake_attempts',
         'device_wake_status',
       ]);
@@ -1634,7 +1636,7 @@ describe('POST /devices/:id/move-org', () => {
       // ordering asserted below — assert it explicitly rather than folding it
       // into the positional slice.
       expect(statements[0]).toBe(
-        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
+        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
       );
       // #7900 W02 — the source org's ticket_links advisory lock, SHARED, is
       // the second statement: before any row lock (services/ticketLinkLock.ts).
@@ -1820,7 +1822,7 @@ describe('POST /devices/:id/move-org', () => {
       expect(response.status).toBe(200);
       expect(statements.shift()).toContain('FROM device_network_isolations');
       expect(statements[0]).toBe(
-        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
+        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
       );
       expect(statements.some((s) => /SET CONSTRAINTS ALL/i.test(s))).toBe(false);
     });
@@ -2034,6 +2036,7 @@ describe('POST /devices/:id/move-org', () => {
       const timeEntriesIdx = idx('UPDATE time_entries ');
       const partsIdx = idx('UPDATE ticket_parts ');
       const linksIdx = idx('UPDATE ticket_alert_links ');
+      const requestsIdx = idx('UPDATE assist_requests ');
       const attachmentsIdx = idx('UPDATE ticket_attachments ');
 
       // Every index must be found first: findIndex returns -1 for a missing
@@ -2042,6 +2045,7 @@ describe('POST /devices/:id/move-org', () => {
       expect(timeEntriesIdx, 'the time_entries rewrite went missing').toBeGreaterThanOrEqual(0);
       expect(partsIdx, 'the ticket_parts rewrite went missing').toBeGreaterThanOrEqual(0);
       expect(linksIdx, 'the ticket_alert_links rewrite went missing').toBeGreaterThanOrEqual(0);
+      expect(requestsIdx).toBeGreaterThanOrEqual(0);
       expect(attachmentsIdx, 'the ticket_attachments rewrite went missing').toBeGreaterThanOrEqual(0);
 
       // Pairwise, matching the idiom already used for the tickets/time_entries
@@ -2049,7 +2053,8 @@ describe('POST /devices/:id/move-org', () => {
       // ticket_attachments, the same order moveTicketOrg uses (#4657).
       expect(timeEntriesIdx, 'time_entries must precede ticket_parts').toBeLessThan(partsIdx);
       expect(partsIdx, 'ticket_parts must precede ticket_alert_links (#4657)').toBeLessThan(linksIdx);
-      expect(linksIdx, 'ticket_alert_links must precede ticket_attachments').toBeLessThan(attachmentsIdx);
+      expect(linksIdx).toBeLessThan(requestsIdx);
+      expect(requestsIdx).toBeLessThan(attachmentsIdx);
     });
 
     it('409s with code + details when the guard blocks — no Sentry capture, no failed-move audit, no WS disconnect', async () => {

@@ -20,6 +20,8 @@ interface HelperContext {
   agentVersion?: string;
   /** True when the session declared client-provided tools (generic seam). */
   hasClientTools?: boolean;
+  partnerName?: string;
+  requestsAvailable?: boolean;
 }
 
 /**
@@ -82,7 +84,7 @@ export function buildHelperSystemPrompt(ctx: HelperContext): string {
     ? ''
     : `\n\n## Your Capabilities\n${capabilities.join('\n')}`;
 
-  parts.push(`You are Breeze Helper, an AI assistant running on the user's computer. You help end-users understand their system status, troubleshoot issues, and get IT support.${capabilitiesSection}
+  parts.push(`You are Breeze Assist, an AI assistant running on the user's computer. You help end-users understand their system status, troubleshoot issues, and get IT support.${capabilitiesSection}
 
 ## Important Rules
 1. You can ONLY see and act on this specific computer — "${ctx.hostname}".
@@ -102,6 +104,12 @@ export function buildHelperSystemPrompt(ctx: HelperContext): string {
 
   if (ctx.osType) parts.push(`- OS: ${ctx.osType}${ctx.osVersion ? ` ${ctx.osVersion}` : ''}`);
   if (ctx.agentVersion) parts.push(`- Agent Version: ${ctx.agentVersion}`);
+
+  if (ctx.partnerName) parts.push(`The IT support provider for this computer is ${JSON.stringify(ctx.partnerName)}.`);
+
+  if (ctx.requestsAvailable) {
+    parts.push('\nUse propose_request when the issue remains unresolved after a real attempt to help or when the person asks for a person. Set wantsPerson to true when they ask for a person. Write the summary for a technician in the person’s language. Omit secrets, including passwords, keys and codes the person typed. Only the person can send the request by pressing Send. Never say a request was sent or exists.');
+  }
 
   if (ctx.hasClientTools) {
     parts.push(

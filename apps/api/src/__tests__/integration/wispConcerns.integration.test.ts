@@ -12,10 +12,12 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import postgres from 'postgres';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   actionIntents,
+  aiAgentFixWatches,
   approvalRequests,
   aiAgentRuns,
   aiAgents,
@@ -26,6 +28,8 @@ import {
   wispGrants,
 } from '../../db/schema';
 import type { WispCeilingSnapshot } from '../../db/schema/wisp';
+import type { NewActionIntent } from '../../db/schema/actionIntents';
+import type { AiAgentFixWatchState } from '../../db/schema/aiAgentFixWatches';
 import type { GrantCeiling } from '../../services/wisp/grantAuthority';
 import {
   ConcernSubjectHeldError,
@@ -45,12 +49,16 @@ import { buildBrief } from '../../services/wisp/brief';
 import { needsYouOrder } from '../../services/wisp/home';
 import {
   assignUserToPartner,
+  createDevice,
   createOrganization,
   createPartner,
   createRole,
+  createSite,
   createUser,
   grantRolePermissions,
 } from './db-utils';
+import { captureWispTrustFixture } from '../helpers/wispTrustFixtures';
+import { getTestDb } from './setup';
 import { insertAgentIntent, runValues } from './agentRunLineageFixtures';
 
 const SYSTEM_CTX: DbAccessContext = {
@@ -495,8 +503,12 @@ describe('resolveConcern with a live grant', () => {
 // #12945 (wave map C8): a concern reads its linked proposal's state from the
 // real action_intents row; the approval link is set only while it is pending.
 describe('a concern reads its proposal state (#12945)', () => {
-  /** An agent-originated intent in `orgId`, moved to `status` when not pending. */
-  async function intentIn(partnerId: string, orgId: string, userId: string, status: 'pending_approval' | 'rejected') {
+  /**
+   * An agent-originated intent in `orgId`, moved to `status` when not pending.
+   * `request`: a pending one also gets `userId`'s live approval request (W03b,
+   * D11: review is offered only while a person's request is live).
+   */
+  async function intentIn(partnerId: string, orgId: string, userId: string, status: 'pending_approval' | 'rejected', o: { request?: boolean } = {}) {
     // One agent per (org, kind): reuse the org's triage agent when it exists.
     const agentId = await asSystem(async () => {
       const [existing] = await db.select({ id: aiAgents.id }).from(aiAgents)
@@ -512,6 +524,13 @@ describe('a concern reads its proposal state (#12945)', () => {
       return run!.id;
     });
     const id = await insertAgentIntent(orgId, partnerId, agentId, runId);
+    if (o.request && status === 'pending_approval') {
+      await asSystem(() => db.insert(approvalRequests).values({
+        userId, intentId: id, requestingClientLabel: 'Triage', actionLabel: 'Disable the mailbox of user@example.com',
+        actionToolName: 'm365.mailbox.disable', riskTier: 'high', riskSummary: 'User loses mailbox access immediately',
+        expiresAt: new Date(Date.now() + 3_600_000),
+      }));
+    }
     if (status !== 'pending_approval') {
       await asSystem(() => db.update(actionIntents)
         .set({ status, decidedAt: new Date(), decidedByUserId: userId })
@@ -522,9 +541,9 @@ describe('a concern reads its proposal state (#12945)', () => {
 
   it('a rejected intent reports no approval link and a declined proposal; a pending one keeps its link; another org\'s is never shown', async () => {
     const f = await seed();
-    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval', { request: true });
     const rejected = await intentIn(f.partner, f.orgA, f.user, 'rejected');
-    const foreign = await intentIn(f.partner, f.orgB, f.user, 'pending_approval');
+    const foreign = await intentIn(f.partner, f.orgB, f.user, 'pending_approval', { request: true });
     const cP = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: pending } }));
     const cR = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: rejected } }));
     const cF = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: foreign } }));
@@ -627,7 +646,7 @@ describe('a concern reads its proposal state (#12945)', () => {
       return g!.id;
     });
 
-    const pending = await intentIn(partner.id, org.id, grantor.id, 'pending_approval');
+    const pending = await intentIn(partner.id, org.id, grantor.id, 'pending_approval', { request: true });
     const rejected = await intentIn(partner.id, org.id, grantor.id, 'rejected');
     // MEDIUM and LOW: neither needs you by severity alone, only by a waiting approval.
     const waiting = await upsertConcern({
@@ -654,3 +673,170 @@ describe('a concern reads its proposal state (#12945)', () => {
     expect(needsYouOrder(await listConcernsForCeiling(ceiling)).map((c) => c.id)).toEqual([waiting.id, declined.id]);
   });
 });
+
+// W02 (wave map C8): a done card says whether the fix held, from the intent's
+// written verdict or its fix watch; a card whose approved restart was refused
+// at release says why it was not run. Real rows, real triggers.
+describe('a proposal carries its verification and its not-run reason (W02)', () => {
+  it('reads the verdict, the watch, the operation (keyed or legacy) and the not-run code from the real rows', async () => {
+    const f = await seed();
+    const site = await createSite({ orgId: f.orgA });
+    const device = await createDevice({ orgId: f.orgA, siteId: site.id });
+    const agentId = await asSystem(async () => {
+      const [agent] = await db.insert(aiAgents).values({ orgId: f.orgA, partnerId: null, kind: 'triage', name: 'Triage', createdBy: f.user })
+        .returning({ id: aiAgents.id });
+      return agent!.id;
+    });
+    /** A Wisp restart proposal on the device, inserted with `over` (status, keys, error code). */
+    const wispIntent = (over: Partial<NewActionIntent>) => asSystem(async () => {
+      const [run] = await db.insert(aiAgentRuns).values(runValues(agentId, f.orgA, `wisp-concern-verification-${randomUUID()}`))
+        .returning({ id: aiAgentRuns.id });
+      const [row] = await db.insert(actionIntents).values({
+        orgId: f.orgA, partnerId: f.partner, requestedByUserId: null, requestingApiKeyId: null,
+        requestingAgentRunId: run!.id, source: 'ai_agent', originPrincipalKind: 'ai_agent', originPrincipalId: agentId,
+        actionName: 'manage_services', actionVersion: 1,
+        arguments: { deviceId: device.id, action: 'restart', serviceName: 'Spooler' }, argumentDigest: 'a'.repeat(64),
+        targetSummary: 'Restart Spooler', impactSummary: 'The service restarts', reason: 'Wisp concern fixture', riskTier: 3,
+        idempotencyKey: `wisp-proposal:${run!.id}:0`, correlationId: randomUUID(),
+        expiresAt: new Date(Date.now() + 3_600_000), scopeKind: 'device', scopeDeviceId: device.id,
+        decidedByUserId: f.user, triggerKind: 'wisp_assessment', assessmentAutonomy: 'ask', assessmentAutonomyReason: 'grant_live:ask',
+        wispOpKey: 'manage_services:restart', wispEffectKey: `sha256:${'b'.repeat(64)}`,
+        ...over,
+      }).returning({ id: actionIntents.id });
+      return { id: row!.id, runId: run!.id };
+    });
+    const watchFor = (s: { id: string; runId: string }, state: AiAgentFixWatchState) => asSystem(() =>
+      db.insert(aiAgentFixWatches).values({
+        orgId: f.orgA, partnerId: f.partner, agentId, runId: s.runId, deviceId: device.id, state,
+        sourceKind: 'intent', intentId: s.id, opKeys: ['manage_services:restart'],
+      }));
+
+    const held = await wispIntent({ status: 'completed' });
+    await watchFor(held, 'held_qualified');
+    await asSystem(() => db.update(actionIntents).set({ wispVerification: 'held' }).where(eq(actionIntents.id, held.id)));
+    const checking = await wispIntent({ status: 'completed' });
+    await watchFor(checking, 'watching');
+    const unwatched = await wispIntent({ status: 'completed' });
+    // A row written before the keys: the operation comes from its stored arguments.
+    const legacy = await wispIntent({ status: 'completed', wispOpKey: null, wispEffectKey: null });
+    // An operation Wisp does not watch.
+    const mailbox = await intentFor(f, agentId);
+    await asSystem(() => db.update(actionIntents).set({ status: 'completed' }).where(eq(actionIntents.id, mailbox)));
+    const running = await wispIntent({ status: 'failed', errorCode: 'wisp_service_running' });
+    const unconfirmed = await wispIntent({ status: 'failed', errorCode: 'wisp_service_unconfirmed' });
+    const broken = await wispIntent({ status: 'failed', errorCode: 'tool_returned_error' });
+
+    const link = async (intentId: string) => (await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: intentId } }))).id;
+    const ids = {
+      held: await link(held.id), checking: await link(checking.id), unwatched: await link(unwatched.id),
+      legacy: await link(legacy.id), mailbox: await link(mailbox), running: await link(running.id),
+      unconfirmed: await link(unconfirmed.id), broken: await link(broken.id),
+    };
+    const byId = new Map((await listConcernsForCeiling(ceilingFor(f))).map((c) => [c.id, c.proposal]));
+    const shown = (k: keyof typeof ids) => {
+      const p = byId.get(ids[k]);
+      return { state: p?.state, verification: p?.verification, notRun: p?.notRun };
+    };
+    expect(shown('held')).toEqual({ state: 'done', verification: 'held', notRun: null });
+    expect(shown('checking')).toEqual({ state: 'done', verification: 'checking', notRun: null });
+    expect(shown('unwatched')).toEqual({ state: 'done', verification: 'unknown', notRun: null });
+    expect(shown('legacy')).toEqual({ state: 'done', verification: 'unknown', notRun: null });
+    expect(shown('mailbox')).toEqual({ state: 'done', verification: 'not_checked', notRun: null });
+    expect(shown('running')).toEqual({ state: 'not_run', verification: null, notRun: 'service_running' });
+    expect(shown('unconfirmed')).toEqual({ state: 'not_run', verification: null, notRun: 'unconfirmed' });
+    expect(shown('broken')).toEqual({ state: 'failed', verification: null, notRun: null });
+    // The route answers `{ concerns }` with exactly these objects (routes/wispConcerns.ts):
+    // their JSON is the wire body the web parser reads
+    // (apps/web/src/lib/wispConcernProposal.test.ts reads the committed file).
+    // Written when WISP_TRUST_FIXTURE_DIR names the web app's fixture
+    // directory; otherwise its shape is compared with the committed file.
+    const proposals = Object.fromEntries((['held', 'checking', 'running', 'unconfirmed', 'broken'] as const)
+      .map((k) => [k, JSON.parse(JSON.stringify(byId.get(ids[k]) ?? null))]));
+    captureWispTrustFixture('concern-proposals', proposals, 'src/__tests__/integration/wispConcerns.integration.test.ts');
+    // The single-concern read carries the same fields.
+    expect((await getConcernForCeiling(ceilingFor(f), ids.held))?.proposal?.verification).toBe('held');
+  });
+});
+
+describe('a card reads the verdict and the watch at one instant (W02)', () => {
+  it('a verdict committed while the card is being read never reads as unknown', async () => {
+    const f = await seed();
+    const site = await createSite({ orgId: f.orgA });
+    const device = await createDevice({ orgId: f.orgA, siteId: site.id });
+    const s = await asSystem(async () => {
+      const [agent] = await db.insert(aiAgents).values({ orgId: f.orgA, partnerId: null, kind: 'triage', name: 'Triage', createdBy: f.user })
+        .returning({ id: aiAgents.id });
+      const [run] = await db.insert(aiAgentRuns).values(runValues(agent!.id, f.orgA, `wisp-concern-instant-${randomUUID()}`))
+        .returning({ id: aiAgentRuns.id });
+      const [intent] = await db.insert(actionIntents).values({
+        orgId: f.orgA, partnerId: f.partner, requestedByUserId: null, requestingApiKeyId: null,
+        requestingAgentRunId: run!.id, source: 'ai_agent', originPrincipalKind: 'ai_agent', originPrincipalId: agent!.id,
+        actionName: 'manage_services', actionVersion: 1,
+        arguments: { deviceId: device.id, action: 'restart', serviceName: 'Spooler' }, argumentDigest: 'a'.repeat(64),
+        targetSummary: 'Restart Spooler', impactSummary: 'The service restarts', reason: 'Wisp concern fixture', riskTier: 3,
+        idempotencyKey: `wisp-proposal:${run!.id}:0`, correlationId: randomUUID(),
+        expiresAt: new Date(Date.now() + 3_600_000), scopeKind: 'device', scopeDeviceId: device.id,
+        decidedByUserId: f.user, triggerKind: 'wisp_assessment', assessmentAutonomy: 'ask', assessmentAutonomyReason: 'grant_live:ask',
+        wispOpKey: 'manage_services:restart', wispEffectKey: `sha256:${'c'.repeat(64)}`, status: 'completed',
+      }).returning({ id: actionIntents.id });
+      const [watch] = await db.insert(aiAgentFixWatches).values({
+        orgId: f.orgA, partnerId: f.partner, agentId: agent!.id, runId: run!.id, deviceId: device.id, state: 'watching',
+        sourceKind: 'intent', intentId: intent!.id, opKeys: ['manage_services:restart'],
+      }).returning({ id: aiAgentFixWatches.id });
+      return { intentId: intent!.id, watchId: watch!.id };
+    });
+    const concernId = (await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: s.intentId } }))).id;
+
+    // A second session writes the verdict the way the watch worker does (the
+    // watch's terminal state and the intent's verdict in one transaction) and
+    // holds approval_requests, which the card reads for its label after the
+    // proposal, so the verdict commits while the card is mid-read.
+    const holder = postgres(process.env.DATABASE_URL ?? '', { max: 1, onnotice: () => {} });
+    try {
+      const conn = await holder.reserve();
+      await conn.unsafe('BEGIN');
+      const [backend] = await conn<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+      const pid = backend!.pid;
+      await conn`SELECT set_config('breeze.scope', 'system', true)`;
+      await conn`UPDATE ai_agent_fix_watches SET state = 'recurred' WHERE id = ${s.watchId}`;
+      await conn`UPDATE action_intents SET wisp_verification = 'did_not_hold' WHERE id = ${s.intentId}`;
+      await conn`LOCK TABLE approval_requests IN ACCESS EXCLUSIVE MODE`;
+
+      const reading = listConcernsForCeiling(ceilingFor(f));
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const rows = (await getTestDb().execute(sql`
+          SELECT query FROM pg_catalog.pg_stat_activity
+           WHERE datname = current_database() AND ${pid}::int = ANY(pg_catalog.pg_blocking_pids(pid))`)) as unknown as Array<{ query: string }>;
+        if (rows.length > 0) {
+          // The card is waiting on the label read, after it read the proposal.
+          expect(rows[0]!.query).toMatch(/approval_requests/);
+          break;
+        }
+        if (Date.now() > deadline) throw new Error('the card read never reached the label read');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await conn.unsafe('COMMIT');
+      conn.release();
+
+      const mid = (await reading).find((c) => c.id === concernId)?.proposal;
+      // The read began before the verdict committed: it shows that moment
+      // (still checking), never a terminal watch without its verdict.
+      expect(mid?.verification).toBe('checking');
+    } finally {
+      await holder.end();
+    }
+    const after = (await listConcernsForCeiling(ceilingFor(f))).find((c) => c.id === concernId)?.proposal;
+    expect(after?.verification).toBe('did_not_hold');
+  });
+});
+
+/** A non-Wisp agent intent (a mailbox disable) in the fixture's org A, under its own run. */
+async function intentFor(f: Fixture, agentId: string): Promise<string> {
+  const runId = await asSystem(async () => {
+    const [run] = await db.insert(aiAgentRuns).values(runValues(agentId, f.orgA, `wisp-concern-mailbox-${randomUUID()}`))
+      .returning({ id: aiAgentRuns.id });
+    return run!.id;
+  });
+  return insertAgentIntent(f.orgA, f.partner, agentId, runId);
+}

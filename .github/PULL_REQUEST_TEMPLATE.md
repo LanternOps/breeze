@@ -55,3 +55,4 @@ Blast radius: one word or phrase for who/what breaks if this is wrong
 - [ ] I have tested on the relevant platforms
 - [ ] No secrets, credentials, or personal data included
 - [ ] If this PR touches `pages/settings/**` or a `*Settings*` component: states the setting's home, level, resolver, and the count of places it's configured before/after (CLAUDE.md "Settings — one concept, one home", rule 9).
+- [ ] If this PR adds or changes a page, list, table, filter, tab strip or overlay in `apps/web`: states the page type, the shared parts it uses, and the count of hand-written tables, overlays, tab strips, search boxes and formatters it adds (`docs/agents/ui-coherence.md`, section 6).

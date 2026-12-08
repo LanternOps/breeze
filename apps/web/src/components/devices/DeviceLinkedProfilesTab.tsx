@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link2, Link2Off, Circle } from "lucide-react";
+import { Link2, Link2Off, Circle, Plus } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import LinkGroupAddMemberDialog from "./LinkGroupAddMemberDialog";
+import {
+  addToLinkGroupInit,
+  MAX_LINK_GROUP_ADD_PER_REQUEST,
+  MAX_LINK_GROUP_SIZE,
+} from "./linkGroupSelection";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
@@ -21,7 +27,7 @@ export interface LinkedProfile {
 }
 
 interface LinkGroupResponse {
-  group: { id: string; kind?: string; name: string | null } | null;
+  group: { id: string; orgId?: string; kind?: string; name: string | null } | null;
   members: LinkedProfile[];
 }
 
@@ -54,6 +60,8 @@ export default function DeviceLinkedProfilesTab({
   // Dissolving the group is destructive and irreversible from this panel, so it
   // gets the same confirm step as every other destructive device flow (#2429).
   const [confirmDissolve, setConfirmDissolve] = useState(false);
+  // #13493: picker for adding a guest VM / boot profile to this group.
+  const [addOpen, setAddOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,6 +100,40 @@ export default function DeviceLinkedProfilesTab({
   const members = isVmHost
     ? [...(data?.members ?? [])].sort((a, b) => (a.role === 'host' ? -1 : 0) - (b.role === 'host' ? -1 : 0))
     : data?.members ?? [];
+  // Room left under the API's group-size ceiling, and never more than one
+  // PATCH accepts.
+  const addRoom = Math.max(
+    0,
+    Math.min(MAX_LINK_GROUP_ADD_PER_REQUEST, MAX_LINK_GROUP_SIZE - members.length),
+  );
+
+  const addMembers = async (addDeviceIds: string[]) => {
+    if (!group || addDeviceIds.length === 0) return;
+    const failure = t("deviceLinkedProfilesTab.addMember.addFailed");
+    setBusy(true);
+    try {
+      await runAction({
+        request: () =>
+          // The picker caps the selection at addRoom (<= the per-request max).
+          fetchWithAuth(`/devices/link-groups/${group.id}`, addToLinkGroupInit(addDeviceIds)),
+        errorFallback: failure,
+        successMessage: t("deviceLinkedProfilesTab.addMember.added", {
+          count: addDeviceIds.length,
+        }),
+      });
+    } catch (err) {
+      // On failure the picker stays open with the selection intact; the
+      // runAction toast says why.
+      handleActionError(err, failure);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    setAddOpen(false);
+    // Outside the try: load() reports its own failures in the panel, and a
+    // reload problem must never read as "add failed" after a PATCH succeeded.
+    await load();
+  };
 
   const unlinkThisDevice = async () => {
     if (!group) return;
@@ -227,6 +269,23 @@ export default function DeviceLinkedProfilesTab({
         <div className="flex items-center gap-2">
           <button
             type="button"
+            disabled={busy || addRoom === 0}
+            onClick={() => setAddOpen(true)}
+            data-testid="linked-profiles-add"
+            title={
+              addRoom === 0
+                ? t("deviceLinkedProfilesTab.addMember.groupFull", { max: MAX_LINK_GROUP_SIZE })
+                : undefined
+            }
+            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {isVmHost
+              ? t("deviceLinkedProfilesTab.addMember.addGuest")
+              : t("deviceLinkedProfilesTab.addMember.addProfile")}
+          </button>
+          <button
+            type="button"
             disabled={busy}
             onClick={() => void unlinkThisDevice()}
             data-testid="linked-profiles-unlink-self"
@@ -251,6 +310,18 @@ export default function DeviceLinkedProfilesTab({
           </button>
         </div>
       </div>
+
+      {addOpen && (
+        <LinkGroupAddMemberDialog
+          kind={isVmHost ? "vm_host" : "multiboot"}
+          orgId={group.orgId ?? null}
+          memberIds={members.map((m) => m.deviceId)}
+          room={addRoom}
+          busy={busy}
+          onConfirm={(ids) => void addMembers(ids)}
+          onClose={() => setAddOpen(false)}
+        />
+      )}
 
       {confirmDissolve && (
         <ConfirmDialog

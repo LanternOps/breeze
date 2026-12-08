@@ -4,7 +4,8 @@ import * as Sentry from '@sentry/react-native';
 import { getServerUrl } from './serverConfig';
 import { fetchWithTimeout } from './fetchWithTimeout';
 import type { ApiError } from './api';
-import { refreshAccessToken } from './api';
+import { refreshAccessTokenDetailed } from './api';
+import { REFRESH_UNAVAILABLE_CODE, REFRESH_UNAVAILABLE_MESSAGE, refreshUnavailableResponse } from './refreshVerdict';
 import { approvalModeFromUsage, type AiApprovalMode } from './aiApprovalMode';
 import type { PlanStreamEvent } from '../screens/chat/planState';
 import {
@@ -85,10 +86,12 @@ async function authedFetch(
   const res = await doAuthedFetch(path, init, await getToken());
   if (res.status !== 401) return res;
 
-  const newToken = await refreshAccessToken();
-  if (!newToken) return res;
+  const refreshed = await refreshAccessTokenDetailed();
+  // No verdict (#13507): a temporary 503 instead of the original 401.
+  if (refreshed.kind === 'no_verdict') return refreshUnavailableResponse();
+  if (refreshed.kind !== 'refreshed') return res;
 
-  return doAuthedFetch(path, init, newToken);
+  return doAuthedFetch(path, init, refreshed.token);
 }
 
 /**
@@ -434,10 +437,18 @@ export function streamChat(opts: SseStreamOptions): SseStreamHandle {
           // leave the chat UI streaming forever with no error surfaced.
           void (async () => {
             try {
-              const newToken = await refreshAccessToken();
+              const refreshed = await refreshAccessTokenDetailed();
               if (aborted) return;
-              if (newToken) {
-                openStream(url, newToken, false);
+              if (refreshed.kind === 'refreshed') {
+                openStream(url, refreshed.token, false);
+                return;
+              }
+              // No verdict (#13507): temporary, not the original 401.
+              if (refreshed.kind === 'no_verdict') {
+                opts.onError(new StreamHttpError(REFRESH_UNAVAILABLE_MESSAGE, 503, {
+                  error: REFRESH_UNAVAILABLE_MESSAGE,
+                  code: REFRESH_UNAVAILABLE_CODE,
+                }));
                 return;
               }
               emitHttpError(xhr);

@@ -65,6 +65,14 @@ type ExecuteScriptOnDevicesSuccess = {
   admission: ScriptAdmissionResult;
   script: typeof scripts.$inferSelect;
   auditOrgId: string | null;
+  /**
+   * Each requested device's organization as read at admission, for devices
+   * that were found in an organization the caller can access. A device's
+   * execution, command and batch are created in this organization; a caller
+   * that records the run per organization keys on it, not on an organization
+   * read earlier.
+   */
+  deviceOrgIds: Record<string, string>;
   triggerType: 'manual' | 'scheduled' | 'alert' | 'policy';
   runAs: string;
   ignoredParameters: string[];
@@ -148,6 +156,7 @@ type AdmissionPhase =
       requestedDeviceIds: string[];
       targetById: Map<string, ScriptTargetAdmission>;
       executableDevices: ExecutableDevice[];
+      deviceOrgIds: Record<string, string>;
     };
 
 async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<AdmissionPhase> {
@@ -165,10 +174,14 @@ async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<Admissi
   const deviceById = new Map(deviceRecords.map((device) => [device.id, device]));
   const targetById = new Map<string, ScriptTargetAdmission>();
   const executableDevices: ExecutableDevice[] = [];
+  const deviceOrgIds: Record<string, string> = {};
 
   for (const requestedDeviceId of requestedDeviceIds) {
     const device = deviceById.get(requestedDeviceId);
     let target: ScriptTargetAdmission;
+    if (device && ensureOrgAccess(device.orgId, input.auth)) {
+      deviceOrgIds[requestedDeviceId] = device.orgId;
+    }
     if (!device || !ensureOrgAccess(device.orgId, input.auth)) {
       target = { requestedDeviceId, admission: 'denied', reasonCode: 'not_found_or_inaccessible' };
     } else if (!canAccessDeviceSite(device.siteId, input.permissions)) {
@@ -216,7 +229,7 @@ async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<Admissi
     }
   }
 
-  return { ok: true, script, requestedDeviceIds, targetById, executableDevices };
+  return { ok: true, script, requestedDeviceIds, targetById, executableDevices, deviceOrgIds };
 }
 
 export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput): Promise<ExecuteScriptOnDevicesResult> {
@@ -230,7 +243,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
 
   const admitted = await run(() => admitTargets(input));
   if (!admitted.ok) return admitted;
-  const { script, requestedDeviceIds, targetById, executableDevices } = admitted;
+  const { script, requestedDeviceIds, targetById, executableDevices, deviceOrgIds } = admitted;
 
   const triggerType = input.triggerType ?? 'manual';
   const parameters = input.parameters ?? {};
@@ -518,6 +531,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
     admission: { requestId: randomUUID(), status, targets },
     script,
     auditOrgId: resolveScriptAuditOrgId(input.auth, script.orgId, executableDevices[0]?.orgId ?? null),
+    deviceOrgIds,
     triggerType,
     runAs,
     ignoredParameters: [...ignoredParameters],

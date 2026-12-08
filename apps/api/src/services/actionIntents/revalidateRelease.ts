@@ -9,7 +9,11 @@ import { policyDecideEnabled } from '../../config/env';
 import { validateAuthorizationKeys } from './policyDecidable';
 import { buildAuthContextForIntent } from './actorContext';
 import { isMcpOriginIntent } from '../mcpIntentEligibility';
-import { checkAgentReleaseAuthority } from './agentReleaseAuthority';
+import {
+  checkAgentReleaseAuthority,
+  checkWispUnattendedReleaseAuthority,
+  type WispUnattendedReleaseCheck,
+} from './agentReleaseAuthority';
 import { checkFlowReleaseAuthority } from '../flows/releaseAuthority';
 import { isFlowToolName } from '../flows/toolNames';
 import { isFlowBuiltinIntent } from '../flows/builtins/intentKind';
@@ -785,4 +789,61 @@ async function revalidatePlanApprovedChild(intent: ActionIntent): Promise<Intent
     return { ok: false, errorCode: 'tool_not_in_agent_allowlist', details: { reason: ceiling.detail } };
   }
   return null;
+}
+
+/**
+ * #12956 W03b (plan D5 step 4): the release checks for an UNATTENDED Wisp
+ * restart, run on the claim's held system transaction with the consent the
+ * eligibility function returned on that same transaction.
+ *
+ * The same checks as `revalidateApprovedIntentForRelease` takes for a
+ * policy-decided agent intent, in the same order: the decision's provenance
+ * and its registry entry (`checkPolicyDecisionEvidence`, which also re-reads
+ * the policy-decide switch), the digest recomputed from the stored arguments,
+ * the live tier, the org still active, and the agent's authority on the
+ * snapshot and current policy (`checkWispUnattendedReleaseAuthority`). Not
+ * used: the user actor rebuild (an agent intent never consults user RBAC; the
+ * grantor's permission is the grant-ceiling check) and every lane that cannot
+ * be a Wisp restart (MCP, flow, external tool, plan child, sweep brake).
+ *
+ * Every read joins the ambient system context; nothing opens its own context
+ * or reads a cache. A refusal names its `release:*` reason.
+ */
+export async function revalidateWispUnattendedRelease(
+  intent: ActionIntent,
+  consent: { orgId: string; runId: string; agentId: string; deviceId: string; grantId: string; grantRevisionId: string },
+  killRow: { killed: boolean; epoch: number | string | bigint },
+): Promise<WispUnattendedReleaseCheck> {
+  if (
+    intent.decidedVia !== 'policy'
+    || intent.policyDecisionState !== 'authorized'
+    || !intent.requestingAgentRunId
+    || consent.orgId !== intent.orgId
+  ) {
+    return { ok: false, reason: 'release:other', errorCode: 'policy_authorization_revoked', details: { reason: 'not a policy-decided Wisp row' } };
+  }
+  const evidence = checkPolicyDecisionEvidence(intent);
+  if (!evidence.ok) {
+    const registry = !!evidence.details && 'key' in evidence.details;
+    return { ok: false, reason: registry ? 'release:registry' : 'release:other', errorCode: evidence.errorCode, details: evidence.details };
+  }
+  const recomputed = computeArgumentDigest(canonicalizeArguments(intent.arguments as Record<string, unknown>));
+  if (recomputed !== intent.argumentDigest) {
+    return { ok: false, reason: 'release:digest', errorCode: 'digest_mismatch' };
+  }
+  const currentTier = getToolTier(intent.actionName);
+  if (currentTier === undefined || currentTier > intent.riskTier) {
+    return {
+      ok: false,
+      reason: 'release:tier',
+      errorCode: 'tier_escalated',
+      details: { currentTier: currentTier ?? null, intentRiskTier: intent.riskTier },
+    };
+  }
+  const activeOrg = await getActiveOrgTenant(intent.orgId);
+  if (!activeOrg) return { ok: false, reason: 'release:other', errorCode: 'org_inactive' };
+  if (mayHavePartnerWideEffect(intent.actionName, intent.arguments)) {
+    return { ok: false, reason: 'release:other', errorCode: APPROVER_SCOPE_REQUIRED };
+  }
+  return checkWispUnattendedReleaseAuthority(intent, consent, killRow);
 }

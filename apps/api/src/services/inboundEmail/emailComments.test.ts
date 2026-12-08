@@ -7,12 +7,14 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
-const { insertReturningMock, selectLimitMock, emitMock, outboxMock } = vi.hoisted(() => ({
+const { insertReturningMock, selectLimitMock, announceMock, noteActivity } = vi.hoisted(() => ({
   insertReturningMock: vi.fn(),
   selectLimitMock: vi.fn(),
-  emitMock: vi.fn(),
-  outboxMock: vi.fn(),
+  announceMock: vi.fn(),
+  noteActivity: vi.fn(),
 }));
+
+vi.mock('../assistRequests/activity', () => ({ noteAssistStaffActivity: noteActivity }));
 
 vi.mock('../../db', () => ({
   db: {
@@ -20,8 +22,9 @@ vi.mock('../../db', () => ({
     select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ limit: selectLimitMock })) })) })),
   },
 }));
-vi.mock('../ticketEvents', () => ({ emitTicketEvent: emitMock }));
-vi.mock('../ticketService', () => ({ writeTicketCommentedOutbox: outboxMock }));
+// The two signals themselves (the inbound queue event and the outbox row) are
+// pinned in ticketEventsContract.test.ts; here only what this writer hands them.
+vi.mock('../ticketService', () => ({ announceCustomerComment: announceMock }));
 
 import { db } from '../../db';
 import { insertEmailAuthoredComment } from './emailComments';
@@ -38,58 +41,51 @@ describe('insertEmailAuthoredComment', () => {
     selectLimitMock.mockResolvedValue([{ orgId: ORG_ID }]);
   });
 
-  // #8326: a customer's emailed reply reaches webhooks and automations through
-  // the same ticket.commented outbox row as every other comment writer.
-  it('writes the ticket.commented outbox row with the ticket org and the stored origin', async () => {
+  // #8326 / #4176 W02: a customer's emailed reply raises the inbound event and
+  // the ticket.commented outbox row through the one shared helper, with the
+  // ticket row's org and the stored comment's origin.
+  it('announces the comment with the ticket row org and the stored origin', async () => {
     await insertEmailAuthoredComment({
       ticketId: TICKET_ID,
-      orgId: '', // the inbound pipeline's wart: the outbox must not use it
       senderPortalUserId: null,
       authorName: 'Jane Known',
       content: 'It is back.',
     });
 
-    expect(outboxMock).toHaveBeenCalledTimes(1);
     // #8972 W0: the ticket row is locked before the comment insert
     expect(lockTicketForWriteMock).toHaveBeenCalledWith(expect.anything(), TICKET_ID);
-    expect(outboxMock).toHaveBeenCalledWith({
-      orgId: ORG_ID,
+    expect(noteActivity).toHaveBeenCalledWith(db, TICKET_ID);
+    expect(announceMock).toHaveBeenCalledTimes(1);
+    expect(announceMock).toHaveBeenCalledWith({
       ticketId: TICKET_ID,
+      orgId: ORG_ID,
+      partnerId: null,
       commentId: 'comment-1',
-      isPublic: true,
       originPrincipalKind: 'user',
       originPrincipalId: null,
     });
-    // The notify-worker event is unchanged: still flagged inbound, so the
-    // requester never gets their own email echoed back.
-    expect(emitMock).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'ticket.commented',
-      payload: { commentId: 'comment-1', isPublic: true, inbound: true },
-    }));
   });
 
-  it('writes neither the event nor the outbox row for the new-ticket attachments carrier', async () => {
+  it('announces nothing for the new-ticket attachments carrier', async () => {
     await insertEmailAuthoredComment({
       ticketId: TICKET_ID,
-      orgId: ORG_ID,
       authorName: 'Jane Known',
       content: 'Attachments from the original email.',
       emitEvent: false,
     });
 
-    expect(emitMock).not.toHaveBeenCalled();
-    expect(outboxMock).not.toHaveBeenCalled();
+    expect(announceMock).not.toHaveBeenCalled();
     expect(db.select).not.toHaveBeenCalled();
+    expect(noteActivity).toHaveBeenCalledWith(db, TICKET_ID);
   });
 
   it('fails, so the caller transaction rolls back, when the ticket is not visible', async () => {
     selectLimitMock.mockResolvedValueOnce([]);
     await expect(insertEmailAuthoredComment({
       ticketId: TICKET_ID,
-      orgId: '',
       authorName: 'Jane Known',
       content: 'It is back.',
     })).rejects.toThrow(/resolve the ticket/);
-    expect(outboxMock).not.toHaveBeenCalled();
+    expect(announceMock).not.toHaveBeenCalled();
   });
 });

@@ -47,11 +47,11 @@ test('classifier: docs-only path sets report code=false docs=true agent=false ap
     const run = classify(paths);
     assert.equal(run.status, 0, run.stderr);
     const readers = paths.includes('apps/docs/src/content/docs/agent.mdx')
-      ? 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts'
+      ? 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts'
       : paths.includes('README.md')
         ? 'apps/api/src/db/bootstrapDocs.test.ts'
         : paths.includes('apps/docs/astro.config.mjs')
-          ? 'apps/web/src/components/devices/hardware/hardwareMonitoringDocs.test.ts apps/web/src/components/devices/time/timeSyncDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts'
+          ? 'apps/web/src/components/devices/hardware/hardwareMonitoringDocs.test.ts apps/web/src/components/devices/time/timeSyncDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts'
           : '';
     assert.equal(run.stdout.trim(), 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=' + (readers ? 'true' : 'false') + '\nreader_tests=' + readers, paths.join(', '));
   }
@@ -261,7 +261,7 @@ test('merge_group: a docs-only entry is classified docs-only', () => {
     { seed: { 'docs/guide.md': 'a\n', 'apps/docs/src/content/docs/agent.mdx': 'b\n', 'README.md': 'c\n' } },
   );
   assert.equal(execution.status, 0, execution.stdout + execution.stderr);
-  assert.equal(output, 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=true\nreader_tests=apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/db/bootstrapDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts');
+  assert.equal(output, 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=true\nreader_tests=apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/db/bootstrapDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
 });
 
 test('merge_group: a mixed entry is classified as code', () => {
@@ -594,7 +594,7 @@ const heavyResultVars = [
   'TYPECHECK_RESULT', 'TEST_API_RESULT', 'TEST_M365_GRAPH_READ_EXECUTOR_RESULT',
   'TEST_M365_GRAPH_ACTIONS_EXECUTOR_RESULT', 'TEST_M365_COMMUNICATIONS_EXECUTOR_RESULT',
   'TEST_WEB_RESULT', 'TEST_MOBILE_RESULT', 'MOBILE_NATIVE_CHANGES_RESULT',
-  'TEST_PORTAL_RESULT', 'TEST_VIEWER_RESULT', 'TEST_SHARED_RESULT', 'TEST_OFFICE_ADDIN_CORE_RESULT',
+  'TEST_PORTAL_RESULT', 'TEST_VIEWER_RESULT', 'TEST_HELPER_RESULT', 'TEST_SHARED_RESULT', 'TEST_OFFICE_ADDIN_CORE_RESULT',
   'TEST_EXCEL_ADDIN_RESULT', 'TEST_WORD_ADDIN_RESULT', 'TEST_POWERPOINT_ADDIN_RESULT',
   'TEST_OUTLOOK_ADDIN_RESULT', 'BUILD_API_RESULT', 'BUILD_M365_GRAPH_READ_EXECUTOR_RESULT',
   'BUILD_M365_GRAPH_ACTIONS_EXECUTOR_RESULT', 'BUILD_M365_COMMUNICATIONS_EXECUTOR_RESULT',

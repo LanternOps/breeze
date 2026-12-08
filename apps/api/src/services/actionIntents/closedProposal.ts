@@ -28,12 +28,12 @@ import { and, eq } from 'drizzle-orm';
 import {
   ASSESSMENT_AUTONOMY_REASON_MAX,
   WISP_PROPOSAL_REFUSAL_CODES,
-  isSelectableAssessmentAutonomyLevel,
+  isBuiltAssessmentAutonomyLevel,
   serializeAiOrigin,
   wispAssessmentTriggerKey,
   wispProposalIdempotencyKey,
   wispRefusedErrorCode,
-  type SelectableAssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
   type WispProposalRefusalCode,
 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -46,6 +46,7 @@ import { CLOSED_PROPOSAL_LIFECYCLE, closedProposalLifecycle } from './closedProp
 import { ActionIntentError } from './intentService';
 import { recordActionIntentEvent } from './metrics';
 import type { RunScriptGroupTargetErrorCode } from './runScriptGroupTarget';
+import { resolveWispProposalIdentity, runWispEffectGuard, type WispEffectHolder } from './wispEffectGuard';
 
 // ---------------------------------------------------------------------------
 // Lifecycle (wave map C1, "Representation")
@@ -105,6 +106,9 @@ const REFUSAL_BY_ERROR_CODE: Readonly<Record<string, WispProposalRefusalCode>> =
   agent_policy_denied: 'agent_policy_denied',
   tool_blocked: 'tool_blocked',
   coordinator_carrier_only: 'tool_blocked',
+  // #12956 W03a (review B-1): a Wisp promotion is filed only by the promote
+  // route, never by a tool call (an agent run included). Deterministic.
+  wisp_promotion_route_only: 'tool_blocked',
   tool_not_tier3: 'not_tier3',
   site_ceiling: 'outside_ceiling',
   scope_device_invalid: 'target_not_in_org',
@@ -113,6 +117,15 @@ const REFUSAL_BY_ERROR_CODE: Readonly<Record<string, WispProposalRefusalCode>> =
   scope_argument_mismatch: 'scope_argument_mismatch',
   effect_digest_unresolvable: 'effect_unpinnable',
   proposal_not_runnable: 'script_not_runnable',
+  // W02 (wave map C7): the op key is over 200 characters, so the proposal has
+  // no effect identity and cannot be guarded. Deterministic for the proposal.
+  wisp_effect_unkeyable: 'create_refused',
+  // W02 (wave map C7 Identity): a Linux service name with another systemd unit
+  // suffix (or an empty name) cannot be sent as the service it names.
+  wisp_service_name_unsupported: 'create_refused',
+  // W02 (wave map C5): a device scope on a tool whose device arguments are not
+  // its complete target — the finalizer's own `target_indirect`.
+  wisp_target_indirect: 'target_indirect',
 });
 
 /** Refusal-class `createActionIntent` codes: stored as a closed `wisp_refused:<code>` row. */
@@ -184,8 +197,8 @@ export interface RecordRefusedProposalInput {
   reason: string;
   tier: number;
   refusal: WispProposalRefusalCode;
-  /** Only a level a person may choose today, as for `createActionIntent`. */
-  level: SelectableAssessmentAutonomyLevel;
+  /** A level a grant may store (the built list), as for `createActionIntent`. */
+  level: BuiltAssessmentAutonomyLevel;
   /** The resolver's reason, 1..ASSESSMENT_AUTONOMY_REASON_MAX characters. */
   levelReason: string;
   concernId: string | null;
@@ -214,17 +227,50 @@ function clampTier(tier: number): number {
 }
 
 /**
+ * What `recordRefusedProposal` returns.
+ *  - Stored: `id` is the new row, `replayed: false`.
+ *  - Replay: the proposal's own (run, ordinal) row already existed; `id` is
+ *    that row, `replayed: true`.
+ *  - Guarded (W02, wave map C7): a same-effect Wisp proposal on the resolved
+ *    device still holds the effect. NOTHING was stored: `id` is the holder's,
+ *    `replayed: true` (no row was written by this call), and
+ *    `effectGuardedBy` names the holder with its status as read under the
+ *    effect lock.
+ */
+export interface RecordRefusedProposalResult {
+  id: string;
+  replayed: boolean;
+  effectGuardedBy?: WispEffectHolder;
+}
+
+/**
  * Stores a refused Wisp proposal closed, under the proposal's one identity
  * (run, ordinal). Atomic on `action_intents_wisp_proposal_uq`: a second writer
  * of the same identity (any outcome, any status) gets the existing row back
- * with `replayed: true`. There is no read of an existing proposal row before
- * the insert.
+ * with `replayed: true`.
+ *
+ * W02 (wave map C7, plan D5, R7) — identity and the effect guard, in the same
+ * system transaction as the insert:
+ *  - The keys (`wisp_op_key`, `wisp_effect_key`) come from the FULL input the
+ *    finalizer passes, never the redacted `{ action }` the row stores, under
+ *    the resolved device's service-name rule (exact when no target resolved).
+ *    They are stamped on every refused row that can be keyed, with or without
+ *    a target: the op key is what suspension and the trust report read per
+ *    org, so an early refusal keeps it too.
+ *  - An unkeyable input (op key over 200 characters, which is itself how
+ *    `create_refused` from `wisp_effect_unkeyable` arrives here) is stored
+ *    with NULL keys and is not guarded: it has no effect identity to lock on,
+ *    and refusing to store the refusal would lose the record.
+ *  - Only a refusal whose C5 target resolved to a device is guarded: the lock
+ *    and the holder are per device. Under the lock it reads its own
+ *    (run, ordinal) row first (a replay returns it), then a holder (a hit
+ *    stores nothing). A refusal is never "Record only", so rule (c) is off.
  *
  * Only the `ai_agent` principal of a run with `profile = 'assessment'` and a
  * grant may stamp `trigger_kind = 'wisp_assessment'` (wave map C4); the run is
  * read server-side and must match the input, else `wisp_input_invalid`.
  */
-export async function recordRefusedProposal(input: RecordRefusedProposalInput): Promise<{ id: string; replayed: boolean }> {
+export async function recordRefusedProposal(input: RecordRefusedProposalInput): Promise<RecordRefusedProposalResult> {
   const principal = input.agentAuth.principal;
   // A flow run never records a Wisp proposal, even for a tool a flow may call.
   if (principal.kind === 'flow') invalid('A flow run cannot record a Wisp assessment proposal');
@@ -233,7 +279,7 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
   }
   if (!Number.isInteger(input.ordinal) || input.ordinal < 0) invalid('Proposal ordinal must be a non-negative integer');
   if (!REFUSAL_CODE_SET.has(input.refusal)) invalid('Unknown refusal code');
-  if (!isSelectableAssessmentAutonomyLevel(input.level)) invalid('Assessment autonomy level is not selectable');
+  if (!isBuiltAssessmentAutonomyLevel(input.level)) invalid('Assessment autonomy level is not built');
   if (
     typeof input.levelReason !== 'string'
     || input.levelReason.length === 0
@@ -281,6 +327,43 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
         invalid('The run is missing, is not a granted assessment run, or does not match the proposal');
       }
 
+      const readOwn = async (): Promise<{ id: string } | undefined> => {
+        const [own] = await db
+          .select({ id: actionIntents.id })
+          .from(actionIntents)
+          .where(and(
+            eq(actionIntents.orgId, run.orgId),
+            eq(actionIntents.requestingAgentRunId, run.id),
+            eq(actionIntents.idempotencyKey, idempotencyKey),
+            eq(actionIntents.triggerKind, 'wisp_assessment'),
+          ))
+          .limit(1);
+        return own;
+      };
+      const ids = { orgId: run.orgId, agentId: run.agentId, runId: run.id };
+
+      // W02: identity from the FULL input, then the guard when a device resolved.
+      const identity = await resolveWispProposalIdentity({
+        orgId: run.orgId,
+        deviceId: input.target?.deviceId ?? null,
+        toolName: input.toolName,
+        fullArgs: input.input,
+      });
+      if (identity.ok && input.target) {
+        const guard = await runWispEffectGuard({
+          orgId: run.orgId,
+          deviceId: input.target.deviceId,
+          effectKey: identity.effectKey,
+          rule: identity.rule,
+          newIsRecordOnly: false,
+          readOwn,
+        });
+        if (guard.kind === 'own') return { id: guard.own.id, replayed: true, ...ids };
+        if (guard.kind === 'guarded') {
+          return { id: guard.holder.intentId, replayed: true, effectGuardedBy: guard.holder, ...ids };
+        }
+      }
+
       const [inserted] = await db
         .insert(actionIntents)
         .values({
@@ -323,6 +406,9 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
           approvalScope: 'four_eyes',
           idempotencyKey,
           correlationId: randomUUID(),
+          // W02: NULL when the full input cannot be keyed (see the header).
+          wispOpKey: identity.ok ? identity.opKey : null,
+          wispEffectKey: identity.ok ? identity.effectKey : null,
         })
         // The arbiter is action_intents_wisp_proposal_uq; its predicate must
         // match the index exactly for Postgres to infer it.
@@ -331,22 +417,13 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
           where: eq(actionIntents.triggerKind, 'wisp_assessment'),
         })
         .returning({ id: actionIntents.id });
-      if (inserted) return { id: inserted.id, replayed: false, orgId: run.orgId, agentId: run.agentId, runId: run.id };
+      if (inserted) return { id: inserted.id, replayed: false, ...ids };
 
-      const [existing] = await db
-        .select({ id: actionIntents.id })
-        .from(actionIntents)
-        .where(and(
-          eq(actionIntents.orgId, run.orgId),
-          eq(actionIntents.requestingAgentRunId, run.id),
-          eq(actionIntents.idempotencyKey, idempotencyKey),
-          eq(actionIntents.triggerKind, 'wisp_assessment'),
-        ))
-        .limit(1);
+      const existing = await readOwn();
       if (!existing) {
         throw new ActionIntentError('The proposal conflicted but its row could not be read back', 'idempotency_race');
       }
-      return { id: existing.id, replayed: true, orgId: run.orgId, agentId: run.agentId, runId: run.id };
+      return { id: existing.id, replayed: true, ...ids };
     }),
   );
 
@@ -369,5 +446,9 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
       },
     });
   }
-  return { id: outcome.id, replayed: outcome.replayed };
+  return {
+    id: outcome.id,
+    replayed: outcome.replayed,
+    ...('effectGuardedBy' in outcome && outcome.effectGuardedBy ? { effectGuardedBy: outcome.effectGuardedBy } : {}),
+  };
 }

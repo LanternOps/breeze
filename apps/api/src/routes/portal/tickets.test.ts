@@ -32,11 +32,12 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
-const { createTicketMock, portalCommentMutableMock, editTicketCommentMock, deleteTicketCommentMock } = vi.hoisted(() => ({
+const { createTicketMock, portalCommentMutableMock, editTicketCommentMock, deleteTicketCommentMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   createTicketMock: vi.fn(),
   portalCommentMutableMock: vi.fn(),
   editTicketCommentMock: vi.fn(),
   deleteTicketCommentMock: vi.fn(),
+  announceCustomerCommentMock: vi.fn(),
 }));
 
 vi.mock('../../services/ticketService', () => ({
@@ -44,6 +45,7 @@ vi.mock('../../services/ticketService', () => ({
   portalCommentMutable: portalCommentMutableMock,
   editTicketComment: editTicketCommentMock,
   deleteTicketComment: deleteTicketCommentMock,
+  announceCustomerComment: announceCustomerCommentMock,
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
     constructor(message: string, status = 400) {
@@ -99,7 +101,10 @@ vi.mock('../../db/schema', async () => ({
   ticketComments: {
     id: 'id', ticketId: 'ticketId', authorName: 'authorName',
     content: 'content', isPublic: 'isPublic', deletedAt: 'deletedAt',
-    createdAt: 'createdAt'
+    createdAt: 'createdAt',
+    // Real columns so the isAiReply SQL expression compiles to inspectable text.
+    originPrincipalKind: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.originPrincipalKind,
+    replyIntentId: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.replyIntentId,
   },
   ticketStatuses: {
     id: 'id', name: 'name', color: 'color'
@@ -281,6 +286,27 @@ describe('GET /tickets/:id — portal internal-note isolation', () => {
     // The WHERE clause arguments must reference the deletedAt column (value 'deletedAt' per schema mock)
     const whereStr = JSON.stringify(capturedWhereArgs);
     expect(whereStr).toContain('deletedAt');
+  });
+
+  it('portal comments carry isAiReply for an AI reply', async () => {
+    let selectedFields: Record<string, unknown> | undefined;
+    setupMocks([{ id: 'c-ai', content: 'hi', authorName: 'AI', createdAt: new Date(), isAiReply: true }]);
+    const base = dbSelectMock.getMockImplementation()!;
+    let n = 0;
+    dbSelectMock.mockImplementation((...args: unknown[]) => {
+      n++;
+      if (n === 2) selectedFields = args[0] as Record<string, unknown>;
+      return (base as (...a: unknown[]) => unknown)(...args);
+    });
+    // base counts its own calls from 1; wrapper forwards so both stay aligned.
+    const res = await app.request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    expect(selectedFields).toBeDefined();
+    expect(selectedFields!.isAiReply).toBeDefined();
+    const compiled = portalDialect.sqlToQuery(selectedFields!.isAiReply as never);
+    expect(compiled.sql).toMatch(/"origin_principal_kind" = 'ai_agent' AND .*"reply_intent_id" IS NOT NULL/i);
+    const body = await res.json();
+    expect(body.ticket.comments[0].isAiReply).toBe(true);
   });
 
   it('response body only contains the comments the DB returned (no phantom injection)', async () => {
@@ -693,6 +719,8 @@ describe('POST /tickets — delegates to createTicket', () => {
         submittedBy: PORTAL_USER.id,
         submitterEmail: PORTAL_USER.email,
         submitterName: PORTAL_USER.name,
+        // W03: a portal login is a verified requester.
+        requesterVerification: 'portal_user',
       }),
       expect.objectContaining({ kind: 'portal_user', portalUserId: PORTAL_USER.id })
     );
@@ -973,6 +1001,102 @@ describe('POST /tickets/:id/comments', () => {
     });
 
     expect(res.status).toBe(404);
+    expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+  });
+
+  // #4176 W02: a customer's portal reply raises the same inbound event and
+  // ticket.commented outbox row as an emailed reply (AI triage, webhooks,
+  // automations and flows see it; the requester is never mailed their own text).
+  describe('announces the reply as an inbound customer comment (#4176 W02)', () => {
+    const post = (content = 'Still happening') => app.request(`/tickets/${TICKET_ID}/comments`, {
+      method: 'POST',
+      headers: portalJsonHeaders,
+      body: JSON.stringify({ content }),
+    });
+
+    it('announces the new comment once, on the locked ticket', async () => {
+      const res = await post();
+      expect(res.status).toBe(201);
+      expect(announceCustomerCommentMock).toHaveBeenCalledTimes(1);
+      expect(announceCustomerCommentMock).toHaveBeenCalledWith({
+        ticketId: TICKET_ID,
+        orgId: 'o-1',
+        partnerId: 'p-1',
+        commentId: COMMENT_FIXTURE.id,
+        originPrincipalKind: 'user',
+        originPrincipalId: null,
+      });
+    });
+
+    it('takes the org and partner from the locked row', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-1', partnerId: null, status: 'open', deletedAt: null, workKind: 'support',
+      } as never);
+      const res = await post();
+      expect(res.status).toBe(201);
+      expect(announceCustomerCommentMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'o-1', partnerId: null }));
+    });
+
+    it('announces nothing when the locked ticket is soft-deleted (404)', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-1', partnerId: 'p-1', status: 'open', deletedAt: new Date(), workKind: 'support',
+      });
+      const res = await post('x');
+      expect(res.status).toBe(404);
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when the locked ticket left the portal user\'s org (404)', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-2', partnerId: 'p-1', status: 'open', deletedAt: null, workKind: 'support',
+      });
+      const res = await post('x');
+      expect(res.status).toBe(404);
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing on a merged tombstone (409 TICKET_MERGED)', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-1', partnerId: 'p-1', status: 'open', deletedAt: null, workKind: 'support',
+        mergedIntoTicketId: 'dddddddd-1111-4222-8333-444455556666',
+      } as never);
+      const res = await post('x');
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TICKET_MERGED' });
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when the CSRF check refuses the post (403)', async () => {
+      vi.mocked(validatePortalCookieCsrfRequest).mockReturnValueOnce('CSRF validation failed');
+      const res = await post('x');
+      expect(res.status).toBe(403);
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when the insert returns no row (500)', async () => {
+      vi.mocked(db.insert).mockImplementationOnce(() => ({
+        values: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([])) })),
+      }) as never);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const res = await post('x');
+        expect(res.status).toBe(500);
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    // The announce runs inside the portal request transaction: a failed outbox
+    // insert must fail the request (and so roll the comment back), never answer
+    // 201 for a reply nobody downstream will see.
+    it('a failed announce fails the request instead of answering 201', async () => {
+      announceCustomerCommentMock.mockRejectedValueOnce(new Error('outbox insert failed'));
+      const res = await post();
+      expect(res.status).toBe(500);
+      expect(writePortalAudit).not.toHaveBeenCalled();
+    });
   });
 });
 

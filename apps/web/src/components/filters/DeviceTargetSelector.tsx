@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Monitor, Users, Filter as FilterIcon, Globe } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Monitor, Users, Filter as FilterIcon, Globe, Save } from 'lucide-react';
 import type { FilterConditionGroup, DeploymentTargetConfig, DeploymentTargetType } from '@breeze/shared';
 import { FilterBuilder, DEFAULT_FILTER_FIELDS } from './FilterBuilder';
 import { FilterPreview } from './FilterPreview';
@@ -10,6 +10,8 @@ import { asList } from '@/lib/asList';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 import { executionRefusedFieldsUsed } from '@/lib/executionRefusedFields';
+import { DeviceGroupFormDialog } from '../devices/DeviceGroupFormDialog';
+import { usePartnerGroupCapabilities } from '../devices/partnerGroups';
 
 type TargetMode = 'all' | 'manual' | 'groups' | 'filter';
 
@@ -43,7 +45,6 @@ export interface DeviceTargetSelectorProps {
   groups?: GroupOption[];
   devices?: ProvidedDeviceOption[];
   showPreview?: boolean;
-  showSavedFilters?: boolean;
   requireCompleteSet?: boolean;
   /** Scopes the device options AND the self-fetched group list to one org. */
   orgId?: string;
@@ -56,6 +57,22 @@ export interface DeviceTargetSelectorProps {
    * surfaces that execute against the selected groups should set it.
    */
   flagRefusedGroups?: boolean;
+  /**
+   * Which device groups the picker lists. `'organization'` (default): the
+   * organization groups, of `orgId` when given. `'partner'`: the caller's
+   * partner-wide groups only, whatever `orgId` says.
+   */
+  groupOwnerScope?: 'organization' | 'partner';
+  /**
+   * Partner group scope only: the selected group ids that are not among the
+   * listed groups (an organization group stored on the target, or one left
+   * from before the owner changed). Called once the list has loaded. They stay
+   * selected and shown as not available until the user removes them. Reported
+   * as `[]` once when the scope goes back to organization, and on unmount.
+   * Must be stable (a state setter or a memoized function): a new function on
+   * every render reports again on every render.
+   */
+  onUnavailableGroupsChange?: (groupIds: string[]) => void;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   className?: string;
 }
@@ -102,22 +119,35 @@ export function DeviceTargetSelector({
   groups: propGroups,
   devices: propDevices,
   showPreview = true,
-  showSavedFilters = true,
   requireCompleteSet = false,
   orgId,
   siteId,
   status,
   osType,
   flagRefusedGroups = false,
+  groupOwnerScope = 'organization',
+  onUnavailableGroupsChange,
   onCanSubmitChange,
   className = ''
 }: DeviceTargetSelectorProps) {
+  const partnerGroups = groupOwnerScope === 'partner';
   const { t } = useTranslation('common');
   const [activeMode, setActiveMode] = useState<TargetMode>(modeFromTargetType(value.type));
   const [deviceSearch, setDeviceSearch] = useState('');
   const [groups, setGroups] = useState<GroupOption[]>(propGroups ?? []);
-  const [savedFilters, setSavedFilters] = useState<Array<{ id: string; name: string; conditions: FilterConditionGroup }>>([]);
-  const [selectedSavedFilterId, setSelectedSavedFilterId] = useState('');
+  // Whether `groups` is the answer for the current owner scope (always so for
+  // caller-provided groups): unavailable ids are only judged against a loaded list.
+  const [groupsLoaded, setGroupsLoaded] = useState(Boolean(propGroups));
+  // The owner scope the fetched `groups` were listed for. After the owner
+  // changes, the previous owner's groups are not offered while the new list loads.
+  const [groupsScope, setGroupsScope] = useState(groupOwnerScope);
+  const [saveAsGroupOpen, setSaveAsGroupOpen] = useState(false);
+  // A group saved from the filter that this picker refuses as a target: the
+  // target stays on the filter and the reason is shown here.
+  const [refusedSavedGroup, setRefusedSavedGroup] = useState<{ name: string; fields: string[] } | null>(null);
+  // Partner group scope: a saved group that is not partner-wide is never a
+  // target here. The target stays on the filter and the reason is shown.
+  const [notPartnerSavedGroup, setNotPartnerSavedGroup] = useState<string | null>(null);
 
   const filterConditions = value.filter ?? EMPTY_FILTER;
   const { preview, loading: previewLoading, error: previewError, refresh } = useFilterPreview(
@@ -171,37 +201,76 @@ export function DeviceTargetSelector({
   const totalDeviceCount = deviceOptions.page?.total ?? 0;
 
   useEffect(() => {
-    if (!propGroups) {
-      // Scoped to the org when the caller pins one: an org-owned automation can
-      // only target its own org's groups, so other orgs' groups are noise (and
-      // would be rejected on save).
-      const url = orgId ? `/device-groups?orgId=${encodeURIComponent(orgId)}` : '/device-groups';
-      fetchWithAuth(url).then(async (res) => {
-        if (res.ok) {
-          const data = await res.json();
-          setGroups(asList(data, 'groups'));
-        }
-      }).catch(() => {});
+    if (propGroups) return;
+    // Partner scope lists the caller's partner-wide groups only. Otherwise the
+    // list is scoped to the org when the caller pins one: an org-owned
+    // automation can only target its own org's groups, so other orgs' groups
+    // are noise (and would be rejected on save).
+    const url = partnerGroups
+      ? '/device-groups?ownerScope=partner'
+      : orgId ? `/device-groups?orgId=${encodeURIComponent(orgId)}` : '/device-groups';
+    let active = true;
+    setGroupsLoaded(false);
+    // A partner group's member count spans the partner's organizations; the
+    // header-selected organization would narrow it to one, so it is not sent.
+    const request = partnerGroups ? fetchWithAuth(url, { skipOrgIdInjection: true }) : fetchWithAuth(url);
+    request.then(async (res) => {
+      if (res.ok && active) {
+        const data = await res.json();
+        if (!active) return;
+        setGroups(asList(data, 'groups'));
+        setGroupsScope(partnerGroups ? 'partner' : 'organization');
+        setGroupsLoaded(true);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [propGroups, orgId, partnerGroups]);
+
+  const listedGroups = propGroups || groupsScope === groupOwnerScope ? groups : [];
+
+  // Selected ids the partner list does not hold. Never dropped silently: they
+  // stay selected, are shown as not available, and are reported to the caller.
+  const unavailableGroupIds = useMemo(() => {
+    if (!partnerGroups || !groupsLoaded || value.type !== 'groups') return [];
+    const listed = new Set(groups.map((group) => group.id));
+    return (value.groupIds ?? []).filter((id) => !listed.has(id));
+  }, [partnerGroups, groupsLoaded, groups, value.type, value.groupIds]);
+  const unavailableKey = unavailableGroupIds.join(',');
+
+  // Whether the caller holds a report from partner scope that a later `[]`
+  // must clear; the latest callback, for the clear on unmount.
+  const unavailableReported = useRef(false);
+  const latestUnavailableCallback = useRef(onUnavailableGroupsChange);
+  latestUnavailableCallback.current = onUnavailableGroupsChange;
+
+  useEffect(() => {
+    if (!partnerGroups) {
+      // Back to organization scope: clear the caller's last report, once.
+      if (!unavailableReported.current) return;
+      unavailableReported.current = false;
+      onUnavailableGroupsChange?.([]);
+      return;
     }
-  }, [propGroups, orgId]);
+    if (!groupsLoaded) return;
+    unavailableReported.current = true;
+    onUnavailableGroupsChange?.(unavailableGroupIds);
+    // The joined key stands for the array, whose identity changes every render.
+  }, [partnerGroups, groupsLoaded, unavailableKey, onUnavailableGroupsChange]);
+
+  useEffect(() => () => {
+    if (!unavailableReported.current) return;
+    unavailableReported.current = false;
+    latestUnavailableCallback.current?.([]);
+  }, []);
 
   useEffect(() => {
     if (activeMode !== 'manual') onCanSubmitChange?.(true);
   }, [activeMode, onCanSubmitChange]);
 
-  useEffect(() => {
-    if (showSavedFilters) {
-      fetchWithAuth('/filters').then(async (res) => {
-        if (res.ok) {
-          const data = await res.json();
-          setSavedFilters(data.data ?? data.filters ?? []);
-        }
-      }).catch(() => {});
-    }
-  }, [showSavedFilters]);
-
   const handleModeChange = (mode: TargetMode) => {
     setActiveMode(mode);
+    setRefusedSavedGroup(null);
+    setNotPartnerSavedGroup(null);
     const type = targetTypeFromMode(mode);
     onChange({
       type,
@@ -211,10 +280,14 @@ export function DeviceTargetSelector({
     });
   };
 
+  /** The fields that make the picker refuse this group as a target (none when it accepts it). */
+  const refusedFieldsFor = (group: Pick<GroupOption, 'filterFieldsUsed'>): string[] =>
+    flagRefusedGroups ? executionRefusedFieldsUsed(group.filterFieldsUsed) : [];
+
   const handleGroupToggle = (groupId: string, checked: boolean) => {
-    if (checked && flagRefusedGroups) {
+    if (checked) {
       const group = groups.find((g) => g.id === groupId);
-      if (group && executionRefusedFieldsUsed(group.filterFieldsUsed).length > 0) return;
+      if (group && refusedFieldsFor(group).length > 0) return;
     }
     const current = new Set(value.groupIds ?? []);
     if (checked) current.add(groupId); else current.delete(groupId);
@@ -222,17 +295,50 @@ export function DeviceTargetSelector({
   };
 
   const handleFilterChange = (conditions: FilterConditionGroup) => {
-    setSelectedSavedFilterId('');
     onChange({ ...value, type: 'filter', filter: conditions });
   };
 
-  const handleSavedFilterSelect = (filterId: string) => {
-    setSelectedSavedFilterId(filterId);
-    if (!filterId) return;
-    const filter = savedFilters.find(f => f.id === filterId);
-    if (filter) {
-      onChange({ ...value, type: 'filter', filter: filter.conditions });
+  // Save as group: the filter becomes a device group and the target refers to
+  // it, so the set is the one every other feature targeting the group sees.
+  // Offered only where this picker accepts group targets; with partner groups,
+  // only to a user who can create a partner-wide group (PartnerGroupCreateGate).
+  const canSaveAsGroup = modes.includes('groups');
+  const filterHasValue = filterHasConditionValue(filterConditions);
+
+  const handleGroupSaved = (group: {
+    id: string;
+    name?: string;
+    type?: 'static' | 'dynamic';
+    filterFieldsUsed?: string[];
+    deviceCount?: number;
+    ownerScope?: 'organization' | 'partner';
+  }) => {
+    setSaveAsGroupOpen(false);
+    // Partner group scope lists and selects partner-wide groups only.
+    if (partnerGroups && group.ownerScope !== 'partner') {
+      setRefusedSavedGroup(null);
+      setNotPartnerSavedGroup(group.name ?? group.id);
+      return;
     }
+    setNotPartnerSavedGroup(null);
+    const option: GroupOption = {
+      id: group.id,
+      name: group.name ?? group.id,
+      type: group.type,
+      filterFieldsUsed: group.filterFieldsUsed,
+      deviceCount: group.deviceCount,
+    };
+    setGroups((current) => current.some((g) => g.id === group.id) ? current : [...current, option]);
+    // Switching to a group this picker would refuse by hand would leave a
+    // target every run refuses: keep the filter and say why.
+    const refusedFields = refusedFieldsFor(option);
+    if (refusedFields.length > 0) {
+      setRefusedSavedGroup({ name: option.name, fields: refusedFields });
+      return;
+    }
+    setRefusedSavedGroup(null);
+    setActiveMode('groups');
+    onChange({ type: 'groups', groupIds: [group.id] });
   };
 
   return (
@@ -299,12 +405,29 @@ export function DeviceTargetSelector({
               {t('filters.targets.selectedGroups', { count: value.groupIds?.length ?? 0 })}
             </span>
             <div className="max-h-64 overflow-y-auto space-y-1">
-              {groups.length === 0 ? (
+              {unavailableGroupIds.map((groupId) => (
+                <label
+                  key={groupId}
+                  className="flex cursor-pointer items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    data-testid={`group-checkbox-${groupId}`}
+                    checked
+                    onChange={(e) => handleGroupToggle(groupId, e.target.checked)}
+                    className="h-4 w-4 rounded border-muted text-primary focus:ring-primary"
+                  />
+                  <span data-testid={`group-unavailable-${groupId}`} className="flex-1 min-w-0 text-xs text-warning-ink">
+                    {t('filters.targets.unavailableGroup', { id: groupId })}
+                  </span>
+                </label>
+              ))}
+              {listedGroups.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">{t('filters.targets.noGroups')}</p>
               ) : (
-                groups.map(group => {
+                listedGroups.map(group => {
                   const checked = value.groupIds?.includes(group.id) ?? false;
-                  const refusedFields = flagRefusedGroups ? executionRefusedFieldsUsed(group.filterFieldsUsed) : [];
+                  const refusedFields = refusedFieldsFor(group);
                   // A group that is already selected stays toggleable so it can be removed.
                   const disabled = refusedFields.length > 0 && !checked;
                   return (
@@ -353,22 +476,6 @@ export function DeviceTargetSelector({
 
         {activeMode === 'filter' && (
           <div className="space-y-4">
-            {showSavedFilters && savedFilters.length > 0 && (
-              <div className="flex items-center gap-2">
-                <label className="text-sm font-medium text-muted-foreground">{t('filters.targets.loadSaved')}</label>
-                <select
-                  value={selectedSavedFilterId}
-                  onChange={(e) => handleSavedFilterSelect(e.target.value)}
-                  className="h-8 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="">{t('filters.targets.select')}…</option>
-                  {savedFilters.map(f => (
-                    <option key={f.id} value={f.id}>{f.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <FilterBuilder
               value={filterConditions}
               onChange={handleFilterChange}
@@ -384,11 +491,92 @@ export function DeviceTargetSelector({
                 onRefresh={refresh}
               />
             )}
+
+            {refusedSavedGroup && (
+              <div
+                role="alert"
+                data-testid="target-saved-group-refused"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-500"
+              >
+                <p className="font-medium">
+                  {t('filters.targets.savedGroupNotSelected', { name: refusedSavedGroup.name })}
+                </p>
+                <p className="mt-1">{t('filters.targets.refusedGroup', { fields: refusedSavedGroup.fields.join(', ') })}</p>
+              </div>
+            )}
+
+            {notPartnerSavedGroup && (
+              <div
+                role="alert"
+                data-testid="target-saved-group-not-partner"
+                className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+              >
+                <p className="font-medium">
+                  {t('filters.targets.savedGroupNotSelected', { name: notPartnerSavedGroup })}
+                </p>
+                <p className="mt-1">{t('filters.targets.savedGroupNotPartnerWide')}</p>
+              </div>
+            )}
+
+            {canSaveAsGroup && (
+              <PartnerGroupCreateGate enabled={partnerGroups}>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-testid="target-save-as-group"
+                  onClick={() => setSaveAsGroupOpen(true)}
+                  disabled={!filterHasValue}
+                  title={filterHasValue ? t('devices:deviceGroupMenu.saveAsGroupTitle') : t('devices:deviceGroupMenu.buildFilterFirst')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" />
+                  {t('devices:deviceGroupMenu.saveAsGroup')}
+                </button>
+              </div>
+              </PartnerGroupCreateGate>
+            )}
           </div>
         )}
       </div>
+
+      {saveAsGroupOpen && (
+        <DeviceGroupFormDialog
+          open
+          mode="create"
+          initialFilter={filterConditions}
+          // The group must be one this picker accepts: a partner-wide group with
+          // partner groups; otherwise an organization group (of the pinned org,
+          // when the caller pins one), as a partner-wide group would be refused.
+          {...(partnerGroups ? { partnerOnly: true as const } : { organizationOnly: true, ownerOrgId: orgId })}
+          onClose={() => setSaveAsGroupOpen(false)}
+          onSaved={handleGroupSaved}
+        />
+      )}
     </div>
   );
+}
+
+/**
+ * Renders its children only for a user who can create a partner-wide group,
+ * when `enabled`. A component of its own so the capability hook (which reads
+ * the auth store) runs only for pickers that list partner groups.
+ */
+function PartnerGroupCreateGate({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  if (!enabled) return <>{children}</>;
+  return <PartnerGroupCapabilityCheck>{children}</PartnerGroupCapabilityCheck>;
+}
+
+function PartnerGroupCapabilityCheck({ children }: { children: ReactNode }) {
+  const { canCreatePartnerGroup } = usePartnerGroupCapabilities();
+  return canCreatePartnerGroup ? <>{children}</> : null;
+}
+
+/** Whether any condition, at any depth, has a value to match on. */
+function filterHasConditionValue(group: FilterConditionGroup): boolean {
+  return group.conditions.some((condition) =>
+    'conditions' in condition
+      ? filterHasConditionValue(condition)
+      : condition.value !== '' && condition.value !== null && condition.value !== undefined);
 }
 
 export default DeviceTargetSelector;

@@ -12,6 +12,7 @@ import TicketTypeChip from './TicketTypeChip';
 import TicketTagEditor from './TicketTagEditor';
 import TicketInvoiceAction from './TicketInvoiceAction';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
+import { ticketSourceLabel } from './ticketSourceLabel';
 import type { TicketDetail } from './ticketConfig';
 
 interface SectionProps {
@@ -151,7 +152,7 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, categor
           <div className="flex gap-6">
             <div>
               <dt className="text-xs text-muted-foreground">{t('ticketWorkbench.source')}</dt>
-              <dd className="capitalize">{ticket.source}</dd>
+              <dd>{ticketSourceLabel(ticket.source, t)}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t('common:labels.createdAt')}</dt>

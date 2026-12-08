@@ -39,6 +39,18 @@ export const SENTRY_EVENT_CODES = [
   // --- AI agent ---------------------------------------------------------
   /** The Agent SDK reported `session_writes_lost` for a transcript it was resuming; the session is rebuilt fresh (#11818). */
   'ai_sdk_session_writes_lost',
+  /**
+   * The one read-only proof read reserved for a held Wisp restart was
+   * refused before it was sent (a send that throws is reported through
+   * `captureException` instead). Not retried, so the watch is left without
+   * proof (#12956 W03a).
+   */
+  'wisp_proof_read_not_sent',
+  /**
+   * The proof read was sent but no agent answer was recorded for it (a server
+   * timeout or cancellation). Not retried; the watch is left without proof.
+   */
+  'wisp_proof_read_not_answered',
 
   // --- background workers -----------------------------------------------
   /**
@@ -179,6 +191,10 @@ export const SENTRY_EVENT_CODES = [
   'inbound_email_sender_auth_unverified',
   /** Inbound mail lost the message-id claim race and duplicated a ticket. */
   'inbound_email_claim_race_lost',
+  /** W07 (#4176): a published AI reply's email was withheld (recipient changed, or an unpinned M365 lane). */
+  'ticket_ai_reply_email_withheld',
+  /** W07 (#4176): an AI reply event named an intent for another ticket; no email. */
+  'ticket_ai_reply_intent_mismatch',
   /**
    * The email-domain provider reported a domain state this build does not know.
    * It is treated as `pending` (which cannot send), so mail is safe — but an

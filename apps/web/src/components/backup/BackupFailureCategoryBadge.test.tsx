@@ -17,6 +17,10 @@ const EN_COPY: Record<BackupFailureCategory, { label: string; hint: string }> = 
     label: 'Storage problem',
     hint: 'Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space.',
   },
+  staging_volume_low: {
+    label: 'Staging drive low on space',
+    hint: 'The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs).',
+  },
   agent: {
     label: 'Agent problem',
     hint: "The backup component on the device stopped unexpectedly. Update the agent and run the backup again. If it keeps happening, check the device's agent logs.",
@@ -119,3 +123,25 @@ describe('BackupFailureCategoryBadge cause (#11768)', () => {
   });
 });
 
+
+describe('BackupFailureCategoryBadge skipped', () => {
+  it('shows a neutral Skipped badge with its own explanation instead of the Cancelled copy', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" skipped showHint />);
+
+    const badge = screen.getByTestId('backup-failure-category');
+    expect(badge.textContent).toBe('Skipped');
+    expect(badge.getAttribute('data-category')).toBe('skipped');
+    expect(badge.className).not.toContain('destructive');
+    expect(
+      screen.getByText(/A previous backup of this selection was still running, so this scheduled run was skipped\. Nothing failed\./),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Stopped by a user');
+  });
+
+  it('keeps the plain Cancelled presentation without the skipped flag', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" showHint />);
+
+    expect(screen.getByTestId('backup-failure-category').textContent).toBe('Cancelled');
+    expect(screen.getByText(EN_COPY.cancelled.hint)).toBeTruthy();
+  });
+});

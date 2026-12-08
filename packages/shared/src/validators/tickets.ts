@@ -5,7 +5,7 @@ import { positiveMoneyAmountSchema } from './ticketApproval';
 
 export const ticketStatusSchema = z.enum(['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPrioritySchema = z.enum(['low', 'normal', 'high', 'urgent']);
-export const ticketSourceSchema = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+export const ticketSourceSchema = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
 // #7900: the fixed ITIL core set (tickets.ticket_type). Separate axis from
 // work_kind; display labels come from i18n, never from these keys.
 export const TICKET_TYPES = ['incident', 'service_request', 'problem', 'change'] as const;
@@ -241,6 +241,12 @@ export const editCommentSchema = z.object({
   content: z.string().min(1).max(50_000)
 });
 
+/**
+ * AI-run helpdesk loop W03 (#4176): POST /tickets/:id/device/confirm. The
+ * device the technician saw; the confirm is a compare-and-set on it.
+ */
+export const confirmTicketDeviceSchema = z.object({ deviceId: z.string().guid() }).strict();
+
 export const moveTicketOrgSchema = z.object({
   orgId: z.string().guid(),
   // Multi-currency (#3776): a cross-currency move with unbilled monetary rows
@@ -294,7 +300,10 @@ export const listTicketsQuerySchema = z.object({
   showMerged: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   // #8313: `imported=true` lists only tickets a migration window imported
   // (migration_window_id set, served by idx_tickets_migration_window).
-  imported: z.enum(['true', 'false']).transform((v) => v === 'true').optional()
+  imported: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  // #13240 W07: `wantsPerson=true` lists only tickets whose Breeze Assist
+  // request asked for a person; `false` lists the rest.
+  wantsPerson: z.enum(['true', 'false']).transform((v) => v === 'true').optional()
 });
 
 export const ticketCategoryInputSchema = z.object({

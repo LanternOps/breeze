@@ -2177,6 +2177,60 @@ describe('bmr routes', () => {
     expect(res.headers.get('Retry-After')).toBeTruthy();
   });
 
+  it.each([
+    ['a missing object or intermediate directory (ENOENT)', Object.assign(new Error("ENOENT: no such file or directory, open '/srv/internal/path'"), { code: 'ENOENT' })],
+    ['an intermediate path component that is a file (ENOTDIR)', Object.assign(new Error("ENOTDIR: not a directory, open '/srv/internal/path'"), { code: 'ENOTDIR' })],
+  ])('answers 404 with a generic body for %s (file-only recovery has no system-state/)', async (_label, err) => {
+    rateLimiterMock.mockResolvedValueOnce({
+      allowed: true,
+      remaining: 9_999,
+      resetAt: new Date(Date.now() + 60_000),
+    });
+    getAuthenticatedRecoveryDownloadTargetMock.mockRejectedValueOnce(err);
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: TOKEN_ID,
+      snapshotId: SNAPSHOT_ID,
+      status: 'authenticated',
+      authenticatedAt: new Date('2026-03-31T13:00:00.000Z'),
+      expiresAt: new Date('2026-04-01T00:00:00.000Z'),
+    }]));
+
+    const res = await app.request(
+      '/backup/bmr/recover/download?path=snapshots/snap-ext-001/system-state/manifest.json',
+      { headers: { 'X-Recovery-Token': VALID_RECOVERY_TOKEN } },
+    );
+
+    expect(res.status).toBe(404);
+    const text = await res.text();
+    expect(text).not.toContain('/srv/internal');
+    expect(text).not.toContain('ENOENT');
+    expect(JSON.parse(text)).toEqual({ error: 'Recovery object not found' });
+  });
+
+  it('still answers 500 for an unexpected storage failure', async () => {
+    rateLimiterMock.mockResolvedValueOnce({
+      allowed: true,
+      remaining: 9_999,
+      resetAt: new Date(Date.now() + 60_000),
+    });
+    getAuthenticatedRecoveryDownloadTargetMock.mockRejectedValueOnce(
+      Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }),
+    );
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: TOKEN_ID,
+      snapshotId: SNAPSHOT_ID,
+      status: 'authenticated',
+      authenticatedAt: new Date('2026-03-31T13:00:00.000Z'),
+      expiresAt: new Date('2026-04-01T00:00:00.000Z'),
+    }]));
+
+    const res = await app.request(
+      '/backup/bmr/recover/download?path=snapshots/snap-ext-001/manifest.json',
+      { headers: { 'X-Recovery-Token': VALID_RECOVERY_TOKEN } },
+    );
+    expect(res.status).toBe(500);
+  });
+
   // D13: a bare-metal recovery fetches one object PER FILE
   // (getAuthenticatedRecoveryDownloadTarget is called once per download
   // request), so a legitimate 10,000+ file recovery must not be throttled by

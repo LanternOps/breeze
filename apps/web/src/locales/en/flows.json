@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "All-orgs job targets groups",
-        "line": "Device groups belong to one organization, so an all-orgs job can't target them."
+        "line": "All-orgs flows can't target device groups yet, so this job can't become a flow."
       },
       "run_as_elevated": {
         "title": "Runs elevated",

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
@@ -33,12 +33,36 @@ vi.mock('../assetCircuitsResponse', () => ({
 import { deviceCircuitsRoutes } from './circuits';
 import { getDeviceWithOrgAndSiteCheck } from './helpers';
 import { respondAssetCircuits } from '../assetCircuitsResponse';
+import { notFoundResponse } from '../../middleware/notFoundResponse';
+
+/** What the app answers for a request to `path` that no route matches (index.ts `app.notFound`). */
+async function missingRoute(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await new Hono().notFound(notFoundResponse).request(path);
+  return { status: res.status, body: await res.json() };
+}
 
 const app = () => new Hono().route('/devices', deviceCircuitsRoutes);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // asset_circuits is hidden by default; the behavioural cases below run under preview.
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
   vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: ORG_ID, siteId: SITE_ID, hostname: 'fw' } as any);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('asset_circuits feature gate', () => {
+  it('answers exactly like a missing route and never resolves the device when the feature is hidden', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const res = await app().request(`/devices/${DEVICE_ID}/circuits`);
+    expect(res.status).toBe(404);
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute(`/devices/${DEVICE_ID}/circuits`));
+    expect(getDeviceWithOrgAndSiteCheck).not.toHaveBeenCalled();
+    expect(respondAssetCircuits).not.toHaveBeenCalled();
+  });
 });
 
 describe('GET /devices/:id/circuits', () => {

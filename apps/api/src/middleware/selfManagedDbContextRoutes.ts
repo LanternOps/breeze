@@ -740,6 +740,14 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/ai\/script-builder\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/client-ai\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/helper\/chat\/sessions\/[^/]+\/messages\/?$/ },
+  // Assist thread and console presence release their scoped connection before contacting Redis.
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },
+  { method: 'HEAD', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },
+  { method: 'PUT', pattern: /^\/api\/v1\/tickets\/[0-9a-f-]{36}\/assist-presence\/?$/i },
+  { method: 'DELETE', pattern: /^\/api\/v1\/tickets\/[0-9a-f-]{36}\/assist-presence\/?$/i },
+  // Assist mutations finish their credential-scoped read before opening the writing transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/helper\/requests(?:\/[^/]+\/(?:read|replies|attachments))?\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[^/]+\/attachments\/[^/]+\/?$/ },
   // #10190 W04: the helper config names the caller-verify logo by the sha the
   // heartbeat's promptIdentity block carries, through the heartbeat's own
   // resolver. On a device-cache miss that resolver opens a short system read
@@ -766,6 +774,20 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // which opens its own short context; the handler itself is read-only and
   // touches no table, so it needs no ambient request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/backup\/bmr\/boot-media\/?$/ },
+  // Wisp autonomy ladder W03b (#12956): the trust report and the canary report
+  // each read in ONE repeatable-read, READ ONLY transaction they open
+  // themselves in the reader's own access context (the grant check, the
+  // counts, the promotion and the graduation from one snapshot; the few reads
+  // that need system visibility are raised on that same transaction, see
+  // `withSystemReadInReadOnlyTransaction`). Under the ambient request
+  // transaction that would hold a second pooled connection (#1105 / #2417).
+  // The handlers check org access and the site rule from the auth context
+  // before the report opens. HEAD runs the GET handler (Hono), so it opts out
+  // too. `/suspensions` and `/acknowledge` keep the ambient tx.
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
 ];
 
 /**

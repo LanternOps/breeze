@@ -8,6 +8,9 @@ import {
   devices,
 } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { requireFeature } from '../../middleware/requireFeature';
+import { notFoundResponse } from '../../middleware/notFoundResponse';
+import { isFeatureVisible } from '../../services/featureMaturity';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { queueCommandForExecution, CommandTypes } from '../../services/commandQueue';
@@ -136,6 +139,12 @@ vmRestoreRoutes.post(
   requireMfa(),
   zValidator('json', bmrVmRestoreSchema),
   async (c) => {
+    // The Hyper-V engine (restore a snapshot as a new VM) is a hidden feature (feature maturity
+    // registry, backup_vm_restore_new). This route also serves the rebuild engine, so the check is
+    // here rather than a route guard; the answer matches a path no route matches.
+    if (c.req.valid('json').engine === 'hyperv' && !isFeatureVisible('backup_vm_restore_new')) {
+      return notFoundResponse(c);
+    }
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
     if (!orgId) {
@@ -387,8 +396,12 @@ vmRestoreRoutes.post(
 
 // ── POST /backup/restore/instant-boot — Trigger instant boot VM ───────
 
+// Instant boot is a hidden feature (feature maturity registry, backup_instant_boot). This router is
+// mounted at '/' of backupRoutes, so each route carries the gate inline (a use('*') would reach
+// every /backup route).
 vmRestoreRoutes.post(
   '/restore/instant-boot',
+  requireFeature('backup_instant_boot'),
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
@@ -555,6 +568,7 @@ vmRestoreRoutes.post(
 
 vmRestoreRoutes.get(
   '/restore/instant-boot/active',
+  requireFeature('backup_instant_boot'),
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
   async (c) => {
     const auth = c.get('auth');

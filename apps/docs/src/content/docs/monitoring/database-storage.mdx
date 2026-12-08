@@ -1,0 +1,117 @@
+---
+title: Database Storage
+description: Alerts and runbook for Breeze database storage exhaustion and read-only mode, with what can and cannot be detected on managed and self-hosted PostgreSQL.
+sidebar:
+  order: 2
+  label: Database Storage
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+When PostgreSQL runs out of storage, Breeze stops working. A managed provider usually switches the database to **read-only** before its disk is completely full. A self-hosted PostgreSQL returns `No space left on device` (SQLSTATE `53100`) on writes once its volume fills. Either way, reads still work but writes fail: agent check-ins, alerts, jobs and settings changes all stop, and the API cannot finish starting.
+
+The `breeze-database-storage` group in `monitoring/rules/breeze-rules.yml` alerts before that happens and again when it does.
+
+## Alerts
+
+| Alert | Severity | Fires when |
+|---|---|---|
+| `BreezeDbReadOnly` | critical | The database has been read-only for 1 minute (`pg_settings_default_transaction_read_only` from postgres-exporter, or `breeze_db_read_only` from the API or worker) |
+| `BreezeDbDiskFullErrors` | critical | Breeze logged a SQLSTATE `53100` (disk full) error in the last 5 minutes |
+| `BreezeDbStorageCritical` | critical | Database size is above 85% of `DB_STORAGE_LIMIT_GB` for 5 minutes |
+| `BreezeDbStorageHigh` | warning | Database size is above 70% of `DB_STORAGE_LIMIT_GB` for 15 minutes |
+| `BreezeDbStorageFullImminent` | critical | At the last day's growth rate, the database reaches its limit within 3 days (for 30 minutes) |
+| `BreezeDbStorageFullSoon` | warning | At the last day's growth rate, the database reaches its limit within 14 days (for 1 hour) |
+| `BreezeDbGrowthAnomalous` | warning | The database grew more than 2 GiB in 24 hours. This is a growth rate, not headroom, so it never pages on its own |
+| `BreezeDbStorageLimitUnknown` | warning | `DB_STORAGE_LIMIT_GB` is not set, or is not valid, so the headroom alerts above cannot fire |
+| `BreezeDbStorageSampleStale` | warning | The API has not measured the database size for over 15 minutes. The alert waits a further 10 minutes before firing, so it fires after about 25 minutes without a sample |
+| `BreezeDbStorageMetricsAbsent` | warning | A scraped `breeze-api*` target publishes none of the storage metrics, for example an API image older than these alerts or a scrape job the rules do not match |
+| `BreezeDbStorageHostDiskUnwatched` | warning | `DB_STORAGE_LIMIT_GB` is `host`, but Prometheus has no node-exporter filesystem series |
+| `DiskSpaceCritical` | critical | A host filesystem watched by node-exporter has less than 5% free (`DiskSpaceLow` warns at 15%). Read-only and image mounts are excluded |
+
+When your scrape jobs set a `region` label, as in `deploy/prometheus-remote-scrape.example.yml`, every alert carries it and the notification says which deployment is affected. Alertmanager groups by `region`. Each critical tier also suppresses its warning tier for the same region, or for the same volume in the `DiskSpace*` pair.
+
+## Configure the storage limit
+
+Set `DB_STORAGE_LIMIT_GB` in the API container's environment:
+
+- **Managed PostgreSQL** (any provider whose disk the API cannot see): set it to the provisioned storage in GB, a little lower than the provider's figure. See [What Breeze can and cannot see](#what-breeze-can-and-cannot-see) for why.
+- **PostgreSQL on a host you run**, with node-exporter watching the volume that holds the data directory: set it to `host`. Only use `host` in that case. With managed PostgreSQL, `host` leaves no headroom alert at all. The `DiskSpaceLow` and `DiskSpaceCritical` rules then cover headroom. You can still set a number if you prefer database-level alerts.
+
+```bash
+# .env
+DB_STORAGE_LIMIT_GB=100      # managed: provisioned storage, in GB
+# DB_STORAGE_LIMIT_GB=host   # self-hosted: disk watched by node-exporter
+```
+
+If you leave it unset, the API logs a `[db-storage]` warning at startup and Prometheus raises `BreezeDbStorageLimitUnknown` until you choose a value. Missing headroom monitoring is reported, never silently skipped.
+
+When you resize the database, update `DB_STORAGE_LIMIT_GB` and restart the API.
+
+<Aside type="caution">
+  These alerts only reach you if Alertmanager has a working receiver. The shipped `monitoring/alertmanager.yml` has no notification integration configured, so it delivers nothing until you add one. Configure an out-of-band receiver, such as email, Slack or PagerDuty, for at least the `critical` route and [check that a test notification arrives](/monitoring/alerts/#check-that-a-notification-arrives) (see [Configuring Infrastructure Notification Channels](/monitoring/alerts/#configuring-infrastructure-notification-channels)). Do not deliver these alerts through Breeze itself: a read-only database cannot record them.
+</Aside>
+
+## What Breeze can and cannot see
+
+| Signal | Managed PostgreSQL | Self-hosted PostgreSQL |
+|---|---|---|
+| Database is read-only | Yes. The API checks its pool every 30 seconds. No exporter is needed | Yes |
+| Disk-full write errors (`53100`) | Yes, when a write reaches the disk-full state instead of read-only | Yes |
+| Database size | Yes, from `pg_database_size()` every 5 minutes | Yes |
+| Free space on the volume | **No.** SQL cannot read the provider's disk, so the limit comes from `DB_STORAGE_LIMIT_GB` | Yes, through node-exporter on the database host |
+| WAL, temporary files, other databases, provider overhead | **No.** None of these count toward `pg_database_size()` | Yes, through node-exporter |
+
+Because the database's own size understates real disk use, set `DB_STORAGE_LIMIT_GB` below the provisioned size. 10% below is a reasonable start. Increase that margin if your provider keeps a lot of WAL or backups on the same volume. A provider metrics exporter that reports actual disk usage would remove this gap. Breeze does not ship one.
+
+Disk-full errors are counted when Breeze logs the database error itself. An error logged only as text, or sent only to error tracking, is not counted, and the count restarts with the process. The read-only and headroom alerts do not depend on this count.
+
+## Runbook: database is read-only or out of space
+
+<Steps>
+
+1. **Confirm the cause.** `BreezeDbReadOnly` or `BreezeDbDiskFullErrors` is firing, and `/health/ready` reports `db-read-only` (see [Health Endpoints](/monitoring/health/)). API and worker logs show compact `database is read-only (SQLSTATE 25006)` summaries, or `No space left on device`.
+
+2. **Add storage.**
+   - Managed: resize the database's storage in the provider's console. Most providers clear the read-only switch automatically once there is free space. Some need you to reset `default_transaction_read_only` yourself after the resize.
+   - Self-hosted: grow the volume or free space on it. Do not delete files from the PostgreSQL data directory by hand.
+
+3. **Confirm writes recover.** Within about a minute, `/health/ready` returns `200`, `breeze_db_read_only` drops to `0` and agents check in again. The API recycles the pooled sessions it opened while the database was read-only, so a restart is not needed.
+
+4. **Update the limit.** Set `DB_STORAGE_LIMIT_GB` to the new size and restart the API, or the headroom alerts keep measuring against the old size.
+
+5. **Find what grew.** Check `breeze:db_size_bytes:region` in Grafana for when growth changed, then look at the largest tables:
+
+   ```sql
+   SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS total
+   FROM pg_catalog.pg_statio_user_tables
+   ORDER BY pg_total_relation_size(relid) DESC
+   LIMIT 15;
+   ```
+
+   Check that the retention jobs are running and enforcing (the `*_RETENTION_*` settings in [Environment Variables](/deploy/environment/)).
+
+</Steps>
+
+<Aside type="caution">
+  Treat `BreezeDbStorageFullImminent` and `BreezeDbStorageCritical` as "resize today". A provider can switch the database to read-only well before it is 100% full.
+</Aside>
+
+## Metrics
+
+| Metric | Source | Description |
+|---|---|---|
+| `breeze_db_size_bytes{datname}` | API | `pg_database_size()` of the Breeze database, sampled every 5 minutes. Absent until the first sample succeeds |
+| `breeze_db_storage_limit_bytes` | API | `DB_STORAGE_LIMIT_GB` in bytes. `-1` means `host`. `0` means not set or invalid |
+| `breeze_db_storage_last_sample_timestamp_seconds` | API | Unix time of the last successful size sample. `0` before the first |
+| `breeze_db_read_only` | API, worker | `1` while the process has seen its database pool read-only |
+| `breeze_db_disk_full_errors_total` | API, worker | Logged errors that carried SQLSTATE `53100` |
+
+| Recording rule | Description |
+|---|---|
+| `breeze:db_size_bytes:region` | Database size per region, from the API. Falls back to postgres-exporter's `pg_database_size_bytes{datname="breeze"}` |
+| `breeze:db_storage_limit_bytes:region` | The configured limit per region |
+| `breeze:db_storage_used:ratio_region` | Size divided by limit |
+| `breeze:db_storage_days_to_full:region` | Days until the limit at the last day's growth rate. Only present while the database is growing |
+
+The size rules expect a `region` label on each scrape job, as in `deploy/prometheus-remote-scrape.example.yml`. A single-host stack without one still works: the alerts read "this deployment" instead of a region name.

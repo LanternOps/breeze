@@ -18,11 +18,11 @@ export const CLASSIFIER_KEYS = ['code', 'docs', 'agent', 'app', 'api', 'web', 'p
   'topology_browser', 'agent_code', 'integration', 'path_readers', 'reader_tests'];
 const AREAS = ['api', 'web', 'portal', 'addins', 'm365', 'rust', 'agent_code'];
 // viewer also lists the package it imports: a change there can break the viewer's suite.
-const PATH_AREAS = { viewer: ['apps/viewer/', 'packages/remote-desktop-ui/'], mobile: 'apps/mobile/', shared: 'packages/shared/',
-  document_ui: 'packages/document-ui/', remote_desktop_ui: 'packages/remote-desktop-ui/' };
+const PATH_AREAS = { viewer: ['apps/viewer/', 'packages/remote-desktop-ui/'], helper: 'apps/helper/', mobile: 'apps/mobile/',
+  shared: 'packages/shared/', document_ui: 'packages/document-ui/', remote_desktop_ui: 'packages/remote-desktop-ui/' };
 const unit = {
   'test-api': 'api', 'test-web': 'web', 'test-portal': 'portal',
-  'test-mobile': 'mobile', 'test-viewer': 'viewer', 'test-shared': 'shared', 'test-document-ui': 'document_ui',
+  'test-mobile': 'mobile', 'test-viewer': 'viewer', 'test-helper': 'helper', 'test-shared': 'shared', 'test-document-ui': 'document_ui',
   'test-remote-desktop-ui': 'remote_desktop_ui',
   'test-office-addin-core': 'addins', 'test-excel-addin': 'addins', 'test-word-addin': 'addins',
   'test-powerpoint-addin': 'addins', 'test-outlook-addin': 'addins',
@@ -143,7 +143,7 @@ export function routeOwnTest(path, context) {
   }
   if (path.startsWith('agent/')) return { jobs: ['test-agent', 'test-agent-windows'] };
   const prefixJobs = {
-    'apps/web/': 'test-web', 'apps/portal/': 'test-portal', 'apps/viewer/': 'test-viewer',
+    'apps/web/': 'test-web', 'apps/portal/': 'test-portal', 'apps/viewer/': 'test-viewer', 'apps/helper/': 'test-helper',
     'apps/mobile/': 'test-mobile', 'packages/shared/': 'test-shared', 'packages/document-ui/': 'test-document-ui',
     'packages/remote-desktop-ui/': 'test-remote-desktop-ui',
     'packages/extension-sdk/': 'test-api', 'ee/workspace/': 'test-api',

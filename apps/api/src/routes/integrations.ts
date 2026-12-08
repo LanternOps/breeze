@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { selfHostAllowsPrivateNetwork } from '../config/env';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
@@ -215,6 +216,8 @@ function protectSettings(
 }
 
 integrationRoutes.use('*', authMiddleware);
+// Announced for removal (breaking-changes.json). This router owns its mount.
+integrationRoutes.use('*', deprecatedRoute('integrations-settings-endpoints'));
 
 integrationRoutes.get('/communication', requireScope('organization', 'partner', 'system'), requireIntegrationRead, async (c) => {
   const auth = c.get('auth');

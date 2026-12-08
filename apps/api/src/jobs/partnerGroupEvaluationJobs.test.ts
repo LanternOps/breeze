@@ -18,7 +18,10 @@ vi.mock('../services/partnerGroupEvaluation', () => ({
   listPartnerGroupEvaluationOrgIds: mocks.page,
   evaluatePartnerGroupForOrg: mocks.evaluate,
 }));
-vi.mock('../services/groupMembership', () => ({ evaluateGroupMembership: mocks.orgEvaluate }));
+// Org groups the sweep finds are evaluated through the org-group evaluation
+// path: the group's row lock, the evaluation and its stamp, then the groups
+// that reference it (orgGroupEvaluationJobs.ts).
+vi.mock('./orgGroupEvaluationJobs', () => ({ processOrgGroupEvaluation: mocks.orgEvaluate }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 vi.mock('bullmq', () => ({
@@ -222,13 +225,14 @@ describe('partner group evaluation jobs', () => {
     expect(await runPartnerGroupSweep({ enqueue, random: () => 0.5, now: clock })).toEqual({ partnerGroups: 2, orgGroups: 2 });
     expect(enqueue).toHaveBeenCalledTimes(2);
     expect(enqueue).toHaveBeenNthCalledWith(1, expect.objectContaining({ groupId: 'g1', revision: null }), expect.objectContaining({ delayMs: 450000 }));
-    expect(mocks.orgEvaluate.mock.calls).toEqual([['o1'], ['o2']]);
+    expect(mocks.orgEvaluate.mock.calls).toEqual([
+      [{ groupId: 'o1', reason: 'periodic_sweep' }], [{ groupId: 'o2', reason: 'periodic_sweep' }],
+    ]);
     const dialect = new PgDialect();
     expect(dialect.sqlToQuery(partnerWhere.mock.calls[0]?.[0]).sql).toMatch(/partner_id.*is not null/i);
     const orgSQL = dialect.sqlToQuery(orgWhere.mock.calls[0]?.[0]);
     expect(orgSQL.sql).toMatch(/unnest.*filter_fields_used/i);
     expect(orgSQL.sql).toMatch(/software\.%/);
-    expect(mocks.outside).toHaveBeenCalled();
     error.mockRestore();
   });
   it('collects enqueue and org-group failures, finishes the sweep, and rejects for retry', async () => {

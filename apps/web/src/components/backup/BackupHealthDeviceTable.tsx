@@ -1,5 +1,5 @@
 // apps/web/src/components/backup/BackupHealthDeviceTable.tsx
-import { isOverdueBackup, verifiedBootableState, type BackupHealthRow } from '@breeze/shared';
+import { isFirstBackupInProgress, isOverdueBackup, verifiedBootableState, type BackupHealthRow } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/utils';
@@ -28,9 +28,13 @@ function HistoryBar({ row }: { row: BackupHealthRow }) {
 }
 
 /** The last session's status, except that a `completed` row with no success in
- *  48 hours says "No recent backup" and when the last one was (#12025). */
+ *  48 hours says "No recent backup" and when the last one was (#12025), and a
+ *  first backup still running says so, which is why it is a warning (#13546). */
 function BackupStatusLabel({ row }: { row: BackupHealthRow }) {
   const { t } = useTranslation('backup');
+  if (isFirstBackupInProgress(row)) {
+    return <>{t('backupHealth.status.firstBackupRunning')}</>;
+  }
   if (!isOverdueBackup(row)) {
     return <>{t(/* i18n-dynamic */ `backupHealth.status.${row.status}`, { defaultValue: row.status })}</>;
   }
@@ -76,6 +80,7 @@ export default function BackupHealthDeviceTable({ rows }: { rows: BackupHealthRo
             <th className="pb-2 pr-3">{t('common:labels.status')}</th>
             <th className="pb-2 pr-3">{t('backupHealth.table.errors')}</th>
             <th className="pb-2 pr-3">{t('backupHealth.table.verifiedBootable')}</th>
+            <th className="pb-2 pr-3">{t('backupHealth.table.lastTestRestore')}</th>
             <th className="pb-2">{t('backupHealth.table.agent')}</th>
           </tr>
         </thead>
@@ -95,7 +100,9 @@ export default function BackupHealthDeviceTable({ rows }: { rows: BackupHealthRo
                   <div className="flex items-center gap-2">
                     <span
                       data-testid={`backup-health-dot-${row.key}`}
-                      title={t(/* i18n-dynamic */ `backupHealth.health.${row.health}`)}
+                      title={isFirstBackupInProgress(row)
+                        ? t('backupHealth.status.firstBackupRunning')
+                        : t(/* i18n-dynamic */ `backupHealth.health.${row.health}`)}
                       className={cn('h-2.5 w-2.5 shrink-0 rounded-full', HEALTH_DOT_CLASS[row.health])}
                     />
                     {!isSaas && row.deviceId ? (
@@ -139,6 +146,16 @@ export default function BackupHealthDeviceTable({ rows }: { rows: BackupHealthRo
                     <div className="text-xs">
                       {formatDateTime(row.verifiedBootableAt, { fallback: '', month: 'short', day: 'numeric', year: 'numeric' })}
                     </div>
+                  )}
+                </td>
+                <td data-testid={`backup-health-test-restore-${row.key}`} className="py-2 pr-3 text-muted-foreground">
+                  {row.source !== 'breeze' ? '--' : !row.lastTestRestoreAt ? t('backupHealth.testRestore.never') : (
+                    <>
+                      {t(/* i18n-dynamic */ `backupHealth.testRestore.${row.lastTestRestoreStatus ?? 'unknown'}`, { defaultValue: row.lastTestRestoreStatus ?? '' })}
+                      <div className="text-xs">
+                        {formatDateTime(row.lastTestRestoreAt, { fallback: '', month: 'short', day: 'numeric', year: 'numeric' })}
+                      </div>
+                    </>
                   )}
                 </td>
                 <td className="py-2 text-muted-foreground">

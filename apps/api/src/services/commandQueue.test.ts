@@ -16,7 +16,10 @@ import {
   rearmIdempotentCommandForDelivery,
   resolveCommandCreatedBy,
   enqueueWatchdogCommand,
+  terminalCommandProvenance,
+  type DeviceCommandReport,
 } from './commandQueue';
+import { withDeviceCommandReports } from './deviceCommandReports';
 import { db } from '../db';
 import { createAuditLogAsync } from './auditService';
 import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
@@ -31,6 +34,7 @@ import { cancelledCommandError } from './commandCancelMessage';
 import { decryptCommandForDelivery } from './sensitiveCommandPayload';
 import { TrustDeniedError } from './partnerTrust.commands';
 import { captureException } from './sentry';
+import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
 
 const partnerTrustCommandMocks = vi.hoisted(() => ({
   assertDeviceExecuteAllowed: vi.fn(),
@@ -791,7 +795,7 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(100);
     const result = await promise;
 
-    expect(result).toEqual(completed);
+    expect(result).toEqual({ ...completed, provenance: 'agent_result' });
     expect(limitMock).toHaveBeenCalledTimes(2);
   });
 
@@ -816,7 +820,7 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(100);
     const result = await promise;
 
-    expect(result).toEqual(cancelled);
+    expect(result).toEqual({ ...cancelled, provenance: 'server_outcome' });
     expect(limitMock).toHaveBeenCalledTimes(2);
     // Never overwritten with a timeout.
     expect(updateSet).not.toHaveBeenCalled();
@@ -858,11 +862,62 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(300);
     const result = await promise;
 
-    expect(result).toEqual(timedOut);
+    expect(result).toEqual({ ...timedOut, provenance: 'server_outcome' });
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',
       result: expect.objectContaining({ status: 'timeout' })
     }));
+  });
+
+  // #12956 W02: `run_script` waits through `waitForCommandResult`, never through
+  // `aiExecuteCommand`, so the Wisp disposition of a script hears the agent's
+  // answer only from this report.
+  it('reports an agent-failed terminal row into the open device-command report scope', async () => {
+    const failed = {
+      id: 'cmd-agent-failed',
+      status: 'failed',
+      result: { status: 'failed', exitCode: 1, stderr: 'Access is denied.' },
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([failed]) }) }),
+    } as any);
+    const reports: DeviceCommandReport[] = [];
+
+    await withDeviceCommandReports((r) => reports.push(r), () => waitForCommandResult('cmd-agent-failed', 1000, 100));
+
+    expect(reports).toEqual([{ provenance: 'agent_result', status: 'failed', commandId: 'cmd-agent-failed' }]);
+  });
+
+  it('reports the server timeout it wrote as a server outcome', async () => {
+    vi.useFakeTimers();
+    const pending = { id: 'cmd-server-timeout', status: 'pending', type: 'script' };
+    const timedOut = {
+      id: 'cmd-server-timeout',
+      status: 'failed',
+      result: { status: 'timeout', error: 'Command timed out after 250ms', timedOutBy: 'server' },
+    };
+    const limitMock = vi.fn()
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([timedOut]);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: limitMock }) }),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'cmd-server-timeout', status: 'failed' }]),
+        }),
+      }),
+    } as any);
+    const reports: DeviceCommandReport[] = [];
+
+    const promise = withDeviceCommandReports((r) => reports.push(r), () => waitForCommandResult('cmd-server-timeout', 250, 100));
+    await vi.advanceTimersByTimeAsync(300);
+    await promise;
+
+    expect(reports).toEqual([{ provenance: 'server_outcome', status: 'failed', commandId: 'cmd-server-timeout' }]);
   });
 
   it('should return failed when device does not exist', async () => {
@@ -915,7 +970,7 @@ describe('command queue service', () => {
 
     // executeCommand attaches the device_commands row id so callers can
     // reference the persisted result (#2401).
-    expect(result).toEqual({ ...completed.result, commandId: completed.id });
+    expect(result).toEqual({ ...completed.result, commandId: completed.id, provenance: 'agent_result' });
   });
 
   // Wave 3b (#3824): device_commands.created_by FK-references users(id), but
@@ -1518,6 +1573,30 @@ describe('command queue service', () => {
       expect(result.refusal).toBe('cancelled');
       expect(result.command?.status).toBe('cancelled');
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    // #12956 W02: `remediate_vulnerability` is a queueing tool (wispDisposition.ts,
+    // WISP_DEVICE_WORK_QUEUEING_TOOLS): a released Wisp remediation is
+    // completed/indeterminate only because the queue path it uses makes NO
+    // device-command report. A report here would decide every such release.
+    it('queueCommandForExecution makes no device-command report, queued or refused', async () => {
+      const reports: unknown[] = [];
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(false);
+      const queued = await withDeviceCommandReports((r) => reports.push(r), () =>
+        queueCommandForExecution('dev-online', CommandTypes.FILE_LIST, { path: '/' }));
+      expect(queued.command).toBeTruthy();
+
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'cancelled', id: 'cmd-x', reason: 'requester_inactive',
+      });
+      const cancelled = await withDeviceCommandReports((r) => reports.push(r), () =>
+        queueCommandForExecution('dev-online', CommandTypes.FILE_LIST, { path: '/' }));
+      expect(cancelled.refusal).toBe('cancelled');
+
+      expect(reports).toEqual([]);
     });
 
     it('reports a command the heartbeat cancelled while we waited as failed with its reason', async () => {
@@ -2247,6 +2326,42 @@ describe('command queue service', () => {
       const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1 });
       await executeCommand('dev-sql', 'mssql_backup', backupPayload, { userId: 'user-1', timeoutMs: 10 });
       expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'mssql_backup' }));
+    });
+
+    it('refuses a Hyper-V backup with a staging location to a protocol-1 helper, writing no row (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This device's backup policy sets a Hyper-V staging location/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('refuses a checkpoint-method Hyper-V backup to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', backupMethod: 'checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('refuses a restore of a hyperv_checkpoint snapshot to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupIntegrityProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_restore', { snapshotId: 'snap-1', vmName: 'vm', backupKind: 'hyperv_checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('lets an export Hyper-V backup through to a helper reporting checkpoint capability 0 (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
+    });
+
+    it('lets a Hyper-V backup with a staging location through to a protocol-2 helper (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
     });
 
     it('lets a backup through for a device that has not reported its helper yet (delivery waits for the report)', async () => {
@@ -3031,5 +3146,103 @@ describe('enqueueWatchdogCommand', () => {
       trust: { capability: 'device_execute' },
     });
     expect(insertValues).not.toHaveBeenCalled();
+  });
+});
+
+// #12956 W02 review: a parked row (commandResultProcessingFailure.ts) keeps the
+// agent's own answer as `agentStatus`; it is an agent answer, not a server outcome.
+describe('terminalCommandProvenance — a row parked after its result could not be recorded', () => {
+  const parked = (agentStatus: unknown, extra: Record<string, unknown> = {}) => ({
+    status: 'failed',
+    result: {
+      status: 'result_processing_failed',
+      agentStatus,
+      processingFailedAt: '2026-12-01T10:00:00.000Z',
+      processingError: 'The agent reported a result, but the server could not record it. Run the command again.',
+      exitCode: 1,
+      stderr: 'access denied',
+      error: 'access denied',
+      ...extra,
+    },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    parkedDeviceIds.clear();
+    partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockResolvedValue(undefined);
+    vi.mocked(db.select).mockReset();
+  });
+
+  it('a parked agent `failed` answer is agent_result', () => {
+    expect(terminalCommandProvenance(parked('failed'))).toBe('agent_result');
+  });
+
+  it('a parked agent `completed` answer is agent_result', () => {
+    expect(terminalCommandProvenance(parked('completed'))).toBe('agent_result');
+  });
+
+  it('a parked row with no valid agent status is server_outcome', () => {
+    expect(terminalCommandProvenance(parked(null))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked('timeout'))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked(undefined))).toBe('server_outcome');
+  });
+
+  it('a parked row with another server marker, or without its stamp, is server_outcome', () => {
+    expect(terminalCommandProvenance(parked('failed', { timedOutBy: 'wait_deadline' }))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked('failed', { processingFailedAt: undefined }))).toBe('server_outcome');
+    expect(terminalCommandProvenance({ ...parked('failed'), status: 'completed' })).toBe('server_outcome');
+  });
+
+  it('`agentStatus` on a result that is not parked is server_outcome', () => {
+    expect(terminalCommandProvenance({ status: 'failed', result: { status: 'failed', agentStatus: 'failed' } }))
+      .toBe('server_outcome');
+  });
+
+  it('executeCommand returns the agent\'s own status as agentStatus (status unchanged) and agent_result for a parked row', async () => {
+    for (const agentStatus of ['failed', 'completed'] as const) {
+      const row = { id: `cmd-parked-${agentStatus}`, ...parked(agentStatus) };
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'dev-p', status: 'online' }]) }),
+          }),
+        } as any)
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }) }),
+        } as any);
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: row.id }]) }),
+      } as any);
+
+      const result = await executeCommand('dev-p', 'list_services');
+
+      expect({ status: result.status, agentStatus: result.agentStatus, provenance: result.provenance, commandId: result.commandId })
+        .toEqual({ status: row.result.status, agentStatus, provenance: 'agent_result', commandId: row.id });
+    }
+  });
+});
+
+// #12321 — the BitLocker-suspend key may only ever be added by the server's own
+// restart rules. Both insert lanes refuse a caller payload that carries it,
+// before any read, so no route or AI tool can write such a row.
+describe('#12321 suspendBitLocker fence', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('queueCommand refuses a payload carrying suspendBitLocker before any read or insert', async () => {
+    await expect(queueCommand('d1', 'reboot', { suspendBitLocker: true }, 'u1')).rejects.toBeInstanceOf(
+      RestartSuspendKeyRefusedError,
+    );
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('executeCommand refuses a payload carrying suspendBitLocker with no row written', async () => {
+    const result = await executeCommand('d1', 'reboot', { suspendBitLocker: false });
+    expect(result).toMatchObject({ status: 'failed', provenance: 'no_row' });
+    expect(result.error).toMatch(/suspendBitLocker/);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });

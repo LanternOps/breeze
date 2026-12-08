@@ -10,6 +10,7 @@ import { verifySvixSignature } from '../../services/emailDomains/webhookSignatur
 import { rateLimiter } from '../../services/rate-limit';
 import { getRedis } from '../../services/redis';
 import { captureException } from '../../services/sentry';
+import { reserveWebhookDelivery } from '../../services/webhookReplayReservation';
 
 /**
  * Resend delivery webhook (spec §9.3). PUBLIC and unauthenticated: the Svix
@@ -144,19 +145,12 @@ resendWebhookRoutes.post('/email-provider/resend', async (c) => {
   // Svix is at-least-once. Reserve the message id BEFORE doing any counting.
   const svixId = (c.req.header('svix-id') ?? '').trim();
   const redis = getRedis();
-  if (!redis) {
-    console.error('[emailProviderWebhook] Redis unavailable; asking the provider to retry');
+  const reservation = await reserveWebhookDelivery(redis, `emaildomains:webhook:${svixId}`, DEDUPE_TTL_SECONDS);
+  if (reservation.status === 'unavailable') {
+    if (!redis) console.error('[emailProviderWebhook] Redis unavailable; asking the provider to retry');
     return c.json({ error: 'Service Unavailable' }, 503);
   }
-  const reservationKey = `emaildomains:webhook:${svixId}`;
-  let reserved: string | null;
-  try {
-    reserved = await redis.set(reservationKey, '1', 'EX', DEDUPE_TTL_SECONDS, 'NX');
-  } catch (err) {
-    console.error('[emailProviderWebhook] replay reservation failed:', err instanceof Error ? err.message : err);
-    return c.json({ error: 'Service Unavailable' }, 503);
-  }
-  if (reserved !== 'OK') {
+  if (reservation.status === 'duplicate') {
     // Already processed. 202 so the provider stops retrying.
     return c.json({ received: true, duplicate: true }, 202);
   }
@@ -189,19 +183,8 @@ resendWebhookRoutes.post('/email-provider/resend', async (c) => {
     // Whether to invite a retry depends entirely on whether the counter already
     // committed, because the reservation is claimed BEFORE the handler runs.
     if (!progress.counted) {
-      // Nothing was counted, so a retry is free. Release the reservation —
-      // holding it would burn this svix-id for the full dedupe TTL, and the
-      // provider's retry would hit the duplicate branch, get a 202, and drop
-      // the event permanently over what is usually a transient database blip.
-      // Best-effort: a failed release must not turn a 500 into a thrown request.
-      try {
-        await redis.del(reservationKey);
-      } catch (delErr) {
-        console.error(
-          '[emailProviderWebhook] failed to release the replay reservation:',
-          delErr instanceof Error ? delErr.message : delErr,
-        );
-      }
+      // The counter can be retried once this delivery releases its reservation.
+      await reservation.release();
       return c.json({ error: 'Handler error' }, 500);
     }
 

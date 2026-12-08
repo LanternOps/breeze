@@ -1,3 +1,4 @@
+import type { createProposeRequestTool } from './assistRequests/proposeTool';
 import { AI_AGENT_RUN_STATUSES, CATALOG_TAB_KEYS, TOPOLOGY_INTERFACE_METRIC_SERIES, type AiToolDomain } from '@breeze/shared';
 /**
  * AI Agent SDK Tool Definitions
@@ -98,6 +99,7 @@ import {
   SECRET_UNAVAILABLE_TEXT,
   type SecretToolResult,
 } from './actionIntents/secretBearingTools';
+import { isToolMaturityHidden, toolMaturityFeature, toolMaturityGateKey } from './aiToolEnvGates';
 
 /**
  * Shown when a secret-bearing tool call is refused BEFORE execution because
@@ -850,7 +852,6 @@ export const TOOL_TIERS = {
   manage_tickets: 1,
   manage_quotes: 2,
   manage_billing_catalog: 2,
-  manage_saved_filters: 1,
   manage_tags: 2,
   manage_notification_channels: 1,
   test_webhook: 3,
@@ -1385,8 +1386,12 @@ function makeToolHandler(
           }
         } catch (err) {
           console.error(`[AI-SDK] Failed to parse vision content blocks for ${toolName}:`, err);
+          const text = JSON.stringify({ error: 'Screenshot captured but response format was invalid. Please try again.' });
+          // Every call the pre-hook allowed is recorded, this one included: an
+          // unrecorded call stays "in flight" to its caller (#12951).
+          await safePostToolUse(postToolUse, toolName, args, text, true, Date.now() - startTime);
           return {
-            content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Screenshot captured but response format was invalid. Please try again.' }) }],
+            content: [{ type: 'text' as const, text }],
             isError: true,
           };
         }
@@ -1472,6 +1477,17 @@ function makeSessionAwareHandler(
     // start with a clean transaction context.
     return runOutsideDbContext(async (): Promise<SdkToolResult> => {
     const startTime = Date.now();
+
+    // Feature maturity registry: session-aware tools never pass through executeTool, so a hidden
+    // feature's tool is refused here, before the approval gate and the provider call, exactly
+    // like an unknown tool.
+    if (isToolMaturityHidden(toolName)) {
+      console.warn(`[featureMaturity] refused ${toolName}: ${toolMaturityFeature(toolName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`);
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify({ error: `Unknown tool: ${toolName}` }) }],
+        isError: true,
+      };
+    }
 
     // Resolve the active session up front. The no_active_session guard precedes
     // enforcement — there is no tenant/session to gate against if it's absent.
@@ -1806,9 +1822,10 @@ type ProposeActionPlanArgs = {
  * is approved. Returns the tool result; the handler records it.
  */
 async function proposeActionPlan(session: ActiveSession, args: ProposeActionPlanArgs): Promise<SdkToolResult> {
-  // Validate all step tool names exist
+  // Validate all step tool names exist. A hidden feature's tool (feature maturity registry)
+  // reads as unknown, so a plan cannot name it or learn that it exists.
   for (const step of args.steps) {
-    if (!TOOL_TIERS[step.toolName]) {
+    if (!TOOL_TIERS[step.toolName] || isToolMaturityHidden(step.toolName)) {
       return {
         content: [{ type: 'text' as const, text: JSON.stringify({ error: `Unknown tool in plan: ${step.toolName}` }) }],
         isError: true,
@@ -2059,7 +2076,7 @@ function toolSurfaceGateKey(): string {
     wispEnabled(),
     m365ToolsExposed(),
     googleToolsExposed(),
-  ].map((on) => (on ? '1' : '0')).join('');
+  ].map((on) => (on ? '1' : '0')).join('') + `|${toolMaturityGateKey()}`;
 }
 
 interface BreezeToolTemplate {
@@ -2079,7 +2096,9 @@ function breezeToolTemplate(): BreezeToolTemplate {
   if (cachedBreezeToolTemplate?.gateKey === gateKey) return cachedBreezeToolTemplate;
   // A throw here (an unregistered description) caches nothing: the next call
   // retries, exactly as the per-session build used to fail every time.
-  const declarations = Object.freeze(declareBreezeSdkToolTemplates());
+  // Feature maturity registry: a hidden, un-previewed feature's tools are never declared, so
+  // chat, Helper, Office/client AI, agent runs and the system-prompt tool index all drop them.
+  const declarations = Object.freeze(declareBreezeSdkToolTemplates().filter((t) => !isToolMaturityHidden(t.name)));
   cachedBreezeToolTemplate = { gateKey, declarations, withRegistryMeta: new WeakMap(), withCompactMeta: new WeakMap() };
   return cachedBreezeToolTemplate;
 }
@@ -3033,13 +3052,6 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     ),
 
     tool(
-      'manage_saved_filters',
-      registryDescription('manage_saved_filters'),
-      inputShape('manage_saved_filters'),
-      makeHandler('manage_saved_filters')
-    ),
-
-    tool(
       'manage_tags',
       registryDescription('manage_tags'),
       inputShape('manage_tags'),
@@ -3782,16 +3794,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     tool(
       'manage_groups',
       registryDescription('manage_groups'),
-      {
-        action: z.enum(['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices']),
-        groupId: uuid.optional(),
-        name: z.string().max(255).optional(),
-        type: z.enum(['static', 'dynamic']).optional(),
-        siteId: uuid.optional(),
-        filterConditions: z.record(z.string(), z.unknown()).optional(),
-        deviceIds: z.array(uuid).max(100).optional(),
-        limit: z.number().int().min(1).max(200).optional(),
-      },
+      inputShape('manage_groups'),
       makeHandler('manage_groups')
     ),
 
@@ -4957,7 +4960,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         configId: uuid.optional(),
         name: z.string().min(1).max(200).optional(),
         type: z.enum(['file', 'system_image', 'database', 'application']).optional(),
-        provider: z.enum(['s3', 'azure_blob', 'google_cloud', 'backblaze', 'local']).optional(),
+        provider: z.enum(['s3', 'local']).optional(),
         providerConfig: z.record(z.string(), z.unknown()).optional(),
         schedule: z.record(z.string(), z.unknown()).optional(),
         retention: z.record(z.string(), z.unknown()).optional(),
@@ -5784,6 +5787,9 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         // authorized-key list (services/actionIntents/effectDigest.ts), not so
         // a caller can choose a target.
         orgId: uuid,
+        // #12956 W03a: no `lane`. A Wisp promotion is requested only through
+        // the promote route; the key is validated for that route's intent
+        // (aiToolSchemas.ts) and never offered to a model.
       },
       makeHandler('manage_ai_agents')
     ),
@@ -6286,7 +6292,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       registryDescription('test_ticket_routing_rule'),
       {
         orgId: uuid.describe('Organization the sample ticket belongs to (UUID)'),
-        source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']).describe('Ticket source'),
+        source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']).describe('Ticket source'),
         subject: z.string().min(1).max(255).describe('Sample ticket subject (max 255)'),
         requesterEmail: z.string().max(320).nullable().describe('Requester email, or null when unknown'),
         categoryId: uuid.optional().describe('Category already on the ticket (UUID, optional)'),
@@ -6415,6 +6421,8 @@ export function breezeServerTools(
   extraTools: SdkTool[] = [],
   options?: {
     onlyTools?: ReadonlySet<string>;
+    /** Live helper card, bound to the verified turn by the helper factory. */
+    helperRequestProposal?: ReturnType<typeof createProposeRequestTool>;
     /**
      * #10430: a tool this rejects is not registered at all, registry or extra.
      * Set for a Wisp chat session from its grant ceiling's tool term
@@ -6510,5 +6518,7 @@ export function breezeServerTools(
     { getAuth, getActiveSession, onPreToolUse, onPostToolUse },
   );
 
-  return [...boundTools, ...wrappedExtraTools.filter((t) => admit(t.name))];
+  const registered = [...boundTools, ...wrappedExtraTools.filter((t) => admit(t.name))];
+  if (options?.helperRequestProposal) registered.push(options.helperRequestProposal as SdkTool);
+  return registered;
 }

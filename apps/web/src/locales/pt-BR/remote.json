@@ -53,6 +53,7 @@
       "providerUnavailable": "Essa ferramenta remota não está mais disponível para este dispositivo. Atualize a página e tente novamente."
     },
     "fallback": {
+      "linuxLimitation": "O visualizador para Linux ainda não consegue abrir uma área de trabalho remota em um dispositivo cujo agente é executado como serviço, o que inclui todos os dispositivos Windows.",
       "linuxFirstRun": "No Linux, torne o arquivo baixado executável (chmod +x) e execute-o uma vez. Isso registra o visualizador, e as sessões passam a abrir automaticamente.",
       "linuxFuse": "Se ele encerrar sem abrir nenhuma janela, é porque falta o FUSE 2: instale libfuse2t64 (Debian 13 / Ubuntu 24.04+) ou libfuse2 em versões anteriores, ou execute-o com --appimage-extract-and-run.",
       "title": "O visualizador não abriu?",
@@ -108,7 +109,7 @@
       "remoteAccessPermission": "A área de trabalho remota exige a permissão de acesso remoto (remote:access), que sua função não inclui. Peça a um administrador para adicioná-la à sua função.",
       "unsupportedOs": "O macOS bloqueia a entrada remota de teclado e mouse na tela de início de sessão, então a Área de Trabalho Remota não consegue controlar este Mac nessa tela. Ative o Retransmissor VNC na política de configuração do dispositivo para conectar na tela de início de sessão.",
       "virtualDisplay": "Não há uma tela capturável disponível neste Mac. Ative o Retransmissor VNC para conectar pelo Compartilhamento de Tela do macOS.",
-      "waylandUnsupported": "Esta é uma área de trabalho Wayland — a área de trabalho remota requer um agente mais recente",
+      "waylandUnsupported": "A área de trabalho remota ainda não é compatível com sessões Wayland",
       "x11AuthFailed": "Não foi possível autenticar no servidor de exibição (autoridade X)",
       "x11ConnectFailed": "Não foi possível conectar ao servidor de exibição deste dispositivo"
     },
@@ -642,7 +643,9 @@
     "agentRestartConfirm": "Reiniciar o agente do Breeze desconectará brevemente este dispositivo do Breeze. Continuar?",
     "agentStopBlocked": "O agente do Breeze não pode ser parado daqui: isso interromperia o gerenciamento remoto deste dispositivo.",
     "allStatus": "Todos os status",
+    "cannotStartMasked": "Unidades mascaradas não podem ser iniciadas. Remova primeiro o mascaramento da unidade no dispositivo.",
     "cannotStopAgent": "Não é possível parar o agente",
+    "cannotStopWatchdog": "O watchdog do Breeze não pode ser parado. Use Reiniciar.",
     "changeStartupType": "Alterar tipo de inicialização",
     "confirmAction": "Confirmar ação",
     "dependencies": "Dependências",
@@ -669,8 +672,6 @@
     "stopService": "Parar serviço",
     "summary": "{{shown}} de {{total}} serviços em {{device}}",
     "title": "Gerenciador de Serviços",
-    "windowsOnlyDescription": "O Gerenciador de Serviços está disponível apenas para dispositivos Windows. {{device}} executa {{os}}.",
-    "windowsOnlyTitle": "Disponível apenas no Windows",
     "monitorThis": "Monitorar isto"
   },
   "sessionHistory": {

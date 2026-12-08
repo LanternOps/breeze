@@ -89,6 +89,14 @@ type RebootState struct {
 	DeadlineAction string    `json:"deadlineAction,omitempty"`
 	Held           bool      `json:"held,omitempty"`
 	HeldAt         time.Time `json:"heldAt,omitempty"`
+
+	// OSCountdownArmed reports that the restart has been handed to the OS and
+	// its countdown is still running (#12796): RebootScheduled is false from
+	// that moment, but the machine has not gone down yet. The heartbeat keeps
+	// reporting the restart, and the person's last decision with it, while
+	// this is true. Not on the wire: the heartbeat's RebootStatusReport is the
+	// contract, and the reboot-status command result stays as it was.
+	OSCountdownArmed bool `json:"-"`
 }
 
 // RebootOptions carries everything about a schedule that is not part of the
@@ -272,6 +280,9 @@ func (r *RebootManager) State() RebootState {
 	pending, _ := DetectPendingReboot()
 	r.state.PendingReboot = pending
 	st := r.state
+	// osAborting is left out: Cancel has already cleared ScheduledAt by then,
+	// so the heartbeat reports nothing either way.
+	st.OSCountdownArmed = r.osCountdownRunningLocked()
 	if r.lastUserAction != nil {
 		a := *r.lastUserAction
 		st.LastUserAction = &a
@@ -772,6 +783,19 @@ func (r *RebootManager) cancelLocked() {
 	}
 }
 
+// recentRebootsLocked counts the restarts in the 24 hours before now, the
+// number the circuit breaker compares to maxRebootsPerDay. Callers hold r.mu.
+func (r *RebootManager) recentRebootsLocked(now time.Time) int {
+	cutoff := now.Add(-24 * time.Hour)
+	n := 0
+	for _, t := range r.rebootHistory {
+		if t.After(cutoff) {
+			n++
+		}
+	}
+	return n
+}
+
 // emitNotification delivers one rung of the warning ladder, as an interactive
 // prompt when this rung may offer a postponement and as a plain notification
 // otherwise.
@@ -793,6 +817,14 @@ func (r *RebootManager) emitNotification(gen uint64, rung rebootRung) {
 		held := r.dropHeldLocked(now)
 		r.mu.Unlock()
 		held.announce(r)
+		return
+	}
+	// The closing rung fires with the OS timer, which will refuse a restart the
+	// breaker blocks and say so. Presenting "Restarting now" beside that message
+	// contradicts it, so the closing rung stands down. Once the OS path has
+	// committed, the count includes this restart and the warning must show.
+	if rung.final && !r.osInvoking && !r.osInvoked && r.recentRebootsLocked(r.nowFn()) >= r.maxRebootsPerDay {
+		r.mu.Unlock()
 		return
 	}
 	notifyFn := r.notifyFn
@@ -1000,13 +1032,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 
 	// Circuit breaker: check reboot frequency
 	now := r.nowFn()
-	cutoff := now.Add(-24 * time.Hour)
-	recentCount := 0
-	for _, t := range r.rebootHistory {
-		if t.After(cutoff) {
-			recentCount++
-		}
-	}
+	recentCount := r.recentRebootsLocked(now)
 
 	if recentCount >= r.maxRebootsPerDay {
 		r.state.RebootScheduled = false
@@ -1016,7 +1042,9 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.dropPendingLocked("the circuit breaker blocking a restart")
 		notifyFn := r.notifyFn
 		maxPerDay := r.maxRebootsPerDay
+		surface, campaign := r.surface, r.campaign
 		r.mu.Unlock()
+		r.tellCancelled(surface, campaign)
 
 		log.Warn("reboot blocked by circuit breaker",
 			"recentReboots", recentCount, "maxPerDay", maxPerDay)
@@ -1108,10 +1136,17 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 func (r *RebootManager) OSCountdownArmed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.osInvoking || r.osAborting {
+	if r.osAborting {
 		return true
 	}
-	return r.osInvoked && r.nowFn().Before(r.osCountdownEnds)
+	return r.osCountdownRunningLocked()
+}
+
+// osCountdownRunningLocked: the OS is being, or has been, told to go down and
+// that countdown has not run out (osCountdownEnds bounds a countdown aborted
+// outside Breeze). Callers must hold r.mu.
+func (r *RebootManager) osCountdownRunningLocked() bool {
+	return r.osInvoking || (r.osInvoked && r.nowFn().Before(r.osCountdownEnds))
 }
 
 // finishOSInvokeLocked releases the invocation window: it clears osInvoking and

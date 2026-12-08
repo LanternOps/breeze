@@ -50,6 +50,25 @@ export const ERROR_CODES = {
   PARTNER_GROUP_TARGET_UNSUPPORTED: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
   PARTNER_GROUP_READ_ONLY: 'PARTNER_GROUP_READ_ONLY',
   PARTNER_GROUP_FILTER_UNSUPPORTED: 'PARTNER_GROUP_FILTER_UNSUPPORTED',
+  // A device group save re-evaluates the groups whose rules reference the saved
+  // group; it is refused when one of them cannot be evaluated, or when more
+  // reference it than one save re-evaluates.
+  GROUP_REFERENCE_EVALUATION_FAILED: 'GROUP_REFERENCE_EVALUATION_FAILED',
+  GROUP_REFERENCE_LIMIT: 'GROUP_REFERENCE_LIMIT',
+  // A device group save ran into a concurrent membership change; nothing was
+  // saved, and the same save may be sent again.
+  GROUP_SAVE_RETRY: 'GROUP_SAVE_RETRY',
+  // Refresh of a device group's members (POST /groups/:id/evaluate) is limited
+  // to one request per group per minute; the answer carries retryAfterSeconds.
+  GROUP_REFRESH_RATE_LIMITED: 'GROUP_REFRESH_RATE_LIMITED',
+  // A write through the deprecated /filters routes to a saved filter the
+  // conversion job has made a device group (same id); the answer is 410 and
+  // carries groupId. Edit or delete it under /groups.
+  SAVED_FILTER_CONVERTED: 'SAVED_FILTER_CONVERTED',
+  // Deployment drafts store `targetConfig.deviceIds` verbatim; ids the
+  // organization does not own are rejected at create/update time instead of
+  // being silently dropped when the deployment is initialized.
+  FOREIGN_TARGET_DEVICE_IDS: 'FOREIGN_TARGET_DEVICE_IDS',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

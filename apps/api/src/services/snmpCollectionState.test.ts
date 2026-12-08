@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveCollection, defaultOidMode, type CollectionInput } from './snmpCollectionState';
+import { deriveCollection, deriveDeviceCollectionStatus, defaultOidMode, type CollectionInput } from './snmpCollectionState';
 
 const NOW = new Date('2026-09-16T12:00:00.000Z');
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
@@ -140,5 +140,20 @@ describe('deriveCollection — device-level status', () => {
     const c = deriveCollection(base({ templateId: null, templateOids: [], snmpDevice: device({ lastStatus: 'no_template' }) }));
     expect(c.status).toBe('no_template');
     expect(c.oids).toEqual([]);
+  });
+});
+
+describe('deriveDeviceCollectionStatus', () => {
+  it.each([
+    [null, 'never_polled'],
+    [{ isActive: false, lastStatus: 'online', lastPolled: new Date() }, 'paused'],
+    [{ isActive: true, lastStatus: 'online', lastPolled: new Date() }, 'ok'],
+    [{ isActive: true, lastStatus: 'offline', lastPolled: new Date() }, 'failing'],
+    [{ isActive: true, lastStatus: 'no_template', lastPolled: null }, 'no_template'],
+    [{ isActive: true, lastStatus: 'asset_missing', lastPolled: null }, 'asset_moved'],
+    [{ isActive: true, lastStatus: null, lastPolled: null }, 'never_polled'],
+    [{ isActive: true, lastStatus: null, lastPolled: new Date() }, 'ok'],
+  ])('deriveDeviceCollectionStatus(%j) is %s', (device, status) => {
+    expect(deriveDeviceCollectionStatus(device)).toBe(status);
   });
 });

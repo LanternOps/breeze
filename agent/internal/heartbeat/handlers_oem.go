@@ -296,8 +296,9 @@ func (h *Heartbeat) putOemVerification(v oemupdates.Verification) error {
 	}
 	url := h.agentRouteURL("oem-updates/verification")
 	if !h.loopReady(http.MethodPut, url) {
-		// Deferred by a server Retry-After: transient, kept for a later try.
-		return errors.New("verification route deferred by server Retry-After")
+		// Deferred by a server Retry-After, or refused while parked (#8318
+		// D-1a): transient, kept for a later try.
+		return errors.New("verification route not sent: " + h.loopRefusalReason())
 	}
 	headers := http.Header{
 		"Content-Type":  {"application/json"},

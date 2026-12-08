@@ -1,11 +1,11 @@
 package syscleanup
 
 import (
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/shirou/gopsutil/v3/disk"
+
+	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
 // VolumeFree is one volume's free space at a point in time.
@@ -34,14 +34,9 @@ var usageFreeFn = func(mount string) (int64, error) {
 
 var partitionsFn = disk.Partitions
 
-// nonMeasurableFsTypes never carry reclaimable space, and sampling them costs
-// a syscall per action. Kept deliberately short: a volume wrongly included only
-// contributes a zero delta, while one wrongly excluded silently under-reports.
-var nonMeasurableFsTypes = []string{
-	"squashfs", "tmpfs", "devtmpfs", "devfs", "overlay", "iso9660", "udf", "cdfs", "proc", "sysfs", "autofs",
-}
-
-// fixedVolumes lists the mount points worth measuring on this host.
+// fixedVolumes lists the mount points worth measuring on this host:
+// volinfo.FixedMountsFrom, which skips pseudo filesystems (they never carry
+// reclaimable space) and collapses bind mounts to one per device.
 //
 // Errors are swallowed to a partial list on purpose: gopsutil's Windows
 // implementation returns the drives it DID enumerate alongside a non-fatal
@@ -49,48 +44,17 @@ var nonMeasurableFsTypes = []string{
 // treating any error as fatal would report zero volumes on a healthy machine —
 // the same trap CollectDisks documents.
 //
-// Bind-mounted filesystems collapse to one representative mount per backing
-// Device (issue #6483): a btrfs host commonly exposes one subvolume per bind
-// mount under the SAME block device — an OrbStack Ubuntu VM observed 228 of
-// them — and every one measures identical free space. Reporting each as a
-// distinct volume both wastes syscalls and can blow past the API's fixed
-// volume-count cap, turning the whole cleanup catalog into a 502. A partition
-// with no Device (some virtual/synthetic mounts) is never deduped against
-// another empty-Device partition, since there is no real identity to key on.
+// The per-device collapse matters here (issue #6483): a btrfs host commonly
+// exposes one subvolume per bind mount — an OrbStack Ubuntu VM observed 228
+// of them — and reporting each as a distinct volume can blow past the API's
+// fixed volume-count cap, turning the whole cleanup catalog into a 502.
 func fixedVolumes() []string {
 	partitions, err := partitionsFn(false)
 	if err != nil && len(partitions) == 0 {
 		log.Warn("could not enumerate volumes for cleanup measurement", "error", err.Error())
 		return nil
 	}
-	seenMounts := make(map[string]bool, len(partitions))
-	seenDevices := make(map[string]bool, len(partitions))
-	mounts := make([]string, 0, len(partitions))
-	for _, partition := range partitions {
-		if partition.Mountpoint == "" || seenMounts[partition.Mountpoint] {
-			continue
-		}
-		skip := false
-		for _, fsType := range nonMeasurableFsTypes {
-			if strings.HasPrefix(strings.ToLower(partition.Fstype), fsType) {
-				skip = true
-				break
-			}
-		}
-		if skip {
-			continue
-		}
-		if partition.Device != "" {
-			if seenDevices[partition.Device] {
-				continue
-			}
-			seenDevices[partition.Device] = true
-		}
-		seenMounts[partition.Mountpoint] = true
-		mounts = append(mounts, partition.Mountpoint)
-	}
-	sort.Strings(mounts)
-	return mounts
+	return volinfo.FixedMountsFrom(partitions)
 }
 
 // sampleVolumes reads free space for each mount, skipping the ones that cannot

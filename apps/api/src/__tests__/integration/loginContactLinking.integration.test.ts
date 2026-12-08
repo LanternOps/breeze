@@ -532,7 +532,7 @@ describe('linkLoginToContact tenancy', () => {
       .returning({ id: contacts.id });
 
     const resolved = await withSystemDbAccessContext(() =>
-      linkLoginToContact(admin(), { orgId: fx.orgId, email, name: null, actor: { userId: null } }),
+      linkLoginToContact(admin(), { orgId: fx.orgId, email, name: null, actor: { userId: null }, createdVia: 'portal' }),
     );
 
     // A fresh contact in the LOGIN's org — the foreign row is invisible to the

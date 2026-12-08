@@ -29,6 +29,7 @@ import {
 import { i18n } from '@/lib/i18n';
 import SettingsSectionNav, { type SettingsNavGroup } from '../../settings/SettingsSectionNav';
 import { configFeatureLabel } from '../configPolicyLabels';
+import { POLICY_FEATURE_MATURITY } from '../featureTabs/FeatureTabShell';
 import { FEATURE_META, type FeatureLink, type FeatureType } from '../featureTabs/types';
 import { FEATURE_RAIL_GROUPS, featureState, featureStateLabel } from './featureState';
 import { outrankedFor, type PolicyPrecedence } from './precedenceApi';
@@ -127,6 +128,7 @@ export default function FeatureRail({
           description: FEATURE_META[featureType].description,
           status,
           icon: FEATURE_ICONS[featureType],
+          feature: POLICY_FEATURE_MATURITY[featureType],
           dirty: dirtyKey === featureType,
         };
       }),

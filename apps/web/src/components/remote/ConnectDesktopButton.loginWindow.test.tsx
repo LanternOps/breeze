@@ -67,6 +67,7 @@ describe('ConnectDesktopButton — macOS login window (#7047)', () => {
       expect(screen.getByText('This Mac is at the login window')).toBeInTheDocument();
     }, { timeout: 3000 });
     expect(screen.getByText(/enable VNC Relay in this device's configuration policy/i)).toBeInTheDocument();
+    expect(screen.getByTestId('maturity-badge-remote_prelogin')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /connect with VNC Relay/i })).not.toBeInTheDocument();
   });
 
@@ -116,6 +117,8 @@ describe('ConnectDesktopButton — macOS login window (#7047)', () => {
       expect(screen.getByText('Remote Desktop unavailable')).toBeInTheDocument();
     });
     expect(screen.getByText(/macOS blocks remote keyboard and mouse input at the login window/i)).toBeInTheDocument();
+    // The unavailable state shares the card but is not a pre-login feature.
+    expect(screen.queryByTestId('maturity-badge-remote_prelogin')).toBeNull();
     expect(calledPaths()).not.toContain('POST /remote/sessions');
   });
 

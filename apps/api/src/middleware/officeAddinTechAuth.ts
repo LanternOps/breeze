@@ -1,5 +1,7 @@
 import type { Context, MiddlewareHandler, Next } from 'hono';
-import { withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import {
   computeAccessibleOrgIds,
   buildOrgAccessClosures,
@@ -195,17 +197,20 @@ export async function officeAddinTechAuthMiddleware(
   //    which this path never sets, and a null partnerId there would silently
   //    skip the partner's allowlist for the entire add-in surface.
   //    Its return value matters — it returns deny/error Responses as values.
+  //    The request's default per-statement limit is entered around it
+  //    (requestStatementBudget.ts); this middleware has no self-managed branch.
   const wrapped = () =>
-    withDbAccessContext(
-      buildDbAccessContext({
-        scope: 'partner',
-        orgId: null,
-        accessibleOrgIds,
-        partnerId,
-        userId,
-      }),
-      next
-    );
+    runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () =>
+      withRequestDbAccessContext(
+        buildDbAccessContext({
+          scope: 'partner',
+          orgId: null,
+          accessibleOrgIds,
+          partnerId,
+          userId,
+        }),
+        next
+      ));
 
   return ipAllowlistGuard(c, wrapped, {
     partnerId,

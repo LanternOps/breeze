@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Some Breeze releases add environment variables that the API **refuses to boot
 without** in production, and a few compose files fail before the container even
@@ -99,6 +100,8 @@ during the lease cutover described in the [Upgrade Guide](/deploy/upgrades/#remo
 and any time you need remote traffic stopped for maintenance.
 
 ### `REMOTE_WS_REDIS_TOPOLOGY` — attestation
+
+<BetaNote feature="ha_scale_out" detail="This applies to running more than one API replica." />
 
 `standalone-single-primary` · the only accepted value
 

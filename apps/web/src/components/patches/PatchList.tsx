@@ -67,6 +67,12 @@ export type Patch = {
   packageId?: string | null;
   /** When the catalog first imported the patch (patches.created_at). */
   firstSeenAt?: string;
+  /**
+   * Patch category ('security', 'feature', ...). The ring patches endpoint
+   * sends the effective category (device report as fallback); the catalog
+   * list sends the shared one, which is often null for apple/linux sources.
+   */
+  category?: string | null;
 };
 
 type PatchListProps = {

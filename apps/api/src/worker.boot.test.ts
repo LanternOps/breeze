@@ -117,6 +117,8 @@ vi.mock('./config/env', () => ({
   // declareExpectedConsumers, and isPartnerLaneConfigured() reads the
   // EMAIL_DOMAINS_* config, which consults isHosted() for its send-cap default.
   isHosted: () => false,
+  // W03b (#12956, plan D13): the start-up line of the four acting inputs.
+  wispActingInputsSummary: () => ({ evidence: false, act: true, policyDecide: false, actOrgIds: [] }),
 }));
 vi.mock('./config/validate', () => ({ validateConfig: mocks.validateConfig }));
 vi.mock('./services/sentry', () => ({
@@ -961,6 +963,19 @@ describe('worker.ts observability monitors (#4143)', () => {
     // The never-throwing variant specifically: this runs on error paths, where
     // a throw would cost the original report.
     expect(mocks.setConnectTimeoutClassifier).toHaveBeenCalledWith(mocks.safeDiagnoseConnectTimeout);
+  });
+
+  it('logs the four Wisp acting inputs once at start-up (W03b #12956, plan D13 / S1)', async () => {
+    const log = vi.spyOn(console, 'log');
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+
+    const lines = log.mock.calls.filter((args) => String(args[0]).startsWith('[worker][wisp] acting inputs'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toEqual([
+      '[worker][wisp] acting inputs',
+      JSON.stringify({ evidence: false, act: true, policyDecide: false, actOrgIds: [] }),
+    ]);
   });
 
   it('starts the DB pool-health watchdog', async () => {

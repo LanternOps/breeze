@@ -107,7 +107,11 @@ vi.mock('../db/schema', () => ({
     siteId: 'devices.siteId',
     isEphemeral: 'devices.isEphemeral',
     status: 'devices.status',
+    id: 'devices.id',
+    deviceRole: 'devices.deviceRole',
+    enrolledAt: 'devices.enrolledAt',
   },
+  deviceNetwork: { deviceId: 'deviceNetwork.deviceId', ipAddress: 'deviceNetwork.ipAddress' },
   discoveredAssets: {
     id: 'discoveredAssets.id',
     orgId: 'discoveredAssets.orgId',
@@ -173,6 +177,38 @@ function selectChain(rows: unknown[]) {
   };
 }
 
+/**
+ * The two agent-selection reads (#8950), in order: the ordered candidate list
+ * (`.from().where().orderBy().limit()`) and the on-/24 address rows
+ * (`.from().innerJoin().where().orderBy().limit()`, the target here is the
+ * private 10.0.0.1). Bare `{ agentId }` fixtures get a device id and defaults.
+ */
+function agentSelectChains(rows: Array<Record<string, unknown>>) {
+  const candidates = rows.map((row, i) => ({
+    deviceId: `device-${i}`,
+    deviceRole: 'workstation',
+    enrolledAt: new Date(0),
+    ...row,
+  }));
+  const ordered = (result: unknown[]) => ({
+    orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(result) }),
+  });
+  return [
+    { from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(ordered(candidates)) }) },
+    {
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(ordered([])) }),
+      }),
+    },
+  ] as const;
+}
+
+/** Queue both agent-selection reads on `mockDb.select`. */
+function wireAgentSelects(rows: Array<Record<string, unknown>>) {
+  const [candidates, addresses] = agentSelectChains(rows);
+  mockDb.select.mockReturnValueOnce(candidates as never).mockReturnValueOnce(addresses as never);
+}
+
 /** A `.select().from().where().for('update')` chain resolving to `rows`. */
 function selectForUpdateChain(rows: unknown[]) {
   return {
@@ -208,8 +244,8 @@ function updateChain() {
 }
 
 /**
- * Wire the three selects a dispatch makes, in order:
- * device row → template OIDs → online agent.
+ * Wire the selects a dispatch makes, in order:
+ * device row → template OIDs → agent candidates → on-subnet addresses (#8950).
  *
  * ALL THREE are wired even on the mismatch tests, deliberately. Wiring only the
  * device select would make those tests pass for the wrong reason — the run would
@@ -222,8 +258,8 @@ function updateChain() {
 function wireDispatchSelects(deviceOrgId: string, agentId: string) {
   mockDb.select
     .mockReturnValueOnce(selectChain([deviceRow(deviceOrgId)]) as never)
-    .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never)
-    .mockReturnValueOnce(selectChain([{ agentId }]) as never);
+    .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never);
+  wireAgentSelects([{ agentId }]);
 }
 
 /** Wire an asset-bound dispatch: SNMP row → template → current asset → site agent. */
@@ -234,8 +270,8 @@ function wireAssetDispatch(
   mockDb.select
     .mockReturnValueOnce(selectChain([deviceRow(LIVE_ORG, ASSET_ID)]) as never)
     .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never)
-    .mockReturnValueOnce(selectForUpdateChain(assetRows) as never)
-    .mockReturnValueOnce(selectChain(agentRows) as never);
+    .mockReturnValueOnce(selectForUpdateChain(assetRows) as never);
+  wireAgentSelects(agentRows as Array<Record<string, unknown>>);
 }
 
 describe('snmpWorker org authority (#3226)', () => {
@@ -343,8 +379,8 @@ describe('snmpWorker org authority (#3226)', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       mockDb.select
         .mockReturnValueOnce(selectChain([deviceRow(LIVE_ORG)]) as never)
-        .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never)
-        .mockReturnValueOnce(selectChain([]) as never);
+        .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never);
+      wireAgentSelects([]);
 
       const result = await processPollDevice({
         type: 'poll-device',
@@ -503,8 +539,8 @@ describe('snmpWorker org authority (#3226)', () => {
       mockDb.select.mockReset();
       mockDb.select
         .mockReturnValueOnce(selectChain([deviceRow(LIVE_ORG)]) as never)
-        .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never)
-        .mockReturnValueOnce(selectChain([]) as never);
+        .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never);
+      wireAgentSelects([]);
 
       const result = await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
 

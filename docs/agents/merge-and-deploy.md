@@ -44,7 +44,7 @@ Moved verbatim from `CLAUDE.md` (2026-10-07). Read before merging a PR or deploy
 
 `oracle=disagree:<n>` is a warning and never changes a verdict, but it means the gate's rollup differs from `needs.<job>.result`. Look into it. On a PR, no anchor is safe: W05 treats it as "run everything". So when counting verdicts, read `reason`, because a PR with no anchor also logs `verdict=pass`.
 
-**The queue selection (W05, #10749).** Before CI fans out, a queue run's `select` step decides which jobs the entry may skip, writes `ci-gate-selection.json`, and the next step uploads it as `ci-gate-selection-attempt-<n>` (kept 7 days; the one soft step, since a failed upload only means CI finds no list and runs everything). `verify` then judges the entry against exactly that file: only `mode=thin` hands its `thin_skip` list to the base revision's `ci-success` as `THIN_SKIP`, and a base without the W05 block ignores it. A `mode=full` file lists nothing. A file that is missing, unreadable, or for another head, base, ref, run or attempt is judged as `mode=full` and logs `ci-gate-detail: selection unusable: …`. A thin list only ever removes jobs: `would_skip`, intersected with the 28 thinnable jobs (W04's build, unit, integration and reader classes) and with the base `ci-success`'s case labels. A re-run of the gate re-publishes attempt 1's file rather than choosing again, because CI may already have acted on it. With `CI_THIN_QUEUE` unset or `off`, every selection is `mode=full reason=thin_disabled`, so the selection changes nothing.
+**The queue selection (W05, #10749).** Before CI fans out, a queue run's `select` step decides which jobs the entry may skip, writes `ci-gate-selection.json`, and the next step uploads it as `ci-gate-selection-attempt-<n>` (kept 7 days; the one soft step, since a failed upload only means CI finds no list and runs everything). `verify` then judges the entry against exactly that file: only `mode=thin` hands its `thin_skip` list to the base revision's `ci-success` as `THIN_SKIP`, and a base without the W05 block ignores it. A `mode=full` file lists nothing. A file that is missing, unreadable, or for another head, base, ref, run or attempt is judged as `mode=full` and logs `ci-gate-detail: selection unusable: …`. A thin list only ever removes jobs: `would_skip`, intersected with the thinnable jobs (W04's build, unit, integration and reader classes) and with the base `ci-success`'s case labels. A re-run of the gate re-publishes attempt 1's file rather than choosing again, because CI may already have acted on it. With `CI_THIN_QUEUE` unset or `off`, every selection is `mode=full reason=thin_disabled`, so the selection changes nothing.
 
 Each queue run logs one `ci-gate-selection: mode=… reason=… thin_queue=… thin_skip=… source_attempt=… would_reason=… would_thin_skip=… pr=… head=… B=… p=… …` line; the fields after `would_thin_skip` are the candidate-side `queue-selection:` line's. `would_reason` and `would_thin_skip` are what `enforce` would have published. They are logged only, so the shadow record (and the audit sample's list) survives the kill switch without any file carrying a list. `select` always exits 0: an exception is `reason=error`, and its children and sleeps stop after 3 minutes so it cannot eat the wait `verify` needs. Its evidence comes only from sources the candidate cannot write: anchors from pinned gate runs, and the latest attempt of the PR's newest `ci.yml` run, judged by the base's script and classifier. `provenance.json` is never read. A pinned run is one at `.github/workflows/ci-gate.yml` whose `workflow_id` is not listed by `actions/workflows`, with a `ci-gate-identity:` line naming `@refs/heads/main`. `record_stats` has the detail. Each of these means "run everything":
 
@@ -146,6 +146,23 @@ ssh root@<droplet> "cd /opt/breeze && set -a && . ./.env && set +a && \
     [ \"\$t\" = \"\$BREEZE_VERSION\" ] && echo \"OK    \$n \$t\" || echo \"SKEW  \$n \$t (expected \$BREEZE_VERSION)\"; done"
 # every line must be OK; any SKEW means that service was never rolled.
 ```
+
+**Assert every promoted agent slot is still downloadable (#12843).** Hosted runs `AGENT_AUTO_PROMOTE=false`, so after a deploy the promoted release is the *previous* one while the binaries volume holds only the new build. The Windows install command pins its download to the promoted version, so that download must be served from the kept copy in object storage (`agent/versions/<version>/`). A release synced before the kept copies existed has none, and new installs 409 until you promote. Run from anywhere:
+
+```bash
+U=https://<region>.2breeze.app/api/v1
+for slot in windows/amd64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+  os=${slot%/*}; arch=${slot#*/}; p=$os; [ "$os" = darwin ] && p=macos
+  v=$(curl -sf "$U/agent-versions/latest?platform=$p&arch=$arch&component=agent" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+  [ -n "$v" ] || { echo "FAIL  $slot: no promoted version"; continue; }
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$U/agents/download/$os/$arch?version=$v")
+  case $code in 200|302) echo "OK    $slot $v ($code)";; *) echo "FAIL  $slot $v ($code)";; esac
+done
+# every line must be OK. FAIL with 409 = the promoted release's bytes are gone:
+# promote the deployed release, or roll back, before new installs are attempted.
+```
+
+The loop probes the agent component only, because that is what the install command downloads. Watchdog, backup and user-helper are kept the same way. A pinned download of one of them 409s only when the agent's does too.
 
 **The proxy config is not part of the image roll — check it for drift on every deploy (#11647).** The droplets run their own copy of `Caddyfile.prod`, not the repo file, so a route added in the repo never reaches production unless someone carries it over. `@webBillingAutopay` (added in v0.122.0) was missing from both regions for weeks, and `/billing/autopay` served the billing sidecar instead of the Autopay page. Run from a repo checkout (the script is pinned to the release's file by `--repo`):
 

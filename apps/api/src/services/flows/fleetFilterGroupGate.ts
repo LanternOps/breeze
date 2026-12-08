@@ -3,7 +3,8 @@
  * select script targets, and if so, which devices are in it?
  *
  * Not when a field a device reports about itself decides who is in it. Judged
- * on the group's stored `filterFieldsUsed` and, for a dynamic group, its
+ * by the judge every execution target shares (`deviceGroupTargetJudge.ts`):
+ * the group's stored `filterFieldsUsed` and, for a dynamic group, its
  * `filterConditions` and every group those rules name. One walk answers both
  * questions: the rows that are judged are the rows that are compiled, so the
  * predicate selects exactly what was judged.
@@ -26,31 +27,21 @@
  * groups and reads it takes. A check that outruns it has no verdict.
  */
 import { and, eq, gte, inArray, ne, sql, type SQL } from 'drizzle-orm';
-import { filterConditionSchema } from '@breeze/shared/validators';
 import type { db } from '../../db';
 import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog } from '../../db/schema';
-import { partitionGroupsByExecutionFieldProvenance } from '../executionTargetGating';
 import {
-  buildConditionSQL,
-  FILTER_QUERY_TIMEOUT_MS,
-  FilterQueryTimeoutError,
-  getFieldDefinition,
-  validateFilter,
-  type FilterCondition,
-} from '../filterEngine';
+  judgeGroupGraph,
+  MAX_JUDGED_GROUPS,
+  type GatedGroup,
+  type JudgedGroup,
+  type RuleNode,
+} from '../deviceGroupTargetJudge';
+import { buildConditionSQL, FILTER_QUERY_TIMEOUT_MS, FilterQueryTimeoutError } from '../filterEngine';
 
-export interface GatedGroup {
-  id: string;
-  type: 'static' | 'dynamic';
-  siteId: string | null;
-  filterFieldsUsed: string[] | null;
-  filterConditions: unknown;
-  /** A static group holding a member that was not added to it by hand. */
-  hasRuleMembers: boolean;
-}
+export type { GatedGroup } from '../deviceGroupTargetJudge';
 
 /** The named group and every group its rules reach, at most; also the most times they are compiled in. */
-export const MAX_GATED_GROUPS = 50;
+export const MAX_GATED_GROUPS = MAX_JUDGED_GROUPS;
 
 /** Resolve: the groups one step's filter reaches, within the filter engine's own bound for a statement. */
 export const GROUP_CHECK_STEP_BUDGET_MS = FILTER_QUERY_TIMEOUT_MS;
@@ -104,66 +95,8 @@ export type FleetFilterGroupVerdict =
   | { verdict: 'ok'; members: SQL }
   | { verdict: 'missing' | 'refused' };
 
-/** Rules the gate cannot read or the engine cannot compile. */
-class UnreadableRules extends Error {}
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VALUELESS_OPERATORS: ReadonlySet<string> = new Set(['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty']);
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-type RuleNode =
-  | { kind: 'group'; operator: 'AND' | 'OR'; nodes: RuleNode[] }
-  | { kind: 'condition'; condition: FilterCondition }
-  | { kind: 'reference'; negated: boolean; groupIds: string[] };
-
-/**
- * Stored rules as nodes. A node is told apart as `buildGroupSQL` does, by its
- * operator, and must fit exactly that shape; a condition must be one the group
- * routes would accept.
- */
-function readGroup(node: unknown): Extract<RuleNode, { kind: 'group' }> {
-  if (!isRecord(node) || (node.operator !== 'AND' && node.operator !== 'OR') || !Array.isArray(node.conditions)
-    || node.conditions.length === 0 || Object.hasOwn(node, 'field')) throw new UnreadableRules();
-  return {
-    kind: 'group',
-    operator: node.operator,
-    nodes: (node.conditions as unknown[]).map((child) =>
-      (isRecord(child) && (child.operator === 'AND' || child.operator === 'OR') ? readGroup(child) : readCondition(child))),
-  };
-}
-
-function readCondition(node: unknown): RuleNode {
-  if (!isRecord(node) || typeof node.field !== 'string' || Object.hasOwn(node, 'conditions') || !getFieldDefinition(node.field)) throw new UnreadableRules();
-  if (!filterConditionSchema.safeParse(node).success) throw new UnreadableRules();
-  const condition = node as unknown as FilterCondition;
-  if (Array.isArray(condition.value) ? condition.value.length === 0
-    : (condition.value === undefined || condition.value === null) && !VALUELESS_OPERATORS.has(condition.operator)) throw new UnreadableRules();
-  if (!validateFilter(condition).valid) throw new UnreadableRules();
-  if (condition.field !== 'groupId') return { kind: 'condition', condition };
-  // `in`/`notIn` need a list, as the engine does.
-  const list = condition.operator === 'in' || condition.operator === 'notIn';
-  if (list !== Array.isArray(condition.value)) throw new UnreadableRules();
-  const ids: unknown[] = Array.isArray(condition.value) ? condition.value : [condition.value];
-  if (!ids.every((id): id is string => typeof id === 'string' && UUID_RE.test(id))) throw new UnreadableRules();
-  return {
-    kind: 'reference',
-    negated: condition.operator === 'notEquals' || condition.operator === 'notIn',
-    groupIds: [...new Set(ids.map((id) => id.toLowerCase()))],
-  };
-}
-
-function fieldsOf(node: RuleNode): string[] {
-  if (node.kind === 'group') return node.nodes.flatMap(fieldsOf);
-  return [node.kind === 'condition' ? node.condition.field : 'groupId'];
-}
-
-function referencesOf(node: RuleNode): string[] {
-  if (node.kind === 'group') return node.nodes.flatMap(referencesOf);
-  return node.kind === 'reference' ? node.groupIds : [];
-}
-
-interface JudgedGroup { group: GatedGroup; rules: RuleNode | null }
+/** Rules the engine cannot compile, or compiled in too many times. */
+class UncompilableRules extends Error {}
 
 /** The compiled members of `groupId` over the judged rows. Every part is parenthesised and correlates on `devices`. */
 function compileMembers(orgId: string, groupId: string, judged: ReadonlyMap<string, JudgedGroup>, budget: GroupCheckBudget): SQL {
@@ -176,8 +109,8 @@ function compileMembers(orgId: string, groupId: string, judged: ReadonlyMap<stri
     budget.remainingMs();
     const entry = judged.get(id);
     compiled += 1;
-    // References that return to their own group never end, so they pass the bound too.
-    if (!entry || compiled > MAX_GATED_GROUPS) throw new UnreadableRules();
+    // Paths that meet again and again compile one group in many times: bounded too.
+    if (!entry || compiled > MAX_GATED_GROUPS) throw new UncompilableRules();
     if (entry.group.type === 'static') return rowExists(id, eq(deviceGroupMemberships.addedBy, 'manual'));
     const pinned = rowExists(id, eq(deviceGroupMemberships.isPinned, true));
     if (!entry.rules) return pinned;
@@ -197,50 +130,12 @@ function compileMembers(orgId: string, groupId: string, judged: ReadonlyMap<stri
   return group(groupId);
 }
 
-type GroupWalk =
-  | { groupId: string; seen: Set<string>; frontier: string[] }
-  | { groupId: string; verdict: 'missing' | 'refused' };
-
-/** The group and its rules, or null when it may not select script targets whatever else the walk finds. */
-function judgeRow(group: GatedGroup): JudgedGroup | null {
-  if (group.type === 'static' && group.hasRuleMembers) return null;
-  let rules: RuleNode | null;
-  try {
-    // A static group's leftover rules decide nothing.
-    rules = group.type === 'dynamic' && group.filterConditions !== null && group.filterConditions !== undefined
-      ? readGroup(group.filterConditions)
-      : null;
-  } catch (error) {
-    if (error instanceof UnreadableRules) return null;
-    throw error;
-  }
-  const fields = [...(group.filterFieldsUsed ?? []), ...(rules ? fieldsOf(rules) : [])];
-  if (partitionGroupsByExecutionFieldProvenance([{ id: group.id, filterFieldsUsed: fields }]).refusedGroups.length > 0) return null;
-  return { group, rules };
-}
-
-/** One level of one walk over the rows read so far. */
-function stepWalk(walk: Extract<GroupWalk, { frontier: string[] }>, rows: ReadonlyMap<string, JudgedGroup | null>): GroupWalk {
-  if (walk.frontier.some((id) => !rows.has(id))) return { groupId: walk.groupId, verdict: walk.seen.size === 1 ? 'missing' : 'refused' };
-  const next: string[] = [];
-  for (const id of walk.frontier) {
-    const entry = rows.get(id);
-    if (!entry) return { groupId: walk.groupId, verdict: 'refused' };
-    for (const ref of entry.rules ? referencesOf(entry.rules) : []) {
-      if (walk.seen.has(ref)) continue;
-      walk.seen.add(ref);
-      next.push(ref);
-    }
-  }
-  if (walk.seen.size > MAX_GATED_GROUPS) return { groupId: walk.groupId, verdict: 'refused' };
-  return { ...walk, frontier: next };
-}
-
 /**
- * Judges the named groups of ONE org together, each group read once whatever
- * names it: the walks advance level by level, so `load` runs at most once per
- * level (`MAX_GATED_GROUPS`). `load` returns the groups the checked org holds
- * among `ids`; `missing`: the named group itself is not one of them.
+ * Judges the named groups of ONE org together (`judgeGroupGraph`, the judge
+ * every execution target shares): each group read once whatever names it, the
+ * walks advancing level by level, so `load` runs at most once per level
+ * (`MAX_GATED_GROUPS`). `load` returns the groups the checked org holds among
+ * `ids`; `missing`: the named group itself is not one of them.
  *
  * Throws `FilterQueryTimeoutError` when the budget is used up. There is then
  * no verdict for any of the groups: a caller refuses them all.
@@ -250,24 +145,11 @@ export async function judgeFleetFilterGroups(
   namedGroupIds: Iterable<string>,
   { load, budget }: GroupReads,
 ): Promise<Map<string, FleetFilterGroupVerdict>> {
-  const named = [...new Set([...namedGroupIds].map((id) => id.toLowerCase()))];
-  const rows = new Map<string, JudgedGroup | null>();
-  let walks: GroupWalk[] = named.map((id) => ({ groupId: id, seen: new Set([id]), frontier: [id] }));
-  for (;;) {
-    const unread = [...new Set(walks.flatMap((w) => ('frontier' in w ? w.frontier : [])))].filter((id) => !rows.has(id));
-    if (unread.length > 0) {
-      for (const row of await load(unread)) {
-        budget.remainingMs();
-        rows.set(row.id.toLowerCase(), judgeRow(row));
-      }
-    }
-    if (!walks.some((w) => 'frontier' in w && w.frontier.length > 0)) break;
-    walks = walks.map((w) => ('frontier' in w ? stepWalk(w, rows) : w));
-  }
-  const judged = new Map([...rows].filter((e): e is [string, JudgedGroup] => e[1] !== null));
+  const { verdicts: graph, judged } = await judgeGroupGraph(namedGroupIds, { load, onRow: () => budget.remainingMs() });
   const verdicts = new Map<string, FleetFilterGroupVerdict>();
-  for (const walk of walks) {
-    verdicts.set(walk.groupId, 'verdict' in walk ? { verdict: walk.verdict } : compileVerdict(orgId, walk.groupId, judged, budget));
+  for (const [groupId, verdict] of graph) {
+    if (verdict.allowed) verdicts.set(groupId, compileVerdict(orgId, groupId, judged, budget));
+    else verdicts.set(groupId, { verdict: verdict.reason === 'unavailable' && verdict.causeGroupId === groupId ? 'missing' : 'refused' });
   }
   return verdicts;
 }

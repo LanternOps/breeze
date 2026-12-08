@@ -4,6 +4,7 @@ description: Machine-learning features that surface metric anomalies, group corr
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze includes a suite of machine-learning features that turn raw fleet telemetry into actionable insight: it spots unusual metric behavior before it becomes an outage, groups noisy related alerts into a single incident, explains the likely root cause, suggests fixes, and projects when you'll run out of capacity.
 
@@ -139,6 +140,8 @@ A high share of episodes closing as `cleared` with a low hands-on share means mo
 
 ## Alert Correlation and Root Cause Analysis
 
+<BetaNote feature="alert_correlations" />
+
 When many related alerts fire at once — a network outage taking devices offline, a failing service triggering a cascade — Alert Correlation groups them into a single **incident** so your inbox shows one item to triage instead of dozens.
 
 ### The Correlations view
@@ -193,7 +196,7 @@ Remediation Suggestions (shown as **Suggested Fixes**) recommends concrete actio
 
 Capacity Forecasting projects future resource utilization from recent usage so you can plan upgrades before you hit a wall.
 
-Open **Analytics** and switch the dashboard to **Capacity Planning**. The **Capacity Forecast** panel charts current utilization alongside a projected trend line, with optional warning and critical threshold markers so you can see when usage is expected to cross them.
+Open **Analytics** and switch the dashboard to **Capacity Planning**. The **Storage runway** list shows the drives projected to fill, one row per drive, soonest first. **Fills within** chooses the window: 30, 90 or 180 days, or all growing drives. Each row shows the device, the organization and site, the drive, space used, growth per month and the projected full date, and links to the device's Storage card. The list is built from each drive's own daily history; the fleet-average capacity chart that used to be here is gone. See [Disk Space Over Time](/features/disk-space-over-time/).
 
 ---
 

@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
-import type { BackupFullRunReason } from '@breeze/shared';
+import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
 import * as dbModule from '../db';
 import {
   backupJobs,
@@ -28,6 +28,7 @@ import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { eq, ne, and, or, desc, gt, gte, sql, isNotNull, isNull, lt, inArray } from 'drizzle-orm';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../services/featureConfigResolver';
+import { hypervMethodFromTargets, hypervMethodPayload } from '../services/hypervBackupMethod';
 import { getBullMQConnection } from '../services/redis';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
@@ -48,7 +49,11 @@ import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../service
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
 import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
-import { backupWriteHelperRefusal } from '../services/backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from '../services/backupWriteHelperGate';
 import { captureException } from '../services/sentry';
 import { insertQueuedCommandInTransaction } from '../services/commandQueueInsert';
 import { CommandTypes } from '../services/commandTypes';
@@ -324,7 +329,10 @@ async function createDueScheduledBackupJobs(
     const catchUpUntil = isBackupCatchUpEnabled(schedule)
       ? computeBackupCatchUpUntil(schedule, now, entry.resolvedTimezone)
       : undefined;
-    let createdAny = false;
+    // A created OR skipped occurrence supersedes catch-ups of earlier ones: a
+    // waiting catch-up left alive beside a skip would queue behind the running
+    // job when its device reconnects, the overlap the skip exists to stop.
+    let decidedAny = false;
     for (const spec of specs) {
       const result = await createScheduledBackupJobIfAbsent({
         orgId,
@@ -340,8 +348,21 @@ async function createDueScheduledBackupJobs(
           : {}),
       });
 
-      if (result?.created) {
-        createdAny = true;
+      if (!result) {
+        console.warn(
+          `[BackupWorker] Scheduled backup for device ${entry.deviceId} (org ${orgId}, link ${entry.featureLinkId}, occurrence ${occurrenceKey}) not decided this tick; the next tick inside the lookback window tries again`
+        );
+        continue;
+      }
+      if (result.skippedFor) {
+        // #13538: recorded on the skipped occurrence's row; logged here too.
+        decidedAny = true;
+        console.warn(
+          `[BackupWorker] Scheduled backup for device ${entry.deviceId} (org ${orgId}, link ${entry.featureLinkId}) skipped: job ${result.skippedFor.id} of the same selection is still ${result.skippedFor.status}`
+        );
+      }
+      if (result.created) {
+        decidedAny = true;
         due.push({
           jobId: result.job.id,
           configId: result.job.configId,
@@ -350,7 +371,7 @@ async function createDueScheduledBackupJobs(
         });
       }
     }
-    if (createdAny && entry.featureLinkId) {
+    if (decidedAny && entry.featureLinkId) {
       // Matches the dedupe window createScheduledBackupJobIfAbsent uses, floored
       // to the minute like it, so a job of this same occurrence is never counted
       // as an earlier one.
@@ -514,7 +535,13 @@ function normalizeBackupPaths(paths: unknown): string[] {
 export async function resolveBackupTargets(
   backupMode: string,
   targets: Record<string, unknown>,
-  deviceId: string
+  deviceId: string,
+  /**
+   * The device's organization, for the Hyper-V checkpoint rollout flag
+   * (#13125 W07a). Without one the checkpoint method is dispatched only when
+   * the flag is `on` for every organization.
+   */
+  orgId: string | null = null
 ): Promise<BackupTarget[]> {
   switch (backupMode) {
     case 'file': {
@@ -610,11 +637,24 @@ export async function resolveBackupTargets(
       const t = targets as {
         consistencyType?: string;
         excludeVms?: string[];
+        stagingDir?: unknown;
       };
       const vms = await db
         .select({ vmName: hypervVms.vmName })
         .from(hypervVms)
         .where(eq(hypervVms.deviceId, deviceId));
+
+      // Policy staging location (#13125 W03): legacy links carry it in the
+      // settings row's targets, profile links on the hyperv spec. Re-checked
+      // here; an invalid stored value is dropped and the agent falls back to
+      // agent.yaml or its default.
+      const staging = hypervStagingDirSchema.safeParse(t.stagingDir ?? '');
+      const stagingDir = staging.success ? staging.data : undefined;
+
+      // Backup method (#13125 W07a): `{}` (today's export payload) unless the
+      // policy asks for checkpoint and the rollout flag allows the org. The
+      // helper capability gate below then sees `backupMethod`.
+      const methodPayload = hypervMethodPayload(hypervMethodFromTargets(targets), orgId);
 
       const excludeSet = new Set(t.excludeVms ?? []);
       return vms
@@ -624,6 +664,8 @@ export async function resolveBackupTargets(
           payload: {
             vmName: vm.vmName,
             consistencyType: t.consistencyType ?? 'application',
+            ...(stagingDir ? { stagingDir } : {}),
+            ...methodPayload,
           },
         }));
     }
@@ -720,6 +762,10 @@ type BackupDispatchPrecheck =
     agentId: string;
     /** The device has not reported its backup helper protocols yet. */
     helperProtocolsUnreported: boolean;
+    /** The device's stored write protocol (gates a Hyper-V staging location, #13128). */
+    backupWriteProtocolVersion: number | null;
+    /** The device's stored Hyper-V checkpoint capability (gates the checkpoint method, #13125 W05a). */
+    backupHypervCheckpointProtocolVersion: number | null;
   };
 
 /**
@@ -799,6 +845,7 @@ async function loadBackupDispatchPrecheck(
       agentId: devices.agentId,
       backupWriteProtocolVersion: devices.backupWriteProtocolVersion,
       backupIntegrityProtocolVersion: devices.backupIntegrityProtocolVersion,
+      backupHypervCheckpointProtocolVersion: devices.backupHypervCheckpointProtocolVersion,
     })
     .from(devices)
     .where(eq(devices.id, data.deviceId))
@@ -825,7 +872,14 @@ async function loadBackupDispatchPrecheck(
     return { status: 'done', result: { dispatched: false } };
   }
 
-  return { status: 'ok', config, agentId, helperProtocolsUnreported: backupHelperProtocolsUnreported(device!) };
+  return {
+    status: 'ok',
+    config,
+    agentId,
+    helperProtocolsUnreported: backupHelperProtocolsUnreported(device!),
+    backupWriteProtocolVersion: device!.backupWriteProtocolVersion,
+    backupHypervCheckpointProtocolVersion: device!.backupHypervCheckpointProtocolVersion,
+  };
 }
 
 /**
@@ -1426,6 +1480,23 @@ async function stampDispatchPinAndIdentity(params: {
 }
 
 /**
+ * The per-target helper refusal for a Hyper-V target, with its metric reason,
+ * or null. A stored NULL (not reported yet) is never refused here: delivery
+ * decides from the beat that carries the command.
+ */
+function hypervTargetHelperRefusal(
+  commandType: string,
+  payload: unknown,
+  protocols: { backupWriteProtocolVersion: number | null; backupHypervCheckpointProtocolVersion: number | null },
+): { message: string; reason: 'helper_staging_unsupported' | 'helper_checkpoint_unsupported' } | null {
+  const staging = hypervStagingHelperRefusal(commandType, payload, protocols.backupWriteProtocolVersion);
+  if (staging) return { message: staging, reason: 'helper_staging_unsupported' };
+  const checkpoint = hypervCheckpointHelperRefusal(commandType, payload, protocols.backupHypervCheckpointProtocolVersion);
+  if (checkpoint) return { message: checkpoint, reason: 'helper_checkpoint_unsupported' };
+  return null;
+}
+
+/**
  * Phase 3: resolve the backup mode/targets, build every target's command
  * payload and record its dispatch expectation — all inside ONE short system
  * DB context (#1105). Nothing here calls `dispatchCommandToAgent`; that send
@@ -1434,6 +1505,8 @@ async function stampDispatchPinAndIdentity(params: {
 async function prepareBackupDispatchTargets(
   data: DispatchBackupJobData,
   config: typeof backupConfigs.$inferSelect,
+  backupWriteProtocolVersion: number | null = null,
+  backupHypervCheckpointProtocolVersion: number | null = null,
 ): Promise<BackupDispatchPrepare> {
   if (await isBackupJobCancelled(data.jobId)) {
     return { status: 'done', result: { dispatched: false } };
@@ -1537,7 +1610,7 @@ async function prepareBackupDispatchTargets(
   // "no targets resolved" message below.
   let targets: BackupTarget[];
   try {
-    targets = await resolveBackupTargets(backupMode, modeTargets, data.deviceId);
+    targets = await resolveBackupTargets(backupMode, modeTargets, data.deviceId, data.orgId);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[BackupWorker] Backup target resolution refused for job ${data.jobId} (mode=${backupMode}, device=${data.deviceId}): ${message}`);
@@ -1629,6 +1702,29 @@ async function prepareBackupDispatchTargets(
         await cancelCreatedChildren();
         return { status: 'done', result: { dispatched: false } };
       }
+    }
+
+    // A policy Hyper-V staging location needs a helper that honours it
+    // (#13125 W03): otherwise it would stage on the system drive. The
+    // checkpoint method needs a helper reporting the checkpoint capability
+    // (#13125 W05a). Refused like a target that cannot be brokered: its row
+    // fails, nothing is sent.
+    const helperRefusal = hypervTargetHelperRefusal(target.commandType, target.payload, {
+      backupWriteProtocolVersion,
+      backupHypervCheckpointProtocolVersion,
+    });
+    if (helperRefusal) {
+      if (commandJobId === data.jobId) {
+        parentFailureDetail = helperRefusal.message;
+      } else {
+        await db
+          .update(backupJobs)
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: helperRefusal.message })
+          .where(eq(backupJobs.id, commandJobId));
+      }
+      recordBackupWriteDispatch(target.commandType, 'refused', helperRefusal.reason);
+      preFailedTargets.push(`${target.commandType} (${helperRefusal.reason})`);
+      continue;
     }
 
     const dispatchPin = await stampDispatchPinAndIdentity({
@@ -1865,7 +1961,13 @@ async function processDispatchBackup(
   // before any target is actually sent.
   let prepare: BackupDispatchPrepare;
   try {
-    prepare = await runWithSystemDbAccess(() => prepareBackupDispatchTargets(data, config));
+    prepare = await runWithSystemDbAccess(() =>
+      prepareBackupDispatchTargets(
+        data,
+        config,
+        precheck.backupWriteProtocolVersion,
+        precheck.backupHypervCheckpointProtocolVersion,
+      ));
   } catch (err) {
     if (!(err instanceof TransientWriteSessionError)) throw err;
     // Nothing was committed and nothing was sent: try the dispatch again.
@@ -2317,6 +2419,7 @@ export async function shutdownBackupWorker(): Promise<void> {
 // Exported for unit tests of the schedule fan-out (profile expansion + loud
 // skips). Internal helper, not part of the worker's public surface.
 export const __testOnly = {
+  hypervTargetHelperRefusal,
   // #12061: the shared backup queue's processor, so tests can prove which job
   // types it still runs.
   processBackupQueueJob,

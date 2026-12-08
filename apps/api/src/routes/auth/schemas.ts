@@ -1,7 +1,7 @@
 import { REATTACH_TARGET_VERSION_PATTERN } from '../../services/deviceReattach/protocol';
 import { TPM_BASELINE_VERSION_PATTERN } from '../../services/tpmBaseline/version';
 import { z } from 'zod';
-import { isMfaRecoveryCode, orgPaymentSettingsPatchSchema, partnerPaymentSettingsPatchSchema, launchPurchaseSelectionSchema, signupIntentSchema, migrationWindowOpenStepUpResourceSchema, MCP_UNATTENDED_PROPOSAL_CEILINGS } from '@breeze/shared';
+import { isMfaRecoveryCode, orgPaymentSettingsPatchSchema, partnerPaymentSettingsPatchSchema, launchPurchaseSelectionSchema, signupIntentSchema, migrationWindowOpenStepUpResourceSchema, MCP_UNATTENDED_PROPOSAL_CEILINGS, WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_ACKNOWLEDGE_KINDS } from '@breeze/shared';
 import { envFlag } from '../../utils/envFlag';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
@@ -196,6 +196,7 @@ const STEP_UP_OPERATIONS = [
   'wisp_grant',
   'device_reattach',
   'device_tpm_baseline_accept',
+  'wisp_acknowledge_failures',
 ] as const satisfies readonly Exclude<
   StepUpOperation,
   'enroll_first_factor' | 'sso_reauth_manage_factor' | 'approval_decide'
@@ -392,7 +393,35 @@ export const wispGrantStepUpResource = z.object({
   orgId: z.string().uuid().nullable(),
   requestedCeilingHash: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
-const stepUpResource = z.union([deployKeyMintStepUpResource, deployKeyRotateStepUpResource, deviceTpmBaselineAcceptStepUpResource, deviceReattachStepUpResource, wispGrantStepUpResource, callerVerificationAdministrativeStepUpResource, rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, partnerMcpProposalCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, unattestedRestoreStepUpResource, autopayChargeNowStepUpResource, partnerPaymentSettingsStepUpResource, autopayRequestRecipientStepUpResource, orgPaymentSettingsStepUpResource, forceRebootStepUpResource]);
+// Wisp autonomy ladder W02 (#12956, R9): acknowledging the adverse attempts
+// that suspend a Wisp operation. Mirrors wispAcknowledgeResourceDigest and the
+// service's bounds (services/wisp/operationSuspension.ts, restated here so this
+// module does not import the database graph):
+//  - at most WISP_ACKNOWLEDGE_MAX_ATTEMPTS attempts, no id twice;
+//  - `adverseAt` is the wire text the page was given — UTC with microseconds
+//    (WISP_ADVERSE_AT_PATTERN), never re-rendered through a JS Date;
+//  - `reason` trimmed, 1..500 (the DB CHECK on wisp_ack_reason);
+//  - `opKey` 1..200 (the DB CHECK on wisp_op_key).
+// `.strict()` and FIRST in `stepUpResource`, like wispGrantStepUpResource.
+const wispAcknowledgeAttemptResource = z.object({
+  intentId: z.string().uuid(),
+  // W03b: `unconfirmed` is a policy-authorised attempt that could not be confirmed.
+  kind: z.enum(WISP_ACKNOWLEDGE_KINDS),
+  adverseAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
+}).strict();
+export const wispAcknowledgeFailuresStepUpResource = z.object({
+  orgId: z.string().uuid(),
+  opKey: z.string().min(1).max(200),
+  attempts: z.array(wispAcknowledgeAttemptResource)
+    .min(1)
+    .max(WISP_ACKNOWLEDGE_MAX_ATTEMPTS)
+    .refine(
+      (attempts) => new Set(attempts.map((attempt) => attempt.intentId.toLowerCase())).size === attempts.length,
+      { message: 'An attempt is listed twice' },
+    ),
+  reason: z.string().trim().min(1).max(500),
+}).strict();
+const stepUpResource = z.union([wispAcknowledgeFailuresStepUpResource, deployKeyMintStepUpResource, deployKeyRotateStepUpResource, deviceTpmBaselineAcceptStepUpResource, deviceReattachStepUpResource, wispGrantStepUpResource, callerVerificationAdministrativeStepUpResource, rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, partnerMcpProposalCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, unattestedRestoreStepUpResource, autopayChargeNowStepUpResource, partnerPaymentSettingsStepUpResource, autopayRequestRecipientStepUpResource, orgPaymentSettingsStepUpResource, forceRebootStepUpResource]);
 export const mfaStepUpSchema = z.discriminatedUnion('method', [
   z.object({
     method: z.literal('totp'),

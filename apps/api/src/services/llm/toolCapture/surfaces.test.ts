@@ -6,6 +6,7 @@ import { ANALYSIS_TOOL_ALLOWLIST } from '../../aiAgents/analysisProfile';
 import { OUTCOME_MCP_TOOL_NAMES } from '../../aiAgents/outcomeTools';
 import { SCRIPT_BUILDER_MCP_TOOL_NAMES } from '../../scriptBuilderTools';
 import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import { advertisedRequest } from './advertisedPrefix';
 import { CAPTURE_SURFACES, REPRESENTATIVE_REMEDIATION_ALLOWLIST } from './surfaces';
 
 describe('CAPTURE_SURFACES derive from the surfaces\' own exports', () => {
@@ -50,14 +51,37 @@ describe('CAPTURE_SURFACES derive from the surfaces\' own exports', () => {
     expect([...analysis.onlyTools!].sort()).toEqual([...ANALYSIS_TOOL_ALLOWLIST].sort());
   });
 
-  it('helper levels register only their own tools (A-W04 onlyTools; basic = 12 tools)', () => {
-    // 12 = 11 + query_device_workloads (#8193): single-device read-only inventory, deliberately in BASIC_TOOLS next to get_device_hardware_health.
-    for (const level of ['basic', 'standard', 'extended'] as const) {
-      const s = CAPTURE_SURFACES[`helper-${level}`];
-      expect(s.allowedTools).toEqual(getHelperAllowedMcpToolNames(level));
-      expect([...s.onlyTools!].sort()).toEqual(getHelperAllowedTools(level).sort());
+  it.each(['basic', 'standard', 'extended'] as const)(
+    'captures the request proposal for an eligible %s helper session', (level) => {
+      const surface = CAPTURE_SURFACES[`helper-${level}-requests`];
+      expect(surface).toBeDefined();
+      const name = 'mcp__breeze__propose_request';
+      expect(surface.allowedTools).toContain(name);
+      expect(surface.allowedTools).toEqual(getHelperAllowedMcpToolNames(level, true));
+      expect([...surface.onlyTools!].sort()).toEqual(getHelperAllowedTools(level).sort());
+      for (const profile of ['minimal', 'standard', 'full'] as const) {
+        const request = advertisedRequest(surface, profile);
+        expect(request.allowedTools).toContain(name);
+        expect(request.tools.filter(tool => tool.name === name)).toHaveLength(1);
+        expect(request.system).toContain('propose_request');
+      }
+    },
+  );
+
+  it.each(['basic', 'standard', 'extended'] as const)(
+    'captures the default %s helper with only its device tools', level => {
+      const surface = CAPTURE_SURFACES[`helper-${level}`];
+      const request = advertisedRequest(surface, 'full');
+      expect(surface.allowedTools).toEqual(getHelperAllowedMcpToolNames(level));
+      expect(request.tools.map(tool => tool.name)).not.toContain('mcp__breeze__propose_request');
+      expect(request.system).not.toContain('propose_request');
+    },
+  );
+
+  it('keeps the proposal scoped to the personal helper surface', () => {
+    for (const surface of Object.values(CAPTURE_SURFACES).filter(s => !s.helperPermissionLevel)) {
+      expect(surface.allowedTools).not.toContain('mcp__breeze__propose_request');
     }
-    expect(CAPTURE_SURFACES['helper-basic'].allowedTools).toHaveLength(12);
   });
 
   it('script builder uses its own server', () => {

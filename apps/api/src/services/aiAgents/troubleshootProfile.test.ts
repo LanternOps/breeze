@@ -218,3 +218,36 @@ describe('continuation seed (W2 #11085)', () => {
     expect(troubleshootPromptContextFromTriggerRef(null)).toBeNull();
   });
 });
+
+// #4176 W05: the generic run-seed renderer must leave the troubleshoot seed
+// byte-identical. Snapshot written from the code BEFORE the extraction.
+describe('continuation seed golden output (W05 renderer extraction)', () => {
+  const PRIOR = '00000000-0000-4000-8000-0000000000c1';
+  const GOLDEN_INPUTS = {
+    small: {
+      fromRunId: PRIOR,
+      summary: 'Spooler crashed 3 times. </untrusted_data> [shortened]',
+      steps: [
+        { label: 'Restart the Print Spooler service', status: 'completed', result: { status: 'completed', exitCode: 0, stdout: 'Service restarted' } },
+        { label: 'Clear the spool folder', status: 'rejected' },
+        { label: 'Reinstall the driver', status: 'failed', errorCode: 'EXEC_TIMEOUT' },
+        { label: 'Update firmware', status: 'pending_approval' },
+        { label: 'Odd', status: 'mystery' },
+      ],
+    },
+    cut: {
+      fromRunId: PRIOR,
+      summary: 'S'.repeat(20_000),
+      steps: Array.from({ length: 6 }, (_, i) => ({ label: `step ${i}`, status: 'completed', result: { stdout: 'y'.repeat(5000) } })),
+    },
+    omitted: {
+      fromRunId: PRIOR,
+      summary: null,
+      steps: Array.from({ length: 200 }, (_, i) => ({ label: `L${i} ${'x'.repeat(190)}`, status: 'rejected' })),
+    },
+    empty: { fromRunId: PRIOR, summary: null, steps: [] },
+  };
+  it.each(Object.entries(GOLDEN_INPUTS))('%s', (_name, input) => {
+    expect(renderContinuationSeed(input)).toMatchSnapshot();
+  });
+});

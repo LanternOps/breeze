@@ -13,15 +13,27 @@ vi.mock('./deploymentTargetResolver', () => ({
   resolveDeploymentTargetsWithWarnings: vi.fn(),
 }));
 
-vi.mock('./executionTargetGating', () => ({
-  resolveExecutionSafeGroupIds: vi.fn(),
+vi.mock('./partnerGroupTargets', () => ({
+  readOwnPartnerGroupIds: vi.fn(),
+  judgePartnerGroupTargets: vi.fn(),
+  readPartnerOwnerOrgIds: vi.fn(),
+  readPartnerGroupMembers: vi.fn(),
 }));
 
 import { db } from '../db';
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
-import { resolveExecutionSafeGroupIds } from './executionTargetGating';
-import { MAX_SCRIPT_RUN_TARGETS, resolveScriptRunTargets } from './scriptRunTargets';
+import {
+  judgePartnerGroupTargets,
+  readOwnPartnerGroupIds,
+  readPartnerGroupMembers,
+  readPartnerOwnerOrgIds,
+} from './partnerGroupTargets';
+import {
+  MAX_SCRIPT_RUN_TARGETS,
+  resolveScriptRunTargets,
+  scriptRunPartnerGroupAccess,
+} from './scriptRunTargets';
 
 const G1 = '11111111-1111-4111-8111-111111111111';
 const G2 = '22222222-2222-4222-8222-222222222222';
@@ -51,17 +63,19 @@ function queueSelects(...results: unknown[][]) {
   }
 }
 
-function mockRefused(refusedIds: string[] = []) {
-  vi.mocked(resolveExecutionSafeGroupIds).mockImplementation(async (ids: string[]) => ({
-    allowedGroupIds: ids.filter((g) => !refusedIds.includes(g)),
-    refusedGroups: ids.filter((g) => refusedIds.includes(g)).map((g) => ({ id: g, refusedFields: ['hostname'] })),
-  }));
+/** Groups the per-org resolver refuses; its verdicts also decide the summary's `refused`. */
+let refusedIds: string[] = [];
+function mockRefused(ids: string[] = []) {
+  refusedIds = ids;
 }
 
 function mockResolvePerOrg(byOrg: Record<string, { deviceIds: string[]; warnings?: string[] }>) {
-  vi.mocked(resolveDeploymentTargetsWithWarnings).mockImplementation(async ({ orgId }) => ({
+  vi.mocked(resolveDeploymentTargetsWithWarnings).mockImplementation(async ({ orgId, targetConfig }) => ({
     deviceIds: byOrg[orgId]?.deviceIds ?? [],
     warnings: byOrg[orgId]?.warnings ?? [],
+    refusedGroups: (targetConfig.type === 'groups' ? targetConfig.groupIds ?? [] : [])
+      .filter((g) => refusedIds.includes(g))
+      .map((g) => ({ id: g, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: g })),
   }));
 }
 
@@ -74,7 +88,6 @@ beforeEach(() => {
   vi.mocked(findPartnerOwnedGroupIds).mockReset().mockResolvedValue([]);
   vi.mocked(db.select).mockReset();
   vi.mocked(resolveDeploymentTargetsWithWarnings).mockReset();
-  vi.mocked(resolveExecutionSafeGroupIds).mockReset();
   mockRefused();
 });
 
@@ -88,7 +101,6 @@ describe('resolveScriptRunTargets', () => {
     expect(db.select).not.toHaveBeenCalled();
     expect(canAccessOrg).not.toHaveBeenCalled();
     expect(resolveDeploymentTargetsWithWarnings).not.toHaveBeenCalled();
-    expect(resolveExecutionSafeGroupIds).not.toHaveBeenCalled();
   });
 
   it('refuses partner groups with 400 PARTNER_GROUP_TARGET_UNSUPPORTED before access checks or dispatch', async () => {
@@ -98,7 +110,6 @@ describe('resolveScriptRunTargets', () => {
     expect(result).toMatchObject({ ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [G1] });
     expect(canAccessOrg).not.toHaveBeenCalled();
     expect(resolveDeploymentTargetsWithWarnings).not.toHaveBeenCalled();
-    expect(resolveExecutionSafeGroupIds).not.toHaveBeenCalled();
   });
 
   it('resolves a group to its members and reports per-group counts', async () => {
@@ -112,6 +123,7 @@ describe('resolveScriptRunTargets', () => {
       deviceIds: [id(1), id(2)],
       warnings: [],
       resolvedGroups: [{ id: G1, orgId: O1, memberCount: 2, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O1 },
     });
     expect(resolveDeploymentTargetsWithWarnings).toHaveBeenCalledWith({
       orgId: O1,
@@ -260,6 +272,23 @@ describe('resolveScriptRunTargets', () => {
     expect(r.ok && r.resolvedGroups[0]?.memberCount).toBe(1);
   });
 
+  it("counts an organization group's members only among devices resolved in that organization", async () => {
+    // A stored row of O1's group names id(2), which O2's group resolved in O2:
+    // O1's member read (devices.org_id = O1) never returns it, so it is not counted.
+    queueSelects(
+      [{ id: G1, orgId: O1, siteId: null }, { id: G2, orgId: O2, siteId: null }],
+      [...memberships(G1, [id(1), id(2)]), ...memberships(G2, [id(2)])],
+    );
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1)] }, [O2]: { deviceIds: [id(2)] } });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2) });
+
+    expect(r.ok && r.resolvedGroups).toEqual([
+      { id: G1, orgId: O1, memberCount: 1, refused: false },
+      { id: G2, orgId: O2, memberCount: 1, refused: false },
+    ]);
+  });
+
   it('applies the site allowlist to the resolved set and warns about what it dropped', async () => {
     queueSelects(
       [{ id: G1, orgId: O1, siteId: S1 }],
@@ -281,6 +310,25 @@ describe('resolveScriptRunTargets', () => {
     expect(r.warnings.some((w) => /1 device/.test(w) && /site/.test(w))).toBe(true);
   });
 
+  it("leaves a device the caller's site allowlist removed out of resolvedDeviceOrgIds", async () => {
+    queueSelects(
+      [{ id: G1, orgId: O1, siteId: S1 }],
+      memberships(G1, [id(1), id(2)]),
+      [{ id: id(1) }],
+    );
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+
+    const r = await resolveScriptRunTargets({
+      auth: authAll,
+      permissions: { allowedSiteIds: [S1] } as never,
+      target: target(G1),
+    });
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.resolvedDeviceOrgIds).toEqual({ [id(1)]: O1 });
+  });
+
   it('treats an empty site allowlist as access to no group', async () => {
     queueSelects([{ id: G1, orgId: O1, siteId: S1 }]);
 
@@ -291,5 +339,285 @@ describe('resolveScriptRunTargets', () => {
     });
 
     expect(r).toMatchObject({ ok: false, code: 'GROUP_NOT_FOUND', groupIds: [G1] });
+  });
+});
+
+describe('scriptRunPartnerGroupAccess', () => {
+  const P1 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+  it('allows a partner user with access to every organization and no site list', () => {
+    expect(scriptRunPartnerGroupAccess({ scope: 'partner', partnerId: P1, partnerOrgAccess: 'all' }, undefined))
+      .toEqual({ kind: 'allowed', partnerId: P1 });
+  });
+
+  it('denies a partner user with selected organization access, naming the requirement', () => {
+    const access = scriptRunPartnerGroupAccess({ scope: 'partner', partnerId: P1, partnerOrgAccess: 'selected' }, undefined);
+    expect(access).toEqual({ kind: 'denied', error: expect.stringContaining('access to all organizations') });
+  });
+
+  it('denies a partner user with access to every organization but a site list', () => {
+    const access = scriptRunPartnerGroupAccess(
+      { scope: 'partner', partnerId: P1, partnerOrgAccess: 'all' },
+      { allowedSiteIds: [S1] } as never,
+    );
+    expect(access).toEqual({ kind: 'denied', error: expect.stringContaining('sites') });
+  });
+
+  it('leaves organization scope, system scope and a partner context without a partner on the unchanged path', () => {
+    expect(scriptRunPartnerGroupAccess({ scope: 'organization', partnerId: P1, partnerOrgAccess: 'all' }, undefined)).toBeUndefined();
+    expect(scriptRunPartnerGroupAccess({ scope: 'system', partnerId: null, partnerOrgAccess: null }, undefined)).toBeUndefined();
+    expect(scriptRunPartnerGroupAccess({ scope: 'partner', partnerId: null, partnerOrgAccess: 'all' }, undefined)).toBeUndefined();
+  });
+});
+
+describe('resolveScriptRunTargets with partner groups (route caller only)', () => {
+  const P1 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const PG1 = '44444444-4444-4444-8444-444444444444';
+  const PG2 = '55555555-5555-4555-8555-555555555555';
+  const allowed = { kind: 'allowed' as const, partnerId: P1 };
+
+  function mockPartner(opts: {
+    own: string[];
+    allowedGroupIds?: string[];
+    refused?: string[];
+    missing?: string[];
+    ownerOrgIds?: string[];
+    members?: { groupId: string; deviceId: string; orgId: string }[];
+  }) {
+    vi.mocked(readOwnPartnerGroupIds).mockResolvedValue(new Set(opts.own));
+    vi.mocked(judgePartnerGroupTargets).mockResolvedValue({
+      allowedGroupIds: opts.allowedGroupIds ?? opts.own.filter((g) => !(opts.refused ?? []).includes(g)),
+      refused: (opts.refused ?? []).map((g) => ({ id: g, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: g })),
+      missing: (opts.missing ?? []).map((g) => ({ id: g, refusedFields: ['unresolvable'], reason: 'missing' as never, causeGroupId: g })),
+    });
+    vi.mocked(readPartnerOwnerOrgIds).mockResolvedValue(opts.ownerOrgIds ?? [O1, O2]);
+    vi.mocked(readPartnerGroupMembers).mockResolvedValue(opts.members ?? []);
+  }
+
+  beforeEach(() => {
+    vi.mocked(readOwnPartnerGroupIds).mockReset();
+    vi.mocked(judgePartnerGroupTargets).mockReset();
+    vi.mocked(readPartnerOwnerOrgIds).mockReset();
+    vi.mocked(readPartnerGroupMembers).mockReset();
+  });
+
+  it('resolves the partner\'s own group to its stored members in every owner organization, split per organization', async () => {
+    mockPartner({
+      own: [PG1],
+      members: [
+        { groupId: PG1, deviceId: id(1), orgId: O1 },
+        { groupId: PG1, deviceId: id(2), orgId: O2 },
+      ],
+    });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(PG1), partnerGroups: allowed });
+
+    expect(r).toEqual({
+      ok: true,
+      deviceIds: [id(1), id(2)],
+      warnings: [],
+      resolvedGroups: [{ id: PG1, orgId: null, memberCount: 2, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O2 },
+      byOrg: {
+        [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
+        [O2]: { deviceIds: [id(2)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
+      },
+    });
+    expect(readOwnPartnerGroupIds).toHaveBeenCalledWith(P1, [PG1]);
+    expect(judgePartnerGroupTargets).toHaveBeenCalledWith(P1, [PG1]);
+    expect(readPartnerOwnerOrgIds).toHaveBeenCalledWith(P1);
+    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groupIds: [PG1], ownerOrgIds: [O1, O2] });
+    // The unpinned classifier is never used for this caller.
+    expect(findPartnerOwnedGroupIds).not.toHaveBeenCalled();
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('reads members only in owner organizations the caller can access', async () => {
+    // The reader also hands back a row in O2, which the caller cannot access: it is not resolved.
+    mockPartner({
+      own: [PG1],
+      ownerOrgIds: [O1, O2],
+      members: [{ groupId: PG1, deviceId: id(1), orgId: O1 }, { groupId: PG1, deviceId: id(2), orgId: O2 }],
+    });
+
+    const r = await resolveScriptRunTargets({ auth: authOnly(O1), permissions: undefined, target: target(PG1), partnerGroups: allowed });
+
+    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groupIds: [PG1], ownerOrgIds: [O1] });
+    expect(r).toEqual({
+      ok: true,
+      deviceIds: [id(1)],
+      warnings: [],
+      resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1 },
+      byOrg: { [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] } },
+    });
+  });
+
+  it('lowercases ids before the owner check, so an owned id in uppercase resolves', async () => {
+    const upper = 'ABCDEF12-3456-4789-8ABC-DEF012345678';
+    const lower = upper.toLowerCase();
+    mockPartner({ own: [lower], members: [{ groupId: lower, deviceId: id(1), orgId: O1 }] });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(upper), partnerGroups: allowed });
+
+    expect(readOwnPartnerGroupIds).toHaveBeenCalledWith(P1, [lower]);
+    expect(r).toMatchObject({ ok: true, deviceIds: [id(1)] });
+  });
+
+  it('names another partner\'s group and an unknown id in one GROUP_NOT_FOUND, exactly as for an unknown id', async () => {
+    // Neither is the caller's partner's own group, and the caller's RLS shows neither.
+    mockPartner({ own: [] });
+    queueSelects([]);
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, G2), partnerGroups: allowed });
+
+    expect(r).toEqual({
+      ok: false,
+      status: 404,
+      code: 'GROUP_NOT_FOUND',
+      error: `Device group(s) not found or not accessible: ${G1}, ${G2}`,
+      groupIds: [G1, G2],
+    });
+    expect(judgePartnerGroupTargets).not.toHaveBeenCalled();
+    expect(readPartnerGroupMembers).not.toHaveBeenCalled();
+  });
+
+  it('treats a visible group with no organization that the owner check did not return as not found', async () => {
+    mockPartner({ own: [] });
+    queueSelects([{ id: G1, orgId: null, siteId: null }]);
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1), partnerGroups: allowed });
+
+    expect(r).toMatchObject({ ok: false, status: 404, code: 'GROUP_NOT_FOUND', groupIds: [G1] });
+  });
+
+  it('a value that is not a UUID reaches no query and is not found', async () => {
+    mockPartner({ own: [] });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target('not-a-uuid'), partnerGroups: allowed });
+
+    expect(r).toMatchObject({ ok: false, status: 404, code: 'GROUP_NOT_FOUND', groupIds: ['not-a-uuid'] });
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('runs only the members of groups the gate accepts and reports the refused group', async () => {
+    mockPartner({
+      own: [PG1, PG2],
+      refused: [PG2],
+      members: [{ groupId: PG1, deviceId: id(1), orgId: O1 }],
+    });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(PG1, PG2), partnerGroups: allowed });
+
+    expect(readPartnerGroupMembers).toHaveBeenCalledWith({ partnerId: P1, groupIds: [PG1], ownerOrgIds: [O1, O2] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.deviceIds).toEqual([id(1)]);
+    expect(r.resolvedGroups).toEqual([
+      { id: PG1, orgId: null, memberCount: 1, refused: false },
+      { id: PG2, orgId: null, memberCount: 0, refused: true },
+    ]);
+    expect(r.warnings).toEqual([expect.stringContaining(`Device group ${PG2} was excluded`)]);
+  });
+
+  it('every partner group refused: NO_TARGETS', async () => {
+    mockPartner({ own: [PG1], refused: [PG1], allowedGroupIds: [] });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(PG1), partnerGroups: allowed });
+
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'NO_TARGETS', error: expect.stringContaining('refused') });
+  });
+
+  it('a group deleted between the owner check and the gate is not found', async () => {
+    mockPartner({ own: [PG1], allowedGroupIds: [], missing: [PG1] });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(PG1), partnerGroups: allowed });
+
+    expect(r).toMatchObject({ ok: false, status: 404, code: 'GROUP_NOT_FOUND', groupIds: [PG1] });
+    expect(readPartnerGroupMembers).not.toHaveBeenCalled();
+  });
+
+  it('mixes an organization group and a partner group: deduped, split per organization', async () => {
+    mockPartner({
+      own: [PG1],
+      members: [
+        { groupId: PG1, deviceId: id(1), orgId: O1 },
+        { groupId: PG1, deviceId: id(3), orgId: O2 },
+      ],
+    });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], memberships(G1, [id(1), id(2)]));
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, PG1), partnerGroups: allowed });
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect([...r.deviceIds].sort()).toEqual([id(1), id(2), id(3)]);
+    expect(r.resolvedGroups).toEqual([
+      { id: G1, orgId: O1, memberCount: 2, refused: false },
+      { id: PG1, orgId: null, memberCount: 2, refused: false },
+    ]);
+    // Each organization's share names only its own groups and the partner's,
+    // with members counted among its own devices: O2 never sees O1's group.
+    expect(r.byOrg).toEqual({
+      [O1]: {
+        deviceIds: [id(1), id(2)],
+        resolvedGroups: [
+          { id: G1, orgId: O1, memberCount: 2, refused: false },
+          { id: PG1, orgId: null, memberCount: 1, refused: false },
+        ],
+      },
+      [O2]: {
+        deviceIds: [id(3)],
+        resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }],
+      },
+    });
+  });
+
+  it('holds organization and partner groups to the one cap across organizations', async () => {
+    const orgDevices = Array.from({ length: 300 }, (_, i) => id(i));
+    const partnerDevices = Array.from({ length: 201 }, (_, i) => id(1_000 + i));
+    mockPartner({ own: [PG1], members: partnerDevices.map((deviceId) => ({ groupId: PG1, deviceId, orgId: O2 })) });
+    queueSelects([{ id: G1, orgId: O1, siteId: null }], memberships(G1, orgDevices));
+    mockResolvePerOrg({ [O1]: { deviceIds: orgDevices } });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(G1, PG1), partnerGroups: allowed });
+
+    expect(r).toMatchObject({
+      ok: false,
+      status: 400,
+      code: 'TOO_MANY_TARGETS',
+      count: 501,
+      perGroupCounts: [{ id: G1, memberCount: 300 }, { id: PG1, memberCount: 201 }],
+    });
+  });
+
+  it('a denied partner caller naming their own partner\'s group gets 403 with the requirement', async () => {
+    vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([PG1]);
+
+    const r = await resolveScriptRunTargets({
+      auth: authAll,
+      permissions: undefined,
+      target: target(PG1),
+      partnerGroups: { kind: 'denied', error: 'needs access to all organizations' },
+    });
+
+    expect(r).toEqual({
+      ok: false,
+      status: 403,
+      code: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
+      error: 'needs access to all organizations',
+      groupIds: [PG1],
+    });
+    expect(readOwnPartnerGroupIds).not.toHaveBeenCalled();
+  });
+
+  it('without the option (organization scope, system scope, the AI path) a partner group keeps the 400 refusal', async () => {
+    vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([PG1]);
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: undefined, target: target(PG1) });
+
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [PG1] });
+    expect(readOwnPartnerGroupIds).not.toHaveBeenCalled();
   });
 });

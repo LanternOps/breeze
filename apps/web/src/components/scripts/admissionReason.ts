@@ -33,3 +33,11 @@ export function admissionReasonMessage(t: TFunction, code: string): string {
   const key = KNOWN.has(code) ? code : 'unknown';
   return t(/* i18n-dynamic */ `scripts:scriptExecutionModal.admission.reasons.${key}`);
 }
+
+/** Distinct sentences for the refused targets of a bulk run, joined for a toast. */
+export function admissionReasonsSummary(
+  t: TFunction,
+  refused: ReadonlyArray<{ reasonCode?: string | null; admission: string }>,
+): string {
+  return [...new Set(refused.map((target) => admissionReasonMessage(t, target.reasonCode ?? target.admission)))].join('; ');
+}
