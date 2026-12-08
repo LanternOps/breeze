@@ -4,6 +4,7 @@
  * Single approval/filtering gate for patch job execution. For each device it
  * resolves the set of pending patches a job is allowed to install, covering:
  *  - manual approvals (partner-wide or ring-scoped)
+ *  - non-Windows feature updates (macOS major upgrades): manual only (#13529)
  *  - ring category rules (exact OS category match; terminal on match)
  *  - ring-level auto-approve (enabled + severities + deferral window) — #1317
  *  - policy source filtering ('os' vs 'third_party', ...)
@@ -21,7 +22,7 @@
  */
 
 import type { PatchIneligibleReason } from '@breeze/shared';
-import { canonicalAppRuleKey, policyAppRuleSchema, type RingFeatureUpdates } from '@breeze/shared/validators';
+import { canonicalAppRuleKey, isNonWindowsFeatureUpdate, policyAppRuleSchema, type RingFeatureUpdates } from '@breeze/shared/validators';
 import { captureException } from './sentry';
 
 // ============================================
@@ -559,6 +560,16 @@ export function decidePatchApproval(
   // No ring linked → only manual approvals apply (partner-wide blanket handled above).
   if (!ringConfig.ringId) {
     return { denied: 'no_ring_resolved' };
+  }
+
+  // A feature update from outside Windows — a macOS major upgrade — is never
+  // auto-approved (#13529). The ring's feature-update policy and a Feature
+  // Updates category rule were built for Windows; letting them admit a
+  // macOS 15 → 26 upgrade would install it without anyone choosing that. It
+  // stops here, before the category rule and ring-level auto-approve. Only
+  // Priority 1 (an explicit manual approval) installs it.
+  if (isNonWindowsFeatureUpdate(patch)) {
+    return MANUAL;
   }
 
   // Priority 2: Category rule. The virtual 'third_party_app' category was
