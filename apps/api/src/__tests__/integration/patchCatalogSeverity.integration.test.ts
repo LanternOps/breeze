@@ -367,7 +367,7 @@ describe('#13576 — GET /patches resolves category from device reports', () => 
     const older = await seedDevice(orgId, siteId, 'mac-old');
     const newer = await seedDevice(orgId, siteId, 'mac-new');
     await seedDevicePatch({
-      orgId, deviceId: older, patchId, reportedSeverity: null, reportedCategory: ' Feature ',
+      orgId, deviceId: older, patchId, reportedSeverity: null, reportedCategory: '\tFeature \n',
       lastCheckedAt: new Date(Date.now() - 86_400_000),
     });
     await seedDevicePatch({ orgId, deviceId: newer, patchId, reportedSeverity: null, reportedCategory: 'system' });

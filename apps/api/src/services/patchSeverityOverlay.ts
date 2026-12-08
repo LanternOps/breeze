@@ -131,16 +131,18 @@ export function catalogEffectivePatchSeveritySql(deviceScope: SQL[] | null): SQL
  * global, so an unscoped fallback would show one tenant another's reports.
  *
  * When the caller's devices disagree, any `feature` report wins (compared
- * trimmed and lower-cased, like `isNonWindowsFeatureUpdate`): a non-Microsoft
- * `feature` patch is never auto-approved (#13529), and the patch drawer must
- * not project auto-approval while one device would hold it. Otherwise the most
- * recently checked report is shown, the same pick as the ring patches list.
+ * case-insensitively, ignoring surrounding whitespace, like
+ * `isNonWindowsFeatureUpdate`): a non-Microsoft `feature` patch is never
+ * auto-approved (#13529), and the patch drawer must not project auto-approval
+ * while one device would hold it. Otherwise the most recently checked report
+ * is shown (ties broken by `device_patches.id`). The ring patches list takes
+ * the most recent report too, but has no `feature`-wins rule.
  */
 export function catalogEffectivePatchCategorySql(deviceScope: SQL[] | null): SQL<string | null> {
   if (!deviceScope) return sql<string | null>`${patches.category}`;
   const resolved = sql<string | null>`COALESCE(${patches.category}, (
     SELECT CASE
-      WHEN bool_or(lower(btrim(${devicePatches.reportedCategory})) = 'feature') THEN 'feature'
+      WHEN bool_or(lower(${devicePatches.reportedCategory}) ~ '^[[:space:]]*feature[[:space:]]*$') THEN 'feature'
       ELSE (array_agg(${devicePatches.reportedCategory} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC))[1]
     END
     FROM ${devicePatches}
