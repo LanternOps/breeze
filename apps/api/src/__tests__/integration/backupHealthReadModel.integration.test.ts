@@ -18,6 +18,7 @@ import { createOrganization, createPartner, createSite, createUser } from './db-
 import { getTestDb } from './setup';
 import { verifiedBootableState } from '@breeze/shared';
 import {
+  BACKUP_HEALTH_SCAN_BATCH,
   getProviderAttentionItems,
   listBackupHealthRows,
   summarizeBackupHealth,
@@ -419,7 +420,7 @@ describe('getProviderAttentionItems against real policies', () => {
 
   async function insertProviderRows(
     fx: Awaited<ReturnType<typeof seedFixture>>,
-    rows: Array<{ id: string; name: string; status: 'completed' | 'failed'; lastSuccessAt: Date | null }>,
+    rows: Array<{ id: string; name: string; status: 'completed' | 'failed' | 'paused'; lastSuccessAt: Date | null }>,
   ) {
     const [template] = await withSystemDbAccessContext(() =>
       db
@@ -454,6 +455,7 @@ describe('getProviderAttentionItems against real policies', () => {
     const tail = () => randomUUID().slice(9);
     const failedId = `ffffffff-${tail()}`;
     const overdueId = `fffffffe-${tail()}`;
+    const neverId = `fffffffc-${tail()}`;
     await insertProviderRows(fx, [
       ...Array.from({ length: 80 }, (_, i) => ({
         id: `00000000-${tail()}`,
@@ -461,6 +463,9 @@ describe('getProviderAttentionItems against real policies', () => {
         status: 'completed' as const,
         lastSuccessAt: new Date(now.getTime() - HOUR),
       })),
+      // Completed with no success on record: critical ("never"). SQL must keep
+      // it even though `last_success_at < cutoff` is NULL for it.
+      { id: neverId, name: 'BH-RM-NEVER', status: 'completed', lastSuccessAt: null },
       // Completed but 47 h ago: a warning, never critical, and skipped in SQL.
       { id: `fffffffd-${tail()}`, name: 'BH-RM-47H', status: 'completed', lastSuccessAt: new Date(now.getTime() - 47 * HOUR) },
       // Completed exactly 48 h ago: critical by the classifier, so SQL must keep it.
@@ -470,7 +475,29 @@ describe('getProviderAttentionItems against real policies', () => {
 
     await withDbAccessContext(fx.orgContext, async () => {
       const items = await getProviderAttentionItems(fx.org.id, { allowedDeviceIds: null, limit: 20, now });
-      expect(items.map((i) => i.id)).toEqual([`provider:${overdueId}`, `provider:${failedId}`]);
+      expect(items.map((i) => i.id)).toEqual([`provider:${neverId}`, `provider:${overdueId}`, `provider:${failedId}`]);
+    });
+  });
+
+  runDb('keyset-pages past a full page of non-critical rows to the failed device behind it', async () => {
+    const fx = await seedFixture();
+    const tail = () => randomUUID().slice(9);
+    const failedId = `ffffffff-${tail()}`;
+    // Paused rows are never critical and are not recent successes, so SQL
+    // returns them: one full page plus one row, all sorting before the failure.
+    await insertProviderRows(fx, [
+      ...Array.from({ length: BACKUP_HEALTH_SCAN_BATCH + 1 }, (_, i) => ({
+        id: `00000000-${tail()}`,
+        name: `BH-RM-PAUSED-${i}`,
+        status: 'paused' as const,
+        lastSuccessAt: new Date(Date.now() - 72 * HOUR),
+      })),
+      { id: failedId, name: 'BH-RM-FAILED', status: 'failed', lastSuccessAt: null },
+    ]);
+
+    await withDbAccessContext(fx.orgContext, async () => {
+      const items = await getProviderAttentionItems(fx.org.id, { allowedDeviceIds: null, limit: 20, now: new Date() });
+      expect(items.map((i) => i.id)).toEqual([`provider:${failedId}`]);
     });
   });
 

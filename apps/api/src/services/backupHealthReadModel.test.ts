@@ -645,7 +645,7 @@ describe('getProviderAttentionItems — finding every critical row', () => {
     expect(mainCallCount()).toBe(1);
   });
 
-  it('stops after a full page fills the list without reading another', async () => {
+  it('does not read the next page when the limit is reached on the last row of a full page', async () => {
     queue(Array.from({ length: BACKUP_HEALTH_SCAN_BATCH }, (_, i) => failed(i)), [failed(BACKUP_HEALTH_SCAN_BATCH)]);
 
     const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
@@ -665,16 +665,20 @@ describe('getProviderAttentionItems — finding every critical row', () => {
 
     expect(items).toEqual([]);
     expect(mainCallCount()).toBe(BACKUP_HEALTH_MAX_BATCHES);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[backupHealthReadModel] provider attention scan'));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain(`[backupHealthReadModel] provider attention scan for org ${ORG_A} stopped after`);
     warn.mockRestore();
   });
 
-  it('does not warn when the scan reaches the end of the rows', async () => {
+  it('ends the scan on a short page without another read or a warning', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    queue([paused(0)]);
+    // A second dataset is queued so an extra read would visibly consume it.
+    queue([paused(0)], [failed(1)]);
 
-    await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
 
+    expect(items).toEqual([]);
+    expect(mainCallCount()).toBe(1);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });

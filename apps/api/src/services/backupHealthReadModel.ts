@@ -694,16 +694,17 @@ export async function getFirstPartyCoverageForDevices(
  * old read took `limit * 4` unordered rows and classified them afterwards, so
  * an org with more healthy rows than that could lose a failed device, depending
  * on which rows Postgres happened to return. Now:
- *   - SQL skips the one population that can never be critical: a completed run
- *     whose last success is inside the critical window. It only narrows; every
+ *   - SQL skips the one population it can prove is not critical: a completed
+ *     run whose last success is inside the critical window. It only narrows;
+ *     other non-critical rows (paused, unknown, ...) still come back, and every
  *     row it keeps still goes through isConnectionStale + deriveBackupHealth,
  *     which make the final call.
  *   - The rest is read in id order, keyset-paged, until `opts.limit` critical
  *     items are found or the rows run out.
  *   - At most BACKUP_HEALTH_MAX_BATCHES pages per call, the same ceiling the
  *     health-filtered list scan uses, so an org with thousands of paused or
- *     stale rows cannot make one dashboard load walk the whole table. Hitting
- *     it is logged, not silent.
+ *     stale rows cannot make one dashboard load walk the whole table. Reaching
+ *     it is logged with the org id; the caller still gets the items found.
  *
  * Tenant scoping is the org predicate (and, for a site-restricted caller, the
  * device-id predicate) on every page, on the ambient RLS request transaction.
@@ -799,9 +800,10 @@ export async function getProviderAttentionItems(
     afterId = rows[rows.length - 1]!.id;
   }
 
-  // Not silent: an attention list that stopped looking must not read as "all clear".
+  // Logged so a partial attention list can be traced to its org. "May": a last
+  // full page can also be exactly the end of the rows.
   console.warn(
-    `[backupHealthReadModel] provider attention scan stopped after ${BACKUP_HEALTH_MAX_BATCHES} batches of ${BACKUP_HEALTH_SCAN_BATCH} rows with ${items.length} of ${opts.limit} items; later provider rows were not checked`,
+    `[backupHealthReadModel] provider attention scan for org ${orgId}${opts.allowedDeviceIds ? ' (site-restricted)' : ''} stopped after ${BACKUP_HEALTH_MAX_BATCHES} batches of ${BACKUP_HEALTH_SCAN_BATCH} rows with ${items.length} of ${opts.limit} items; later provider rows may not have been checked`,
   );
   return items;
 }
