@@ -276,9 +276,29 @@ export interface TicketReplyState {
   viewerApprovalRequestId: string | null;
   /** True when the viewer can press "Send as AI assistant" now. */
   canSendAsAi: boolean;
+  /**
+   * Where the draft's AI reply offer stands, independent of the viewer (#13580):
+   * `awaiting_decision` (offered, nobody has decided), `approved_pending_send`
+   * (approved, the release worker has not published it yet), `sent`
+   * (published; defensive, since the release consumes the draft in the same
+   * transaction, so a sent draft normally leaves the active list), or null
+   * (never offered, or held/expired/cancelled/rejected).
+   * `canSendAsAi` is false both after an approval and for a viewer who may not
+   * approve; this tells the two apart.
+   */
+  approvalStatus: TicketReplyApprovalStatus | null;
   recipient: string | null;
   disclosureLine: string | null;
   lastHold: TicketReplyHoldCode | null;
+}
+
+export type TicketReplyApprovalStatus = 'awaiting_decision' | 'approved_pending_send' | 'sent';
+
+function approvalStatusOf(intentStatus: string | undefined): TicketReplyApprovalStatus | null {
+  if (intentStatus === 'pending_approval') return 'awaiting_decision';
+  if (intentStatus === 'approved' || intentStatus === 'executing') return 'approved_pending_send';
+  if (intentStatus === 'completed') return 'sent';
+  return null;
 }
 
 function holdCodeOf(value: unknown): TicketReplyHoldCode | null {
@@ -310,6 +330,7 @@ export async function loadTicketReplyStates(
       let offeredIntentId: string | null = null;
       let viewerApprovalRequestId: string | null = null;
       let lastHold: TicketReplyHoldCode | null = null;
+      let approvalStatus: TicketReplyApprovalStatus | null = null;
       // A draft still linked to an intent that is no longer pending (held at
       // release, expired, cancelled) cannot be re-offered as-is: the same text
       // mints the same intent (idempotency key). Only an edit re-offers it.
@@ -320,6 +341,7 @@ export async function loadTicketReplyStates(
           .from(actionIntents)
           .where(and(eq(actionIntents.id, draft.intentId), eq(actionIntents.orgId, ticket.orgId)))
           .limit(1);
+        approvalStatus = approvalStatusOf(intent?.status);
         if (intent?.status === 'pending_approval') {
           offeredIntentId = draft.intentId;
           const [row] = await db
@@ -333,7 +355,9 @@ export async function loadTicketReplyStates(
           if (intent?.status === 'failed') lastHold = holdCodeOf(intent.errorCode);
         }
       }
-      if (!lastHold && !offeredIntentId) {
+      // An approved or sent offer has no hold to show; an older not-offered
+      // audit row for this draft would be stale beside it.
+      if (!lastHold && approvalStatus === null) {
         const recent = await db
           .select({ details: auditLogs.details })
           .from(auditLogs)
@@ -360,6 +384,7 @@ export async function loadTicketReplyStates(
         recipient: mode.mode === 'review' ? ticketRow?.submitterEmail?.trim().toLowerCase() ?? null : null,
         disclosureLine: disclosure?.disclosureLine ?? null,
         lastHold,
+        approvalStatus,
       };
     }
     return out;

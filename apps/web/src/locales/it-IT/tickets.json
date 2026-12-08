@@ -657,6 +657,7 @@
       "stepUpHint": "Conferma sul tuo dispositivo di approvazione per inviare.",
       "stepUpNeedsDevice": "Configura un dispositivo di approvazione per inviare come assistente IA, oppure usa Invia come me.",
       "pendingSent": "Approvata. La risposta apparirà tra un attimo.",
+      "sentAsAi": "Inviata come assistente IA.",
       "hold": {
         "reply_requester_unverified": "L'identità del richiedente non è verificata, quindi deve rispondere un tecnico.",
         "reply_sensitive_topic": "Il ticket menziona un argomento sensibile, quindi deve rispondere un tecnico.",

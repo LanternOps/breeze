@@ -657,6 +657,7 @@
       "stepUpHint": "Göndermek için onaylayıcı cihazınızda onaylayın.",
       "stepUpNeedsDevice": "Yapay zeka asistanı olarak göndermek için bir onaylayıcı cihaz kurun veya Benim adıma gönder seçeneğini kullanın.",
       "pendingSent": "Onaylandı. Yanıt birazdan görünecek.",
+      "sentAsAi": "Yapay zekâ asistanı olarak gönderildi.",
       "hold": {
         "reply_requester_unverified": "Talep sahibinin kimliği doğrulanmadı, bu nedenle bir teknisyen yanıtlamalı.",
         "reply_sensitive_topic": "Talep hassas bir konudan söz ediyor, bu nedenle bir teknisyen yanıtlamalı.",
