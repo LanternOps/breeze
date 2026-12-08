@@ -251,8 +251,9 @@ describe('deriveBackupHealth — a supervised first backup still running (#13546
   });
 
   it('the same row WITHOUT supervision (a provider row, a queued job) stays critical', () => {
-    // Nothing in Breeze fails a vendor-reported or not-yet-started run that
-    // stops moving, so "nothing has failed" is not established for it.
+    // Nothing in Breeze bounds a vendor-reported run, and a queued first-party
+    // job may wait for an offline device, so "nothing has failed" is not
+    // established for either.
     expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt: null, errorsCount: 0, now: NOW }).health)
       .toBe('critical');
     expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt: null, errorsCount: 0, runIsSupervised: false, now: NOW }).health)

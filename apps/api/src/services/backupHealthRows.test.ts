@@ -293,7 +293,7 @@ describe('toBreezeHealthRow', () => {
 
     it('a QUEUED first backup (pending, e.g. a catch-up for an offline device) stays critical', () => {
       // Nothing has started, so "nothing has failed" is not established: a
-      // pending catch-up can sit for 20 hours, every day.
+      // pending catch-up waits for the device until the next scheduled run.
       const row = toBreezeHealthRow(firstRun({ jobStatus: 'pending' }), { now: NOW });
       expect(row).toMatchObject({ status: 'in_progress', health: 'critical', recency: 'never', covered: false });
       expect(isFirstBackupInProgress(row)).toBe(false);

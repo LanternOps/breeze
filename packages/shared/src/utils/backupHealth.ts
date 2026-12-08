@@ -261,9 +261,11 @@ function recencyOf(lastSuccessAt: Date | string | null, now: Date): BackupRecenc
  * true. It means the run has actually started and Breeze itself will fail it
  * if it stops making progress, which holds for a first-party `running` job (the
  * stale-backup reaper fails one whose agent goes quiet or stops transferring).
- * It does NOT hold for a queued first-party job (a `pending` catch-up for an
- * offline device can wait up to 20 hours, every day) or for a vendor-reported
- * `in_progress`, which nothing in Breeze bounds. Without the flag such a row
+ * It does NOT hold for a queued first-party job: a `pending` catch-up waits for
+ * an offline device until the next scheduled run (at most 20 hours), and the
+ * next run queues another, so an offline device's newest job can stay pending
+ * indefinitely. Nor does it hold for a vendor-reported `in_progress`, which
+ * nothing in Breeze bounds. Without the flag such a row
  * keeps the recency verdict, so a never-succeeded one stays `critical`.
  *
  * The 24h/48h thresholds are constants in phase 1; per-connection overrides are
