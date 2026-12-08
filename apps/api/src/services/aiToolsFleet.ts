@@ -1909,6 +1909,14 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     },
     handler: safeHandler('manage_groups', async (input, auth, context) => {
       const action = input.action as string;
+      // The input schema only checks; it does not rewrite the value. Store the
+      // trimmed name and refuse one that is blank after trimming.
+      if (typeof input.name === 'string') {
+        input = { ...input, name: input.name.trim() };
+        if (!input.name && (action === 'create' || action === 'update')) {
+          return JSON.stringify({ error: 'Group name is required' });
+        }
+      }
       const orgId = getOrgId(auth);
       const canReadPartnerGroups = auth.scope === 'partner' && !!auth.partnerId && auth.partnerOrgAccess !== 'none';
       const groupReadCondition = auth.scope === 'system' ? undefined : or(
