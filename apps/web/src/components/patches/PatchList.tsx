@@ -68,9 +68,10 @@ export type Patch = {
   /** When the catalog first imported the patch (patches.created_at). */
   firstSeenAt?: string;
   /**
-   * Patch category ('security', 'feature', ...). The ring patches endpoint
-   * sends the effective category (device report as fallback); the catalog
-   * list sends the shared one, which is often null for apple/linux sources.
+   * Patch category ('security', 'feature', ...). Both the ring patches
+   * endpoint and the catalog list send the effective category: the shared
+   * value, else a report from the caller's own devices. The catalog list
+   * returns 'feature' if any of those devices reported it (#13576).
    */
   category?: string | null;
 };

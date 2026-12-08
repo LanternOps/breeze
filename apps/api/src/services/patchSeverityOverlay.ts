@@ -122,6 +122,40 @@ export function catalogEffectivePatchSeveritySql(deviceScope: SQL[] | null): SQL
   return sql<string>`${resolved}`;
 }
 
+/**
+ * Catalog-row form of the effective category, for GET /patches (#13576): the
+ * shared `patches.category` when set (as `EFFECTIVE_PATCH_CATEGORY_SQL` and
+ * the approval evaluator read it), otherwise a category reported by a device
+ * that `deviceScope` admits, otherwise NULL. Scoped exactly like
+ * `catalogEffectivePatchSeveritySql` above, for the same reason: `patches` is
+ * global, so an unscoped fallback would show one tenant another's reports.
+ *
+ * When the caller's devices disagree, any `feature` report wins (compared
+ * trimmed and lower-cased, like `isNonWindowsFeatureUpdate`): a non-Microsoft
+ * `feature` patch is never auto-approved (#13529), and the patch drawer must
+ * not project auto-approval while one device would hold it. Otherwise the most
+ * recently checked report is shown, the same pick as the ring patches list.
+ */
+export function catalogEffectivePatchCategorySql(deviceScope: SQL[] | null): SQL<string | null> {
+  if (!deviceScope) return sql<string | null>`${patches.category}`;
+  const resolved = sql<string | null>`COALESCE(${patches.category}, (
+    SELECT CASE
+      WHEN bool_or(lower(btrim(${devicePatches.reportedCategory})) = 'feature') THEN 'feature'
+      ELSE (array_agg(${devicePatches.reportedCategory} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC))[1]
+    END
+    FROM ${devicePatches}
+    INNER JOIN ${devices} ON ${devices.id} = ${devicePatches.deviceId}
+    WHERE ${and(
+      eq(devicePatches.patchId, patches.id),
+      sql`${devicePatches.reportedCategory} IS NOT NULL`,
+      ...deviceScope,
+    )}
+  ))`;
+  // Nested once more for the same Drizzle qualifier-stripping reason as the
+  // severity variant above.
+  return sql<string | null>`${resolved}`;
+}
+
 /** Aggregate form of `EFFECTIVE_PATCH_CATEGORY_SQL` — see the severity variant above. */
 export const AGGREGATED_EFFECTIVE_PATCH_CATEGORY_SQL: SQL<string | null> = sql<string | null>`
   MAX(${EFFECTIVE_PATCH_CATEGORY_SQL})
