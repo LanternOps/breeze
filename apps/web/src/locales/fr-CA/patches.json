@@ -570,6 +570,7 @@
     "featureUpdates": {
       "title": "Mises à jour de fonctionnalités Windows",
       "description": "Si les appareils de cet anneau reçoivent les versions de fonctionnalités Windows (par exemple 25H2). Breeze ne les installe que par les règles d'approbation ci-dessous; ajoutez une exception Mises à jour des fonctionnalités pour les approuver automatiquement.",
+      "windowsOnly": "Ces réglages s'appliquent à Windows. Les mises à niveau majeures de macOS exigent toujours une approbation manuelle.",
       "modeBlock": "Bloquer",
       "modeAllow": "Autoriser la version la plus récente",
       "modePin": "Épingler à une version",
