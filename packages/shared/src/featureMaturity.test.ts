@@ -5,12 +5,15 @@ import {
   FEATURE_KEYS,
   FEATURE_MATURITY,
   HIDDEN_FEATURE_KEYS,
+  PARTNER_PREVIEWABLE_FEATURE_KEYS,
   PREVIEW_FEATURES_ENV,
+  effectivePreviewKeys,
   featureLabel,
   featureMaturity,
   isFeatureAvailable,
   isFeatureKey,
   isHiddenFeatureKey,
+  isPartnerPreviewable,
   parsePreviewFeatures,
 } from './featureMaturity';
 import * as barrel from './index';
@@ -191,5 +194,48 @@ describe('isFeatureAvailable / featureLabel', () => {
     expect(featureLabel('dr_plans', [])).toBe('beta');
     expect(featureLabel('asset_circuits', ['asset_circuits'])).toBe('beta');
     expect(featureLabel('asset_circuits', [])).toBeNull();
+  });
+});
+
+describe('partner-previewable keys', () => {
+  it('PARTNER_PREVIEWABLE_FEATURE_KEYS is a duplicate-free subset of HIDDEN_FEATURE_KEYS in registry order', () => {
+    expect(Object.isFrozen(PARTNER_PREVIEWABLE_FEATURE_KEYS)).toBe(true);
+    expect(new Set(PARTNER_PREVIEWABLE_FEATURE_KEYS).size).toBe(PARTNER_PREVIEWABLE_FEATURE_KEYS.length);
+    for (const key of PARTNER_PREVIEWABLE_FEATURE_KEYS) expect(HIDDEN_FEATURE_KEYS).toContain(key);
+    expect([...PARTNER_PREVIEWABLE_FEATURE_KEYS]).toEqual(
+      HIDDEN_FEATURE_KEYS.filter((key) => PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(key)),
+    );
+    expect(barrel.PARTNER_PREVIEWABLE_FEATURE_KEYS).toBe(PARTNER_PREVIEWABLE_FEATURE_KEYS);
+  });
+
+  it('isPartnerPreviewable is false for beta, GA, unknown and prototype names', () => {
+    for (const value of ['linux_agent', 'devices', 'toString', 'nope', '', null, undefined, 42]) {
+      expect(isPartnerPreviewable(value)).toBe(false);
+    }
+    for (const key of PARTNER_PREVIEWABLE_FEATURE_KEYS) expect(isPartnerPreviewable(key)).toBe(true);
+  });
+
+  it('effectivePreviewKeys adds granted keys that are hidden and previewable, deduped, in registry order', () => {
+    expect(
+      effectivePreviewKeys(['c2c_backup'], ['asset_circuits', 'linux_agent', 'nope'], ['asset_circuits']),
+    ).toEqual(['c2c_backup', 'asset_circuits']);
+    expect(effectivePreviewKeys(['c2c_backup'], ['asset_circuits', 'linux_agent', 'nope'], [])).toEqual([
+      'c2c_backup',
+    ]);
+    // Registry order wins over input order; a key in both sets appears once; prototype names are not keys.
+    expect(
+      effectivePreviewKeys(
+        ['remote_multi_monitor'],
+        ['remote_multi_monitor', 'asset_circuits', 'toString'],
+        ['asset_circuits', 'remote_multi_monitor'],
+      ),
+    ).toEqual(['asset_circuits', 'remote_multi_monitor']);
+    // The default previewable list is PARTNER_PREVIEWABLE_FEATURE_KEYS.
+    expect(effectivePreviewKeys([], new Set<string>(PARTNER_PREVIEWABLE_FEATURE_KEYS))).toEqual([
+      ...PARTNER_PREVIEWABLE_FEATURE_KEYS,
+    ]);
+    expect(effectivePreviewKeys([], ['asset_circuits'])).toEqual(
+      PARTNER_PREVIEWABLE_FEATURE_KEYS.includes('asset_circuits') ? ['asset_circuits'] : [],
+    );
   });
 });
