@@ -7,7 +7,8 @@ import { requireMfa, requirePermission, requireScope } from '../../middleware/au
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveScopedOrgId, toDateOrNull } from './helpers';
-import { requireBackupOwnOrgRead } from './ownOrgRead';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { attachDeviceNames } from './deviceNames';
 import {
   backupHealthQuerySchema,
@@ -108,7 +109,7 @@ export function classifyVerificationRunError(error: unknown): { message: string;
     : { message: 'Internal server error', code: 'INTERNAL', status: 500 };
 }
 
-backupVerificationRoutes.get('/health', requireBackupOwnOrgRead, zValidator('query', backupHealthQuerySchema), async (c) => {
+backupVerificationRoutes.get('/health', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', backupHealthQuerySchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -192,7 +193,7 @@ backupVerificationRoutes.post(
   }
 });
 
-backupVerificationRoutes.get('/verifications', requireBackupOwnOrgRead, zValidator('query', verificationListSchema), async (c) => {
+backupVerificationRoutes.get('/verifications', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', verificationListSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -220,7 +221,7 @@ backupVerificationRoutes.get('/verifications', requireBackupOwnOrgRead, zValidat
   });
 });
 
-backupVerificationRoutes.get('/recovery-readiness', requireBackupOwnOrgRead, zValidator('query', recoveryReadinessQuerySchema), async (c) => {
+backupVerificationRoutes.get('/recovery-readiness', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', recoveryReadinessQuerySchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {

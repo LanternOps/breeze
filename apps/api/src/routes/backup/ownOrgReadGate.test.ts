@@ -4,7 +4,7 @@
  *
  * Every backup read below was gated on organizations:read alone, which no
  * built-in organization role holds, so an Org Admin with backup:read saw 403s
- * on the Backup pages. The listed reads now take `requireBackupOwnOrgRead`
+ * on the Backup pages. The listed reads now take `requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ)`
  * (organizations:read, or an organization user with backup:read reading its
  * own org). Each applies the caller's site restriction from
  * `c.get('permissions')`, which the gate sets on every admitted path.

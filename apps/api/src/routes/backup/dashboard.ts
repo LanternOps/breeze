@@ -28,7 +28,8 @@ import {
   type BackupFailureCause,
 } from '@breeze/shared';
 import { getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
-import { requireBackupOwnOrgRead } from './ownOrgRead';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { usageHistoryQuerySchema } from './schemas';
 import {
   getFirstPartyCoverageForDevices,
@@ -422,7 +423,7 @@ async function resolveOverdueDevices(
 
 dashboardRoutes.get(
   '/usage-history',
-  requireBackupOwnOrgRead,
+  requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ),
   zValidator('query', usageHistoryQuerySchema),
   async (c) => {
     const auth = c.get('auth');
@@ -523,7 +524,7 @@ dashboardRoutes.get(
   }
 );
 
-dashboardRoutes.get('/dashboard', requireBackupOwnOrgRead, async (c) => {
+dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -781,7 +782,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
   }));
 }
 
-dashboardRoutes.get('/status/:deviceId', requireBackupOwnOrgRead, async (c) => {
+dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {

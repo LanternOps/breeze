@@ -10,7 +10,8 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { resolveScopedOrgId } from './helpers';
-import { requireBackupOwnOrgRead } from './ownOrgRead';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
 import {
   slaConfigCreateSchema,
@@ -94,7 +95,7 @@ slaRoutes.post(
 
 // ── GET /configs — list SLA configs ──────────────────────────────────────────
 
-slaRoutes.get('/configs', requireBackupOwnOrgRead, async (c) => {
+slaRoutes.get('/configs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -265,7 +266,7 @@ slaRoutes.delete(
 
 slaRoutes.get(
   '/events',
-  requireBackupOwnOrgRead,
+  requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ),
   zValidator('query', slaEventsQuerySchema),
   async (c) => {
     const auth = c.get('auth');
@@ -343,7 +344,7 @@ function emptySlaDashboard() {
   };
 }
 
-slaRoutes.get('/dashboard', requireBackupOwnOrgRead, async (c) => {
+slaRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {

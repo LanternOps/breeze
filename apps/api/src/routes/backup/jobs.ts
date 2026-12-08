@@ -12,7 +12,8 @@ import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '.
 import { queueBackupStopCommand } from '../../services/commandQueue';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
-import { requireBackupOwnOrgRead } from './ownOrgRead';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
 import { jobListSchema } from './schemas';
 import { classifyBackupFailureDetail, deriveBackupJobDataAccounting } from '@breeze/shared';
@@ -60,7 +61,7 @@ async function markBackupJobDispatchFailed(jobId: string, error: string) {
     .where(eq(backupJobs.id, jobId));
 }
 
-jobsRoutes.get('/jobs', requireBackupOwnOrgRead, zValidator('query', jobListSchema), async (c) => {
+jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', jobListSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -148,7 +149,7 @@ jobsRoutes.get('/jobs', requireBackupOwnOrgRead, zValidator('query', jobListSche
   });
 });
 
-jobsRoutes.get('/jobs/:id', requireBackupOwnOrgRead, async (c) => {
+jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -381,7 +382,7 @@ jobsRoutes.post(
   );
 });
 
-jobsRoutes.get('/jobs/run-all/preview', requireBackupOwnOrgRead, async (c) => {
+jobsRoutes.get('/jobs/run-all/preview', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
