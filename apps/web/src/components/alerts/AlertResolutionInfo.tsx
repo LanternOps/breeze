@@ -20,7 +20,7 @@ export default function AlertResolutionInfo({ resolvedBy, resolutionReason, reso
   const automatic = !resolvedBy && isAutoReason(resolutionReason);
   const note = resolutionNote?.trim() ?? '';
   const reasonText = isAutoReason(resolutionReason)
-    ? t(`alertResolution.reason.${resolutionReason}`)
+    ? t(/* i18n-dynamic */ `alertResolution.reason.${resolutionReason}`)
     : note;
   if (!automatic && !reasonText) return null;
   return (
