@@ -1,6 +1,10 @@
 import type { Context } from 'hono';
 import { verifyToken } from '../services/jwt';
+import { captureException } from '../services/sentry';
 import { isUserTokenRevoked } from '../services/tokenRevocation';
+import { createReportThrottle } from '../utils/reportThrottle';
+
+const unexpectedErrorThrottle = createReportThrottle(60_000);
 
 /**
  * The partner of a signed-in caller, read quietly, for a preview check that runs before
@@ -10,8 +14,8 @@ import { isUserTokenRevoked } from '../services/tokenRevocation';
  * It does only this: read `Authorization: Bearer …`, verify the token (signature, issuer,
  * audience, expiry), require an access token of partner or organization scope that carries a
  * partner id, and run the read-only revocation check (Redis; counts as revoked when Redis is
- * unavailable). Then it returns the token's partner id. Anything else, including any thrown
- * error, returns null.
+ * unavailable). Then it returns the token's partner id. Anything else returns null. An
+ * unexpected thrown error also returns null, and is logged and reported at most once a minute.
  *
  * It never calls `authMiddleware`, charges no rate budget, writes no audit row, reads no
  * database and sets no response header. That keeps a caller without credentials, a caller with
@@ -34,8 +38,14 @@ export async function quietPreviewPartnerId(c: Context): Promise<string | null> 
 
     if (await isUserTokenRevoked(payload.sub, payload.iat)) return null;
     return payload.partnerId;
-  } catch {
-    // Fail closed and quiet: an unexpected error is a caller we could not identify.
+  } catch (err) {
+    // verifyToken and isUserTokenRevoked handle their own expected failures, so reaching here
+    // is a bug. Fail closed (the caller is unidentified and gets the not-found answer) and
+    // report it server-side; the response is the same either way.
+    if (unexpectedErrorThrottle.shouldReport('quietPreviewPartnerId')) {
+      console.error('[quietPreviewIdentity] unexpected error while reading the caller; treating the caller as unidentified', err);
+      captureException(err, undefined, { subsystem: 'quietPreviewIdentity' });
+    }
     return null;
   }
 }

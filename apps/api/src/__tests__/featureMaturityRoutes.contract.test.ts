@@ -34,8 +34,9 @@
  *        and the normal 401 once it is previewed for the whole server
  *        (BREEZE_PREVIEW_FEATURES). A partner-previewable key
  *        (PARTNER_PREVIEWABLE_FEATURE_KEYS) that is not previewed for the
- *        whole server answers like a path no router owns to every caller
- *        except a signed-in member of a partner it is switched on for: no
+ *        whole server answers like a path no router owns to every caller except one
+ *        signed in to a partner it is switched on for (or to one of that
+ *        partner's organizations), who then goes through authentication: no
  *        credentials, a token that fails verification, and a partner without
  *        the grant get the same status, body and header names (the check reads
  *        the token quietly, middleware/quietPreviewIdentity.ts);
@@ -123,6 +124,11 @@ const probe = vi.hoisted(() => ({
   OTHER_PARTNER_ID: '99999999-9999-4999-8999-999999999999',
   /** The only Authorization value the mocked authentication and quiet identity accept. */
   TOKEN: 'Bearer feature-maturity-probe',
+  /**
+   * A token the quiet identity reads as a member of PARTNER_ID that authentication then refuses
+   * (say, the user was disabled after issue): the grant must not let it skip authentication.
+   */
+  QUIET_ONLY_TOKEN: 'Bearer granted-but-refused-by-authentication',
   /** Preview keys switched on per partner (the stored grants the resolver would read). */
   grants: new Map<string, HiddenFeatureKey[]>(),
   /** Every call into authMiddleware, accepted or not. */
@@ -182,7 +188,9 @@ vi.mock('../services/permissions', async (importOriginal) => ({
 // Its own verification is pinned by middleware/quietPreviewIdentity.test.ts.
 vi.mock('../middleware/quietPreviewIdentity', () => ({
   quietPreviewPartnerId: vi.fn(async (c: { req: { header: (name: string) => string | undefined } }) =>
-    c.req.header('authorization') === probe.TOKEN ? probe.PARTNER_ID : null),
+    c.req.header('authorization') === probe.TOKEN || c.req.header('authorization') === probe.QUIET_ONLY_TOKEN
+      ? probe.PARTNER_ID
+      : null),
 }));
 // The resolver without its database read: server-wide keys ∪ the partner's grants, filtered by
 // the real PARTNER_PREVIEWABLE_FEATURE_KEYS. previewPartnerIdForAuth stays the real one.
@@ -673,6 +681,15 @@ describe('feature maturity route behaviour', () => {
     const missing = await send(request, request.missing);
     expect(withoutPath(granted, request.path)).not.toEqual(withoutPath(missing, request.missing));
     expect(request.reached(), `${request.method} ${request.path} answered ${granted.status} without reaching its handler`).toBe(true);
+  });
+
+  it.each(partnerCases)('$key: $request.method $request.path granted to the caller\'s partner: authentication still decides', async ({ key, request }) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    probe.grants.set(probe.PARTNER_ID, [key]);
+    const refused = await send(request, request.path, { authorization: probe.QUIET_ONLY_TOKEN });
+    expect(refused.status).toBe(401);
+    expect(probe.authCalls).toHaveBeenCalled();
+    expect(request.reached(), 'the route handler ran for a token authentication refused').toBe(false);
   });
 
   it.each(partnerCases)('$key: $request.method $request.path granted to another partner only: answers like a missing route', async ({ key, request }) => {

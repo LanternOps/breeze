@@ -12,7 +12,22 @@ const h = vi.hoisted(() => ({
   getUserPermissions: vi.fn(),
   authMiddleware: vi.fn(),
   dbTouched: vi.fn(),
+  captureException: vi.fn(),
+  /** When set, verifyToken rejects with it (an unexpected failure, not a bad token). */
+  verifyThrows: null as Error | null,
 }));
+
+vi.mock('../services/jwt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/jwt')>();
+  return {
+    ...actual,
+    verifyToken: async (token: string) => {
+      if (h.verifyThrows) throw h.verifyThrows;
+      return actual.verifyToken(token);
+    },
+  };
+});
+vi.mock('../services/sentry', () => ({ captureException: h.captureException }));
 
 // Real verifyToken (services/jwt) and real isUserTokenRevoked (services/tokenRevocation),
 // with Redis replaced by an in-memory map (or null for "unavailable").
@@ -80,6 +95,7 @@ beforeEach(() => {
   vi.stubEnv('JWT_ACTIVE_KID', '');
   h.redisValues.clear();
   h.redis = { get: async (key) => h.redisValues.get(key) ?? null };
+  h.verifyThrows = null;
 });
 
 afterEach(() => {
@@ -182,12 +198,30 @@ describe('quietPreviewPartnerId', () => {
     expect(h.dbTouched).not.toHaveBeenCalled();
   });
 
-  it('returns null rather than throwing when verification itself throws', async () => {
-    // No signing key at all: getVerifyKey throws inside verifyToken.
+  it('a token checked with no verification key configured → null', async () => {
+    // No signing key at all: getVerifyKey throws, and verifyToken itself answers null.
     const token = await createAccessToken(claims('partner'));
     vi.stubEnv('JWT_SECRET', '');
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
     expect(await resolve(`Bearer ${token}`)).toBeNull();
     debug.mockRestore();
+  });
+
+  it('an unexpected error → null, logged and reported at most once a minute, with the same response headers', async () => {
+    const token = await createAccessToken(claims('partner'));
+    h.verifyThrows = new Error('unexpected verifier failure');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = appUnderTest();
+    const plainHeaders = [...(await app.request('/plain')).headers.keys()].sort();
+    for (let i = 0; i < 3; i += 1) {
+      const res = await app.request('/quiet', { headers: { authorization: `Bearer ${token}` } });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ partnerId: null });
+      expect([...res.headers.keys()].sort()).toEqual(plainHeaders);
+    }
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(h.captureException).toHaveBeenCalledTimes(1);
+    expect(h.captureException).toHaveBeenCalledWith(h.verifyThrows, undefined, { subsystem: 'quietPreviewIdentity' });
+    errors.mockRestore();
   });
 });

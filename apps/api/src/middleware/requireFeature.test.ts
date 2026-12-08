@@ -236,4 +236,21 @@ describe('requireFeature: preview features per partner', () => {
     expect(h.quietPreviewPartnerId).toHaveBeenCalledTimes(1);
     expect(h.previewKeysForPartner).not.toHaveBeenCalled();
   });
+
+  it('a granted partner on a feature-only router reaches authentication with no auth context set', async () => {
+    // authMiddleware skips every check when an auth context already exists (auth.ts), so the
+    // quiet read must never leave one behind.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    grant(PARTNER_A, 'asset_circuits');
+    h.quietPartnerId = PARTNER_A;
+    const seen: unknown[] = [];
+    const recordAuth: MiddlewareHandler = async (c, next) => {
+      seen.push(c.get('auth'));
+      await next();
+    };
+    const { app, handler } = appWith(requireFeature('asset_circuits'), recordAuth);
+    expect((await app.request('/x', { headers: { authorization: 'Bearer t' } })).status).toBe(200);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([undefined]);
+  });
 });
