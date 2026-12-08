@@ -123,6 +123,7 @@ describe('resolveScriptRunTargets', () => {
       deviceIds: [id(1), id(2)],
       warnings: [],
       resolvedGroups: [{ id: G1, orgId: O1, memberCount: 2, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O1 },
     });
     expect(resolveDeploymentTargetsWithWarnings).toHaveBeenCalledWith({
       orgId: O1,
@@ -309,6 +310,25 @@ describe('resolveScriptRunTargets', () => {
     expect(r.warnings.some((w) => /1 device/.test(w) && /site/.test(w))).toBe(true);
   });
 
+  it("leaves a device the caller's site allowlist removed out of resolvedDeviceOrgIds", async () => {
+    queueSelects(
+      [{ id: G1, orgId: O1, siteId: S1 }],
+      memberships(G1, [id(1), id(2)]),
+      [{ id: id(1) }],
+    );
+    mockResolvePerOrg({ [O1]: { deviceIds: [id(1), id(2)] } });
+
+    const r = await resolveScriptRunTargets({
+      auth: authAll,
+      permissions: { allowedSiteIds: [S1] } as never,
+      target: target(G1),
+    });
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.resolvedDeviceOrgIds).toEqual({ [id(1)]: O1 });
+  });
+
   it('treats an empty site allowlist as access to no group', async () => {
     queueSelects([{ id: G1, orgId: O1, siteId: S1 }]);
 
@@ -397,6 +417,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       deviceIds: [id(1), id(2)],
       warnings: [],
       resolvedGroups: [{ id: PG1, orgId: null, memberCount: 2, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O2 },
       byOrg: {
         [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
         [O2]: { deviceIds: [id(2)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
@@ -427,6 +448,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       deviceIds: [id(1)],
       warnings: [],
       resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }],
+      resolvedDeviceOrgIds: { [id(1)]: O1 },
       byOrg: { [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] } },
     });
   });
