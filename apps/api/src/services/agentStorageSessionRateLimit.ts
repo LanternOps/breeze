@@ -31,9 +31,10 @@ import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './
  *       through bucket 429s can run into it. This gate is coarser than the
  *       bucket: it admits up to burst + one window of refill (twice the burst
  *       with today's constants) at once, and the bucket, checked by the route
- *       handler after it, refuses the excess. It exists so a flood is refused before any database work, and
- *       so a session id the caller invents cannot mint an unbounded supply of
- *       fresh buckets (see the device ceiling). Sustained, the bucket's rate is
+ *       handler after it, refuses the excess. It exists so a flood is refused
+ *       before any database work, and so a session id the caller invents
+ *       cannot mint an unbounded supply of fresh buckets (see the device
+ *       ceiling). Sustained, the bucket's rate is
  *       one call per multipart part: 10 parts/s is ~50 MiB/s even at the 5 MiB
  *       minimum part size, and ~640 MiB/s at the 64 MiB part size the server
  *       issues (STORAGE_WRITE_PART_SIZE_BYTES).
@@ -50,7 +51,8 @@ import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './
  *       tenant-status lookups that run after this gate. It is a backstop,
  *       not a capacity plan: a session's sustained rate is 600/min, so ~33
  *       sessions across the org run at full rate concurrently, and ~16 can
- *       spend a full burst in the same minute.
+ *       each use their whole per-session window (a full burst plus a minute
+ *       of refill, 1,200 calls) in the same minute.
  *
  * Refusals are free: a refused call is removed again from every window, so a
  * client that keeps retrying while throttled does not keep itself throttled,

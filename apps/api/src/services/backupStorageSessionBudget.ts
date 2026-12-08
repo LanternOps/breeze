@@ -31,8 +31,10 @@ export const STORAGE_SESSION_MAX_BATCH = 100;
  *               window sized from these constants (burst + one window of
  *               refill, 1,200 per 60 s) plus a per-device ceiling
  *               (services/agentStorageSessionRateLimit.ts), so that gate admits
- *               every call sequence this bucket admits in full, including a
- *               helper pacing to the advertised controlRate (#13060).
+ *               every call this bucket grants, including those of a helper
+ *               pacing to the advertised controlRate (#13060). The gate also
+ *               counts calls this bucket refuses; see the scope of the
+ *               guarantee there.
  *
  * 2. Absolute ceiling for the session's lifetime, sized so that a helper
  *    following the protocol cannot reach it before the deadline ends the
