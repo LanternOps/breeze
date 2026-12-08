@@ -403,6 +403,35 @@ describe('decideIntentApproval server rejections', () => {
     expect(toasted.message).toBe('The device, session or request this approval was for has been removed.');
   });
 
+  // #13572: approve runs the verification ceremony first, and the challenge
+  // for a request whose target was removed answers the decide route's 410.
+  // That is the removed-target answer, not a failed verification.
+  it('approve: a challenge refused with target_removed toasts the removed-target sentence once and throws the decide ActionError, never a CeremonyError', async () => {
+    const refusal = { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' };
+    getApprovalAssertion.mockRejectedValue(new AssertionChallengeError('Expired', 410, 'Expired', undefined, undefined, refusal));
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).not.toBeInstanceOf(CeremonyError);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect((rejection as ActionError).status).toBe(410);
+    expect((rejection as ActionError).body).toEqual(refusal);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toasted = showToast.mock.calls[0][0] as { message: string; type: string };
+    expect(toasted.type).toBe('error');
+    expect(toasted.message).toBe('The device, session or request this approval was for has been removed.');
+    // Nothing was POSTed: the approve cannot succeed.
+    expect(runAction).not.toHaveBeenCalled();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('approve: any other refused challenge is still a CeremonyError', async () => {
+    getApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError('Not found', 404, 'Not found', undefined, undefined, { error: 'Not found' }),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(CeremonyError);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('does not show the removed-target sentence for an ordinary 410 expiry', async () => {
     fetchWithAuth.mockResolvedValue(
       new Response(JSON.stringify({ error: 'Expired', finalStatus: 'expired' }), { status: 410 }),

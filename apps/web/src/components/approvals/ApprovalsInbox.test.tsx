@@ -4,6 +4,7 @@ import type { AiAgentGraduationDto, AiAgentGraduationRowDto } from '@breeze/shar
 import ApprovalsInbox from './ApprovalsInbox';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
+import { AssertionChallengeError } from '../../stores/authenticator';
 
 const intentApprovalsMock = vi.hoisted(() => ({
   decide: vi.fn(),
@@ -544,6 +545,35 @@ describe('ApprovalsInbox', () => {
       expect(navigateToMock).not.toHaveBeenCalled();
     },
   );
+
+  // #13572: approve runs the verification ceremony first, and its challenge
+  // for a request whose target was removed answers the decide route's 410.
+  // Through the real decide helper, the card says the target was removed,
+  // never that verification failed.
+  it('says the target was removed when the approve\'s challenge is refused with target_removed', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/intentApprovals')>('@/lib/intentApprovals');
+    intentApprovalsMock.decide.mockImplementation((...args: unknown[]) =>
+      (actual.decideIntentApproval as (...a: unknown[]) => Promise<unknown>)(...args),
+    );
+    authenticatorMock.getApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError('Expired', 410, 'Expired', undefined, undefined, {
+        error: 'Expired',
+        finalStatus: 'expired',
+        reason: 'target_removed',
+      }),
+    );
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+
+    const error = await screen.findByTestId('approval-error-approval-1');
+    expect(error).toHaveTextContent('The device, session or request this approval was for has been removed.');
+    expect(error).not.toHaveTextContent(/verification/i);
+    // Nothing was POSTed: the approve cannot succeed.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/approval-1/approve'))).toBe(false);
+    expect(navigateToMock).not.toHaveBeenCalled();
+  });
 
   it('does not say the target was removed for an ordinary 410 expiry', async () => {
     intentApprovalsMock.decide.mockRejectedValue(

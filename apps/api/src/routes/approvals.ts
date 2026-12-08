@@ -66,6 +66,7 @@ import {
   resolveTargetDevices,
   serialize,
   SESSION_MFA_REQUIRED_BODY,
+  targetRemovedRefusal,
   toIntentAttribution,
   toIntentTargetRef,
   type DecideApprovalResult,
@@ -292,7 +293,9 @@ function makeDiagnosticDecideAuthorizer(
  *   - a row whose target was removed (`targetRemovedAt` set: its PAM
  *     elevation, grant or execution was deleted, which cleared the link) is
  *     refused for everyone, because nobody can be shown to hold authority
- *     over a target that no longer exists;
+ *     over a target that no longer exists (the challenge route answers the
+ *     owner of such a pending row with the decide route's 410 before it gets
+ *     here, #13572);
  *   - any other row (one linked to an AI tool execution, a dev seed or test
  *     approval) concerns only the caller and is allowed.
  * A row whose linked target cannot be read when this runs is refused.
@@ -1030,6 +1033,21 @@ approvalRoutes.post('/:id/assertion-challenge', async (c) => {
       ),
     );
   if (!existing) return c.json({ error: 'Not found' }, 404);
+
+  // #13572: the caller's own pending row whose target was removed. The
+  // live-authorization rule below refuses such a row for everyone (there is no
+  // target left to hold authority over), so this would be a bare 404 and the
+  // web would report a failed verification for an approve that can never
+  // succeed. Answer what the decide route answers for the same row instead,
+  // behind the same gates it passes first: an interactive session, and the
+  // caller's own row, still pending (the lookup above). A caller who does not
+  // own the row, or is not an interactive session, still gets the 404, so
+  // this tells nobody more than the decide route already tells them. Nothing
+  // is minted.
+  if (existing.targetRemovedAt) {
+    if (!isInteractiveUserSession(c.get('auth'))) return c.json({ error: 'Not found' }, 404);
+    return respond(c, targetRemovedRefusal());
+  }
 
   // Same live-authorization filter `/pending` and `GET /:id` apply. Ordered
   // BEFORE the challenge is minted for the same reason the decide handler
