@@ -48,7 +48,9 @@ const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
   'apps/api/src/routes/devices/actuateElevation.ts': 1, // actuate_elevation built from the approved request
   'apps/api/src/routes/mobile.ts': 1, // reboot with the fixed payload { source: 'mobile' }
   'apps/api/src/services/desktopSessionStop.ts': 1, // desktop_stream_stop for a known session
-  'apps/api/src/services/deviceUninstallDrain.ts': 1, // self_uninstall with { removeConfig: true }
+  // self_uninstall with { removeConfig: true }: the drain's first hand-off,
+  // and the re-delivery of a failed device-remove hand-off (#12714).
+  'apps/api/src/services/deviceUninstallDrain.ts': 2,
   'apps/api/src/services/tenantOffboarding.ts': 1, // self_uninstall with { removeConfig: true }
   'apps/api/src/services/wakeOnLan.ts': 1, // wake_on_lan relay payload built from device MACs
   'apps/api/scripts/recover-stuck-agents.ts': 1, // operator recovery command with a fixed marker payload

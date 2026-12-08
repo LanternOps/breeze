@@ -489,7 +489,7 @@ describe('#12714 a failed uninstall hand-off keeps the drain open, under a budge
     const [cmd2] = ((await beat2.json()) as { commands: Array<{ id: string; payload?: Record<string, unknown> }> })
       .commands;
     expect(cmd2!.id).not.toBe(cmd1!.id);
-    // removeConfig carries over from the Remove.
+    // The re-delivery carries the server-built payload of every device-remove lane.
     expect(cmd2!.payload).toMatchObject({ removeConfig: true });
     expect((await postResult(agentApp, device, cmd2!.id, { status: 'completed', exitCode: 0 })).status).toBe(200);
 
@@ -542,7 +542,6 @@ describe('#12714 a failed uninstall hand-off keeps the drain open, under a budge
           redeliverFailedDeviceRemoveUninstall(tx as never, {
             id,
             deviceId: device.id,
-            payload: { removeConfig: true },
             createdBy: null,
           }),
         ),
@@ -564,6 +563,14 @@ describe('#12714 a failed uninstall hand-off keeps the drain open, under a budge
     const live = await insertFailed(['device_remove'], new Date(Date.now() + 3_600_000));
     expect(await redeliver(live)).toMatchObject({ requeued: true, retry: 1 });
     expect(await withSystemDbAccessContext(() => isDeviceUninstallDraining(device.id))).toBe(true);
+
+    // The re-delivery above is now in flight (pending), so a second failed
+    // attempt of the same Remove does not queue another one.
+    const second = await insertFailed(['device_remove'], new Date(Date.now() + 3_600_000));
+    expect(await redeliver(second)).toEqual({ requeued: false, reason: 'already_queued' });
+    expect(
+      (await readUninstallRows(device.id)).filter((row) => row.status === 'pending'),
+    ).toHaveLength(1);
   });
 });
 

@@ -360,6 +360,22 @@ export type DeviceUninstallRedelivery =
     };
 
 /**
+ * Lock the device row before a failed `self_uninstall` result is written
+ * (#12714 review). Restore locks `devices` first and then updates the
+ * command row; the result route must take the locks in the same order, or a
+ * restore racing a failed result can end in a deadlock abort.
+ * `redeliverFailedDeviceRemoveUninstall` takes the same lock again inside the
+ * caller's transaction, which is a no-op once held.
+ */
+export async function lockDeviceForUninstallResult(tx: Tx | typeof db, deviceId: string): Promise<void> {
+  await tx
+    .select({ id: devices.id })
+    .from(devices)
+    .where(eq(devices.id, deviceId))
+    .for('update');
+}
+
+/**
  * Re-deliver a device-remove `self_uninstall` whose result came back failed
  * (#12714).
  *
@@ -378,16 +394,19 @@ export type DeviceUninstallRedelivery =
  * uninstall is already in flight, or the budget is spent.
  *
  * Runs in the CALLER's transaction, right after the result CAS wrote
- * `failed`, and locks the `devices` row first, the same lock
- * `queueDeviceUninstall` and the restore route take, so a concurrent Remove
- * or restore cannot interleave with the read-then-insert.
+ * `failed`. The caller takes the `devices` row lock BEFORE that CAS
+ * (`lockDeviceForUninstallResult`), the same lock `queueDeviceUninstall` and
+ * the restore route take first, so a concurrent Remove or restore cannot
+ * interleave with the CAS or the read-then-insert. It is taken again here so
+ * the function is safe on its own.
  *
- * `payload` is the row's payload as read BEFORE the terminal write: that
- * write strips sensitive keys, and `removeConfig` must carry over unchanged.
+ * The new row's payload is the server-built `{ removeConfig: true }` that
+ * every device-remove lane writes, never a copy of the stored payload, so this
+ * stays a server-built insert. Its `targetRole` is copied from the failed row.
  */
 export async function redeliverFailedDeviceRemoveUninstall(
   tx: Tx | typeof db,
-  failed: { id: string; deviceId: string; payload: unknown; createdBy: string | null },
+  failed: { id: string; deviceId: string; createdBy: string | null },
 ): Promise<DeviceUninstallRedelivery> {
   const [device] = await tx
     .select({ status: devices.status })
@@ -402,6 +421,7 @@ export async function redeliverFailedDeviceRemoveUninstall(
     .select({
       status: deviceCommands.status,
       type: deviceCommands.type,
+      targetRole: deviceCommands.targetRole,
       uninstallReasons: deviceCommands.uninstallReasons,
       deviceRemoveExpiresAt: deviceCommands.deviceRemoveExpiresAt,
       deadlineOpen: sql<boolean>`${deviceCommands.deviceRemoveExpiresAt} > now()`,
@@ -460,18 +480,14 @@ export async function redeliverFailedDeviceRemoveUninstall(
     return { requeued: false, reason: 'retry_budget_spent' };
   }
 
-  const payload =
-    failed.payload && typeof failed.payload === 'object' && !Array.isArray(failed.payload)
-      ? failed.payload
-      : { removeConfig: true };
   const [inserted] = await tx
     .insert(deviceCommands)
     .values({
       deviceId: failed.deviceId,
       type: 'self_uninstall',
-      payload,
+      payload: { removeConfig: true },
       status: 'pending',
-      targetRole: 'agent',
+      targetRole: row.targetRole,
       createdBy: failed.createdBy,
       uninstallReasons: row.uninstallReasons,
       // Copied in SQL for the same reason as the count above.
