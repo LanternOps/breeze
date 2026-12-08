@@ -818,9 +818,9 @@ for compose in docker-compose.yml deploy/docker-compose.prod.yml; do
     "$compose must not expose REDIS_PASSWORD in redis-server command args"
   reject_grep 'REDISCLI_AUTH' "$compose" \
     "$compose must not expose Redis auth through healthcheck process environment"
-  reject_grep 'redis-cli.*([[:space:]]-a[[:space:]]|[[:space:]]--pass([=[:space:]]|$))' "$compose" \
+  reject_grep '(redis|valkey)-cli.*([[:space:]]-a[[:space:]]|[[:space:]]--pass([=[:space:]]|$))' "$compose" \
     "$compose must not expose Redis auth through redis-cli command args"
-  reject_grep 'redis-cli.*REDIS_PASSWORD' "$compose" \
+  reject_grep '(redis|valkey)-cli.*REDIS_PASSWORD' "$compose" \
     "$compose must not expose REDIS_PASSWORD in Redis healthcheck args"
   reject_grep 'REDIS_URL:[[:space:]]+redis://:\$\{REDIS_PASSWORD' "$compose" \
     "$compose must not expose REDIS_PASSWORD in API container env"

@@ -252,14 +252,14 @@ compose() {
 }
 
 redis_ping() {
-  compose exec -T redis sh -ec 'password="$(cat /run/secrets/redis_password)"; { printf "AUTH %s\r\n" "$password"; printf "PING\r\n"; } | redis-cli --no-auth-warning | grep -q PONG'
+  compose exec -T redis sh -ec 'password="$(cat /run/secrets/redis_password)"; { printf "AUTH %s\r\n" "$password"; printf "PING\r\n"; } | valkey-cli --no-auth-warning | grep -q PONG'
 }
 
 redis_info() {
   compose exec -T redis sh -ec '
     password="$(cat /run/secrets/redis_password)"
-    redis-cli --no-auth-warning -a "$password" INFO
-    redis-cli --no-auth-warning -a "$password" CONFIG GET maxmemory-policy
+    valkey-cli --no-auth-warning -a "$password" INFO
+    valkey-cli --no-auth-warning -a "$password" CONFIG GET maxmemory-policy
   '
 }
 

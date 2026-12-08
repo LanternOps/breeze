@@ -1203,7 +1203,7 @@ ensure_local_storage_dirs() {
     "${WORK_DIR}/data/binaries" \
     "${WORK_DIR}/data/api" \
     "${WORK_DIR}/data/postgres" \
-    "${WORK_DIR}/data/redis"
+    "${WORK_DIR}/data/valkey"
 
   if grep -q '^  caddy:' "${COMPOSE_FILE}"; then
     mkdir -p \
@@ -1222,13 +1222,13 @@ assert_local_storage_compose_rewrite() {
   assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- binaries:/data/binaries:ro[[:space:]]*$' "the API binaries named-volume mount"
   assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- postgres_data:/var/lib/postgresql/data[[:space:]]*$' "the Postgres named-volume mount"
   assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- [$][{]POSTGRES_DATA_VOLUME' "the Postgres data-volume selector mount"
-  assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- redis_data:/data[[:space:]]*$' "the Redis named-volume mount"
+  assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- valkey_data:/data[[:space:]]*$' "the Valkey named-volume mount"
 
   assert_generated_compose_contains "${generated_file}" '      - ./data/binaries:/target' "the binaries init bind mount"
   assert_generated_compose_contains "${generated_file}" '      - ./data/api:/data' "the API data bind mount"
   assert_generated_compose_contains "${generated_file}" '      - ./data/binaries:/data/binaries:ro' "the API binaries bind mount"
   assert_generated_compose_contains "${generated_file}" '      - ./data/postgres:/var/lib/postgresql/data' "the Postgres data bind mount"
-  assert_generated_compose_contains "${generated_file}" '      - ./data/redis:/data' "the Redis data bind mount"
+  assert_generated_compose_contains "${generated_file}" '      - ./data/valkey:/data' "the Valkey data bind mount"
 
   if grep -Eq '^  caddy:[[:space:]]*$' "${generated_file}"; then
     assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- caddy_data:/data[[:space:]]*$' "the Caddy data named-volume mount"
@@ -1282,7 +1282,7 @@ write_local_storage_compose_file() {
       # The data-volume selector (#11418). Bracket expressions keep the regex
       # literal in every awk (gawk, mawk, BSD awk).
       gsub("- [$][{]POSTGRES_DATA_VOLUME:-postgres_data[}]:/var/lib/postgresql/data", "- ./data/postgres:/var/lib/postgresql/data")
-      gsub("- redis_data:/data", "- ./data/redis:/data")
+      gsub("- valkey_data:/data", "- ./data/valkey:/data")
       print
     }
   ' "${COMPOSE_FILE}" > "${tmp}"; then

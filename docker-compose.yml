@@ -1358,7 +1358,7 @@ services:
       - breeze
 
   redis:
-    image: ${REDIS_IMAGE_REF:?Set REDIS_IMAGE_REF to a digest-pinned Redis image ref}
+    image: ${REDIS_IMAGE_REF:?Set REDIS_IMAGE_REF to a digest-pinned Valkey image ref}
     container_name: breeze-redis
     restart: unless-stopped
     command: >
@@ -1367,6 +1367,7 @@ services:
         echo "[redis] REDIS_PASSWORD is empty or the __GENERATE_ME__ placeholder. Set REDIS_PASSWORD in .env to a strong value (openssl rand -hex 32)." >&2;
         exit 1;
       fi;
+      id valkey >/dev/null 2>&1 || { echo "[redis] REDIS_IMAGE_REF must be a Valkey image (valkey/valkey). See UPGRADING.md." >&2; exit 1; };
       umask 077;
       printf "%s\n" "appendonly yes" "maxmemory ${REDIS_MAXMEMORY:-256mb}" "maxmemory-policy noeviction" "maxclients 10000" "requirepass $$password" > /tmp/redis.conf;
       metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
@@ -1376,7 +1377,7 @@ services:
         *[[:space:]]*|*"$$sq"*|*"$$dq"*|*"$$bs"*) echo "[redis] REDIS_METRICS_PASSWORD contains whitespace, a quote or a backslash; the read-only metrics user was not created." >&2 ;;
         *) printf "%s\n" "user breeze-metrics on >$$metrics_password resetkeys resetchannels -@all +ping +info +client|setname +client|getname +slowlog|len +latency|latest +latency|histogram +cluster|info" >> /tmp/redis.conf ;;
       esac;
-      chown root:redis /tmp/redis.conf; chmod 0640 /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf'
+      chown root:valkey /tmp/redis.conf; chmod 0640 /tmp/redis.conf; exec docker-entrypoint.sh valkey-server /tmp/redis.conf'
     environment:
       # Optional. When set, Redis adds the read-only `breeze-metrics` user the
       # monitoring overlay's exporter authenticates with (no key access); when
@@ -1389,13 +1390,15 @@ services:
     secrets:
       - redis_password
     volumes:
-      - redis_data:/data
+      # Valkey cannot read a Redis data volume, so it uses its own. The old
+      # redis_data volume is left in place for a rollback to the previous release.
+      - valkey_data:/data
     healthcheck:
       <<: *healthcheck
       test:
         [
           'CMD-SHELL',
-          'password="$$(cat /run/secrets/redis_password)"; { printf "AUTH %s\r\n" "$$password"; printf "PING\r\n"; } | redis-cli --no-auth-warning | grep -q PONG',
+          'password="$$(cat /run/secrets/redis_password)"; { printf "AUTH %s\r\n" "$$password"; printf "PING\r\n"; } | valkey-cli --no-auth-warning | grep -q PONG',
         ]
       interval: 10s
       timeout: 5s
@@ -1568,7 +1571,7 @@ volumes:
   # Second database slot, used only when POSTGRES_DATA_VOLUME selects it (see
   # the postgres service).
   postgres_data_alt:
-  redis_data:
+  valkey_data:
 
 secrets:
   redis_password:
