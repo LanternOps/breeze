@@ -175,6 +175,30 @@ describe('OrgCombobox', () => {
     render(<OrgCombobox options={orgs} value="org-missing" onSelect={vi.fn()} label="Customer" testId="orphan" />);
     expect(screen.getByTestId('orphan-trigger')).toHaveTextContent('org-missing');
   });
+
+  it('OrgCombobox with onQueryChange reports the typed query and shows the given options unfiltered', () => {
+    // Server mode: the parent fetches matches for the query and passes them in,
+    // so local filtering would hide rows the server deliberately returned.
+    const onQueryChange = vi.fn();
+    render(
+      <OrgCombobox
+        options={orgs}
+        value="org-1"
+        onSelect={vi.fn()}
+        onQueryChange={onQueryChange}
+        label="Customer"
+        testId="srv"
+      />,
+    );
+    fireEvent.click(screen.getByTestId('srv-trigger'));
+    fireEvent.change(screen.getByTestId('srv-search'), { target: { value: 'zen' } });
+
+    expect(onQueryChange).toHaveBeenLastCalledWith('zen');
+    // 'zen' matches only Zenith locally; every given option must still render.
+    for (const o of orgs) {
+      expect(screen.getByTestId(`srv-option-${o.id}`)).toBeInTheDocument();
+    }
+  });
 });
 
 describe('orgComboboxOptions', () => {

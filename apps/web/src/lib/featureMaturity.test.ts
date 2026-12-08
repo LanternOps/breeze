@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 
 vi.mock('../stores/auth', () => ({
@@ -17,8 +17,17 @@ vi.mock('@breeze/shared/featureOwnership', async (importOriginal) => {
   };
 });
 
+// The shipped list may be empty when this runs; asset_circuits stands in for
+// a key a platform administrator can switch on for one partner.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return { ...actual, PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['asset_circuits'] as const) };
+});
+
+import { act } from '@testing-library/react';
 import { fetchWithAuth } from '../stores/auth';
 import { useFeaturesStore } from '../stores/featuresStore';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from './partnerPreviewsCache';
 import {
   isFeatureHiddenForViewer,
   isHrefHidden,
@@ -123,5 +132,81 @@ describe('useFeatureAvailable', () => {
     useFeaturesStore.setState({ loaded: true, configOk: false, previewFeatures: ['asset_circuits'] });
     const { result } = renderHook(() => useFeatureAvailable('asset_circuits'));
     expect(result.current).toEqual({ available: false, settled: true });
+  });
+});
+
+describe('useFeatureAvailable with partner previews', () => {
+  const previewCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/config/preview-features');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setPartnerPreviewsSignedIn(false);
+    resetPartnerPreviewsCache();
+    // /config has answered; only the partner read is under test.
+    useFeaturesStore.setState({
+      loaded: true,
+      configOk: true,
+      serverPreviewFeatures: [],
+      partnerPreviews: [],
+      partnerPreviewsSettled: false,
+      previewFeatures: [],
+    });
+  });
+
+  afterEach(() => {
+    setPartnerPreviewsSignedIn(false);
+  });
+
+  it('useFeatureAvailable for a partner-previewable key stays unsettled until partner previews settle when signed in; other hidden keys settle on /config alone', async () => {
+    let answer!: (value: Response) => void;
+    fetchMock.mockImplementation((url) =>
+      url === '/config/preview-features'
+        ? new Promise<Response>((resolve) => { answer = resolve; })
+        : new Promise(() => {}),
+    );
+    act(() => setPartnerPreviewsSignedIn(true));
+
+    const previewable = renderHook(() => useFeatureAvailable('asset_circuits'));
+    const other = renderHook(() => useFeatureAvailable('c2c_backup'));
+
+    expect(previewable.result.current).toEqual({ available: false, settled: false });
+    expect(other.result.current).toEqual({ available: false, settled: true });
+    expect(previewCalls()).toHaveLength(1);
+
+    await act(async () => {
+      answer({
+        ok: true,
+        status: 200,
+        json: async () => ({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
+      } as unknown as Response);
+    });
+
+    expect(previewable.result.current).toEqual({ available: true, settled: true });
+    expect(other.result.current).toEqual({ available: false, settled: true });
+    expect(previewCalls()).toHaveLength(1);
+  });
+
+  it('useFeatureAvailable never requests /config/preview-features while signed out', () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useFeatureAvailable('asset_circuits'));
+    // Signed out: it behaves as before partner previews existed.
+    expect(result.current).toEqual({ available: false, settled: true });
+    expect(previewCalls()).toHaveLength(0);
+  });
+
+  it('a sign-out while mounted drops a partner preview at once', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      url === '/config/preview-features'
+        ? ({ ok: true, status: 200, json: async () => ({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }) } as unknown as Response)
+        : new Promise<Response>(() => {}),
+    );
+    act(() => setPartnerPreviewsSignedIn(true));
+    const { result } = renderHook(() => useFeatureAvailable('asset_circuits'));
+    await act(async () => {});
+    expect(result.current).toEqual({ available: true, settled: true });
+
+    act(() => setPartnerPreviewsSignedIn(false));
+    expect(result.current).toEqual({ available: false, settled: true });
+    expect(previewCalls()).toHaveLength(1);
   });
 });

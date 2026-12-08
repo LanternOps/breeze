@@ -1,14 +1,22 @@
 // Web side of the feature maturity registry (`@breeze/shared` FEATURE_MATURITY).
 //
 // Beta and GA visibility is compile-time: it never reads /config. A hidden
-// feature is available only when the server lists it in `previewFeatures`
-// (from BREEZE_PREVIEW_FEATURES), and it stays unavailable while /config is
-// loading, after it failed, or when an older API omits the field.
+// feature is available only when it is in the store's `previewFeatures`: the
+// server lists it (BREEZE_PREVIEW_FEATURES, from /config), or a platform
+// administrator switched it on for the signed-in partner (from
+// /config/preview-features). It stays unavailable while /config is loading,
+// after it failed, or when an older API omits the field.
 //
 // UX only. The API answers 404 for a hidden feature's routes; these helpers
 // keep the web from linking to or mounting a surface that would 404.
 import { useEffect } from 'react';
-import { isFeatureAvailable, type FeatureKey, type HiddenFeatureKey } from '@breeze/shared';
+import {
+  PARTNER_PREVIEWABLE_FEATURE_KEYS,
+  isFeatureAvailable,
+  isHiddenFeatureKey,
+  type FeatureKey,
+  type HiddenFeatureKey,
+} from '@breeze/shared';
 import { AI_TOOL_FEATURE, hiddenFeatureForWebPath } from '@breeze/shared/featureOwnership';
 import { useFeaturesStore } from '../stores/featuresStore';
 
@@ -43,19 +51,40 @@ export function usePreviewFeatures(): readonly HiddenFeatureKey[] {
   return useFeaturesStore((s) => s.previewFeatures);
 }
 
+/** True for a hidden key a platform administrator can switch on for one partner (this build's list). */
+export function isWebPartnerPreviewable(key: FeatureKey): key is HiddenFeatureKey {
+  return isHiddenFeatureKey(key) && PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(key);
+}
+
 /**
  * GA and beta: `{ available: true, settled: true }` with no /config read.
- * Hidden: requests /config once; available only when /config answered and lists the key.
+ * Hidden: requests /config once; available only when /config answered and the
+ * key is previewed. For a partner-previewable key while signed in, it also reads
+ * the partner's previews (once per identity) and settles only once that answers.
+ * Signed out, it never requests the partner read.
  */
 export function useFeatureAvailable(key: FeatureKey): { available: boolean; settled: boolean } {
   const hiddenInRegistry = isFeatureHiddenForViewer(key, NONE);
+  const waitsForPartner = isWebPartnerPreviewable(key);
   const previewFeatures = useFeaturesStore((s) => s.previewFeatures);
   const configOk = useFeaturesStore((s) => s.configOk);
   const loaded = useFeaturesStore((s) => s.loaded);
   const load = useFeaturesStore((s) => s.load);
+  const signedIn = useFeaturesStore((s) => s.partnerPreviewsSignedIn);
+  const partnerSettled = useFeaturesStore((s) => s.partnerPreviewsSettled);
+  const loadPartnerPreviews = useFeaturesStore((s) => s.loadPartnerPreviews);
   useEffect(() => {
     if (hiddenInRegistry) void load();
   }, [hiddenInRegistry, load]);
+  // `partnerSettled` is a dependency so a reset (settled back to false) reads
+  // again for the new identity while this component stays mounted.
+  useEffect(() => {
+    if (waitsForPartner && signedIn) void loadPartnerPreviews();
+  }, [waitsForPartner, signedIn, partnerSettled, loadPartnerPreviews]);
   if (!hiddenInRegistry) return { available: true, settled: true };
-  return { available: loaded && configOk && previewFeatures.includes(key as HiddenFeatureKey), settled: loaded };
+  const settled = loaded && (!(waitsForPartner && signedIn) || partnerSettled);
+  return {
+    available: settled && configOk && previewFeatures.includes(key as HiddenFeatureKey),
+    settled,
+  };
 }
