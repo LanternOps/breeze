@@ -87,6 +87,33 @@ describe('BackupHealthDeviceTable — overdue and missed days (#12025)', () => {
   });
 });
 
+describe('BackupHealthDeviceTable — first backup in progress (#13546)', () => {
+  const firstRun = (overrides: Partial<BackupHealthRow> = {}) => makeRow({
+    status: 'in_progress', health: 'warning', recency: 'never', covered: false,
+    lastSuccessAt: null, errorsCount: 0, ...overrides,
+  });
+
+  it('says "First backup in progress" in the status cell and on the health dot', () => {
+    render(<BackupHealthDeviceTable rows={[firstRun()]} />);
+    expect(screen.getByTestId('backup-health-status-breeze:dev-1')).toHaveTextContent('First backup in progress');
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1').title).toBe('First backup in progress');
+  });
+
+  it('keeps the plain labels for a run with faults, a run after an earlier success, and a critical run', () => {
+    render(<BackupHealthDeviceTable rows={[
+      firstRun({ key: 'breeze:faults', errorsCount: 2 }),
+      firstRun({ key: 'breeze:later', recency: 'over_48h', health: 'critical', lastSuccessAt: '2026-09-01T00:00:00.000Z' }),
+      firstRun({ key: 'provider:vendor', source: 'provider', health: 'critical' }),
+    ]} />);
+    for (const key of ['breeze:faults', 'breeze:later', 'provider:vendor']) {
+      expect(screen.getByTestId(`backup-health-status-${key}`)).toHaveTextContent('In process');
+      expect(screen.getByTestId(`backup-health-status-${key}`)).not.toHaveTextContent('First backup');
+    }
+    expect(screen.getByTestId('backup-health-dot-breeze:faults').title).toBe('Needs attention');
+    expect(screen.getByTestId('backup-health-dot-provider:vendor').title).toBe('Critical');
+  });
+});
+
 describe('BackupHealthDeviceTable SaaS workloads', () => {
   it.each([
     ['m365', 'cove', 'm365_mail', 'Microsoft 365 mail'],

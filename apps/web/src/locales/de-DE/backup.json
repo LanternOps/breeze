@@ -1108,6 +1108,7 @@
       "no_backups": "Keine Sicherungen",
       "completed": "Abgeschlossen",
       "overdue": "Keine aktuelle Sicherung",
+      "firstBackupRunning": "Erste Sicherung läuft",
       "completed_with_errors": "Mit Fehlern abgeschlossen",
       "in_progress": "In Bearbeitung",
       "unsuccessful": "Nicht erfolgreich",

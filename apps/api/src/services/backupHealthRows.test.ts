@@ -1,7 +1,7 @@
 // apps/api/src/services/backupHealthRows.test.ts
 import { describe, expect, it } from 'vitest';
 
-import { EXTERNAL_BACKUP_STATUSES, deriveBackupHealth, mapBackupJobStatus, type ExternalBackupStatus } from '@breeze/shared';
+import { EXTERNAL_BACKUP_STATUSES, deriveBackupHealth, isFirstBackupInProgress, mapBackupJobStatus, type ExternalBackupStatus } from '@breeze/shared';
 import { RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema/backup';
 import {
   BACKUP_HISTORY_DAYS,
@@ -280,6 +280,48 @@ describe('toBreezeHealthRow', () => {
     const row = toBreezeHealthRow(breezeLeg({ lastSuccessAt: new Date('2026-09-15T02:30:00.000Z') }), { now: NOW });
     expect(row.lastSuccessAt).toBe('2026-09-15T02:30:00.000Z');
   });
+
+  describe('a first backup still running (#13546)', () => {
+    const firstRun = (o: Partial<BreezeLegRow> = {}) =>
+      breezeLeg({ jobStatus: 'running', lastSuccessAt: null, errorsCount: 0, ...o });
+
+    it('a running first backup with no faults is warning, not critical, and not covered', () => {
+      const row = toBreezeHealthRow(firstRun(), { now: NOW });
+      expect(row).toMatchObject({ status: 'in_progress', health: 'warning', recency: 'never', covered: false });
+      expect(isFirstBackupInProgress(row)).toBe(true);
+    });
+
+    it('a QUEUED first backup (pending, e.g. a catch-up for an offline device) stays critical', () => {
+      // Nothing has started, so "nothing has failed" is not established: a
+      // pending catch-up can sit for 20 hours, every day.
+      const row = toBreezeHealthRow(firstRun({ jobStatus: 'pending' }), { now: NOW });
+      expect(row).toMatchObject({ status: 'in_progress', health: 'critical', recency: 'never', covered: false });
+      expect(isFirstBackupInProgress(row)).toBe(false);
+    });
+
+    it('control: a running first backup with faults stays warning, and is not labelled a first backup', () => {
+      const row = toBreezeHealthRow(firstRun({ errorsCount: 4 }), { now: NOW });
+      expect(row.health).toBe('warning');
+      expect(isFirstBackupInProgress(row)).toBe(false);
+    });
+
+    it('control: a running backup on a device with an old success keeps recency grading', () => {
+      const row = toBreezeHealthRow(firstRun({ lastSuccessAt: '2026-09-12T12:00:00.000Z' }), { now: NOW });
+      expect(row).toMatchObject({ health: 'critical', recency: 'over_48h', covered: false });
+    });
+
+    it('control: a failed first backup stays critical', () => {
+      const row = toBreezeHealthRow(firstRun({ jobStatus: 'failed' }), { now: NOW });
+      expect(row).toMatchObject({ status: 'failed', health: 'critical', covered: false });
+    });
+
+    it('moves the row from the critical bucket to warning without double counting', () => {
+      const summary = foldBackupHealthSummary([toBreezeHealthRow(firstRun(), { now: NOW })]);
+      expect(summary.byHealth).toEqual({ healthy: 0, warning: 1, critical: 0, unknown: 0 });
+      expect(summary.byStatusBucket.in_progress).toBe(1);
+      expect(summary.endpoints).toEqual({ total: 1, covered: 0, uncovered: 1 });
+    });
+  });
 });
 
 describe('toProviderHealthRow', () => {
@@ -341,6 +383,15 @@ describe('toProviderHealthRow', () => {
     // The raw status and timestamps survive — the UI still shows what was last seen.
     expect(row.status).toBe('completed');
     expect(row.lastSuccessAt).toBe('2026-09-15T01:00:00.000Z');
+  });
+
+  it('keeps a never-succeeded vendor in_progress row critical: nothing in Breeze bounds a vendor run (#13546)', () => {
+    const row = toProviderHealthRow(
+      providerLeg({ status: 'in_progress', errorsCount: 0, lastSuccessAt: null }),
+      { now: NOW, labels: 'vendor' },
+    );
+    expect(row).toMatchObject({ health: 'critical', recency: 'never', covered: false });
+    expect(isFirstBackupInProgress(row)).toBe(false);
   });
 
   it('keeps a critical health when the vendor says failed but a fresh restore point exists', () => {
