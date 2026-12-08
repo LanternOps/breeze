@@ -111,11 +111,28 @@ function cmdBuild(argv) {
     out: { type: 'string' },
   });
   need(v, ['report', 'samples', 'idle', 'hardware', 'stack', 'git-sha', 'profile', 'out']);
+  // The breakdown is informational: an unreadable sidecar becomes a note in the
+  // record, not an invalid run. Without --contexts there is nothing to say.
+  let contexts;
+  let contextsNote;
+  if (v.contexts) {
+    if (!existsSync(v.contexts)) {
+      contextsNote = `${v.contexts} was not written (the sampler did not run or died)`;
+    } else {
+      try {
+        contexts = parseContextsCsv(readFile(v.contexts), v.contexts);
+      } catch (e) {
+        if (!(e instanceof InvalidRunError)) throw e;
+        contextsNote = e.message;
+      }
+    }
+  }
   const record = buildKpiRecord({
     report: readJson(v.report),
     samples: parseSamplesCsv(readFile(v.samples), v.samples),
     idle: parseSamplesCsv(readFile(v.idle), v.idle),
-    contexts: v.contexts && existsSync(v.contexts) ? parseContextsCsv(readFile(v.contexts), v.contexts) : undefined,
+    contexts,
+    contextsNote,
     hardware: readJson(v.hardware),
     stack: readJson(v.stack),
     gitSha: v['git-sha'],
@@ -156,7 +173,7 @@ const signed = (n) => `${n >= 0 ? '+' : ''}${fmt(n)}`;
  */
 function contextRows(candidateRec, baselineRec, moves) {
   const cand = candidateRec.kpis?.dbTxByLabel;
-  if (!cand || typeof cand !== 'object') return null;
+  if (!cand || typeof cand !== 'object') return null; // the reason, if any, is in the candidate notes
   if (moves) return moves.map((m) => [m.label, fmt(m.candidate), fmt(m.baseline), signed(m.delta)]);
   return Object.entries(cand).map(([label, rate]) => [label, fmt(rate), 'n/a', 'n/a']);
 }

@@ -61,7 +61,7 @@ SQL
       if (n !~ /^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/) next
       gsub(/,/, ";", l); gsub(/,/, ";", sc)
       printf "%s,%s,%s,%.15g\n", ts, l, sc, n
-    }' <<<"$SCRAPE" >>"$CTX_OUT" || true
+    }' <<<"$SCRAPE" >>"$CTX_OUT" || echo "sample.sh: context counter extraction failed at $NOW (breakdown only)" >&2
   n=$((n + 1))
   if [ -n "$MAX_SAMPLES" ] && [ "$n" -ge "$MAX_SAMPLES" ]; then break; fi
   sleep "$INTERVAL" &

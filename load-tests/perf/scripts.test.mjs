@@ -170,7 +170,15 @@ test('sample.sh writes the per-label context counters next to the samples (#1361
   assert.equal(readFileSync(csv, 'utf8').split('\n')[0], HEADER);
 });
 
-test('sample.sh writes no context rows when the scrape has none or failed (#13611)', () => {
+test('sample.sh writes no context rows when the scrape failed (#13611)', () => {
+  const fx = makeFixture();
+  writeFileSync(fx.scrapeFile, '');
+  const failed = path.join(fx.root, 'failed.csv');
+  assert.equal(run(fx, 'sample.sh', [failed], { MAX_SAMPLES: '1' }).code, 0);
+  assert.equal(readFileSync(path.join(fx.root, 'failed.contexts.csv'), 'utf8').trim(), 'ts,label,scope,count');
+});
+
+test('sample.sh writes no context rows when the scrape has none (#13611)', () => {
   const fx = makeFixture();
   writeFileSync(fx.scrapeFile, SCRAPE.split('\n').filter((l) => !l.startsWith('breeze_db_contexts_total')).join('\n'));
   const csv = path.join(fx.root, 'samples.csv');

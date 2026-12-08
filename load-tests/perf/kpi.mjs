@@ -181,7 +181,7 @@ function contextBreakdown(samples, contexts, start, end, agentMinutes, dbTxPerAg
  * samples/idle: [{ ts: Date, cpuSeconds, xactCommit, wsConnections, elu, lagMax, poolWaiting, scrapeOk }]
  * contexts (optional): per-label counter rows, see contextBreakdown.
  */
-export function buildKpiRecord({ report, samples, idle, contexts, hardware, stack, gitSha, profile, measuredAt, sources }) {
+export function buildKpiRecord({ report, samples, idle, contexts, contextsNote, hardware, stack, gitSha, profile, measuredAt, sources }) {
   if (!report || report.schema !== AGENTSIM_SCHEMA) {
     throw new InvalidRunError(`unsupported agentsim report schema ${JSON.stringify(report?.schema)}; expected ${AGENTSIM_SCHEMA}`);
   }
@@ -227,11 +227,23 @@ export function buildKpiRecord({ report, samples, idle, contexts, hardware, stac
     if (!isFiniteNumber(kpis[name])) throw new InvalidRunError(`gated KPI ${name} is not a finite number: ${kpis[name]}`);
   }
 
-  if (Array.isArray(contexts) && contexts.length) {
-    try {
-      Object.assign(kpis, contextBreakdown(samples, contexts, start, end, agentMinutes, kpis.dbTxPerAgentMin));
-    } catch (e) {
-      if (!(e instanceof InvalidRunError)) throw e;
+  // Informational: when the breakdown cannot be produced, say so in `notes`
+  // (printed by compare) instead of failing the run or leaving it unexplained.
+  const contextNotes = [];
+  if (contextsNote) {
+    contextNotes.push(`dbTxByLabel omitted: ${contextsNote}`);
+  } else if (Array.isArray(contexts)) {
+    if (contexts.length === 0) {
+      contextNotes.push('dbTxByLabel omitted: no per-label counter rows were sampled');
+    } else {
+      try {
+        const breakdown = contextBreakdown(samples, contexts, start, end, agentMinutes, kpis.dbTxPerAgentMin);
+        Object.assign(kpis, breakdown);
+        if (!breakdown.dbTxByLabel) contextNotes.push('dbTxByLabel omitted: no label had a positive rate in the window');
+      } catch (e) {
+        if (!(e instanceof InvalidRunError)) throw e;
+        contextNotes.push(`dbTxByLabel omitted: ${e.message}`);
+      }
     }
   }
 
@@ -250,7 +262,7 @@ export function buildKpiRecord({ report, samples, idle, contexts, hardware, stac
       agentMinutes,
     },
     kpis,
-    notes: non2xxNotes(report),
+    notes: [...non2xxNotes(report), ...contextNotes],
     sources: sources ?? {},
   };
 }

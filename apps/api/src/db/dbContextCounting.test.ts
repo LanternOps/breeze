@@ -5,7 +5,7 @@ vi.mock('drizzle-orm/postgres-js', () => ({ drizzle: () => ({ transaction: m.tra
 vi.mock('postgres', () => ({ default: vi.fn(() => Object.assign(vi.fn(), { options: { parsers: {}, serializers: {} } })) }));
 vi.mock('../services/sentry', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
 import { __resetDbContextCountsForTests, getDbContextCounts } from './dbContextCounts';
-import { withArchivedOrgReadContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction } from './index';
+import { withArchivedOrgReadContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction, runOutsideDbContext } from './index';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const org = { scope: 'organization' as const, orgId: 'org', accessibleOrgIds: ['org'], userId: 'user', label: 'x.org' };
@@ -42,6 +42,29 @@ it('does not count a nested context or a savepoint', async () => {
     await withDbTransaction(async () => 1);
   }, 'outer');
   expect(getDbContextCounts()).toEqual([{ label: 'outer', scope: 'system', count: 1 }]);
+});
+
+it('counts an isolation-level context once when top-level, and not when it is refused nested', async () => {
+  await withDbAccessContext(org, async () => 1, { isolationLevel: 'serializable' });
+  expect(getDbContextCounts()).toEqual([{ label: 'x.org', scope: 'organization', count: 1 }]);
+  __resetDbContextCountsForTests();
+  await withSystemDbAccessContext(async () => {
+    await expect(withDbAccessContext(org, async () => 1, { isolationLevel: 'serializable' })).rejects.toThrow();
+  }, 'outer');
+  expect(getDbContextCounts()).toEqual([{ label: 'outer', scope: 'system', count: 1 }]);
+});
+
+it('counts a context opened outside the held one (its own transaction) and one whose fn throws', async () => {
+  await withSystemDbAccessContext(async () => {
+    await runOutsideDbContext(() => withSystemDbAccessContext(async () => 1, 'escaped'));
+  }, 'outer');
+  expect(getDbContextCounts()).toEqual(expect.arrayContaining([
+    { label: 'outer', scope: 'system', count: 1 },
+    { label: 'escaped', scope: 'system', count: 1 },
+  ]));
+  __resetDbContextCountsForTests();
+  await expect(withSystemDbAccessContext(async () => { throw new Error('boom'); }, 'throws')).rejects.toThrow('boom');
+  expect(getDbContextCounts()).toEqual([{ label: 'throws', scope: 'system', count: 1 }]);
 });
 
 it('counts the archived-org read context', async () => {

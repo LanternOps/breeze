@@ -28,7 +28,7 @@ The API counts each top-level database transaction it opens in `breeze_db_contex
 - **`dbTxByLabel`**: the top 15 labels by rate, transactions per agent-minute, summed across scopes.
 - **`dbTxUnattributedPerAgentMin`**: `dbTxPerAgentMin` minus the sum over **all** labels. It is reported as is, also when negative (more contexts counted than commits seen) or large.
 
-`compare` adds a table to the step summary: when the baseline record has `dbTxByLabel`, the labels that moved most against it; otherwise the candidate's own top labels. Neither field is gated, a baseline without them is not an error, and a counter that went backwards drops the breakdown instead of failing the run. Each record lists only its top 15, so a label outside one list reads as 0 there.
+`compare` adds a table to the step summary: when the baseline record has `dbTxByLabel`, the labels that moved most against it; otherwise the candidate's own top labels. Neither field is gated, a baseline without them is not an error, and when the breakdown cannot be produced (a counter that went backwards, a missing or unreadable sidecar, no rows sampled) the record omits it and says why in `notes` (`dbTxByLabel omitted: ...`) instead of failing the run. "Unattributed" means not counted by the scraped API process: it also holds commits from other containers, migrations and ad-hoc sessions. Each record lists only its top 15, so a label outside one list reads as 0 there.
 
 ## Files
 

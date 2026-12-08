@@ -176,13 +176,47 @@ test('cli build --contexts writes the breakdown; without it the record has none'
   assert.equal('dbTxByLabel' in JSON.parse(readFileSync(path.join(dir2, 'kpi.json'), 'utf8')).kpis, false);
 });
 
-test('cli build exits 2 naming file and line for a malformed contexts CSV', () => {
+test('cli build turns a malformed or missing contexts CSV into a note, not an invalid run', () => {
   const dir = tmp();
   const bad = path.join(dir, 'bad-contexts.csv');
   writeFileSync(bad, 'ts,label,scope,count\n2026-10-13T03:19:00Z,a,system,abc\n');
-  const r = run(buildArgs(dir, { contexts: bad }));
-  assert.equal(r.code, 2);
-  assert.match(r.err, /bad-contexts\.csv.*line 2/s);
+  assert.equal(run(buildArgs(dir, { contexts: bad })).code, 0);
+  let rec = JSON.parse(readFileSync(path.join(dir, 'kpi.json'), 'utf8'));
+  assert.equal('dbTxByLabel' in rec.kpis, false);
+  assert.ok(rec.notes.some((n) => /dbTxByLabel omitted: .*bad-contexts\.csv.*line 2/.test(n)), rec.notes.join('|'));
+
+  const dir2 = tmp();
+  assert.equal(run(buildArgs(dir2, { contexts: path.join(dir2, 'missing.csv') })).code, 0);
+  rec = JSON.parse(readFileSync(path.join(dir2, 'kpi.json'), 'utf8'));
+  assert.ok(rec.notes.some((n) => /dbTxByLabel omitted: .*missing\.csv was not written/.test(n)), rec.notes.join('|'));
+});
+
+test('an empty or backwards context series leaves a note naming why', () => {
+  assert.ok(build({ contexts: [] }).notes.some((n) => /no per-label counter rows/.test(n)));
+  const contexts = readContexts();
+  contexts.filter((c) => c.label === 'a.hot')[60].count = 0;
+  assert.ok(build({ contexts }).notes.some((n) => /dbTxByLabel omitted: .*decreased/.test(n)));
+  assert.deepEqual(build().notes, []);
+});
+
+test('rows outside the sample set, non-finite counts and tiny moves are ignored', () => {
+  const extra = [
+    { ts: new Date('2026-10-13T03:30:03Z'), label: 'ghost', scope: 'system', count: 999999 },
+    { ts: new Date('2026-10-13T03:30:00Z'), label: 'nan', scope: 'system', count: Number.NaN },
+  ];
+  const rec = build({ contexts: [...readContexts(), ...extra] });
+  assert.deepEqual(Object.keys(rec.kpis.dbTxByLabel), ['a.hot', 'b.cold', 'unlabelled']);
+
+  const b = readJson('baseline.json');
+  b.kpis.dbTxByLabel = { x: 1, y: 1 };
+  const c = clone(b);
+  c.kpis.dbTxByLabel = { x: 1.001, y: 3 };
+  assert.deepEqual(compare(b, c).labelMoves.map((m) => m.label), ['y']);
+  const noField = clone(b);
+  delete noField.kpis.dbTxByLabel;
+  assert.equal(compare(b, noField).labelMoves, null);
+  const many = { ...b, kpis: { ...b.kpis, dbTxByLabel: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`m${i}`, i + 1])) } };
+  assert.equal(compare(b, many).labelMoves.length, 10);
 });
 
 test('cli compare prints and appends the breakdown; a baseline without it is fine', () => {
