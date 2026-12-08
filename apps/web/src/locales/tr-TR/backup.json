@@ -1110,6 +1110,7 @@
       "no_backups": "Yedek yok",
       "completed": "Tamamlandı",
       "overdue": "Yakın tarihli yedekleme yok",
+      "firstBackupRunning": "İlk yedekleme sürüyor",
       "completed_with_errors": "Hatalarla tamamlandı",
       "in_progress": "İşleniyor",
       "unsuccessful": "Başarısız",

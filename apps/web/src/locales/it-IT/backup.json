@@ -1110,6 +1110,7 @@
       "no_backups": "Nessun backup",
       "completed": "Completato",
       "overdue": "Nessun backup recente",
+      "firstBackupRunning": "Primo backup in corso",
       "completed_with_errors": "Completato con errori",
       "in_progress": "In corso",
       "unsuccessful": "Non riuscito",
