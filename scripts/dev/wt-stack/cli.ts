@@ -63,7 +63,7 @@ function test(passthrough: string[]): void {
   const worktreePath = process.cwd();
   const d = readDescriptor(worktreePath); // throws clear error if not up
   // #5266 — globalSetup clears the login rate limiter with
-  // `redis-cli -a $REDIS_PASSWORD`; this stack's redis requires auth, so an
+  // `valkey-cli -a $REDIS_PASSWORD`; this stack's redis requires auth, so an
   // absent value makes that clear silently no-op and 429s the one login the
   // whole suite depends on. The stack is already up here, and compose refuses
   // to boot redis without a password, so a miss means a lookup bug — say so

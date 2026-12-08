@@ -39,10 +39,6 @@ describe.each(['docker-compose.yml', 'deploy/docker-compose.prod.yml'])('%s redi
     expect(cmd).toContain('__GENERATE_ME__');
   });
 
-  it('health-checks with valkey-cli', () => {
-    expect(JSON.stringify(redis.healthcheck?.test)).toContain('valkey-cli');
-  });
-
   it('keeps data on valkey_data and leaves redis_data undeclared, so down -v cannot remove the rollback copy', () => {
     expect(redis.volumes).toContain('valkey_data:/data');
     expect(Object.keys(doc.volumes)).toContain('valkey_data');

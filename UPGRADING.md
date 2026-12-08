@@ -11,9 +11,12 @@ If you pin `REDIS_IMAGE_REF`, set it to a reviewed digest of a Valkey 9.x image
 before you deploy. Valkey cannot read a Redis data volume, so it starts empty on
 a new `valkey_data` volume. Let the job queues drain first: queued jobs and
 retries are not carried over. Recurring jobs are registered when the API
-starts, so restart it if your upgrade did not recreate it. The old `redis_data` volume is left in place for
-a rollback. Steps and rollback: [Redis to
-Valkey](apps/docs/src/content/docs/deploy/upgrades.mdx).
+starts, so restart the API and any worker containers if your upgrade did not
+recreate them. The old `redis_data` volume is left in place for a rollback.
+Steps and rollback: [Redis to Valkey](apps/docs/src/content/docs/deploy/upgrades.mdx).
+
+Developers: set `REDIS_IMAGE_REF=valkey/valkey:9-alpine` in your root `.env`,
+or `pnpm dev` and `pnpm wt-stack up` stop at the message above.
 
 ## No action required: v0.109.0 migrations take brief locks on large tables
 

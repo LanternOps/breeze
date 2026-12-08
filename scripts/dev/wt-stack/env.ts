@@ -259,7 +259,7 @@ export function pinWebAuthnForStack(
  *
  * Host-side tooling needs a few of these. `wt-stack test` has to hand
  * `REDIS_PASSWORD` to Playwright, because `e2e-tests/global-setup.ts` clears the
- * per-email login rate limiter with `redis-cli -a $REDIS_PASSWORD` and this
+ * per-email login rate limiter with `valkey-cli -a $REDIS_PASSWORD` and this
  * stack's redis requires auth — without it the DEL is rejected, a stale window
  * survives, and the one login globalSetup gets is answered `429 Too many login
  * attempts`, killing every spec exactly as the forced-MFA wall does.

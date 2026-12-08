@@ -728,9 +728,9 @@ No environment variable changes are required. The old key is immediately invalid
 1. Set or update the Redis password:
 
    ```bash
-   valkey-cli CONFIG SET requirepass "new-redis-password"
+   redis-cli CONFIG SET requirepass "new-redis-password"
    # Make it persistent
-   valkey-cli -a "new-redis-password" CONFIG REWRITE
+   redis-cli -a "new-redis-password" CONFIG REWRITE
    ```
 
 2. Update `REDIS_URL` in your environment:

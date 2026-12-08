@@ -209,7 +209,7 @@ Covers: API server crash, Redis crash, BullMQ worker crash, or frontend crash.
 
    # Check Redis
    systemctl status redis
-   valkey-cli ping
+   redis-cli ping
 
    # Check BullMQ workers
    systemctl status breeze-worker
@@ -239,7 +239,7 @@ journalctl -u breeze-api -n 100 --no-pager
 # Verify database connectivity:
 psql "$DATABASE_URL" -c "SELECT 1;"
 # Verify Redis connectivity:
-valkey-cli -u "$REDIS_URL" ping
+redis-cli -u "$REDIS_URL" ping
 ```
 
 **Redis:**
@@ -247,9 +247,9 @@ valkey-cli -u "$REDIS_URL" ping
 ```bash
 systemctl restart redis
 # Verify data persistence:
-valkey-cli info persistence | grep rdb_last_bgsave_status
+redis-cli info persistence | grep rdb_last_bgsave_status
 # Check memory:
-valkey-cli info memory | grep used_memory_human
+redis-cli info memory | grep used_memory_human
 ```
 
 **BullMQ Workers:**
@@ -600,7 +600,7 @@ Covers: unauthorized access, credential compromise, data exfiltration, compromis
    journalctl -u breeze-api --since "24 hours ago" > /tmp/api-logs.txt
 
    # Redis data (rate limit keys can show attack patterns)
-   valkey-cli -u "$REDIS_URL" --scan --pattern "rl:*" > /tmp/redis-rate-limit-keys.txt
+   redis-cli -u "$REDIS_URL" --scan --pattern "rl:*" > /tmp/redis-rate-limit-keys.txt
    ```
 
 3. **Notify the incident response team** (see [Communication Plan](#10-communication-plan)).

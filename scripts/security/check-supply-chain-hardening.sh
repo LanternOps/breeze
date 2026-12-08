@@ -815,11 +815,11 @@ for compose in docker-compose.yml deploy/docker-compose.prod.yml; do
   reject_grep 'com\.centurylinklabs\.watchtower\.enable[[:space:]]*[:=][[:space:]]*"?(true|1|yes)"?' "$compose" \
     "$compose must not declare Watchtower auto-update opt-in labels (com.centurylinklabs.watchtower.enable=true) on any service"
   reject_grep '--requirepass[[:space:]]+\$\{?REDIS_PASSWORD' "$compose" \
-    "$compose must not expose REDIS_PASSWORD in redis-server command args"
-  reject_grep 'REDISCLI_AUTH' "$compose" \
+    "$compose must not expose REDIS_PASSWORD in valkey-server command args"
+  reject_grep '(REDIS|VALKEY)CLI_AUTH' "$compose" \
     "$compose must not expose Redis auth through healthcheck process environment"
   reject_grep '(redis|valkey)-cli.*([[:space:]]-a[[:space:]]|[[:space:]]--pass([=[:space:]]|$))' "$compose" \
-    "$compose must not expose Redis auth through redis-cli command args"
+    "$compose must not expose Redis auth through valkey-cli command args"
   reject_grep '(redis|valkey)-cli.*REDIS_PASSWORD' "$compose" \
     "$compose must not expose REDIS_PASSWORD in Redis healthcheck args"
   reject_grep 'REDIS_URL:[[:space:]]+redis://:\$\{REDIS_PASSWORD' "$compose" \
@@ -880,7 +880,7 @@ reject_grep 'ENABLE_REGISTRATION:[[:space:]]+\$\{ENABLE_REGISTRATION:-true\}' do
 # read by the UI from /api/v1/config — the build-time PUBLIC_ENABLE_REGISTRATION
 # was removed (#1308), so there is no separate UI flag to guard.
 
-reject_grep 'REDISCLI_AUTH' scripts/prod/deploy.sh \
+reject_grep '(REDIS|VALKEY)CLI_AUTH' scripts/prod/deploy.sh \
   "production deploy script must not expose Redis auth through process environment"
 require_grep 'AUTH %s' scripts/prod/deploy.sh \
   "production deploy script must feed Redis AUTH through stdin"

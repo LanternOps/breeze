@@ -105,7 +105,7 @@ Breeze runs [Valkey](https://valkey.io) 9 instead of Redis. Valkey speaks the sa
 
 1. Let the job queues drain. Queued one-off jobs and pending retries are not carried over.
 2. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of a Valkey 9.x image (`valkey/valkey:9-alpine`). With a Redis image, the container stops with `REDIS_IMAGE_REF must be a Valkey image`.
-3. Take the target release's Compose file and run `docker compose up -d`. Agents reconnect on their own.
+3. Take the target release's Compose file and run `docker compose up -d`. Agents reconnect on their own. In local `./data` storage mode, keep your generated Compose file and change `./data/redis:/data` to `./data/valkey:/data` instead.
    Recurring jobs are registered only when the API starts. A release upgrade recreates the API, so they come back. If you changed only `REDIS_IMAGE_REF`, run `docker compose restart api` (and any worker containers) as well.
 4. Check that Valkey runs as its own user: `docker compose exec redis ps -o user,args` shows `valkey   valkey-server *:6379`.
 
@@ -113,7 +113,7 @@ The new volume starts empty, with the effects listed in [The Valkey data volume]
 
 If Valkey logs `Can't handle RDB format version` and exits, it was pointed at Redis data. Mount `valkey_data` at `/data` as the release's Compose file does.
 
-**Rollback**: redeploy the previous release's Compose file and `REDIS_IMAGE_REF`. Redis starts on `redis_data` with the state it had before the upgrade, so jobs that were queued then can run a second time. To avoid that, remove the `redis_data` volume first, and Redis starts empty.
+**Rollback**: redeploy the previous release's Compose file and `REDIS_IMAGE_REF`. Redis starts on `redis_data` with the state it had before the upgrade, so jobs that were queued then can run a second time. To avoid that, remove the `redis_data` volume first, and Redis starts empty. If the API was not recreated, restart it and any worker containers. Before upgrading again, remove the `valkey_data` volume (or `./data/valkey`) so Valkey does not replay jobs from the first attempt.
 
 ## PostgreSQL 16 to 18
 
@@ -1291,7 +1291,7 @@ No change breaks an install on default settings. If you integrate with the API, 
 - Newly mapped: `ALERT_WORKER_CONCURRENCY`, `ALERT_WORKER_STAGGER_WINDOW_MS` and `AGENT_CONNECTIONS_MAX_PER_DEVICE` (introduced in v0.126.0).
 - Worker split only: `WORKER_NODE_OPTIONS` (`--max-old-space-size=1024`). See [Worker Split](/deploy/worker-split/).
 
-**Redis 8 is the reference version.** `.env.example` now shows `REDIS_IMAGE_REF=redis:8-alpine` and Redis 7 is no longer tested. Your install keeps its current Redis image until you change `REDIS_IMAGE_REF`; the switch is one-way. See [Redis to Valkey](#redis-to-valkey). Unchanged but worth checking: `REDIS_MAXMEMORY` defaults to `256mb` with `noeviction`. If Redis fills up, queue writes fail and API requests can be refused, so larger installs should raise it, for example to `1gb`.
+**Redis 8 is the reference version.** `.env.example` now shows `REDIS_IMAGE_REF=redis:8-alpine` and Redis 7 is no longer tested. Your install keeps its current Redis image until you change `REDIS_IMAGE_REF`; the switch is one-way. Superseded by [Redis to Valkey](#redis-to-valkey). Unchanged but worth checking: `REDIS_MAXMEMORY` defaults to `256mb` with `noeviction`. If Redis fills up, queue writes fail and API requests can be refused, so larger installs should raise it, for example to `1gb`.
 
 See [Environment Variables](/deploy/environment/).
 

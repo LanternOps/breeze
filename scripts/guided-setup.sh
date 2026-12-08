@@ -1204,6 +1204,10 @@ ensure_local_storage_dirs() {
     "${WORK_DIR}/data/api" \
     "${WORK_DIR}/data/postgres" \
     "${WORK_DIR}/data/valkey"
+  # A pre-Valkey release's Compose file still mounts redis_data.
+  if grep -Eq -- '- (redis_data|\./data/redis):/data' "${COMPOSE_FILE}"; then
+    mkdir -p "${WORK_DIR}/data/redis"
+  fi
 
   if grep -q '^  caddy:' "${COMPOSE_FILE}"; then
     mkdir -p \
@@ -1222,13 +1226,14 @@ assert_local_storage_compose_rewrite() {
   assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- binaries:/data/binaries:ro[[:space:]]*$' "the API binaries named-volume mount"
   assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- postgres_data:/var/lib/postgresql/data[[:space:]]*$' "the Postgres named-volume mount"
   assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- [$][{]POSTGRES_DATA_VOLUME' "the Postgres data-volume selector mount"
-  assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- valkey_data:/data[[:space:]]*$' "the Valkey named-volume mount"
+  assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- (valkey|redis)_data:/data[[:space:]]*$' "a Valkey or Redis named-volume mount"
 
   assert_generated_compose_contains "${generated_file}" '      - ./data/binaries:/target' "the binaries init bind mount"
   assert_generated_compose_contains "${generated_file}" '      - ./data/api:/data' "the API data bind mount"
   assert_generated_compose_contains "${generated_file}" '      - ./data/binaries:/data/binaries:ro' "the API binaries bind mount"
   assert_generated_compose_contains "${generated_file}" '      - ./data/postgres:/var/lib/postgresql/data' "the Postgres data bind mount"
-  assert_generated_compose_contains "${generated_file}" '      - ./data/valkey:/data' "the Valkey data bind mount"
+  grep -Eq '^      - \./data/(valkey|redis):/data$' "${generated_file}" \
+    || fail_compose_rewrite "${generated_file}" "Generated local-storage Compose file is missing the Valkey data bind mount; ${COMPOSE_FILE} was left unchanged."
 
   if grep -Eq '^  caddy:[[:space:]]*$' "${generated_file}"; then
     assert_generated_compose_absent_regex "${generated_file}" '^[[:space:]]+- caddy_data:/data[[:space:]]*$' "the Caddy data named-volume mount"
@@ -1283,6 +1288,9 @@ write_local_storage_compose_file() {
       # literal in every awk (gawk, mawk, BSD awk).
       gsub("- [$][{]POSTGRES_DATA_VOLUME:-postgres_data[}]:/var/lib/postgresql/data", "- ./data/postgres:/var/lib/postgresql/data")
       gsub("- valkey_data:/data", "- ./data/valkey:/data")
+      # Compose files from releases before Valkey (the upgrade guide fetches
+      # this script from main).
+      gsub("- redis_data:/data", "- ./data/redis:/data")
       print
     }
   ' "${COMPOSE_FILE}" > "${tmp}"; then
@@ -5096,6 +5104,8 @@ print_upgrade_compose_reminder() {
   log "  https://raw.githubusercontent.com/${repo}/v${target}/docker-compose.yml"
   log "  https://raw.githubusercontent.com/${repo}/v${target}/.env.example"
   log "Release notes: https://github.com/${repo}/releases/tag/v${target}"
+  [[ ! "$(get_env_value REDIS_IMAGE_REF)" =~ ^(docker\.io/)?(library/)?redis[:@] ]] \
+    || warn "REDIS_IMAGE_REF is a Redis image; a Compose file with Valkey stops the redis service. See UPGRADING.md (Valkey replaces Redis)."
 }
 
 # Writes BREEZE_VERSION + the four digests on a staged copy of .env and only

@@ -19,7 +19,8 @@ sed '/^main "\$@"$/d' "${REPO_ROOT}/scripts/guided-setup.sh" > "${FUNCTIONS_FILE
 # Compose file comes from the installed release, so both mount forms must
 # rewrite.
 LEGACY_COMPOSE="${TMP_DIR}/legacy-docker-compose.yml"
-sed 's|- ${POSTGRES_DATA_VOLUME:-postgres_data}:/var/lib/postgresql/data|- postgres_data:/var/lib/postgresql/data|' \
+sed -e 's|- ${POSTGRES_DATA_VOLUME:-postgres_data}:/var/lib/postgresql/data|- postgres_data:/var/lib/postgresql/data|' \
+  -e 's|- valkey_data:/data|- redis_data:/data|' \
   "${REPO_ROOT}/docker-compose.yml" > "${LEGACY_COMPOSE}"
 if ! grep -Fq -- '- postgres_data:/var/lib/postgresql/data' "${LEGACY_COMPOSE}"; then
   printf 'legacy Compose fixture did not get the literal postgres_data mount\n' >&2
@@ -68,6 +69,10 @@ for case_name in local-storage external-proxy-local-storage legacy-local-storage
   generated="${TMP_DIR}/${case_name}/docker-compose.yml"
   if grep -Ev '^[[:space:]]*#' "${generated}" | grep -Eq 'POSTGRES_DATA_VOLUME|postgres_data(_alt)?:'; then
     printf '%s: a named Postgres slot or the selector survived the local-storage rewrite\n' "${case_name}" >&2
+    exit 1
+  fi
+  if [[ "${case_name}" == legacy-* ]] && ! grep -Fq -- '- ./data/redis:/data' "${generated}"; then
+    printf '%s: the pre-Valkey redis_data mount did not rewrite to ./data/redis\n' "${case_name}" >&2
     exit 1
   fi
 done
