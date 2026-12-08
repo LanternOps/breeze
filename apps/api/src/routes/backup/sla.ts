@@ -107,6 +107,21 @@ slaRoutes.get('/configs', requireBackupOwnOrgRead, async (c) => {
     .where(eq(backupSlaConfigs.orgId, orgId))
     .orderBy(desc(backupSlaConfigs.createdAt));
 
+  // A config is org-wide governance and stays readable in full, except its
+  // device targets: a site-restricted reader sees only those inside its sites
+  // (#13578). It cannot write a config covering other sites (the ceiling gate
+  // on POST/PATCH/DELETE), so this narrowed list never round-trips into a save.
+  const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, c.get('permissions') as UserPermissions | undefined);
+  if (allowedDeviceIds) {
+    const allowed = new Set(allowedDeviceIds);
+    return c.json({
+      data: rows.map((row) => ({
+        ...row,
+        targetDevices: (row.targetDevices ?? []).filter((id) => allowed.has(id)),
+      })),
+    });
+  }
+
   return c.json({ data: rows });
 });
 

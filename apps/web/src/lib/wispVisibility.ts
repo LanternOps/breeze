@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchWithAuth } from '../stores/auth';
+import { useJwtClaims } from './authScope';
 
 /**
  * `loading` until GET /orgs/partners/me answers. `off` = the server answered
@@ -13,15 +14,25 @@ export type WispServerState = 'loading' | 'on' | 'off' | 'error';
  * falls back to the chat page only on a real `off`, never on `error`). A
  * missing field on a good answer is `off`.
  *
+ * Wisp is partner-scope only: the /wisp routes and /orgs/partners/me both
+ * refuse an organization or a system token. Such a token reads `off` from its
+ * own scope and asks nothing (#13578), so its pages say Wisp is not available
+ * instead of making a request that always answers 403. Until the access token
+ * has landed the scope is unknown, so the state stays `loading` and nothing is
+ * asked; an undecodable token asks and lets the server decide.
+ *
  * `enabled: false` asks nothing and reads as `off` — for callers that already
- * know Wisp cannot apply (a non-partner token: the route is partner-level and
- * a system session has no partner). Flipping back to true starts at `loading`.
+ * know Wisp cannot apply. Flipping back to true starts at `loading`.
  */
 export function useWispServerState(opts: { enabled?: boolean } = {}): WispServerState {
   const enabled = opts.enabled ?? true;
+  const jwt = useJwtClaims();
+  const scope = jwt.status === 'resolved' ? jwt.claims.scope : undefined;
+  const notPartnerScope = scope === 'organization' || scope === 'system';
+  const ask = enabled && jwt.status === 'resolved' && !notPartnerScope;
   const [state, setState] = useState<WispServerState>('loading');
   useEffect(() => {
-    if (!enabled) {
+    if (!ask) {
       setState('loading');
       return;
     }
@@ -44,8 +55,9 @@ export function useWispServerState(opts: { enabled?: boolean } = {}): WispServer
     return () => {
       live = false;
     };
-  }, [enabled]);
-  return enabled ? state : 'off';
+  }, [ask]);
+  if (!enabled || notPartnerScope) return 'off';
+  return ask ? state : 'loading';
 }
 
 /**

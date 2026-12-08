@@ -255,6 +255,21 @@ describe('OrgAiBudgetSettings — a failed read is never a usable form', () => {
     expect(queryByTestId('org-ai-budget-save')).toBeNull();
     expect(queryByTestId('org-ai-budget-monthly')).toBeNull();
   });
+
+  // #13578 — an organization user without organizations:read gets only the
+  // session timeout; that is no budget to edit, not a budget of all defaults.
+  it('blocks the form when the answer carries no aiBudgets', async () => {
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/orgs/organizations/org-1/effective-settings') {
+        return Promise.resolve(jsonRes({ effective: { security: { sessionTimeout: 45 } } }));
+      }
+      return Promise.resolve(jsonRes({ success: true }));
+    });
+    const { findByTestId, queryByTestId } = renderTab();
+
+    await findByTestId('org-ai-budget-unavailable');
+    expect(queryByTestId('org-ai-budget-save')).toBeNull();
+  });
 });
 
 describe('OrgAiBudgetSettings — save failures are surfaced', () => {

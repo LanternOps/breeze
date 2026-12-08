@@ -186,6 +186,41 @@ describe('sla routes', () => {
     expect((await res.json()).data).toEqual([]);
   });
 
+  // #13578 — a config is org-wide governance and stays readable, but its device
+  // targets name devices in other sites: a site-restricted reader sees only the
+  // targets inside its own sites. (Such a caller cannot write a config that
+  // covers other sites, so a narrowed list never round-trips into a save.)
+  it('narrows SLA config device targets to the allowed sites for a site-restricted reader', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    selectMock
+      .mockReturnValueOnce(chainMock([
+        { id: CONFIG_ID, orgId: ORG_ID, name: 'Tier 1', targetDevices: [DEVICE_ID, OTHER_DEVICE_ID], targetGroups: [GROUP_ID] },
+      ]))
+      .mockReturnValueOnce(chainMock([
+        { id: DEVICE_ID, siteId: SITE_A },
+        { id: OTHER_DEVICE_ID, siteId: SITE_B },
+      ]));
+
+    const res = await app.request('/backup/sla/configs', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    const [row] = (await res.json()).data;
+    expect(row.targetDevices).toEqual([DEVICE_ID]);
+    expect(row.targetGroups).toEqual([GROUP_ID]);
+  });
+
+  it('keeps every SLA config device target for an unrestricted reader', async () => {
+    selectMock.mockReturnValueOnce(chainMock([
+      { id: CONFIG_ID, orgId: ORG_ID, name: 'Tier 1', targetDevices: [DEVICE_ID, OTHER_DEVICE_ID], targetGroups: [] },
+    ]));
+
+    const res = await app.request('/backup/sla/configs', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data[0].targetDevices).toEqual([DEVICE_ID, OTHER_DEVICE_ID]);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
   it('creates an SLA config', async () => {
     insertMock.mockReturnValueOnce(chainMock([{
       id: CONFIG_ID,
