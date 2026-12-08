@@ -93,7 +93,7 @@ func (c *PatchCollector) parseAptOutput(output []byte) []PatchInfo {
 // list ("noble-updates,noble-security") names a security pocket. It mirrors
 // the patching package's helper of the same name.
 func aptPocketsIncludeSecurity(pockets string) bool {
-	for _, p := range strings.Split(pockets, ",") {
+	for p := range strings.SplitSeq(pockets, ",") {
 		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(p)), "-security") {
 			return true
 		}

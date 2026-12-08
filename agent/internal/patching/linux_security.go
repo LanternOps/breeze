@@ -15,7 +15,7 @@ const categorySecurity = "security"
 // published to -security is copied to -updates as well, so any security
 // pocket in the list is enough.
 func aptPocketsIncludeSecurity(pockets string) bool {
-	for _, p := range strings.Split(pockets, ",") {
+	for p := range strings.SplitSeq(pockets, ",") {
 		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(p)), "-security") {
 			return true
 		}
@@ -42,7 +42,7 @@ func parseYumSecurityPackages(output []byte) map[string]bool {
 	names := map[string]bool{}
 	scanner := newPatchScanner(output)
 	for scanner.Scan() {
-		for _, field := range strings.Fields(scanner.Text()) {
+		for field := range strings.FieldsSeq(scanner.Text()) {
 			if name := yumNameFromNEVRA(field); name != "" {
 				names[name] = true
 				break
@@ -58,8 +58,8 @@ func parseYumSecurityPackages(output []byte) map[string]bool {
 func yumNameFromNEVRA(field string) string {
 	rest := ""
 	for _, arch := range yumArchSuffixes {
-		if strings.HasSuffix(field, arch) {
-			rest = strings.TrimSuffix(field, arch)
+		if r, ok := strings.CutSuffix(field, arch); ok {
+			rest = r
 			break
 		}
 	}
