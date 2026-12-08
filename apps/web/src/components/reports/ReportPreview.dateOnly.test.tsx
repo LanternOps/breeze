@@ -15,7 +15,10 @@ describe('ReportPreview raw table: date-only values and headers (#13284)', () =>
     (timezone) => {
       render(<ReportPreview data={dataOf([{ purchaseDate: '2019-04-01' }])} timezone={timezone} />);
       const cell = document.querySelector('tbody td') as HTMLElement;
-      expect(cell.textContent).toMatch(/^(4\/1\/2019|1\/4\/2019|2019-04-01|Apr(il)? 1, 2019|1 Apr(il)? 2019)$/);
+      // Exact calendar date in the formatting locale; a day/month swap or a shift fails.
+      const expected = new Date(Date.UTC(2019, 3, 1)).toLocaleDateString(undefined, { timeZone: 'UTC' });
+      expect(cell.textContent).toBe(expected);
+      expect(cell.textContent).not.toMatch(/:/);
     }
   );
 
