@@ -123,3 +123,25 @@ describe('BackupFailureCategoryBadge cause (#11768)', () => {
   });
 });
 
+
+describe('BackupFailureCategoryBadge skipped', () => {
+  it('shows a neutral Skipped badge with its own explanation instead of the Cancelled copy', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" skipped showHint />);
+
+    const badge = screen.getByTestId('backup-failure-category');
+    expect(badge.textContent).toBe('Skipped');
+    expect(badge.getAttribute('data-category')).toBe('skipped');
+    expect(badge.className).not.toContain('destructive');
+    expect(
+      screen.getByText(/A previous backup of this selection was still running, so this scheduled run was skipped\. Nothing failed\./),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Stopped by a user');
+  });
+
+  it('keeps the plain Cancelled presentation without the skipped flag', () => {
+    render(<BackupFailureCategoryBadge category="cancelled" showHint />);
+
+    expect(screen.getByTestId('backup-failure-category').textContent).toBe('Cancelled');
+    expect(screen.getByText(EN_COPY.cancelled.hint)).toBeTruthy();
+  });
+});
