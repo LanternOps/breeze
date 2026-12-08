@@ -10,7 +10,8 @@ name are unchanged, but the container refuses to start on a Redis image:
 If you pin `REDIS_IMAGE_REF`, set it to a reviewed digest of a Valkey 9.x image
 before you deploy. Valkey cannot read a Redis data volume, so it starts empty on
 a new `valkey_data` volume. Let the job queues drain first: queued jobs and
-retries are not carried over. The old `redis_data` volume is left in place for
+retries are not carried over. Recurring jobs are registered when the API
+starts, so restart it if your upgrade did not recreate it. The old `redis_data` volume is left in place for
 a rollback. Steps and rollback: [Redis to
 Valkey](apps/docs/src/content/docs/deploy/upgrades.mdx).
 

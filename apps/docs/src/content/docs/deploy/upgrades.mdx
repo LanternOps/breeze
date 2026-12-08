@@ -103,9 +103,10 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Breeze runs [Valkey](https://valkey.io) 9 instead of Redis. Valkey speaks the same protocol, so the `REDIS_*` variables, the `redis` service and the `breeze-redis` container keep their names. Valkey cannot read the data files Redis 8 writes, so it starts on a new, empty `valkey_data` volume and leaves `redis_data` untouched. Local `./data` storage mode moves the same way, from `./data/redis` to `./data/valkey`.
 
-1. Let the job queues drain. Queued one-off jobs and pending retries are not carried over. Recurring schedules are registered again when the API starts.
+1. Let the job queues drain. Queued one-off jobs and pending retries are not carried over.
 2. Set `REDIS_IMAGE_REF` in `.env` to a reviewed digest of a Valkey 9.x image (`valkey/valkey:9-alpine`). With a Redis image, the container stops with `REDIS_IMAGE_REF must be a Valkey image`.
 3. Take the target release's Compose file and run `docker compose up -d`. Agents reconnect on their own.
+   Recurring jobs are registered only when the API starts. A release upgrade recreates the API, so they come back. If you changed only `REDIS_IMAGE_REF`, run `docker compose restart api` (and any worker containers) as well.
 4. Check that Valkey runs as its own user: `docker compose exec redis ps -o user,args` shows `valkey   valkey-server *:6379`.
 
 The new volume starts empty, with the effects listed in [The Valkey data volume](/security/backup/#the-valkey_data-volume).
