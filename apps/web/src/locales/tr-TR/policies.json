@@ -238,6 +238,7 @@
         "hypervMethodOffNote": "Denetim noktası yöntemi seçili, ancak sunucu bu kuruluş için yöntemi kapatmış. Ayar korunur ve Hyper-V yedeklemeleri yöntem açılana kadar dışa aktarma yöntemini kullanır.",
         "hypervMethodCheckFailedNote": "Denetim noktası yönteminin kullanılabilir olup olmadığı kontrol edilemedi. Kayıtlı ayar korunur; yeniden denetlemek için bu sayfayı tekrar açın.",
         "hypervConsistencyCheckpointNote": "Denetim noktası yöntemi her zaman önce uygulama tutarlı bir denetim noktası almayı dener.",
+        "hypervConsistencyExportHelp": "Uygulamayla tutarlı, konuğu yedekleme tümleştirme hizmeti (Windows'ta Birim Gölge Kopyası, Linux'ta hv_vss_daemon) aracılığıyla durgun hale getirir ve sanal makineyi belleği olmadan kopyalar. Konuk durgun hale getirilemezse veya sanal makine Kaydedildi ya da Duraklatıldı durumundaysa, yedekleme başka bir moda geçmek yerine nedenini belirterek başarısız olur. Kilitlenme tutarlı, çalışan bir sanal makineyi kopya için kaydeder ve ardından yeniden başlatır.",
         "stagingLocation": "Hazırlama konumu",
         "stagingLocationHelp": "İsteğe bağlı. Hyper-V ana bilgisayarının her VM'nin geçici kopyasını yüklemeden önce tuttuğu yer. Breeze'in yeterli alanı olan yerel bir birim seçmesi için boş bırakın. D:\\BackupStaging gibi yerel bir yol kullanın; ağ yolları desteklenmez. Konumda yeterli alan yoksa yedekleme başka bir yerde hazırlanmak yerine başarısız olur.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",

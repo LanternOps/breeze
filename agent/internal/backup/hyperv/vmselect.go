@@ -130,15 +130,24 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 	if err != nil {
 		return "", nil, err
 	}
+	out, err := step("(" + sel + ").State.ToString()")
+	if err != nil {
+		return id, nil, fmt.Errorf("failed to read VM state: %w", err)
+	}
+	state := lastLine(out)
+	// Crash mode exports a VM that is not running (it saves a Running one
+	// first), so it passes no -CaptureLiveState. Application mode asks for a
+	// data-consistent export of a Running VM and refuses states that cannot
+	// give one (#13218).
 	var plan crashExportPlan
+	var liveState string
 	if consistencyType == "crash" {
-		out, err := step("(" + sel + ").State.ToString()")
-		if err != nil {
-			return id, nil, fmt.Errorf("failed to read VM state: %w", err)
-		}
-		if plan, err = planCrashExport(vmName, lastLine(out)); err != nil {
-			return id, nil, err
-		}
+		plan, err = planCrashExport(vmName, state)
+	} else {
+		liveState, err = planApplicationExport(vmName, state)
+	}
+	if err != nil {
+		return id, nil, err
 	}
 	if plan.save {
 		if ctx.Err() != nil {
@@ -164,8 +173,12 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 		}
 		return id, nil, err
 	}
-	if _, err := run(ctx, sel+" | Export-VM -Path "+psQuote(exportPath), 0); err != nil {
+	if _, err := run(ctx, buildExportCommand(sel, exportPath, liveState), 0); err != nil {
 		left.afterFailedExport = true
+		if liveState == liveStateDataConsistent && ctx.Err() == nil {
+			// No fallback: a refused data-consistent export fails the backup.
+			err = mapDataConsistentExportError(vmName, err)
+		}
 		if ctx.Err() != nil {
 			// The client was killed, not the VMMS job: stop it before the
 			// caller removes the export directory under it.
