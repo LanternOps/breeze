@@ -52,7 +52,7 @@ func (p *AppleSoftwareUpdateProvider) Scan() ([]AvailablePatch, error) {
 // installedMacOSVersion is the running macOS version ("15.7.1"), or "" when
 // sw_vers fails; then no update is marked as a major upgrade.
 func installedMacOSVersion() string {
-	output, err := commandOutputWithTimeout(patchListTimeout, "sw_vers", "-productVersion")
+	output, err := commandOutputWithTimeout(swVersTimeout, "sw_vers", "-productVersion")
 	if err != nil {
 		return ""
 	}

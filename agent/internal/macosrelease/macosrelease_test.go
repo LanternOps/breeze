@@ -22,6 +22,10 @@ func TestIsMajorUpgrade(t *testing.T) {
 		{"Safari", "26.1", "15.7.1", false},
 		{"Command Line Tools for Xcode 26.1", "26.1", "15.7.1", false},
 		{"Security Response macOS 26", "26", "15.7", false},
+		// SYSTEM_VERSION_COMPAT: sw_vers says 10.16 on macOS 11+, so the
+		// installed release is unknown and nothing is marked.
+		{"macOS Sequoia 15.7.2", "15.7.2", "10.16", false},
+		{"macOS Tahoe 26.1", "26.1", "10.16", false},
 	}
 	for _, c := range cases {
 		if got := IsMajorUpgrade(c.title, c.offered, c.installed); got != c.want {

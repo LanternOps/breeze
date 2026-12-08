@@ -36,6 +36,11 @@ func release(version string) (major, minor int, ok bool) {
 // the entry's Version, or the first version in its title when Version is
 // empty. When either version cannot be read the answer is false, so the update
 // keeps the category it had before.
+//
+// An installed version of 10.16 is treated as unknown: with
+// SYSTEM_VERSION_COMPAT set, sw_vers reports 10.16 on macOS 11 and later, so
+// the real release cannot be told and every macOS update (a Sequoia point
+// release included) would otherwise look like a major upgrade.
 func IsMajorUpgrade(title, offeredVersion, installedVersion string) bool {
 	lower := strings.ToLower(strings.TrimSpace(title))
 	if !strings.HasPrefix(lower, "macos") && !strings.HasPrefix(lower, "mac os x") {
@@ -49,7 +54,7 @@ func IsMajorUpgrade(title, offeredVersion, installedVersion string) bool {
 		return false
 	}
 	curMajor, curMinor, ok := release(installedVersion)
-	if !ok {
+	if !ok || (curMajor == 10 && curMinor == 16) {
 		return false
 	}
 	if offMajor != curMajor {

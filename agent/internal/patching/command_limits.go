@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	patchScanTimeout      = 2 * time.Minute
-	patchListTimeout      = 2 * time.Minute
-	patchMutateTimeout    = 30 * time.Minute
+	patchScanTimeout   = 2 * time.Minute
+	patchListTimeout   = 2 * time.Minute
+	patchMutateTimeout = 30 * time.Minute
+	// swVersTimeout bounds `sw_vers -productVersion`, which answers at once.
+	swVersTimeout         = 10 * time.Second
 	patchScannerLimit     = 1024 * 1024
 	patchOutputLimit      = 16 * 1024
 	patchFieldLimit       = 256

@@ -7,8 +7,8 @@ import "github.com/breeze-rmm/agent/internal/macosrelease"
 const categoryFeature = "feature"
 
 // markAppleMajorUpgrades sets the feature category on the entries that offer a
-// newer macOS release than installedVersion, so ring rules and blocks on
-// feature updates apply to them (#13080). The rest keep their category.
+// newer macOS release than installedVersion, so category rules for feature
+// updates apply to them (#13080). The rest keep their category.
 func markAppleMajorUpgrades(patches []AvailablePatch, installedVersion string) {
 	for i := range patches {
 		if macosrelease.IsMajorUpgrade(patches[i].Title, patches[i].Version, installedVersion) {
