@@ -1143,6 +1143,7 @@
       "partner_deploy_key": "Partner-Bereitstellungsschlüssel",
       "partner_entitlement": "Partner-Berechtigung",
       "partner_export": "Partner-Export",
+      "partner_feature_preview": "Vorschaufunktion des Partners",
       "partner_login_branding": "Partner-Anmelde-Branding",
       "partner_sender_identity": "Partner-Absenderidentität",
       "partner_sending_domain": "Partner-Versanddomain",
