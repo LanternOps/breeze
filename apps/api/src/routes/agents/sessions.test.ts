@@ -9,6 +9,8 @@ vi.mock('../../db', () => ({
     select: vi.fn(),
     transaction: vi.fn(),
   },
+  // #13612: the route opens its own short org context (passthrough here).
+  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../../db/schema', () => ({

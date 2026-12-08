@@ -24,6 +24,8 @@ vi.mock('../../db', () => ({
   },
   // Records the deferred work; a test runs it to stand in for the commit.
   runAfterDbContextCommit: vi.fn(),
+  // #13612: the routes open their own short org context (passthrough here).
+  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../../services/remoteToolAlerts/alerts', () => ({
