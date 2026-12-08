@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => {
   const selectQueue: unknown[][] = [];
-  const selectCalls: Array<{ joins: string[] }> = [];
-  function chain(result: unknown[], call: { joins: string[] }) {
+  const selectCalls: Array<{ joins: string[]; where?: unknown }> = [];
+  function chain(result: unknown[], call: { joins: string[]; where?: unknown }) {
     const c: Record<string, unknown> = {
       then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(result).then(res, rej)
     };
-    for (const m of ['from', 'where', 'limit', 'orderBy']) c[m] = () => c;
+    for (const m of ['from', 'limit', 'orderBy']) c[m] = () => c;
+    c.where = (w: unknown) => { call.where = w; return c; };
     c.innerJoin = () => { call.joins.push('inner'); return c; };
     c.leftJoin = () => { call.joins.push('left'); return c; };
     return c;
@@ -18,9 +19,12 @@ const h = vi.hoisted(() => {
     chain,
     enable: vi.fn(),
     disable: vi.fn(),
-    writeRouteAudit: vi.fn()
+    writeRouteAudit: vi.fn(),
+    captureException: vi.fn()
   };
 });
+
+vi.mock('../../services/sentry', () => ({ captureException: h.captureException }));
 
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
@@ -63,6 +67,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 import { Hono } from 'hono';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { previewFeaturesAdminRoutes } from './previewFeatures';
@@ -89,6 +94,8 @@ function buildApp(authToInject: Record<string, unknown> = auth) {
   app.route('/admin', previewFeaturesAdminRoutes);
   return app;
 }
+
+const render = (fragment: unknown) => new PgDialect().sqlToQuery(fragment as never).sql;
 
 const url = (partnerId = PARTNER_B, key = 'asset_circuits') => `/admin/partners/${partnerId}/preview-features/${key}`;
 const json = (method: string, body: unknown) => ({
@@ -143,7 +150,7 @@ describe('GET /admin/preview-features', () => {
     expect(byKey.device_compare).toMatchObject({ partnerPreviewable: false, serverWide: false, partners: [{ id: PARTNER_B, name: 'Bravo IT' }] });
     expect(byKey.remote_multi_monitor).toMatchObject({ partnerPreviewable: false, serverWide: true, partners: [] });
     // One system-context read joined to partners.
-    expect(h.selectCalls).toEqual([{ joins: ['inner'] }]);
+    expect(h.selectCalls.map((call) => call.joins)).toEqual([['inner']]);
     expect(runOutsideDbContext).toHaveBeenCalled();
     expect(withSystemDbAccessContext).toHaveBeenCalled();
   });
@@ -155,6 +162,8 @@ describe('GET /admin/partners/:partnerId/preview-features', () => {
     const res = await buildApp().request(`/admin/partners/${PARTNER_B}/preview-features`);
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Partner not found' });
+    // A deleted partner is looked up as not found.
+    expect(render(h.selectCalls[0]!.where)).toContain('"partners"."deleted_at" is null');
   });
 
   it('GET per partner reports who, when and why for each enabled key', async () => {
@@ -180,7 +189,7 @@ describe('GET /admin/partners/:partnerId/preview-features', () => {
     });
     expect(byKey.remote_multi_monitor).toMatchObject({ serverWide: true, enabled: false });
     // The grants read joins users for who switched it on.
-    expect(h.selectCalls[1]).toEqual({ joins: ['left'] });
+    expect(h.selectCalls[1]!.joins).toEqual(['left']);
   });
 
   it('GET per partner answers enabledBy null when the user who switched it on was deleted', async () => {
@@ -229,11 +238,12 @@ describe('PUT and DELETE /admin/partners/:partnerId/preview-features/:key', () =
     expect(h.enable).not.toHaveBeenCalled();
   });
 
-  it('PUT answers 404 for an unknown partner and writes nothing', async () => {
+  it('PUT answers 404 for an unknown or deleted partner and writes nothing', async () => {
     h.selectQueue.push([]);
     const res = await buildApp().request(url(), json('PUT', { reason: REASON }));
     expect(res.status).toBe(404);
     expect(h.enable).not.toHaveBeenCalled();
+    expect(render(h.selectCalls[0]!.where)).toContain('"partners"."deleted_at" is null');
   });
 
   it('PUT for partner B by an administrator whose session is partner A writes and audits partner B only', async () => {
@@ -306,5 +316,6 @@ describe('PUT and DELETE /admin/partners/:partnerId/preview-features/:key', () =
     expect(res.status).toBe(200);
     expect(h.writeRouteAudit).toHaveBeenCalledTimes(1);
     expect(await res.json()).toMatchObject({ data: null });
+    expect(h.captureException).toHaveBeenCalledTimes(1);
   });
 });

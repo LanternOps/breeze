@@ -215,6 +215,16 @@ describe('partner-previewable keys', () => {
     for (const key of PARTNER_PREVIEWABLE_FEATURE_KEYS) expect(isPartnerPreviewable(key)).toBe(true);
   });
 
+  it('a hidden key that is not listed is not partner-previewable and is never added from a grant', () => {
+    const unlisted = HIDDEN_FEATURE_KEYS.filter((key) => !PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(key));
+    expect(unlisted.length).toBeGreaterThan(0);
+    for (const key of unlisted) {
+      expect(isPartnerPreviewable(key)).toBe(false);
+      // Default previewable list: a stored grant for an unlisted key adds nothing.
+      expect(effectivePreviewKeys([], [key])).toEqual([]);
+    }
+  });
+
   it('effectivePreviewKeys adds granted keys that are hidden and previewable, deduped, in registry order', () => {
     expect(
       effectivePreviewKeys(['c2c_backup'], ['asset_circuits', 'linux_agent', 'nope'], ['asset_circuits']),

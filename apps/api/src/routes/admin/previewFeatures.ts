@@ -18,7 +18,7 @@
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import {
   HIDDEN_FEATURE_KEYS,
   HIDDEN_FEATURE_LABELS,
@@ -39,6 +39,7 @@ import { requireMfa } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { previewedFeatureKeys } from '../../services/featureMaturity';
 import { disablePartnerFeaturePreview, enablePartnerFeaturePreview } from '../../services/partnerFeaturePreviews';
+import { captureException } from '../../services/sentry';
 
 export const previewFeaturesAdminRoutes = new Hono();
 
@@ -52,9 +53,14 @@ function inSystemContext<T>(fn: () => Promise<T>): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, 'previewFeatures.admin'));
 }
 
+/** A partner that is not deleted. A deleted partner answers 404 like an unknown one. */
 async function findPartner(partnerId: string): Promise<{ id: string; name: string } | null> {
   const [row] = await inSystemContext(() =>
-    db.select({ id: partners.id, name: partners.name }).from(partners).where(eq(partners.id, partnerId)).limit(1)
+    db
+      .select({ id: partners.id, name: partners.name })
+      .from(partners)
+      .where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)))
+      .limit(1)
   );
   return row ?? null;
 }
@@ -154,13 +160,15 @@ previewFeaturesAdminRoutes.get(
  * read here is reported and answers `data: null` rather than an error.
  */
 async function readBack(partnerId: string, key: HiddenFeatureKey): Promise<AdminPartnerPreviewRow | null> {
+  let rows: StoredGrant[];
   try {
-    const stored = (await readPartnerGrants(partnerId)).find((row) => row.featureKey === key);
-    return partnerRow(key, new Set<string>(previewedFeatureKeys()), stored);
+    rows = await readPartnerGrants(partnerId);
   } catch (err) {
     console.error(`[previewFeatures] saved, but could not read back ${key} for partner ${partnerId}`, err);
+    captureException(err, undefined, { subsystem: 'previewFeatures' });
     return null;
   }
+  return partnerRow(key, new Set<string>(previewedFeatureKeys()), rows.find((row) => row.featureKey === key));
 }
 
 previewFeaturesAdminRoutes.put(

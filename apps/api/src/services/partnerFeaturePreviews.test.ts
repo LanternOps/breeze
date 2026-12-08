@@ -91,6 +91,7 @@ import {
   partnerPreviewGrants,
   previewKeysForAuth,
   previewKeysForDevice,
+  previewKeysForGrants,
   previewKeysForOrg,
   previewKeysForPartner,
   previewPartnerIdForAuth
@@ -287,6 +288,27 @@ describe('tenant source', () => {
     expect(await previewKeysForDevice('dev-2')).toEqual(['c2c_backup']);
     h.partnerForDevice.mockResolvedValueOnce(null);
     expect(await previewKeysForDevice('dev-3')).toEqual(['c2c_backup']);
+  });
+
+  it('failed partner lookups are reported once a minute per kind, not once per device', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    h.partnerForDevice.mockRejectedValue(new Error('db down'));
+    for (const id of ['dev-a', 'dev-b', 'dev-c']) expect(await previewKeysForDevice(id)).toEqual(['c2c_backup']);
+    expect(captureException).toHaveBeenCalledTimes(1);
+    h.partnerForOrg.mockRejectedValue(new Error('db down'));
+    await previewKeysForOrg('org-a');
+    await previewKeysForOrg('org-b');
+    expect(captureException).toHaveBeenCalledTimes(2);
+  });
+
+  it('previewKeysForGrants answers the server-wide keys plus the given grants, filtered and in registry order', () => {
+    expect(previewKeysForGrants([])).toEqual(['c2c_backup']);
+    expect(previewKeysForGrants([
+      { key: 'remote_multi_monitor', reason: 'r', enabledBy: null, enabledAt: T0 },
+      { key: 'asset_circuits', reason: 'r', enabledBy: null, enabledAt: T0 }
+    ])).toEqual(['c2c_backup', 'asset_circuits']);
   });
 
   it("previewKeysForOrg resolves the organization's partner; a null org or a failed lookup answers the server-wide keys", async () => {

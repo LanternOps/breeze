@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
     },
   },
   resolveAllMlFeatureFlagsForOrg: vi.fn(),
-  previewKeysForAuth: vi.fn(),
+  previewKeysForGrants: vi.fn(),
   partnerPreviewGrants: vi.fn(),
 }));
 
@@ -32,7 +32,7 @@ vi.mock('../services/mlFeatureFlags', () => ({
 }));
 
 vi.mock('../services/partnerFeaturePreviews', () => ({
-  previewKeysForAuth: mocks.previewKeysForAuth,
+  previewKeysForGrants: mocks.previewKeysForGrants,
   // Same rule as the real resolver: partner and organization scope use auth.partnerId; system gets none.
   previewPartnerIdForAuth: vi.fn((auth: { scope: string; partnerId?: string | null }) =>
     auth.scope === 'partner' || auth.scope === 'organization' ? auth.partnerId ?? null : null),
@@ -354,8 +354,8 @@ describe('GET /config/preview-features', () => {
   ];
 
   beforeEach(() => {
-    mocks.previewKeysForAuth.mockReset();
-    mocks.previewKeysForAuth.mockResolvedValue(['asset_circuits', 'device_compare']);
+    mocks.previewKeysForGrants.mockReset();
+    mocks.previewKeysForGrants.mockReturnValue(['asset_circuits', 'device_compare']);
     mocks.partnerPreviewGrants.mockReset();
     mocks.partnerPreviewGrants.mockImplementation(async (partnerId: string) => grantsFor(partnerId));
   });
@@ -377,7 +377,7 @@ describe('GET /config/preview-features', () => {
     (mocks.authRef as any).current = null;
     const res = await request();
     expect(res.status).toBe(401);
-    expect(mocks.previewKeysForAuth).not.toHaveBeenCalled();
+    expect(mocks.previewKeysForGrants).not.toHaveBeenCalled();
     expect(mocks.partnerPreviewGrants).not.toHaveBeenCalled();
   });
 
@@ -388,7 +388,8 @@ describe('GET /config/preview-features', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
 
-    expect(mocks.previewKeysForAuth).toHaveBeenCalledWith(auth);
+    // previewFeatures is computed from the same grants partnerPreviews lists (one read).
+    expect(mocks.previewKeysForGrants).toHaveBeenCalledWith(grantsFor(PARTNER_A));
     expect(mocks.partnerPreviewGrants).toHaveBeenCalledTimes(1);
     expect(mocks.partnerPreviewGrants).toHaveBeenCalledWith(PARTNER_A);
     expect(body).toEqual({
@@ -412,7 +413,7 @@ describe('GET /config/preview-features', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
 
-    expect(mocks.previewKeysForAuth).toHaveBeenCalledWith(auth);
+    expect(mocks.previewKeysForGrants).toHaveBeenCalledWith(grantsFor(PARTNER_B));
     expect(mocks.partnerPreviewGrants).toHaveBeenCalledTimes(1);
     expect(mocks.partnerPreviewGrants).toHaveBeenCalledWith(PARTNER_B);
     expect(mocks.partnerPreviewGrants).not.toHaveBeenCalledWith(ORG_ID);
@@ -420,7 +421,7 @@ describe('GET /config/preview-features', () => {
   });
 
   it('a system session gets the server-wide keys and an empty partnerPreviews', async () => {
-    mocks.previewKeysForAuth.mockResolvedValue(['asset_circuits']);
+    mocks.previewKeysForGrants.mockReturnValue(['asset_circuits']);
     // A partner id on a system session is ignored: scope decides, not the claim.
     const auth = { scope: 'system', partnerId: PARTNER_A, orgId: null, canAccessOrg: () => true };
     (mocks.authRef as any).current = auth;
@@ -428,7 +429,7 @@ describe('GET /config/preview-features', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as any;
 
-    expect(mocks.previewKeysForAuth).toHaveBeenCalledWith(auth);
+    expect(mocks.previewKeysForGrants).toHaveBeenCalledWith([]);
     expect(mocks.partnerPreviewGrants).not.toHaveBeenCalled();
     expect(body).toEqual({ previewFeatures: ['asset_circuits'], partnerPreviews: [] });
   });
@@ -443,14 +444,14 @@ describe('GET /config/preview-features', () => {
   it('GET /config still answers the env-only previewFeatures', async () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
     (mocks.authRef as any).current = { scope: 'partner', partnerId: PARTNER_A, orgId: null, canAccessOrg: () => true };
-    mocks.previewKeysForAuth.mockResolvedValue(['asset_circuits', 'device_compare', 'session_recording']);
+    mocks.previewKeysForGrants.mockReturnValue(['asset_circuits', 'device_compare', 'session_recording']);
     const res = await request('/config');
     expect(res.status).toBe(200);
     const body = await res.json() as any;
 
     expect(body.previewFeatures).toEqual(['asset_circuits']);
     expect(body).not.toHaveProperty('partnerPreviews');
-    expect(mocks.previewKeysForAuth).not.toHaveBeenCalled();
+    expect(mocks.previewKeysForGrants).not.toHaveBeenCalled();
     expect(mocks.partnerPreviewGrants).not.toHaveBeenCalled();
   });
 });

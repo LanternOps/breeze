@@ -11,7 +11,7 @@ import { isPartnerLaneConfigured } from '../services/emailDomains/config';
 import { oemUpdatesFlagOn } from '../services/oemUpdates/flags';
 import { ERROR_CODES, type SessionPreviewFeatures } from '@breeze/shared';
 import { previewedFeatureKeys } from '../services/featureMaturity';
-import { partnerPreviewGrants, previewKeysForAuth, previewPartnerIdForAuth, type PartnerPreviewGrant } from '../services/partnerFeaturePreviews';
+import { partnerPreviewGrants, previewKeysForGrants, previewPartnerIdForAuth, type PartnerPreviewGrant } from '../services/partnerFeaturePreviews';
 
 export const configRoutes = new Hono();
 
@@ -126,10 +126,10 @@ configRoutes.get(
   async (c) => {
     const auth = c.get('auth') as AuthContext;
     const partnerId = previewPartnerIdForAuth(auth);
-    // Neither call throws: a failed read answers the server-wide set and no grants.
-    // In sequence, so the second call reads the per-partner cache the first one filled.
-    const keys = await previewKeysForAuth(auth);
+    // One read: both fields come from the same grants, so they always agree. A failed read
+    // answers no grants (never throws), so previewFeatures is then the server-wide set.
     const grants: readonly PartnerPreviewGrant[] = partnerId ? await partnerPreviewGrants(partnerId) : [];
+    const keys = previewKeysForGrants(grants);
     c.header('Cache-Control', 'private, no-store');
     return c.json({
       previewFeatures: [...keys],

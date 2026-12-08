@@ -162,13 +162,20 @@ export async function partnerPreviewGrants(partnerId: string): Promise<readonly 
   return liveGrants(rows);
 }
 
-/** previewedFeatureKeys() ∪ the partner's live grants, in registry order. Never throws. */
-export async function previewKeysForPartner(partnerId: string | null): Promise<readonly HiddenFeatureKey[]> {
+/**
+ * previewedFeatureKeys() ∪ the given grants, in registry order. For a caller that already holds
+ * a partner's grants and must answer keys consistent with them (one read, one answer).
+ */
+export function previewKeysForGrants(grants: readonly PartnerPreviewGrant[]): readonly HiddenFeatureKey[] {
   const serverWide = previewedFeatureKeys();
-  if (partnerId === null) return serverWide;
-  const grants = await partnerPreviewGrants(partnerId);
   if (grants.length === 0) return serverWide;
   return effectivePreviewKeys(serverWide, grants.map((g) => g.key), PARTNER_PREVIEWABLE_FEATURE_KEYS);
+}
+
+/** previewedFeatureKeys() ∪ the partner's live grants, in registry order. Never throws. */
+export async function previewKeysForPartner(partnerId: string | null): Promise<readonly HiddenFeatureKey[]> {
+  if (partnerId === null) return previewedFeatureKeys();
+  return previewKeysForGrants(await partnerPreviewGrants(partnerId));
 }
 
 type PreviewAuth = Pick<AuthContext, 'scope' | 'partnerId'>;
@@ -197,7 +204,8 @@ async function previewKeysForLookup(
   try {
     partnerId = await lookup(id);
   } catch (err) {
-    if (lookupFailureThrottle.shouldReport(`${kind}:${id}`)) {
+    // Keyed by kind, not id: during an outage every device would otherwise report on its own.
+    if (lookupFailureThrottle.shouldReport(kind)) {
       console.error(`[partnerFeaturePreviews] could not resolve the partner of ${kind} ${id}; using the server-wide set`, err);
       captureException(err, undefined, { subsystem: 'partnerFeaturePreviews' });
     }
