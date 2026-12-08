@@ -11,7 +11,8 @@ import { z } from 'zod';
  *    agent's behaviour before this control existed.
  *  - `allow`: the newest release Windows Update offers is reported and goes
  *    through the ring's normal approval rules (a `feature` category override
- *    with auto-approve installs it automatically).
+ *    with auto-approve installs it automatically). Windows only: a
+ *    non-Microsoft `feature` patch is always manual (isNonWindowsFeatureUpdate).
  *  - `pin`: only the named release passes; the agent also writes the Windows
  *    Update for Business TargetReleaseVersion policy so Windows itself offers
  *    and holds at that release.
@@ -79,8 +80,10 @@ export function isWindowsFeatureUpdateCandidate(patch: {
 
 /**
  * Whether a patch is a feature update from a platform the ring's
- * feature-update policy does not govern — today, a macOS major upgrade
- * (macOS 15 → 26) the agent reports with the `feature` category (#13529).
+ * feature-update policy does not govern: any non-Microsoft patch with the
+ * `feature` category (#13529). In practice that is a macOS major upgrade
+ * (macOS 15 → 26); a Linux or third-party row reported as `feature` is
+ * treated the same.
  *
  * The block / allow / pin policy above and a Feature Updates category rule
  * were designed for Windows. Until rings get a control for other platforms,

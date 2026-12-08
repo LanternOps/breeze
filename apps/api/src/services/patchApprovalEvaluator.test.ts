@@ -2482,7 +2482,7 @@ describe('decidePatchApproval — non-Windows feature updates always need manual
     expect(d).toEqual({ denied: 'awaiting_manual_approval' });
   });
 
-  it('(a) a differently cased category is still caught (the gate reads the canonical category)', () => {
+  it('(a) a differently cased category is still caught (the predicate lowercases, like canonicalizePatchCategory)', () => {
     const d = decidePatchApproval(candidate({ category: 'Feature' }), ring as never, new Set(), featureRule, parseRingAutoApprove({}), NOW);
     expect(d).toEqual({ denied: 'awaiting_manual_approval' });
   });
@@ -2500,6 +2500,31 @@ describe('decidePatchApproval — non-Windows feature updates always need manual
   it('(c) an explicit manual approval still approves it', () => {
     const d = decidePatchApproval(candidate(), ring as never, new Set(['p-mac']), featureRule, ringAuto(), NOW);
     expect(d).toEqual({ approved: 'manual' });
+  });
+
+  it('a deferral window does not turn it into held_by_deferral: it is manual, not merely late', () => {
+    const fresh = candidate({ releaseDate: NOW.toISOString() });
+    const deferredRule = new Map([['feature', { category: 'feature', autoApprove: true, deferralDaysOverride: 7 }]]);
+    expect(decidePatchApproval(fresh, ring as never, new Set(), deferredRule, parseRingAutoApprove({}), NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+    const deferredRing = parseRingAutoApprove({ enabled: true, severities: ['important'], deferralDays: 7 });
+    expect(decidePatchApproval(fresh, ring as never, new Set(), new Map(), deferredRing, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('a third-party feature patch stays manual even with dual consent granted', () => {
+    const tp = candidate({ source: 'third_party', packageId: 'Vendor.App' });
+    const consenting = parseRingAutoApprove({ enabled: true, severities: ['important'], thirdPartyApps: true });
+    const tpRing = { ...ring, sources: ['os', 'third_party'] };
+    expect(decidePatchApproval(tp, tpRing as never, new Set(), featureRule, consenting, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+    expect(decidePatchApproval(tp, tpRing as never, new Set(), new Map(), consenting, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('a feature patch with no source fails closed to manual', () => {
+    const d = decidePatchApproval(candidate({ source: null }), ring as never, new Set(), featureRule, ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
   });
 
   it('an explicit decline still wins', () => {

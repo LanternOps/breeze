@@ -4,7 +4,7 @@
  * Single approval/filtering gate for patch job execution. For each device it
  * resolves the set of pending patches a job is allowed to install, covering:
  *  - manual approvals (partner-wide or ring-scoped)
- *  - non-Windows feature updates (macOS major upgrades): manual only (#13529)
+ *  - non-Microsoft feature updates (e.g. macOS major upgrades): manual only (#13529)
  *  - ring category rules (exact OS category match; terminal on match)
  *  - ring-level auto-approve (enabled + severities + deferral window) — #1317
  *  - policy source filtering ('os' vs 'third_party', ...)
@@ -562,7 +562,7 @@ export function decidePatchApproval(
     return { denied: 'no_ring_resolved' };
   }
 
-  // A feature update from outside Windows — a macOS major upgrade — is never
+  // A non-Microsoft feature update (e.g. a macOS major upgrade) is never
   // auto-approved (#13529). The ring's feature-update policy and a Feature
   // Updates category rule were built for Windows; letting them admit a
   // macOS 15 → 26 upgrade would install it without anyone choosing that. It
