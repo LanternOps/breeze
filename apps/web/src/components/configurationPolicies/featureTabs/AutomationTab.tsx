@@ -172,6 +172,39 @@ const eventTypes = POLICY_AUTOMATION_EVENT_TYPES.map((value) => ({
   value,
   labelKey: eventTypeLabelKeys[value],
 }));
+// The field each action type must carry; mirrors the API's save-time check
+// (normalizeAutomationActions), so a gap here is a 400 there (#13623).
+const requiredActionField: Record<
+  ActionType,
+  { key: keyof Action; labelKey: string }
+> = {
+  run_script: {
+    key: "scriptId",
+    labelKey: "configurationPolicies.featureTabs.automationTab.script",
+  },
+  send_notification: {
+    key: "notificationChannelId",
+    labelKey: "configurationPolicies.featureTabs.automationTab.notificationChannel",
+  },
+  create_alert: {
+    key: "alertMessage",
+    labelKey: "configurationPolicies.featureTabs.automationTab.message",
+  },
+  execute_command: {
+    key: "command",
+    labelKey: "configurationPolicies.featureTabs.automationTab.command",
+  },
+  deploy_software: {
+    key: "catalogId",
+    labelKey: "configurationPolicies.featureTabs.automationTab.software",
+  },
+};
+function isActionIncomplete(action: Action): boolean {
+  const required = requiredActionField[action.type];
+  if (!required) return false;
+  const value = action[required.key];
+  return typeof value !== "string" || value.trim() === "";
+}
 function normalizeItem(item: AutomationItem): AutomationItem {
   if (!Array.isArray(item.actions))
     return { ...item, actions: [...defaultItem.actions] };
@@ -219,6 +252,8 @@ export default function AutomationTab({
     loadItems(effectiveLink),
   );
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+  // Set by a Save that was blocked by an incomplete action (#13623).
+  const [showValidation, setShowValidation] = useState(false);
   // A read-only viewer's body sits in a disabled fieldset, so the expand toggle
   // cannot be pressed: show every automation's details unconditionally (#12469).
   const readOnly = useFeatureReadOnly();
@@ -308,6 +343,15 @@ export default function AutomationTab({
   };
   const handleSave = async () => {
     clearError();
+    const firstInvalid = items.findIndex(
+      (item) => item.actions.length === 0 || item.actions.some(isActionIncomplete),
+    );
+    if (firstInvalid !== -1) {
+      setShowValidation(true);
+      setExpandedIndex(firstInvalid);
+      return;
+    }
+    setShowValidation(false);
     const result = await save(existingLink?.id ?? null, {
       featureType: "automation",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
@@ -859,6 +903,13 @@ export default function AutomationTab({
                                   </p>
                                 </div>
                               )}
+                              {showValidation && isActionIncomplete(action) && (
+                                <p role="alert" className="text-xs text-destructive">
+                                  {t("configurationPolicies.featureTabs.automationTab.actionFieldRequired", {
+                                    field: t(/* i18n-dynamic */ requiredActionField[action.type].labelKey),
+                                  })}
+                                </p>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -871,6 +922,11 @@ export default function AutomationTab({
                           </div>
                         </div>
                       ))}
+                      {showValidation && item.actions.length === 0 && (
+                        <p role="alert" className="text-xs text-destructive">
+                          {t("configurationPolicies.featureTabs.automationTab.actionsRequired")}
+                        </p>
+                      )}
                     </div>
                   </div>
 

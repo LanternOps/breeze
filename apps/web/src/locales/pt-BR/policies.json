@@ -173,6 +173,8 @@
         "selectAChannel": "Selecionar um canal...",
         "selectSoftware": "Selecionar software...",
         "installsTheLatestVersionOfTheSelected": "Instala a versão mais recente do software selecionado; ignora os dispositivos que já a têm.",
+        "actionFieldRequired": "{{field}} é obrigatório",
+        "actionsRequired": "Adicione pelo menos uma ação.",
         "onFailure": "Em caso de falha",
         "untitledAutomation": "Automação sem título",
         "schedule2": "schedule",
