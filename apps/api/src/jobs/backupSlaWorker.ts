@@ -146,6 +146,11 @@ async function loadScheduledBackupCoverageByOrg(orgId: string): Promise<Set<stri
   );
 }
 
+/** `column` still holds `value` (jsonb equality; a SQL NULL matches only NULL). */
+function sameJsonb(column: typeof backupSlaConfigs.targetDevices, value: unknown) {
+  return value == null ? isNull(column) : sql`${column} = ${JSON.stringify(value)}::jsonb`;
+}
+
 export async function checkCompliance(): Promise<{ checked: number; breaches: number }> {
   const configs = await db
     .select()
@@ -269,13 +274,22 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
     }
 
     // Mark the config evaluated so the dashboard can tell "checked, no breach"
-    // from "never checked". Only when at least one device was actually checked.
+    // from "never checked". Only when at least one device was actually checked,
+    // and only if the scope is still the one this pass read: a PATCH that
+    // changed the targets mid-pass cleared the stamp, and the new scope has not
+    // been checked yet. One UPDATE per config per pass.
     if (evaluatedDevices > 0) {
       try {
         await db
           .update(backupSlaConfigs)
           .set({ lastEvaluatedAt: new Date() })
-          .where(eq(backupSlaConfigs.id, config.id));
+          .where(
+            and(
+              eq(backupSlaConfigs.id, config.id),
+              sameJsonb(backupSlaConfigs.targetDevices, config.targetDevices),
+              sameJsonb(backupSlaConfigs.targetGroups, config.targetGroups),
+            ),
+          );
       } catch (err) {
         console.error(
           `[SlaWorker] Failed to stamp last_evaluated_at for SLA ${config.id}:`,
