@@ -1,6 +1,6 @@
 ---
 title: Progressive seeding — a first file backup of any size converges, and is restorable while it runs
-status: DRAFT v1 for maintainer review (Gate A). Not approved, nothing dispatched.
+status: v1 APPROVED by the maintainer 2026-12-08 (direction and the six decisions in section 9); ready for planning
 date: 2026-12-08
 source: issue #13538 (trace in PR #13539), #13541, #13542, #11014
 author: Claude (Fable); constraints map by an Opus subagent; independent design opinion by Codex gpt-6.2-astra xhigh (read-only). Both agreed on the core model.
@@ -216,22 +216,20 @@ and 7 are independent of 2–5.
   provider checksum behaviour on the real destinations, sleep and reboot, and a byte and
   metadata comparison of the final restore against the cutoff.
 
-## 9. Open decisions for the maintainer
+## 9. Decisions (maintainer, 2026-12-08)
 
-1. **Release scope.** Wave 1 is small and safe before the QA pause. Everything else is a
-   feature after the release. Recommended.
-2. **Slice length.** Recommend "stop admitting at 8 h, or earlier at the session low-water
-   mark", so a checkpoint lands at least three times a day.
-3. **Continuation.** Recommend back-to-back slices inside the backup window (default window:
-   always), rather than one slice per schedule occurrence.
-4. **SLA during seeding.** Recommend RPO unmet until `protected`, shown as "seeding" with the
-   overdue alert only after a configurable grace (default 30 days).
-5. **Which backups seed.** Recommend: any first backup of a selection whose inventory exceeds
-   one slice at the measured rate, and any later backup whose delta does (a new 500 GB folder
-   has the same problem).
-6. **Tenant-wide usage metering** across sessions (Codex proposed a second table). Recommend
-   deferring: the existing device and org gates already bound request rate, and a seed runs
-   one session at a time.
+1. **Release scope.** Wave 1 goes in before the QA pause. Every other wave is built after
+   the release.
+2. **Slice length.** A slice stops admitting new files at 8 h, or earlier at the session
+   low-water mark, so a checkpoint lands at least three times a day.
+3. **Continuation.** Slices run back to back inside the backup window (default window:
+   always), not one per schedule occurrence.
+4. **SLA during seeding.** RPO is unmet until `protected`. The device shows "seeding"; the
+   overdue alert fires only after a configurable grace (default 30 days).
+5. **Which backups seed.** Any first backup of a selection whose inventory exceeds one slice
+   at the measured rate, and any later backup whose delta does.
+6. **Tenant-wide usage metering** across sessions is deferred. The existing device and org
+   gates bound request rate, and a seed runs one session at a time.
 
 ## 10. Not verified
 
