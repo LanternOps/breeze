@@ -78,7 +78,8 @@ type ExecuteScriptOnDevicesFailure =
     }
   | {
       // #13482 — the partner trust gate denied a device's command. The denial
-      // rolled back the dispatch transaction, so nothing was written.
+      // rolled back the dispatch transaction: no execution, batch or command
+      // row of the run remains.
       ok: false;
       status: 403;
       code: TrustDenyCode;
