@@ -126,3 +126,13 @@ func TestBuildReportWithNoAgentMinutesHasZeroRates(t *testing.T) {
 		t.Fatalf("round trip: %v %+v", err, back)
 	}
 }
+
+// A stream disabled with --cadence must not be expected by the model.
+func TestExpectedMixIsZeroForDisabledCurrentStreams(t *testing.T) {
+	c := DefaultCadence()
+	c.UnifiPoll, c.CrawlConfig = 0, 0
+	m := ExpectedPerAgentMinute(c, false)
+	if m[RouteUnifi] != 0 || m[RouteCrawlConfig] != 0 {
+		t.Errorf("disabled unifi/crawl-config expected %.4f / %.4f, want 0", m[RouteUnifi], m[RouteCrawlConfig])
+	}
+}

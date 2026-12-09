@@ -417,7 +417,11 @@ func (a *Agent) unifiLoop(ctx context.Context) {
 		}
 		n, ok := a.fetchUnifi(ctx)
 		last = time.Now()
-		idle = ok && n == 0
+		// collector.go: a failed fetch leaves the idle state as it was. The
+		// real loop also honours a Retry-After on the failure; the sim does not.
+		if ok {
+			idle = n == 0
+		}
 		if idle {
 			wait = a.jitter(c.UnifiIdle, 0.25)
 		} else {
