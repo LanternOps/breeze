@@ -174,6 +174,13 @@ describe('snapshotIndexView failure codes and cooldown', () => {
     expect(outcome.shouldRequestHydration).toBe(false);
   });
 
+  it('other retryable codes on a device-local destination keep their retry (#13645 guard against over-widening)', () => {
+    const outcome = snapshotIndexView(input({
+      status: 'failed', error: 'origin_identity_pending: not healed yet', hasRows: false, fileCount: 5, hydratedAt: LONG_AGO, storageIdentity: 'local::/srv/backups',
+    }));
+    expect(outcome.view).toEqual({ state: 'unavailable', failure: 'origin_identity_pending', retryable: true, deviceLocal: true });
+  });
+
   it('a device-local provider_error is not retryable either (#13645)', () => {
     const outcome = snapshotIndexView(input({
       status: 'failed', error: 'provider_error: cannot read manifest', hasRows: false, fileCount: 20000, hydratedAt: LONG_AGO, storageIdentity: 'local::/srv/backups',
