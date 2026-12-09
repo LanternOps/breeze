@@ -11,6 +11,15 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
   isParkedDevice: vi.fn(async (_reader: unknown, deviceId: string) => parkedDeviceIds.has(deviceId)),
 }));
 
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -684,6 +693,55 @@ describe('dispatchScriptToDevice — users-FK probe-and-degrade (#3826)', () => 
     });
     const execValues = vi.mocked(db.insert).mock.results[0]!.value.values.mock.calls[0]![0];
     expect(execValues.parameters).not.toHaveProperty('$actor');
+  });
+});
+
+// #13624 — the delivery-time requester-authority rule, applied before any row.
+describe('dispatchScriptToDevice — requester authority at admission (#13624)', () => {
+  it('refuses a requester the delivery check would cancel for: no execution row, no command', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    vi.mocked(authority.devicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['device-1']));
+
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+      createdBy: 'user-1',
+    });
+
+    expect(r).toEqual({
+      ok: false,
+      code: 'requester_no_authority',
+      error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+    });
+    expect(authority.devicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(db, 'user-1', [device()]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
+  });
+
+  it('asks only about createdBy: a requester-less (automation/system) dispatch is never checked', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
+  });
+
+  it('does not check an id that is not a users row (it is stamped created_by NULL, which delivery skips)', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(false);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      createdBy: 'agent-shaped-id-3',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
   });
 });
 

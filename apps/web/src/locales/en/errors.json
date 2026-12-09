@@ -32,6 +32,7 @@
   "ACCESS_REVIEW_SELF_DECISION": "You can't decide on your own access — another administrator must review this item",
   "NO_UPDATES_PROVIDED": "No changes were provided",
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Partner-wide device groups cannot be used as a target here",
+  "REQUESTER_NO_SCRIPT_AUTHORITY": "Your account has no partner or organization membership that lets it run scripts on this device.",
   "PARTNER_GROUP_READ_ONLY": "This partner-wide device group can't be changed here",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Partner-wide device groups cannot be used in group filters, and their filters cannot reference groups or organizations",
   "FOREIGN_TARGET_DEVICE_IDS": "Some of the targeted devices are outside this organization",

@@ -8,6 +8,8 @@ export const ADMISSION_REASON_CODES = [
   'os_incompatible',
   'device_decommissioned',
   'maintenance_suppressed',
+  // #13624: the requester holds no membership that lets it run scripts on this device.
+  'requester_no_authority',
 ] as const;
 
 /** Reason codes the dispatch step attaches to an `excluded` target (secret delivery, variable/parameter binding, agent capability). */

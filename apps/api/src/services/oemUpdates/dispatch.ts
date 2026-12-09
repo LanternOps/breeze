@@ -109,6 +109,8 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
     case 'backup_helper_update_required':
     // #12321: vendor-update payloads never carry the BitLocker-suspend key.
     case 'bitlocker_suspend_not_allowed':
+    // #13624: only a `script` command is refused for its requester's authority.
+    case 'requester_no_authority':
       // Refusals this type cannot reach. Refuse rather than assume.
       return 'not_applicable';
   }

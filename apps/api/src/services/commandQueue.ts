@@ -121,6 +121,10 @@ import type { AiOriginRef } from '@breeze/shared';
 import { aiOriginAuditActor, aiOriginColumns } from './aiOriginColumns';
 import { createAuditLogAsync } from './auditService';
 import { markRequestAuditWritten } from './auditRequestTracking';
+import {
+  findDevicesOutsideRequesterScriptAuthority,
+  REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+} from './scriptRequesterAuthority';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 import { reportDeviceCommand } from './deviceCommandReports';
 
@@ -1470,6 +1474,7 @@ async function precheckCommandExecution(
       status: devices.status,
       agentId: devices.agentId,
       orgId: devices.orgId,
+      siteId: devices.siteId,
       hostname: devices.hostname,
       watchdogLastSeen: devices.watchdogLastSeen,
       agentEdition: devices.agentEdition,
@@ -1531,6 +1536,16 @@ async function precheckCommandExecution(
       ok: false,
       result: { status: 'failed', error: PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE },
     };
+  }
+
+  // #13624: the executeCommand lane's twin of dispatchDeviceCommand's gate —
+  // a `script` command whose requester the delivery-time check would cancel
+  // for is refused before the row exists (scriptRequesterAuthority.ts).
+  if (type === CommandTypes.SCRIPT && userId) {
+    const outside = await findDevicesOutsideRequesterScriptAuthority(userId, [device]);
+    if (outside.size > 0) {
+      return { ok: false, result: { status: 'failed', error: REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE } };
+    }
   }
 
   try {

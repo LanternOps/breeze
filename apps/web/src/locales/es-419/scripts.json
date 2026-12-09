@@ -704,7 +704,8 @@
         "device_pending_assignment": "El dispositivo está pendiente de asignación a una organización; el script no se puso en cola",
         "maintenance_check_failed": "El servidor no pudo comprobar las ventanas de mantenimiento de este dispositivo; el script no se puso en cola",
         "insert_failed": "El servidor no pudo registrar esta ejecución del script; el script no se puso en cola",
-        "delivery_cancelled_recorded": "El dispositivo ya no es apto para recibir este script; ejecución cancelada"
+        "delivery_cancelled_recorded": "El dispositivo ya no es apto para recibir este script; ejecución cancelada",
+        "requester_no_authority": "Tu cuenta no tiene ninguna membresía de socio u organización que le permita ejecutar scripts en este dispositivo"
       }
     },
     "confirm": {

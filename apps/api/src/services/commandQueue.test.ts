@@ -84,6 +84,12 @@ vi.mock('../db', () => ({
   withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
+// #13624 — the requester-authority rule is covered in
+// scriptRequesterAuthority.test.ts; this file pins only the executeCommand wiring.
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
 vi.mock('./auditService', () => ({
   createAuditLogAsync: vi.fn().mockResolvedValue(undefined),
 }));
@@ -1339,6 +1345,41 @@ describe('command queue service', () => {
       expect(db.insert).not.toHaveBeenCalled();
       expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    // #13624 — the executeCommand lane's twin of dispatchDeviceCommand's gate.
+    it('refuses a script command whose requester holds no authority over the device, before any row', async () => {
+      const authority = await import('./scriptRequesterAuthority');
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              { id: 'dev-online', status: 'online', agentId: 'agent-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1' },
+            ]),
+          }),
+        }),
+      } as any);
+      vi.mocked(authority.findDevicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['dev-online']));
+
+      const result = await executeCommand('dev-online', CommandTypes.SCRIPT, {}, { userId: 'user-1' });
+
+      expect(result).toMatchObject({
+        status: 'failed',
+        error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+        provenance: 'no_row',
+      });
+      expect(authority.findDevicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(
+        'user-1',
+        [expect.objectContaining({ id: 'dev-online', orgId: 'org-1', siteId: 'site-1' })],
+      );
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('does not ask about the requester of a non-script command', async () => {
+      const authority = await import('./scriptRequesterAuthority');
+      setupOnlineDeviceMocks();
+      await executeCommand('dev-online', CommandTypes.PATCH_SCAN, {}, { userId: 'user-1' });
+      expect(authority.findDevicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
     });
 
     it('does NOT fast-fail non-interactive commands when WS is dead', async () => {

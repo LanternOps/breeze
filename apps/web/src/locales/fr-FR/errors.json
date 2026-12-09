@@ -32,6 +32,7 @@
   "ACCESS_REVIEW_SELF_DECISION": "Vous ne pouvez pas statuer sur votre propre accès : un autre administrateur doit examiner cet élément",
   "NO_UPDATES_PROVIDED": "Aucune modification n'a été fournie",
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Les groupes d’appareils à l’échelle du partenaire ne peuvent pas être ciblés ici",
+  "REQUESTER_NO_SCRIPT_AUTHORITY": "Votre compte n’a aucune adhésion à un partenaire ou à une organisation qui lui permette d’exécuter des scripts sur cet appareil.",
   "PARTNER_GROUP_READ_ONLY": "Ce groupe d’appareils à l’échelle du partenaire ne peut pas être modifié ici",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Les groupes d’appareils à l’échelle du partenaire ne peuvent pas être utilisés dans les filtres de groupes, et leurs filtres ne peuvent pas référencer des groupes ou des organisations",
   "FOREIGN_TARGET_DEVICE_IDS": "Certains des appareils sélectionnés n’appartiennent pas à cette organisation",

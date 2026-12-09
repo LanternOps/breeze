@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SQL, Param } from 'drizzle-orm';
 
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -313,6 +322,73 @@ describe('executeScriptOnDevices admission contract', () => {
     });
     expect(dispatchScriptToDevice).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  // #13624 — the delivery-time requester-authority rule, applied at admission.
+  it('refuses the run outright (403, stable code) when the requester has no authority over any requested device', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([script()]) as never)
+      .mockReturnValueOnce(deviceSelect([device('A'), device('B')]) as never);
+    vi.mocked(authority.findDevicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['A', 'B']));
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['A', 'B'], auth, permissions });
+
+    expect(result).toEqual({
+      ok: false,
+      status: 403,
+      code: 'REQUESTER_NO_SCRIPT_AUTHORITY',
+      error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+    });
+    expect(authority.findDevicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(
+      'user-1',
+      [expect.objectContaining({ id: 'A' }), expect.objectContaining({ id: 'B' })],
+    );
+    expect(dispatchScriptToDevice).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('denies only the devices outside the requester\'s authority and dispatches the rest', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([script()]) as never)
+      .mockReturnValueOnce(deviceSelect([device('in'), device('out', { orgId: 'org-b' })]) as never);
+    vi.mocked(authority.findDevicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['out']));
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['in', 'out'], auth, permissions });
+
+    expect(result).toMatchObject({
+      ok: true,
+      admission: {
+        status: 'partially_queued',
+        targets: [
+          { requestedDeviceId: 'in', admission: 'admitted' },
+          { requestedDeviceId: 'out', admission: 'denied', reasonCode: 'requester_no_authority' },
+        ],
+      },
+    });
+    expect(vi.mocked(dispatchScriptToDevice).mock.calls.map(([call]) => call.device.id)).toEqual(['in']);
+  });
+
+  it('checks only devices the caller may address, so an existing denial keeps its own reason', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([script()]) as never)
+      .mockReturnValueOnce(deviceSelect([device('ok'), device('elsewhere', { siteId: 'site-z' })]) as never);
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['ok', 'elsewhere', 'gone'], auth, permissions });
+
+    expect(vi.mocked(authority.findDevicesOutsideRequesterScriptAuthority).mock.calls[0]![1].map((d) => d.id)).toEqual(['ok']);
+    expect(result).toMatchObject({
+      ok: true,
+      admission: {
+        targets: [
+          { requestedDeviceId: 'ok', admission: 'admitted' },
+          { requestedDeviceId: 'elsewhere', admission: 'denied', reasonCode: 'site_access_denied' },
+          { requestedDeviceId: 'gone', admission: 'denied', reasonCode: 'not_found_or_inaccessible' },
+        ],
+      },
+    });
   });
 
   it('maps dispatch refusals without truncating later targets or duplicating rows already owned by dispatch', async () => {
