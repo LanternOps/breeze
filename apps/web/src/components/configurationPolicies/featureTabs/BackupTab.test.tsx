@@ -1605,6 +1605,18 @@ describe('BackupTab', () => {
       await screen.findByTestId('backup-hyperv-method');
       expect((screen.getByTestId('backup-hyperv-consistency') as HTMLSelectElement).disabled).toBe(false);
       expect(screen.queryByTestId('backup-hyperv-consistency-checkpoint-note')).toBeNull();
+      // #13218: the export method says what application-consistent means and
+      // that it fails rather than falling back.
+      const help = screen.getByTestId('backup-hyperv-consistency-export-help');
+      expect(help.textContent).toMatch(/without its memory/);
+      expect(help.textContent).toMatch(/fails/);
+    });
+
+    it('hides the export consistency help with the checkpoint method', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByTestId('backup-hyperv-method');
+      expect(screen.queryByTestId('backup-hyperv-consistency-export-help')).toBeNull();
     });
 
     it('keeps a stored crashConsistentFallback untouched and renders no control for it', async () => {

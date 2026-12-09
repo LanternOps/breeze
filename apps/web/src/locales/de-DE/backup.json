@@ -1052,6 +1052,7 @@
     "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
     "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
     "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
+    "hypervConsistencyExportHelp": "Anwendungskonsistent bringt den Gast über seinen Sicherungs-Integrationsdienst (Volumeschattenkopie unter Windows, hv_vss_daemon unter Linux) in einen konsistenten Ruhezustand und kopiert die VM ohne ihren Arbeitsspeicher. Gelingt das nicht oder ist die VM gespeichert oder angehalten, schlägt die Sicherung mit dem Grund fehl, statt auf ein anderes Verfahren auszuweichen. Absturzkonsistent speichert eine laufende VM für die Kopie und startet sie danach wieder.",
     "hypervExcludeVmsLabel": "VMs ausschließen",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Keine VMs ausgeschlossen.",
