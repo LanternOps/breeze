@@ -162,9 +162,11 @@ export default function ManualAssetModal({
   }, [isEdit, form.siteId, sitesForOrg]);
 
   // Load the selected org's contacts once per org (no server-side search on
-  // this route today — filtered client-side as the operator types).
+  // this route today — filtered client-side as the operator types). Only while
+  // open: DevicesPage keeps this modal mounted, so without the isOpen check
+  // every Devices page load read the org's contacts (#13578).
   useEffect(() => {
-    if (!form.orgId || contactsLoadedForOrg === form.orgId) return;
+    if (!isOpen || !form.orgId || contactsLoadedForOrg === form.orgId) return;
     let cancelled = false;
     (async () => {
       try {
@@ -189,7 +191,7 @@ export default function ManualAssetModal({
     return () => {
       cancelled = true;
     };
-  }, [form.orgId, contactsLoadedForOrg]);
+  }, [isOpen, form.orgId, contactsLoadedForOrg]);
 
   const filteredContacts = useMemo(() => {
     const q = contactQuery.trim().toLowerCase();

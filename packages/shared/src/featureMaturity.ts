@@ -98,6 +98,36 @@ export const DOCS_ONLY_FEATURE_KEYS = [
   'ha_scale_out',
 ] as const satisfies readonly BetaFeatureKey[];
 
+/**
+ * Hidden keys a platform administrator may switch on for one partner (preview features per partner).
+ * A key joins this list only in the PR that makes every check for it resolve the caller's partner;
+ * `apps/api/src/__tests__/partnerPreviewableKeys.contract.test.ts` enforces that. Registry order.
+ */
+export const PARTNER_PREVIEWABLE_FEATURE_KEYS: readonly HiddenFeatureKey[] = Object.freeze(
+  ['asset_circuits'] as HiddenFeatureKey[],
+);
+
+/** True for a hidden key listed in PARTNER_PREVIEWABLE_FEATURE_KEYS. Never true for a non-string. */
+export function isPartnerPreviewable(value: unknown): value is HiddenFeatureKey {
+  return isHiddenFeatureKey(value) && PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(value);
+}
+
+/**
+ * Server-wide keys ∪ granted keys that are hidden and in `previewable`, deduped, in registry order.
+ * A granted string that is not a hidden key, or not in `previewable`, is ignored.
+ */
+export function effectivePreviewKeys(
+  serverWide: readonly HiddenFeatureKey[],
+  granted: Iterable<string>,
+  previewable: readonly HiddenFeatureKey[] = PARTNER_PREVIEWABLE_FEATURE_KEYS,
+): HiddenFeatureKey[] {
+  const on = new Set<string>(serverWide);
+  for (const key of granted) {
+    if (isHiddenFeatureKey(key) && previewable.includes(key)) on.add(key);
+  }
+  return HIDDEN_FEATURE_KEYS.filter((key) => on.has(key));
+}
+
 /** True for registry keys only. Own properties, so prototype names such as 'toString' are not keys. */
 export function isFeatureKey(value: unknown): value is FeatureKey {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(FEATURE_MATURITY, value);

@@ -657,6 +657,7 @@
       "stepUpHint": "Bestätige auf deinem Freigabegerät, um zu senden.",
       "stepUpNeedsDevice": "Richte ein Freigabegerät ein, um als KI-Assistent zu senden, oder nutze „Als ich senden“.",
       "pendingSent": "Freigegeben. Die Antwort erscheint gleich.",
+      "sentAsAi": "Als KI-Assistent gesendet.",
       "hold": {
         "reply_requester_unverified": "Die Identität des Anfragenden ist nicht bestätigt, daher sollte ein Techniker antworten.",
         "reply_sensitive_topic": "Das Ticket erwähnt ein sensibles Thema, daher sollte ein Techniker antworten.",

@@ -213,6 +213,12 @@ describe('stamps for a domain with no DMARC record', () => {
     expect(parseAuthClausesOrNull('mx.example; spf=pass smtp.mailfrom=a@b.example; spf=fail smtp.mailfrom=a@b.example; dmarc=pass header.from=b.example')).toBeNull();
   });
 
+  it('reads one SPF clause per identity (MAIL FROM and HELO), but not two for the same identity', () => {
+    const both = parseAuthClausesOrNull('mx.example; spf=pass smtp.mailfrom=a@b.example; spf=none smtp.helo=mail.c.example; dmarc=pass header.from=b.example; arc=pass');
+    expect(both!.map((c) => [c.method, c.result])).toEqual([['spf', 'pass'], ['spf', 'none'], ['dmarc', 'pass'], ['arc', 'pass']]);
+    expect(parseAuthClausesOrNull('mx.example; spf=none smtp.helo=a.example; spf=pass smtp.helo=b.example; dmarc=pass header.from=b.example')).toBeNull();
+  });
+
   it.each([
     ['(', 'a(b@x.example'], [')', 'a)b@x.example'], ['"', '"a b"@x.example'], [';', 'a;b@x.example'], ['\\', 'a\\b@x.example'],
   ])('refuses stamps when the envelope sender holds %s', (_c, envelope) => {

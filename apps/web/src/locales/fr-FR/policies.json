@@ -173,6 +173,8 @@
         "selectAChannel": "Sélectionne une chaîne...",
         "selectSoftware": "Sélectionner le logiciel...",
         "installsTheLatestVersionOfTheSelected": "Installe la dernière version du logiciel sélectionné ; Ignore les appareils qui l’ont déjà.",
+        "actionFieldRequired": "{{field}} est obligatoire",
+        "actionsRequired": "Ajoutez au moins une action.",
         "onFailure": "Sur l’échec",
         "untitledAutomation": "Automatisation sans titre",
         "schedule2": "Calendrier",
@@ -1396,6 +1398,7 @@
         "hpCmslConsentExplainer": "Les données de garantie HP sont lues sur l'appareil à l'aide de la Client Management Script Library de HP. Cocher cette case accepte la licence HP au nom de ce client, et HP peut collecter des informations techniques depuis l'appareil, y compris son adresse IP. Laissée décochée, les appareils HP conservent l'état de garantie qu'ils possèdent déjà.",
         "hpCmslNoAcceptanceRecordedYet": "Aucune acceptation enregistrée pour l'instant. L'enregistrement avec cette case cochée consigne votre utilisateur et l'heure du serveur.",
         "hpCmslAcceptedByOn": "Accepté par {{user}} le {{date}}",
+        "hpCmslAcceptedOn": "Accepté le {{date}}",
         "hpCmslTermsChangedSaveAgain": "HP a modifié ses conditions de licence depuis cette acceptation. Enregistrez de nouveau pour accepter à nouveau.",
         "hpCmslInheritanceReplacesTheWholeLink": "Cette stratégie remplace entièrement les paramètres de garantie hérités, sans fusion champ par champ. L'enregistrer avec la collecte sur l'appareil désactivée arrête la collecte de garantie HP sur tous les appareils qu'elle atteint."
       },

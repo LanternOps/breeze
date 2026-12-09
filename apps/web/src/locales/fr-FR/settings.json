@@ -8675,7 +8675,13 @@
       }
     },
     "loadError": "Impossible de charger votre offre.",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "previews": {
+      "heading": "Fonctionnalités en aperçu",
+      "description": "Un administrateur de la plateforme a activé ces fonctionnalités pour votre compte avant qu’elles soient terminées.",
+      "unsupported": "Aperçu non pris en charge : il peut ne pas fonctionner et peut changer.",
+      "since": "Depuis le {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Routage des tickets",

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
-import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
@@ -387,7 +386,7 @@ describe('brokered read delivery', () => {
       ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'sessionId', 'token', 'version'],
     );
     expect(session.controlRate).toEqual({
-      perMinute: AGENT_STORAGE_SESSION_RATE_LIMIT,
+      perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
       burst: STORAGE_SESSION_CALL_BURST,
     });
     expect(session.token).toMatch(/^[A-Za-z0-9_-]{43,}$/);

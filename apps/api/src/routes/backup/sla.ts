@@ -10,7 +10,7 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { resolveScopedOrgId } from './helpers';
-import { hasSlaTarget, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
+import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
 import {
   slaConfigCreateSchema,
   slaConfigUpdateSchema,
@@ -166,6 +166,10 @@ slaRoutes.patch(
     if (payload.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = payload.rtoTargetMinutes;
     if (payload.targetDevices !== undefined) updateData.targetDevices = payload.targetDevices;
     if (payload.targetGroups !== undefined) updateData.targetGroups = payload.targetGroups;
+    // A changed scope has not been evaluated yet: read as not measured until the worker re-checks it.
+    if (slaScopeChanged(existing, payload.targetDevices ?? existing.targetDevices, payload.targetGroups ?? existing.targetGroups)) {
+      updateData.lastEvaluatedAt = null;
+    }
     if (payload.alertOnBreach !== undefined) updateData.alertOnBreach = payload.alertOnBreach;
     if (payload.isActive !== undefined) updateData.isActive = payload.isActive;
 
@@ -313,6 +317,7 @@ function emptySlaDashboard() {
     activeConfigs: 0,
     measuredConfigs: 0,
     unscopedConfigs: 0,
+    unevaluatedConfigs: 0,
     compliancePercent: null,
     compliantConfigs: 0,
     activeBreaches: 0,
@@ -364,6 +369,7 @@ slaRoutes.get('/dashboard', requirePermission(PERMISSIONS.ORGS_READ.resource, PE
         id: backupSlaConfigs.id,
         targetDevices: backupSlaConfigs.targetDevices,
         targetGroups: backupSlaConfigs.targetGroups,
+        lastEvaluatedAt: backupSlaConfigs.lastEvaluatedAt,
       })
       .from(backupSlaConfigs)
       .where(and(eq(backupSlaConfigs.orgId, orgId), eq(backupSlaConfigs.isActive, true))),
@@ -418,6 +424,7 @@ slaRoutes.get('/dashboard', requirePermission(PERMISSIONS.ORGS_READ.resource, PE
       activeConfigs: summary.activeConfigs,
       measuredConfigs: summary.measuredConfigs,
       unscopedConfigs: summary.unscopedConfigs,
+      unevaluatedConfigs: summary.unevaluatedConfigs,
       compliancePercent: summary.compliancePercent,
       compliantConfigs: summary.compliantConfigs,
       activeBreaches,

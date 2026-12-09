@@ -148,6 +148,10 @@ export default function TicketComposerZone({
         const heldCode = reviewState ? (sendOutcome?.kind === 'hold' ? sendOutcome.code : reviewState.lastHold) : null;
         const currentText = draftContent[draft.id] ?? draftDisplayText(draft);
         const sendingAsAi = ai.sendingAsAiId === draft.id;
+        // #13580: canSendAsAi is also false once the reply is approved or sent.
+        // The API's approvalStatus survives a reload; the in-page outcome does not.
+        const aiReplySent = reviewState?.approvalStatus === 'sent';
+        const aiReplyApproved = !aiReplySent && (sendOutcome?.kind === 'pending' || reviewState?.approvalStatus === 'approved_pending_send');
         return (
         // At most one `reply` + one `resolution_note` draft can be active at
         // once (ticket_drafts_active_uq) — testids are keyed per kind (not per
@@ -179,9 +183,10 @@ export default function TicketComposerZone({
                 <p className="italic" data-testid="ticket-ai-draft-reply-disclosure">{reviewState.disclosureLine}</p>
               )}
               <p>{t('ticketWorkbench.aiDraft.reviewHint')}</p>
-              {!reviewState.canSendAsAi && <p>{t('ticketWorkbench.aiDraft.notApprover')}</p>}
+              {!reviewState.canSendAsAi && !aiReplyApproved && !aiReplySent && <p>{t('ticketWorkbench.aiDraft.notApprover')}</p>}
               {sendOutcome?.kind === 'confirming' && <p>{t('ticketWorkbench.aiDraft.stepUpHint')}</p>}
-              {sendOutcome?.kind === 'pending' && <p>{t('ticketWorkbench.aiDraft.pendingSent')}</p>}
+              {aiReplyApproved && <p>{t('ticketWorkbench.aiDraft.pendingSent')}</p>}
+              {aiReplySent && <p>{t('ticketWorkbench.aiDraft.sentAsAi')}</p>}
               {sendOutcome?.kind === 'needs_device' && (
                 <p className="text-warning-ink" data-testid="ticket-ai-draft-reply-step-up-needs-device">{t('ticketWorkbench.aiDraft.stepUpNeedsDevice')}</p>
               )}

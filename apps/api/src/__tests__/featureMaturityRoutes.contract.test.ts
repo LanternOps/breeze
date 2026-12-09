@@ -31,7 +31,15 @@
  *        path, so its router serves only that feature): the gate runs before
  *        every authentication middleware, so a caller without credentials gets
  *        the same 404 as a path no router owns while the feature is hidden,
- *        and the normal 401 once it is previewed;
+ *        and the normal 401 once it is previewed for the whole server
+ *        (BREEZE_PREVIEW_FEATURES). A partner-previewable key
+ *        (PARTNER_PREVIEWABLE_FEATURE_KEYS) that is not previewed for the
+ *        whole server answers like a path no router owns to every caller except one
+ *        signed in to a partner it is switched on for (or to one of that
+ *        partner's organizations), who then goes through authentication: no
+ *        credentials, a token that fails verification, and a partner without
+ *        the grant get the same status, body and header names (the check reads
+ *        the token quietly, middleware/quietPreviewIdentity.ts);
  *      - a path inside a router shared with visible functionality: the gate
  *        runs after authentication, because that router answers 401 to a
  *        caller without credentials for every path under its prefix, missing
@@ -49,7 +57,10 @@
  *      handler is never reached; previewed ⇒ the handler runs. Each probe is
  *      repeated without credentials: hidden ⇒ a feature-exclusive route
  *      answers like a path no router owns, a shared-router route like its
- *      missing sibling; previewed ⇒ 401.
+ *      missing sibling; previewed ⇒ 401. For a partner-previewable key, the
+ *      probe also switches it on for the caller's partner only (reaches the
+ *      handler) and for another partner only (answers like a missing route),
+ *      and compares the three refusals above.
  *
  * Fixture tests at the end run the same analysis on tiny apps, proving the
  * `.all()` and duplicate-registration cases are flagged.
@@ -58,7 +69,7 @@
  */
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { HiddenFeatureKey } from '@breeze/shared';
+import { PARTNER_PREVIEWABLE_FEATURE_KEYS, type HiddenFeatureKey } from '@breeze/shared';
 import { HIDDEN_FEATURE_OWNERSHIP, type HiddenFeatureOwnership } from '@breeze/shared/featureOwnership';
 import { authMiddleware } from '../middleware/auth';
 import { agentAuthMiddleware } from '../middleware/agentAuth';
@@ -107,6 +118,21 @@ vi.hoisted(() => {
 const probe = vi.hoisted(() => ({
   ORG_ID: '55555555-5555-4555-8555-555555555555',
   USER_ID: '66666666-6666-4666-8666-666666666666',
+  /** The probe caller's partner (its organization's owning partner). */
+  PARTNER_ID: '88888888-8888-4888-8888-888888888888',
+  /** Some other partner. */
+  OTHER_PARTNER_ID: '99999999-9999-4999-8999-999999999999',
+  /** The only Authorization value the mocked authentication and quiet identity accept. */
+  TOKEN: 'Bearer feature-maturity-probe',
+  /**
+   * A token the quiet identity reads as a member of PARTNER_ID that authentication then refuses
+   * (say, the user was disabled after issue): the grant must not let it skip authentication.
+   */
+  QUIET_ONLY_TOKEN: 'Bearer granted-but-refused-by-authentication',
+  /** Preview keys switched on per partner (the stored grants the resolver would read). */
+  grants: new Map<string, HiddenFeatureKey[]>(),
+  /** Every call into authMiddleware, accepted or not. */
+  authCalls: vi.fn(),
   listCircuitDtos: vi.fn(async () => ({ items: [], nextCursor: null })),
   createCircuit: vi.fn(async (orgId: string, body: Record<string, unknown>) => ({ id: '44444444-4444-4444-8444-444444444444', orgId, ...body })),
   // Backup and Cloud Backup handlers resolve the caller's org first; the probe records that call
@@ -115,9 +141,9 @@ const probe = vi.hoisted(() => ({
   c2cOrgResolved: vi.fn((): string | null => null),
 }));
 
-// Full-access caller for the behavioural probe when the request carries an
-// Authorization header; without one, the real authMiddleware answers (its
-// missing-header 401 touches no database). Only authMiddleware is replaced:
+// Full-access caller for the behavioural probe when the request carries the
+// probe's Authorization header; otherwise the real authMiddleware answers (its
+// missing-header and failed-verification 401s touch no database). Only authMiddleware is replaced:
 // requireScope and requireMfa are the real ones (they read only the auth context
 // set here), and requirePermission is the real one too, with its one database
 // read (getUserPermissions) answered with a full-access grant below. The
@@ -131,12 +157,13 @@ vi.mock('../middleware/auth', async (importOriginal) => {
       c: { req: { header: (name: string) => string | undefined }; set: (key: string, value: unknown) => void },
       next: () => Promise<void>,
     ) => {
-      if (!c.req.header('authorization')) return actual.authMiddleware(c as never, next as never);
+      probe.authCalls();
+      if (c.req.header('authorization') !== probe.TOKEN) return actual.authMiddleware(c as never, next as never);
       c.set('auth', {
         user: { id: probe.USER_ID, email: 'probe@example.com', name: 'Probe', isPlatformAdmin: false },
         token: { sub: probe.USER_ID, scope: 'organization', type: 'access', mfa: true },
         scope: 'organization',
-        partnerId: null,
+        partnerId: probe.PARTNER_ID,
         orgId: probe.ORG_ID,
         accessibleOrgIds: [probe.ORG_ID],
         orgCondition: () => undefined,
@@ -156,6 +183,27 @@ vi.mock('../services/permissions', async (importOriginal) => ({
     scope: 'organization',
   })),
 }));
+// The quiet token read on a feature-exclusive router: the probe token is a member of
+// probe.PARTNER_ID; anything else (no header, a token that fails verification) is nobody.
+// Its own verification is pinned by middleware/quietPreviewIdentity.test.ts.
+vi.mock('../middleware/quietPreviewIdentity', () => ({
+  quietPreviewPartnerId: vi.fn(async (c: { req: { header: (name: string) => string | undefined } }) =>
+    c.req.header('authorization') === probe.TOKEN || c.req.header('authorization') === probe.QUIET_ONLY_TOKEN
+      ? probe.PARTNER_ID
+      : null),
+}));
+// The resolver without its database read: server-wide keys ∪ the partner's grants, filtered by
+// the real PARTNER_PREVIEWABLE_FEATURE_KEYS. previewPartnerIdForAuth stays the real one.
+vi.mock('../services/partnerFeaturePreviews', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/partnerFeaturePreviews')>();
+  const { previewedFeatureKeys } = await import('../services/featureMaturity');
+  const { effectivePreviewKeys } = await import('@breeze/shared');
+  return {
+    ...actual,
+    previewKeysForPartner: vi.fn(async (partnerId: string | null) =>
+      effectivePreviewKeys(previewedFeatureKeys(), partnerId === null ? [] : probe.grants.get(partnerId) ?? [])),
+  };
+});
 vi.mock('../services/circuits', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listCircuitDtos: probe.listCircuitDtos,
@@ -486,13 +534,24 @@ const PROBES: Partial<Record<HiddenFeatureKey, { read: ProbeRequest; write: Prob
 /** A path no router owns: what a caller without credentials gets for an unknown address. */
 const UNMOUNTED_PATH = '/api/v1/__no_such_route__/probe';
 
+interface ProbeResponse {
+  status: number;
+  body: unknown;
+  /** Response header names, sorted. */
+  headerNames: string[];
+}
+
+/** An Authorization header that fails verification. */
+const BAD_TOKEN = 'Bearer not-a-valid-token';
+
 async function send(
   request: Pick<ProbeRequest, 'method' | 'path' | 'body'>,
   path = request.path,
-  { signedIn = true }: { signedIn?: boolean } = {},
-): Promise<{ status: number; body: unknown }> {
+  { signedIn = true, authorization }: { signedIn?: boolean; authorization?: string } = {},
+): Promise<ProbeResponse> {
   const headers: Record<string, string> = {};
-  if (signedIn) headers.authorization = 'Bearer feature-maturity-probe';
+  if (authorization !== undefined) headers.authorization = authorization;
+  else if (signedIn) headers.authorization = probe.TOKEN;
   if (request.body !== undefined) headers['content-type'] = 'application/json';
   const response = await app.request(path, {
     method: request.method,
@@ -506,22 +565,28 @@ async function send(
   } catch {
     // Non-JSON body: compared as text.
   }
-  return { status: response.status, body };
+  return { status: response.status, body, headerNames: [...response.headers.keys()].sort() };
 }
 
-/** The response with an echoed request path (the not-found body's `path`) written as a placeholder. */
-function withoutPath(response: { status: number; body: unknown }, path: string) {
+/** Status and body, with an echoed request path (the not-found body's `path`) written as a placeholder. */
+function withoutPath(response: ProbeResponse, path: string): { status: number; body: unknown } {
   const { body } = response;
   if (body && typeof body === 'object' && (body as { path?: unknown }).path === path) {
     return { status: response.status, body: { ...body, path: '<request path>' } };
   }
-  return response;
+  return { status: response.status, body };
+}
+
+/** Status, body (path aside) and header names: everything a caller can compare. */
+function observable(response: ProbeResponse, path: string) {
+  return { ...withoutPath(response, path), headerNames: response.headerNames };
 }
 
 describe('feature maturity route behaviour', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
+    probe.grants.clear();
   });
 
   it('registers the same not-found handler as index.ts', () => {
@@ -597,6 +662,91 @@ describe('feature maturity route behaviour', () => {
     const missing = await send(request, request.missing);
     expect(withoutPath(previewed, request.path)).not.toEqual(withoutPath(missing, request.missing));
     expect(request.reached(), `${request.method} ${request.path} answered ${previewed.status} without reaching its handler`).toBe(true);
+  });
+
+  // Preview features per partner: the key is off for the whole server and on for one partner.
+  const partnerCases = cases.filter(({ key }) => PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(key));
+
+  it('asset_circuits is partner-previewable and keeps its probes (meta)', () => {
+    expect(PARTNER_PREVIEWABLE_FEATURE_KEYS).toContain('asset_circuits');
+    expect(partnerCases.map(({ key, request }) => `${key} ${request.method} ${request.path}`)).toEqual(
+      expect.arrayContaining(['asset_circuits GET /api/v1/circuits', 'asset_circuits POST /api/v1/circuits']),
+    );
+  });
+
+  it.each(partnerCases)('$key: $request.method $request.path granted to the caller\'s partner only: reaches its handler', async ({ key, request }) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    probe.grants.set(probe.PARTNER_ID, [key]);
+    const granted = await send(request);
+    const missing = await send(request, request.missing);
+    expect(withoutPath(granted, request.path)).not.toEqual(withoutPath(missing, request.missing));
+    expect(request.reached(), `${request.method} ${request.path} answered ${granted.status} without reaching its handler`).toBe(true);
+  });
+
+  it.each(partnerCases)('$key: $request.method $request.path granted to the caller\'s partner: authentication still decides', async ({ key, request }) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    probe.grants.set(probe.PARTNER_ID, [key]);
+    const refused = await send(request, request.path, { authorization: probe.QUIET_ONLY_TOKEN });
+    expect(refused.status).toBe(401);
+    expect(probe.authCalls).toHaveBeenCalled();
+    expect(request.reached(), 'the route handler ran for a token authentication refused').toBe(false);
+  });
+
+  it.each(partnerCases)('$key: $request.method $request.path granted to another partner only: answers like a missing route', async ({ key, request }) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    probe.grants.set(probe.OTHER_PARTNER_ID, [key]);
+    const refused = await send(request);
+    const missing = await send(request, request.missing);
+    expect(missing.status).toBe(404);
+    expect(withoutPath(refused, request.path)).toEqual(withoutPath(missing, request.missing));
+    expect(request.reached(), 'the route handler ran for a partner without the grant').toBe(false);
+  });
+
+  it.each(partnerCases)(
+    '$key: $request.method $request.path granted to a partner: no credentials and a token that fails verification answer like a path no router owns (feature-only router) or like the missing sibling (shared router)',
+    async ({ key, request }) => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      probe.grants.set(probe.OTHER_PARTNER_ID, [key]);
+      const exclusive = inExclusiveGroup(HIDDEN_FEATURE_OWNERSHIP[key], request.path, mountPaths);
+      const reference = exclusive ? UNMOUNTED_PATH : request.missing;
+      for (const authorization of [undefined, BAD_TOKEN]) {
+        const label = authorization ?? 'no credentials';
+        const refused = await send(request, request.path, { signedIn: false, authorization });
+        const missing = await send(request, reference, { signedIn: false, authorization });
+        expect(refused.status, label).toBe(exclusive ? 404 : 401);
+        expect(observable(refused, request.path), label).toEqual(observable(missing, reference));
+      }
+      expect(request.reached(), 'the route handler ran for a caller without valid credentials').toBe(false);
+    },
+  );
+
+  it.each(partnerCases)('$key: $request.method $request.path the three refusals carry identical status, body and header names', async ({ key, request }) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    probe.grants.set(probe.OTHER_PARTNER_ID, [key]);
+    const exclusive = inExclusiveGroup(HIDDEN_FEATURE_OWNERSHIP[key], request.path, mountPaths);
+    const noCredentials = await send(request, request.path, { signedIn: false });
+    const badToken = await send(request, request.path, { authorization: BAD_TOKEN });
+    const ungranted = await send(request);
+    if (exclusive) {
+      // Before authentication: indistinguishable from each other and from an address no router owns.
+      const unmounted = await send(request, UNMOUNTED_PATH, { signedIn: false });
+      expect(observable(noCredentials, request.path)).toEqual(observable(unmounted, UNMOUNTED_PATH));
+      expect(observable(badToken, request.path)).toEqual(observable(noCredentials, request.path));
+      expect(observable(ungranted, request.path)).toEqual(observable(noCredentials, request.path));
+      // The check refused all three before authentication ran.
+      expect(probe.authCalls).not.toHaveBeenCalled();
+    } else {
+      // After authentication: each refusal matches the missing sibling for the same caller.
+      const refusals: Array<[ProbeResponse, { signedIn?: boolean; authorization?: string }]> = [
+        [noCredentials, { signedIn: false }],
+        [badToken, { authorization: BAD_TOKEN }],
+        [ungranted, {}],
+      ];
+      for (const [response, options] of refusals) {
+        expect(observable(response, request.path)).toEqual(observable(await send(request, request.missing, options), request.missing));
+      }
+    }
+    expect(request.reached(), 'the route handler ran for a refused caller').toBe(false);
   });
 });
 

@@ -255,12 +255,14 @@ const admitted = (deviceIds: string[]) => ({
   runAs: 'system',
   ignoredParameters: [],
   auditOrgId: ORG_ID,
+  deviceOrgIds: Object.fromEntries(deviceIds.map((id) => [id, ORG_ID])) as Record<string, string>,
 });
 
 const resolvedOk = (deviceIds: string[], warnings: string[] = []) => ({
   ok: true,
   deviceIds,
   warnings,
+  resolvedDeviceOrgIds: Object.fromEntries(deviceIds.map((id) => [id, ORG_ID])) as Record<string, string>,
   resolvedGroups: [{ id: G1, orgId: ORG_ID, memberCount: deviceIds.length, refused: false }],
 });
 
@@ -538,6 +540,7 @@ describe('POST /scripts/:id/execute — partner groups (#13193)', () => {
     ok: true,
     deviceIds: [D1, D2, D3],
     warnings: [],
+    resolvedDeviceOrgIds: { [D1]: ORG_ID, [D2]: ORG_ID, [D3]: ORG_ID_2 } as Record<string, string>,
     resolvedGroups: [
       { id: G1, orgId: ORG_ID, memberCount: 2, refused: false },
       { id: PG, orgId: null, memberCount: 2, refused: false },
@@ -644,7 +647,7 @@ describe('POST /scripts/:id/execute — partner groups (#13193)', () => {
     expect(executeStatus).toEqual([[ORG_ID, 'partially_queued'], [ORG_ID_2, 'queued']]);
   });
 
-  it('a partner-owned script: an organization none of whose devices was admitted gets its group-target row and no script.execute row', async () => {
+  it('a partner-owned script: an organization none of whose devices was admitted gets its group-target row and its own script.execute row', async () => {
     resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
     const result = admittedTwoOrgs();
     result.script = { id: SCRIPT_ID_1, name: 'Script One', orgId: null } as never;
@@ -663,7 +666,7 @@ describe('POST /scripts/:id/execute — partner groups (#13193)', () => {
       row.orgId,
       (row.details?.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId),
       row.details?.admissionStatus,
-    ])).toEqual([[ORG_ID, [D1, D2], 'queued']]);
+    ])).toEqual([[ORG_ID, [D1, D2], 'queued'], [ORG_ID_2, [D3], 'rejected']]);
   });
 
   it("an organization-owned script: only its organization gets organization rows; the other organization's denied devices are one partner-level row", async () => {

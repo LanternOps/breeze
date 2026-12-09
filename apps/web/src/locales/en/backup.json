@@ -51,6 +51,7 @@
     "policyId": "Policy ID",
     "featureLinkId": "Feature Link ID",
     "errorLog": "Error Log",
+    "warningLabel": "Warning",
     "errorCount_one": "{{count}} error",
     "errorCount_other": "{{count}} errors",
     "failedCount_one": "{{count}} failed",
@@ -183,6 +184,7 @@
     "lastBackupFailed": "Last backup failed",
     "lastBackupFailedWithCategory": "Last backup failed: {{category}}",
     "lastBackupCompletedWithWarnings": "Last backup completed with warnings",
+    "warningLabel": "Warning",
     "lastBackupCompletedWithErrors": "Last backup completed with errors",
     "writer": "Writer",
     "state": "State",
@@ -1109,6 +1111,7 @@
       "no_backups": "No backups",
       "completed": "Completed",
       "overdue": "No recent backup",
+      "firstBackupRunning": "First backup in progress",
       "completed_with_errors": "Completed with errors",
       "in_progress": "In process",
       "unsuccessful": "Unsuccessful",
@@ -1287,6 +1290,10 @@
     "cancelled": {
       "label": "Cancelled",
       "hint": "Stopped by a user, or by Breeze, before it finished."
+    },
+    "skipped": {
+      "label": "Skipped",
+      "hint": "A previous backup of this selection was still running, so this scheduled run was skipped. Nothing failed."
     },
     "unknown": {
       "label": "Other error",

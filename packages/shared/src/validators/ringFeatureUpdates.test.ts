@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RING_FEATURE_UPDATES,
   featureUpdateAllowed,
+  isNonWindowsFeatureUpdate,
   isWindowsFeatureUpdateCandidate,
   parseWindowsFeatureUpdateTitle,
   ringFeatureUpdatesSchema,
@@ -76,5 +77,26 @@ describe('featureUpdateAllowed', () => {
     expect(featureUpdateAllowed(pin, 'Windows 11, version 24H2')).toBe(false);
     expect(featureUpdateAllowed(pin, 'Feature update to Windows 10, version 22H2')).toBe(false);
     expect(featureUpdateAllowed(pin, 'Some optional upgrade')).toBe(false);
+  });
+});
+
+describe('isNonWindowsFeatureUpdate (#13529)', () => {
+  it('is true for a feature-category patch from any source but microsoft', () => {
+    expect(isNonWindowsFeatureUpdate({ source: 'apple', category: 'feature' })).toBe(true);
+    expect(isNonWindowsFeatureUpdate({ source: 'apple', category: 'Feature' })).toBe(true);
+    expect(isNonWindowsFeatureUpdate({ source: 'apple', category: ' feature ' })).toBe(true);
+    expect(isNonWindowsFeatureUpdate({ source: 'linux', category: 'feature' })).toBe(true);
+    expect(isNonWindowsFeatureUpdate({ source: 'third_party', category: 'feature' })).toBe(true);
+  });
+
+  it('leaves Microsoft feature updates to the ring feature-update policy and category rules', () => {
+    expect(isNonWindowsFeatureUpdate({ source: 'microsoft', category: 'feature' })).toBe(false);
+  });
+
+  it('is false for every other category and for a missing category', () => {
+    expect(isNonWindowsFeatureUpdate({ source: 'apple', category: 'security' })).toBe(false);
+    expect(isNonWindowsFeatureUpdate({ source: 'apple', category: 'system' })).toBe(false);
+    expect(isNonWindowsFeatureUpdate({ source: 'apple', category: null })).toBe(false);
+    expect(isNonWindowsFeatureUpdate({ source: 'apple', category: undefined })).toBe(false);
   });
 });

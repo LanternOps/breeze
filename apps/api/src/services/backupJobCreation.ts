@@ -64,47 +64,85 @@ async function withBackupJobLock<T>(lockKey: string, fn: (tx: Tx) => Promise<T>)
   });
 }
 
+type SelectionIdentity = {
+  orgId: string;
+  deviceId: string;
+  configId: string;
+  featureLinkId: string | null;
+  backupMode?: BackupModeValue;
+};
+
+/**
+ * Advisory-lock key of one backup selection: every path that decides whether
+ * the selection already has an active job holds it while it decides and
+ * inserts, so a manual request and a scheduled tick cannot both see the
+ * selection idle (#13538). Its scope is the active-job scope below.
+ */
+function selectionLockKey(input: SelectionIdentity, helperQueues: boolean): string {
+  return helperQueues
+    ? `selection:${input.orgId}:${input.deviceId}:${input.configId}:${input.featureLinkId ?? 'legacy'}:${input.backupMode ?? 'legacy'}`
+    : `selection:${input.orgId}:${input.deviceId}:${input.backupMode ?? 'legacy'}`;
+}
+
+/**
+ * The rows that count as this selection's active job.
+ *
+ * Serialization lives in the helper's device-wide execution queue, so with a
+ * queue-capable helper the scope is the profile selection itself, and
+ * different profiles retain their own work even for the same mode. That
+ * relaxation is only safe when the device's helper actually has the queue: an
+ * older helper runs every dispatched job concurrently, so for it the
+ * pre-queue scope stays — one active job per device+mode.
+ */
+function activeSelectionScope(input: SelectionIdentity, helperQueues: boolean) {
+  return [
+    eq(backupJobs.orgId, input.orgId),
+    eq(backupJobs.deviceId, input.deviceId),
+    ...(helperQueues
+      ? [
+          eq(backupJobs.configId, input.configId),
+          input.featureLinkId
+            ? eq(backupJobs.featureLinkId, input.featureLinkId)
+            : sql`${backupJobs.featureLinkId} IS NULL`,
+        ]
+      : []),
+    input.backupMode
+      ? eq(backupJobs.backupMode, input.backupMode)
+      : sql`${backupJobs.backupMode} IS NULL`,
+    inArray(backupJobs.status, ACTIVE_BACKUP_JOB_STATUSES),
+  ];
+}
+
+/**
+ * Why a scheduled occurrence was not run (#13538), recorded on the terminal
+ * row that marks it. A job still queued on the device has no start time yet.
+ */
+export function scheduledBackupSkipReason(active: Pick<Row, 'startedAt'>): string {
+  const state = active.startedAt
+    ? `still running (started ${active.startedAt.toISOString()})`
+    : 'still queued';
+  return `Skipped: the previous backup of this selection was ${state} when this one was scheduled. `
+    + 'It keeps running, and the next scheduled backup runs as usual.';
+}
+
 export async function createManualBackupJobIfIdle(
   input: CreateManualBackupJobInput
 ): Promise<{ job: Row; created: boolean } | null> {
   const createdAt = input.createdAt ?? new Date();
 
-  // Serialization lives in the helper's device-wide execution queue, so the
-  // server only deduplicates repeated requests for the same profile selection
-  // and different profiles retain their own work even for the same mode.
-  //
-  // That relaxation is only safe when the device's helper actually has the
-  // queue. An older helper runs every dispatched job concurrently, so for it
-  // the pre-queue guard stays: one active job per device+mode.
+  // The server only deduplicates repeated requests for the same selection (see
+  // activeSelectionScope for what that is, by helper capability).
   const helperQueues = input.helperQueues ?? await deviceHelperQueues(input.deviceId);
 
-  const lockKey = helperQueues
-    ? `manual:${input.orgId}:${input.deviceId}:${input.configId}:${input.featureLinkId ?? 'legacy'}:${input.backupMode ?? 'legacy'}`
-    : `manual:${input.orgId}:${input.deviceId}:${input.backupMode ?? 'legacy'}`;
-  const selectionScope = helperQueues
-    ? [
-        eq(backupJobs.configId, input.configId),
-        input.featureLinkId
-          ? eq(backupJobs.featureLinkId, input.featureLinkId)
-          : sql`${backupJobs.featureLinkId} IS NULL`,
-      ]
-    : [];
-
   return withBackupJobLock(
-    lockKey,
+    selectionLockKey(input, helperQueues),
     async (tx) => {
     const [existing] = await tx
       .select()
       .from(backupJobs)
       .where(
         and(
-          eq(backupJobs.orgId, input.orgId),
-          eq(backupJobs.deviceId, input.deviceId),
-          ...selectionScope,
-          input.backupMode
-            ? eq(backupJobs.backupMode, input.backupMode)
-            : sql`${backupJobs.backupMode} IS NULL`,
-          inArray(backupJobs.status, ACTIVE_BACKUP_JOB_STATUSES),
+          ...activeSelectionScope(input, helperQueues),
           // #11013: a scheduled job waiting for its device to come back is not
           // work in progress, so it does not answer a manual run, which would
           // otherwise leave the request with nothing dispatched. Only when the
@@ -142,9 +180,27 @@ export async function createManualBackupJobIfIdle(
   });
 }
 
+/**
+ * Create the job of one scheduled occurrence, unless this occurrence already
+ * has one, or the selection's previous job is still queued or running
+ * (#13538). In that case the occurrence is skipped: a second job would only
+ * queue behind the first on the device, and the write session minted at its
+ * dispatch would spend its fixed deadline while it waited. The skip is
+ * recorded as a terminal `cancelled` row with the reason, returned with
+ * `created: false` and `skippedFor` (the active job), and the occurrence
+ * dedupe then answers later ticks of the same occurrence with that row.
+ *
+ * A catch-up still waiting for its device does not count as active: the
+ * caller expires it in favour of this occurrence (expireSupersededBackupCatchUps).
+ *
+ * Returns null when nothing could be decided this tick: the insert returned no
+ * row, or another transaction holds the selection lock (a manual request being
+ * created right now). The scheduler's next tick, inside the occurrence's
+ * lookback window, decides again.
+ */
 export async function createScheduledBackupJobIfAbsent(
   input: CreateScheduledBackupJobInput
-): Promise<{ job: Row; created: boolean } | null> {
+): Promise<{ job: Row; created: boolean; skippedFor?: Row } | null> {
   const createdAt = input.createdAt ?? new Date();
   const dedupeWindowMinutes = Math.max(1, input.dedupeWindowMinutes ?? 1);
   const minuteStart = new Date(createdAt.getTime() - (dedupeWindowMinutes * 60_000));
@@ -185,6 +241,54 @@ export async function createScheduledBackupJobIfAbsent(
 
       if (existing) {
         return { job: existing, created: false };
+      }
+
+      // The selection lock serializes this decision with a manual request
+      // for the same selection. Try, never wait: the scheduler holds its
+      // locks until the whole org pass commits, and the run-all route takes
+      // several selection locks in one request, so a blocking wait here
+      // could deadlock with it. A held lock means a manual job for this
+      // selection is being created right now; the next tick decides again.
+      const [selectionLock] = await tx.execute<{ acquired: boolean }>(
+        sql`select pg_try_advisory_xact_lock(hashtext('backup-job'), hashtext(${selectionLockKey(input, helperQueues)})) as acquired`
+      );
+      if (typeof selectionLock?.acquired !== 'boolean') {
+        // Proceed (scheduling must not stop on a driver change), but loudly:
+        // without the lock a manual request and this tick can both create.
+        console.error('[BackupJobCreation] Selection try-lock returned an unexpected result; scheduling without it', selectionLock);
+      } else if (!selectionLock.acquired) {
+        console.warn(
+          `[BackupJobCreation] Scheduled backup for device ${input.deviceId} (config ${input.configId}) deferred to the next tick: another request is creating a job for the same selection`
+        );
+        return null;
+      }
+
+      const [active] = await tx
+        .select()
+        .from(backupJobs)
+        .where(and(...activeSelectionScope(input, helperQueues), isNull(backupJobs.catchUpUntil)))
+        .limit(1);
+
+      if (active) {
+        const [skipped] = await tx
+          .insert(backupJobs)
+          .values({
+            orgId: input.orgId,
+            configId: input.configId,
+            featureLinkId: input.featureLinkId,
+            deviceId: input.deviceId,
+            status: 'cancelled',
+            type: 'scheduled',
+            backupMode: input.backupMode ?? null,
+            modeTargets: input.modeTargets ?? null,
+            errorLog: scheduledBackupSkipReason(active),
+            completedAt: createdAt,
+            createdAt,
+            updatedAt: createdAt,
+          })
+          .returning();
+        if (!skipped) return null;
+        return { job: skipped, created: false, skippedFor: active };
       }
 
       const [row] = await tx

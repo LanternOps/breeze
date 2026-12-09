@@ -2390,6 +2390,27 @@ describe('write-org resolution for org-owning creates (#6667)', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
+    it('refuses a name that is only spaces and inserts nothing', async () => {
+      const result = JSON.parse(await tool().handler({ action: 'create', name: '   ', orgId: 'org-2' }, multiOrgAuth));
+      expect(result.error).toMatch(/name/i);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('stores the trimmed name', async () => {
+      const insertValuesSpy = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Name' }]) }));
+      vi.mocked(db.insert).mockReturnValueOnce({ values: insertValuesSpy } as never);
+
+      const result = JSON.parse(await tool().handler({ action: 'create', name: '  Name  ', orgId: 'org-2' }, multiOrgAuth));
+      expect(result.success).toBe(true);
+      expect(insertValuesSpy).toHaveBeenCalledWith(expect.objectContaining({ name: 'Name' }));
+    });
+
+    it('refuses a name that is only spaces on update before any lookup', async () => {
+      const result = JSON.parse(await tool().handler({ action: 'update', groupId: 'g1', name: '   ' }, multiOrgAuth));
+      expect(result.error).toMatch(/name/i);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
     it('uses the explicit accessible orgId for the insert', async () => {
       const insertValuesSpy = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Group' }]) }));
       vi.mocked(db.insert).mockReturnValueOnce({ values: insertValuesSpy } as never);

@@ -1143,6 +1143,7 @@
       "partner_deploy_key": "Clave de implementación del socio",
       "partner_entitlement": "Derecho del socio",
       "partner_export": "Exportación del socio",
+      "partner_feature_preview": "Función en vista previa del socio",
       "partner_login_branding": "Marca de inicio de sesión del socio",
       "partner_sender_identity": "Identidad de remitente del socio",
       "partner_sending_domain": "Dominio de envío del socio",
@@ -1426,6 +1427,108 @@
         "action": "Acción",
         "resource": "Recurso",
         "ip": "IP"
+      }
+    }
+  },
+  "previewFeatures": {
+    "title": "Funciones en vista previa",
+    "description": "Active una función sin terminar para un socio. Las vistas previas no tienen soporte.",
+    "serverCount_one": "Servidor: {{count}} vista previa activada para todos",
+    "serverCount_other": "Servidor: {{count}} vistas previas activadas para todos",
+    "partnerLabel": "Socio",
+    "searchPartners": "Buscar socios…",
+    "noPartner": {
+      "title": "Ningún socio seleccionado",
+      "description": "Elija un socio para ver sus vistas previas y activarlas o desactivarlas."
+    },
+    "columns": {
+      "feature": "Función",
+      "everyone": "Todos",
+      "thisPartner": "Este socio",
+      "switchedOn": "Activada"
+    },
+    "everyone": {
+      "on": "Activada (servidor)",
+      "off": "Desactivada"
+    },
+    "thisPartner": {
+      "onForAll": "Activada para todos",
+      "notYet": "Todavía no",
+      "switchLabel": "{{feature}} para este socio"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · «{{reason}}»",
+      "none": "—",
+      "unknownUser": "Usuario desconocido"
+    },
+    "where": {
+      "title": "Dónde están activadas las vistas previas",
+      "partnerCount_one": "{{count}} socio",
+      "partnerCount_other": "{{count}} socios",
+      "serverWide": "Activada para todos (servidor)",
+      "serverOnly": "Solo en todo el servidor por ahora"
+    },
+    "dialog": {
+      "onTitle": "¿Activar {{feature}} para {{partner}}?",
+      "onConfirm": "Activar",
+      "unsupported": "Vista previa no compatible: puede que no funcione y puede cambiar",
+      "offTitle": "¿Desactivar {{feature}} para {{partner}}?",
+      "offConfirm": "Desactivar",
+      "offMessage": "La función desaparece para este socio. Sus datos se conservan y el trabajo que ya está en curso termina.",
+      "reasonLabel": "Motivo",
+      "reasonHint": "Al menos {{min}} caracteres. El motivo se guarda en el registro de auditoría."
+    },
+    "notice": {
+      "on": "{{feature}} está activada para {{partner}}",
+      "off": "{{feature}} está desactivada para {{partner}}"
+    },
+    "errors": {
+      "load": "No se pudieron cargar las funciones en vista previa.",
+      "loadPartner": "No se pudieron cargar las vistas previas de este socio.",
+      "search": "No se pudieron buscar socios.",
+      "partnerNotFound": "No se encontró ese socio. Es posible que se haya eliminado.",
+      "save": "No se pudo cambiar la vista previa.",
+      "mfaRequired": "Activar o desactivar una función en vista previa requiere autenticación multifactor. Active MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",
+      "notPreviewable": "Esta función aún no se puede activar para un solo socio.",
+      "unknownFeature": "Este servidor no reconoce esa función."
+    },
+    "accessDenied": "Solo los administradores de la plataforma pueden activar o desactivar funciones en vista previa.",
+    "features": {
+      "c2c_backup": {
+        "name": "Respaldo en la nube",
+        "description": "Copia de seguridad de nube a nube de los datos de Microsoft 365."
+      },
+      "device_compare": {
+        "name": "Comparación de dispositivos",
+        "description": "Compare lado a lado el hardware y el software de los dispositivos seleccionados."
+      },
+      "session_recording": {
+        "name": "Enlace a la grabación de sesión",
+        "description": "Un enlace a la grabación de una sesión remota en el historial de sesiones."
+      },
+      "asset_circuits": {
+        "name": "Circuitos de activos",
+        "description": "Circuitos WAN en dispositivos y activos de red, con proveedor y sitios atendidos."
+      },
+      "backup_client_encryption": {
+        "name": "Cifrado de copias de seguridad",
+        "description": "La pestaña Cifrado de la página de copias de seguridad."
+      },
+      "backup_vm_restore_new": {
+        "name": "Restauración de VM",
+        "description": "Restaure una copia de seguridad como una nueva máquina virtual de Hyper-V."
+      },
+      "backup_instant_boot": {
+        "name": "Arranque instantáneo",
+        "description": "Inicie una máquina virtual directamente desde una copia de seguridad."
+      },
+      "hp_warranty_collection": {
+        "name": "Recopilación de garantía de HP",
+        "description": "Recopila los detalles de garantía de HP del dispositivo."
+      },
+      "remote_multi_monitor": {
+        "name": "Selector de pantalla (visor)",
+        "description": "Elija qué pantalla ver en el visor de escritorio remoto."
       }
     }
   }

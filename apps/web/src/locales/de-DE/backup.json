@@ -51,6 +51,7 @@
     "policyId": "Richtlinien-ID",
     "featureLinkId": "Feature-Link-ID",
     "errorLog": "Fehlerprotokoll",
+    "warningLabel": "Warnung",
     "errorCount_one": "{{count}} Fehler",
     "errorCount_other": "{{count}} Fehler",
     "failedCount_one": "{{count}} fehlgeschlagen",
@@ -183,6 +184,7 @@
     "lastBackupFailed": "Letzte Sicherung fehlgeschlagen",
     "lastBackupFailedWithCategory": "Letzte Sicherung fehlgeschlagen: {{category}}",
     "lastBackupCompletedWithWarnings": "Letzte Sicherung mit Warnungen abgeschlossen",
+    "warningLabel": "Warnung",
     "lastBackupCompletedWithErrors": "Letzte Sicherung mit Fehlern abgeschlossen",
     "writer": "VSS-Writer",
     "state": "Status",
@@ -1109,6 +1111,7 @@
       "no_backups": "Keine Sicherungen",
       "completed": "Abgeschlossen",
       "overdue": "Keine aktuelle Sicherung",
+      "firstBackupRunning": "Erste Sicherung läuft",
       "completed_with_errors": "Mit Fehlern abgeschlossen",
       "in_progress": "In Bearbeitung",
       "unsuccessful": "Nicht erfolgreich",
@@ -1287,6 +1290,10 @@
     "cancelled": {
       "label": "Abgebrochen",
       "hint": "Von einem Benutzer oder von Breeze beendet, bevor die Sicherung abgeschlossen war."
+    },
+    "skipped": {
+      "label": "Übersprungen",
+      "hint": "Eine frühere Sicherung dieser Auswahl lief noch, daher wurde dieser geplante Lauf übersprungen. Es ist nichts fehlgeschlagen."
     },
     "unknown": {
       "label": "Anderer Fehler",

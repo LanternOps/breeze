@@ -3,6 +3,7 @@ import { inArray, or, sql } from 'drizzle-orm';
 import { refreshTokenFamilies } from '../db/schema/refreshTokenFamilies';
 import { users } from '../db/schema/users';
 import {
+  AuthIssuanceCapabilityError,
   completeTerminalLogout,
   isTerminalLogoutPending,
   withTerminalLogoutTransition,
@@ -170,7 +171,11 @@ async function revokeTerminalSubjects(
   refreshToken: string | null,
   refresh: RefreshCandidate | null,
 ): Promise<readonly string[]> {
-  if (tx.transition.state !== 'active') {
+  // A retired binding reaches here only on the ordinary path, when a
+  // concurrent or earlier logout already won (#13567). Re-running is safe:
+  // global sign-out runs only for a still-live user (so no second epoch
+  // advance), and family revocation keeps the first revoked_at/reason.
+  if (tx.transition.state !== 'active' && tx.transition.state !== 'retired') {
     throw new Error('Authentication binding is not active');
   }
   const userIds = sortedUnique([
@@ -232,6 +237,10 @@ export function createTerminalLogoutService(dependencies: TerminalLogoutDependen
     const logoutId = mode === 'cf' ? dependencies.randomUuid() : null;
 
     const durable = await dependencies.withLockedTransition(input.binding, async (tx) => {
+      // CF logout must mark C1 pending, which a retired C1 can never be.
+      if (mode === 'cf' && tx.transition.state !== 'active') {
+        throw new AuthIssuanceCapabilityError();
+      }
       const globalUserIds = await revokeTerminalSubjects(
         tx,
         input.access,

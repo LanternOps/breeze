@@ -106,6 +106,49 @@ describe('TicketComposerZone AI reply card', () => {
     expect(screen.getByTestId('ticket-ai-draft-reply-send')).toBeEnabled();
   });
 
+  it('after a successful approval (canSendAsAi now false) shows Approved, not the notApprover line', () => {
+    renderZone(draftWith({ ...reviewState, canSendAsAi: false }), { aiSendOutcome: { 'draft-1': { kind: 'pending' } } });
+    expect(screen.getByText('Approved. The reply will appear in a moment.')).toBeInTheDocument();
+    expect(screen.queryByText("You can't approve this reply. Use Send as me.")).toBeNull();
+  });
+
+  // #13580: after a reload there is no in-page outcome; the card renders from
+  // the API's approvalStatus alone.
+  it('after a reload, an approved reply waiting to send says Approved, never notApprover', () => {
+    renderZone(draftWith({ ...reviewState, offeredIntentId: null, viewerApprovalRequestId: null, canSendAsAi: false, approvalStatus: 'approved_pending_send' }));
+    expect(screen.getByText('Approved. The reply will appear in a moment.')).toBeInTheDocument();
+    expect(screen.queryByText("You can't approve this reply. Use Send as me.")).toBeNull();
+    expect(screen.getByTestId('ticket-ai-draft-reply-send-as-ai')).toBeDisabled();
+  });
+
+  it('after a reload, a sent reply says Sent, never notApprover or Approved', () => {
+    renderZone(draftWith({ ...reviewState, offeredIntentId: null, viewerApprovalRequestId: null, canSendAsAi: false, approvalStatus: 'sent' }));
+    expect(screen.getByText('Sent as the AI assistant.')).toBeInTheDocument();
+    expect(screen.queryByText("You can't approve this reply. Use Send as me.")).toBeNull();
+    expect(screen.queryByText('Approved. The reply will appear in a moment.')).toBeNull();
+  });
+
+  it('an API sent state wins over the in-page Approved outcome', () => {
+    renderZone(draftWith({ ...reviewState, canSendAsAi: false, approvalStatus: 'sent' }), { aiSendOutcome: { 'draft-1': { kind: 'pending' } } });
+    expect(screen.getByText('Sent as the AI assistant.')).toBeInTheDocument();
+    expect(screen.queryByText('Approved. The reply will appear in a moment.')).toBeNull();
+  });
+
+  it('a viewer who truly cannot approve a reply awaiting a decision still sees notApprover', () => {
+    renderZone(draftWith({ ...reviewState, viewerApprovalRequestId: null, canSendAsAi: false, approvalStatus: 'awaiting_decision' }));
+    expect(screen.getByText("You can't approve this reply. Use Send as me.")).toBeInTheDocument();
+    expect(screen.queryByText('Approved. The reply will appear in a moment.')).toBeNull();
+    expect(screen.queryByText('Sent as the AI assistant.')).toBeNull();
+    expect(screen.getByTestId('ticket-ai-draft-reply-send-as-ai')).toBeDisabled();
+  });
+
+  it('a viewer who can approve sees neither line and the button is offered', () => {
+    renderZone(draftWith(reviewState));
+    expect(screen.queryByText("You can't approve this reply. Use Send as me.")).toBeNull();
+    expect(screen.queryByText('Approved. The reply will appear in a moment.')).toBeNull();
+    expect(screen.getByTestId('ticket-ai-draft-reply-send-as-ai')).toBeEnabled();
+  });
+
   it('shows the held reason from replyState.lastHold', () => {
     renderZone(draftWith({ ...reviewState, lastHold: 'reply_sensitive_topic' }));
     const hold = screen.getByTestId('ticket-ai-draft-reply-hold');

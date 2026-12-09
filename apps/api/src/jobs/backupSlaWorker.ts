@@ -18,7 +18,7 @@ import {
   devices,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../db/schema';
-import { eq, and, sql, isNull, desc, inArray } from 'drizzle-orm';
+import { eq, and, sql, isNull, desc, inArray, type Column } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { getEventBus } from '../services/eventBus';
@@ -29,6 +29,7 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
   return typeof withSystem === 'function' ? withSystem(fn) : fn();
 };
+const inSavepoint = <T>(fn: () => Promise<T>): Promise<T> => dbModule.withDbTransactionIfHeld(fn);
 
 const SLA_QUEUE = 'backup-sla';
 
@@ -146,6 +147,52 @@ async function loadScheduledBackupCoverageByOrg(orgId: string): Promise<Set<stri
   );
 }
 
+/**
+ * `column` still holds `value`. jsonb equality; a null read back stands for
+ * either a SQL NULL or a JSON `null`, so it matches both.
+ */
+function sameJsonb(column: Column, value: unknown) {
+  return value == null
+    ? sql`(${column} IS NULL OR ${column} = 'null'::jsonb)`
+    : sql`${column} = ${JSON.stringify(value)}::jsonb`;
+}
+
+/**
+ * Mark configs evaluated so the dashboard can tell "checked, no breach" from
+ * "never checked" (#13573). One UPDATE per config, after all checks, so the row
+ * locks are held only until the pass commits, not for the whole pass.
+ *
+ * Each UPDATE matches only while the targets are still the ones the pass read:
+ * a PATCH that changed them mid-pass cleared the stamp, and the new scope has
+ * not been checked. The pass runs in one transaction, so each UPDATE runs in a
+ * savepoint: a failed stamp is logged and skipped instead of aborting the
+ * transaction and losing the breach events already written.
+ */
+async function stampEvaluated(configs: Array<typeof backupSlaConfigs.$inferSelect>): Promise<void> {
+  const now = new Date();
+  for (const config of configs) {
+    try {
+      await inSavepoint(() =>
+        db
+          .update(backupSlaConfigs)
+          .set({ lastEvaluatedAt: now })
+          .where(
+            and(
+              eq(backupSlaConfigs.id, config.id),
+              sameJsonb(backupSlaConfigs.targetDevices, config.targetDevices),
+              sameJsonb(backupSlaConfigs.targetGroups, config.targetGroups),
+            ),
+          ),
+      );
+    } catch (err) {
+      console.error(
+        `[SlaWorker] Failed to stamp last_evaluated_at for SLA ${config.id}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+}
+
 export async function checkCompliance(): Promise<{ checked: number; breaches: number }> {
   const configs = await db
     .select()
@@ -155,6 +202,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
   let checked = 0;
   let breaches = 0;
   const scheduledCoverageByOrg = new Map<string, Set<string>>();
+  const evaluatedConfigs: Array<typeof backupSlaConfigs.$inferSelect> = [];
 
   for (const config of configs) {
     const targetDeviceIds = await resolveTargetDeviceIds(config);
@@ -174,6 +222,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
       scheduledCoverageByOrg.set(config.orgId, scheduledCoverage);
     }
 
+    let evaluatedDevices = 0;
     for (const deviceId of targetDeviceIds) {
       checked++;
 
@@ -258,6 +307,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
             breaches++;
           }
         }
+        evaluatedDevices++;
       } catch (err) {
         console.error(
           `[SlaWorker] Error checking device ${deviceId} for SLA ${config.id}:`,
@@ -265,7 +315,11 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
         );
       }
     }
+
+    if (evaluatedDevices > 0) evaluatedConfigs.push(config);
   }
+
+  await stampEvaluated(evaluatedConfigs);
 
   if (breaches > 0) {
     console.log(`[SlaWorker] Compliance check: ${checked} devices, ${breaches} breaches`);

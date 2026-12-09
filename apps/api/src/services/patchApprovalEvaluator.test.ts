@@ -2461,3 +2461,95 @@ describe('decidePatchApproval — decline beats manual approval when both sets h
     expect(d).toEqual({ denied: 'explicitly_declined' });
   });
 });
+
+// #13529: the ring's feature-update policy only governs Windows. A macOS
+// major upgrade (Apple source, category `feature`) is never auto-approved:
+// not by a Feature Updates category rule, not by ring-level auto-approve. An
+// explicit manual approval still installs it.
+describe('decidePatchApproval — non-Windows feature updates always need manual approval (#13529)', () => {
+  const NOW = new Date('2026-12-07T00:00:00.000Z');
+  const released = new Date(NOW.getTime() - 30 * 86_400_000).toISOString();
+  const candidate = (o: Record<string, unknown> = {}) => ({
+    patchId: 'p-mac', category: 'feature', severity: 'important', releaseDate: released,
+    source: 'apple', packageId: null, version: null, firstSeenAt: null, ...o,
+  }) as Parameters<typeof decidePatchApproval>[0];
+  const ring = { ringId: 'ring-1', categoryRules: [], autoApprove: {}, deferralDays: 0 };
+  const featureRule = new Map([['feature', { category: 'feature', autoApprove: true }]]);
+  const ringAuto = () => parseRingAutoApprove({ enabled: true, severities: ['critical', 'important', 'moderate', 'low'], autoApproveUnrated: true });
+
+  it('(a) an auto-approving Feature Updates category rule leaves an Apple feature update manual', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(), featureRule, parseRingAutoApprove({}), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(a) a differently cased category is still caught (the predicate lowercases, like canonicalizePatchCategory)', () => {
+    const d = decidePatchApproval(candidate({ category: 'Feature' }), ring as never, new Set(), featureRule, parseRingAutoApprove({}), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(b) ring-level auto-approve with a matching severity leaves an Apple feature update manual', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(), new Map(), ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(b) an unrated Apple feature update stays manual under autoApproveUnrated', () => {
+    const d = decidePatchApproval(candidate({ severity: null }), ring as never, new Set(), new Map(), ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(c) an explicit manual approval still approves it', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(['p-mac']), featureRule, ringAuto(), NOW);
+    expect(d).toEqual({ approved: 'manual' });
+  });
+
+  it('a deferral window does not turn it into held_by_deferral: it is manual, not merely late', () => {
+    const fresh = candidate({ releaseDate: NOW.toISOString() });
+    const deferredRule = new Map([['feature', { category: 'feature', autoApprove: true, deferralDaysOverride: 7 }]]);
+    expect(decidePatchApproval(fresh, ring as never, new Set(), deferredRule, parseRingAutoApprove({}), NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+    const deferredRing = parseRingAutoApprove({ enabled: true, severities: ['important'], deferralDays: 7 });
+    expect(decidePatchApproval(fresh, ring as never, new Set(), new Map(), deferredRing, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('a third-party feature patch stays manual even with dual consent granted', () => {
+    const tp = candidate({ source: 'third_party', packageId: 'Vendor.App' });
+    const consenting = parseRingAutoApprove({ enabled: true, severities: ['important'], thirdPartyApps: true });
+    const tpRing = { ...ring, sources: ['os', 'third_party'] };
+    expect(decidePatchApproval(tp, tpRing as never, new Set(), featureRule, consenting, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+    expect(decidePatchApproval(tp, tpRing as never, new Set(), new Map(), consenting, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('a feature patch with no source fails closed to manual', () => {
+    const d = decidePatchApproval(candidate({ source: null }), ring as never, new Set(), featureRule, ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('an explicit decline still wins', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(), featureRule, ringAuto(), NOW, new Set(['p-mac']));
+    expect(d).toEqual({ denied: 'explicitly_declined' });
+  });
+
+  it('a ring-less device keeps its no_ring_resolved reason', () => {
+    const d = decidePatchApproval(candidate(), { ...ring, ringId: null } as never, new Set(), featureRule, ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'no_ring_resolved' });
+  });
+
+  it('control: an Apple non-feature patch is unchanged (category rule and ring auto-approve still approve it)', () => {
+    const securityRule = new Map([['security', { category: 'security', autoApprove: true }]]);
+    expect(decidePatchApproval(candidate({ category: 'security' }), ring as never, new Set(), securityRule, parseRingAutoApprove({}), NOW))
+      .toEqual({ approved: 'category_rule' });
+    expect(decidePatchApproval(candidate({ category: 'system' }), ring as never, new Set(), new Map(), ringAuto(), NOW))
+      .toEqual({ approved: 'ring_auto_approve' });
+  });
+
+  it('control: a Microsoft feature update is unchanged (Feature Updates rule and ring auto-approve still approve it)', () => {
+    const win = candidate({ source: 'microsoft' });
+    expect(decidePatchApproval(win, ring as never, new Set(), featureRule, parseRingAutoApprove({}), NOW))
+      .toEqual({ approved: 'category_rule' });
+    expect(decidePatchApproval(win, ring as never, new Set(), new Map(), ringAuto(), NOW))
+      .toEqual({ approved: 'ring_auto_approve' });
+  });
+});

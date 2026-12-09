@@ -192,7 +192,7 @@ export const updateDeviceSchema = z.object({
 });
 
 export const createDeviceGroupSchema = z.object({
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1, 'Group name is required').max(255),
   siteId: z.string().guid().optional(),
   type: z.enum(['static', 'dynamic']),
   rules: z.record(z.string(), z.unknown()).optional(),

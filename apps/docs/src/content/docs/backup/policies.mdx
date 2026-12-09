@@ -129,6 +129,12 @@ A waiting job is cancelled when it comes to run if the policy no longer applies 
 
 To fail the job immediately instead, set `runMissedBackupsOnConnect` to `false` in the policy's schedule. This setting is API-only for now. Manual backups are not affected: they fail at once with `Agent not connected` if the device is offline.
 
+### When the previous backup is still running
+
+A scheduled backup is skipped if the previous backup of the same selection on that device is still queued or running at the scheduled time. This can happen with a large first backup that takes longer than the schedule interval. The skipped run appears in the job list as **Cancelled**, with a message starting `Skipped: the previous backup of this selection was still running`. The running backup continues, and the next scheduled backup runs as usual.
+
+A manual backup works the same way: if that selection already has a job queued or running, no second job is started.
+
 ---
 
 ## Monitoring Policy Coverage

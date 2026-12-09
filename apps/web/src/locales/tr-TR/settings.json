@@ -8675,7 +8675,13 @@
       }
     },
     "loadError": "Planınız yüklenemedi.",
-    "retry": "Tekrar dene"
+    "retry": "Tekrar dene",
+    "previews": {
+      "heading": "Önizleme özellikleri",
+      "description": "Bir platform yöneticisi bu özellikleri tamamlanmadan önce hesabınız için açtı.",
+      "unsupported": "Desteklenmeyen önizleme: çalışmayabilir ve değişebilir.",
+      "since": "{{date}} tarihinden beri"
+    }
   },
   "ticketRouting": {
     "title": "Talep yönlendirme",

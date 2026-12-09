@@ -249,7 +249,7 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
   manage_groups: z.object({
     action: z.enum(['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices']),
     groupId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
+    name: z.string().trim().min(1, 'Group name is required').max(255).optional(),
     description: groupDescriptionSchema.nullable().optional(),
     type: z.enum(['static', 'dynamic']).optional(),
     siteId: uuid.optional(),

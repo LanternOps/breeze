@@ -530,6 +530,16 @@ export async function decideIntentApproval(
       // POSTing. Unlike PamRespondModal, we do NOT submit without a proof:
       // the four_eyes self-approve gate requires L3.
       if (isNoApproverDeviceError(err)) return 'needs_device';
+      // #13572: the challenge route answers a request whose target was
+      // removed with the decide route's own 410. That is not a failed
+      // verification: report it exactly as the decide refusal is reported
+      // (the toast runAction would show, then the same ActionError), so every
+      // caller's removed-target handling applies. Nothing was POSTed.
+      if (err instanceof AssertionChallengeError && isTargetRemovedRefusal(err.body)) {
+        const message = i18n.t('approvals:errors.targetRemoved');
+        showToast({ type: 'error', message });
+        throw new ActionError(message, err.status, undefined, err.body);
+      }
       throw new CeremonyError(err);
     }
   };

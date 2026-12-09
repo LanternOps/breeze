@@ -308,6 +308,8 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // partner_entitlements (Partner Entitlements W1, Wisp W01 #9907): shape 3,
   // no org_id — partner-axis only, so this is its ONLY registration list.
   ['partner_entitlements', 'partner_id'],
+  // partner_feature_previews (#13604): shape 3, no org_id — this is its ONLY registration list.
+  ['partner_feature_previews', 'partner_id'],
   // ai_memory_blocks (Wisp W03 #9909): partner-axis anchor (tenant_partner_id)
   // with owner sub-axes — owner_kind user | org | partner, each owner bound to
   // the anchor by a DEFERRABLE composite FK (users / organizations (id,

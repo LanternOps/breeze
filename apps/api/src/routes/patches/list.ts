@@ -15,7 +15,7 @@ import {
   loadOutstandingDeviceCounts,
   resolveOutstandingDeviceScope
 } from '../../services/patchOutstandingDevices';
-import { catalogEffectivePatchSeveritySql } from '../../services/patchSeverityOverlay';
+import { catalogEffectivePatchCategorySql, catalogEffectivePatchSeveritySql } from '../../services/patchSeverityOverlay';
 
 // Whitelist mapping sort keys (validated by listPatchesSchema) to real columns.
 // Never pass raw user input into orderBy — only keys present here are honored.
@@ -81,6 +81,7 @@ listRoutes.get(
     // filter, and the severity sort all use this one expression, so they
     // cannot disagree.
     const resolvedSeverity = catalogEffectivePatchSeveritySql(deviceScope);
+    const resolvedCategory = catalogEffectivePatchCategorySql(deviceScope);
 
     // Build conditions
     const conditions: SQL[] = [];
@@ -157,7 +158,9 @@ listRoutes.get(
         version: patches.version,
         cveIds: patches.cveIds,
         severity: resolvedSeverity,
-        category: patches.category,
+        // #13576: effective category, scoped like the severity, so the patch
+        // drawer sees a macOS major upgrade (apple + `feature`) as manual.
+        category: resolvedCategory,
         osTypes: patches.osTypes,
         inferredOs: sql<string | null>`(
           SELECT "devices"."os_type"

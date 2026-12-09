@@ -193,6 +193,7 @@ apps/api/src/__tests__/pamReadPathScoping.test.ts
 apps/api/src/__tests__/parkedCommandDelivery.contract.test.ts
 apps/api/src/__tests__/parkedFanout.contract.test.ts
 apps/api/src/__tests__/partner-wide-write-coverage.test.ts
+apps/api/src/__tests__/partnerPreviewableKeys.contract.test.ts
 apps/api/src/__tests__/portalAccountWriters.contract.test.ts
 apps/api/src/__tests__/portalIdentityFacts.contract.test.ts
 apps/api/src/__tests__/portalUsersInsertBrowserAccess.contract.test.ts

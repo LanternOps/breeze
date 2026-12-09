@@ -288,7 +288,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // SUSPICIOUS_NAME_PARTS ('recovery', 'token') but are plain row ids, never
   // token material -> reviewedIncluded.
   "backup_restore_authorizations": tablePolicy("org_id", {"included":["id","org_id","snapshot_db_id","device_id","command_type","reason","authorized_by_user_id","resource_digest","command_id","audit_written_at","created_at"],"reviewedIncluded":["recovery_token_id","recovery_id"],"excludedSensitive":[],"excludedOpen":[]}),
-  "backup_sla_configs": tablePolicy("org_id", {"included":["id","org_id","name","rpo_target_minutes","rto_target_minutes","alert_on_breach","is_active","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["target_devices","target_groups"]}),
+  "backup_sla_configs": tablePolicy("org_id", {"included":["id","org_id","name","rpo_target_minutes","rto_target_minutes","alert_on_breach","is_active","last_evaluated_at","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["target_devices","target_groups"]}),
   "backup_sla_events": tablePolicy("org_id", {"included":["id","org_id","sla_config_id","device_id","event_type","detected_at","resolved_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["details"]}),
   // backup_snapshot_attestations: identifiers, public content digests of the
   // snapshot's control objects, and the verbatim statement text (a fixed,

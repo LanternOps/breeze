@@ -10,7 +10,9 @@ import {
   FileText
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
+import { isDateOnly } from '@/lib/dateOnly';
+import { DISPLAY_ACRONYMS } from '@/lib/displayAcronyms';
 import type { ReportType } from './ReportsList';
 import { TicketSlaPerformancePreview } from './TicketSlaPerformancePreview';
 import HardwareLifecycleStoragePreview from './HardwareLifecycleStoragePreview';
@@ -108,6 +110,8 @@ export default function ReportPreview({
     if (value === null || value === undefined) return '-';
     if (typeof value === 'boolean') return value ? t('reports.reportPreview.values.yes') : t('reports.reportPreview.values.no');
     if (value instanceof Date) return formatDateTime(value, { timeZone: effectiveTimezone });
+    // A bare calendar date has no instant: format it in UTC so it cannot shift a day (#13284).
+    if (typeof value === 'string' && isDateOnly(value)) return formatDate(value, { timeZone: 'UTC' });
     if (typeof value === 'string' && value.match(/^\d{4}-\d{2}-\d{2}/)) {
       return formatDateTime(value, { timeZone: effectiveTimezone });
     }
@@ -121,8 +125,10 @@ export default function ReportPreview({
     return column
       .replace(/([A-Z])/g, ' $1')
       .replace(/_/g, ' ')
-      .replace(/^./, str => str.toUpperCase())
-      .trim();
+      .trim()
+      .split(/\s+/)
+      .map(word => DISPLAY_ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
   };
 
   if (loading) {

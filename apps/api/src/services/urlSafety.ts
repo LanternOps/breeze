@@ -136,6 +136,9 @@ export function __setLookupForTests(fn: LookupAllFn | null): void {
  */
 const MAX_CONNECT_ATTEMPTS = 3;
 
+/** Sent when the caller supplies no User-Agent (node:http sends none). */
+export const DEFAULT_USER_AGENT = 'Breeze-RMM';
+
 /**
  * How long one address gets to establish a connection (TCP connect, plus the
  * TLS handshake for https) before the next validated address is tried. Never
@@ -930,6 +933,13 @@ async function safeFetchRequest(
   // headers, so preserving a supplied Host would let tenants override vhost
   // routing metadata.
   headers['Host'] = u.host; // includes port if non-default
+  // node:http sends no User-Agent of its own (unlike fetch, which sends
+  // "node"). Some vendor edges reject requests without one: Axcient's
+  // CloudFront WAF answers 403 with an HTML page, which surfaced as
+  // "Axcient returned HTTP 403" on a valid key. A caller's own value wins.
+  if (!Object.keys(headers).some((k) => k.toLowerCase() === 'user-agent')) {
+    headers['User-Agent'] = DEFAULT_USER_AGENT;
+  }
 
   // Body serialization: support string, Buffer, URLSearchParams, and
   // ArrayBuffer/TypedArray. Callers shouldn't hand us streams/FormData here.

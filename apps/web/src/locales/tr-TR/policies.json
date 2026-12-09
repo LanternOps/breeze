@@ -173,6 +173,8 @@
         "selectAChannel": "Bir kanal seçin...",
         "selectSoftware": "Yazılımı seçin...",
         "installsTheLatestVersionOfTheSelected": "Seçilen yazılımın en son sürümünü yükler; zaten buna sahip olan cihazları atlar.",
+        "actionFieldRequired": "{{field}} gereklidir",
+        "actionsRequired": "En az bir eylem ekleyin.",
         "onFailure": "Arıza Durumunda",
         "untitledAutomation": "Başlıksız Otomasyon",
         "schedule2": "program",
@@ -1396,6 +1398,7 @@
         "hpCmslConsentExplainer": "HP garanti verileri, HP'nin Client Management Script Library aracı kullanılarak cihaz üzerinde okunur. Bu kutuyu işaretlemek HP lisansını bu müşteri adına kabul eder ve HP, IP adresi dahil olmak üzere cihazdan teknik bilgi toplayabilir. İşaretlenmezse HP cihazları mevcut garanti durumlarını korur.",
         "hpCmslNoAcceptanceRecordedYet": "Henüz kayıtlı bir kabul yok. Bu kutu işaretliyken kaydettiğinizde kullanıcınız ve sunucu saati kaydedilir.",
         "hpCmslAcceptedByOn": "{{date}} tarihinde {{user}} tarafından kabul edildi",
+        "hpCmslAcceptedOn": "{{date}} tarihinde kabul edildi",
         "hpCmslTermsChangedSaveAgain": "HP, bu kabulden bu yana lisans koşullarını değiştirdi. Yeniden kabul etmek için tekrar kaydedin.",
         "hpCmslInheritanceReplacesTheWholeLink": "Bu ilke, devralınan garanti ayarlarının tamamını değiştirir; alan alan birleştirme yoktur. Cihaz üzerinde toplama kapalıyken kaydedilmesi, bu ilkenin ulaştığı her cihazda HP garanti toplamayı durdurur."
       },

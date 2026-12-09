@@ -3999,17 +3999,18 @@ export async function createAutomationRunRecord(options: {
 
   // Lifecycle events carry an org. An org-owned automation publishes to its
   // own org (unchanged); a partner-wide automation (orgId NULL, #2133) has no
-  // org of its own, so publish once per distinct TARGET-device org — keeping
-  // org-scoped consumers (event-triggered automations, alert bridges) working
-  // in every member org the run touches.
+  // org of its own, so publish once per distinct TARGET-device org of the
+  // automation's own partner — keeping org-scoped consumers (event-triggered
+  // automations, alert bridges) working in every member org the run touches.
   const eventOrgIds = options.automation.orgId
     ? [options.automation.orgId]
-    : await distinctDeviceOrgIds(targetDeviceIds);
+    : await partnerDeviceOrgIds(targetDeviceIds, options.automation.partnerId);
   if (eventOrgIds.length === 0) {
-    // Partner-wide run with zero resolved targets: there is no org to publish
-    // to, so lifecycle consumers see nothing. Leave a trace for operators.
+    // Partner-wide run with no target device in an organization of its
+    // partner: there is no org to publish to, so lifecycle consumers see
+    // nothing. Leave a trace for operators.
     console.warn(
-      `[AutomationRuntime] partner-wide automation ${options.automation.id} run ${run.id} resolved zero target devices — no automation.started event published`,
+      `[AutomationRuntime] partner-wide automation ${options.automation.id} run ${run.id} has no target device in an organization of its partner — no automation.started event published`,
     );
   }
   for (const eventOrgId of eventOrgIds) {
@@ -4029,13 +4030,19 @@ export async function createAutomationRunRecord(options: {
   return { run, targetDeviceIds, reused };
 }
 
-async function distinctDeviceOrgIds(deviceIds: string[]): Promise<string[]> {
-  if (deviceIds.length === 0) return [];
+/**
+ * The distinct organizations of these devices that belong to `partnerId`. A
+ * device whose organization belongs to another partner (it moved after the
+ * run's targets were resolved) contributes none.
+ */
+async function partnerDeviceOrgIds(deviceIds: string[], partnerId: string | null): Promise<string[]> {
+  if (deviceIds.length === 0 || !partnerId) return [];
   const rows = await db
-    .selectDistinct({ orgId: devices.orgId })
+    .selectDistinct({ orgId: devices.orgId, partnerId: organizations.partnerId })
     .from(devices)
+    .innerJoin(organizations, eq(organizations.id, devices.orgId))
     .where(inArray(devices.id, deviceIds));
-  return rows.map((row) => row.orgId);
+  return rows.filter((row) => row.partnerId === partnerId).map((row) => row.orgId);
 }
 
 type DeviceExecutionRow = {
