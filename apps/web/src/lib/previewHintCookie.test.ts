@@ -3,8 +3,7 @@
 // Astro server can serve a preview page's shell. A hint, never an authority.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// The shipped list may not hold these keys yet; the rule under test is how the hint treats
-// whatever the list holds.
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
   return {

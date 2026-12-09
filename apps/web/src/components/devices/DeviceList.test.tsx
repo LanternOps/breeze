@@ -20,8 +20,7 @@ vi.mock('../../stores/auth', () => ({
 // Fleet view by default so the Organization column (fleet-only) is available
 // to the column/sort tests; individual tests flip this to org scope.
 const orgScopeState = { currentOrgId: null as string | null, allOrgs: true };
-// The shipped list of partner-previewable keys changes between waves; the rule under test is how the
-// list treats a key it holds.
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
   return {

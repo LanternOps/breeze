@@ -9,7 +9,7 @@ import { PREVIEW_HINT_COOKIE, clearPreviewHintCookie } from '../../lib/previewHi
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
-// The shipped previewable list may not hold device_compare yet; these cases cover the page once it does.
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
   return {

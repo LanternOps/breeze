@@ -314,21 +314,17 @@ describe('featuresStore partner previews', () => {
 
   describe('the preview hint cookie', () => {
     it('the store writes the hint with only partner-granted keys after partner previews load', async () => {
-      // c2c_backup is on for the whole server: never written to the hint.
-      await loadServerList(['c2c_backup']);
+      // device_compare (partner-previewable) and c2c_backup are on for the whole server: the web
+      // server reads those from its own environment, so neither is written to the hint.
+      await loadServerList(['c2c_backup', 'device_compare']);
       signIn(userA);
       expect(hintCookie()).toBeUndefined();
       fetchMock.mockImplementationOnce(async () =>
-        res({
-          partnerPreviews: [
-            { key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' },
-            { key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' },
-          ],
-        }),
+        res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
       );
       await useFeaturesStore.getState().loadPartnerPreviews();
       expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'device_compare', 'asset_circuits']);
-      expect(hintCookie()).toBe('device_compare.asset_circuits');
+      expect(hintCookie()).toBe('asset_circuits');
     });
 
     it('a read with no grants, or one that fails, clears a hint left from before', async () => {

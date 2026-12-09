@@ -97,8 +97,7 @@ vi.mock('../services/partnerTrust', () => ({
   })),
 }));
 
-// The shipped previewable list may not hold remote_multi_monitor yet; the rule under test is
-// how the exchange treats whatever the list holds.
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
   return {
@@ -393,7 +392,7 @@ describe('desktopWs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // clearAllMocks keeps queued once-values; a select chain a case queued but never used must
-    // not reach the next case (the connect exchange now reads preview grants).
+    // not reach the next case (the connect exchange reads preview grants).
     vi.mocked(db.select).mockReset();
     partnerTrustModeMock.mockReturnValue('off');
     partnerIdForDeviceMock.mockResolvedValue(null);
@@ -797,7 +796,7 @@ describe('desktopWs', () => {
       });
 
       expect(res.status).toBe(200);
-      // The device's partner is still read once, for its preview features.
+      // The device's partner is read once, for its preview features.
       expect(evaluateCapability).not.toHaveBeenCalled();
       expect(unresolvedPartnerDecision).not.toHaveBeenCalled();
     });

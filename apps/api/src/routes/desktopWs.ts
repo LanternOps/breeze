@@ -1850,7 +1850,7 @@ export function createDesktopWsRoutes(
         hostname: live.device.hostname ?? null,
         osType: live.device.osType ?? null,
         // Hidden features previewed for this device's partner: the server-wide list (as /config
-        // publishes it) plus the preview features switched on for that partner, in any session scope.
+        // publishes it) plus the preview features switched on for that partner, whatever the session's scope.
         // A failed lookup gives the server-wide list. The viewer reads it to decide which optional
         // controls to show; an older API omits it, which the viewer treats as none.
         previewFeatures: await previewKeysForDevice(session.deviceId),
