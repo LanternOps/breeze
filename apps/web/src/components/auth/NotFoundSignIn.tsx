@@ -13,7 +13,8 @@ const hasSignInHandoff = () =>
  * previews read write the hint, then reopen the requested page.
  */
 export default function NotFoundSignIn() {
-  const [handoff] = useState(hasSignInHandoff);
+  const [handoff, setHandoff] = useState(false);
+  useEffect(() => setHandoff(hasSignInHandoff()), []);
   const signedIn = useAuthStore((s) => s.isAuthenticated && !!s.tokens?.accessToken);
 
   useEffect(() => {
