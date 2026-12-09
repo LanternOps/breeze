@@ -82,6 +82,14 @@ describe('partner group filter references', () => {
     expect(await findPartnerGroupRefs(cond('in', [A, B, A]))).toEqual([A]);
     expect(findPartnerOwnedGroupIds).toHaveBeenLastCalledWith([A, B]);
   });
+  it('never sends a value that is not a uuid to the uuid lookup (#13448)', async () => {
+    findPartnerOwnedGroupIds.mockResolvedValueOnce([A]);
+    expect(await findPartnerGroupRefs(cond('in', ['QA sweep 1207 dyn A', A]))).toEqual([A]);
+    expect(findPartnerOwnedGroupIds).toHaveBeenLastCalledWith([A]);
+    findPartnerOwnedGroupIds.mockClear();
+    expect(await findPartnerGroupRefs(cond('equals', 'QA sweep 1207 dyn A'))).toEqual([]);
+    expect(findPartnerOwnedGroupIds).not.toHaveBeenCalled();
+  });
   it('treats another partner group like an unknown id', async () => {
     findPartnerOwnedGroupIds.mockResolvedValue([]);
     expect(await findPartnerGroupRefs(cond('equals', B))).toEqual([]);

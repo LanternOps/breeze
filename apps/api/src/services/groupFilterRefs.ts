@@ -3,6 +3,7 @@ import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
 import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
+import { PG_UUID_REGEX } from '../utils/uuid';
 
 // #9179: dynamic groups can now exclude other groups (groupId notEquals /
 // notIn). A dynamic group that references itself, or two dynamic groups that
@@ -164,7 +165,9 @@ export function partnerGroupFilterRefusal(filter: unknown): {
 
 /** The owner helper pins this lookup to the caller's own partner(s), avoiding an existence oracle. */
 export async function findPartnerGroupRefs(filter: unknown): Promise<string[]> {
-  const refs = [...collectGroupRefs(filter)];
+  // A group name in a Device Group condition is no group; Postgres would
+  // reject it in the uuid lookup and the save would answer 500 (#13448).
+  const refs = [...collectGroupRefs(filter)].filter((ref) => PG_UUID_REGEX.test(ref));
   if (refs.length === 0) return [];
   // This is a write-time guard: absence of context must not turn a required
   // ownership check into an empty result and silently permit the reference.
