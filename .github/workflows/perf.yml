@@ -127,19 +127,16 @@ jobs:
         with:
           node-version-file: .node-version
 
-      # Restore-only: the seed on main saves the pnpm store, and setup-node's own
-      # cache duplicated it there as node-cache-* (#11119).
-      - name: Restore pnpm cache
-        uses: ./.github/actions/restore-pnpm-cache
+      # No Actions cache restore in this workflow (#13706): the seed's archives
+      # extract into the runner install directory here, where nothing reads them.
+      # Go's caches persist in the runner user's home; pnpm downloads its
+      # packages on every run (about 20 s, before the measured window).
 
       - name: Setup Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: agent/go.mod
           cache: false
-
-      - name: Restore Go cache
-        uses: ./.github/actions/restore-go-cache
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -356,19 +353,16 @@ jobs:
         with:
           node-version-file: .node-version
 
-      # Restore-only: the seed on main saves the pnpm store, and setup-node's own
-      # cache duplicated it there as node-cache-* (#11119).
-      - name: Restore pnpm cache
-        uses: ./.github/actions/restore-pnpm-cache
+      # No Actions cache restore in this workflow (#13706): the seed's archives
+      # extract into the runner install directory here, where nothing reads them.
+      # Go's caches persist in the runner user's home; pnpm downloads its
+      # packages on every run (about 20 s, before the measured window).
 
       - name: Setup Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: agent/go.mod
           cache: false
-
-      - name: Restore Go cache
-        uses: ./.github/actions/restore-go-cache
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
