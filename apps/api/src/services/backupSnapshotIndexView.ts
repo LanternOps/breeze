@@ -146,7 +146,11 @@ export function snapshotIndexView(input: SnapshotIndexViewInput): SnapshotIndexV
       const failure = hydrationFailureFromError(input.error);
       // Text that names no known code came from before the codes existed:
       // trying again costs one job, and the person is told the truth meanwhile.
-      const retryable = failure === null || isRetryableHydrationFailure(failure);
+      // A device-local manifest is unreadable to this server whatever the code
+      // (missing, or a provider error on a path only the device can open), so a
+      // retry can never succeed (#13645).
+      const unreadableHere = deviceLocal && (failure === 'manifest_missing' || failure === 'provider_error');
+      const retryable = !unreadableHere && (failure === null || isRetryableHydrationFailure(failure));
       if (!retryable) return unavailable(failure ?? 'never_indexed', false);
       const outsideCooldown = !input.hydratedAt || now.getTime() - input.hydratedAt.getTime() >= INDEX_RETRY_COOLDOWN_MS;
       return unavailable(failure ?? 'never_indexed', true, outsideCooldown);
