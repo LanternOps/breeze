@@ -168,6 +168,17 @@ describe('snapshotIndexView failure codes and cooldown', () => {
     const outcome = snapshotIndexView(input({
       status: 'failed', error: 'manifest_missing: manifest object not found in storage', hasRows: false, fileCount: 5, hydratedAt: LONG_AGO, storageIdentity: 'local::/srv/backups',
     }));
-    expect(outcome.view).toEqual({ state: 'unavailable', failure: 'manifest_missing', retryable: true, deviceLocal: true });
+    // The server cannot read a device-local manifest, so offering a retry (or
+    // queueing hydration) can never succeed (#13645).
+    expect(outcome.view).toEqual({ state: 'unavailable', failure: 'manifest_missing', retryable: false, deviceLocal: true });
+    expect(outcome.shouldRequestHydration).toBe(false);
+  });
+
+  it('a device-local provider_error is not retryable either (#13645)', () => {
+    const outcome = snapshotIndexView(input({
+      status: 'failed', error: 'provider_error: cannot read manifest', hasRows: false, fileCount: 20000, hydratedAt: LONG_AGO, storageIdentity: 'local::/srv/backups',
+    }));
+    expect(outcome.view).toEqual({ state: 'unavailable', failure: 'provider_error', retryable: false, deviceLocal: true });
+    expect(outcome.shouldRequestHydration).toBe(false);
   });
 });
