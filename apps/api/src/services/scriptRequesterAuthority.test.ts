@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   userRows: [] as Array<{ id: string }>,
   authorityByOrg: new Map<string, unknown>(),
   resolverCalls: [] as string[],
+  ambient: undefined as { scope: string } | undefined,
 }));
 
 // `db` serves the users probe (`select`) and the savepointed resolver
@@ -34,6 +35,7 @@ vi.mock('../db', async () => {
           },
         }),
     },
+    getCurrentDbAccessContext: () => m.ambient,
     runOutsideDbContext: async (fn: () => Promise<unknown>) => {
       m.order.push('enter-outside');
       try { return await fn(); } finally { m.order.push('exit-outside'); }
@@ -72,6 +74,7 @@ beforeEach(() => {
   m.userRows = [{ id: 'user-1' }];
   m.authorityByOrg.clear();
   m.resolverCalls.length = 0;
+  m.ambient = undefined;
 });
 
 describe('requesterMayRunScriptOn — the rule delivery and admission share (#13624)', () => {
@@ -119,6 +122,23 @@ describe('findDevicesOutsideRequesterScriptAuthority — the admission entry poi
     const outside = await findDevicesOutsideRequesterScriptAuthority('user-1', [target('a1')]);
 
     expect([...outside]).toEqual(['a1']);
+    expect(m.order).toEqual(['enter-outside', 'enter-system', 'users-probe', 'exit-system', 'exit-outside']);
+  });
+
+  it('joins an ambient system context instead of taking a second connection (fleet remediation chunk)', async () => {
+    m.ambient = { scope: 'system' };
+
+    const outside = await findDevicesOutsideRequesterScriptAuthority('user-1', [target('a1')]);
+
+    expect([...outside]).toEqual(['a1']);
+    expect(m.order).toEqual(['users-probe']);
+  });
+
+  it('escapes an ambient tenant-scoped context rather than reading users through it', async () => {
+    m.ambient = { scope: 'organization' };
+
+    await findDevicesOutsideRequesterScriptAuthority('user-1', [target('a1')]);
+
     expect(m.order).toEqual(['enter-outside', 'enter-system', 'users-probe', 'exit-system', 'exit-outside']);
   });
 

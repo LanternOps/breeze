@@ -1,14 +1,15 @@
 /**
  * The ONE rule for "may a `script` command run on this requester's authority".
  *
- * Two places ask it, and they must never disagree:
+ * Two stages ask it, and they must never disagree:
  *
  * - DELIVERY (`scriptCommandRevalidation.ts`): immediately before a queued
  *   `script` command is handed to the agent, the requester's live authority
  *   over the device is re-derived; a requester without it has the command
  *   cancelled as `scope_changed`.
  * - ADMISSION (#13624): before a script run writes any execution or command
- *   row. A request the delivery check would refuse is refused up front with
+ *   row (scriptExecution.ts, scriptDispatch.ts, dispatchDeviceCommand.ts and
+ *   commandQueue.ts's executeCommand precheck). A request the delivery check would refuse is refused up front with
  *   `REQUESTER_NO_SCRIPT_AUTHORITY`, instead of being accepted and then
  *   cancelled. The motivating case is a platform admin with no partner or
  *   organization membership: system scope admits the request, but the
@@ -21,10 +22,11 @@
  * returns NULL unless the CALLER's context has access to the device's org;
  * the claim runs under the agent's org context and admission runs under system
  * scope, so in both that condition holds and the answer depends only on the
- * requester's memberships.
+ * requester: their binding to the org's tenant (same partner, or platform
+ * admin) and their membership and role grants.
  */
 import { eq, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { users } from '../db/schema';
 import type { CommandRevalidationReader } from './commandClaimEligibility';
 import {
@@ -169,11 +171,14 @@ export async function devicesOutsideRequesterScriptAuthority(
  * Admission-time entry point: the ids of `targets` a script run requested by
  * `userId` would be cancelled for at delivery.
  *
- * Runs in its own short system-scoped context, escaping any caller context
- * first (as `resolveCommandCreatedBy` does): under system scope the resolver's
- * caller-access condition holds for every org, exactly as it does on the claim,
- * so the answer is the delivery answer. Callers that hold a self-managed
- * context call this between its phases, never inside one.
+ * Reads under system scope: there the resolver's caller-access condition
+ * holds for every org, exactly as it does on the claim, so the answer is the
+ * delivery answer. An ambient SYSTEM context (a worker's transaction, e.g. the
+ * fleet remediation chunk) is joined, so no second pooled connection is taken
+ * while it is held (#1105). Any other ambient context is escaped first, as
+ * `resolveCommandCreatedBy` does: a tenant-scoped `users` read can hide a
+ * partner-level requester (#4299). Callers that hold a self-managed context
+ * call this between its phases, never inside one.
  *
  * An id that is not a `users` row (an AI agent or other synthetic principal)
  * is stamped as `created_by = NULL` on the command, and delivery does not
@@ -184,11 +189,11 @@ export async function findDevicesOutsideRequesterScriptAuthority(
   targets: ReadonlyArray<ScriptTargetDevice>,
 ): Promise<Set<string>> {
   if (targets.length === 0) return new Set();
-  return runOutsideDbContext(() =>
-    withSystemDbAccessContext(async () => {
-      const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
-      if (!user) return new Set<string>();
-      return devicesOutsideRequesterScriptAuthority(db, userId, targets);
-    }),
-  );
+  const read = async () => {
+    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) return new Set<string>();
+    return devicesOutsideRequesterScriptAuthority(db, userId, targets);
+  };
+  if (getCurrentDbAccessContext()?.scope === 'system') return read();
+  return runOutsideDbContext(() => withSystemDbAccessContext(read));
 }
