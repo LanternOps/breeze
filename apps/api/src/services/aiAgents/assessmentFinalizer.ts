@@ -83,6 +83,7 @@ import {
   getConcernForCeiling,
   resolveConcern,
   setConcernPattern,
+  stampConcernsAssessed,
   updateConcern,
   upsertConcern,
 } from '../wisp/concerns';
@@ -708,13 +709,12 @@ export async function finalizeAssessment(ctx: RunContext, result: LoopResult): P
 
     await item('readiness', () => applyReadiness(ctx, a, grantId, skipped));
 
-    for (const c of a.openConcerns) {
-      // #11429: readiness-subject notes are written by their owners only (the
-      // onboarding note by applyReadiness, the no-agent note by admission); a
-      // touch here would bump updated_at every run with nothing new to say.
-      if (c.orgId !== run.orgId || touched.has(c.id) || c.subject.kind === 'readiness') continue;
-      await item('touch', () => updateConcern(c.id, { lastAssessedRunId: run.id }));
-    }
+    // #11429: readiness-subject notes are written by their owners only (the
+    // onboarding note by applyReadiness, the no-agent note by admission).
+    const untouched = a.openConcerns
+      .filter((c) => c.orgId === run.orgId && !touched.has(c.id) && c.subject.kind !== 'readiness')
+      .map((c) => c.id);
+    await item('touch', () => stampConcernsAssessed(untouched, run.id));
   }
 
   try {
