@@ -1780,7 +1780,7 @@
   },
   "dnsSecurityDnsSecurityPage": {
     "title": "DNS Sicherheit",
-    "description": "DNS Filterintegrationen, Sperrlisten-/Zulassungslistenrichtlinien und Bedrohungsereignisse in Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole, OpenDNS, Quad9 und AdGuard Home.",
+    "description": "DNS Filterintegrationen, Sperrlisten-/Zulassungslistenrichtlinien und Bedrohungsereignisse in Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole und AdGuard Home.",
     "tabs": {
       "overview": "Übersicht",
       "integrations": "Integrationen",
@@ -1839,7 +1839,7 @@
     "loading": "Integrationen werden geladen…",
     "empty": {
       "title": "Keine DNS Integrationen konfiguriert",
-      "description": "Verbinden Sie einen der 7 unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
+      "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
     },
     "table": {
       "name": "Name",
