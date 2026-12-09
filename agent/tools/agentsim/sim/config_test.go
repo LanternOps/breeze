@@ -28,6 +28,44 @@ func TestDefaultCadenceMirrorsTheAgent(t *testing.T) {
 	}
 }
 
+// The default is a current agent (#13617): UniFi idles at 15 min and crawl-config
+// follows the interval the server returns. The legacy profile is the pre-0.123
+// cadences: 30 s UniFi, 60 s crawl-config, both fixed.
+func TestCadenceProfiles(t *testing.T) {
+	cur, ok := CadenceForProfile(ProfileCurrent)
+	if !ok || cur != DefaultCadence() {
+		t.Fatalf("current profile must be the default cadence: %+v ok=%v", cur, ok)
+	}
+	if cur.UnifiPoll != 30*time.Second || cur.UnifiIdle != 15*time.Minute {
+		t.Errorf("current unifi = active %s idle %s, want 30s / 15m", cur.UnifiPoll, cur.UnifiIdle)
+	}
+	if !cur.CrawlConfigFromServer || cur.CrawlConfig != 60*time.Second || cur.CrawlConfigServer != 300*time.Second {
+		t.Errorf("current crawl-config = %+v, want server-driven, 60s fallback, 300s expected", cur)
+	}
+	leg, ok := CadenceForProfile(ProfileLegacy)
+	if !ok {
+		t.Fatal("legacy profile missing")
+	}
+	if leg.UnifiPoll != 30*time.Second || leg.UnifiIdle != 0 || leg.CrawlConfig != 60*time.Second || leg.CrawlConfigFromServer {
+		t.Errorf("legacy cadence = %+v, want fixed 30s unifi and fixed 60s crawl-config", leg)
+	}
+	leg.UnifiIdle, leg.CrawlConfigFromServer, leg.CrawlConfigServer = cur.UnifiIdle, cur.CrawlConfigFromServer, cur.CrawlConfigServer
+	if leg != cur {
+		t.Errorf("profiles must differ only in the unifi and crawl-config streams:\n%+v\n%+v", leg, cur)
+	}
+	if _, ok := CadenceForProfile("nope"); ok {
+		t.Error("unknown profile must be rejected")
+	}
+}
+
+func TestValidateRejectsUnknownCadenceProfile(t *testing.T) {
+	c := validConfig()
+	c.CadenceProfile = "nope"
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "--cadence-profile") {
+		t.Fatalf("want a --cadence-profile error, got %v", err)
+	}
+}
+
 func TestParseCadenceOverrides(t *testing.T) {
 	c := DefaultCadence()
 	if err := ParseCadenceOverrides("heartbeat=30s, inventory=0", &c); err != nil {
