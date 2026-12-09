@@ -30,6 +30,7 @@ import type { TicketType } from './ticketType';
 import type { TicketDetail, TicketStatus, TicketPriority } from './ticketConfig';
 import type { OrgOption, UserOption } from './ticketWorkbenchTypes';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { onTimerChanged, onBillingChanged } from '../../lib/timerActions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -228,7 +229,14 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   useEffect(() => { if (loadedId) onReadyRef.current?.(loadedId); }, [loadedId]);
 
   // Load the partner's canned responses once; failure just leaves the picker hidden.
+  // Response templates are partner-only on the API: an organization-scope token
+  // gets an empty picker without asking (#13578).
+  const orgScope = useIsOrganizationScope();
   useEffect(() => {
+    if (orgScope) {
+      setCannedTemplates([]);
+      return;
+    }
     listCannedResponses()
       .then(setCannedTemplates)
       .catch((e) => {
@@ -238,7 +246,7 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
         console.debug('[TicketWorkbench] canned responses unavailable; hiding picker', e);
         setCannedTemplates([]);
       });
-  }, []);
+  }, [orgScope]);
 
   // Merge-variable values resolved from the current ticket + signed-in agent,
   // applied when a canned response is inserted into the composer. `partner_name`
@@ -405,12 +413,15 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // Fetch ticket config once (module-cached across islands). Failure leaves
   // config null, which keeps the six-core-status fallback select fully working.
   useEffect(() => {
+    // /ticket-config is partner-only on the API: an organization-scope token
+    // keeps the null/core-status fallback without a guaranteed 403 (#13578).
+    if (orgScope) return;
     let cancelled = false;
     void fetchTicketConfig().then((c) => {
       if (!cancelled && c) setConfig(c);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [orgScope]);
 
   // Reload the feed (time-entry lines appear) when timer stops or parts/time change.
   useEffect(() => {

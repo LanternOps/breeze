@@ -72,6 +72,7 @@ import {
   getConfigPolicy,
   parentPolicyArmsOemUpdates,
   parentPolicyEnablesHpCmslCollection,
+  parentPolicyRunsDeviceActingAutomation,
   validateFeaturePolicyExists,
   featureLinkSettingsWritable,
   BackupDestinationNotInOrgError,
@@ -95,6 +96,11 @@ import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/secu
 import { checkSecurityQuarantineWrite } from '../routes/configurationPolicies/securityQuarantineGate';
 import { checkHpCmslWriteAllowed } from '../routes/configurationPolicies/hpCmslGate';
 import { mayArmSecurityAgents } from '../routes/configurationPolicies/securityAgentsGate';
+import {
+  automationWriteActsOnDevicesBeyond,
+  checkAutomationExecuteAllowed,
+  checkAutomationReachAllowed,
+} from '../routes/configurationPolicies/automationExecuteGate';
 import {
   checkOemUpdatesArmAllowed,
   mayArmOemUpdates,
@@ -206,9 +212,10 @@ export async function copyConfigPolicy(
     ) {
       throw invalidParent();
     }
-    // The create's doors (#5511 D4, #11070): a child of an armed parent is armed.
+    // The create's doors (#5511 D4, #11070, #13622): a child of an armed parent is armed.
     if (await parentPolicyEnablesHpCmslCollection(parentId)) gate(checkHpCmslWriteAllowed(auth, opts.permissions));
     if (await parentPolicyArmsOemUpdates(parentId)) gate(checkOemUpdatesArmAllowed(auth, opts.permissions));
+    if (await parentPolicyRunsDeviceActingAutomation(parentId)) gate(checkAutomationReachAllowed(auth, opts.permissions));
     parent = { id: row.id, featureLinks: row.featureLinks as ReadonlyArray<SourceLink> };
   }
 
@@ -342,6 +349,9 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
     }
 
     case 'automation': {
+      // A carried automation that runs a script or command or deploys software
+      // is the copier's to authorize, as on the feature-link write: devices.execute + MFA.
+      if (await automationWriteActsOnDevicesBeyond(null, inlineSettings)) gate(checkAutomationExecuteAllowed(auth, permissions));
       const items = isRecord(inlineSettings) && Array.isArray(inlineSettings.items) ? inlineSettings.items : [];
       const actions = items.flatMap((item) => normalizeAutomationActions(isRecord(item) ? item.actions ?? [] : []));
       return (await ownerMayUseReferences(owner, actions)) ? carry() : { drop: 'linked_item_unavailable' };

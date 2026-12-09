@@ -32,6 +32,7 @@
   "ACCESS_REVIEW_SELF_DECISION": "Sie können nicht über Ihren eigenen Zugriff entscheiden – ein anderer Administrator muss diesen Eintrag prüfen",
   "NO_UPDATES_PROVIDED": "Es wurden keine Änderungen angegeben",
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "Partnerweite Gerätegruppen können hier nicht als Ziel verwendet werden",
+  "REQUESTER_NO_SCRIPT_AUTHORITY": "Ihr Konto hat keine Partner- oder Organisationsmitgliedschaft, die das Ausführen von Skripten auf diesem Gerät erlaubt.",
   "PARTNER_GROUP_READ_ONLY": "Diese partnerweite Gerätegruppe kann hier nicht geändert werden",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "Partnerweite Gerätegruppen können nicht in Gruppenfiltern verwendet werden; ihre Filter dürfen keine Gruppen oder Organisationen referenzieren",
   "FOREIGN_TARGET_DEVICE_IDS": "Einige der ausgewählten Geräte gehören nicht zu dieser Organisation",

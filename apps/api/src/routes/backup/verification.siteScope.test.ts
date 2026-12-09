@@ -82,7 +82,15 @@ vi.mock('./deviceNames', () => ({
 import { backupVerificationRoutes } from './verification';
 
 describe('backup verification read site scope', () => {
-  const app = new Hono().route('/backup', backupVerificationRoutes);
+  // The read gate (#13578) needs an authenticated caller before it probes
+  // organizations:read; the requirePermission mock above then sets the full
+  // auth and permissions the routes read.
+  const app = new Hono()
+    .use('*', async (c, next) => {
+      c.set('auth', { orgId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', scope: 'organization', user: { id: 'user-1' } } as never);
+      await next();
+    })
+    .route('/backup', backupVerificationRoutes);
 
   beforeEach(() => {
     vi.clearAllMocks();

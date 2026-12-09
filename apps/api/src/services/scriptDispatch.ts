@@ -35,6 +35,11 @@ import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassig
 import { createAuditLogAsync } from './auditService';
 import { checkScriptMaintenanceSuppression } from './scriptMaintenanceGate';
 import {
+  devicesOutsideRequesterScriptAuthority,
+  REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+  REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
+} from './scriptRequesterAuthority';
+import {
   describeVariableFailure,
   resolveForOrg,
   substituteTenantVariables,
@@ -263,6 +268,11 @@ export type DispatchScriptResult =
         // is delivered. Refused before any row is written or secret sealed.
         | 'device_pending_assignment'
         | 'device_offline'
+        // #13624 — the requester (`createdBy`) holds no authority over this
+        // device that the delivery-time check would accept (no partner or
+        // organization membership granting scripts:execute there). Refused
+        // before any row is written; see scriptRequesterAuthority.ts.
+        | typeof REQUESTER_NO_SCRIPT_AUTHORITY_REASON
         // #4919 — an active maintenance window with `suppressScripts`. The
         // operator's own schedule: every caller records this as a SKIP, keeps
         // the run green, and does not retry now.
@@ -601,8 +611,17 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
   // commandQueue.ts (#4292); note the directly-imported `runOutsideDbContext`
   // is used, never `db.runOutsideDbContext` (the `db` proxy delegates to the
   // active transaction, which has no such method).
+  //
+  // #13624: the same system context also answers the delivery-time requester
+  // authority question for `createdBy` (scriptRequesterAuthority.ts) — the
+  // rule `scriptCommandRevalidation.ts` applies to this command's
+  // `created_by` before it is handed to the agent. A requester it would
+  // cancel for is refused HERE, before the execution or command row exists.
+  // Only a real `createdBy` is asked: a degraded id becomes `created_by =
+  // NULL`, which delivery does not revalidate, and a dispatch with no
+  // requester (automation, monitors, system work) is never refused by it.
   const actorCandidateId = input.createdBy ?? input.triggeredBy ?? null;
-  const actorIsRealUser = actorCandidateId
+  const actorProbe = actorCandidateId
     ? await runOutsideDbContext(() =>
         withSystemDbAccessContext(async () => {
           const [userRow] = await db
@@ -610,10 +629,18 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
             .from(users)
             .where(eq(users.id, actorCandidateId))
             .limit(1);
-          return Boolean(userRow);
+          if (!userRow) return { isRealUser: false, requesterOutsideAuthority: false };
+          const requesterOutsideAuthority = input.createdBy
+            ? (await devicesOutsideRequesterScriptAuthority(db, input.createdBy, [device])).size > 0
+            : false;
+          return { isRealUser: true, requesterOutsideAuthority };
         }),
       )
-    : true;
+    : { isRealUser: true, requesterOutsideAuthority: false };
+  if (actorProbe.requesterOutsideAuthority) {
+    return { ok: false, code: REQUESTER_NO_SCRIPT_AUTHORITY_REASON, error: REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE };
+  }
+  const actorIsRealUser = actorProbe.isRealUser;
   const safeTriggeredBy = actorIsRealUser ? input.triggeredBy ?? null : null;
   const safeCreatedBy = actorIsRealUser ? input.createdBy ?? null : null;
   // Attribution for a degraded id survives in the execution record's

@@ -1413,10 +1413,10 @@ scriptRoutes.post(
           deviceIds,
           count: deviceIds.length,
           outcome: 'rejected',
-          code: 'SCRIPT_NOT_FOUND',
+          code: 'code' in result ? result.code : 'SCRIPT_NOT_FOUND',
         });
       }
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error, ...('code' in result ? { code: result.code } : {}) }, result.status);
     }
 
     const isAdmitted = (target: { admission: string }) => target.admission === 'admitted';
@@ -1673,7 +1673,7 @@ function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input:
   deviceIds: string[];
   count: number;
   outcome: 'admitted' | 'none_admitted' | 'rejected';
-  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND';
+  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY';
   requestId?: string;
   /** Only on the partner-level row of an organization-owned script's denied devices. */
   admissionStatus?: ScriptAdmissionResult['status'];

@@ -85,6 +85,7 @@ import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnables
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
 import { mayArmSecurityAgents } from './securityAgentsGate';
+import { automationOverrideDeleteActsBeyond, checkAutomationLinkWrite, checkAutomationReachAllowed } from './automationExecuteGate';
 import {
   uncollectableComplianceRegistryPathMessage,
   uncollectableComplianceRegistryPaths,
@@ -386,6 +387,15 @@ featureLinkRoutes.post(
       });
       if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
       data.inlineSettings = check.inlineSettings;
+    }
+
+    // An automation that runs a script, runs a command or deploys software acts
+    // on every device the policy reaches: devices:execute + MFA, like the
+    // sibling device-acting links. Authorization before validation, so a caller
+    // without the grant learns nothing from the validation messages.
+    if (data.featureType === 'automation') {
+      const gate = await checkAutomationLinkWrite(auth, c.get('permissions') as UserPermissions | undefined, null, data.inlineSettings);
+      if (!gate.allowed) return c.json(gate.body, 403);
     }
 
     // Validate the referenced feature policy exists (only when a policy ID is provided)
@@ -808,6 +818,19 @@ featureLinkRoutes.patch(
       if (data.inlineSettings !== undefined) data.inlineSettings = check.inlineSettings;
     }
 
+    // Same gate as POST, compared with the stored link: only a write that makes
+    // devices do something they were not already doing needs devices:execute.
+    // A featurePolicyId-only edit changes nothing the runtime reads.
+    if (existingLink.featureType === 'automation' && data.inlineSettings !== undefined) {
+      const gate = await checkAutomationLinkWrite(
+        auth,
+        c.get('permissions') as UserPermissions | undefined,
+        existingLink.inlineSettings ?? null,
+        data.inlineSettings,
+      );
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
     if (existingLink.featureType === 'containment') {
       if (data.featurePolicyId) {
         return c.json({ error: 'containment is inline-only; featurePolicyId must not be set' }, 400);
@@ -1115,6 +1138,15 @@ featureLinkRoutes.delete(
     // through a second door. Fails CLOSED on an unresolved parent.
     if (existingLink.featureType === 'oem_updates' && overrideDeleteArmsOemUpdates(policy)) {
       const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13622 (Strix, round 2): the same door for automations. Deleting an own
+    // automation link reverts to the parent's; when that has this policy's
+    // devices run a device-acting automation the override did not, it needs
+    // devices:execute + MFA. Fails CLOSED on an unresolved parent.
+    if (existingLink.featureType === 'automation' && await automationOverrideDeleteActsBeyond(policy)) {
+      const gate = checkAutomationReachAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 

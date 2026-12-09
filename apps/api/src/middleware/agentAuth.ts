@@ -134,12 +134,38 @@ export interface AgentAuthContext {
 
 export type AgentCredentialRole = 'agent' | 'watchdog';
 
+/**
+ * #13615 — a read a caller asks agent auth to run inside the system
+ * transaction it already opens for the device lookup, so a per-request read
+ * the caller needs costs neither a transaction nor a pooled connection of its
+ * own. The extension gateway uses it for `installed_extensions.enabled`.
+ *
+ * The middleware stays generic: it never interprets the value. It runs
+ * `read` once, only when the device row was found, in a savepoint inside the
+ * lookup transaction, and stores the outcome on `agentAuthLookupReadOutcome`.
+ * A failed read is captured (the catch sits outside the savepoint, so the
+ * lookup itself still commits) and is the caller's to act on after
+ * authentication passes; it never changes what authentication answers. It
+ * runs before the token is checked, so a caller that names an existing agent
+ * ID with a wrong token also pays the savepoint and the read. Core agent
+ * routes supply no read and pay nothing.
+ */
+export type AgentAuthLookupRead = () => Promise<unknown>;
+
+export type AgentAuthLookupReadOutcome =
+  | { ok: true; value: unknown }
+  | { ok: false; error: unknown };
+
 declare module 'hono' {
   interface ContextVariableMap {
     agent: AgentAuthContext;
     agentTokenRotationRequired: boolean;
     /** Issue #2621 — caller authenticated with a staged (pending) rotation credential. */
     agentPendingTokenPresented: boolean;
+    /** #13615 — set by a caller BEFORE agent auth runs; see {@link AgentAuthLookupRead}. */
+    agentAuthLookupRead: AgentAuthLookupRead;
+    /** #13615 — written by agent auth; absent when no read was supplied or no device was found. */
+    agentAuthLookupReadOutcome: AgentAuthLookupReadOutcome;
   }
 }
 
@@ -725,6 +751,9 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
     return terminalAgentAuthRejection(kind);
   };
 
+  // #13615 — a caller-supplied read that shares the lookup's transaction.
+  const lookupRead = c.get('agentAuthLookupRead');
+
   // Authentication must work even when tenant RLS is deny-by-default.
   // Use system DB context for lookup, then scope all downstream queries to the device org.
   const device = await withSystemDbAccessContext(async () => {
@@ -765,6 +794,16 @@ export async function agentAuthMiddleware(c: Context, next: Next) {
       .innerJoin(organizations, eq(organizations.id, devices.orgId))
       .where(eq(devices.agentId, agentId))
       .limit(1);
+    if (row && lookupRead) {
+      // The savepoint keeps a failed read from aborting the lookup
+      // transaction; the catch must stay outside it (docs/agents/tenancy-rls.md).
+      try {
+        const value = await withDbTransaction(lookupRead);
+        c.set('agentAuthLookupReadOutcome', { ok: true, value });
+      } catch (error) {
+        c.set('agentAuthLookupReadOutcome', { ok: false, error });
+      }
+    }
     return row ?? null;
   });
 

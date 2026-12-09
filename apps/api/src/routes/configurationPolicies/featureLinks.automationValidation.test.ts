@@ -44,6 +44,7 @@ vi.mock('../../middleware/auth', () => ({
   requireScope: vi.fn(() => (c: any, next: any) => next()),
   requirePermission: vi.fn(() => (c: any, next: any) => next()),
   requireMfa: vi.fn(() => (_c: any, next: any) => next()),
+  hasSatisfiedMfa: vi.fn((auth: any) => auth.token?.mfa === true),
 }));
 
 import { featureLinkRoutes } from './featureLinks';
@@ -60,7 +61,7 @@ function makeAuth(): any {
     orgId: ORG_ID,
     partnerId: null,
     user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
-    token: { scope: 'organization' },
+    token: { scope: 'organization', mfa: true },
     accessibleOrgIds: [ORG_ID],
     canAccessOrg: (orgId: string) => orgId === ORG_ID,
     orgCondition: () => undefined,
@@ -71,6 +72,20 @@ function buildApp() {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('auth', makeAuth());
+    // These cases are about validation, so the caller is one the automation
+    // execute gate (#13626) lets through: devices:execute on an MFA-assured
+    // session. Authorization runs first; an unauthorized caller gets 403
+    // (featureLinks.automationExecute.test.ts).
+    c.set('permissions', {
+      permissions: [
+        { resource: 'devices', action: 'write' },
+        { resource: 'devices', action: 'execute' },
+      ],
+      partnerId: null,
+      orgId: ORG_ID,
+      roleId: 'role-1',
+      scope: 'organization',
+    } as any);
     await next();
   });
   app.route('/', featureLinkRoutes);

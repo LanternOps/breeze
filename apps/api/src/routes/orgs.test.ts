@@ -31,6 +31,17 @@ beforeEach(() => {
 
 vi.mock('../services', () => ({}));
 
+// #13578 — the own-organization read gate resolves an organization user's
+// role itself (no organizations:read to probe). `none` simulates no role in the
+// org; `allowedSiteIds` a site-restricted user.
+const ownOrgPermissionsState = vi.hoisted(() => ({ none: false, allowedSiteIds: undefined as string[] | undefined }));
+vi.mock('../services/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/permissions')>()),
+  getUserPermissions: vi.fn(async () => (ownOrgPermissionsState.none
+    ? null
+    : { permissions: [], partnerId: null, orgId: 'org-123', roleId: 'role-org-admin', scope: 'organization', allowedSiteIds: ownOrgPermissionsState.allowedSiteIds })),
+}));
+
 const { isAssignableInboundDefaultUserMock, listAssignableMock, defaultAssigneeSettingsErrorMock } = vi.hoisted(() => ({
   isAssignableInboundDefaultUserMock: vi.fn(),
   listAssignableMock: vi.fn(),
@@ -10131,6 +10142,103 @@ describe('org routes', () => {
       expect(body.locked).toEqual(['defaults.agentUpdatePolicy']);
       expect(body.partnerDefaults).toEqual(['notifications.pushoverDefaultSound', 'defaults.agentVersionPins']);
       expect(body.effective.defaults.agentVersionPins).toEqual({ agent: '0.120.0' });
+    });
+  });
+
+  // #13578 — the built-in organization roles do not hold organizations:read.
+  // They may read their OWN organization's effective session timeout and its
+  // name-level row, and nothing more; any other org id keeps today's refusal.
+  describe('organization-scope own-org reads without organizations:read (#13578)', () => {
+    const thenable = (rows: Record<string, unknown>[]) => ({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }) });
+    const queueEffectiveSettingsReads = () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(thenable([{
+          settings: {
+            security: { sessionTimeout: 45, ipAllowlist: ['203.0.113.0/24'], requireMfa: true },
+            notifications: { emailRecipients: ['ops@example.com'] },
+            branding: { primaryColor: '#123456' },
+          },
+          partnerId: 'partner-123',
+        }]) as any)
+        .mockReturnValueOnce(thenable([{ settings: { defaults: { agentUpdatePolicy: 'manual' }, aiBudgets: { monthlyBudgetCents: 5000 } } }]) as any)
+        .mockReturnValueOnce(thenable([]) as any);
+    };
+
+    beforeEach(() => {
+      ownOrgPermissionsState.none = false;
+      ownOrgPermissionsState.allowedSiteIds = undefined;
+      permissionMockState.denied.add('organizations:read');
+      setAuthContext({ scope: 'organization', orgId: 'org-123', partnerId: 'partner-123', accessibleOrgIds: ['org-123'] });
+    });
+
+    it('effective-settings of its own org answers 200 with the session timeout only', async () => {
+      queueEffectiveSettingsReads();
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ effective: { security: { sessionTimeout: 45 } } });
+      expect(getAiApprovalTimeout).not.toHaveBeenCalled();
+    });
+
+    it('effective-settings naming another org is refused exactly as before (403, nothing read)', async () => {
+      const res = await app.request('/orgs/organizations/org-999/effective-settings');
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Permission denied' });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('a site-restricted organization user gets the same narrow answer', async () => {
+      ownOrgPermissionsState.allowedSiteIds = ['site-1'];
+      queueEffectiveSettingsReads();
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ effective: { security: { sessionTimeout: 45 } } });
+    });
+
+    it('an organization user with no role in the org is refused', async () => {
+      ownOrgPermissionsState.none = true;
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('an organization user that holds organizations:read keeps the full answer', async () => {
+      permissionMockState.denied.clear();
+      queueEffectiveSettingsReads();
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.effective.security.ipAllowlist).toEqual(['203.0.113.0/24']);
+      expect(body.locked).toEqual(expect.any(Array));
+      expect(getAiApprovalTimeout).toHaveBeenCalledWith('org-123');
+    });
+
+    it('a partner user without organizations:read is still refused effective-settings', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', accessibleOrgIds: ['org-123'] });
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('GET /orgs answers its own org only, as a name-level row', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue([{ id: 'org-123', name: 'Own Org', slug: 'own-org', status: 'active' }]),
+          }),
+        }),
+      } as any);
+      const res = await app.request('/orgs');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [{ id: 'org-123', name: 'Own Org', slug: 'own-org', status: 'active' }] });
+      // Projected in SQL, not filtered after the fact: settings, billing and SSO columns are never selected.
+      expect(Object.keys(vi.mocked(db.select).mock.calls[0]![0] as object).sort()).toEqual(['id', 'name', 'slug', 'status']);
+    });
+
+    it('GET /orgs for a partner user without organizations:read is still refused', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', accessibleOrgIds: ['org-123'] });
+      const res = await app.request('/orgs');
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
     });
   });
 

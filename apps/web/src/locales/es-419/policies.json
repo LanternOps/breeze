@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Esta opción no está disponible en este servidor.",
       "automationTab": {
+        "executeRequired": "Las automatizaciones que ejecutan scripts o comandos o implementan software actúan sobre cada dispositivo al que llega esta política, así que agregarlas o cambiarlas requiere el permiso devices:execute y MFA. Aún puedes cambiarles el nombre, deshabilitarlas o quitarlas, y editar automatizaciones que solo notifican o generan alertas. Pide a alguien con ese permiso que guarde este cambio.",
+        "revertExecuteRequired": "Restablecer a la política principal pondría sus automatizaciones, que ejecutan scripts o comandos o implementan software, en los dispositivos a los que llega esta política. Para eso se necesitan el permiso devices:execute y MFA. Pide a alguien con ese permiso que la restablezca.",
         "schedule": "Cronograma",
         "event": "Evento",
         "manual": "Manual",
@@ -240,6 +242,7 @@
         "hypervMethodOffNote": "Está configurado el método de punto de control, pero el servidor lo tiene desactivado para esta organización. La configuración se conserva y los respaldos de Hyper-V usan el método de exportación hasta que se active.",
         "hypervMethodCheckFailedNote": "No se pudo comprobar si el método de punto de control está disponible. La configuración guardada se conserva; vuelva a abrir esta página para comprobarlo de nuevo.",
         "hypervConsistencyCheckpointNote": "El método de punto de control siempre intenta primero un punto de control consistente con las aplicaciones.",
+        "hypervConsistencyExportHelp": "Consistente con la aplicación pone al invitado en reposo mediante su servicio de integración de copia de seguridad (instantáneas de volumen en Windows, hv_vss_daemon en Linux) y copia la VM sin su memoria. Si el invitado no puede ponerse en reposo, o la VM está guardada o en pausa, la copia de seguridad falla e indica el motivo en lugar de recurrir a otro modo. Consistente ante fallos guarda una VM en ejecución durante la copia y luego la vuelve a iniciar.",
         "stagingLocation": "Ubicación de preparación",
         "stagingLocationHelp": "Opcional. Dónde guarda el host de Hyper-V la copia temporal de cada VM antes de subirla. Déjelo vacío para que Breeze elija un volumen local con espacio. Use una ruta local como D:\\BackupStaging; no se admiten rutas de red. Si la ubicación no tiene espacio, la copia de seguridad falla en lugar de prepararse en otro lugar.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -1659,6 +1662,7 @@
       "deactivateImpactNoneVisible": "No se dirige directamente a ningún dispositivo que puedas ver.",
       "deactivateImpactChildren": "Las políticas basadas en ella conservan su configuración: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Activar esta política habilita las actualizaciones de proveedores en los dispositivos a los que se aplica. Para eso se necesitan el permiso devices.execute y MFA. Pida a alguien que lo tenga que active esta política.",
+      "activateAutomationExecuteRequired": "Activar esta política inicia sus automatizaciones que ejecutan scripts o comandos o implementan software en los dispositivos a los que se aplica. Para eso se necesitan el permiso devices:execute y MFA. Pide a alguien que lo tenga que active esta política.",
       "changeFailed": "No se cambió el estado de la política.",
       "activatedToast": "Política activada",
       "deactivatedToast": "Política desactivada",
@@ -1735,6 +1739,7 @@
       "previewFailed": "No se pudo comprobar qué se puede copiar. Inténtelo de nuevo.",
       "invalidParent": "Esa política principal no se puede usar con el propietario que eligió. Elija otra política principal o ninguna.",
       "executeRequired": "Esta política activa funciones que instalan software o mueven archivos en los dispositivos, por lo que copiarla requiere el permiso devices:execute.",
+      "automationExecuteRequired": "Esta política, o la política principal que elegiste, tiene automatizaciones que ejecutan scripts o comandos o implementan software, por lo que copiarla requiere el permiso devices:execute y MFA.",
       "mfaRequired": "Confirme su identidad con MFA para copiar esta política.",
       "copyToOrganization": "Copiar a una organización",
       "changeWithCopy": "Copiar con otro propietario o política principal",

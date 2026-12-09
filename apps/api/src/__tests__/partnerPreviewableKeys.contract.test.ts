@@ -72,24 +72,6 @@ type Site =
   | { tenantAware: string } // the file must also import '…/services/partnerFeaturePreviews'
   | { envOnlyByDesign: string }; // routes/config.ts only (D6)
 
-/**
- * Hidden keys the remote viewer reads from the connect exchange's `previewFeatures` list: every
- * hidden key named as a string literal in a non-test `apps/viewer/src` file. The exchange
- * (routes/desktopWs.ts) sends the whole server-wide list, but only the viewer consumes it, so a
- * key the viewer never names is decided nowhere through that list.
- */
-function viewerReadKeys(): HiddenFeatureKey[] {
-  const root = resolve(REPO_ROOT, 'apps/viewer/src');
-  const found = new Set<HiddenFeatureKey>();
-  for (const rel of readdirSync(root, { recursive: true }) as string[]) {
-    const repoPath = posix.join('apps/viewer/src', rel.split(sep).join('/'));
-    if (!/\.(ts|tsx)$/.test(repoPath) || repoPath.endsWith('.d.ts') || isTestFile(repoPath)) continue;
-    const text = readFileSync(resolve(REPO_ROOT, repoPath), 'utf8');
-    for (const key of HIDDEN_FEATURE_KEYS) if (new RegExp(`['"\`]${key}['"\`]`).test(text)) found.add(key);
-  }
-  return HIDDEN_FEATURE_KEYS.filter((key) => found.has(key));
-}
-
 /** Hidden keys that tag a docs page in `apps/api/src/data/docsIndex.json` (search_documentation). */
 function docsTaggedKeys(): HiddenFeatureKey[] {
   const tags = (docsIndex as Array<{ feature?: unknown }>).map((page) => page.feature).filter(isHiddenFeatureKey);
@@ -104,8 +86,6 @@ const SERVER_WIDE_CALL_SITES: Record<string, Site> = {
   'apps/api/src/middleware/requireFeature.ts': {
     tenantAware: 'Server-wide keys pass first; a partner-previewable key is decided from the caller\'s partner (auth context, or the quiet token read before authentication).',
   },
-  // Viewer connect exchange sends the whole server-wide list; the viewer acts only on the keys it names.
-  'apps/api/src/routes/desktopWs.ts': { serverWideOnly: viewerReadKeys },
   'apps/api/src/routes/config.ts': {
     envOnlyByDesign: 'GET /config is unauthenticated and answers the server-wide list only (D6).',
   },
@@ -127,7 +107,6 @@ const SERVER_WIDE_CALL_SITES: Record<string, Site> = {
   'apps/api/src/services/c2cJobCreation.ts': { serverWideOnly: ['c2c_backup'] },
   'apps/api/src/services/postureEvidence.ts': { serverWideOnly: ['c2c_backup'] },
   'apps/web/src/pages/c2c/index.astro': { serverWideOnly: ['c2c_backup'] },
-  'apps/web/src/pages/devices/compare.astro': { serverWideOnly: ['device_compare'] },
 };
 
 // ---------------------------------------------------------------------------
@@ -372,15 +351,11 @@ const realOwned: OwnedSurfaces = {
 };
 
 describe('partner-previewable keys have only tenant-aware checks', () => {
-  it('the viewer key scan finds the display picker key (guards against a scan that finds nothing)', () => {
-    expect(viewerReadKeys()).toContain('remote_multi_monitor');
-  });
-
   it('every file that calls a server-wide maturity helper is classified, and every classified file still calls one', () => {
     const found = scanRepo();
     // The scan reaches the known API and web sites (guards against a scan that silently finds nothing).
     expect(found.has('apps/api/src/middleware/requireFeature.ts')).toBe(true);
-    expect(found.has('apps/web/src/pages/devices/compare.astro')).toBe(true);
+    expect(found.has('apps/web/src/pages/c2c/index.astro')).toBe(true);
     expect(
       classificationViolations(SERVER_WIDE_CALL_SITES, found, exists),
       'Classify each file in SERVER_WIDE_CALL_SITES (serverWideOnly with the keys it decides, tenantAware, or envOnlyByDesign for routes/config.ts).',
@@ -425,11 +400,7 @@ describe('fixtures: the rules are not vacuous', () => {
       "x/function.ts: decides partner-previewable 'c2c_backup' from the server-wide list only",
     ]);
     expect(serverWideViolations(sites, [])).toEqual([]);
-    // Against the real map: the viewer exchange still decides the display picker key, and the
-    // Cloud Backup sites still decide theirs, from the server-wide list only.
-    expect(serverWideViolations(SERVER_WIDE_CALL_SITES, ['remote_multi_monitor'])).toContain(
-      "apps/api/src/routes/desktopWs.ts: decides partner-previewable 'remote_multi_monitor' from the server-wide list only",
-    );
+    // Against the real map: the Cloud Backup sites still decide theirs from the server-wide list only.
     expect(serverWideViolations(SERVER_WIDE_CALL_SITES, ['c2c_backup'])).toContain(
       "apps/api/src/jobs/c2cBackupWorker.ts: decides partner-previewable 'c2c_backup' from the server-wide list only",
     );

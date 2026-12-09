@@ -12,6 +12,8 @@ import { buildVaultConfigurePayload, resolveVaultSyncSource } from '../../servic
 import { createLocalVault, updateVaultWithinCurrentSite } from '../../services/localVaultUpdate';
 import { UnsupportedLocalStoreTargetError } from '../../services/localStoreTargets';
 import { resolveScopedOrgId } from './helpers';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import {
   vaultCreateSchema,
   vaultUpdateSchema,
@@ -78,7 +80,7 @@ async function pushDeviceVaultConfig(
 }
 
 // GET /vault — list vaults for org (optional ?deviceId filter)
-vaultRoutes.get('/', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', vaultListSchema), async (c) => {
+vaultRoutes.get('/', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', vaultListSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -386,7 +388,7 @@ vaultRoutes.post(
 );
 
 // GET /vault/:id/status — get vault sync status
-vaultRoutes.get('/:id/status', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('param', vaultIdParam), async (c) => {
+vaultRoutes.get('/:id/status', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('param', vaultIdParam), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {

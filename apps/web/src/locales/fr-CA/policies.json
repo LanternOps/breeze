@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Cette option n’est pas offerte sur ce serveur.",
       "automationTab": {
+        "executeRequired": "Les automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels agissent sur chaque appareil que cette politique atteint : les ajouter ou les modifier exige l'autorisation devices:execute et la MFA. Vous pouvez toujours les renommer, les désactiver ou les retirer, et modifier les automatisations qui ne font qu'envoyer des notifications ou des alertes. Demandez à une personne qui a cette autorisation d'enregistrer ce changement.",
+        "revertExecuteRequired": "Réinitialiser à la politique parente appliquerait ses automatisations, qui exécutent des scripts ou des commandes ou déploient des logiciels, aux appareils que cette politique atteint. Cela exige l'autorisation devices:execute et la MFA. Demandez à une personne qui a cette autorisation de faire la réinitialisation.",
         "schedule": "Calendrier",
         "event": "Événement",
         "manual": "Manuel",
@@ -240,6 +242,7 @@
         "hypervMethodOffNote": "La méthode du point de contrôle est sélectionnée, mais le serveur l'a désactivée pour cette organisation. Le paramètre est conservé, et les sauvegardes Hyper-V utilisent la méthode d'exportation tant qu'elle n'est pas activée.",
         "hypervMethodCheckFailedNote": "Impossible de vérifier si la méthode du point de contrôle est disponible. Le paramètre enregistré est conservé ; rouvrez cette page pour vérifier à nouveau.",
         "hypervConsistencyCheckpointNote": "La méthode du point de contrôle essaie toujours d'abord un point de contrôle cohérent avec les applications.",
+        "hypervConsistencyExportHelp": "Cohérent au niveau applicatif met l'invité au repos via son service d'intégration de sauvegarde (cliché instantané de volume sous Windows, hv_vss_daemon sous Linux) et copie la VM sans sa mémoire. Si l'invité ne peut pas être mis au repos, ou si la VM est enregistrée ou en pause, la sauvegarde échoue en indiquant la raison au lieu de passer à un autre mode. Cohérent après incident enregistre une VM en cours d'exécution pendant la copie, puis la redémarre.",
         "stagingLocation": "Emplacement de préparation",
         "stagingLocationHelp": "Facultatif. L’endroit où l’hôte Hyper-V conserve la copie temporaire de chaque VM avant le téléversement. Laissez vide pour que Breeze choisisse un volume local disposant d’assez d’espace. Utilisez un chemin local comme D:\\BackupStaging; les chemins réseau ne sont pas pris en charge. Si l’emplacement manque d’espace, la sauvegarde échoue au lieu d’être préparée ailleurs.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -1659,6 +1662,7 @@
       "deactivateImpactNoneVisible": "Elle ne cible directement aucun appareil que vous pouvez voir.",
       "deactivateImpactChildren": "Les politiques basées sur elle conservent ses paramètres: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "L’activation de cette politique active les mises à jour des fournisseurs sur les appareils auxquels elle s’applique. Cela exige l’autorisation devices.execute et la MFA. Demandez à une personne qui l’a d’activer cette politique.",
+      "activateAutomationExecuteRequired": "L’activation de cette politique démarre ses automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels sur les appareils auxquels elle s’applique. Cela exige l’autorisation devices:execute et la MFA. Demandez à une personne qui l’a d’activer cette politique.",
       "changeFailed": "L’état de la politique n’a pas été modifié.",
       "activatedToast": "Politique activée",
       "deactivatedToast": "Politique désactivée",
@@ -1735,6 +1739,7 @@
       "previewFailed": "Impossible de vérifier ce qui peut être copié. Réessayez.",
       "invalidParent": "Cette politique parente ne peut pas être utilisée avec le propriétaire que vous avez choisi. Choisissez une autre politique parente, ou aucune.",
       "executeRequired": "Cette politique active des fonctionnalités qui installent des logiciels ou déplacent des fichiers sur les appareils; la copier nécessite donc l’autorisation devices:execute.",
+      "automationExecuteRequired": "Cette politique, ou la politique parente choisie, a des automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels; la copier nécessite donc l’autorisation devices:execute et la MFA.",
       "mfaRequired": "Confirmez votre identité avec MFA pour copier cette politique.",
       "copyToOrganization": "Copier vers une organisation",
       "changeWithCopy": "Copier avec un autre propriétaire ou une autre politique parente",

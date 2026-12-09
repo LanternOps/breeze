@@ -47,6 +47,10 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   'middleware/auth.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'middleware/auth.ts:if (auth && isAutomationPrincipal(auth)) {': 'automation',
 
+  // Own-organization read gate (#13578): a machine principal never takes the
+  // own-org path; it gets the strict organizations:read gate, which refuses it.
+  "middleware/orgReadOrOwnOrgRead.ts:if (auth.scope !== 'organization' || !auth.orgId || isAutomationPrincipal(auth)) {": 'automation',
+
   // --- RBAC / human-only / MFA gates ---------------------------------------
   // No role: the token-less fallbacks would grant everything.
   'services/aiGuardrails.ts:if (isAutomationPrincipal(auth)) {': 'automation',
@@ -78,6 +82,8 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // organizations:read is for people; a machine principal gets the strict gate.
   "routes/orgs.ts:if (auth.scope !== 'partner' || isAutomationPrincipal(auth)) return requireOrgRead(c, next);": 'automation',
   'services/aiToolsCompliance.ts:if (isAutomationPrincipal(auth)) return EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE;': 'automation',
+  // A device-acting policy automation needs a person's devices:execute; a machine principal has no role.
+  'services/aiToolsConfigPolicy.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'services/aiToolsRestoreAuthorization.ts:if (isAutomationPrincipal(auth)) return fallback;': 'automation',
   'services/securityScanSweepTargets.ts:if (isAutomationPrincipal(auth)) return Promise.resolve(null);': 'automation',
   'services/aiAgents/access.ts:if (isAutomationPrincipal(auth)) {': 'automation',

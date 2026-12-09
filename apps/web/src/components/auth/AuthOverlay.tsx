@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirect, mintBearerForSignOut, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
 import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
-import { useFeaturesStore } from '../../stores/featuresStore';
+import { useFeaturesStore, usePartnerPreviewsForSession } from '../../stores/featuresStore';
 import { Loader2 } from 'lucide-react';
 import { navigateTo } from '../../lib/navigation';
 import * as Sentry from '@sentry/astro';
@@ -381,6 +381,10 @@ export default function AuthOverlay() {
     if (isLoading || !isAuthenticated || !hasAccessToken || !permissionsUnknown) return;
     void ensureSessionPermissions();
   }, [isLoading, isAuthenticated, hasAccessToken, permissionsUnknown, sessionGeneration]);
+
+  // #13604: the partner's preview features, read once per signed-in identity from the shell, so
+  // the preview hint cookie is written on the first page after sign-in whatever that page is.
+  usePartnerPreviewsForSession(!isLoading && isAuthenticated && hasAccessToken);
 
   // Authenticated with token — fade out then unmount
   const shouldHide = !isChecking && !isLoading && isAuthenticated && !!tokens?.accessToken;

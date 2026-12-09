@@ -7,6 +7,8 @@ import { requireMfa, requirePermission, requireScope } from '../../middleware/au
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveScopedOrgId, toDateOrNull } from './helpers';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { attachDeviceNames } from './deviceNames';
 import {
   backupHealthQuerySchema,
@@ -107,7 +109,7 @@ export function classifyVerificationRunError(error: unknown): { message: string;
     : { message: 'Internal server error', code: 'INTERNAL', status: 500 };
 }
 
-backupVerificationRoutes.get('/health', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', backupHealthQuerySchema), async (c) => {
+backupVerificationRoutes.get('/health', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', backupHealthQuerySchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -191,7 +193,7 @@ backupVerificationRoutes.post(
   }
 });
 
-backupVerificationRoutes.get('/verifications', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', verificationListSchema), async (c) => {
+backupVerificationRoutes.get('/verifications', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', verificationListSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -219,7 +221,7 @@ backupVerificationRoutes.get('/verifications', requirePermission(PERMISSIONS.ORG
   });
 });
 
-backupVerificationRoutes.get('/recovery-readiness', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', recoveryReadinessQuerySchema), async (c) => {
+backupVerificationRoutes.get('/recovery-readiness', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', recoveryReadinessQuerySchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {

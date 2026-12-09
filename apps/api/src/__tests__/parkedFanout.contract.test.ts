@@ -231,6 +231,7 @@ function exemptByPattern(file: string): boolean {
 
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
+  'services/alertSweepScope.ts': 'alert sweep chunk read (#13616): narrows the device ids processEvaluateAll already selected with notParkedDeviceCondition; selects no targets of its own',
   'services/assistRequests/access.ts': 'Assist mutations check the current install of the single assigned device admitted by helperAuth.',
   'services/ticketDeviceConfirm.ts': 'reads one device by id for the confirm feed line, after the ticket row (and so its org) is locked; selects no targets',
   'services/ticketReply/replyLimits.ts': "AI reply screen (W07 #4176): single-ticket read keyed by the merge set's own device ids, pinned to the ticket org; selects no fleet",

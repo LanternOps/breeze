@@ -194,6 +194,17 @@ describe('CopyPolicyDialog', () => {
     expect(screen.getByTestId('config-policy-copy-confirm')).toBeDisabled();
   });
 
+  it('a dry run refused for a device-acting automation says why (#13622)', async () => {
+    route = (url, body) =>
+      url.endsWith('/copy') && body?.dryRun ? res(403, { error: 'x', code: 'AUTOMATION_EXECUTE_REQUIRED' }) : undefined;
+    open();
+
+    expect(await screen.findByTestId('config-policy-copy-preview-error')).toHaveTextContent(
+      i18n.t('policies:configurationPolicies.copyPolicy.automationExecuteRequired'),
+    );
+    expect(screen.getByTestId('config-policy-copy-confirm')).toBeDisabled();
+  });
+
   it('says so when the real copy left behind more than the check showed', async () => {
     route = (url, body) =>
       url.endsWith('/copy') && body && !body.dryRun

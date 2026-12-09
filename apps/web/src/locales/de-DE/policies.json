@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Diese Option ist auf diesem Server nicht verfügbar.",
       "automationTab": {
+        "executeRequired": "Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, wirken auf jedes Gerät, das diese Richtlinie erreicht. Deshalb erfordert das Hinzufügen oder Ändern die Berechtigung devices:execute und MFA. Umbenennen, Deaktivieren oder Entfernen ist weiterhin möglich, ebenso das Bearbeiten von Automatisierungen, die nur benachrichtigen oder Warnungen auslösen. Bitten Sie jemanden mit dieser Berechtigung, die Änderung zu speichern.",
+        "revertExecuteRequired": "Beim Zurücksetzen auf die übergeordnete Richtlinie würden deren Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten dieser Richtlinie laufen. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, das Zurücksetzen vorzunehmen.",
         "schedule": "Zeitplan",
         "event": "Ereignis",
         "manual": "Manuell",
@@ -240,6 +242,7 @@
         "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
         "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
         "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
+        "hypervConsistencyExportHelp": "Anwendungskonsistent bringt den Gast über seinen Sicherungs-Integrationsdienst (Volumeschattenkopie unter Windows, hv_vss_daemon unter Linux) in einen konsistenten Ruhezustand und kopiert die VM ohne ihren Arbeitsspeicher. Gelingt das nicht oder ist die VM gespeichert oder angehalten, schlägt die Sicherung mit dem Grund fehl, statt auf ein anderes Verfahren auszuweichen. Absturzkonsistent speichert eine laufende VM für die Kopie und startet sie danach wieder.",
         "stagingLocation": "Staging-Speicherort",
         "stagingLocationHelp": "Optional. Der Ort, an dem der Hyper-V-Host vor dem Hochladen eine temporäre Kopie jeder VM ablegt. Leer lassen, damit Breeze ein lokales Volume mit genügend Platz wählt. Verwenden Sie einen lokalen Pfad wie D:\\BackupStaging; Netzwerkpfade werden nicht unterstützt. Ist an diesem Ort nicht genug Platz, schlägt die Sicherung fehl, statt an einem anderen Ort zwischenzuspeichern.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -1659,6 +1662,7 @@
       "deactivateImpactNoneVisible": "Sie richtet sich direkt an keine Geräte, die Sie sehen können.",
       "deactivateImpactChildren": "Richtlinien, die auf ihr basieren, behalten ihre Einstellungen: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Das Aktivieren dieser Richtlinie schaltet Herstellerupdates auf den Geräten ein, für die sie gilt. Dafür sind die Berechtigung devices.execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
+      "activateAutomationExecuteRequired": "Das Aktivieren dieser Richtlinie startet ihre Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten, für die sie gilt. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
       "changeFailed": "Der Richtlinienstatus wurde nicht geändert.",
       "activatedToast": "Richtlinie aktiviert",
       "deactivatedToast": "Richtlinie deaktiviert",
@@ -1735,6 +1739,7 @@
       "previewFailed": "Die Prüfung, was kopiert werden kann, ist fehlgeschlagen. Versuchen Sie es erneut.",
       "invalidParent": "Diese übergeordnete Richtlinie kann für den gewählten Eigentümer nicht verwendet werden. Wählen Sie eine andere übergeordnete Richtlinie oder keine.",
       "executeRequired": "Diese Richtlinie aktiviert Funktionen, die Software installieren oder Dateien auf Geräten verschieben. Zum Kopieren ist daher die Berechtigung devices:execute erforderlich.",
+      "automationExecuteRequired": "Diese Richtlinie oder die gewählte übergeordnete Richtlinie hat Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen. Zum Kopieren sind daher die Berechtigung devices:execute und MFA erforderlich.",
       "mfaRequired": "Bestätigen Sie Ihre Identität mit MFA, um diese Richtlinie zu kopieren.",
       "copyToOrganization": "In eine Organisation kopieren",
       "changeWithCopy": "Mit anderem Eigentümer oder anderer übergeordneter Richtlinie kopieren",

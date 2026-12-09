@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Bu seçenek bu sunucuda kullanılamıyor.",
       "automationTab": {
+        "executeRequired": "Komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar bu ilkenin ulaştığı her cihazda işlem yapar; bu nedenle bunları eklemek veya değiştirmek devices:execute iznini ve MFA'yı gerektirir. Yine de bunları yeniden adlandırabilir, devre dışı bırakabilir veya kaldırabilir, yalnızca bildirim gönderen ya da uyarı oluşturan otomasyonları düzenleyebilirsiniz. Bu değişikliği kaydetmesi için bu izne sahip birinden isteyin.",
+        "revertExecuteRequired": "Üst ilkeye sıfırlamak, üst ilkenin komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını bu ilkenin ulaştığı cihazlara uygular. Bunun için devices:execute izni ve MFA gerekir. Sıfırlamayı yapması için bu izne sahip birinden isteyin.",
         "schedule": "Program",
         "event": "Etkinlik",
         "manual": "Kılavuz",
@@ -240,6 +242,7 @@
         "hypervMethodOffNote": "Denetim noktası yöntemi seçili, ancak sunucu bu kuruluş için yöntemi kapatmış. Ayar korunur ve Hyper-V yedeklemeleri yöntem açılana kadar dışa aktarma yöntemini kullanır.",
         "hypervMethodCheckFailedNote": "Denetim noktası yönteminin kullanılabilir olup olmadığı kontrol edilemedi. Kayıtlı ayar korunur; yeniden denetlemek için bu sayfayı tekrar açın.",
         "hypervConsistencyCheckpointNote": "Denetim noktası yöntemi her zaman önce uygulama tutarlı bir denetim noktası almayı dener.",
+        "hypervConsistencyExportHelp": "Uygulamayla tutarlı, konuğu yedekleme tümleştirme hizmeti (Windows'ta Birim Gölge Kopyası, Linux'ta hv_vss_daemon) aracılığıyla durgun hale getirir ve sanal makineyi belleği olmadan kopyalar. Konuk durgun hale getirilemezse veya sanal makine Kaydedildi ya da Duraklatıldı durumundaysa, yedekleme başka bir moda geçmek yerine nedenini belirterek başarısız olur. Kilitlenme tutarlı, çalışan bir sanal makineyi kopya için kaydeder ve ardından yeniden başlatır.",
         "stagingLocation": "Hazırlama konumu",
         "stagingLocationHelp": "İsteğe bağlı. Hyper-V ana bilgisayarının her VM'nin geçici kopyasını yüklemeden önce tuttuğu yer. Breeze'in yeterli alanı olan yerel bir birim seçmesi için boş bırakın. D:\\BackupStaging gibi yerel bir yol kullanın; ağ yolları desteklenmez. Konumda yeterli alan yoksa yedekleme başka bir yerde hazırlanmak yerine başarısız olur.",
         "stagingLocationPlaceholder": "D:\\BackupStaging",
@@ -1659,6 +1662,7 @@
       "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
       "deactivateImpactChildren": "Buna dayanan politikalar ayarlarını korur: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda üretici güncellemelerini açar. Bunun için devices.execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
+      "activateAutomationExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını başlatır. Bunun için devices:execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
       "changeFailed": "Politika durumu değiştirilmedi.",
       "activatedToast": "Politika etkinleştirildi",
       "deactivatedToast": "Politika devre dışı bırakıldı",
@@ -1735,6 +1739,7 @@
       "previewFailed": "Nelerin kopyalanabileceği denetlenemedi. Tekrar deneyin.",
       "invalidParent": "Bu üst politika, seçtiğiniz sahip için kullanılamaz. Başka bir üst politika seçin ya da hiçbirini seçmeyin.",
       "executeRequired": "Bu politika, cihazlara yazılım yükleyen veya dosya taşıyan özellikleri açtığı için kopyalamak devices:execute iznini gerektirir.",
+      "automationExecuteRequired": "Bu politika veya seçtiğiniz üst politika, komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar içerdiği için kopyalamak devices:execute iznini ve MFA'yı gerektirir.",
       "mfaRequired": "Bu politikayı kopyalamak için kimliğinizi MFA ile doğrulayın.",
       "copyToOrganization": "Tek bir kuruluşa kopyala",
       "changeWithCopy": "Farklı bir sahip veya üst politika ile kopyala",

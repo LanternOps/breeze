@@ -1257,6 +1257,24 @@ describe('remediation suggestion routes', () => {
     expect(scriptUpdateCalls[1]).toMatchObject({ executedBy: null, executedAt: null });
   });
 
+  it('#13624: a requester-authority refusal releases the claim and carries its stable code', async () => {
+    mockSuggestionLoad({ ...baseSuggestion, status: 'accepted' });
+    mockScriptClaim();
+    mockScriptRelease();
+    dbMocks.executeScriptOnDevicesMock.mockResolvedValueOnce({
+      ok: false, status: 403, code: 'REQUESTER_NO_SCRIPT_AUTHORITY', error: 'no authority',
+    });
+
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/execute`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'no authority', code: 'REQUESTER_NO_SCRIPT_AUTHORITY' });
+    expect(scriptUpdateCalls[1]).toMatchObject({ executedBy: null, executedAt: null });
+  });
+
   it('#7276: an admitted target with no executionId KEEPS the claim (command may have left)', async () => {
     mockSuggestionLoad({ ...baseSuggestion, status: 'accepted' });
     mockScriptClaim();

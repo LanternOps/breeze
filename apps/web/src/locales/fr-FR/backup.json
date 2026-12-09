@@ -1052,6 +1052,7 @@
     "hypervMethodOffNote": "La méthode du point de contrôle est sélectionnée, mais le serveur l'a désactivée pour cette organisation. Le paramètre est conservé, et les sauvegardes Hyper-V utilisent la méthode d'exportation tant qu'elle n'est pas activée.",
     "hypervMethodCheckFailedNote": "Impossible de vérifier si la méthode du point de contrôle est disponible. Le paramètre enregistré est conservé ; rouvrez cette page pour vérifier à nouveau.",
     "hypervConsistencyCheckpointNote": "La méthode du point de contrôle essaie toujours d'abord un point de contrôle cohérent avec les applications.",
+    "hypervConsistencyExportHelp": "Cohérent au niveau applicatif met l'invité au repos via son service d'intégration de sauvegarde (cliché instantané de volume sous Windows, hv_vss_daemon sous Linux) et copie la VM sans sa mémoire. Si l'invité ne peut pas être mis au repos, ou si la VM est enregistrée ou en pause, la sauvegarde échoue en indiquant la raison au lieu de passer à un autre mode. Cohérent après incident enregistre une VM en cours d'exécution pendant la copie, puis la redémarre.",
     "hypervExcludeVmsLabel": "Exclure des VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Aucune VM exclue.",
