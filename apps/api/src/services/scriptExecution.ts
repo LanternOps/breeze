@@ -15,6 +15,8 @@ import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliverDeferredDispatch } from './scriptDeferredDelivery';
+import { TrustDeniedError } from './partnerTrust.commands';
+import type { TrustDenyCode } from './partnerTrust';
 import { captureException } from './sentry';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import {
@@ -72,6 +74,14 @@ type ExecuteScriptOnDevicesFailure =
       ok: false;
       status: 403;
       code: typeof REQUESTER_NO_SCRIPT_AUTHORITY_CODE;
+      error: string;
+    }
+  | {
+      // #13482 — the partner trust gate denied a device's command. The denial
+      // rolled back the dispatch transaction, so nothing was written.
+      ok: false;
+      status: 403;
+      code: TrustDenyCode;
       error: string;
     };
 
@@ -538,7 +548,15 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
         .where(inArray(scriptExecutionBatches.id, createdBatchIds));
     }
     return pending;
+  }).catch((err: unknown) => {
+    // #13482 — a trust denial is caught outside the runner, after its
+    // transaction rolled back, and answered 403 instead of a 500.
+    if (err instanceof TrustDeniedError) return err;
+    throw err;
   });
+  if (pendingDeliveries instanceof TrustDeniedError) {
+    return { ok: false, status: 403, code: pendingDeliveries.code, error: pendingDeliveries.reason };
+  }
 
   // #7103 — the runner has returned, so every row above is committed and
   // visible to the agent result path. Only now does any command go out. Each
