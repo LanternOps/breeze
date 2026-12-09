@@ -8,6 +8,7 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from './auth';
 import { partnerPreviewsCache, subscribePartnerPreviewsCache } from '../lib/partnerPreviewsCache';
+import { clearPreviewHintCookie, writePreviewHintCookie } from '../lib/previewHintCookie';
 
 export interface Features {
   billing: boolean;
@@ -241,6 +242,9 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
       partnerPreviewsSettled: true,
       previewFeatures: unionOf(state.serverPreviewFeatures, previews),
     }));
+    // The page hint lists only what this partner was granted (a failed read clears it). It lets
+    // the web server serve a preview page's shell; the page's own check still decides.
+    writePreviewHintCookie(previews.map((preview) => preview.key));
   };
 
   // Every identity change (and sign-in or sign-out) lands here synchronously,
@@ -255,6 +259,7 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     }
     seenGeneration = generation;
     partnerInflight = null;
+    clearPreviewHintCookie();
     set((state) => ({
       partnerPreviewsGeneration: generation,
       partnerPreviews: [],

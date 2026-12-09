@@ -63,6 +63,8 @@ const ALLOWED_WORKER_CACHE_MODULES: Record<string, string> = {
     'worker-queued commands sign via commandQueue -> commandDelivery -> diagnosticAccess',
   'services/unifi/unifiCollectorService.ts':
     'jobs/unifiTelemetryWorker.ts reads the agent-collector absence cache',
+  'services/partnerFeaturePreviews.ts':
+    'import-only: routes/desktopWs (viewer connect exchange) <- routes/agentWs <- routes/tunnelWs <- (lazy import) services/remoteSessionSocketLocal <- services/remoteSessionTeardown; no worker job reads preview grants',
 };
 
 /**

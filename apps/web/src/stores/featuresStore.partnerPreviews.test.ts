@@ -22,6 +22,7 @@ vi.mock('@breeze/shared', async (importOriginal) => {
 import { fetchWithAuth, useAuthStore } from './auth';
 import { useFeaturesStore } from './featuresStore';
 import { partnerPreviewsCache, resetPartnerPreviewsCache } from '../lib/partnerPreviewsCache';
+import { PREVIEW_HINT_COOKIE, clearPreviewHintCookie, writePreviewHintCookie } from '../lib/previewHintCookie';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -39,6 +40,14 @@ const userB = { id: 'user-b', email: 'b@partner-b.test', name: 'B', mfaEnabled: 
 const tokens = { accessToken: 'token', expiresInSeconds: 900 } as never;
 
 const previewCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/config/preview-features');
+
+/** The raw value of the preview hint cookie, or undefined when it is not set. */
+function hintCookie(): string | undefined {
+  return document.cookie
+    .split('; ')
+    .find((part) => part.startsWith(`${PREVIEW_HINT_COOKIE}=`))
+    ?.slice(PREVIEW_HINT_COOKIE.length + 1);
+}
 
 function signIn(user: never) {
   useAuthStore.getState().login(user, tokens);
@@ -69,6 +78,7 @@ describe('featuresStore partner previews', () => {
 
   afterEach(() => {
     useAuthStore.getState().logout();
+    clearPreviewHintCookie();
     errSpy.mockRestore();
   });
 
@@ -300,5 +310,63 @@ describe('featuresStore partner previews', () => {
       { key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' },
     ]);
     expect(previewCalls()).toHaveLength(2);
+  });
+
+  describe('the preview hint cookie', () => {
+    it('the store writes the hint with only partner-granted keys after partner previews load', async () => {
+      // device_compare (partner-previewable) and c2c_backup are on for the whole server: the web
+      // server reads those from its own environment, so neither is written to the hint.
+      await loadServerList(['c2c_backup', 'device_compare']);
+      signIn(userA);
+      expect(hintCookie()).toBeUndefined();
+      fetchMock.mockImplementationOnce(async () =>
+        res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
+      );
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'device_compare', 'asset_circuits']);
+      expect(hintCookie()).toBe('asset_circuits');
+    });
+
+    it('a read with no grants, or one that fails, clears a hint left from before', async () => {
+      writePreviewHintCookie(['device_compare']);
+      signIn(userA);
+      fetchMock.mockImplementationOnce(async () => res({ partnerPreviews: [] }));
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      expect(hintCookie()).toBeUndefined();
+
+      writePreviewHintCookie(['device_compare']);
+      resetPartnerPreviewsCache();
+      fetchMock.mockImplementationOnce(async () => res({ error: 'boom' }, 500));
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      expect(hintCookie()).toBeUndefined();
+    });
+
+    it.each([
+      ['sign-out', () => useAuthStore.getState().logout()],
+      ['sign-in as another user', () => signIn(userB)],
+      ['a user change', () => useAuthStore.getState().setUser(userB)],
+      ['a reset', () => resetPartnerPreviewsCache()],
+    ] as const)('a reset clears the hint cookie (%s)', async (_label, change) => {
+      signIn(userA);
+      fetchMock.mockImplementationOnce(async () =>
+        res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' }] }),
+      );
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      expect(hintCookie()).toBe('device_compare');
+
+      change();
+      expect(hintCookie()).toBeUndefined();
+    });
+
+    it('a read that answers after a reset writes nothing', async () => {
+      signIn(userA);
+      const answer = deferred<Response>();
+      fetchMock.mockImplementationOnce(() => answer.promise);
+      const pending = useFeaturesStore.getState().loadPartnerPreviews();
+      signIn(userB);
+      answer.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' }] }));
+      await pending;
+      expect(hintCookie()).toBeUndefined();
+    });
   });
 });

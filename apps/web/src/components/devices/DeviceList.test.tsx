@@ -1,8 +1,10 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import DeviceList, { type Device } from './DeviceList';
+import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '../../lib/partnerPreviewsCache';
 import { COLUMN_IDS } from './columnVisibility';
 import {
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -18,6 +20,14 @@ vi.mock('../../stores/auth', () => ({
 // Fleet view by default so the Organization column (fleet-only) is available
 // to the column/sort tests; individual tests flip this to org scope.
 const orgScopeState = { currentOrgId: null as string | null, allOrgs: true };
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['device_compare'] as const),
+  };
+});
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: (selector: (s: typeof orgScopeState) => unknown) => selector(orgScopeState),
 }));
@@ -1834,6 +1844,52 @@ describe('DeviceList — Compare bulk action gating', () => {
     render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
     selectAllAndOpenMenu();
     expect(screen.queryByTestId('bulk-compare')).toBeNull();
+  });
+
+  it('the Compare bulk item shows for a partner granted device_compare and not for another partner', async () => {
+    const answerAs = (partnerPreviews: Array<{ key: string; enabledAt: string }>) => {
+      vi.mocked(fetchWithAuth).mockImplementation((async (url: string) => {
+        const payload = url === '/config' ? { previewFeatures: [] }
+          : url === '/config/preview-features' ? { partnerPreviews }
+          : {};
+        return { ok: true, status: 200, json: async () => payload } as unknown as Response;
+      }) as never);
+    };
+    const signInAsNewPartner = () => {
+      setPartnerPreviewsSignedIn(true);
+      resetPartnerPreviewsCache();
+      useFeaturesStore.setState({
+        loaded: false,
+        configOk: false,
+        serverPreviewFeatures: [],
+        partnerPreviews: [],
+        partnerPreviewsSettled: false,
+        previewFeatures: [],
+      });
+    };
+
+    try {
+      // Partner A holds the grant.
+      answerAs([{ key: 'device_compare', enabledAt: '2026-12-01T10:00:00.000Z' }]);
+      signInAsNewPartner();
+      const first = render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+      selectAllAndOpenMenu();
+      expect(await screen.findByTestId('bulk-compare')).toBeInTheDocument();
+      first.unmount();
+
+      // Partner B signs in on the same document with no grant and no server-wide preview.
+      answerAs([]);
+      signInAsNewPartner();
+      render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+      selectAllAndOpenMenu();
+      await waitFor(() => {
+        expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+      });
+      expect(screen.queryByTestId('bulk-compare')).toBeNull();
+    } finally {
+      vi.mocked(fetchWithAuth).mockReset();
+      setPartnerPreviewsSignedIn(false);
+    }
   });
 
   it('hides Compare for a single-device selection', () => {
