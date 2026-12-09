@@ -708,10 +708,23 @@ root on macOS agents with auto-update enabled", not "now verifies the .pkg again
 Name the affected version range; self-hosters do not know whether they're affected. Full taxonomy
 and per-severity clocks: `internal/security-disclosure-policy.md`.
 
+## Step 7 — Mobile apps: remind Todd to submit the store releases
+
+The tag does not ship the mobile app. The App Store and Play submissions are Todd's to make, and nothing else in this skill mentions them after Step 0.45, so they are easy to forget. This step is a reminder, not an automation: do the checks, then tell Todd plainly in the release summary.
+
+1. **Is there anything to ship?** `git log --oneline $PREV..$NEW -- apps/mobile packages/shared` . If nothing user-visible changed in the app, say so and recommend skipping this release's store update (the version bump from Step 0.45 still keeps the train open).
+2. **iOS.** Confirm the Xcode Cloud build for the Step 0.45 bump commit finished and is in TestFlight under the new store version (Todd can see it in App Store Connect; if you cannot check, say so). Remind Todd: create that version in App Store Connect, attach the build, fill "What's New", submit for review.
+3. **Android.** A Play upload needs a new `android.versionCode` in `apps/mobile/app.json` and a signed build, per `apps/mobile/STORE_SUBMISSION.md`. Remind Todd that the Play release is owed and whether the `versionCode` bump has been made.
+4. **Store "What's New" text.** Draft two or three plain lines for the stores from the mobile changes in step 1 (not the server release notes) and hand them to Todd with the reminder. He reviews and pastes them; do not submit anything.
+5. **Push and API compatibility.** If this release changed a mobile-facing API contract or the push setup, say which app version is the minimum that works with the new server, so the store release is not left behind the hosted deploy.
+
+Record in the release summary: store version, iOS build present (yes / not checked), Android `versionCode` bumped (yes / no), and "store submission: Todd".
+
 ## Quick checklist
 
 - [ ] **Advisory-debt pre-flight run** (`gh api ... select(.state=="draft")`) — any draft whose patched version already rolled out is **published before this release proceeds**
 - [ ] `docs/release-notes/next-release-draft.md` read and folded into the body — then cleared
+- [ ] **Mobile store version bumped** (Step 0.45) before the tag; after the release, **Todd reminded to submit the iOS and Android store releases** (Step 7) with draft "What's New" text
 - [ ] **Policy gate** (Step 0.0): private release policy checklist copied into the release register; every row closed by evidence or by Todd's recorded waiver
 - [ ] `git diff $PREV..HEAD --stat` + migrations reviewed — blast radius understood
 - [ ] **Agent-version gates** (Step 0): every `*_AGENT_VERSION` constant above `$PREV` equals `$NEW` when its agent code ships in this tag (e.g. `MIN_WAKE_STATUS_AGENT_VERSION`)
