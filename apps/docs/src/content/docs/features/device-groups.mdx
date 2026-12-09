@@ -266,7 +266,7 @@ Such a group is skipped as a target of scripts, automations, software policies a
 
 | The group is skipped when | `reason` in the audit entry | What to do |
 |---|---|---|
-| Its rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | Rebuild the rules on fields Breeze accepts for targeting (below). |
+| It is a dynamic group whose rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | Rebuild the rules on fields Breeze accepts for targeting (below). |
 | Its rules reference another group (**Device Group** with **is**, **is not**, **is one of** or **is not one of**) that is skipped for any reason in this table, at any depth | the referenced group's reason | Fix the referenced group, or remove the reference. |
 | Its rules cannot be read | `unreadable_rules` | Open the group and save its rules again. |
 | Its rules reference a group that no longer exists or belongs to another organization | `unavailable` | Remove the reference, or point it at a group of the same organization. |
@@ -281,7 +281,7 @@ For a dynamic group with rules, Breeze uses the members from the group's last ev
 
 Skips are recorded in the audit log with the fields that caused them: at most one entry per group, cause and action every 6 hours per API process, so a group that stays skipped is not recorded again on every run. A skipped inline filter target is recorded the same way: at most one entry per organization, cause and action every 6 hours per API process. The entry's details also carry `reason`, from the table above, and `causeGroupId`: the group that decided the skip, which is either the targeted group or a group its rules reference. Where you target a group interactively, for example from an update ring or a deployment, the response also shows a warning naming the group, the cause and what to do.
 
-To target these devices, build the group on fields Breeze accepts for targeting, such as organization, site, OS, hardware, network facts or metrics. Or use a static group.
+To target these devices, build the group on fields Breeze accepts for targeting, such as organization, site, OS, hardware, network facts or metrics. Or use a static group: a group changed from dynamic to static is judged on its members only, not on its former rule.
 
 ## Dynamic group rules
 

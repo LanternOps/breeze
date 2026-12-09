@@ -362,7 +362,7 @@ function mapGroupRow(
     type: group.type,
     rules: redact ? null : group.rules,
     filterConditions: redact ? null : group.filterConditions as FilterConditionGroup | null,
-    filterFieldsUsed: redact ? [] : group.filterFieldsUsed ?? [],
+    filterFieldsUsed: redact || group.type === 'static' ? [] : group.filterFieldsUsed ?? [],
     parentId: group.parentId,
     ownerScope: group.orgId === null ? 'partner' : 'organization',
     evaluation: redact ? null : groupEvaluationState(group),

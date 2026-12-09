@@ -57,8 +57,9 @@ describe('judgeFleetFilterGroup', () => {
     expect(await classify()).toBe('missing');
   });
 
-  it('a refused stored field refuses, whatever the type', async () => {
-    for (const type of ['static', 'dynamic'] as const) expect(await classify(group(G(1), { type, filterFieldsUsed: ['hostname'] }))).toBe('refused');
+  it('a refused stored field refuses a dynamic group; a static group\'s leftover list decides nothing (#13373)', async () => {
+    expect(await classify(group(G(1), { type: 'dynamic', filterFieldsUsed: ['hostname'] }))).toBe('refused');
+    expect(await classify(group(G(1), { type: 'static', filterFieldsUsed: ['hostname'] }))).toBe('ok');
   });
 
   it.each([['empty', []], ['null', null], ['stale', ['osType']]] as Array<[string, string[] | null]>)(
