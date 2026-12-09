@@ -65,9 +65,9 @@ func TestBuildExportCommand(t *testing.T) {
 // The refusal text is VMMS's, recorded in the #13125 spike for a
 // ProductionOnly checkpoint with the guest VSS requestor stopped
 // (docs/superpowers/specs/backup/2026-12-04-hyperv-checkpoint-backup-spike-result.md,
-// Q1 and appendix A.4). A data-consistent export uses the same production
-// checkpoint technology (Microsoft's Export-VM reference), so the same text is
-// expected; that is inferred, not observed.
+// Q1 and appendix A.4). It was not observed for an export: the lab saw
+// "Can not create an application consistent checkpoint." instead (the test
+// below). The match is kept in case another Hyper-V version uses it.
 func TestMapDataConsistentExportError(t *testing.T) {
 	refusal := errors.New("powershell.exe failed: exit status 1: Export-VM : Checkpoint operation failed.\r\n" +
 		"Production checkpoints cannot be created for 'web'.\r\n" +
@@ -111,6 +111,70 @@ func TestMapDataConsistentExportError(t *testing.T) {
 	other := errors.New("There is not enough space on the disk.")
 	if got := mapDataConsistentExportError("web", other); got != other {
 		t.Fatalf("unrelated error rewritten: %v", got)
+	}
+}
+
+// Hyper-V's own refusal of a data-consistent export, recorded on a Windows
+// Server 2022 host (PR #13533 lab check) for a running VM whose integration
+// services never answer and for a Linux guest without hv_vss_daemon. Export-VM
+// reported NotSupported,Microsoft.HyperV.PowerShell.Commands.ExportVM. The
+// match must not depend on the leading "failed to export" sentences, and must
+// accept "Can not", "Cannot" and any letter case.
+func TestMapDataConsistentExportError_HyperVApplicationConsistentRefusal(t *testing.T) {
+	cases := map[string]string{
+		"lab text": "powershell.exe failed: exit status 1: Export-VM : 'web' failed to export. Failed to export virtual machine. Can not create an application consistent checkpoint.\r\n" +
+			"At line:1 char:30\r\n" +
+			"    + CategoryInfo          : NotSupported: (:) [Export-VM], VirtualizationException\r\n" +
+			"    + FullyQualifiedErrorId : NotSupported,Microsoft.HyperV.PowerShell.Commands.ExportVM",
+		"cannot":            "Export-VM : Cannot create an application consistent checkpoint.",
+		"other prefix":      "Export-VM : Échec de l'exportation. CAN NOT CREATE AN APPLICATION-CONSISTENT CHECKPOINT.",
+		"production (VMMS)": "Export-VM : Production checkpoints cannot be created for 'web'.",
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			refusal := errors.New(raw)
+			err := mapDataConsistentExportError("web", refusal)
+			if !errors.Is(err, ErrDataConsistentExportRefused) {
+				t.Fatalf("refusal not mapped: %v", err)
+			}
+			if !errors.Is(err, refusal) {
+				t.Fatalf("mapped refusal must keep the original error: %v", err)
+			}
+			if !strings.HasPrefix(err.Error(), exportConsistencyToken+":") {
+				t.Fatalf("mapped refusal %q must start with %s", err, exportConsistencyToken)
+			}
+			for _, want := range []string{"Volume Shadow Copy Requestor", "hv_vss_daemon", "crash-consistent"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("refusal message %q does not mention %q", err, want)
+				}
+			}
+		})
+	}
+
+	// A failure that does not say the application-consistent checkpoint was
+	// refused keeps Hyper-V's raw error, even with the same error id.
+	for _, raw := range []string{
+		"Export-VM : Cannot create a checkpoint: there is not enough space on the disk.",
+		"Export-VM : The operation is not supported. NotSupported,Microsoft.HyperV.PowerShell.Commands.ExportVM",
+	} {
+		other := errors.New(raw)
+		if got := mapDataConsistentExportError("web", other); got != other {
+			t.Fatalf("unrelated error %q rewritten: %v", raw, got)
+		}
+	}
+}
+
+func TestExportVMWith_ApplicationMapsTheHyperVRefusalText(t *testing.T) {
+	ps := &fakePS{
+		outputs: []string{testVMID, "Running"},
+		errs:    []error{nil, nil, errors.New("Export-VM : 'web' failed to export. Failed to export virtual machine. Can not create an application consistent checkpoint.")},
+	}
+	_, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "application")
+	if !errors.Is(err, ErrDataConsistentExportRefused) || !strings.Contains(err.Error(), exportConsistencyToken) {
+		t.Fatalf("err = %v, want the mapped hyperv_export_consistency refusal", err)
+	}
+	if len(ps.scripts) != 3 {
+		t.Fatalf("nothing may run after a refused export (no fallback); ran %q", ps.scripts)
 	}
 }
 

@@ -295,7 +295,7 @@ Breeze does not create simulated verification records or silent pending restores
 **Fix:**
 1. Check available disk space at the export destination.
 2. Verify the VM state — exports work best when the VM is **Running** or **Off**.
-3. For application-consistent exports, the guest must be quiesced. A message containing `hyperv_export_consistency` names the cause: turn on the VM's **Backup** integration service (Hyper-V Volume Shadow Copy Requestor) in its Hyper-V settings and make sure its guest side runs (`vmicvss` in a Windows guest; `hv_vss_daemon` in a Linux guest, on Ubuntu from the `linux-cloud-tools` package for the running kernel). A **Saved** or **Paused** VM is refused: start or shut it down first. Otherwise choose crash-consistent for that VM.
+3. For application-consistent exports, the guest must be quiesced. A message containing `hyperv_export_consistency` names the cause (Hyper-V itself reports "Can not create an application consistent checkpoint."): turn on the VM's **Backup** integration service (Hyper-V Volume Shadow Copy Requestor) in its Hyper-V settings and make sure its guest side runs (`vmicvss` in a Windows guest; `hv_vss_daemon` in a Linux guest, on Ubuntu from the `linux-cloud-tools` package for the running kernel). A **Saved** or **Paused** VM is refused: start or shut it down first. Otherwise choose crash-consistent for that VM.
 4. Try a **crash-consistent** export if application-consistent fails — but not for a VM that is **Off**. Known issue in v0.120.0: a crash-consistent backup of a powered-off VM fails with `failed to save VM state … Save-VM`; use **Application-consistent** for powered-off VMs.
 
 ---

@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -64,8 +65,10 @@ func isApplicationConsistency(consistencyType string) bool {
 // an application-consistent export: data-consistent for a Running VM, none
 // for an Off VM (there is no live state; its disks are consistent as they
 // are). A Saved or Paused VM is refused: its guest is not running, so it
-// cannot be quiesced, and a Saved VM's export would carry its saved state
-// (inferred; checkExportHasNoMemoryState would reject it anyway). Every
+// cannot be quiesced, and a Saved VM's export carries its saved state (the
+// PR #13533 lab check: Export-VM accepts -CaptureLiveState for a Saved VM and
+// the export still held its 18 MB memory file; checkExportHasNoMemoryState
+// would reject it anyway). Every
 // other state is transitional or critical and is refused.
 func planApplicationExport(vmName, state string) (string, error) {
 	switch state {
@@ -95,18 +98,33 @@ func buildExportCommand(sel, exportPath, liveState string) string {
 	return cmd
 }
 
+// applicationCheckpointRefusal matches Hyper-V's refusal of the checkpoint
+// behind a data-consistent export, anywhere in the error:
+//   - "Can not create an application consistent checkpoint.", Export-VM's
+//     text on a Windows Server 2022 host (PR #13533 lab check) for a running
+//     VM whose integration services never answer and for a Linux guest without
+//     hv_vss_daemon. It follows "'<vm>' failed to export. Failed to export
+//     virtual machine.", which is not matched, so a different lead-in does not
+//     hide it. "Cannot" and a hyphenated "application-consistent" match too.
+//   - "Production checkpoints cannot be created for '<vm>'", VMMS events
+//     18016/18012, recorded for a ProductionOnly checkpoint in the #13125
+//     spike; not observed for an export.
+//
+// Both are English: a localized host's text does not match and the job fails
+// with Hyper-V's own error.
+var applicationCheckpointRefusal = regexp.MustCompile(`(?i)can\s?not create an application[- ]consistent checkpoint|production checkpoint`)
+
 // mapDataConsistentExportError words a failed data-consistent export whose
-// cause is known: Hyper-V's production checkpoint refusal ("Production
-// checkpoints cannot be created for '<vm>'", VMMS events 18016/18012, as
-// recorded for a ProductionOnly checkpoint in the #13125 spike) and a Hyper-V
-// module without -CaptureLiveState (PowerShell's "A parameter cannot be found
-// that matches parameter name 'CaptureLiveState'"). The original error stays
-// wrapped. Any other error is returned unchanged.
+// cause is known: Hyper-V's refusal of the application-consistent checkpoint
+// (applicationCheckpointRefusal) and a Hyper-V module without
+// -CaptureLiveState (PowerShell's "A parameter cannot be found that matches
+// parameter name 'CaptureLiveState'"). The original error stays wrapped. Any
+// other error is returned unchanged.
 func mapDataConsistentExportError(vmName string, err error) error {
 	msg := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(msg, "production checkpoint"):
-		return fmt.Errorf("%s: Hyper-V could not take an application-consistent export of VM %q because the guest could not be quiesced for a production checkpoint; no backup was taken. %s %s (%w: %w)",
+	case applicationCheckpointRefusal.MatchString(err.Error()):
+		return fmt.Errorf("%s: Hyper-V could not take an application-consistent export of VM %q because it could not create an application-consistent checkpoint: the guest could not be quiesced; no backup was taken. %s %s (%w: %w)",
 			exportConsistencyToken, vmName, exportGuestFix, exportCrashAlternative, ErrDataConsistentExportRefused, err)
 	case strings.Contains(msg, "capturelivestate") && strings.Contains(msg, "parameter"):
 		return fmt.Errorf("%s: this host's Hyper-V cannot take an application-consistent export of VM %q (Export-VM -CaptureLiveState needs Windows Server 2016, Windows 10 or later); no backup was taken. %s (%w: %w)",
