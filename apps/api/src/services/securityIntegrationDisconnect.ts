@@ -183,8 +183,11 @@ const LEGACY_EDR_VENDORS: readonly LegacyEdrVendor[] = ['sentinelone', 'huntress
  * Per-request memo of the active lookup: `vendor:id` -> whether that
  * integration is active. Lives in getDbContextMemo, so it lasts one outermost
  * DB context (one request) and never carries across requests: a disconnect is
- * seen by the next request. The writes in this module clear it, so a request
- * that changes an integration's state never reads its own stale answer.
+ * seen by the next request. The writes in this module clear it, which forces
+ * the next lookup in the same request to run again. For a caller outside
+ * system scope that lookup escalates on a separate connection, so it sees only
+ * committed state: until this request commits, its own disconnect still reads
+ * as active.
  */
 const ACTIVE_INTEGRATION_MEMO = Symbol('securityIntegrationDisconnect.activeIntegrationIds');
 
