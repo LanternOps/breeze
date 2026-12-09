@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError, ActionError } from '../../lib/runAction';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
@@ -118,6 +119,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
+  // Billing summary and time entries are partner-only on the API; skip them for
+  // an organization-scope token (#13578) and render nothing.
+  const orgScope = useIsOrganizationScope();
   // #8133: Delete is offered to anyone who can write time entries; the server
   // decides per entry (own + unapproved, or a manage-all admin) and its
   // refusal message is shown.
@@ -152,6 +156,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   latestTicketId.current = ticketId;
 
   const refresh = useCallback(async () => {
+    if (orgScope) return;
     const requested = ticketId;
     const [sumRes, listRes] = await Promise.all([
       fetchWithAuth(`/tickets/${ticketId}/billing-summary`)
@@ -168,7 +173,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     if (requested !== latestTicketId.current) return;
     if (sumRes?.data) setSummary(sumRes.data as BillingSummary);
     if (listRes?.data) setEntries(listRes.data as EntryRow[]);
-  }, [ticketId]);
+  }, [ticketId, orgScope]);
 
   useEffect(() => {
     void refresh();
@@ -229,6 +234,8 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       setPendingDelete((cur) => (cur?.id === entry.id ? null : cur));
     }
   };
+
+  if (orgScope) return null;
 
   return (
     <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-time-billing">

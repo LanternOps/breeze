@@ -83,7 +83,17 @@ export function permissionFromRequireArgs(args: string): string {
   throw new Error(`unrecognised requirePermission(...) form: ${args.trim().slice(0, 120)}`);
 }
 
-/** Every `requirePermission(...)` inside `slice`, in source order. */
+/**
+ * The own-organization read gate (#13578, middleware/orgReadOrOwnOrgRead.ts) is
+ * `organizations:read` for every caller except an organization-scope user
+ * reading its own organization. Read as `organizations:read`: a tool bound to
+ * such a route keeps that grant, so it is never weaker than the route (only
+ * stricter for that one organization-user case).
+ */
+const OWN_ORG_READ_GATE = /\brequireOrgReadOrOwnOrgRead\s*\(/g;
+const OWN_ORG_READ_GATE_SPEC = 'organizations:read';
+
+/** Every `requirePermission(...)` inside `slice`, in source order, then any own-org read gate. */
 function requirePermissionsIn(slice: string): string[] {
   const out: string[] = [];
   const re = /\brequirePermission\s*\(/g;
@@ -93,6 +103,7 @@ function requirePermissionsIn(slice: string): string[] {
     const close = matchClose(slice, open, '(', ')');
     out.push(permissionFromRequireArgs(slice.slice(open + 1, close)));
   }
+  for (const _ of slice.matchAll(OWN_ORG_READ_GATE)) out.push(OWN_ORG_READ_GATE_SPEC);
   return out;
 }
 
@@ -111,6 +122,8 @@ export function permissionAliases(src: string): Map<string, string> {
     const close = matchClose(src, open, '(', ')');
     aliases.set(m[1]!, permissionFromRequireArgs(src.slice(open + 1, close)));
   }
+  const ownOrg = /\b(?:const|let)\s+(\w+)\s*=\s*requireOrgReadOrOwnOrgRead\s*\(/g;
+  while ((m = ownOrg.exec(src)) !== null) aliases.set(m[1]!, OWN_ORG_READ_GATE_SPEC);
   return aliases;
 }
 
@@ -1457,6 +1470,21 @@ describe('extractor: route-registration permission parsing', () => {
       ['requireFixtureRead', 'devices:read'],
       ['requireFixtureWrite', 'devices:write'],
     ]);
+  });
+
+  // #13578 — the own-organization read gate is organizations:read for every
+  // caller except an organization user reading its own org. A tool bound to
+  // such a route keeps organizations:read (never weaker than the route).
+  it('reads the own-organization read gate as organizations:read, inline or aliased', () => {
+    const src = `
+      const requireOwnRead = requireOrgReadOrOwnOrgRead({ orgIdFrom: { param: 'id' } });
+      r.get('/inline', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => c.json({}));
+      r.get('/aliased', requireScope('organization'), requireOwnRead, async (c) => c.json({}));
+      r.get('/both', requireOrgReadOrOwnOrgRead(), requirePermission('devices', 'read'), async (c) => c.json({}));
+    `;
+    expect(routeRegistrationPermissions(src, 'get', '/inline')).toEqual(['organizations:read']);
+    expect(routeRegistrationPermissions(src, 'get', '/aliased')).toEqual(['organizations:read']);
+    expect(routeRegistrationPermissions(src, 'get', '/both')).toEqual(['devices:read', 'organizations:read']);
   });
 });
 

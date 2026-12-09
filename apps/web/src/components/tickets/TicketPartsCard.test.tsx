@@ -1,8 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TicketPartsCard from './TicketPartsCard';
@@ -313,5 +321,26 @@ describe('TicketPartsCard', () => {
       rerender(<TicketPartsCard ticketId="tk-1" readOnly />);
       expect(screen.queryByTestId('ticket-parts-form')).toBeNull();
     });
+  });
+});
+
+describe('TicketPartsCard scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests neither parts nor catalog and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    const { container } = render(<TicketPartsCard ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-parts-card"]')).toBeNull();
+  });
+
+  it('partner scope: still requests parts and the catalog', async () => {
+    authToken.value = tokenFor('partner');
+    render(<TicketPartsCard ticketId="tk-1" />);
+    await screen.findByTestId('ticket-part-p-1');
+    const urls = fetchWithAuth.mock.calls.map((c) => String(c[0]));
+    expect(urls).toContain('/tickets/tk-1/parts');
+    expect(urls.some((u) => u.startsWith('/catalog'))).toBe(true);
   });
 });
