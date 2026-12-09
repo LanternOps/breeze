@@ -79,6 +79,9 @@ jobs:
             case "$a$b" in ''|*[!0-9]*) echo "::error::runner disk low: could not read free disk space (workspace='$a' docker='$b')" >&2; echo -1; return;; esac
             [ "$a" -le "$b" ] && echo "$a" || echo "$b"
           }
+          # The runner install directory: <root>/_work/<repo> minus the tail.
+          runner_root="${RUNNER_WORKSPACE:-}"
+          runner_root="${runner_root%/_work/*}"
           free="$(free_gb)"
           if [ "$free" -ge 0 ] && [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
             echo "::warning::${free} GB free, below ${PERF_MIN_FREE_GB} GB; reclaiming leftovers from previous runs"
@@ -89,15 +92,27 @@ jobs:
             docker network prune -f || true
             docker volume prune -a -f || true
             docker builder prune -a -f --keep-storage 2GB || true
+            # Go build caches, rebuilt by the next run: the runner user's, and
+            # one under the runner install directory that the teardown's
+            # GOCACHE bound never sees and that grew to 14 GB (#13704).
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && [ -d "$d/.cache/go-build" ] && rm -rf "$d/.cache/go-build"
+            done
             free="$(free_gb)"
           fi
           if [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
+            # Name what filled the disk, so the fix is not a guess (#13704).
+            docker system df || true
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && du -xh --max-depth=2 "$d" 2>/dev/null
+            done | sort -h | tail -n 15 || true
             echo "::error::runner disk low: ${free} GB free (-1 = unreadable), need at least ${PERF_MIN_FREE_GB} GB. This is a runner problem, not a perf regression; free the disk (docker volumes, build cache, Go build cache under the runner home) and re-run."
             exit 1
           fi
           echo "runner disk ok: ${free} GB free"
 
       - name: Checkout
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -192,9 +207,13 @@ jobs:
           GITHUB_STEP_SUMMARY="$OUT/summary.md" node load-tests/perf/cli.mjs compare \
             --baseline "$OUT/clean/kpi.json" --candidate "$OUT/inject/kpi.json" --expect regression
 
+      # Only after this run's checkout: the workspace persists on this runner,
+      # so a job that stops earlier (low disk, Docker down) still holds the
+      # previous run's out/, and publishing it reported the day-before table as
+      # that day's result (#13703). A successful checkout cleans the workspace.
       - name: Publish the comparator summary
         id: summary
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         run: |
           f="$OUT/summary.md"
           [ -f "$f" ] || exit 0
@@ -203,7 +222,7 @@ jobs:
           { echo "summary<<$delim"; cat "$f"; echo "$delim"; } >> "$GITHUB_OUTPUT"
 
       - name: Upload KPI records and samples
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: perf-${{ github.run_id }}-${{ github.run_attempt }}
@@ -289,6 +308,9 @@ jobs:
             case "$a$b" in ''|*[!0-9]*) echo "::error::runner disk low: could not read free disk space (workspace='$a' docker='$b')" >&2; echo -1; return;; esac
             [ "$a" -le "$b" ] && echo "$a" || echo "$b"
           }
+          # The runner install directory: <root>/_work/<repo> minus the tail.
+          runner_root="${RUNNER_WORKSPACE:-}"
+          runner_root="${runner_root%/_work/*}"
           free="$(free_gb)"
           if [ "$free" -ge 0 ] && [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
             echo "::warning::${free} GB free, below ${PERF_MIN_FREE_GB} GB; reclaiming leftovers from previous runs"
@@ -299,15 +321,27 @@ jobs:
             docker network prune -f || true
             docker volume prune -a -f || true
             docker builder prune -a -f --keep-storage 2GB || true
+            # Go build caches, rebuilt by the next run: the runner user's, and
+            # one under the runner install directory that the teardown's
+            # GOCACHE bound never sees and that grew to 14 GB (#13704).
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && [ -d "$d/.cache/go-build" ] && rm -rf "$d/.cache/go-build"
+            done
             free="$(free_gb)"
           fi
           if [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
+            # Name what filled the disk, so the fix is not a guess (#13704).
+            docker system df || true
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && du -xh --max-depth=2 "$d" 2>/dev/null
+            done | sort -h | tail -n 15 || true
             echo "::error::runner disk low: ${free} GB free (-1 = unreadable), need at least ${PERF_MIN_FREE_GB} GB. This is a runner problem, not a perf regression; free the disk (docker volumes, build cache, Go build cache under the runner home) and re-run."
             exit 1
           fi
           echo "runner disk ok: ${free} GB free"
 
       - name: Checkout
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -382,7 +416,7 @@ jobs:
           exit "$rc"
 
       - name: Upload storm report
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: perf-storm-${{ github.run_id }}-${{ github.run_attempt }}
