@@ -528,10 +528,28 @@ const LOCAL_HELPER_DECL = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*[\(<]|
 const PERMS_CONTEXT_READ = /c\.get\(\s*['"`]permissions['"`]\s*\)/;
 /** Site-gating tokens that operate on the permissions object. */
 const PERMS_SITE_TOKEN = /\bcanAccessSite\b|\ballowedSiteIds\b/;
+/** Shared middleware factories that set `c.get('permissions')` on EVERY path
+ *  they admit, exactly as `requirePermission` does, so putting one in a route's
+ *  chain is a live source. Listing a name here is a claim the scanner cannot
+ *  check by reading source: `site-scope-coverage.integration.test.ts` drives
+ *  each listed gate through every admitted path and fails if any path leaves
+ *  `permissions` unset, and fails if a name here has no such probe.
+ *  - `requireOrgReadOrOwnOrgRead` (`middleware/orgReadOrOwnOrgRead.ts`, #13578) */
+export const PERMS_CONTEXT_GATE_FACTORIES = ['requireOrgReadOrOwnOrgRead'] as const;
+
 /** A live source of permissions in the route's middleware chain or handler:
  *  `requirePermission(` populates the context; `getUserPermissions(` is the
- *  inline fallback; `requireSiteAccess` self-resolves perms and gates itself. */
-const LIVE_PERMS_SOURCE = /\brequirePermission\s*\(|\bgetUserPermissions\s*\(|\brequireSiteAccess\b|\brequireTopologySiteCapability\b/;
+ *  inline fallback; `requireSiteAccess` self-resolves perms and gates itself;
+ *  a {@link PERMS_CONTEXT_GATE_FACTORIES} call populates it as `requirePermission` does. */
+const LIVE_PERMS_SOURCE = new RegExp(
+  [
+    String.raw`\brequirePermission\s*\(`,
+    String.raw`\bgetUserPermissions\s*\(`,
+    String.raw`\brequireSiteAccess\b`,
+    String.raw`\brequireTopologySiteCapability\b`,
+    ...PERMS_CONTEXT_GATE_FACTORIES.map((name) => String.raw`\b${name}\s*\(`),
+  ].join('|'),
+);
 /** Fail-closed guard: `if (!perms) { … throw … }`. A handler/helper that
  *  throws when the permissions context is absent breaks the request rather
  *  than silently granting cross-site access, so a missing `requirePermission`
