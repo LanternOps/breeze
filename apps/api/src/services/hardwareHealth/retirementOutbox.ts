@@ -26,7 +26,7 @@ import type { SubjectAlertDispatch } from '../alertDispatchEnvelope';
 import { publishEvent } from '../eventBus';
 import { recordStateTransition, setCooldown } from '../alertCooldown';
 import { captureException } from '../sentry';
-import { noteAlertOutboxStaged } from '../alertOutboxStaging';
+import { ALERT_OUTBOX_DRAIN_BATCH, noteAlertOutboxStaged } from '../alertOutboxStaging';
 
 export async function stageRetiredSubjectResolution(alertId: string): Promise<void> {
   assertInTransaction('stageRetiredSubjectResolution');
@@ -48,9 +48,9 @@ export async function stageRetiredSubjectResolution(alertId: string): Promise<vo
  * Optionally scoped to one device (the per-device worker drain, called by
  * `drainSubjectAlertOutbox`); with no `deviceId`, drains fleet-wide (the
  * minute tick), which is what lets a retirement staged just before a device
- * was deleted still retry and publish.
+ * was deleted still retry and publish. Returns how many rows it claimed.
  */
-export async function drainRetirementOutbox(deviceId?: string): Promise<void> {
+export async function drainRetirementOutbox(deviceId?: string): Promise<number> {
   if (hasDbAccessContext()) throw new Error('Retirement outbox must run after commit');
   const token = randomUUID();
   const rows = await withSystemDbAccessContext(() => db.execute<{
@@ -60,7 +60,7 @@ export async function drainRetirementOutbox(deviceId?: string): Promise<void> {
       SELECT id FROM hardware_alert_retirement_outbox
       WHERE COALESCE(lease_until, '-infinity') < now()
         AND (${deviceId ?? null}::text IS NULL OR envelope->'payload'->>'deviceId' = ${deviceId ?? null})
-      ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 100
+      ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT ${sql.raw(String(ALERT_OUTBOX_DRAIN_BATCH))}
     )
     UPDATE hardware_alert_retirement_outbox o SET lease_token = ${token}, lease_until = now() + interval '5 minutes'
     FROM candidates c WHERE o.id = c.id RETURNING o.id, o.org_id AS "orgId", o.envelope`));
@@ -83,4 +83,5 @@ export async function drainRetirementOutbox(deviceId?: string): Promise<void> {
         .set({ leaseToken: null, leaseUntil: null }).where(owned));
     }
   }
+  return rows.length;
 }

@@ -66,7 +66,7 @@ import { drainRetirementOutbox } from './hardwareHealth/retirementOutbox';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { SUBJECT_MONITOR_KINDS } from './monitors/subjectMonitorKinds';
 import { outsideFlowExecutionContext } from './flows/flowExecutionContext';
-import { noteAlertOutboxStaged } from './alertOutboxStaging';
+import { ALERT_OUTBOX_DRAIN_BATCH, noteAlertOutboxStaged } from './alertOutboxStaging';
 
 type Claimed = {
   id: string;
@@ -85,8 +85,12 @@ type Claimed = {
  * staging. Optionally scoped to one device (the per-device worker drain); with
  * no `deviceId`, drains fleet-wide (the minute tick: crash recovery for an
  * after-commit dispatch that never ran, and the retry for a failed publish).
+ *
+ * `backlog` is true when some step claimed a full batch
+ * (`ALERT_OUTBOX_DRAIN_BATCH`), so more rows may be waiting. A step that
+ * failed makes the whole drain throw instead; callers treat that as a backlog.
  */
-export async function drainSubjectAlertOutbox(deviceId?: string): Promise<void> {
+export async function drainSubjectAlertOutbox(deviceId?: string): Promise<{ backlog: boolean }> {
   if (hasDbAccessContext()) {
     throw new Error('Subject outbox must run after commit — call it with no ambient DB access context');
   }
@@ -94,16 +98,18 @@ export async function drainSubjectAlertOutbox(deviceId?: string): Promise<void> 
   // so neither subject-only step may stop it. A failed step is still rethrown
   // afterwards, so the tick logs it and an evaluate-device job still fails.
   const failures: unknown[] = [];
+  let largestClaim = 0;
   for (const step of [() => drainRetirementOutbox(deviceId), () => stagePendingSubjectEscalations(deviceId)]) {
     try {
-      await step();
+      largestClaim = Math.max(largestClaim, await step());
     } catch (error) {
       failures.push(error);
     }
   }
-  await dispatchStagedAlerts({ deviceId });
+  largestClaim = Math.max(largestClaim, await dispatchStagedAlerts({ deviceId }));
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1) throw new AggregateError(failures, 'Subject outbox drain steps failed');
+  return { backlog: largestClaim >= ALERT_OUTBOX_DRAIN_BATCH };
 }
 
 /** How long a `retryOnPublishFailure` envelope waits after a failed publish. */
@@ -112,16 +118,18 @@ const PUBLISH_RETRY_BACKOFF = sql`interval '1 minute'`;
 /**
  * Publish every committed, unacknowledged envelope in scope: one device, a set
  * of alert ids (the after-commit dispatch), or, with neither, fleet-wide. At
- * most 100 rows per slot per call; the next drain takes the rest.
+ * most `ALERT_OUTBOX_DRAIN_BATCH` rows per slot per call; the next drain takes
+ * the rest. Returns the largest number of rows it claimed for one slot.
  */
 export async function dispatchStagedAlerts(
   scope: { deviceId?: string; alertIds?: readonly string[] } = {},
-): Promise<void> {
+): Promise<number> {
   if (hasDbAccessContext()) {
     throw new Error('Alert outbox must run after commit — call it with no ambient DB access context');
   }
   const { deviceId, alertIds } = scope;
-  if (alertIds && alertIds.length === 0) return;
+  if (alertIds && alertIds.length === 0) return 0;
+  let largestClaim = 0;
 
   // System scope belongs only to this background cross-tenant dispatcher.
   for (const slot of ['_subjectDispatch', '_subjectResolutionDispatch'] as const) {
@@ -138,7 +146,7 @@ export async function dispatchStagedAlerts(
             AND (${deviceId ?? null}::uuid IS NULL OR device_id = ${deviceId ?? null}::uuid)
             AND ${alertIds ? sql`id = ANY(${sql.param([...alertIds])}::uuid[])` : sql`TRUE`}
             AND COALESCE((context->${slot}->>'leaseUntil')::timestamptz, '-infinity') < now()
-          ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 100
+          ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT ${sql.raw(String(ALERT_OUTBOX_DRAIN_BATCH))}
         )
         UPDATE alerts a SET context = jsonb_set(a.context, ARRAY[${slot}::text],
           (a.context->${slot}) || jsonb_build_object(
@@ -148,6 +156,7 @@ export async function dispatchStagedAlerts(
           a.episode_id AS "episodeId", a.subject_key AS "subjectKey", a.context->${slot} AS pending`);
     });
 
+    largestClaim = Math.max(largestClaim, claimed.length);
     for (const row of claimed) {
       const ownsLease = and(
         eq(alerts.id, row.id),
@@ -269,6 +278,7 @@ export async function dispatchStagedAlerts(
       }
     }
   }
+  return largestClaim;
 }
 
 /**
@@ -333,8 +343,8 @@ function runPendingDispatches(): Promise<void> {
  * before commit" contract. A subject kind missing from the list would latch
  * (`escalatedAt` set, responses paused) with no alert ever telling a human.
  */
-async function stagePendingSubjectEscalations(deviceId?: string): Promise<void> {
-  await withSystemDbAccessContext(async () => {
+async function stagePendingSubjectEscalations(deviceId?: string): Promise<number> {
+  return withSystemDbAccessContext(async () => {
     const candidates = await db.select({ state: monitorDeviceState, monitor: monitorDefinitions, device: devices })
       .from(monitorDeviceState)
       .innerJoin(monitorDefinitions, eq(monitorDefinitions.id, monitorDeviceState.monitorId))
@@ -349,7 +359,7 @@ async function stagePendingSubjectEscalations(deviceId?: string): Promise<void> 
         notParkedDeviceCondition(),
         deviceId ? eq(monitorDeviceState.deviceId, deviceId) : undefined,
       ))
-      .orderBy(monitorDeviceState.updatedAt).limit(100)
+      .orderBy(monitorDeviceState.updatedAt).limit(ALERT_OUTBOX_DRAIN_BATCH)
       .for('update', { of: monitorDeviceState, skipLocked: true });
 
     for (const { state, monitor, device } of candidates) {
@@ -395,5 +405,6 @@ async function stagePendingSubjectEscalations(deviceId?: string): Promise<void> 
       await db.update(monitorDeviceState).set({ escalationAlertId: id, updatedAt: new Date() })
         .where(and(eq(monitorDeviceState.monitorId, monitor.id), eq(monitorDeviceState.deviceId, device.id)));
     }
+    return candidates.length;
   });
 }

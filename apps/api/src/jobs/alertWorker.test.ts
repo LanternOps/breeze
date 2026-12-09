@@ -215,7 +215,7 @@ vi.mock('../services/sentry', () => ({ captureException: sentry.captureException
 // caught the same way every other read/enqueue in this file is.
 const subjectOutbox = vi.hoisted(() => ({ depths: [] as number[] }));
 vi.mock('../services/subjectAlertOutbox', () => ({
-  drainSubjectAlertOutbox: vi.fn(async () => { subjectOutbox.depths.push(ctx.depth); }),
+  drainSubjectAlertOutbox: vi.fn(async () => { subjectOutbox.depths.push(ctx.depth); return { backlog: false }; }),
 }));
 
 import {
@@ -963,6 +963,7 @@ describe('alertWorker evaluate-all skips devices with nothing to evaluate (#1361
     vi.mocked(drainSubjectAlertOutbox).mockImplementationOnce(async () => {
       order.push('drained');
       subjectOutbox.depths.push(ctx.depth);
+      return { backlog: false };
     });
 
     await workerState.processor!({ data: { type: 'evaluate-device', deviceId: 'device-2', orgId: 'org-1' } });
@@ -996,5 +997,76 @@ describe('alertWorker evaluate-all skips devices with nothing to evaluate (#1361
     ]);
 
     expect(vi.mocked(drainSubjectAlertOutbox).mock.calls).toEqual([['device-busy']]);
+  });
+});
+
+// #13616 — a device job that staged nothing no longer drains the outbox, so
+// envelopes left by a failed publish wait for the fleet-wide drain, which takes
+// one batch per step per tick. When that drain finds a full batch, or fails,
+// the tick marks its device jobs to drain as every job did before.
+describe('alertWorker outbox backlog turns the per-device drain back on (#13616)', () => {
+  const deviceJobs = () => addBulkMock.mock.calls
+    .flatMap((call) => (call as unknown as [{ name: string; data: { deviceId?: string; drainOutbox?: boolean } }[]])[0])
+    .filter((job) => job.name === 'evaluate-device');
+
+  beforeEach(() => {
+    fleetState.fleet = buildFleet(3);
+    fleetState.chunkCalls = 0;
+    resetCtx();
+    workerState.processor = null;
+    addBulkMock.mockClear();
+    networkCheckOrgIdsMock.mockReset();
+    networkCheckOrgIdsMock.mockResolvedValue([]);
+    subjectOutbox.depths.length = 0;
+    sweepScope.select.mockImplementation(async (ids: readonly string[]) => new Set(ids));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    delete process.env.ALERT_WORKER_MAX_DEVICES_PER_RUN;
+    delete process.env.ALERT_WORKER_CHUNK_SIZE;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('a tick whose fleet-wide drain left a backlog marks every device job to drain', async () => {
+    const { drainSubjectAlertOutbox } = await import('../services/subjectAlertOutbox');
+    vi.mocked(drainSubjectAlertOutbox).mockResolvedValueOnce({ backlog: true });
+
+    const result = await processEvaluateAll({ type: 'evaluate-all' });
+
+    expect(result).toMatchObject({ queued: 3, outboxBacklog: true });
+    expect(deviceJobs().map((job) => job.data.drainOutbox)).toEqual([true, true, true]);
+  });
+
+  it('a tick with no backlog leaves the mark off', async () => {
+    const result = await processEvaluateAll({ type: 'evaluate-all' });
+
+    expect(result).toMatchObject({ queued: 3, outboxBacklog: false });
+    expect(deviceJobs().map((job) => 'drainOutbox' in job.data)).toEqual([false, false, false]);
+  });
+
+  it('a tick whose fleet-wide drain failed marks every device job to drain', async () => {
+    const { drainSubjectAlertOutbox } = await import('../services/subjectAlertOutbox');
+    vi.mocked(drainSubjectAlertOutbox).mockRejectedValueOnce(new Error('drain failed'));
+
+    const result = await processEvaluateAll({ type: 'evaluate-all' });
+
+    expect(result).toMatchObject({ queued: 3, outboxBacklog: true });
+    expect(deviceJobs().map((job) => job.data.drainOutbox)).toEqual([true, true, true]);
+  });
+
+  it('a marked evaluate-device job drains its device even when it staged nothing', async () => {
+    createAlertWorker();
+    const { evaluateDeviceAlerts } = await import('../services/alertService');
+    vi.mocked(evaluateDeviceAlerts).mockResolvedValue([]);
+    const { drainSubjectAlertOutbox } = await import('../services/subjectAlertOutbox');
+    vi.mocked(drainSubjectAlertOutbox).mockClear();
+
+    await workerState.processor!({ data: { type: 'evaluate-device', deviceId: 'device-9', orgId: 'org-1', drainOutbox: true } });
+
+    expect(vi.mocked(drainSubjectAlertOutbox).mock.calls).toEqual([['device-9']]);
+    expect(subjectOutbox.depths).toEqual([0]);
   });
 });

@@ -128,6 +128,12 @@ interface EvaluateDeviceJobData {
   type: 'evaluate-device';
   deviceId: string;
   orgId: string;
+  /**
+   * #13616 — set by a sweep tick whose fleet-wide outbox drain left a backlog
+   * or failed: drain this device's outbox after the evaluation even when the
+   * evaluation staged nothing, as every job did before.
+   */
+  drainOutbox?: boolean;
 }
 
 interface AutoResolveJobData {
@@ -199,9 +205,10 @@ export function createAlertWorker(): Worker<AlertJobData> {
           // (`alertOutboxStaging.ts`): otherwise the drain's four or more
           // transactions find nothing. Envelopes left from an earlier crash
           // or failed publish are retried by the fleet-wide drain at the
-          // start of every evaluate-all tick (at most 100 rows per step per
-          // tick).
-          if (staged) await drainSubjectAlertOutbox(data.deviceId);
+          // start of every evaluate-all tick (one batch per step per tick).
+          // When that drain leaves a backlog or fails, the tick sets
+          // `drainOutbox` and this job drains its device regardless.
+          if (staged || data.drainOutbox) await drainSubjectAlertOutbox(data.deviceId);
           return result;
         }
 
@@ -263,6 +270,8 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   queued: number;
   /** #13616 — online devices not enqueued: nothing to evaluate this tick. */
   skipped: number;
+  /** #13616 — the fleet-wide outbox drain left a backlog or failed; device jobs drain this tick. */
+  outboxBacklog: boolean;
   /** #6353 — orgs handed to the device-independent network_check sweep. */
   networkCheckOrgsQueued: number;
   /** #10859 — due alert jobs with no free worker when this tick started (0 = keeping up). */
@@ -274,11 +283,24 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   // W03 Task 10 — retry undelivered subject-alert publication on the minute
   // tick even when no online device is selected below, so a crash between an
   // evaluation's commit and its dispatch does not strand an alert forever.
+  //
+  // #13616 — device jobs drain only when their evaluation staged something,
+  // so this drain is also the only retry for envelopes a failed publish left
+  // behind, one batch per step per tick. When it claims a full batch, or
+  // fails, more may be waiting than it can clear: this tick's device jobs are
+  // then marked to drain their own device, as every job did before. (Rows
+  // whose publish keeps failing can hold a full batch, and so this mark, on
+  // for as long as they fail; the warning below is the signal.)
+  let outboxBacklog = false;
   try {
-    await drainSubjectAlertOutbox();
+    outboxBacklog = (await drainSubjectAlertOutbox()).backlog;
   } catch (error) {
+    outboxBacklog = true;
     captureException(error, undefined, { errorId: 'subject-alert-outbox-drain-failed' });
     console.error('[AlertWorker] Subject outbox drain failed', error);
+  }
+  if (outboxBacklog) {
+    console.warn('[AlertWorker] Alert outbox has a backlog; device evaluations will drain their own device this tick');
   }
 
   // Caller-supplied batchSize takes precedence (back-compat). Otherwise read the
@@ -308,7 +330,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   );
 
   if (orgs.length === 0) {
-    return { queued: 0, skipped: 0, networkCheckOrgsQueued: 0, durationMs: Date.now() - startTime };
+    return { queued: 0, skipped: 0, outboxBacklog, networkCheckOrgsQueued: 0, durationMs: Date.now() - startTime };
   }
 
   const orgIds = orgs.map(o => o.id);
@@ -404,7 +426,8 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
       data: {
         type: 'evaluate-device' as const,
         deviceId: device.id,
-        orgId: device.orgId
+        orgId: device.orgId,
+        ...(outboxBacklog ? { drainOutbox: true } : {}),
       },
       opts: {
         jobId: bullmqJobId('alert-sweep-device', device.id),
@@ -461,6 +484,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   return {
     queued: totalQueued,
     skipped: totalSkipped,
+    outboxBacklog,
     networkCheckOrgsQueued,
     pendingFromPreviousTick,
     durationMs: Date.now() - startTime
