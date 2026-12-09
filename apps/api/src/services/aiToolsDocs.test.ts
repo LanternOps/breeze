@@ -505,3 +505,15 @@ describe('docsIndex.json feature keys follow apps/docs/maturity-map.json', () =>
     }
   });
 });
+
+describe('docsIndex.json answers where the Wisp budget is set (#11613)', () => {
+  const index = JSON.parse(
+    readFileSync(new URL('../data/docsIndex.json', import.meta.url), 'utf8'),
+  ) as DocsIndexEntry[];
+
+  it('returns the Wisp Budgets section, which names the setting', () => {
+    const out = searchDocsIndex(index, 'Where do I change your daily budget?');
+    const budgets = out.split(/\n\n(?=Section: |---)/).find((block) => block.startsWith('Section: Budgets'));
+    expect(budgets).toContain('the Wisp header under **More actions** > **Budget & check-ins…**, in the **Daily budget** field');
+  });
+});
