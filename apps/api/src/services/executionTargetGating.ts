@@ -286,7 +286,7 @@ export function auditRefusedExecutionGroups(
   orgId: string | null,
   action: string,
   refusedGroups: RefusedExecutionGroup[],
-  options: { partnerId?: string } = {},
+  options: { partnerId?: string | null } = {},
 ): void {
   for (const group of refusedGroups) {
     const recordNow = claimRefusalAuditWindow([
@@ -295,7 +295,7 @@ export function auditRefusedExecutionGroups(
     if (!recordNow) continue;
     writeAuditEvent(requestLikeFromSnapshot({}), {
       orgId,
-      ...(orgId === null && options.partnerId !== undefined ? { partnerId: options.partnerId } : {}),
+      ...(orgId === null && options.partnerId ? { partnerId: options.partnerId } : {}),
       action,
       resourceType: 'device_group',
       resourceId: group.id,

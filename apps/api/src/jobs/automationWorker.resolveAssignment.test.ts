@@ -330,9 +330,24 @@ describe('automationWorker resolveDeviceIdsForAssignment — partner re-clamp (#
       'org-y',
       'automation_schedule.execution_target_refused_agent_reported_fields',
       [{ id: 'group-x', refusedFields: ['hostname'] }],
+      { partnerId: null },
     );
     // No membership query — the group was refused before resolution.
     expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('attributes the refusal audit of a partner-wide policy to its partner (#13521)', async () => {
+    const refused = [{ id: 'group-x', refusedFields: ['hostname'] }];
+    mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: refused });
+
+    await resolveDeviceIdsForAssignment('device_group', 'group-x', null, 'partner-p');
+
+    expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledWith(
+      null,
+      'automation_schedule.execution_target_refused_agent_reported_fields',
+      refused,
+      { partnerId: 'partner-p' },
+    );
   });
 });
 

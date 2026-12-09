@@ -2519,6 +2519,8 @@ async function triggerConfigPolicyRemediation(
 async function resolveDevicesForAssignmentTarget(
   level: string,
   targetId: string,
+  // The policy's owner, so a refused group's audit row lands where it can read it.
+  owner: { orgId: string | null; partnerId: string | null },
   // Shared by every due check of one scan, so each group's member check runs once.
   scan: ExecutionTargetScan = createExecutionTargetScan(),
 ): Promise<string[]> {
@@ -2534,7 +2536,7 @@ async function resolveDevicesForAssignmentTarget(
       // groupIds branch above and the sibling execution paths elsewhere.
       const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([targetId], { members: { scope: 'group', scan } });
       if (refusedGroups.length > 0) {
-        auditRefusedExecutionGroups(null, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups);
+        auditRefusedExecutionGroups(owner.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: owner.partnerId });
       }
       if (allowedGroupIds.length === 0) {
         return [];
@@ -2625,6 +2627,7 @@ export async function scanAndEvaluateConfigPolicyCompliance(
     const deviceIds = await resolveDevicesForAssignmentTarget(
       check.assignmentLevel,
       check.assignmentTargetId,
+      { orgId: check.policyOrgId, partnerId: check.policyPartnerId },
       scan,
     );
     if (deviceIds.length === 0) {
