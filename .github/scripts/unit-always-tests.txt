@@ -862,6 +862,7 @@ apps/web/src/locales/deviceActivityTriggerLabels.test.ts
 apps/web/src/locales/deviceFilesystemTabKeys.test.ts
 apps/web/src/locales/filterAddDropdownKeys.test.ts
 apps/web/src/locales/humanizedKeyRegression.test.ts
+apps/web/src/locales/linuxNoDisplaySessionCopy.test.ts
 apps/web/src/locales/monitoringNoInternalWaveNames.test.ts
 apps/web/src/locales/navigationNames.test.ts
 apps/web/src/locales/partnerBrandingCopy.test.ts

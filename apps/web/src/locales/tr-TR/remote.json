@@ -105,7 +105,7 @@
       "manualInstall": "Oturum açma penceresi masaüstü yalnızca yönetilen yüklemeler için desteklenir",
       "missingEntitlement": "Oturum açma penceresi masaüstü, gerekli Apple yetkisi onaylanana kadar engellenir",
       "missingPermission": "macOS gözetimsiz masaüstü erişimi için gereken izinler hâlâ eksik",
-      "noDisplaySession": "Aktif grafik oturumu yok — önce RDP veya konsol aracılığıyla oturum açın",
+      "noDisplaySession": "Aktif grafik oturumu yok — önce cihazın konsolunda bir masaüstü oturumu açın",
       "remoteAccessPermission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
       "unsupportedOs": "macOS, oturum açma penceresinde uzaktan klavye ve fare girişini engeller; bu nedenle Uzak Masaüstü bu Mac'i orada denetleyemez. Oturum açma ekranına bağlanmak için cihazın yapılandırma ilkesinde VNC Aktarmasını etkinleştirin.",
       "virtualDisplay": "Bu Mac için yakalanabilir ekran mevcut değil. macOS Ekran Paylaşımı yoluyla bağlanmak için VNC Aktarmasını etkinleştirin.",
