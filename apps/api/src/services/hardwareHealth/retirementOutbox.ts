@@ -25,6 +25,7 @@ import type { SubjectAlertDispatch } from '../alertDispatchEnvelope';
 import { publishEvent } from '../eventBus';
 import { recordStateTransition, setCooldown } from '../alertCooldown';
 import { captureException } from '../sentry';
+import { noteAlertOutboxStaged } from '../alertOutboxStaging';
 
 export async function stageRetiredSubjectResolution(alertId: string): Promise<void> {
   assertInTransaction('stageRetiredSubjectResolution');
@@ -37,6 +38,8 @@ export async function stageRetiredSubjectResolution(alertId: string): Promise<vo
   if (inserted.length !== 1) throw new Error('Retired subject has no recovery envelope');
   await db.update(alerts).set({ context: sql`${alerts.context} - '_subjectResolutionDispatch'` })
     .where(eq(alerts.id, alertId));
+  // #13616 — published only by a drain: tell the evaluate-device job to run one.
+  noteAlertOutboxStaged();
 }
 
 /**

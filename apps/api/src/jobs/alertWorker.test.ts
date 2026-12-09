@@ -28,7 +28,9 @@ const {
     // only `tripwireViolations` would pass just as happily against a bare
     // `new Queue`, which never calls the guard at all.
     tripwireCalls: [] as string[],
-    tripwireViolations: [] as string[]
+    tripwireViolations: [] as string[],
+    // #13616 — every context the sweep opened, by label, in order.
+    contextLabels: [] as Array<string | undefined>,
   };
   return {
     addBulkMock: vi.fn(async () => {
@@ -117,7 +119,8 @@ vi.mock('../db', () => ({
   },
   // Real nesting semantics are irrelevant here; what matters is that a context
   // is OPEN for the duration of `fn` and closed after it settles.
-  withSystemDbAccessContext: async <T>(fn: () => Promise<T>): Promise<T> => {
+  withSystemDbAccessContext: async <T>(fn: () => Promise<T>, label?: string): Promise<T> => {
+    ctx.contextLabels.push(label);
     ctx.depth++;
     try {
       return await fn();
@@ -189,6 +192,24 @@ vi.mock('../services/monitors/diskRunway/orgSweep', () => ({
   evaluateDiskRunwayAlertsForOrg: evaluateDiskRunwayAlertsForOrgMock,
 }));
 
+// #13616 — the sweep's per-chunk read. By default every device has work, so
+// the fan-out tests above see the whole fleet; tests narrow it per case.
+const sweepScope = vi.hoisted(() => ({
+  depths: [] as number[],
+  calls: [] as string[][],
+  select: vi.fn(async (ids: readonly string[]) => new Set(ids)),
+}));
+vi.mock('../services/alertSweepScope', () => ({
+  selectDevicesWithAlertWork: async (ids: readonly string[]) => {
+    sweepScope.depths.push(ctx.depth);
+    sweepScope.calls.push([...ids]);
+    return sweepScope.select(ids);
+  },
+}));
+
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock('../services/sentry', () => ({ captureException: sentry.captureException }));
+
 // W03 Task 10 — records the #1105 depth it was called at, so a drain
 // accidentally moved inside the evaluate-device/evaluate-all transaction is
 // caught the same way every other read/enqueue in this file is.
@@ -215,6 +236,12 @@ const resetCtx = () => {
   ctx.networkCheckReadDepths.length = 0;
   ctx.tripwireCalls.length = 0;
   ctx.tripwireViolations.length = 0;
+  ctx.contextLabels.length = 0;
+  sweepScope.depths.length = 0;
+  sweepScope.calls.length = 0;
+  sweepScope.select.mockReset();
+  sweepScope.select.mockImplementation(async (ids: readonly string[]) => new Set(ids));
+  sentry.captureException.mockClear();
 };
 
 describe('alertWorker.processEvaluateAll cursor fan-out', () => {
@@ -422,7 +449,11 @@ describe('alertWorker evaluate-all #1105 DB-context scoping', () => {
     subjectOutbox.depths.length = 0;
     createAlertWorker();
     const { evaluateDeviceAlerts } = await import('../services/alertService');
-    vi.mocked(evaluateDeviceAlerts).mockResolvedValue([]);
+    const { noteAlertOutboxStaged } = await import('../services/alertOutboxStaging');
+    vi.mocked(evaluateDeviceAlerts).mockImplementation(async () => {
+      noteAlertOutboxStaged();
+      return [];
+    });
     await workerState.processor!({ data: { type: 'evaluate-device', deviceId: 'device-1', orgId: 'org-1' } });
     expect(subjectOutbox.depths).toEqual([0]);
     fleetState.fleet = [];
@@ -803,5 +834,154 @@ describe('alertWorker.triggerFullEvaluation jobId', () => {
     const [, , opts] = addMock.mock.calls[0] as unknown as [string, unknown, { jobId: string }];
     expect(String(opts.jobId)).not.toContain(':');
     expect(String(opts.jobId)).toMatch(/^alert-evaluate-all-[a-z0-9]+$/);
+  });
+});
+
+// #13616 — the sweep enqueues only devices whose evaluation could act, decided
+// by one read per chunk, and an evaluate-device job drains the outbox only
+// when it staged something.
+describe('alertWorker evaluate-all skips devices with nothing to evaluate (#13616)', () => {
+  const deviceJobIds = () => addBulkMock.mock.calls
+    .flatMap((call) => (call as unknown as [{ name: string; data: { deviceId?: string } }[]])[0])
+    .filter((job) => job.name === 'evaluate-device')
+    .map((job) => job.data.deviceId);
+
+  beforeEach(() => {
+    fleetState.fleet = [];
+    fleetState.chunkCalls = 0;
+    resetCtx();
+    workerState.processor = null;
+    addBulkMock.mockClear();
+    networkCheckOrgIdsMock.mockReset();
+    networkCheckOrgIdsMock.mockResolvedValue([]);
+    subjectOutbox.depths.length = 0;
+    vi.spyOn(console, 'warn').mockImplementation(warnSpy);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    delete process.env.ALERT_WORKER_MAX_DEVICES_PER_RUN;
+    delete process.env.ALERT_WORKER_CHUNK_SIZE;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([50, 400])('a fleet of %i devices with nothing to evaluate enqueues no device job and opens the same contexts', async (n) => {
+    process.env.ALERT_WORKER_CHUNK_SIZE = '500';
+    fleetState.fleet = buildFleet(n);
+    sweepScope.select.mockResolvedValue(new Set());
+
+    const result = await processEvaluateAll({ type: 'evaluate-all' });
+
+    expect(result).toMatchObject({ queued: 0, skipped: n });
+    expect(deviceJobIds()).toEqual([]);
+    expect(addBulkMock).not.toHaveBeenCalled();
+    // One context per read, none per device: the org read, the device page,
+    // the page's work read, the network-check read. Independent of n.
+    expect(ctx.contextLabels).toEqual([undefined, undefined, 'alertSweep.chunkWork', undefined]);
+    expect(ctx.depth).toBe(0);
+  });
+
+  it('enqueues exactly the devices the chunk read returns, one read per page, inside a context that closes before the enqueue', async () => {
+    process.env.ALERT_WORKER_CHUNK_SIZE = '500';
+    fleetState.fleet = buildFleet(1200);
+    const withWork = new Set(['device-000003', 'device-000700', 'device-001199']);
+    sweepScope.select.mockImplementation(async (ids: readonly string[]) => new Set(ids.filter((id) => withWork.has(id))));
+
+    const result = await processEvaluateAll({ type: 'evaluate-all' });
+
+    expect(result).toMatchObject({ queued: 3, skipped: 1197 });
+    expect(deviceJobIds()).toEqual(['device-000003', 'device-000700', 'device-001199']);
+    // Three pages (500, 500, 200): one read each, with that page's ids.
+    expect(sweepScope.calls.map((ids) => ids.length)).toEqual([500, 500, 200]);
+    expect(sweepScope.calls[1]![0]).toBe('device-000500');
+    expect(sweepScope.depths).toEqual([1, 1, 1]);
+    expect(ctx.contextLabels.filter((l) => l === 'alertSweep.chunkWork')).toHaveLength(3);
+    expect(ctx.addBulkDepths.every((d) => d === 0)).toBe(true);
+    expect(ctx.tripwireViolations).toEqual([]);
+  });
+
+  it('a failed chunk read enqueues the whole chunk, as before, and reports it', async () => {
+    process.env.ALERT_WORKER_CHUNK_SIZE = '500';
+    fleetState.fleet = buildFleet(600);
+    sweepScope.select
+      .mockRejectedValueOnce(new Error('chunk read failed'))
+      .mockImplementationOnce(async () => new Set());
+
+    const result = await processEvaluateAll({ type: 'evaluate-all' });
+
+    // First page (500) enqueued whole; second page (100) filtered to nothing.
+    expect(result).toMatchObject({ queued: 500, skipped: 100 });
+    expect(deviceJobIds()).toHaveLength(500);
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'chunk read failed' }),
+      undefined,
+      expect.objectContaining({ errorId: 'alert-sweep-chunk-work-read-failed' }),
+    );
+    expect(ctx.depth).toBe(0);
+  });
+
+  it('an evaluate-device job that staged nothing does not drain the outbox', async () => {
+    createAlertWorker();
+    const { evaluateDeviceAlerts } = await import('../services/alertService');
+    vi.mocked(evaluateDeviceAlerts).mockResolvedValue([]);
+    const { drainSubjectAlertOutbox } = await import('../services/subjectAlertOutbox');
+    vi.mocked(drainSubjectAlertOutbox).mockClear();
+
+    const result = await workerState.processor!({ data: { type: 'evaluate-device', deviceId: 'device-1', orgId: 'org-1' } });
+
+    expect(result).toMatchObject({ deviceId: 'device-1', alertsCreated: 0 });
+    expect(vi.mocked(drainSubjectAlertOutbox)).not.toHaveBeenCalled();
+  });
+
+  it('an evaluate-device job that staged something drains that device after its evaluation returns', async () => {
+    createAlertWorker();
+    const order: string[] = [];
+    const { evaluateDeviceAlerts } = await import('../services/alertService');
+    const { noteAlertOutboxStaged } = await import('../services/alertOutboxStaging');
+    vi.mocked(evaluateDeviceAlerts).mockImplementation(async () => {
+      await Promise.resolve();
+      noteAlertOutboxStaged();
+      order.push('evaluated');
+      return ['a1'];
+    });
+    const { drainSubjectAlertOutbox } = await import('../services/subjectAlertOutbox');
+    vi.mocked(drainSubjectAlertOutbox).mockClear();
+    vi.mocked(drainSubjectAlertOutbox).mockImplementationOnce(async () => {
+      order.push('drained');
+      subjectOutbox.depths.push(ctx.depth);
+    });
+
+    await workerState.processor!({ data: { type: 'evaluate-device', deviceId: 'device-2', orgId: 'org-1' } });
+
+    expect(vi.mocked(drainSubjectAlertOutbox).mock.calls).toEqual([['device-2']]);
+    expect(order).toEqual(['evaluated', 'drained']);
+    expect(subjectOutbox.depths).toEqual([0]);
+  });
+
+  it('two concurrent evaluate-device jobs keep their staging apart', async () => {
+    createAlertWorker();
+    const { evaluateDeviceAlerts } = await import('../services/alertService');
+    const { noteAlertOutboxStaged } = await import('../services/alertOutboxStaging');
+    let releaseQuiet!: () => void;
+    const quietGate = new Promise<void>((resolve) => { releaseQuiet = resolve; });
+    vi.mocked(evaluateDeviceAlerts).mockImplementation(async (deviceId: string) => {
+      if (deviceId === 'device-quiet') {
+        await quietGate;
+        return [];
+      }
+      noteAlertOutboxStaged();
+      releaseQuiet();
+      return [];
+    });
+    const { drainSubjectAlertOutbox } = await import('../services/subjectAlertOutbox');
+    vi.mocked(drainSubjectAlertOutbox).mockClear();
+
+    await Promise.all([
+      workerState.processor!({ data: { type: 'evaluate-device', deviceId: 'device-quiet', orgId: 'org-1' } }),
+      workerState.processor!({ data: { type: 'evaluate-device', deviceId: 'device-busy', orgId: 'org-1' } }),
+    ]);
+
+    expect(vi.mocked(drainSubjectAlertOutbox).mock.calls).toEqual([['device-busy']]);
   });
 });

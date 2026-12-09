@@ -24,7 +24,7 @@ import {
   monitorDefinitions,
   monitorDeviceState
 } from '../db/schema';
-import { eq, and, inArray, isNull, isNotNull, or, sql, type SQL } from 'drizzle-orm';
+import { eq, and, inArray, or, sql, type SQL } from 'drizzle-orm';
 import {
   evaluateConditions, evaluateAutoResolveConditions, evidenceLeafPaths, interpolateTemplate,
   withMetConditionDescriptions, type EvaluateOptions,
@@ -35,6 +35,8 @@ import { alertOwnerKey, isDeviceOwned } from './alertOwner';
 import { resolveDeviceSiteId } from './deviceSiteResolver';
 import { captureException } from './sentry';
 import { scheduleStagedAlertDispatch } from './subjectAlertOutbox';
+import { noteAlertOutboxStaged } from './alertOutboxStaging';
+import { alertRuleOwnedBy, liveAlertRuleConditions, openMonitorEpisodeCondition } from './alertSweepScope';
 import { stageRetiredSubjectResolution } from './hardwareHealth/retirementOutbox';
 import { stagedTriggerDispatch, type SubjectAlertDispatch } from './alertDispatchEnvelope';
 import { resolveMonitorsForDevice } from './monitors/monitorResolver';
@@ -293,6 +295,8 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
       await db.update(alerts)
         .set({ episodeId: subjectEpisodeId, context: { ...insertContext, _subjectDispatch: pending } })
         .where(eq(alerts.id, newAlert.id));
+      // #13616 — no after-commit hand-off on this path: only a drain publishes it.
+      noteAlertOutboxStaged();
       return newAlert.id;
     });
   }
@@ -1005,6 +1009,8 @@ export async function resolveAlert(
       context: sql`jsonb_set(
     COALESCE(${alerts.context}, '{}'::jsonb) - '_subjectDispatch', '{_subjectResolutionDispatch}', ${JSON.stringify(pending)}::jsonb)`,
     }).where(eq(alerts.id, alertId));
+    // #13616 — published only by a drain: tell the evaluate-device job to run one.
+    noteAlertOutboxStaged();
     return true;
   }
 
@@ -1079,7 +1085,8 @@ export async function alertRuleOwnershipConditionForOrg(orgId: string): Promise<
     // Orphaned org (no partner): only its own rules apply.
     return eq(alertRules.orgId, orgId) as unknown as SQL;
   }
-  return sql`(${alertRules.orgId} = ${orgId} OR (${alertRules.orgId} IS NULL AND ${alertRules.partnerId} = ${partnerId}))`;
+  // Shared with the sweep's chunk read (#13616), which must never be narrower.
+  return alertRuleOwnedBy(orgId, partnerId);
 }
 
 export async function getApplicableRules(deviceId: string): Promise<RuleWithTemplate[]> {
@@ -1152,8 +1159,8 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
     .where(
       and(
         ownershipCondition,
-        eq(alertRules.isActive, true),
-        isNull(alertRules.retiredAt),
+        // Shared with the sweep's chunk read (#13616).
+        ...liveAlertRuleConditions(),
         or(...targetConditions)
       )
     );
@@ -1782,12 +1789,8 @@ async function readOpenMonitorEpisodes(deviceId: string): Promise<Array<{ monito
       () => db
         .select({ monitorId: monitorDeviceState.monitorId })
         .from(monitorDeviceState)
-        .where(
-          and(
-            eq(monitorDeviceState.deviceId, deviceId),
-            isNotNull(monitorDeviceState.currentEpisodeId)
-          )
-        ),
+        // Shared with the sweep's chunk read (#13616).
+        .where(openMonitorEpisodeCondition(deviceId)),
     );
   } catch (error) {
     console.error(`[AlertService] Failed to read open monitor episodes for device ${deviceId}:`, error);

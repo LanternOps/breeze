@@ -65,6 +65,7 @@ import { drainRetirementOutbox } from './hardwareHealth/retirementOutbox';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { SUBJECT_MONITOR_KINDS } from './monitors/subjectMonitorKinds';
 import { outsideFlowExecutionContext } from './flows/flowExecutionContext';
+import { noteAlertOutboxStaged } from './alertOutboxStaging';
 
 type Claimed = {
   id: string;
@@ -283,6 +284,8 @@ export async function dispatchStagedAlerts(
  * minute-tick drains.
  */
 export function scheduleStagedAlertDispatch(alertId: string): void {
+  // #13616 — the envelope also waits for the evaluate-device drain.
+  noteAlertOutboxStaged();
   runAfterDbContextCommit('alert-outbox.dispatch', () => {
     pendingDispatchIds.add(alertId);
     return runPendingDispatches();

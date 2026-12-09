@@ -27,12 +27,14 @@ import {
 } from '../services/monitors/networkCheckAlertSweep';
 import { evaluateDiskRunwayAlertsForOrg } from '../services/monitors/diskRunway/orgSweep';
 import { drainSubjectAlertOutbox } from '../services/subjectAlertOutbox';
+import { selectDevicesWithAlertWork } from '../services/alertSweepScope';
+import { trackAlertOutboxStaging } from '../services/alertOutboxStaging';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 
 const { db } = dbModule;
-const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
+const runWithSystemDbAccess = async <T>(fn: () => Promise<T>, label?: string): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
-  return typeof withSystem === 'function' ? withSystem(fn) : fn();
+  return typeof withSystem === 'function' ? withSystem(fn, label) : fn();
 };
 
 // Queue name
@@ -42,10 +44,11 @@ const ON_DEMAND_ALERT_DEDUPE_WINDOW_MS = 30 * 1000;
 /**
  * #10859 — worker concurrency, sized against the request pool.
  *
- * An evaluate-device job opens its contexts one after another (the evaluator's
- * prelude, rules and detach scan, then the outbox drain), never nested, so it
- * holds one pooled connection at a time and this number bounds the alert
- * worker's peak pool occupancy. The default depends on the process role
+ * An evaluate-device job opens its contexts one after another, never nested:
+ * the evaluator's prelude (rule lookup and open-episode read), one per rule,
+ * one per monitor it detaches, then the outbox drain when the evaluation
+ * staged something (#13610, #13616). It holds one pooled connection at a
+ * time, so this number bounds the alert worker's peak pool occupancy. The default depends on the process role
  * (`breezeRole()`):
  *   - `all` (or `api`): the worker shares the pool with heartbeats and
  *     requests, so it gets a quarter of DB_POOL_MAX (min 1) and can never
@@ -181,17 +184,21 @@ export function createAlertWorker(): Worker<AlertJobData> {
 
         case 'evaluate-device': {
           // #10859 — deliberately NOT wrapped. `evaluateDeviceAlerts` opens one
-          // short system context per unit of work (the rule lookup, each rule,
-          // the detach scan). A wrapper here would make each of those JOIN one
-          // transaction held across all of the device's rules: 2–6 s per
-          // device on a partner-wide monitor set, ~850 times an hour, which
-          // pinned the request pool and queued agent heartbeats behind it.
-          const result = await processEvaluateDevice(data);
-          // W03 Task 10 — drain the committed subject-alert outbox only after
-          // every one of this device's evaluation transactions has committed.
-          // Retries even when a device is offline/unreachable on later ticks,
-          // so a crash between commit and dispatch does not strand an alert.
-          await drainSubjectAlertOutbox(data.deviceId);
+          // short system context per unit of work (the prelude with the rule
+          // lookup and open-episode read, each rule, each detach). A wrapper
+          // here would make each of those JOIN one transaction held across all
+          // of the device's rules: 2–6 s per device on a partner-wide monitor
+          // set, ~850 times an hour, which pinned the request pool and queued
+          // agent heartbeats behind it.
+          const { result, staged } = await trackAlertOutboxStaging(() => processEvaluateDevice(data));
+          // W03 Task 10 — drain the committed outbox only after every one of
+          // this device's evaluation transactions has committed. #13616 —
+          // and only when the evaluation staged something
+          // (`alertOutboxStaging.ts`): otherwise the drain's four or more
+          // transactions find nothing. Envelopes left from an earlier crash
+          // or failed publish are retried by the fleet-wide drain at the
+          // start of every evaluate-all tick.
+          if (staged) await drainSubjectAlertOutbox(data.deviceId);
           return result;
         }
 
@@ -226,7 +233,13 @@ export function createAlertWorker(): Worker<AlertJobData> {
 
 /**
  * Process evaluate-all job
- * Fetches devices with recent metrics and queues individual device evaluations.
+ * Pages through the online devices and queues an evaluation for each one
+ * that has something to evaluate (#13616): for every page, one read
+ * (`selectDevicesWithAlertWork`, its own short context) keeps the devices with
+ * a candidate rule or an open monitor episode. A device without either is
+ * not enqueued; its evaluation would only have read. Nothing is cached
+ * across ticks, so a rule, monitor or policy assigned since is seen by the
+ * next tick.
  *
  * #1105 CONTRACT (BREEZE-9 / #3216): this function must be called with NO DB
  * context open — the worker handler intentionally does not wrap it. It opens one
@@ -245,6 +258,7 @@ export function createAlertWorker(): Worker<AlertJobData> {
  */
 export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   queued: number;
+  /** #13616 — online devices not enqueued: nothing to evaluate this tick. */
   skipped: number;
   /** #6353 — orgs handed to the device-independent network_check sweep. */
   networkCheckOrgsQueued: number;
@@ -304,6 +318,10 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   // cover the whole fleet on each run when env caps allow.
   const queue = getAlertQueue();
   let totalQueued = 0;
+  // Devices read from the fleet; the per-run cap counts these, as before.
+  let totalScanned = 0;
+  // Devices the chunk read proved have nothing to evaluate this tick.
+  let totalSkipped = 0;
   let cursor: string | null = null;
 
   // #10859 — sweep jobs are keyed by device, so a device whose previous
@@ -320,7 +338,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   }
 
   while (true) {
-    const remaining = cap > 0 ? Math.max(0, cap - totalQueued) : chunkSize;
+    const remaining = cap > 0 ? Math.max(0, cap - totalScanned) : chunkSize;
     if (cap > 0 && remaining === 0) {
       console.warn(`[AlertWorker] Hit ALERT_WORKER_MAX_DEVICES_PER_RUN=${cap}; remainder will be picked up next run`);
       break;
@@ -349,6 +367,28 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
     );
 
     if (chunk.length === 0) break;
+    totalScanned += chunk.length;
+    cursor = chunk[chunk.length - 1]!.id;
+
+    // #13616 — keep only the devices whose evaluation could act, in one read
+    // for the page, in its own context that closes before the enqueue. The
+    // catch is outside that context, so a failure raised at COMMIT is caught
+    // too. A failed read enqueues the whole page, as every tick did before.
+    let toEnqueue = chunk;
+    try {
+      const withWork = await runWithSystemDbAccess(
+        () => selectDevicesWithAlertWork(chunk.map((device) => device.id)),
+        'alertSweep.chunkWork',
+      );
+      toEnqueue = chunk.filter((device) => withWork.has(device.id));
+    } catch (error) {
+      console.error(
+        `[AlertWorker] Could not read which of ${chunk.length} devices have alert work; enqueueing all of them:`,
+        error,
+      );
+      captureException(error, undefined, { errorId: 'alert-sweep-chunk-work-read-failed', devices: chunk.length });
+    }
+    totalSkipped += chunk.length - toEnqueue.length;
 
     // #10859 — spread across the tick instead of landing the whole fleet on
     // the pool at once, and keyed by device: while a device's previous sweep
@@ -356,7 +396,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
     // id, so a fleet the worker cannot keep up with does not pile up an
     // unbounded backlog. The id must free up as soon as the job ends, failed
     // or not, or every later enqueue for that device would be dropped.
-    const jobs = chunk.map(device => ({
+    const jobs = toEnqueue.map(device => ({
       name: 'evaluate-device',
       data: {
         type: 'evaluate-device' as const,
@@ -371,17 +411,20 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
       }
     }));
 
-    await queue.addBulk(jobs);
-    totalQueued += jobs.length;
-    cursor = chunk[chunk.length - 1]!.id;
+    if (jobs.length > 0) {
+      await queue.addBulk(jobs);
+      totalQueued += jobs.length;
+    }
 
     if (chunk.length < limit) break; // last partial chunk
   }
 
-  if (totalQueued === 0) {
+  if (totalScanned === 0) {
     console.log('[AlertWorker] No active devices with recent metrics');
   } else {
-    console.log(`[AlertWorker] Queued ${totalQueued} device evaluations`);
+    console.log(
+      `[AlertWorker] Queued ${totalQueued} device evaluations; ${totalSkipped} of ${totalScanned} online devices had nothing to evaluate`,
+    );
   }
 
   // #6353 — the device-independent network_check sweep: one job per org that
@@ -414,7 +457,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
 
   return {
     queued: totalQueued,
-    skipped: 0,
+    skipped: totalSkipped,
     networkCheckOrgsQueued,
     pendingFromPreviousTick,
     durationMs: Date.now() - startTime
