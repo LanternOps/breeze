@@ -37,6 +37,7 @@ class PrePrTests(unittest.TestCase):
         with patch.object(pre_pr, "changed_paths", return_value=paths), \
              patch.object(pre_pr, "output", return_value=json.dumps(PACKAGES)), \
              patch.object(pre_pr, "CONTRACTS", []), \
+             patch.object(pre_pr, "NODE_MODULES", pre_pr.ROOT), \
              patch.object(sys, "platform", "linux"), \
              redirect_stdout(StringIO()) as log:
             self.assertEqual(pre_pr.main(), 0)
@@ -63,6 +64,32 @@ class PrePrTests(unittest.TestCase):
             lines = self.run_main(["agent/main.go"])
         self.assertIn("1 skipped", lines[-2])
         self.assertEqual(lines[-1], "WARN: Go lint NOT RUN (golangci-lint not installed); CI will run it")
+
+    def test_long_contracts_run_after_the_pool(self):
+        calls = []
+        contracts = [".github/scripts/ci-gate.test.mjs", ".github/scripts/ci-policy.test.mjs",
+                     ".github/scripts/ci-area-gating.test.mjs", ".github/scripts/flaky-ledger.test.mjs"]
+        with patch.object(pre_pr, "CONTRACTS", contracts), \
+             patch.object(pre_pr, "check_contract", side_effect=lambda c: calls.append(c) or True), \
+             patch.object(pre_pr, "ThreadPoolExecutor") as pool, \
+             patch.object(pre_pr, "changed_paths", return_value=[]), \
+             patch.object(pre_pr, "output", return_value="[]"), \
+             patch.object(pre_pr, "NODE_MODULES", pre_pr.ROOT), \
+             redirect_stdout(StringIO()):
+            pool.return_value.__enter__.return_value.map = lambda f, items: [f(i) for i in items]
+            self.assertEqual(pre_pr.main(), 0)
+        self.assertEqual(calls, [contracts[1], contracts[3], contracts[0], contracts[2]])
+        self.assertTrue(set(pre_pr.SERIAL_CONTRACTS) <= set(pre_pr.CONTRACTS))
+
+    def test_missing_install_stops_with_one_line(self):
+        with patch.object(pre_pr, "NODE_MODULES", pre_pr.ROOT / "missing-node_modules"), \
+             patch.object(pre_pr, "output") as output, \
+             redirect_stdout(StringIO()) as log, \
+             patch.object(sys, "stderr", StringIO()) as err:
+            self.assertEqual(pre_pr.main(), 2)
+        output.assert_not_called()
+        self.assertEqual(log.getvalue(), "")
+        self.assertEqual(err.getvalue(), "node_modules is missing; run pnpm install --frozen-lockfile\n")
 
 
 if __name__ == "__main__":

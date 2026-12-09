@@ -12,6 +12,7 @@ from threading import Lock
 
 ROOT = Path(__file__).resolve().parents[2]
 HEAVY = ROOT / "scripts/dev/heavy"
+NODE_MODULES = ROOT / "node_modules"
 REPORT_LOCK = Lock()
 CONTRACTS = [
     ".github/scripts/check-workflow-security.test.mjs",
@@ -51,6 +52,11 @@ CONTRACTS = [
     "scripts/release/package-viewer-windows-updater.test.mjs",
     "scripts/security/check-env-example-version-pin.test.mjs",
     "scripts/security/pin-github-actions.test.mjs",
+]
+# These take minutes alone and time out when they share the machine with the pool.
+SERIAL_CONTRACTS = [
+    ".github/scripts/ci-gate.test.mjs",
+    ".github/scripts/ci-area-gating.test.mjs",
 ]
 
 
@@ -130,6 +136,9 @@ def main():
     if sys.argv[1:] == ["--list-contracts"]:
         print("\n".join(contracts))
         return 0
+    if not NODE_MODULES.is_dir():
+        print("node_modules is missing; run pnpm install --frozen-lockfile", file=sys.stderr)
+        return 2
 
     if sys.platform == "darwin":
         try:
@@ -155,7 +164,8 @@ def main():
     skipped = 0
     warnings = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        results.extend(pool.map(check_contract, contracts))
+        results.extend(pool.map(check_contract, [c for c in contracts if c not in SERIAL_CONTRACTS]))
+    results.extend(check_contract(c) for c in contracts if c in SERIAL_CONTRACTS)
     for package in typecheck_packages(paths, packages):
         directory = Path(package["path"])
         args = typecheck(package)
