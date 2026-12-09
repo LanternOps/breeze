@@ -2935,6 +2935,7 @@
       "retry_not_due": "A próxima tentativa ainda não está prevista.",
       "not_payable": "Esta fatura não está aberta para pagamento.",
       "nothing_to_pay": "Não resta nada a pagar nesta fatura.",
+      "balance_not_representable": "O saldo desta fatura não pode ser cobrado na moeda dela. Corrija o saldo e tente novamente.",
       "enrollment_inactive": "Os pagamentos automáticos não estão ativos para este cliente.",
       "schedule_inactive": "Esta fatura não está mais agendada para pagamento automático.",
       "generic": "Não foi possível iniciar o pagamento automático. Atualize a fatura para ver o status atual.",

@@ -280,6 +280,14 @@ it.each([
   update(billingNoticeOutbox,{rendered:{frozen:{...outbox.rendered.frozen,fee}}});
   await expect(reserveCollection(input)).resolves.toMatchObject({ attempt: { principalAmount: principal, feeAmount: fee } });
 });
+it.each([['JPY', '100.50'], ['USD', '100.005']])('refuses a %s balance of %s the currency cannot express', async (currency, balance) => {
+  h.balance = balance; update(invoices, { currencyCode: currency });
+  update(orgAutopayConsents,{feeTerms:{methodType:'card',currency,cardFeeBps:300,achFeeAmount:'0.00',feeAttested:true}});
+  update(invoiceAutopaySchedules, { termsSnapshot: { ...terms, currency, principal: '100.00', feeAmount: '0.00', feeKind: 'none' } });
+  update(billingNoticeOutbox,{rendered:{frozen:{...outbox.rendered.frozen,fee:'0.00'}}});
+  await expect(reserveCollection(input)).resolves.toMatchObject({ outcome: 'refused', reason: 'balance_not_representable' });
+  expect(attempts()).toEqual([]);
+});
 it('allocates client ordinals across all invoice attempts', async () => {
   h.ordinal = 7; bankAuthority();
   await expect(withClientPaymentAuthority(clientAuthority,()=>reserveCollection({ invoiceId: invoice.id, initiatedBy: 'client_on_session' }))).resolves.toMatchObject({
