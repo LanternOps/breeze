@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   validateFeaturePolicyExists: vi.fn(),
   parentPolicyEnablesHpCmslCollection: vi.fn(),
   parentPolicyArmsOemUpdates: vi.fn(),
+  parentPolicyRunsDeviceActingAutomation: vi.fn(),
   resolvePartnerIdForOrg: vi.fn(),
   getMonitorDefinition: vi.fn(),
   isMonitorAttachableToOwner: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock('./configurationPolicy', async (importOriginal) => {
     validateFeaturePolicyExists: m.validateFeaturePolicyExists,
     parentPolicyEnablesHpCmslCollection: m.parentPolicyEnablesHpCmslCollection,
     parentPolicyArmsOemUpdates: m.parentPolicyArmsOemUpdates,
+    parentPolicyRunsDeviceActingAutomation: m.parentPolicyRunsDeviceActingAutomation,
   };
 });
 vi.mock('../routes/patches/helpers', () => ({ resolvePartnerIdForOrg: m.resolvePartnerIdForOrg }));
@@ -161,6 +163,7 @@ beforeEach(() => {
   m.validateFeaturePolicyExists.mockResolvedValue({ valid: true });
   m.parentPolicyEnablesHpCmslCollection.mockResolvedValue(false);
   m.parentPolicyArmsOemUpdates.mockResolvedValue(false);
+  m.parentPolicyRunsDeviceActingAutomation.mockResolvedValue(false);
   m.resolvePartnerIdForOrg.mockResolvedValue(PARTNER);
   m.getMonitorDefinition.mockResolvedValue({ id: MONITOR });
   m.isMonitorAttachableToOwner.mockResolvedValue(true);
@@ -506,6 +509,32 @@ describe('copyConfigPolicy', () => {
       const oem = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
       expect(oem.status).toBe(403);
       expect(m.createConfigPolicy).not.toHaveBeenCalled();
+    });
+
+    // #13622 (Strix, round 2): a copy under a parent inherits the parent's
+    // automation link whole, like a child create.
+    it('a parent whose automation runs a script or command is gated like a create', async () => {
+      m.getConfigPolicy.mockImplementation(async (id: string) => {
+        if (id === SOURCE) return source({ parentPolicyId: PARENT });
+        if (id === PARENT) return { id: PARENT, orgId: ORG_A, partnerId: null, parentPolicyId: null, featureLinks: [] };
+        return null;
+      });
+      m.parentPolicyRunsDeviceActingAutomation.mockResolvedValue(true);
+      const denied = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY }));
+      expect(denied.status).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+      expect(m.parentPolicyRunsDeviceActingAutomation).toHaveBeenCalledWith(PARENT);
+
+      const noMfa = await refusal(copyConfigPolicy(partnerAuth({ token: { scope: 'partner', mfa: false } }), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL }));
+      expect(noMfa.body).toMatchObject({ code: 'MFA_REQUIRED' });
+      expect(m.createConfigPolicy).not.toHaveBeenCalled();
+
+      const allowed = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL });
+      expect(allowed).toMatchObject({ dryRun: false });
+
+      m.parentPolicyRunsDeviceActingAutomation.mockResolvedValue(false);
+      const plain = await copyConfigPolicy(partnerAuth(), SOURCE, { name: 'Y', ownerScope: 'organization', orgId: ORG_A }, { permissions: WRITE_ONLY });
+      expect(plain).toMatchObject({ dryRun: false });
     });
 
     it('fails closed when permissions were not resolved', async () => {

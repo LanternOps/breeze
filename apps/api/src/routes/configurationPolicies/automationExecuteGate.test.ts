@@ -1,14 +1,26 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../middleware/auth', () => ({
   hasSatisfiedMfa: vi.fn((auth: any) => auth.token?.mfa === true),
 }));
 
 import {
+  AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE,
+  automationOverrideDeleteActsBeyond,
+  automationSettingsActOnDevices,
   automationWriteActsOnDevicesBeyond as actsBeyond,
   checkAutomationExecuteAllowed,
   checkAutomationLinkWrite,
+  checkAutomationReachAllowed,
+  policyRunsDeviceActingAutomation,
 } from './automationExecuteGate';
+
+// The gate imports the automation runtime lazily on the first device-acting
+// item. Cold, that import can outlast the 5 s test timeout on a loaded host, so
+// it is warmed once here instead of inside whichever test runs first.
+beforeAll(async () => {
+  await import('../../services/automationRuntime');
+}, 60_000);
 
 const SCRIPT_ID = '66666666-6666-6666-6666-666666666666';
 const command = (cmd = 'whoami') => ({ type: 'execute_command', command: cmd, shell: 'powershell' });
@@ -111,5 +123,107 @@ describe('checkAutomationExecuteAllowed', () => {
   it('checkAutomationLinkWrite reads no permissions when nothing new acts on devices', async () => {
     expect(await checkAutomationLinkWrite(mfa, undefined, null, settings(item([notify])))).toEqual({ allowed: true });
     expect(await checkAutomationLinkWrite(mfa, undefined, null, settings(item([command()])))).toMatchObject({ allowed: false });
+  });
+});
+
+// Strix finding (round 2) on #13626: which devices an automation reaches is set
+// by the policy's assignments, its status and inheritance, so those doors need
+// to know whether the policy ends up with an enabled device-acting automation.
+describe('automationSettingsActOnDevices', () => {
+  it('an enabled automation with a device-acting action acts on devices', () => {
+    expect(automationSettingsActOnDevices(settings(item([notify, command()])))).toBe(true);
+    expect(automationSettingsActOnDevices(settings(item([{ type: 'run_script', scriptId: SCRIPT_ID }])))).toBe(true);
+    expect(automationSettingsActOnDevices(settings(item([{ type: 'deploy_software', packageId: 'p' }])))).toBe(true);
+  });
+
+  it('an automation with no `enabled` field counts as enabled, as the write path decomposes it', () => {
+    expect(automationSettingsActOnDevices(settings({ name: 'A', actions: [command()] }))).toBe(true);
+  });
+
+  it('a device-acting automation that does not normalize still counts (fails closed)', () => {
+    expect(automationSettingsActOnDevices(settings(item([{ type: 'run_script' }])))).toBe(true);
+  });
+
+  it('disabled, notify-only, alert-only, ai_triage, empty and malformed settings do not', () => {
+    expect(automationSettingsActOnDevices(settings(item([command()], { enabled: false })))).toBe(false);
+    expect(automationSettingsActOnDevices(settings(item([notify, { type: 'create_alert', alertMessage: 'x' }, { type: 'ai_triage' }])))).toBe(false);
+    expect(automationSettingsActOnDevices(settings())).toBe(false);
+    expect(automationSettingsActOnDevices(null)).toBe(false);
+    expect(automationSettingsActOnDevices({ items: 'x' })).toBe(false);
+    expect(automationSettingsActOnDevices(settings(null, 'x', item(['x' as unknown])))).toBe(false);
+  });
+});
+
+describe('policyRunsDeviceActingAutomation', () => {
+  const link = (inlineSettings: unknown) => ({ id: 'auto-link', featureType: 'automation', inlineSettings });
+  const ACTS = settings(item([command()]));
+  const NOTIFY = settings(item([notify]));
+
+  it("reads the policy's own automation link", () => {
+    expect(policyRunsDeviceActingAutomation({ featureLinks: [link(ACTS)] })).toBe(true);
+    expect(policyRunsDeviceActingAutomation({ featureLinks: [link(NOTIFY)] })).toBe(false);
+    expect(policyRunsDeviceActingAutomation({ featureLinks: [link(settings(item([command()], { enabled: false })))] })).toBe(false);
+    expect(policyRunsDeviceActingAutomation({ featureLinks: [] })).toBe(false);
+    expect(policyRunsDeviceActingAutomation({ featureLinks: [{ featureType: 'patch', inlineSettings: ACTS }] })).toBe(false);
+  });
+
+  it('without an own link, reads the inherited one', () => {
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(true);
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [], parentPolicy: { featureLinks: [link(NOTIFY)] } })).toBe(false);
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [], parentPolicy: { featureLinks: [] } })).toBe(false);
+  });
+
+  it('an own link wins whole over the inherited one, as the effective view resolves it', () => {
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [link(NOTIFY)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(false);
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [link(settings())], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(false);
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [] } })).toBe(true);
+  });
+
+  it('a parent that is set but could not be read fails closed', () => {
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [], parentPolicy: null })).toBe(true);
+    expect(policyRunsDeviceActingAutomation({ parentPolicyId: 'p', featureLinks: [] })).toBe(true);
+  });
+});
+
+describe('automationOverrideDeleteActsBeyond', () => {
+  const link = (inlineSettings: unknown) => ({ id: 'auto-link', featureType: 'automation', inlineSettings });
+  const ACTS = settings(item([command()]));
+  const NOTIFY = settings(item([notify]));
+
+  it('a policy with no parent reverts to nothing: never beyond', async () => {
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: null, featureLinks: [link(NOTIFY)] })).toBe(false);
+  });
+
+  it('reverting a notify-only or empty override to a device-acting parent link acts beyond', async () => {
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(NOTIFY)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(true);
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(settings())], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(true);
+  });
+
+  it('reverting to the same device-acting automation, or to a parent that runs none, does not', async () => {
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(false);
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [link(NOTIFY)] } })).toBe(false);
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [] } })).toBe(false);
+  });
+
+  it('an unreadable parent fails closed', async () => {
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(NOTIFY)], parentPolicy: null })).toBe(true);
+  });
+});
+
+describe('checkAutomationReachAllowed', () => {
+  const mfa = { token: { mfa: true } } as any;
+
+  it('refuses devices:write alone with the same code and a reach message', () => {
+    expect(checkAutomationReachAllowed(mfa, perms(['devices', 'write']))).toEqual({
+      allowed: false,
+      body: { error: AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE, code: 'AUTOMATION_EXECUTE_REQUIRED' },
+    });
+    expect(checkAutomationReachAllowed(mfa, undefined)).toMatchObject({ allowed: false, body: { code: 'AUTOMATION_EXECUTE_REQUIRED' } });
+  });
+
+  it('refuses execute without MFA, allows execute with MFA', () => {
+    expect(checkAutomationReachAllowed({ token: { mfa: false } } as any, perms(['devices', 'execute'])))
+      .toEqual({ allowed: false, body: { error: 'MFA required', code: 'MFA_REQUIRED' } });
+    expect(checkAutomationReachAllowed(mfa, perms(['devices', 'execute']))).toEqual({ allowed: true });
   });
 });

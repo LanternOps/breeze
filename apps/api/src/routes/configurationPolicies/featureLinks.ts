@@ -85,7 +85,7 @@ import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnables
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
 import { mayArmSecurityAgents } from './securityAgentsGate';
-import { checkAutomationLinkWrite } from './automationExecuteGate';
+import { automationOverrideDeleteActsBeyond, checkAutomationLinkWrite, checkAutomationReachAllowed } from './automationExecuteGate';
 import {
   uncollectableComplianceRegistryPathMessage,
   uncollectableComplianceRegistryPaths,
@@ -1138,6 +1138,15 @@ featureLinkRoutes.delete(
     // through a second door. Fails CLOSED on an unresolved parent.
     if (existingLink.featureType === 'oem_updates' && overrideDeleteArmsOemUpdates(policy)) {
       const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13622 (Strix, round 2): the same door for automations. Deleting an own
+    // automation link reverts to the parent's; when that has this policy's
+    // devices run a device-acting automation the override did not, it needs
+    // devices:execute + MFA. Fails CLOSED on an unresolved parent.
+    if (existingLink.featureType === 'automation' && await automationOverrideDeleteActsBeyond(policy)) {
+      const gate = checkAutomationReachAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 

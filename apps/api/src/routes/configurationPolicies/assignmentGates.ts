@@ -25,6 +25,7 @@ import {
 } from '../../services/configurationPolicy';
 import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
 import { checkOemUpdatesArmAllowed, policyArmsOemUpdates } from './oemUpdatesGate';
+import { checkAutomationReachAllowed, policyRunsDeviceActingAutomation } from './automationExecuteGate';
 
 export type LoadedPolicy = NonNullable<Awaited<ReturnType<typeof getConfigPolicy>>>;
 
@@ -77,6 +78,9 @@ export function checkAddLevel(policy: LoadedPolicy, level: ConfigAssignmentLevel
  *   unresolvable parent fails CLOSED: "can't tell" must not read as "no parent".
  * - #11070, vendor updates: an armed oem_updates link (own, else inherited
  *   whole) needs devices.execute + MFA. Unresolvable parent fails closed.
+ * - #13622 (Strix, round 2), automations: an enabled automation that runs a
+ *   script or command or deploys software (own link, else inherited whole)
+ *   needs devices:execute + MFA. Unresolvable parent fails closed.
  */
 export function checkAddArming(
   auth: AuthContext,
@@ -97,6 +101,11 @@ export function checkAddArming(
 
   if (policyArmsOemUpdates(policy)) {
     const gate = checkOemUpdatesArmAllowed(auth, permissions);
+    if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
+  }
+
+  if (policyRunsDeviceActingAutomation(policy)) {
+    const gate = checkAutomationReachAllowed(auth, permissions);
     if (!gate.allowed) return { ok: false, status: 403, body: gate.body };
   }
   return OK;

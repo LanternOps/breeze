@@ -1,6 +1,10 @@
 import type { AuthContext } from '../../middleware/auth';
 import { hasSatisfiedMfa } from '../../middleware/auth';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
+import {
+  automationSettingsActOnDevices,
+  isEnabledDeviceActingAutomationItem,
+} from '../../services/automationDeviceActing';
 
 /**
  * Authorization for an `automation` feature-link settings write (Strix finding
@@ -30,24 +34,33 @@ import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services
  * runs. A stored link whose actions no longer normalize matches nothing, so
  * the write is compared with nothing (fails closed).
  *
- * Which devices a policy automation reaches is set by the policy's
- * assignments, not by this link; that door is not gated here.
+ * The link write is one door. Which devices a stored automation reaches is
+ * set by the policy's assignments, its status and its parent, so every write
+ * that widens that reach is a second door to the same capability (Strix
+ * finding, round 2). Those doors ask `policyRunsDeviceActingAutomation` (or
+ * `automationOverrideDeleteActsBeyond` for reverting to the parent's link)
+ * and demand the same grant through `checkAutomationReachAllowed`:
+ *  - adding an assignment, or editing its priority or filters
+ *    (`assignmentGates.checkAddArming`, single POST and staged Apply);
+ *  - creating a child, or copying a policy under a parent, whose parent runs one;
+ *  - setting status active on a policy that runs one;
+ *  - deleting an own automation link whose revert to the parent's acts beyond it;
+ *  - the assistant's versions of the assignment, activation and delete writes.
+ * Removing an assignment, deactivating, and anything else that only narrows
+ * reach stay ungated, like the sibling gates (`oemUpdatesGate.ts`).
  */
 
-/**
- * Action types that act on a device. `send_notification` and `create_alert`
- * do not touch a device. `ai_triage` is refused at run time for policy
- * automations (they carry no managing agent), so it runs nothing.
- */
-export const DEVICE_ACTING_AUTOMATION_ACTION_TYPES: ReadonlySet<string> = new Set([
-  'run_script',
-  'execute_command',
-  'deploy_software',
-]);
+export {
+  DEVICE_ACTING_AUTOMATION_ACTION_TYPES,
+  automationSettingsActOnDevices,
+} from '../../services/automationDeviceActing';
 
 export const AUTOMATION_EXECUTE_REQUIRED_CODE = 'AUTOMATION_EXECUTE_REQUIRED';
 export const AUTOMATION_EXECUTE_REQUIRED_MESSAGE =
   'Automations that run scripts or commands or deploy software act on every device this policy reaches, so adding or changing them requires the devices:execute permission. You can still rename, disable or remove them, and edit automations that only notify or raise alerts.';
+/** The same refusal, worded for the doors that widen reach rather than edit the automation. */
+export const AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE =
+  'This policy has automations that run scripts or commands or deploy software. Assigning it, changing an assignment\'s priority or filters, activating it, or making a policy take on those automations from its parent puts them on more devices, so it requires the devices:execute permission. Removing an assignment or deactivating the policy does not.';
 
 export type AutomationExecuteGateResult =
   | { allowed: true }
@@ -71,6 +84,60 @@ function canonical(value: unknown): string {
 
 const UNMATCHABLE = Symbol('unmatchable');
 
+type LinkLike = { featureType: string; inlineSettings?: unknown };
+export type AutomationPolicyLike = {
+  parentPolicyId?: string | null;
+  featureLinks?: ReadonlyArray<LinkLike> | null;
+  /** The parent as loaded: null or absent while `parentPolicyId` is set means it could not be read. */
+  parentPolicy?: { featureLinks?: ReadonlyArray<LinkLike> | null } | null;
+};
+
+/** Marks a parent that is set but could not be loaded. */
+const UNRESOLVED_PARENT = Symbol('automation_unresolved_parent');
+
+function automationLinks(links: ReadonlyArray<LinkLike> | null | undefined): LinkLike[] {
+  return (links ?? []).filter((link) => link.featureType === 'automation');
+}
+
+/** The parent's automation links a policy inherits, [] with no parent, or UNRESOLVED_PARENT. */
+function inheritedAutomationLinks(policy: AutomationPolicyLike): LinkLike[] | typeof UNRESOLVED_PARENT {
+  if (!policy.parentPolicyId) return [];
+  if (!policy.parentPolicy) return UNRESOLVED_PARENT;
+  return automationLinks(policy.parentPolicy.featureLinks);
+}
+
+/**
+ * True when the automation link IN EFFECT on a policy holds an enabled
+ * device-acting automation: its own link, else the one it inherits whole (as
+ * config_policy_effective_feature_links resolves it, and as the worker reads
+ * it). A parent that is set but could not be read fails CLOSED: "can't tell"
+ * must not read as "no parent".
+ */
+export function policyRunsDeviceActingAutomation(policy: AutomationPolicyLike): boolean {
+  const own = automationLinks(policy.featureLinks);
+  const links = own.length > 0 ? own : inheritedAutomationLinks(policy);
+  if (links === UNRESOLVED_PARENT) return true;
+  return links.some((link) => automationSettingsActOnDevices(link.inlineSettings));
+}
+
+/**
+ * Deleting a policy's own automation link reverts it to its parent's. True when
+ * that revert has the policy's devices run a device-acting automation the
+ * deleted override did not, compared as a link write would compare it. An
+ * unreadable parent fails closed; with no parent the revert is to nothing.
+ */
+export async function automationOverrideDeleteActsBeyond(policy: AutomationPolicyLike): Promise<boolean> {
+  const inherited = inheritedAutomationLinks(policy);
+  if (inherited === UNRESOLVED_PARENT) return true;
+  const own = automationLinks(policy.featureLinks);
+  // One automation link per policy (unique per feature type); several are
+  // compared as one list so a second never escapes the comparison.
+  const items = (links: LinkLike[]) => ({
+    items: links.flatMap((link) => (isRecord(link.inlineSettings) && Array.isArray(link.inlineSettings.items) ? link.inlineSettings.items : [])),
+  });
+  return automationWriteActsOnDevicesBeyond(items(own), items(inherited));
+}
+
 /**
  * The execution signature of each enabled automation in `settings` that has a
  * device-acting action. Defaults follow the write path's decomposition
@@ -82,14 +149,8 @@ async function deviceActingSignatures(settings: unknown): Promise<Array<string |
   let runtime: typeof import('../../services/automationRuntime') | undefined;
   const signatures: Array<string | typeof UNMATCHABLE> = [];
   for (const item of settings.items) {
-    if (!isRecord(item)) continue;
-    const enabled = typeof item.enabled === 'boolean' ? item.enabled : true;
-    if (!enabled) continue;
-    const rawActions = Array.isArray(item.actions) ? item.actions : [];
-    const deviceActing = rawActions.some(
-      (action) => isRecord(action) && typeof action.type === 'string' && DEVICE_ACTING_AUTOMATION_ACTION_TYPES.has(action.type),
-    );
-    if (!deviceActing) continue;
+    if (!isEnabledDeviceActingAutomationItem(item)) continue;
+    const rawActions = item.actions as unknown[];
     // Lazy, as configurationPolicy.ts does, and only once a device-acting item
     // is found: the runtime module pulls in the command queue and dispatchers.
     runtime ??= await import('../../services/automationRuntime');
@@ -139,6 +200,7 @@ export async function automationWriteActsOnDevicesBeyond(previous: unknown, next
 export function checkAutomationExecuteAllowed(
   auth: Pick<AuthContext, 'token'>,
   perms: UserPermissions | undefined,
+  message: string = AUTOMATION_EXECUTE_REQUIRED_MESSAGE,
 ): AutomationExecuteGateResult {
   // Every route behind requireConfigPolicyWrite has permissions resolved, so
   // `undefined` means the middleware chain changed shape: deny.
@@ -148,7 +210,7 @@ export function checkAutomationExecuteAllowed(
   ) {
     return {
       allowed: false,
-      body: { error: AUTOMATION_EXECUTE_REQUIRED_MESSAGE, code: AUTOMATION_EXECUTE_REQUIRED_CODE },
+      body: { error: message, code: AUTOMATION_EXECUTE_REQUIRED_CODE },
     };
   }
   // A belt to the route-level requireMfa(), as in the sibling gates: the helper
@@ -172,4 +234,16 @@ export async function checkAutomationLinkWrite(
 ): Promise<AutomationExecuteGateResult> {
   if (!(await automationWriteActsOnDevicesBeyond(previous, next))) return { allowed: true };
   return checkAutomationExecuteAllowed(auth, perms);
+}
+
+/**
+ * The grant for a write that widens which devices a policy's device-acting
+ * automation reaches (see the module comment): the same devices:execute plus
+ * MFA, the same codes, worded for that door.
+ */
+export function checkAutomationReachAllowed(
+  auth: Pick<AuthContext, 'token'>,
+  perms: UserPermissions | undefined,
+): AutomationExecuteGateResult {
+  return checkAutomationExecuteAllowed(auth, perms, AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE);
 }

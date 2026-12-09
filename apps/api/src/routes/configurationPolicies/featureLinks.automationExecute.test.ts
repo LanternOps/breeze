@@ -12,12 +12,14 @@ const {
   getConfigPolicyMock,
   addFeatureLinkMock,
   updateFeatureLinkMock,
+  removeFeatureLinkMock,
   canManagePartnerWideMock,
   state,
 } = vi.hoisted(() => ({
   getConfigPolicyMock: vi.fn(),
   addFeatureLinkMock: vi.fn(),
   updateFeatureLinkMock: vi.fn(),
+  removeFeatureLinkMock: vi.fn(),
   canManagePartnerWideMock: vi.fn(() => true),
   state: {
     permissions: [] as Array<{ resource: string; action: string }>,
@@ -33,7 +35,7 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     getConfigPolicy: getConfigPolicyMock,
     addFeatureLink: addFeatureLinkMock,
     updateFeatureLink: updateFeatureLinkMock,
-    removeFeatureLink: vi.fn(),
+    removeFeatureLink: removeFeatureLinkMock,
     listFeatureLinks: vi.fn(),
     validateFeaturePolicyExists: vi.fn(async () => ({ valid: true })),
     canManagePartnerWidePolicies: canManagePartnerWideMock,
@@ -305,5 +307,70 @@ describe('automation feature links: device-acting actions need devices:execute +
       const res = await send(app, 'PATCH', { featurePolicyId: null });
       expect(res.status).toBe(200);
     });
+  });
+});
+
+// Strix finding (round 2) on #13626: deleting a policy's own automation link
+// reverts it to the parent's, so the delete is a door to the parent's
+// device-acting automation for every device this policy reaches.
+describe('DELETE /:id/features/:linkId — reverting to a device-acting parent automation', () => {
+  let app: Hono;
+  const PARENT_ID = '55555555-5555-5555-5555-555555555555';
+  const child = (own: unknown, parentLinks: unknown[] | null) => ({
+    ...ORG_POLICY,
+    parentPolicyId: PARENT_ID,
+    parentPolicy: parentLinks === null ? null : { id: PARENT_ID, featureLinks: parentLinks },
+    featureLinks: [storedLink(own)],
+  });
+  const parentLink = (inlineSettings: unknown) => ({ id: 'parent-link', featureType: 'automation', featurePolicyId: null, inlineSettings });
+  const remove = () => app.request(`/${POLICY_ID}/features/${LINK_ID}`, { method: 'DELETE' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.permissions = WRITE_ONLY;
+    state.permissionsResolved = true;
+    state.mfa = true;
+    canManagePartnerWideMock.mockReturnValue(true);
+    app = buildApp();
+    removeFeatureLinkMock.mockResolvedValue({ featureType: 'automation' });
+  });
+
+  it('refuses reverting a notify-only override to a parent that runs a command, before anything is removed', async () => {
+    getConfigPolicyMock.mockResolvedValue(child(settings(item([notify])), [parentLink(settings(item([command()])))]));
+    const res = await remove();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+    expect(removeFeatureLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('an unreadable parent fails closed', async () => {
+    getConfigPolicyMock.mockResolvedValue(child(settings(item([notify])), null));
+    expect((await remove()).status).toBe(403);
+    expect(removeFeatureLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('with execute but no MFA the gate itself refuses; with execute and MFA the revert goes through', async () => {
+    getConfigPolicyMock.mockResolvedValue(child(settings(item([notify])), [parentLink(settings(item([command()])))]));
+    state.permissions = WRITE_AND_EXECUTE;
+    state.mfa = false;
+    const refused = await remove();
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    expect(removeFeatureLinkMock).not.toHaveBeenCalled();
+    state.mfa = true;
+    expect((await remove()).status).toBe(200);
+  });
+
+  it('reverting to a disabled or notify-only parent automation, to the same automation, or with no parent is not gated', async () => {
+    for (const policy of [
+      child(settings(item([notify])), [parentLink(settings(item([command()], { enabled: false })))]),
+      child(settings(), [parentLink(settings(item([notify])))]),
+      child(settings(item([command()])), [parentLink(settings(item([command()])))]),
+      child(settings(item([notify])), []),
+      withStored(settings(item([command()]))),
+    ]) {
+      getConfigPolicyMock.mockResolvedValue(policy);
+      expect((await remove()).status).toBe(200);
+    }
   });
 });

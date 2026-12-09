@@ -40,6 +40,8 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     assignPolicy: assignPolicyMock,
     listEligibleParentPolicies: listEligibleParentPoliciesMock,
     readablePolicyIds: readablePolicyIdsMock,
+    // #13622's automation door runs on the same create; crud.automationExecute.test.ts covers it.
+    parentPolicyRunsDeviceActingAutomation: vi.fn(async () => false),
   };
 });
 

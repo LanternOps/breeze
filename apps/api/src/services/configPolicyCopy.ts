@@ -72,6 +72,7 @@ import {
   getConfigPolicy,
   parentPolicyArmsOemUpdates,
   parentPolicyEnablesHpCmslCollection,
+  parentPolicyRunsDeviceActingAutomation,
   validateFeaturePolicyExists,
   featureLinkSettingsWritable,
   BackupDestinationNotInOrgError,
@@ -95,7 +96,11 @@ import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/secu
 import { checkSecurityQuarantineWrite } from '../routes/configurationPolicies/securityQuarantineGate';
 import { checkHpCmslWriteAllowed } from '../routes/configurationPolicies/hpCmslGate';
 import { mayArmSecurityAgents } from '../routes/configurationPolicies/securityAgentsGate';
-import { automationWriteActsOnDevicesBeyond, checkAutomationExecuteAllowed } from '../routes/configurationPolicies/automationExecuteGate';
+import {
+  automationWriteActsOnDevicesBeyond,
+  checkAutomationExecuteAllowed,
+  checkAutomationReachAllowed,
+} from '../routes/configurationPolicies/automationExecuteGate';
 import {
   checkOemUpdatesArmAllowed,
   mayArmOemUpdates,
@@ -207,9 +212,10 @@ export async function copyConfigPolicy(
     ) {
       throw invalidParent();
     }
-    // The create's doors (#5511 D4, #11070): a child of an armed parent is armed.
+    // The create's doors (#5511 D4, #11070, #13622): a child of an armed parent is armed.
     if (await parentPolicyEnablesHpCmslCollection(parentId)) gate(checkHpCmslWriteAllowed(auth, opts.permissions));
     if (await parentPolicyArmsOemUpdates(parentId)) gate(checkOemUpdatesArmAllowed(auth, opts.permissions));
+    if (await parentPolicyRunsDeviceActingAutomation(parentId)) gate(checkAutomationReachAllowed(auth, opts.permissions));
     parent = { id: row.id, featureLinks: row.featureLinks as ReadonlyArray<SourceLink> };
   }
 
