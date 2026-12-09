@@ -515,8 +515,9 @@ describe('script runs on partner groups (#13193)', () => {
       const res = await execute(target(f.gAccepted));
 
       // The gate's denial aborts the run inside the dispatch transaction, as it
-      // does for a deviceIds run: the request fails and nothing is written.
-      expect(res.ok).toBe(false);
+      // does for a deviceIds run: the request is refused and nothing is written.
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'TRUST_RESTRICTED' });
       expect(await executedDeviceIds()).toEqual([]);
       const commands = await getTestDb().execute<{ id: string }>(sql`
         SELECT id FROM device_commands WHERE device_id IN (${f.a1}, ${f.b1})
