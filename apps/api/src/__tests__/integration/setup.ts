@@ -29,6 +29,7 @@ import { assertTestDatabaseUrlSafe } from '../../testUtils/integrationDatabaseSa
 import { REDIS_CLIENT_BASE_OPTIONS } from '../../services/redis';
 import { __resetAgentAuthNegativeCacheForTests } from '../../middleware/agentAuthNegativeCache';
 import { __resetHotPathCachesForTests } from '../../services/hotPathCacheRegistry';
+import { sharedCatalogDrift, snapshotSharedCatalog, type CatalogSnapshot } from './sharedCatalogGuard';
 
 // Load test environment variables
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test';
@@ -399,12 +400,28 @@ export async function cleanupRedis() {
 }
 
 // Global setup hooks for vitest
+let catalogBefore: CatalogSnapshot | undefined;
+
 beforeAll(async () => {
   await setupIntegrationTests();
+  catalogBefore = await snapshotSharedCatalog(testClient);
 });
 
 afterAll(async () => {
-  await teardownIntegrationTests();
+  try {
+    if (catalogBefore) {
+      const drift = sharedCatalogDrift(catalogBefore, await snapshotSharedCatalog(testClient));
+      if (drift.length > 0) {
+        throw new Error(
+          `This file left ${drift.length} shared schema object(s) different from how it found them (#12773). `
+            + 'Replay migrations through replayMigration(), or restore what the test changed:\n  '
+            + drift.join('\n  '),
+        );
+      }
+    }
+  } finally {
+    await teardownIntegrationTests();
+  }
 });
 
 beforeEach(async () => {
