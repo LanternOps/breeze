@@ -230,6 +230,7 @@ this table decides the English noun it translates.
 | **Action approvals** | the `/approvals` page for AI actions and other high-impact requests | Approvals, as the page name | Patch approvals live on Patches and ticket approvals on tickets. The sidebar badge keeps "Pending approvals". |
 | **Knowledge connector** | the extension that indexes files and email for Wisp | Wisp knowledge connector | "Wisp" names the engine only. Its flag names (`BREEZE_WORKSPACE_ENABLED`, `BREEZE_WISP_CONNECTOR_ENABLED`) are unchanged. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
+| **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
 **Words people bring from other tools.** The palette finds the page on the left
 when the user types a word on the right. The palette has no synonym support

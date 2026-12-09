@@ -42,4 +42,54 @@ The variable lifts only the hidden state. Permissions, MFA and the feature's oth
 
 Unknown keys and keys that are not hidden are ignored, and the API logs a warning at boot. A key for a feature that no longer exists, because the feature graduated, is harmless: leave it or remove it.
 
+## Switching a preview on for one partner
+
+There are two ways to show a preview feature:
+
+- **The whole server.** Set `BREEZE_PREVIEW_FEATURES`, as described above. It applies to every partner and needs a restart of the API and web services.
+- **One partner.** Use the **Preview features** screen. It needs no restart.
+
+Only a platform administrator can use the screen. The administrator needs multi-factor authentication, and must give a written reason of 10 to 500 characters each time a preview is switched on or off. On a self-hosted install, an address listed in `BREEZE_PLATFORM_ADMINS` becomes a platform administrator. See [Environment Variables](/deploy/environment/) for the conditions.
+
+### Where it is
+
+Go to **Administration → Preview features**. Choose a partner. The table has these columns:
+
+| Column | Shows |
+|---|---|
+| **Feature** | The feature name and a short description. |
+| **Everyone** | **On (server)** when `BREEZE_PREVIEW_FEATURES` lists the feature, otherwise **Off**. |
+| **This partner** | A switch for the chosen partner, or **On for all** when the server already shows it. |
+| **Switched on** | Who switched it on, the date, and the reason. |
+
+Switching a preview on or off opens a dialog. It shows the warning "Unsupported preview: it may not work and may change", asks for the **Reason**, and has a **Switch on** or **Switch off** button. A **Where previews are on** list below the table shows, for each feature, how many partners have it.
+
+### Which features
+
+These features can be switched on for one partner today:
+
+- Device comparison
+- Session recording link
+- Asset circuits
+- Display picker (viewer)
+
+The other preview features can only be shown for the whole server, with `BREEZE_PREVIEW_FEATURES`. The screen marks them **Server-wide only for now**.
+
+### What the partner sees
+
+The feature appears with a **Beta** badge. Under **Settings → Plan & features**, the partner sees a read-only **Preview features** list with the date each one was switched on. The reason is not shown to the partner.
+
+### What switching off does
+
+Switching a preview off deletes nothing.
+
+| Feature | When switched off |
+|---|---|
+| Asset circuits | Stored circuits and WAN roles stay. The card and routes disappear. |
+| Device comparison, session recording link, display picker | Nothing is stored. The control disappears on the next page load or viewer connect. |
+
+<Aside type="caution">
+A preview feature is not finished. It is unsupported and may change.
+</Aside>
+
 See also [Environment Variables](/deploy/environment/).
