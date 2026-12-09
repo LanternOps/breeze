@@ -921,6 +921,19 @@ describe('alertWorker evaluate-all skips devices with nothing to evaluate (#1361
     expect(ctx.depth).toBe(0);
   });
 
+  it('the per-run cap counts devices read, not jobs enqueued, so a skipped fleet still stops at the cap', async () => {
+    process.env.ALERT_WORKER_CHUNK_SIZE = '500';
+    process.env.ALERT_WORKER_MAX_DEVICES_PER_RUN = '600';
+    fleetState.fleet = buildFleet(2000);
+    sweepScope.select.mockResolvedValue(new Set());
+
+    const result = await processEvaluateAll({ type: 'evaluate-all' });
+
+    expect(result).toMatchObject({ queued: 0, skipped: 600 });
+    expect(sweepScope.calls.map((ids) => ids.length)).toEqual([500, 100]);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Hit ALERT_WORKER_MAX_DEVICES_PER_RUN=600'));
+  });
+
   it('an evaluate-device job that staged nothing does not drain the outbox', async () => {
     createAlertWorker();
     const { evaluateDeviceAlerts } = await import('../services/alertService');

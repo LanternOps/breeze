@@ -45,11 +45,12 @@ const ON_DEMAND_ALERT_DEDUPE_WINDOW_MS = 30 * 1000;
  * #10859 — worker concurrency, sized against the request pool.
  *
  * An evaluate-device job opens its contexts one after another, never nested:
- * the evaluator's prelude (rule lookup and open-episode read), one per rule,
- * one per monitor it detaches, then the outbox drain when the evaluation
- * staged something (#13610, #13616). It holds one pooled connection at a
- * time, so this number bounds the alert worker's peak pool occupancy. The
- * default depends on the process role (`breezeRole()`):
+ * the evaluator's prelude (rule lookup and open-episode read), the re-arm
+ * cursor read when an evidence rule applies, one per rule, one per monitor it
+ * detaches, then the outbox drain when the evaluation staged something
+ * (#13610, #13616). It holds one pooled connection at a time, so this number
+ * bounds the alert worker's peak pool occupancy. The default depends on the
+ * process role (`breezeRole()`):
  *   - `all` (or `api`): the worker shares the pool with heartbeats and
  *     requests, so it gets a quarter of DB_POOL_MAX (min 1) and can never
  *     starve them. The old hardcoded 10 was half of a 20-connection pool.
@@ -185,7 +186,8 @@ export function createAlertWorker(): Worker<AlertJobData> {
         case 'evaluate-device': {
           // #10859 — deliberately NOT wrapped. `evaluateDeviceAlerts` opens one
           // short system context per unit of work (the prelude with the rule
-          // lookup and open-episode read, each rule, each detach). A wrapper
+          // lookup and open-episode read, the re-arm cursor read, each rule,
+          // each detach). A wrapper
           // here would make each of those JOIN one transaction held across all
           // of the device's rules: 2–6 s per device on a partner-wide monitor
           // set, ~850 times an hour, which pinned the request pool and queued
@@ -197,7 +199,8 @@ export function createAlertWorker(): Worker<AlertJobData> {
           // (`alertOutboxStaging.ts`): otherwise the drain's four or more
           // transactions find nothing. Envelopes left from an earlier crash
           // or failed publish are retried by the fleet-wide drain at the
-          // start of every evaluate-all tick.
+          // start of every evaluate-all tick (at most 100 rows per step per
+          // tick).
           if (staged) await drainSubjectAlertOutbox(data.deviceId);
           return result;
         }

@@ -15,9 +15,10 @@
  *
  * Outside `trackAlertOutboxStaging` the note is a no-op. A note from a
  * transaction that later rolled back only costs one unneeded drain. A writer
- * that forgets to note delays its event to the fleet-wide drain on the next
- * minute tick (`processEvaluateAll`), which drains every device; nothing is
- * lost.
+ * that forgets to note delays its event to the fleet-wide drain at the start
+ * of the next `evaluate-all` tick, which covers every device but takes at most
+ * 100 rows per step per tick, so a large backlog drains over several ticks.
+ * The envelope stays on its row meanwhile: delayed, not lost.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 

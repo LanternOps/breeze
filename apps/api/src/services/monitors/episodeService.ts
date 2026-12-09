@@ -151,7 +151,8 @@ export async function recordMonitorEvaluation(
   const result = await recordMonitorEvaluationInTx(input);
   // #13616 — a subject monitor's escalation alert is raised by the outbox
   // drain (`stagePendingSubjectEscalations`), so the evaluate-device job must
-  // drain after a latch, or after a latch whose alert is still missing.
+  // drain after a new latch, or while an earlier latch's escalation alert has
+  // not been raised yet.
   if (result.latched || result.needsEscalationAlert) noteAlertOutboxStaged();
   return result;
 }

@@ -13,6 +13,7 @@ import { getTestDb } from './setup';
 import { describe, expect, it } from 'vitest';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
+  alerts,
   alertRules,
   alertTemplates,
   configPolicyAssignments,
@@ -21,12 +22,14 @@ import {
   configurationPolicies,
   deviceGroupMemberships,
   deviceGroups,
+  hardwareAlertRetirementOutbox,
   monitorDefinitions,
   monitorDeviceState,
 } from '../../db/schema';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
-import { getApplicableRules } from '../../services/alertService';
+import { evaluateDeviceAlerts, getApplicableRules } from '../../services/alertService';
+import { trackAlertOutboxStaging } from '../../services/alertOutboxStaging';
 import { selectDevicesWithAlertWork } from '../../services/alertSweepScope';
 import { recordMonitorEvaluation } from '../../services/monitors/episodeService';
 
@@ -300,5 +303,32 @@ describe('selectDevicesWithAlertWork (#13616)', () => {
 
   it('returns nothing for an empty chunk without querying', async () => {
     expect(await selectWithWork([])).toEqual(new Set());
+  });
+});
+
+// The evaluate-device job drains the outbox only when its evaluation noted
+// staging. The note travels in an AsyncLocalStorage store, so it must survive
+// the evaluator's real contexts: the prelude, the isolated detach transaction
+// and its savepoints. Unit tests only call the writers directly.
+describe('evaluate-device staging, through the real evaluator (#13616)', () => {
+  it('a detach that retires a subject alert reports staging; an evaluation with nothing to do does not', async () => {
+    const t = await tenant();
+    const busy = await device(t);
+    const idle = await device(t);
+    const m = await monitor(t);
+    await openEpisode(t, m, busy);
+    const [alert] = await getTestDb().insert(alerts).values({
+      orgId: t.orgId, deviceId: busy, monitorId: m, subjectKey: 'disk:C', status: 'active',
+      severity: 'high', title: 'Disk failed', message: 'Disk failed', context: {},
+    }).returning({ id: alerts.id });
+
+    const detached = await trackAlertOutboxStaging(() => evaluateDeviceAlerts(busy));
+
+    expect(detached.staged).toBe(true);
+    const staged = await system(() => db.select({ envelope: hardwareAlertRetirementOutbox.envelope })
+      .from(hardwareAlertRetirementOutbox).where(eq(hardwareAlertRetirementOutbox.orgId, t.orgId)));
+    expect(staged.map((r) => (r.envelope as { payload: { alertId: string } }).payload.alertId)).toEqual([alert!.id]);
+
+    expect(await trackAlertOutboxStaging(() => evaluateDeviceAlerts(idle))).toEqual({ result: [], staged: false });
   });
 });
