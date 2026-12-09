@@ -8,6 +8,8 @@
  *     mirroring `groupSiteAllowed` in routes/groups.ts. Any that fail are named
  *     together in ONE `GROUP_NOT_FOUND`, so a caller cannot tell "deleted" from
  *     "belongs to someone else". The run is never silently shrunk.
+ *     The groups are read again after their members (#13520): one deleted
+ *     meanwhile is named in the same `GROUP_NOT_FOUND`.
  *  2. Membership is read per owning org through
  *     `resolveDeploymentTargetsWithWarnings`, which keeps
  *     `eq(devices.orgId, orgId)` on every query and refuses + audits groups
@@ -154,6 +156,19 @@ function groupNotFound(groupIds: string[]): Extract<ResolveScriptRunTargetsResul
   };
 }
 
+/** The requested groups no longer present, read the same way their existence was first checked. */
+async function deletedGroupIds(groups: { id: string; orgId: string | null }[], partnerId: string | undefined): Promise<string[]> {
+  const orgGroupIds = groups.filter((group) => group.orgId !== null).map((group) => group.id);
+  const partnerGroupIds = groups.filter((group) => group.orgId === null).map((group) => group.id);
+  const present = new Set([
+    ...(orgGroupIds.length > 0
+      ? (await db.select({ id: deviceGroups.id }).from(deviceGroups).where(inArray(deviceGroups.id, orgGroupIds))).map((row) => row.id)
+      : []),
+    ...(partnerId && partnerGroupIds.length > 0 ? await readOwnPartnerGroupIds(partnerId, partnerGroupIds) : []),
+  ]);
+  return groups.filter((group) => !present.has(group.id)).map((group) => group.id);
+}
+
 function partnerGroupRefusal(
   groupIds: string[],
   access: ScriptRunPartnerGroupAccess | undefined,
@@ -276,21 +291,6 @@ export async function resolveScriptRunTargets(input: {
     refused: refusedIds.has(group.id),
   }));
 
-  if (resolved.size === 0) {
-    const everyGroupRefused = groups.every((group) => refusedIds.has(group.id));
-    return {
-      ok: false,
-      status: 400,
-      code: 'NO_TARGETS',
-      error: everyGroupRefused
-        ? 'Every requested device group was refused as an execution target; nothing was run'
-        : 'The requested device group(s) have no members; nothing was run',
-      count: 0,
-      warnings,
-      resolvedGroups: groupSummary(new Map()),
-    };
-  }
-
   // Which resolved device came from which group — for the counts shown to the
   // caller only. Intersected with the resolver's output, so a membership row
   // the org-scoped resolver dropped can never inflate a count. A partner
@@ -307,6 +307,26 @@ export async function resolveScriptRunTargets(input: {
       : []),
     ...partnerMembershipRows,
   ];
+
+  // #13520: a group deleted while its members were read contributes none, which
+  // would shrink the run silently. Answer as a request a moment later would.
+  const gone = await deletedGroupIds(groups, partner?.partnerId);
+  if (gone.length > 0) return groupNotFound(gone);
+
+  if (resolved.size === 0) {
+    const everyGroupRefused = groups.every((group) => refusedIds.has(group.id));
+    return {
+      ok: false,
+      status: 400,
+      code: 'NO_TARGETS',
+      error: everyGroupRefused
+        ? 'Every requested device group was refused as an execution target; nothing was run'
+        : 'The requested device group(s) have no members; nothing was run',
+      count: 0,
+      warnings,
+      resolvedGroups: groupSummary(new Map()),
+    };
+  }
 
   let finalIds = [...resolved];
   if (permissions?.allowedSiteIds) {
