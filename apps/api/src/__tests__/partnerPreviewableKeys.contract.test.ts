@@ -107,7 +107,6 @@ const SERVER_WIDE_CALL_SITES: Record<string, Site> = {
   'apps/api/src/services/c2cJobCreation.ts': { serverWideOnly: ['c2c_backup'] },
   'apps/api/src/services/postureEvidence.ts': { serverWideOnly: ['c2c_backup'] },
   'apps/web/src/pages/c2c/index.astro': { serverWideOnly: ['c2c_backup'] },
-  'apps/web/src/pages/devices/compare.astro': { serverWideOnly: ['device_compare'] },
 };
 
 // ---------------------------------------------------------------------------
@@ -356,7 +355,7 @@ describe('partner-previewable keys have only tenant-aware checks', () => {
     const found = scanRepo();
     // The scan reaches the known API and web sites (guards against a scan that silently finds nothing).
     expect(found.has('apps/api/src/middleware/requireFeature.ts')).toBe(true);
-    expect(found.has('apps/web/src/pages/devices/compare.astro')).toBe(true);
+    expect(found.has('apps/web/src/pages/c2c/index.astro')).toBe(true);
     expect(
       classificationViolations(SERVER_WIDE_CALL_SITES, found, exists),
       'Classify each file in SERVER_WIDE_CALL_SITES (serverWideOnly with the keys it decides, tenantAware, or envOnlyByDesign for routes/config.ts).',
