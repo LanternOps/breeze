@@ -71,6 +71,15 @@ describe('NotFoundSignIn', () => {
     expect(navigateTo).toHaveBeenCalledWith('/devices/compare?ids=a,b', { replace: true });
   });
 
+  it('a live session with a Cloudflare Access handoff reopens the page without the handoff', async () => {
+    act(() => useAuthStore.getState().login(user, tokens));
+    window.history.replaceState({}, '', '/devices/compare?cf-access-login=success&ids=a');
+    render(<NotFoundSignIn />);
+    await act(async () => {});
+
+    expect(navigateTo).toHaveBeenCalledWith('/devices/compare?ids=a', { replace: true });
+  });
+
   it('renders nothing and signs nobody in on a plain "page not found"', async () => {
     window.history.replaceState({}, '', '/devices/compare');
     const { container } = render(<NotFoundSignIn />);

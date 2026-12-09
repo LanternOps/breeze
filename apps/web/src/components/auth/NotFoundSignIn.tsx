@@ -18,7 +18,12 @@ export default function NotFoundSignIn() {
 
   useEffect(() => {
     if (!handoff || !signedIn) return;
-    void waitForPartnerPreviews().then(() => navigateTo(window.location.pathname + window.location.search, { replace: true }));
+    void waitForPartnerPreviews().then(() => {
+      // AuthOverlay leaves the Cloudflare Access param in place for a live session; drop it so the reopen cannot repeat.
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('cf-access-login')) url.searchParams.delete('cf-access-login');
+      return navigateTo(url.pathname + url.search, { replace: true });
+    });
   }, [handoff, signedIn]);
 
   return handoff ? <AuthOverlay /> : null;
