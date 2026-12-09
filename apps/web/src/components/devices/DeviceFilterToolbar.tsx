@@ -212,7 +212,7 @@ export function DeviceFilterToolbar({
   onListFiltersChange,
   orgs = [],
   sites = [],
-  groups = [],
+  groups: pageGroups = [],
   softwareOptions,
   onSoftwareSearch,
   deviceClass,
@@ -223,6 +223,10 @@ export function DeviceFilterToolbar({
   // starts from the list as it is then.
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
+  // A group created here is missing from the page's list until it reloads;
+  // the chips name it from here meanwhile (#13568).
+  const [createdGroups, setCreatedGroups] = useState<Array<{ id: string; name: string }>>([]);
+  const groups = [...pageGroups, ...createdGroups.filter((g) => !pageGroups.some((p) => p.id === g.id))];
   // Creating a group needs devices.write, as the group routes check.
   const canCreateGroup = usePermissions().can("devices", "write");
   // #6594 — this toolbar, not <FilterChipBar>, is the surface actually
@@ -363,8 +367,9 @@ export function DeviceFilterToolbar({
 
   // The list switches to the new group by reference, the same set every
   // feature that targets the group sees.
-  const handleGroupSaved = (group: { id: string }) => {
+  const handleGroupSaved = (group: { id: string; name: string }) => {
     setGroupDialog(null);
+    setCreatedGroups((prev) => [...prev, group]);
     setGroupsReloadKey((key) => key + 1);
     rawOnChange(groupReference(group.id));
   };
