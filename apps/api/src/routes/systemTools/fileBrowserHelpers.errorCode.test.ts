@@ -54,6 +54,12 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
     },
   );
 
+  it('classifies a pre-#13646 agent\'s service-name refusal as a 422', () => {
+    for (const error of ['service name is required', 'service name contains invalid characters', 'service name must not contain wildcard characters']) {
+      expect(classifyCommandFailure({ status: 'failed', error }).status, error).toBe(422);
+    }
+  });
+
   it('branches on the code when the prose has been reworded', () => {
     // The failure the issue describes: an agent release rewords a refusal and
     // a working-as-intended answer starts reporting as a 500.

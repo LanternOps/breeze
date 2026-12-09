@@ -470,7 +470,10 @@ describe('system tools routes', () => {
     it.each([
       ['agent', 'BreezeAgent', 'cannot stop the Breeze agent service — the device will go offline and become unreachable'],
       ['watchdog', 'breeze-watchdog', 'cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead'],
-    ])('relays the agent refusal to stop the %s service as a 422', async (_label, name, error) => {
+      ['systemd target', 'reboot.target', 'target units cannot be started, stopped or restarted here'],
+      ['power service', 'systemd-poweroff.service', "systemd-poweroff.service changes the device's power or boot state and cannot be started, stopped or restarted here"],
+      ['launchd KeepAlive job', 'com.apple.syslogd', 'cannot stop com.apple.syslogd: launchd keeps it running (KeepAlive) and restarts it after a stop, and the plist it was loaded from is not installed in /Library/LaunchDaemons, so it cannot be unloaded and started again from here'],
+    ])('relays the agent refusal to stop the %s as a 422', async (_label, name, error) => {
       for (const errorCode of [undefined, 'protected_service']) {
         mockDeviceSelect();
         mockExecuteCommand.mockResolvedValue({ status: 'failed', error, errorCode });

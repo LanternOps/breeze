@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"fmt"
 	"runtime"
 	"strings"
 	"time"
@@ -13,16 +12,16 @@ import (
 func validateServiceName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
-		return "", fmt.Errorf("service name is required")
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name is required")
 	}
 	if trimmed != name {
-		return "", fmt.Errorf("service name must not include leading or trailing whitespace")
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name must not include leading or trailing whitespace")
 	}
 	if _, truncated := truncateStringBytes(trimmed, maxServiceFieldBytes); truncated {
-		return "", fmt.Errorf("service name exceeds maximum length of %d bytes", maxServiceFieldBytes)
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name exceeds maximum length of %d bytes", maxServiceFieldBytes)
 	}
 	if strings.Contains(trimmed, "..") || strings.ContainsAny(trimmed, "/\x00\r\n\t") || !onlySystemdEscapes(trimmed) {
-		return "", fmt.Errorf("service name contains invalid characters")
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name contains invalid characters")
 	}
 	return trimmed, nil
 }
