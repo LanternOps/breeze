@@ -1,9 +1,12 @@
 package heartbeat
 
 import (
+	"slices"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/patching"
+	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
 // RebootStatusReport is the console-facing projection of the agent's
@@ -130,13 +133,17 @@ func (h *Heartbeat) RestorePendingReboot(startToken string) bool {
 
 // announceRestoredRestart tells the first desktop session that connects
 // after a restore about the restored restart (#12827): the announcement at
-// agent start went out before any helper was up. A session that cannot show
-// a warning (no notify target yet) does not use up the one announcement.
+// agent start went out before any helper was up. Only a user-role notify
+// target uses up the one announcement (#12845): on Windows the SYSTEM helper
+// often connects first and its toast is refused with access denied. A machine
+// that never gets a user-role helper is told by the next reminder rung.
 func (h *Heartbeat) announceRestoredRestart() {
 	if h.rebootMgr == nil || h.sessionBroker == nil {
 		return
 	}
-	if len(h.sessionBroker.NotifyTargetsExcept("")) == 0 {
+	if !slices.ContainsFunc(h.sessionBroker.NotifyTargetsExcept(""), func(s *sessionbroker.Session) bool {
+		return s.HelperRole == ipc.HelperRoleUser
+	}) {
 		return
 	}
 	h.rebootMgr.AudienceConnected()
