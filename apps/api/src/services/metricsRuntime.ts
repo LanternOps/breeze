@@ -46,6 +46,7 @@ import {
 } from '../db/wedgedBackends';
 import { ABANDONED_RETURN_KINDS, getRequestPoolAdmission } from '../db/poolAdmission';
 import { getDeadlineExpiryTotals } from '../db/prologueDeadline';
+import { getDbContextCounts } from '../db/dbContextCounts';
 import { TIMER_LATENESS_VALUES } from '../db/lagTolerantTimeout';
 import { getDiskFullErrorsLogged, isPoolObservedReadOnly } from '../db/readOnlyDatabase';
 // W07: process CPU + owned agent sockets (spec §3 agent-cost KPI)
@@ -320,6 +321,20 @@ new Gauge({
   registers: [register],
   collect() {
     this.set(isPoolObservedReadOnly() ? 1 : 0);
+  },
+});
+// #13611: top-level transactions this process opened, by the label of the code
+// path that opened them. A joined (nested) context is not counted, so the sum
+// tracks this process's share of Postgres xact_commit. Label set is bounded in
+// db/dbContextCounts.ts (cap, overflow -> `other`).
+new Counter({
+  name: 'breeze_db_contexts_total',
+  help: 'Top-level database transactions opened by this process, by context label and scope; monotonic',
+  labelNames: ['label', 'scope'] as const,
+  registers: [register],
+  collect() {
+    this.reset();
+    for (const row of getDbContextCounts()) this.inc({ label: row.label, scope: row.scope }, row.count);
   },
 });
 new Counter({

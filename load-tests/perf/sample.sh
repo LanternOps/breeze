@@ -7,6 +7,8 @@
 # set for the stack) and xact_commit from the stack's Postgres, the same way
 # agentsim/admission-watch.sh does. A failed scrape or query writes scrape_ok=0
 # (missing values are NaN); the comparator rejects a window edge on such a row.
+# Next to it, <out minus .csv>.contexts.csv gets one row per breeze_db_contexts_total
+# series per sample (ts,label,scope,count) for the per-label transaction breakdown (#13611).
 set -euo pipefail
 
 OUT="${1:-}"
@@ -27,6 +29,8 @@ SLEEP_PID=""
 trap '[ -n "$SLEEP_PID" ] && kill "$SLEEP_PID" 2>/dev/null; exit 0' TERM INT
 
 echo "ts,cpu_seconds,xact_commit,ws_connections,elu,lag_max,pool_waiting,scrape_ok" >"$OUT"
+CTX_OUT="${OUT%.csv}.contexts.csv"
+echo "ts,label,scope,count" >"$CTX_OUT"
 
 n=0
 while true; do
@@ -44,7 +48,20 @@ SQL
   FIELDS="$CPU,$XACT,$(m breeze_agent_ws_connections),$(m breeze_nodejs_eventloop_utilization),$(m breeze_nodejs_eventloop_lag_max_seconds),$(m breeze_db_pool_admission_waiting)"
   # Any missing value makes the row unusable at a window edge.
   case "$FIELDS" in *NaN*) OK=0 ;; *) OK=1 ;; esac
-  echo "$(date -u +%FT%TZ),$FIELDS,$OK" >>"$OUT"
+  NOW="$(date -u +%FT%TZ)"
+  echo "$NOW,$FIELDS,$OK" >>"$OUT"
+  # Informational (#13611): a comma in a label becomes ';' so the CSV stays well-formed.
+  awk -v ts="$NOW" '
+    index($1, "breeze_db_contexts_total{")==1 {
+      if (!match($0, /label="[^"]*"/)) next
+      l = substr($0, RSTART + 7, RLENGTH - 8)
+      if (!match($0, /scope="[^"]*"/)) next
+      sc = substr($0, RSTART + 7, RLENGTH - 8)
+      n = $NF
+      if (n !~ /^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/) next
+      gsub(/,/, ";", l); gsub(/,/, ";", sc)
+      printf "%s,%s,%s,%.15g\n", ts, l, sc, n
+    }' <<<"$SCRAPE" >>"$CTX_OUT" || echo "sample.sh: context counter extraction failed at $NOW (breakdown only)" >&2
   n=$((n + 1))
   if [ -n "$MAX_SAMPLES" ] && [ "$n" -ge "$MAX_SAMPLES" ]; then break; fi
   sleep "$INTERVAL" &
