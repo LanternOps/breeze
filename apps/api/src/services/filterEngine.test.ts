@@ -86,14 +86,6 @@ describe('filterEngine input hardening (#1044)', () => {
     expect(validateFilter({ field: 'hostname', operator: 'matches', value: ok } as FilterCondition).valid).toBe(true);
   });
 
-  it('validateFilter refuses a Device Group value that is not a group id (#13448)', () => {
-    const name = validateFilter({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'QA sweep 1207 dyn A' }] });
-    expect(name.valid).toBe(false);
-    expect(name.errors.join(' ')).toContain('QA sweep 1207 dyn A');
-    expect(validateFilter({ field: 'groupId', operator: 'in', value: ['11111111-1111-4111-8111-111111111111', 'Servers'] } as FilterCondition).valid).toBe(false);
-    expect(validateFilter({ field: 'groupId', operator: 'notEquals', value: '11111111-1111-4111-8111-111111111111' } as FilterCondition).valid).toBe(true);
-  });
-
   it('validateFilter rejects an unknown field', () => {
     const res = validateFilter({ field: 'totally_made_up', operator: 'equals', value: 'x' } as FilterCondition);
     expect(res.valid).toBe(false);

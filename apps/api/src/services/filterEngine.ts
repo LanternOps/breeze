@@ -1130,12 +1130,6 @@ export function validateFilter(filter: FilterConditionGroup | FilterCondition): 
     // Same check buildConditionSQL enforces, reported here so the preview and
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
     const enumValues = pgEnumValuesForField(condition.field);
-    // A group name typed as a Device Group value: the save's ownership lookup
-    // would hand it to a uuid column and fail with a 500 (#13448).
-    const notGroupId = condition.field !== 'groupId' ? undefined
-      : (Array.isArray(condition.value) ? condition.value : [condition.value])
-        .find((v) => typeof v === 'string' && !PG_UUID_REGEX.test(v));
-    if (notGroupId !== undefined) return `Device Group needs a group id; "${notGroupId}" is not one`;
     return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value)) || null;
   });
 }
