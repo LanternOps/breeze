@@ -363,8 +363,9 @@ fn run_best_effort(program: &str, args: &[&std::ffi::OsStr]) {
 
 /// Windows (and every other non-macOS, non-Linux target) self-registers nothing
 /// at runtime. The `breeze` scheme declared in `tauri.conf.json`
-/// (`plugins.deep-link.desktop.schemes`) is baked into the bundler's stock WiX
-/// template, which writes `HKLM\Software\Classes\breeze` at MSI install time.
+/// (`plugins.deep-link.desktop.schemes`) is baked into the WiX template
+/// (`wix/main.wxs`), which writes `HKLM\Software\Classes\breeze` at MSI install
+/// time with the long executable path (#12217).
 /// The source of truth is that config array — not this file, and not
 /// tauri-plugin-deep-link's unused HKCU `register()`.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -735,6 +736,57 @@ fn pending_window_for(url: &str, pending: &HashMap<String, String>) -> Option<St
         .min()
 }
 
+/// #12217: the session a discarded connect link created, unless the existing
+/// window already shows it (`shown`): that is the same link clicked again.
+fn unopened_session(url: &str, shown: &[String]) -> Option<session_end::UnopenedSession> {
+    let parsed = parse_breeze_deep_link(url).ok()?;
+    if !matches!(parsed.path().trim_matches('/'), "" | "connect") {
+        return None;
+    }
+    let param = |name: &str| {
+        parsed
+            .query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let session_id = param("session").filter(|id| !shown.contains(id))?;
+    Some(session_end::UnopenedSession {
+        api_url: param("api")?,
+        session_id,
+        code: param("code")?,
+    })
+}
+
+/// A link for a device that `label` already shows only focuses that window.
+/// End the session the console created for the link, so it does not sit
+/// `pending` until it times out (#12217).
+fn end_discarded_session(app: &tauri::AppHandle, url: &str, label: &str) {
+    let mut shown: Vec<String> = app
+        .try_state::<SessionMap>()
+        .map(|sessions| {
+            lock_or_recover(&sessions.0, "session_map")
+                .iter()
+                .filter(|(_, entry)| entry.window_label == label)
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(state) = app.try_state::<DeepLinkState>() {
+        let links = lock_or_recover(&state.0, "deep_link_state");
+        shown.extend(
+            links
+                .get(label)
+                .and_then(|pending| query_param(pending, "session"))
+                .map(str::to_string),
+        );
+    }
+    if let Some(session) = unopened_session(url, &shown) {
+        tauri::async_runtime::spawn(async move {
+            session_end::end_unopened(&session).await;
+        });
+    }
+}
+
 /// Called by the frontend to poll for a pending deep link URL.
 /// Returns the URL for the calling window without consuming it (retries safe).
 #[tauri::command]
@@ -1030,6 +1082,7 @@ fn focus_any_session_window(app: &tauri::AppHandle) {
 /// Route an incoming deep link URL to the appropriate window.
 ///
 /// - If the session is already active in a window, focus that window.
+/// - If the device is, focus its window and end the link's unused session.
 /// - Otherwise, create a new session window for it.
 fn route_deep_link(app: &tauri::AppHandle, url: String) {
     let url = match validate_deep_link(&url) {
@@ -1057,6 +1110,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
                 if let Err(err) = window.set_focus() {
                     eprintln!("Failed to focus existing device window {}: {}", label, err);
                 }
+                end_discarded_session(app, &url, &label);
                 return;
             }
         }
@@ -1074,6 +1128,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
             if let Err(err) = window.set_focus() {
                 eprintln!("Failed to focus pending session window {}: {}", label, err);
             }
+            end_discarded_session(app, &url, &label);
             return;
         }
     }
@@ -2551,6 +2606,26 @@ mod tests {
             pending_window_for("breeze://vnc?tunnel=t3&device=d2&code=c3", &map).as_deref(),
             Some("session-2")
         );
+    }
+
+    #[test]
+    fn unopened_session_is_a_new_connect_link_the_window_does_not_show() {
+        let url =
+            "breeze://connect?session=s2&code=c%2B2&api=https%3A%2F%2Fapi.example.com&device=d1";
+        let found = unopened_session(url, &["s1".to_string()]).expect("a session to end");
+        assert_eq!(found.api_url, "https://api.example.com");
+        assert_eq!(found.session_id, "s2");
+        assert_eq!(found.code, "c+2");
+    }
+
+    #[test]
+    fn unopened_session_spares_the_window_own_session_and_vnc_links() {
+        // The window's own link clicked again: ending it would kill that window.
+        let own = "breeze://connect?session=s1&code=c1&api=https%3A%2F%2Fapi.example.com&device=d1";
+        assert_eq!(unopened_session(own, &["s1".to_string()]), None);
+        // VNC links carry no desktop session.
+        let vnc = "breeze://vnc?tunnel=t1&device=d1&code=c1&api=https%3A%2F%2Fapi.example.com";
+        assert_eq!(unopened_session(vnc, &[]), None);
     }
 
     #[test]
