@@ -2941,7 +2941,7 @@
     "runNowNoOrg": "Sélectionnez une organisation pour exécuter un plan de correctifs.",
     "disableDialog": {
       "title": "Désactiver {{name}}?",
-      "message": "Les exécutions futures s’arrêtent, les planifications rattachées cessent de se déclencher et les dérogations d’organisation de cet agent cessent de s’appliquer. Une exécution déjà en cours se poursuit jusqu’à sa limite de temps.",
+      "message": "Les exécutions futures s’arrêtent, les planifications rattachées cessent de se déclencher et les dérogations d’organisation de cet agent cessent de s’appliquer. Les exécutions en file d’attente et en cours sont arrêtées. Une exécution en attente d’approbation reste en place jusqu’à ce que son approbation soit tranchée ou expire.",
       "retained": "L’historique d’exécution et les preuves sont conservés. Vous pourrez réactiver l’agent plus tard depuis la liste des agents désactivés; il revient éteint."
     },
     "unsavedSchedule": {

@@ -2941,7 +2941,7 @@
     "runNowNoOrg": "Wählen Sie eine Organisation aus, um einen Patch-Plan auszuführen.",
     "disableDialog": {
       "title": "{{name}} deaktivieren?",
-      "message": "Künftige Ausführungen werden gestoppt, angehängte Zeitpläne lösen nicht mehr aus, und Organisations-Überschreibungen dieses Agenten gelten nicht mehr. Eine bereits laufende Ausführung läuft bis zu ihrem Zeitlimit weiter.",
+      "message": "Künftige Ausführungen werden gestoppt, angehängte Zeitpläne lösen nicht mehr aus, und Organisations-Überschreibungen dieses Agenten gelten nicht mehr. Wartende und laufende Ausführungen werden gestoppt. Eine Ausführung, die auf eine Genehmigung wartet, bleibt bestehen, bis über die Genehmigung entschieden wird oder sie abläuft.",
       "retained": "Ausführungsverlauf und Nachweise bleiben erhalten. Sie können den Agenten später in der Liste der deaktivierten Agenten wieder aktivieren; er kommt ausgeschaltet zurück."
     },
     "unsavedSchedule": {

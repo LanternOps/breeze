@@ -2941,7 +2941,7 @@
     "runNowNoOrg": "Select an organization to run a patch plan.",
     "disableDialog": {
       "title": "Disable {{name}}?",
-      "message": "Future runs stop, attached schedules stop firing, and organization overrides of this agent stop applying. A run already in flight continues to its time limit.",
+      "message": "Future runs stop, attached schedules stop firing, and organization overrides of this agent stop applying. Queued and running runs are stopped. A run waiting for approval stays until its approval is decided or expires.",
       "retained": "Run history and evidence are kept. You can re-enable the agent later from the Disabled list; it comes back switched off."
     },
     "unsavedSchedule": {

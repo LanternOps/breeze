@@ -2941,7 +2941,7 @@
     "runNowNoOrg": "Selecione uma organização para executar um plano de correções.",
     "disableDialog": {
       "title": "Desativar {{name}}?",
-      "message": "As execuções futuras param, os agendamentos vinculados deixam de disparar e as substituições de organização deste agente deixam de valer. Uma execução já em andamento continua até o seu limite de tempo.",
+      "message": "As execuções futuras param, os agendamentos vinculados deixam de disparar e as substituições de organização deste agente deixam de valer. As execuções na fila e em andamento são interrompidas. Uma execução aguardando aprovação permanece até que a aprovação seja decidida ou expire.",
       "retained": "O histórico de execuções e as evidências são mantidos. Você pode reativar o agente depois na lista de desativados; ele volta desligado."
     },
     "unsavedSchedule": {
