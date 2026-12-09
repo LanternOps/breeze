@@ -172,7 +172,7 @@ func InstantBoot(
 	}
 	slog.Info("instantboot: mounting and partitioning base VHDX")
 
-	driveLetter, err := mountAndPartitionVHDX(baseVHDX)
+	espLetter, driveLetter, err := mountAndPartitionVHDX(baseVHDX)
 	if err != nil {
 		result.Error = err.Error()
 		dismountVHDX(baseVHDX)
@@ -218,7 +218,7 @@ func InstantBoot(
 	}
 	slog.Info("instantboot: configuring boot loader")
 
-	if err := configureBootLoader(driveLetter); err != nil {
+	if err := configureBootLoader(espLetter, driveLetter); err != nil {
 		// A VM with no boot files is not an instant boot (#7494): fail before
 		// any VM exists, the same way as a missing boot-critical file — the
 		// deferred cleanup removes the restore directory.
@@ -329,10 +329,10 @@ func isBootCritical(sourcePath string) bool {
 	return false
 }
 
-// configureBootLoader runs the host's bcdboot (bcdbootCommand) to set up the
-// Windows boot loader on the mounted volume.
-func configureBootLoader(driveLetter string) error {
-	exe, args, err := bcdbootCommand(driveLetter)
+// configureBootLoader runs the host's bcdboot (bcdbootCommand) to copy the
+// restored Windows volume's boot files onto the EFI system partition.
+func configureBootLoader(espLetter, driveLetter string) error {
+	exe, args, err := bcdbootCommand(espLetter, driveLetter)
 	if err != nil {
 		return fmt.Errorf("bcdboot: %w", err)
 	}

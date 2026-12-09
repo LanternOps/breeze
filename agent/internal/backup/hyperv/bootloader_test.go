@@ -11,10 +11,10 @@ import (
 // Instant boot regenerates the boot files with the HOST's bcdboot.exe, by
 // absolute path from the host's own System32 — the same rule the rebuild
 // engine follows — never a bare name resolved through PATH and never a
-// binary from the restored volume. bcdboot still copies the restored
-// system's boot files from <letter>:\Windows.
+// binary from the restored volume. bcdboot copies the restored system's boot
+// files from <windows>:\Windows onto the EFI system partition (#7493).
 func TestBcdbootCommand_RunsHostSystem32Binary(t *testing.T) {
-	exe, args, err := bcdbootCommand("E")
+	exe, args, err := bcdbootCommand("S", "E")
 	if err != nil {
 		t.Fatalf("bcdbootCommand: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestBcdbootCommand_RunsHostSystem32Binary(t *testing.T) {
 	if strings.HasPrefix(strings.ToUpper(exe), "E:") {
 		t.Errorf("exe = %q resolves on the restored volume E:", exe)
 	}
-	if want := []string{`E:\Windows`, "/s", "E:", "/f", "UEFI"}; !reflect.DeepEqual(args, want) {
+	if want := []string{`E:\Windows`, "/s", "S:", "/f", "UEFI"}; !reflect.DeepEqual(args, want) {
 		t.Errorf("args = %q, want %q", args, want)
 	}
 }
@@ -36,9 +36,15 @@ func TestBcdbootCommand_RunsHostSystem32Binary(t *testing.T) {
 // letter is refused rather than passed on to bcdboot.
 func TestBcdbootCommand_RefusesMalformedDriveLetter(t *testing.T) {
 	for _, bad := range []string{"", "EF", "1", ":", `E:\`, "É"} {
-		if exe, args, err := bcdbootCommand(bad); err == nil {
-			t.Errorf("bcdbootCommand(%q) = %q %q, want an error", bad, exe, args)
+		if exe, args, err := bcdbootCommand("S", bad); err == nil {
+			t.Errorf("bcdbootCommand(S, %q) = %q %q, want an error", bad, exe, args)
 		}
+		if exe, args, err := bcdbootCommand(bad, "E"); err == nil {
+			t.Errorf("bcdbootCommand(%q, E) = %q %q, want an error", bad, exe, args)
+		}
+	}
+	if _, _, err := bcdbootCommand("E", "e"); err == nil {
+		t.Error("bcdbootCommand(E, e) targets the Windows volume as the ESP, want an error")
 	}
 }
 
@@ -48,5 +54,38 @@ func TestBcdbootCommand_RefusesMalformedDriveLetter(t *testing.T) {
 func TestPowerShellExe_IsHostSystem32Binary(t *testing.T) {
 	if got, want := powerShellExe(), hosttool.SystemTool(`WindowsPowerShell\v1.0\powershell.exe`); got != want {
 		t.Errorf("powerShellExe() = %q, want %q", got, want)
+	}
+}
+
+// #7493: a Gen 2 VM boots only from an EFI system partition. The restore disk
+// gets a FAT32 ESP (GPT type c12a7328-...) beside the NTFS Windows volume,
+// and the script reports both letters, ESP first.
+func TestPartitionVHDXScript_CreatesEFISystemPartition(t *testing.T) {
+	s := partitionVHDXScript(`C:\restore\it's.vhdx`)
+	for _, want := range []string{
+		`Mount-VHD -Path 'C:\restore\it''s.vhdx'`,
+		"-PartitionStyle GPT",
+		"-FileSystem FAT32",
+		"-GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'",
+		"-FileSystem NTFS",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("script does not contain %q:\n%s", want, s)
+		}
+	}
+	if strings.Index(s, "FAT32") > strings.Index(s, "NTFS") {
+		t.Error("the ESP must be created before the Windows partition takes the rest of the disk")
+	}
+}
+
+func TestParsePartitionLetters(t *testing.T) {
+	esp, win, err := parsePartitionLetters("WARNING: noise\r\nS,E\r\n")
+	if err != nil || esp != "S" || win != "E" {
+		t.Fatalf("parsePartitionLetters = %q, %q, %v; want S, E, nil", esp, win, err)
+	}
+	for _, bad := range []string{"", "E", "S,", ",E", "S,E,F", "SS,E", "S,S", "1,E"} {
+		if esp, win, err := parsePartitionLetters(bad); err == nil {
+			t.Errorf("parsePartitionLetters(%q) = %q, %q; want an error", bad, esp, win)
+		}
 	}
 }

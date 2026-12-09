@@ -66,31 +66,7 @@ func TestBcdbootFailure_SanitizesAndBoundsOutput(t *testing.T) {
 // recording the reason in result.Error. It must never log and carry on to
 // "VM booted".
 func TestInstantBoot_FailsWhenBootLoaderConfigurationFails(t *testing.T) {
-	_, files := parsePackage(t)
-	var body *ast.BlockStmt
-	for _, decl := range files["instantboot.go"].Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "InstantBoot" {
-			body = fn.Body
-		}
-	}
-	if body == nil {
-		t.Fatal("instantboot.go: InstantBoot not found")
-	}
-	var guard *ast.IfStmt
-	ast.Inspect(body, func(n ast.Node) bool {
-		ifs, ok := n.(*ast.IfStmt)
-		if !ok || guard != nil {
-			return guard == nil
-		}
-		if as, ok := ifs.Init.(*ast.AssignStmt); ok && len(as.Rhs) == 1 && isCallTo(as.Rhs[0], "configureBootLoader") {
-			guard = ifs
-			return false
-		}
-		return true
-	})
-	if guard == nil {
-		t.Fatal("InstantBoot: no `if err := configureBootLoader(...); err != nil` block")
-	}
+	guard := bootLoaderGuard(t, "instantboot.go", "InstantBoot")
 	var dismounts, setsError bool
 	var ret *ast.ReturnStmt
 	for _, stmt := range guard.Body.List {
@@ -119,4 +95,60 @@ func TestInstantBoot_FailsWhenBootLoaderConfigurationFails(t *testing.T) {
 	if !setsError {
 		t.Error("InstantBoot: a configureBootLoader failure must record the reason in result.Error")
 	}
+}
+
+// #7493: restore as new VM copies a restored Windows system's boot files onto
+// the ESP, and a bcdboot failure fails the restore before any VM is created
+// (the deferred cleanup dismounts the disk).
+func TestRestoreAsVM_FailsWhenBootLoaderConfigurationFails(t *testing.T) {
+	guard := bootLoaderGuard(t, "vmrestore.go", "RestoreAsVM")
+	var setsError bool
+	var ret *ast.ReturnStmt
+	for _, stmt := range guard.Body.List {
+		switch s := stmt.(type) {
+		case *ast.AssignStmt:
+			if len(s.Lhs) == 1 && isSelector(s.Lhs[0], "result", "Error") {
+				setsError = true
+			}
+		case *ast.ReturnStmt:
+			ret = s
+		}
+	}
+	if ret == nil || len(ret.Results) != 2 || isIdent(ret.Results[1], "nil") {
+		t.Fatal("RestoreAsVM: a configureBootLoader failure must return a non-nil error")
+	}
+	if !setsError {
+		t.Error("RestoreAsVM: a configureBootLoader failure must record the reason in result.Error")
+	}
+}
+
+// bootLoaderGuard finds `if err := configureBootLoader(...); err != nil` in fn.
+func bootLoaderGuard(t *testing.T, file, fn string) *ast.IfStmt {
+	t.Helper()
+	_, files := parsePackage(t)
+	var body *ast.BlockStmt
+	for _, decl := range files[file].Decls {
+		if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == fn {
+			body = d.Body
+		}
+	}
+	if body == nil {
+		t.Fatalf("%s: %s not found", file, fn)
+	}
+	var guard *ast.IfStmt
+	ast.Inspect(body, func(n ast.Node) bool {
+		ifs, ok := n.(*ast.IfStmt)
+		if !ok || guard != nil {
+			return guard == nil
+		}
+		if as, ok := ifs.Init.(*ast.AssignStmt); ok && len(as.Rhs) == 1 && isCallTo(as.Rhs[0], "configureBootLoader") {
+			guard = ifs
+			return false
+		}
+		return true
+	})
+	if guard == nil {
+		t.Fatalf("%s: no `if err := configureBootLoader(...); err != nil` block", fn)
+	}
+	return guard
 }
