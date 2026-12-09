@@ -136,7 +136,7 @@ Lab checks owed before the next tag:
 
 ## Features / API
 
-- **Preview features per partner** (#13604; see [Beta and preview features](/deploy/beta-and-preview-features/)). **Administration → Preview features** lets a platform administrator switch a preview feature on for one partner, with a written reason and multi-factor authentication, and without a restart. Four features can be switched on this way: Device comparison, Session recording link, Asset circuits and Display picker (viewer). The partner sees them with a Beta badge and in a read-only **Preview features** list under **Settings → Plan & features**. Switching one off deletes nothing. Other preview features still need `BREEZE_PREVIEW_FEATURES`.
+- **Preview features per partner** (#13604; see [Beta and preview features](/deploy/beta-and-preview-features/)). **Administration → Preview features** lets a platform administrator switch a preview feature on for one partner, with a written reason and multi-factor authentication, and without a restart. Four features can be switched on this way: Device comparison, Session recording link, Asset circuits and Display picker (viewer). The partner sees them in a read-only **Preview features** list under **Settings → Plan & features**. Switching one off deletes nothing. Other preview features still need `BREEZE_PREVIEW_FEATURES`.
 
 - **Breeze Assist ticket source** (#13417). Partner API ticket reads and `ticket.created` webhooks can return `assist` in the `source` field. Integrations that validate ticket sources should accept the new value. Ticket routing rules can match it as **Breeze Assist**.
 
