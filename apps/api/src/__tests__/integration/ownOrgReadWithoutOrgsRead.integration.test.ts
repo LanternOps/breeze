@@ -89,6 +89,7 @@ interface Fixture {
   jobs: { a1: string; a2: string; b: string };
   vaults: { a1: string; a2: string; b: string };
   slaA: string;
+  groups: { a1: string; a2: string; orgWide: string };
   admin: Client;
   siteAdmin: Client;
   viewer: Client;
@@ -158,11 +159,19 @@ async function seed(): Promise<Fixture> {
       (${vaults.a2}, ${orgA.id}, ${devA2}, 'D:\\vault-a2'),
       (${vaults.b}, ${orgB.id}, ${devB}, 'D:\\vault-b')
   `);
+  // Device groups the A SLA also targets: one per site and one org-wide (no site).
+  const groups = { a1: randomUUID(), a2: randomUUID(), orgWide: randomUUID() };
+  await getTestDb().execute(sql`
+    INSERT INTO device_groups (id, org_id, site_id, name) VALUES
+      (${groups.a1}, ${orgA.id}, ${siteA1}, 'Group A1'),
+      (${groups.a2}, ${orgA.id}, ${siteA2}, 'Group A2'),
+      (${groups.orgWide}, ${orgA.id}, NULL, 'Group A org-wide')
+  `);
   const slaA = randomUUID();
   await getTestDb().execute(sql`
-    INSERT INTO backup_sla_configs (id, org_id, name, rpo_target_minutes, rto_target_minutes, target_devices) VALUES
-      (${slaA}, ${orgA.id}, 'A SLA', 60, 120, ${JSON.stringify([devA1, devA2])}::jsonb),
-      (${randomUUID()}, ${orgB.id}, 'B SLA', 60, 120, ${JSON.stringify([devB])}::jsonb)
+    INSERT INTO backup_sla_configs (id, org_id, name, rpo_target_minutes, rto_target_minutes, target_devices, target_groups) VALUES
+      (${slaA}, ${orgA.id}, 'A SLA', 60, 120, ${JSON.stringify([devA1, devA2])}::jsonb, ${JSON.stringify([groups.a1, groups.a2, groups.orgWide])}::jsonb),
+      (${randomUUID()}, ${orgB.id}, 'B SLA', 60, 120, ${JSON.stringify([devB])}::jsonb, '[]'::jsonb)
   `);
 
   const adminRole = await createRole({ scope: 'organization', orgId: orgA.id });
@@ -218,6 +227,7 @@ async function seed(): Promise<Fixture> {
     jobs,
     vaults,
     slaA,
+    groups,
     admin: await org(admin, adminRole.id),
     siteAdmin: await org(siteAdmin, adminRole.id),
     viewer: await org(viewer, viewerRole.id),
@@ -288,6 +298,9 @@ describe('organization users read their own organization without organizations:r
     const sla = await f.siteAdmin('/backup/sla/configs');
     expect(sla.status).toBe(200);
     expect(sla.body.data.map((c: any) => [c.id, c.targetDevices])).toEqual([[f.slaA, [f.devA1]]]);
+    // Strix on #13630: group targets follow the group routes' rule, so the
+    // other site's group and the org-wide group are withheld, as GET /groups does.
+    expect(sla.body.data[0].targetGroups).toEqual([f.groups.a1]);
   });
 
   // Strix on #13630: the run-all preview's counts all stay inside a
@@ -354,6 +367,7 @@ describe('organization users read their own organization without organizations:r
     expect(res.status).toBe(200);
     expect(res.body.data.map((c: any) => c.id)).toEqual([f.slaA]);
     expect(res.body.data[0].targetDevices.sort()).toEqual([f.devA1, f.devA2].sort());
+    expect(res.body.data[0].targetGroups.sort()).toEqual([f.groups.a1, f.groups.a2, f.groups.orgWide].sort());
   });
 
   it('partner scope is unchanged: without organizations:read refused, with it the full answer', async () => {
@@ -368,6 +382,9 @@ describe('organization users read their own organization without organizations:r
     const jobs = await f.partnerReader(`/backup/jobs?orgId=${f.orgA.id}`);
     expect(jobs.status).toBe(200);
     expect(jobs.body.data).toHaveLength(2);
+    const sla = await f.partnerReader(`/backup/sla/configs?orgId=${f.orgA.id}`);
+    expect(sla.status).toBe(200);
+    expect(sla.body.data[0].targetGroups.sort()).toEqual([f.groups.a1, f.groups.a2, f.groups.orgWide].sort());
   });
 
   // Every backup read opened to organization users, run for each caller type.

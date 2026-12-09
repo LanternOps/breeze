@@ -4,11 +4,12 @@ import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { eq, and, sql, gte, lte, isNull, desc, inArray, or } from 'drizzle-orm';
 import { db } from '../../db';
-import { backupSlaConfigs, backupSlaEvents, backupJobs, recoveryReadiness, devices } from '../../db/schema';
+import { backupSlaConfigs, backupSlaEvents, backupJobs, recoveryReadiness, devices, deviceGroups } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
+import { groupSiteAllowed } from '../../services/groupSiteAccess';
 import { resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
@@ -108,17 +109,29 @@ slaRoutes.get('/configs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async
     .where(eq(backupSlaConfigs.orgId, orgId))
     .orderBy(desc(backupSlaConfigs.createdAt));
 
-  // A config is org-wide governance and stays readable in full, except its
-  // device targets: a site-restricted reader sees only those inside its sites
-  // (#13578). It cannot write a config covering other sites (the ceiling gate
-  // on POST/PATCH/DELETE), so this narrowed list never round-trips into a save.
-  const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, c.get('permissions') as UserPermissions | undefined);
+  // A config is org-wide governance and stays readable in full, except what it
+  // targets: a site-restricted reader sees only the devices inside its sites and
+  // only the groups it can reach under the group routes' rule (groupSiteAllowed:
+  // an org-wide group or an id with no group row fails closed) (#13578). It
+  // cannot write a config covering other sites (the ceiling gate on
+  // POST/PATCH/DELETE), so this narrowed list never round-trips into a save.
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, perms);
   if (allowedDeviceIds) {
     const allowed = new Set(allowedDeviceIds);
+    const targetGroupIds = [...new Set(rows.flatMap((row) => row.targetGroups ?? []))];
+    const groupRows = targetGroupIds.length === 0
+      ? []
+      : await db
+        .select({ id: deviceGroups.id, siteId: deviceGroups.siteId })
+        .from(deviceGroups)
+        .where(inArray(deviceGroups.id, targetGroupIds));
+    const reachableGroups = new Set(groupRows.filter((group) => groupSiteAllowed(group, perms)).map((group) => group.id));
     return c.json({
       data: rows.map((row) => ({
         ...row,
         targetDevices: (row.targetDevices ?? []).filter((id) => allowed.has(id)),
+        targetGroups: (row.targetGroups ?? []).filter((id) => reachableGroups.has(id)),
       })),
     });
   }

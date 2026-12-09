@@ -28,6 +28,7 @@ import { writeRouteAudit } from '../services/auditEvents';
 import type { FilterConditionGroup } from '../services/filterEngine';
 import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from '../services/permissions';
 import { PG_UUID_REGEX } from '../utils/uuid';
+import { groupSiteAllowed } from '../services/groupSiteAccess';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGroupDelete';
 
@@ -313,20 +314,9 @@ function memberOrgCondition(auth: AuthContext, requestedOrgId?: string): SQL | u
   return requestedOrgId ? eq(deviceGroupMemberships.orgId, requestedOrgId) : undefined;
 }
 
-/**
- * Site-axis gate for an existing group. RLS only defends the org axis, so a
- * site-restricted org user could otherwise mutate/delete a group bound to a
- * site outside their allowlist (same org). Org-wide groups (siteId null) fail
- * closed for site-restricted callers. Empty/unset allowlist (partner/system
- * scope) = full access.
- */
-export function groupSiteAllowed(
-  group: { siteId: string | null },
-  perms: UserPermissions | undefined
-): boolean {
-  if (!perms?.allowedSiteIds) return true;
-  return typeof group.siteId === 'string' && canAccessSite(perms, group.siteId);
-}
+// The site-axis gate for an existing group lives in services/groupSiteAccess so
+// other group readers apply the same rule; re-exported for existing importers.
+export { groupSiteAllowed };
 
 async function getDeviceCountForGroup(groupId: string, auth?: AuthContext): Promise<number> {
   const [result] = await db
