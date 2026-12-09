@@ -53,6 +53,27 @@ test('reads only the sharded integration step of a job with several vitest steps
   assert.throws(() => parseJobLog(noStep), e => e instanceof TimingLogError && /no `test:integration --shard` step/.test(e.message));
 });
 
+const pairedLog = readFileSync(join(FIXTURES, 'paired-job-log.txt'), 'utf8');
+
+test('refresh reads both replay clocks and excludes live lines and follow-up steps', () => {
+  const files = { 'apps/api/src/a.test.ts': 8, 'apps/api/src/b.test.ts': 8, 'apps/api/src/c.test.ts': 9, 'apps/api/src/d.test.ts': 15 };
+  assert.deepEqual(parseJobLog(pairedLog), { count: 4, files });
+  const runs = [{ id: 10, createdAt: '2026-12-08T12:00:00Z', jobs: [{ ...job(1, true), name: 'Integration Tests (shard 1/1)' }] }];
+  const table = refresh({ gh: fakeGh({ runs, logs: { 1: pairedLog } }).gh, repo: 'o/r', runIds: [10], present: new Set(Object.keys(files)), log: () => {} });
+  assert.deepEqual(table.files, files);
+  const lines = writeTable(table, { present: Object.keys(files), out: 'unused', write() {} });
+  assert.match(lines.join('\n'), /projected 32-shard/);
+});
+
+test('a missing, retried, overlapping or misassigned process rejects the pair', () => {
+  assert.throws(() => parseJobLog(pairedLog.replace('integration-process-end integration-1-b', 'truncated')), /two complete/);
+  assert.throws(() => parseJobLog(pairedLog.replace('src/d.test.ts', 'src/b.test.ts')), /reported twice/);
+  assert.throws(() => parseJobLog(pairedLog.replace('shard=2/32', 'shard=4/32')), /consecutive odd\/even/);
+  assert.throws(() => parseJobLog(pairedLog, { jobIndex: 2 }), /for this job/);
+  const retried = pairedLog.replace(/^(.*Test Files  2 passed.*)$/m, '$1\n$1');
+  assert.throws(() => parseJobLog(retried), /2 vitest summaries/);
+});
+
 test('stdout and slow-test lines that name a file are not file results', () => {
   assert.match(realLog, /stdout.*\| src\/__tests__\/integration\/wispGrantsRls/);
   assert.match(realLog.replace(/\x1b\[[0-9;]*m/g, ''), /Z {5,}✓ /);
@@ -107,7 +128,7 @@ const job = (shard, extra) => ({
 });
 
 test('shard overhead is the steps only that shard runs', () => {
-  assert.deepEqual(shardOverhead([job(1, true), job(2, false), job(3, false)]), { 1: 42 });
+  assert.deepEqual(shardOverhead([job(1, true), job(2, false), job(3, false)]), { 1: 42, 2: 42 });
   assert.deepEqual(shardOverhead([job(1, false), job(2, false), job(3, false)]), {});
 });
 
@@ -176,7 +197,7 @@ test('refresh: picks fully-green runs, skips a run missing shards, builds the ta
   const table = refresh({ gh, repo: 'o/r', runs: 2, present, log: m => messages.push(m) });
   assert.deepEqual(table.runs, [10, 20]);
   assert.deepEqual(table.files, REAL);
-  assert.deepEqual(table.overhead, { 1: 42 });
+  assert.deepEqual(table.overhead, { 1: 42, 2: 42 });
   assert.ok(calls[0].startsWith('run list -R o/r --workflow CI --event merge_group --status success'), calls[0]);
   assert.match(messages.join('\n'), /run 30: skipped, integration shards 1,2 of 3/);
 });
