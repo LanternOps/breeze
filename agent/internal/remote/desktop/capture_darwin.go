@@ -918,6 +918,8 @@ func (c *darwinCapturer) GetScreenBounds() (width, height int, err error) {
 	return getScreenBoundsC(c.config.DisplayIndex)
 }
 
+func (c *darwinCapturer) holdsExclusiveCapture() {}
+
 // Close releases resources
 func (c *darwinCapturer) Close() error {
 	c.mu.Lock()

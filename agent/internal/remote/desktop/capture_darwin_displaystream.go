@@ -178,10 +178,12 @@ import "C"
 import (
 	"fmt"
 	"image"
+	"sync"
 )
 
 type darwinDisplayStreamCapturer struct {
 	config          CaptureConfig
+	mu              sync.Mutex
 	initialized     bool
 	holdsGlobalLock bool
 }
@@ -197,6 +199,11 @@ func newDisplayStreamCapturer(config CaptureConfig) (ScreenCapturer, error) {
 }
 
 func (c *darwinDisplayStreamCapturer) Capture() (*image.RGBA, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.initialized {
+		return nil, translateDarwinError(captureErrNotInitialized)
+	}
 	result := C.captureFrameStream()
 	if result.error != 0 {
 		return nil, translateDarwinError(int(result.error))
@@ -216,7 +223,11 @@ func (c *darwinDisplayStreamCapturer) GetScreenBounds() (width, height int, err 
 	return getScreenBoundsC(c.config.DisplayIndex)
 }
 
+func (c *darwinDisplayStreamCapturer) holdsExclusiveCapture() {}
+
 func (c *darwinDisplayStreamCapturer) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.initialized {
 		C.releaseDisplayStreamCapture()
 		c.initialized = false

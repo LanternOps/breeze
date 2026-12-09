@@ -423,6 +423,9 @@ type DarwinInputHandler struct {
 	atLoginWindow  atomic.Bool
 	inputAvailable bool
 
+	// offX, offY are the captured display's origin in global points.
+	offX, offY atomic.Int32
+
 	// mods is the W2c running modifier mask (input_macflags.go): modifiers
 	// held by sequenced key_down events, set on every later key and mouse
 	// event. Empty in legacy sessions, so their events are unchanged.
@@ -487,7 +490,8 @@ func (h *DarwinInputHandler) RefreshScreenGeometry() {
 }
 
 func (h *DarwinInputHandler) SetDisplayOffset(x, y int) {
-	// macOS CGEvents use global display coordinates; offset handled by capturer.
+	h.offX.Store(int32(x))
+	h.offY.Store(int32(y))
 }
 
 // InputAvailable reports whether this handler can inject full input.
@@ -525,9 +529,9 @@ func (h *DarwinInputHandler) shouldUseSessionTap() bool {
 var errInputUnavailable = fmt.Errorf("input injection unavailable in login_window context (IOHIDSystem not connected)")
 
 // scaleXY converts viewer coordinates (video pixel space, 2x on Retina)
-// to macOS logical points that CGEvent expects.
+// to the global macOS points that CGEvent expects.
 func (h *DarwinInputHandler) scaleXY(x, y int) (C.int, C.int) {
-	return C.int(float64(x) / h.scaleFactor), C.int(float64(y) / h.scaleFactor)
+	return C.int(float64(x)/h.scaleFactor) + C.int(h.offX.Load()), C.int(float64(y)/h.scaleFactor) + C.int(h.offY.Load())
 }
 
 func modifiersToFlags(modifiers []string) C.int {

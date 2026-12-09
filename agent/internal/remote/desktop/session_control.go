@@ -733,9 +733,25 @@ func (s *Session) switchMonitor(index int) {
 	s.resetInputGeometry("monitor_switch")
 	s.mu.RLock()
 	cfg := s.captureConfig
+	oldCap, prevIndex := s.capturer, s.displayIndex
 	s.mu.RUnlock()
+	// A macOS capturer holds the process's one capture slot until it closes,
+	// and the capture loop closes the old capturer only after the swap, so
+	// opening the new one first would wait forever (#13053).
+	_, exclusive := oldCap.(exclusiveCapturer)
+	exclusive = exclusive && s.backend == nil // a backend session refuses switches
+	if exclusive {
+		oldCap.Close()
+	}
 	cfg.DisplayIndex = index
 	newCap, capErr := s.openMonitorCapturer(cfg)
+	if capErr != nil && exclusive {
+		// The old capturer is gone: reopen its display so video continues.
+		slog.Warn("Failed to create capturer for monitor, reopening the previous one", "display", index, "error", capErr.Error())
+		index = prevIndex
+		cfg.DisplayIndex = index
+		newCap, capErr = s.openMonitorCapturer(cfg)
+	}
 	if capErr != nil {
 		slog.Warn("Failed to create capturer for monitor", "display", index, "error", capErr.Error())
 		// The epochs moved above. Tell the viewer it is still on its old

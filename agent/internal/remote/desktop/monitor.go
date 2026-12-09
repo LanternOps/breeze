@@ -11,6 +11,10 @@ type MonitorInfo struct {
 	IsPrimary bool   `json:"isPrimary"`
 }
 
+// defaultMonitors is the single placeholder display reported when the
+// platform cannot enumerate any.
+var defaultMonitors = []MonitorInfo{{Index: 0, Name: "Default", Width: 1920, Height: 1080, IsPrimary: true}}
+
 // GetScreenResolution returns the width and height for the given monitor index.
 // Returns (0, 0) if the monitor can't be enumerated.
 func GetScreenResolution(displayIndex int) (int, int) {
