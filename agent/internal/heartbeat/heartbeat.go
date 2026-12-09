@@ -1583,7 +1583,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		)
 	} else {
 		// NOTE: h.sessionBroker is not constructed until later in this constructor
-		// (the needsBroker block below), so a broker-backed headless spawn arm here
+		// (the userHelperBrokerReason block below), so a broker-backed headless spawn arm here
 		// would always be dead code; the user-role IPC spawn path is wired via the
 		// session broker after it exists.
 		h.helperMgr = helper.New(helperCtx, h.ServerURL, secToken, cfg.AgentID,
@@ -1626,16 +1626,15 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	}
 
 	// Initialize session broker for user helpers (IPC).
-	// Enable IPC session broker when running as a service, headless, or when
-	// explicitly configured. macOS daemons handle desktop capture directly
+	// Enable IPC session broker when running as a service, headless, as a root
+	// Linux daemon, or when explicitly configured (userHelperBrokerReason). macOS daemons handle desktop capture directly
 	// but still need the broker for user-context operations (run_as_user
 	// scripts and Breeze Helper launch).
 	// The MSP identity cache (#10190 W03) exists with or without the broker:
 	// it is what the device was last told, kept offline.
 	h.initPromptIdentity(config.GetDataDir())
 
-	needsBroker := cfg.UserHelperEnabled || cfg.IsService || cfg.IsHeadless
-	if needsBroker {
+	if reason := userHelperBrokerReason(runtime.GOOS, cfg, os.Geteuid()); reason != "" {
 		socketPath := cfg.IPCSocketPath
 		if socketPath == "" {
 			socketPath = ipc.DefaultSocketPath()
@@ -1657,12 +1656,6 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		// Retain the helper-scoped token so connect-time pushes have it even after
 		// the config copy is cleared post-persist during rotation.
 		h.setHelperToken(h.config.HelperAuthToken)
-		reason := "config"
-		if cfg.IsService {
-			reason = "system-service"
-		} else if cfg.IsHeadless {
-			reason = "headless-daemon"
-		}
 		log.Info("user helper IPC enabled", "socket", socketPath, "reason", reason)
 
 		// Pre-create the SCM session event channel so it's available before
@@ -2526,9 +2519,9 @@ func (h *Heartbeat) startSessionServices() {
 		h.startLinuxDesktopHelperManager()
 	}
 	// Linux only: breeze group membership from logind's graphical sessions.
-	// It runs with or without a broker: a Linux agent started while a
-	// display socket exists has no broker in this run, and the group must
-	// still be right for the helpers of later runs. Before sessionCol.Start,
+	// It runs with or without a broker: a non-root or support-mode Linux
+	// agent has none, and the group must still be right for the helpers of
+	// later runs. Before sessionCol.Start,
 	// which feeds it session events.
 	h.startLinuxIPCGroupReconciler()
 }
