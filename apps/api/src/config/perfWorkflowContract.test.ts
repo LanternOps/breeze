@@ -273,11 +273,59 @@ describe('perf.yml — self-hosted perf gate (#8146)', () => {
     expect(bodies[0]).toBe(bodies[1]);
   });
 
-  it('uploads load-tests/perf/out/** on always()', () => {
-    const upload = Object.values(all).flatMap(steps).find((s) => /uses: actions\/upload-artifact@/.test(s));
-    expect(upload, 'upload-artifact step').toBeDefined();
-    expect(upload).toMatch(/^ {8}if: always\(\)$/m);
-    expect(upload).toMatch(/^ {10}path: load-tests\/perf\/out\/\*\*$/m);
+  // A job that stops before Checkout (low disk, Docker down) still has the
+  // previous run's load-tests/perf/out in the persistent workspace. Publishing
+  // it posted the day-before regression table as that day's result (#13703).
+  // A successful checkout cleans the workspace, so it is the proof that what is
+  // in out/ belongs to this run.
+  const OWN_OUTPUT = /^ {8}if: always\(\) && steps\.checkout\.outcome == 'success'$/m;
+
+  it('uploads load-tests/perf/out/** on always(), only after this run checked out (#13703)', () => {
+    const uploads = Object.values(all).flatMap(steps).filter((s) => /uses: actions\/upload-artifact@/.test(s));
+    expect(uploads.length, 'one upload per self-hosted job').toBe(2);
+    for (const upload of uploads) {
+      expect(upload).toMatch(OWN_OUTPUT);
+      expect(upload).toMatch(/^ {10}path: load-tests\/perf\/out\/\*\*$/m);
+    }
+  });
+
+  it('publishes the comparator summary only after this run checked out (#13703)', () => {
+    for (const id of ['gate', 'storm']) {
+      const checkout = steps(all[id]!).find((s) => /^name: Checkout$/m.test(s));
+      expect(checkout, `${id} checkout step`).toBeDefined();
+      expect(checkout, `${id} checkout id`).toMatch(/^ {8}id: checkout$/m);
+    }
+    const summary = steps(all.gate!).find((s) => /^name: Publish the comparator summary$/m.test(s));
+    expect(summary, 'summary step').toBeDefined();
+    expect(summary).toMatch(OWN_OUTPUT);
+    // The notifier keeps its own line for a run that produced no summary.
+    expect(all.notify).toContain('no comparator summary');
+  });
+
+  it('low-disk reclaim also clears the Go build caches, and a failure names what filled the disk (#13704)', () => {
+    for (const id of ['gate', 'storm']) {
+      const first = steps(all[id]!)[0]!;
+      // Both homes of the cache: the runner user's, and the runner install
+      // directory, which held 14 GB the teardown never saw.
+      // Unset-safe under `set -u`, and never the bare variable with the tail left on.
+      expect(first).toContain('runner_root="${RUNNER_WORKSPACE:-}"');
+      expect(first).toContain('runner_root="${runner_root%/_work/*}"');
+      expect(first).toMatch(/for d in "\$\{HOME:-\}" "\$\{runner_root:-\}"; do/);
+      // Never `rm -rf "/.cache/go-build"` on an empty variable.
+      expect(first).toMatch(/\[ -n "\$d" \] && \[ -d "\$d\/\.cache\/go-build" \] && rm -rf "\$d\/\.cache\/go-build"/);
+      expect(first.indexOf('rm -rf "$d/.cache/go-build"'), `${id} cache cleared before the re-measure`).toBeLessThan(
+        first.lastIndexOf('free="$(free_gb)"'),
+      );
+      expect(first.indexOf('rm -rf "$d/.cache/go-build"'), `${id} cache cleared only when low`).toBeGreaterThan(
+        first.indexOf('reclaiming leftovers'),
+      );
+      // Diagnostics sit between the failed re-measure and the exit.
+      const fail = first.slice(first.lastIndexOf('-lt "$PERF_MIN_FREE_GB"'));
+      expect(fail).toContain('docker system df');
+      expect(fail).toMatch(/\[ -n "\$d" \] && du -xh --max-depth=2 "\$d"/);
+      expect(fail.indexOf('du -xh'), `${id} diagnostics before exit`).toBeLessThan(fail.indexOf('exit 1'));
+      expect(first).not.toMatch(/sudo/);
+    }
   });
 });
 
