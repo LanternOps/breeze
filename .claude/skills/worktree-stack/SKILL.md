@@ -12,6 +12,8 @@ Loop for testing the current worktree end to end:
    - Add `--rebuild` after Dockerfile or dependency changes.
 2. Read `.breeze-stack.json` at the worktree root for `baseUrl`, `apiUrl`,
    `portalUrl`, and admin creds (`admin@breeze.local` / `BreezeAdmin123!`).
+   `orgUsers` holds an Org Admin and an Org Viewer (no `backup:read`) in
+   Default Organization, for checking what an organization user sees.
 3. Drive Playwright: `pnpm wt-stack test -- tests/<spec>.spec.ts`, or point the
    Playwright MCP browser at `baseUrl`.
 4. Tear down: `pnpm wt-stack down` (removes volumes by default). Run it from

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { descriptorPath } from './project';
+import type { ORG_USERS } from './orgUsers';
 
 export interface StackDescriptor {
   project: string;
@@ -12,6 +13,8 @@ export interface StackDescriptor {
   pgContainer: string;
   redisContainer: string;
   admin: { email: string; password: string };
+  /** #13687 — organization-scope sign-ins the seed creates. */
+  orgUsers: typeof ORG_USERS;
 }
 
 export function writeDescriptor(worktreePath: string, d: StackDescriptor): void {

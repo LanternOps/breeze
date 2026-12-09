@@ -74,6 +74,9 @@ The local stack is frequently misconfigured for browser access. See the
 - Login: `admin@breeze.local` / **`BreezeAdmin123!`** (the `.env`
   `E2E_ADMIN_PASSWORD` is stale). Clear login rate limits if needed (see
   `feature-testing` Phase 2).
+- Organization-user checks (Org Admin, Org Viewer): sign in with `orgUsers`
+  from `.breeze-stack.json` (both in Default Organization; the Org Viewer has
+  no `backup:read`) instead of marking them BLOCKED.
 
 Load Playwright tools via `ToolSearch("select:mcp__plugin_playwright_playwright__browser_navigate,...")`.
 

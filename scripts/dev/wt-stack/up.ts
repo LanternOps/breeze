@@ -2,6 +2,7 @@
 // The `wt-stack up` sequence, with its side effects injected so the ordering
 // (#6443: WebAuthn pinning needs caddy's published port) is testable.
 import type { StackDescriptor } from './descriptor';
+import { ORG_USERS } from './orgUsers';
 
 export interface UpDeps {
   writeEnvStack(worktreePath: string): void;
@@ -56,6 +57,7 @@ export function upStack(
     pgContainer: deps.containerName(project, 'postgres'),
     redisContainer: deps.containerName(project, 'redis'),
     admin: opts.admin,
+    orgUsers: ORG_USERS,
   };
   deps.writeDescriptor(worktreePath, descriptor);
   return descriptor;

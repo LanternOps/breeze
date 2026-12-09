@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { upStack, type UpDeps } from './up';
 import { stackProcessEnv } from './compose';
+import { ORG_USERS } from './orgUsers';
 
 // #6443 — the WebAuthn pin can only run after caddy's random port exists, and
 // api must be recreated (not restarted) for it to take effect.
@@ -74,5 +75,11 @@ describe('stackProcessEnv (#6443)', () => {
   it('drops exported WEBAUTHN_* so .env.stack wins over the shell', () => {
     const env = stackProcessEnv({ WEBAUTHN_ORIGIN: 'https://shell.invalid', WEBAUTHN_RP_ID: 'shell.invalid', PATH: '/bin' });
     expect(env).toEqual({ PATH: '/bin' });
+  });
+});
+
+describe('upStack org users (#13687)', () => {
+  it('records the seeded organization sign-ins beside the admin', () => {
+    expect(upStack(OPTS, recordingDeps().deps).orgUsers).toEqual(ORG_USERS);
   });
 });
