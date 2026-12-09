@@ -6,7 +6,7 @@ import { isFeatureVisibleForPage } from '../../lib/featureMaturity.server';
 // Hidden feature (feature maturity registry), previewable per partner: answer exactly like an
 // unknown URL unless this server's BREEZE_PREVIEW_FEATURES lists device_compare or the preview
 // hint cookie does. The hint is not an authority: the island's FeatureGate and the API decide.
-if (!isFeatureVisibleForPage('device_compare', Astro.cookies)) return Astro.rewrite(`/404${Astro.url.search}`);
+if (!isFeatureVisibleForPage('device_compare', Astro.cookies)) return Astro.rewrite('/404');
 ---
 
 <DashboardLayout titleKey="titles.devicesCompare">
