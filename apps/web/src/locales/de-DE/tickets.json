@@ -1,4 +1,9 @@
 {
+  "requesterPicker": {
+    "contacts": "Organisationskontakte",
+    "saveContactHint": "Beim Speichern mit einer E-Mail-Adresse wird der Anfragende auch als Organisationskontakt gespeichert. Es wird weder Portalzugang gewährt noch eine Einladung versendet.",
+    "notLinked": "Ticket gespeichert, aber der Anfragende konnte keinem eindeutigen zugänglichen Kontakt zugeordnet werden. Wählen Sie den Kontakt bei Bedarf ausdrücklich aus."
+  },
   "source": {
     "portal": "Über das Portal",
     "email": "Per E-Mail",

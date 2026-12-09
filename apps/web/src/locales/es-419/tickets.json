@@ -1,4 +1,9 @@
 {
+  "requesterPicker": {
+    "contacts": "Contactos de la organización",
+    "saveContactHint": "Al guardar con una dirección de correo, el solicitante también se guarda como contacto de la organización. No se otorga acceso al portal ni se envía una invitación.",
+    "notLinked": "Ticket guardado, pero no se pudo vincular al solicitante con un único contacto accesible. Selecciona el contacto explícitamente si es necesario."
+  },
   "source": {
     "portal": "Desde el portal",
     "email": "Por correo electrónico",

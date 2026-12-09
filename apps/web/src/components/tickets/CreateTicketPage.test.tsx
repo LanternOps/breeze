@@ -61,6 +61,9 @@ function mockOptionsApi() {
     if (url.startsWith('/tickets/requesters?orgId=')) {
       return makeJsonResponse({ data: [{ id: 'pu-1', name: 'Jane Doe', email: 'jane@example.com' }] });
     }
+    if (/^\/orgs\/organizations\/[^/]+\/contacts\?/.test(url)) {
+      return makeJsonResponse({ data: [{ id: 'contact-1', name: 'Customer Contact', email: 'contact@example.com' }], pagination: { total: 1 } });
+    }
     if (url.startsWith('/ticket-forms/available')) {
       return makeJsonResponse({
         data: [{
@@ -90,6 +93,42 @@ describe('CreateTicketPage', () => {
 
   afterEach(() => {
     window.history.replaceState(null, '', window.location.pathname);
+  });
+
+  it('offers organization contacts alongside portal users and submits the contact identity', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    expect(screen.getByRole('option', { name: 'Jane Doe (jane@example.com)' })).toBeTruthy();
+    fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: 'contact:contact-1' } });
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Contact request' } });
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    const post = fetchMock.mock.calls.find(([url, init]) => url === '/tickets' && init?.method === 'POST');
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect(body.requesterContactId).toBe('contact-1');
+    expect(body).not.toHaveProperty('submittedBy');
+    expect(body).not.toHaveProperty('saveRequesterContact');
+  });
+
+  it.each(['new@example.com', ''])('saves a manual requester as a contact only with an email (%s)', async (email) => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
+    fireEvent.change(screen.getByTestId('create-ticket-requester-name-input'), { target: { value: 'New Person' } });
+    fireEvent.change(screen.getByTestId('create-ticket-requester-email-input'), { target: { value: email } });
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Manual request' } });
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    const post = fetchMock.mock.calls.find(([url, init]) => url === '/tickets' && init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).saveRequesterContact).toBe(email ? true : undefined);
   });
 
   it('pre-fills the organization from a #orgId= deep link (the org record\'s Tickets tab)', async () => {
@@ -468,7 +507,7 @@ describe('CreateTicketPage', () => {
 
       // No /orgs/organizations call
       const allUrls = fetchMock.mock.calls.map((c) => String(c[0]));
-      expect(allUrls.every((u) => !u.includes('/orgs/organizations'))).toBe(true);
+      expect(allUrls.every((u) => !u.startsWith('/orgs/organizations?'))).toBe(true);
 
       // Fill subject and submit
       fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });

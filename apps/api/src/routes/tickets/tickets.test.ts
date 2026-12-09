@@ -59,6 +59,36 @@ vi.mock('../../services/ticketService', async () => {
 
 vi.mock('../../services/ticketTriage', () => ticketTriageMocks);
 
+const { contactLinkMock, contactScopeMock, requesterTicketLockMock, requesterTransactionMock, transactionEvents } = vi.hoisted(() => {
+  const transactionEvents: string[] = [];
+  return {
+    contactLinkMock: vi.fn(),
+    contactScopeMock: vi.fn(),
+    requesterTicketLockMock: vi.fn(),
+    transactionEvents,
+    requesterTransactionMock: vi.fn(async (fn: () => Promise<unknown>) => {
+      transactionEvents.push('begin');
+      try {
+        const result = await fn();
+        transactionEvents.push('commit');
+        return result;
+      } catch (error) {
+        transactionEvents.push('rollback');
+        throw error;
+      }
+    }),
+  };
+});
+vi.mock('../../services/contacts/loginLink', () => ({ linkLoginToContact: contactLinkMock }));
+vi.mock('../../services/contacts/crud', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/contacts/crud')>();
+  return { ...actual, findContactScope: contactScopeMock };
+});
+vi.mock('../../services/ticketRowLock', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/ticketRowLock')>();
+  return { ...actual, lockTicketForWrite: requesterTicketLockMock };
+});
+
 // #13240 W05: the Assist projection is one batched lookup per page; its SQL is
 // pinned in assistProjection.test.ts. Here: how the routes call it.
 const { assistMocks } = vi.hoisted(() => ({
@@ -124,6 +154,7 @@ vi.mock('../../middleware/auth', async () => ({
 }));
 
 vi.mock('../../db', () => ({
+  withDbTransaction: requesterTransactionMock,
   // Passthroughs for the service's system-scope validation reads (RLS concern,
   // invisible to these mocked-db tests).
   runOutsideDbContext: (fn: () => unknown) => fn(),
@@ -751,6 +782,189 @@ describe('POST /tickets', () => {
     const body = await res.json();
     expect(body).toHaveProperty('error', 'Access to this organization denied');
     expect(serviceMocks.createTicket).not.toHaveBeenCalled();
+  });
+});
+
+describe('staff requester contact saves', () => {
+  const post = (body: Record<string, unknown> = {}) => makeApp().request('/tickets', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orgId: ORG_ID, subject: 'New request', ...body }),
+  });
+  const manual = { submitterName: 'New Person', submitterEmail: 'new@example.com', saveRequesterContact: true };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    authRef.current = { ...authRef.current, principal: { kind: 'user_session' } } as typeof authRef.current;
+    transactionEvents.length = 0;
+    contactLinkMock.mockResolvedValue({ contactId: CONTACT_ID, outcome: 'created' });
+    serviceMocks.createTicket.mockResolvedValue({ id: 'ticket-created', requesterContactId: CONTACT_ID });
+    serviceMocks.updateTicketFields.mockResolvedValue({ id: TICKET_ID, requesterContactId: CONTACT_ID });
+    requesterTicketLockMock.mockResolvedValue({ id: TICKET_ID, orgId: ORG_ID, deletedAt: null, mergedIntoTicketId: null });
+  });
+
+  it('creates a zero-role contact with the staff actor inside the ticket savepoint and audits it', async () => {
+    const response = await post(manual);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ requesterContactLinked: true });
+    expect(contactLinkMock).toHaveBeenCalledWith(expect.anything(), {
+      orgId: ORG_ID, email: 'new@example.com', name: 'New Person',
+      actor: { userId: 'u-1' }, createdVia: 'staff', roles: [], unionRoles: [],
+    });
+    expect(serviceMocks.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ requesterContactId: CONTACT_ID }), expect.anything(),
+    );
+    expect(serviceMocks.createTicket.mock.calls[0]![0]).not.toHaveProperty('saveRequesterContact');
+    expect(transactionEvents).toEqual(['begin', 'commit']);
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'contact.create', resourceId: CONTACT_ID, orgId: ORG_ID,
+    }));
+  });
+
+  it('reuses a unique contact without auditing an existing person as newly created', async () => {
+    contactLinkMock.mockResolvedValue({ contactId: CONTACT_ID, outcome: 'linked' });
+    expect((await post(manual)).status).toBe(201);
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves shared-address attribution unlinked and reports it explicitly', async () => {
+    contactLinkMock.mockResolvedValue({ contactId: null, outcome: 'ambiguous' });
+    const response = await post(manual);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ requesterContactLinked: false });
+    expect(serviceMocks.createTicket.mock.calls[0]![0]).not.toHaveProperty('requesterContactId');
+  });
+
+  it('rolls back contact creation before translating a refused ticket save to a 4xx', async () => {
+    const { TicketServiceError } = await import('../../services/ticketService');
+    serviceMocks.createTicket.mockRejectedValueOnce(new TicketServiceError('Invalid category', 400));
+    const response = await post(manual);
+    expect(response.status).toBe(400);
+    expect(transactionEvents).toEqual(['begin', 'rollback']);
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { submitterName: 'Name only' },
+    { submitterEmail: 'not-an-email' },
+    { submitterEmail: 'new@example.com', submittedBy: CONTACT_ID },
+    { submitterEmail: 'new@example.com', requesterContactId: CONTACT_ID },
+  ])('refuses invalid or conflicting contact-save input before any contact write: %o', async (fields) => {
+    expect((await post({ ...fields, saveRequesterContact: true })).status).toBe(400);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('does not change legacy free-text saves without the opt-in', async () => {
+    expect((await post({ submitterEmail: 'old@example.com' })).status).toBe(201);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+    expect(requesterTransactionMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses machine principals and inaccessible organizations without creating a contact', async () => {
+    authRef.current = { ...authRef.current, principal: { kind: 'api_key' } } as typeof authRef.current;
+    expect((await post(manual)).status).toBe(403);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+    authRef.current = { ...authRef.current, canAccessOrg: () => false };
+    expect((await post(manual)).status).toBe(403);
+    expect(contactLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('does not link a matched contact outside the caller site reach', async () => {
+    authRef.current = { ...authRef.current, allowedSiteIds: [] } as typeof authRef.current;
+    contactLinkMock.mockResolvedValue({ contactId: CONTACT_ID, outcome: 'linked' });
+    contactScopeMock.mockResolvedValue({ orgId: ORG_ID, siteId: 'barred-site' });
+    const response = await post(manual);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ requesterContactLinked: false });
+    expect(serviceMocks.createTicket.mock.calls[0]![0]).not.toHaveProperty('requesterContactId');
+  });
+
+  it('refuses a directly selected contact from a barred site', async () => {
+    authRef.current = { ...authRef.current, allowedSiteIds: [] } as typeof authRef.current;
+    contactScopeMock.mockResolvedValue({ orgId: ORG_ID, siteId: 'barred-site' });
+    expect((await post({ requesterContactId: CONTACT_ID })).status).toBe(404);
+    expect(serviceMocks.createTicket).not.toHaveBeenCalled();
+  });
+
+  describe('editing the requester', () => {
+    const patch = (body: Record<string, unknown> = manual) => makeApp().request(`/tickets/${TICKET_ID}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    beforeEach(() => {
+      dbSelectMock.mockReset();
+      dbSelectMock.mockResolvedValue([{ ...STUB_TICKET, orgId: ORG_ID }]);
+    });
+    afterEach(() => dbSelectMock.mockReset());
+
+    it('locks and rechecks the ticket before resolving its new contact, then saves atomically', async () => {
+      const response = await patch();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ requesterContactLinked: true, data: { requesterContactId: CONTACT_ID } });
+      expect(requesterTicketLockMock.mock.invocationCallOrder[0]).toBeLessThan(contactLinkMock.mock.invocationCallOrder[0]!);
+      expect(dbSelectMock).toHaveBeenCalledTimes(2);
+      expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
+        TICKET_ID,
+        { submitterName: manual.submitterName, submitterEmail: manual.submitterEmail, requesterContactId: CONTACT_ID },
+        expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'technician' },
+      );
+      expect(transactionEvents).toEqual(['begin', 'commit']);
+      expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'contact.create', resourceId: CONTACT_ID,
+      }));
+    });
+
+    it.each([
+      { locked: null, status: 404 },
+      { locked: { orgId: ORG_ID, deletedAt: new Date() }, status: 404 },
+      { locked: { orgId: CONTACT_ID }, status: 404 },
+      { locked: { orgId: ORG_ID, mergedIntoTicketId: CONTACT_ID }, status: 409 },
+    ])('refuses missing, deleted, moved or merged tickets before contact creation: %o', async ({ locked, status }) => {
+      requesterTicketLockMock.mockResolvedValueOnce(locked);
+      expect((await patch()).status).toBe(status);
+      expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+      expect(transactionEvents).toEqual(['begin', 'rollback']);
+    });
+
+    it('rechecks scoped access under the ticket lock', async () => {
+      dbSelectMock.mockResolvedValueOnce([{ ...STUB_TICKET, orgId: ORG_ID }]).mockResolvedValueOnce([]);
+      expect((await patch()).status).toBe(404);
+      expect(contactLinkMock).not.toHaveBeenCalled();
+    });
+
+    it('rolls back contact creation when the ticket edit is refused', async () => {
+      serviceMocks.updateTicketFields.mockRejectedValueOnce(new TicketServiceError('Edit refused', 400));
+      expect((await patch()).status).toBe(400);
+      expect(transactionEvents).toEqual(['begin', 'rollback']);
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('explicitly clears the old contact when the new email has ambiguous ownership', async () => {
+      contactLinkMock.mockResolvedValueOnce({ contactId: null, outcome: 'ambiguous' });
+      const response = await patch();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ requesterContactLinked: false });
+      expect(serviceMocks.updateTicketFields.mock.calls[0]![1]).toHaveProperty('requesterContactId', null);
+    });
+
+    it.each([
+      { subject: 'Regular field edit' },
+      { submittedBy: null, requesterContactId: CONTACT_ID },
+      { submittedBy: CONTACT_ID },
+      { submittedBy: null, requesterContactId: null, submitterEmail: null },
+    ])('does not auto-create contacts for other edits: %o', async (body) => {
+      expect((await patch(body)).status).toBe(200);
+      expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(requesterTransactionMock).not.toHaveBeenCalled();
+    });
+
+    it('requires requester saves to be separate from budget and other field edits', async () => {
+      expect((await patch({ ...manual, budgetMinutes: 60 })).status).toBe(400);
+      expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(requesterTicketLockMock).not.toHaveBeenCalled();
+    });
   });
 });
 

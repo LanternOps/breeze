@@ -1,4 +1,9 @@
 {
+  "requesterPicker": {
+    "contacts": "Contacts de l’organisation",
+    "saveContactHint": "L’enregistrement avec une adresse e-mail enregistre aussi le demandeur comme contact de l’organisation. Aucun accès au portail ni aucune invitation n’est accordé.",
+    "notLinked": "Ticket enregistré, mais le demandeur n’a pas pu être associé à un contact accessible unique. Sélectionnez explicitement le contact si nécessaire."
+  },
   "source": {
     "portal": "Depuis le portail",
     "email": "Par e-mail",

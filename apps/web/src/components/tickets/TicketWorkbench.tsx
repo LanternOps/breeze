@@ -8,6 +8,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import { runAction, ActionError } from '../../lib/runAction';
+import { showToast } from '../shared/Toast';
 import { permanentAttachmentRejection } from './ticketAttachmentErrors';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -474,12 +475,19 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // afterMutation with the optimistic patch paints the change locally and
   // reconciles in the background.
   const patchTicket = useCallback((patch: Record<string, unknown>, errorFallback: string) => {
-    void runAction({
+    void runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
       request: () => fetchWithAuth(`/tickets/${ticketId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
       errorFallback,
       onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-    }).then(() => afterMutation(patch as Partial<TicketDetail>)).catch((err) => { if (!(err instanceof ActionError)) throw err; });
-  }, [ticketId, afterMutation]);
+    }).then((result) => {
+      const optimistic = { ...patch };
+      delete optimistic.saveRequesterContact;
+      afterMutation({ ...optimistic, ...result.data });
+      if (result.requesterContactLinked === false) {
+        showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
+      }
+    }).catch((err) => { if (!(err instanceof ActionError)) throw err; });
+  }, [ticketId, afterMutation, t]);
   const handleFieldSave = useCallback((patch: Record<string, unknown>) => patchTicket(patch, t('ticketWorkbench.toast.updateFailed')), [patchTicket, t]);
   const onPriorityChange = useCallback((priority: TicketPriority) => patchTicket({ priority }, t('ticketWorkbench.toast.priorityUpdateFailed')), [patchTicket, t]);
   const onTypeChange = useCallback((ticketType: TicketType) => patchTicket({ ticketType }, t('ticketWorkbench.toast.typeUpdateFailed')), [patchTicket, t]);

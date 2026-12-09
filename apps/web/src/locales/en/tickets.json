@@ -1,4 +1,9 @@
 {
+  "requesterPicker": {
+    "contacts": "Organization contacts",
+    "saveContactHint": "Saving with an email address also saves the requester as an organization contact. No portal access or invitation is granted.",
+    "notLinked": "Ticket saved, but the requester could not be linked to a unique accessible contact. Select the contact explicitly if needed."
+  },
   "source": {
     "portal": "Portal",
     "email": "Email",
