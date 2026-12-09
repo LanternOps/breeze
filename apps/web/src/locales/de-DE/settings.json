@@ -8675,7 +8675,13 @@
       }
     },
     "loadError": "Ihr Tarif konnte nicht geladen werden.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "previews": {
+      "heading": "Vorschaufunktionen",
+      "description": "Ein Plattformadministrator hat diese Funktionen für Ihr Konto aktiviert, bevor sie fertiggestellt wurden.",
+      "unsupported": "Nicht unterstützte Vorschau: Sie funktioniert möglicherweise nicht und kann sich ändern.",
+      "since": "Seit {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Ticket-Routing",

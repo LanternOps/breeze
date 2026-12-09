@@ -66,6 +66,7 @@ import {
   Workflow,
   Lock,
   Printer,
+  FlaskConical,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '../../stores/uiStore';
@@ -552,6 +553,8 @@ export const navSections: NavSection[] = [
       // D4 (v0.116.0 sweep): the page existed (routes/admin/monitorConversion.ts,
       // platform-admin-gated) with no nav entry to reach it.
       { name: 'Monitor Conversion', labelKey: 'nav.monitorConversion', href: '/admin/monitor-conversion', icon: ArrowRightLeft, platformAdminOnly: true },
+      // #13604: switch a preview feature on for one partner.
+      { name: 'Preview Features', labelKey: 'nav.previewFeatures', href: '/admin/preview-features', icon: FlaskConical, platformAdminOnly: true },
     ],
   },
 ];

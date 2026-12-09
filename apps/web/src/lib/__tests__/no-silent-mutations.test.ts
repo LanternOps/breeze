@@ -85,6 +85,8 @@ const TARGET_GLOBS = [
   'src/components/monitoring/conversion/NeedsConversionPanel.tsx',
   'src/components/monitoring/conversion/ConversionPendingBanner.tsx',
   'src/components/admin/MonitorConversionAdmin.tsx',
+  // #13604: preview features per partner, PUT/DELETE with a reason through runAction.
+  'src/components/admin/PreviewFeaturesAdmin.tsx',
   'src/components/ai/AiContinuationPrompt.tsx', // W05 #7603: POST /ai/sessions/:id/continue via runAction
   // Wisp W04b (#9916): grant create/refresh/revoke/settings and thread attachments go through runAction.
   'src/components/ai/WispGrantStepUpModal.tsx',
