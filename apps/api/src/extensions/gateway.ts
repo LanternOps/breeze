@@ -252,16 +252,51 @@ function createSnapshotWrapper(
   return { app: wrapper, labeler };
 }
 
+/**
+ * Reads `installed_extensions.enabled` inside a system DB context that is
+ * already held (#13615): agent auth runs it in its device lookup transaction.
+ */
+export type ReadEnabledInAgentLookup = (name: string) => Promise<boolean>;
+
+/**
+ * The enabled decision for an agent request, after agent auth passed.
+ * Uses the read agent auth ran in its lookup transaction when there is one;
+ * otherwise (no read supplied, or a caller path that did not go through the
+ * lookup) falls back to the separate `isEnabled` read. A failed lookup read is
+ * rethrown here, the point where a failed `isEnabled` throws.
+ */
+async function agentRequestEnabled(
+  c: Context,
+  name: string,
+  isEnabled: (name: string) => Promise<boolean>,
+): Promise<boolean> {
+  const outcome = c.get('agentAuthLookupReadOutcome');
+  if (outcome === undefined) return isEnabled(name);
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value === true;
+}
+
 function createAgentSnapshotWrapper(
   active: StagedExtensionContributions,
   mountPrefix: string,
   isEnabled: (name: string) => Promise<boolean>,
+  readEnabledInAgentLookup: ReadEnabledInAgentLookup | undefined,
 ): SnapshotWrapper {
   const wrapper = new Hono();
   const labeler = new RouteLabeler(mountPrefix);
   const authGuard = buildExtensionAuthGuard(mountPrefix, active.manifest);
 
   wrapper.use('*', labeler.middleware);
+  if (readEnabledInAgentLookup && active.enabled) {
+    // #13615: agent auth runs this inside the system transaction it opens for
+    // the device lookup, so the enabled flag costs no separate transaction or
+    // second pooled connection. Still read on every request; acted on below,
+    // after auth passes, exactly where the separate read was.
+    wrapper.use('*', async (c, next) => {
+      c.set('agentAuthLookupRead', () => readEnabledInAgentLookup(active.name));
+      await next();
+    });
+  }
   // agentAuthMiddleware reads c.req.param('id'). A plain '*' middleware only
   // sees the wildcard's own params, not downstream route params, so match the
   // agent-id segment explicitly before the catch-all default-deny guard.
@@ -271,7 +306,7 @@ function createAgentSnapshotWrapper(
   wrapper.use('*', async (c, next) => {
     // Agent prefixes may be exempt from the global limiter, so availability
     // must be checked only after agent auth (and its own rate limits) runs.
-    if (!active.enabled || !(await isEnabled(active.name))) {
+    if (!active.enabled || !(await agentRequestEnabled(c, active.name, isEnabled))) {
       return extensionDisabled(c);
     }
     await next();
@@ -333,6 +368,12 @@ export function mountExtensionGateway(
   app: Hono,
   registry: ExtensionContributionRegistry,
   isEnabled: (name: string) => Promise<boolean>,
+  /**
+   * #13615: when supplied, agent requests read the enabled flag inside agent
+   * auth's device lookup transaction instead of calling `isEnabled`. User
+   * routes always use `isEnabled`.
+   */
+  readEnabledInAgentLookup?: ReadEnabledInAgentLookup,
 ): void {
   const wrappers = new WeakMap<StagedExtensionContributions, Map<string, SnapshotWrapper>>();
   const agentWrappers = new WeakMap<StagedExtensionContributions, Map<string, SnapshotWrapper>>();
@@ -351,7 +392,7 @@ export function mountExtensionGateway(
       }
       let agentWrapper = byPrefix.get(mountPrefix);
       if (!agentWrapper) {
-        agentWrapper = createAgentSnapshotWrapper(active, mountPrefix, isEnabled);
+        agentWrapper = createAgentSnapshotWrapper(active, mountPrefix, isEnabled, readEnabledInAgentLookup);
         byPrefix.set(mountPrefix, agentWrapper);
       }
       return dispatchMeasured(agentWrapper, active.name, c);
