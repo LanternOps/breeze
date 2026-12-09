@@ -386,7 +386,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
         `[AlertWorker] Could not read which of ${chunk.length} devices have alert work; enqueueing all of them:`,
         error,
       );
-      captureException(error, undefined, { errorId: 'alert-sweep-chunk-work-read-failed', devices: chunk.length });
+      captureException(error, undefined, { errorId: 'alert-sweep-chunk-work-read-failed', devices: String(chunk.length) });
     }
     totalSkipped += chunk.length - toEnqueue.length;
 
