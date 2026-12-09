@@ -272,6 +272,8 @@ Schedules are set with a five-field cron expression and a timezone — for examp
 
 Findings appear on the run under **Sweep findings**, listed by check, severity, and device. Where the agent wants to act on a finding it raises an approval request rather than acting. If the fleet was too large to examine exhaustively, the run says so rather than implying it saw everything.
 
+When every check in an organization matches nothing, the sweep does not call the model: the run is recorded as `skipped` with the reason `no_evidence`, at no cost.
+
 A sweep runs once per organization, so a patch sweep across several organizations raises patch install requests in each of them. When those requests span two or more organizations, the approvals inbox shows one panel above the list that counts the requests and organizations. **Review** lists every organization, its devices and requests; one verification then approves or denies exactly that list. If the list changes after you review it, the panel asks you to **Review again**. Only patch install requests from AI agent runs are grouped this way, never critical-risk ones, and only for organizations of the partner you are signed in to. The per-organization groups below the panel still work as before.
 
 ## Weekly report
