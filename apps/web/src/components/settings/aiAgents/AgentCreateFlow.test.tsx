@@ -189,10 +189,11 @@ describe('AgentCreateFlow — header, footer and cancel', () => {
 });
 
 describe('AgentCreateFlow — flows as agent tools (#5220)', () => {
-  it('agent picker lists a manual flow and not a schedule flow', async () => {
+  it('agent picker lists a Tier-1 manual flow, and not a schedule flow or a flow an agent cannot start (#13208)', async () => {
     flowsFixture = [
-      { id: 'f1', slug: 'restart-spooler', name: 'Restart spooler', status: 'enabled', effectiveTier: 3, triggerType: 'manual' },
-      { id: 'f2', slug: 'nightly', name: 'Nightly', status: 'enabled', effectiveTier: 3, triggerType: 'schedule' },
+      { id: 'f1', slug: 'restart-spooler', name: 'Restart spooler', status: 'enabled', effectiveTier: 1, triggerType: 'manual' },
+      { id: 'f2', slug: 'nightly', name: 'Nightly', status: 'enabled', effectiveTier: 1, triggerType: 'schedule' },
+      { id: 'f3', slug: 'wipe', name: 'Wipe', status: 'enabled', effectiveTier: 3, triggerType: 'manual' },
     ];
     mockEndpoints();
     renderFlow();
@@ -202,6 +203,7 @@ describe('AgentCreateFlow — flows as agent tools (#5220)', () => {
     fireEvent.click(await screen.findByTestId('capability-toggle-automations_reports'));
     expect(await screen.findByTestId('operation-row-flow__restart-spooler')).toBeInTheDocument();
     expect(screen.queryByTestId('operation-row-flow__nightly')).toBeNull();
+    expect(screen.queryByTestId('operation-row-flow__wipe')).toBeNull();
   });
 });
 
