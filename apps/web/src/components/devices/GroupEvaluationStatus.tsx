@@ -7,7 +7,7 @@
  * `ownerScope`, `onRefresh`, `refreshing`); `useGroupRefresh` is the Refresh
  * action: `POST /device-groups/:id/evaluate` through runAction, then a re-read
  * of the group every 5 seconds for at most 2 minutes until its evaluated time
- * moves.
+ * moves. `watch` is those re-reads alone, after a save queued the evaluation.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -251,5 +251,12 @@ export function useGroupRefresh(onEvaluated: (groupId: string) => void) {
     // The timers and setters are stable refs; `t` is the only input.
   }, [t]);
 
-  return { refresh, refreshingIds, retryAfterSeconds, refreshOutcomes };
+  /** The re-reads of Refresh without queuing an evaluation: for a save that already queued one. */
+  const watch = useCallback((group: RefreshableGroup) => {
+    setOutcome(group.id, null);
+    setRefreshing(group.id, true);
+    reread(group.id, group.evaluation?.evaluatedAt ?? null, 1);
+  }, []);
+
+  return { refresh, watch, refreshingIds, retryAfterSeconds, refreshOutcomes };
 }

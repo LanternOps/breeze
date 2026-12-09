@@ -280,6 +280,7 @@ export default function DeviceGroupsPage() {
       const data = await response.json();
       const nextGroups = asList<DeviceGroup>(data, "groups").map(normalizeGroup);
       setGroups(nextGroups);
+      return nextGroups;
     } catch (err) {
       setError(
         err instanceof Error
@@ -302,7 +303,7 @@ export default function DeviceGroupsPage() {
       // The list on screen stays; the next full load shows any error.
     }
   }, []);
-  const { refresh: refreshGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
+  const { refresh: refreshGroup, watch: watchGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
 
   const fetchDevices = useCallback(async () => {
     try {
@@ -1161,9 +1162,11 @@ export default function DeviceGroupsPage() {
         devices={devices}
         sites={siteOptions}
         onClose={handleCloseModal}
-        onSaved={async () => {
-          await fetchGroups();
+        onSaved={async (saved) => {
+          const saveRow = (await fetchGroups())?.find((g) => g.id === saved.id);
           handleCloseModal();
+          // A partner group is evaluated in the background (#13569).
+          if (saveRow?.evaluation?.state === "pending") watchGroup(saveRow);
         }}
         onChanged={() => void reloadGroupsQuietly()}
       />
