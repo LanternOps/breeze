@@ -8,9 +8,6 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/hosttool"
 )
 
-// espGptType is the GPT partition type of an EFI system partition.
-const espGptType = "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
-
 // partitionVHDXScript mounts a new VHDX and lays it out the way a Gen 2 VM
 // boots Windows (#7493): GPT (Initialize-Disk adds the MSR), a FAT32 EFI
 // system partition, then an NTFS Windows partition on the rest of the disk.
@@ -24,12 +21,12 @@ $disk = Mount-VHD -Path '%s' -PassThru | Get-Disk
 Initialize-Disk -Number $disk.Number -PartitionStyle GPT
 $esp = New-Partition -DiskNumber $disk.Number -Size 260MB -AssignDriveLetter
 Format-Volume -Partition $esp -FileSystem FAT32 -NewFileSystemLabel 'System' -Confirm:$false | Out-Null
-Set-Partition -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber -GptType '%s'
+Set-Partition -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
 $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
 Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'BreezeRestore' -Confirm:$false | Out-Null
 $esp = Get-Partition -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber
 "$($esp.DriveLetter),$($part.DriveLetter)"
-`, escapePSString(vhdxPath), espGptType)
+`, escapePSString(vhdxPath))
 }
 
 // parsePartitionLetters reads partitionVHDXScript's last output line: two
