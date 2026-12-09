@@ -268,6 +268,35 @@ describe('groups routes', () => {
     });
 
     it.each([
+      ['static', []],
+      ['dynamic', ['hostname']],
+    ])('a %s group returns field list %j: a static group\'s leftover list is not reported (#13373)', async (type, expected) => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type, filterFieldsUsed: ['hostname'] })]) })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+              })
+            })
+          })
+        } as any);
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.filterFieldsUsed).toEqual(expected);
+    });
+
+    it.each([
       ['user-123', true],
       ['user-456', false],
     ])('createdByMe for %s reading a group user-123 created is %s (#13184 W3b)', async (userId, expected) => {

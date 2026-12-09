@@ -68,6 +68,7 @@ describe('judgeGroupGraph', () => {
 
   it('a static group\'s leftover rules decide nothing', async () => {
     expect(await verdictOf(1, group(1, { type: 'static', filterConditions: all(rule('groupId', G(9))) }))).toEqual({ allowed: true });
+    expect(await verdictOf(1, group(1, { type: 'static', filterFieldsUsed: ['hostname'], filterConditions: all(rule('hostname')) }))).toEqual({ allowed: true });
   });
 
   describe('cycles', () => {

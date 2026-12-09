@@ -8,8 +8,9 @@
  *
  * A group may not when a field a device reports about itself decides who is in
  * it. Judged per requested group (the root), on:
- *  - its fields: the stored `filterFieldsUsed` together with the fields of its
- *    current rules, so an empty or stale stored list decides nothing;
+ *  - its fields: for a dynamic group, the stored `filterFieldsUsed` together
+ *    with the fields of its current rules, so an empty or stale stored list
+ *    decides nothing; a static group has no fields;
  *  - every group its rules reference through `groupId` (any of `equals`,
  *    `notEquals`, `in`, `notIn`), to any depth, judged the same way: a group
  *    that includes or excludes another group's members is decided by that
@@ -198,7 +199,9 @@ function judgeRow(group: GatedGroup): RowJudgement {
     // Whatever stops the rules being read leaves them unread: refused, never thrown.
     return { ok: false, group, reason: 'unreadable_rules', fields: [] };
   }
-  const fields = getExecutionRefusedFieldsUsed([...new Set([...(group.filterFieldsUsed ?? []), ...(rules ? fieldsOf(rules) : [])])]);
+  // A static group's leftover field list decides nothing either.
+  const stored = group.type === 'static' ? [] : group.filterFieldsUsed ?? [];
+  const fields = getExecutionRefusedFieldsUsed([...new Set([...stored, ...(rules ? fieldsOf(rules) : [])])]);
   if (fields.length > 0) return { ok: false, group, reason: 'refused_fields', fields };
   return { ok: true, group, rules, refs: rules ? distinctReferences(rules) : [] };
 }

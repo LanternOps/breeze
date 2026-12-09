@@ -277,6 +277,15 @@ describe('a group is judged on whether its current definition explains its membe
     expect(result.ok && new Set(result.deviceIds)).toEqual(new Set([d1, d2]));
   });
 
+  it('a dynamic group changed to static is not judged on its old rule or field list (#13373)', async () => {
+    const former = await seedGroup({
+      type: 'static', filter: all(cond('hostname', 'contains', 'pos')), fieldsUsed: ['hostname'], members: manualMembers(d1, d2),
+    });
+
+    const result = await runScript([former]);
+    expect(result.ok && new Set(result.deviceIds)).toEqual(new Set([d1, d2]));
+  });
+
   it('a group referencing a rule-less group with leftover members is refused, naming that group', async () => {
     const leftover = await seedGroup({ filter: null, members: ruleMembers(d1) });
     const b = await referencing('equals', leftover);
