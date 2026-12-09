@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteSession } from './SessionHistory';
 
 const sessionState = vi.hoisted(() => ({
@@ -56,9 +56,20 @@ vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(),
 }));
 
+// The shipped list of partner-previewable keys changes between waves; the rule under test is how the
+// page treats a key the list holds.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['session_recording'] as const),
+  };
+});
+
 import SessionHistoryPage from './SessionHistoryPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { useFeaturesStore } from '@/stores/featuresStore';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '@/lib/partnerPreviewsCache';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -227,5 +238,56 @@ describe('SessionHistoryPage CSV export', () => {
     expect(csv).toContain('"evil ""quote"""');
     // Header row still present.
     expect(csv.split('\n')[0]).toContain('Device');
+  });
+});
+
+describe('SessionHistoryPage preview features per partner', () => {
+  // Answers /config with an empty server list and /config/preview-features with the partner's grants.
+  function answerAs(partnerPreviews: Array<{ key: string; enabledAt: string }>) {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === '/config') return makeJsonResponse({ previewFeatures: [] });
+      if (url === '/config/preview-features') return makeJsonResponse({ partnerPreviews });
+      throw new Error(`unexpected request ${url}`);
+    });
+  }
+
+  function signInAsNewPartner() {
+    setPartnerPreviewsSignedIn(true);
+    resetPartnerPreviewsCache();
+    useFeaturesStore.setState({
+      loaded: false,
+      configOk: false,
+      serverPreviewFeatures: [],
+      partnerPreviews: [],
+      partnerPreviewsSettled: false,
+      previewFeatures: [],
+    });
+  }
+
+  afterEach(() => {
+    fetchWithAuthMock.mockReset();
+    setPartnerPreviewsSignedIn(false);
+  });
+
+  it('the recording link shows for a partner granted session_recording and not for another partner', async () => {
+    sessionState.recordingUrl = '/recording.mp4';
+
+    // Partner A holds the grant.
+    answerAs([{ key: 'session_recording', enabledAt: '2026-12-01T10:00:00.000Z' }]);
+    signInAsNewPartner();
+    const first = render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(await screen.findByRole('link', { name: 'View Recording' })).toBeInTheDocument();
+    first.unmount();
+
+    // Partner B signs in on the same document with no grant and no server-wide preview.
+    answerAs([]);
+    signInAsNewPartner();
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    await waitFor(() => {
+      expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+    });
+    expect(screen.queryByRole('link', { name: 'View Recording' })).toBeNull();
   });
 });
