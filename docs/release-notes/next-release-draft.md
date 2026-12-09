@@ -43,6 +43,8 @@ Lab checks owed before the next tag:
 
 ## Self-Hosting / Upgrade Notes (fold into the release body)
 
+- **Preview features per partner: one new table, no new setting** (#13604). Migration `2027-02-11-150000-partner-feature-previews.sql` adds the table `partner_feature_previews`. There is no new environment variable, and `BREEZE_PREVIEW_FEATURES` is unchanged. The new **Administration → Preview features** screen needs a platform administrator (`BREEZE_PLATFORM_ADMINS`) with multi-factor authentication.
+
 - **Docs: one API container is the supported setup.** The deploy docs said that running more than one API replica was Beta. It is not supported yet: the shipped Compose files and proxy configuration run a single `api` container, and a remote desktop, terminal or tunnel session connects only when the device and the technician reach the same API process. Running more than one `worker` replica stays Beta. Pages changed: Worker split, TLS & Reverse Proxy, Rollout Modes. No behaviour change.
 
 - **New optional setting: `EMAIL_REPLY_TO`** (#13536, for #3363). Platform emails (invites, password resets, alerts, ticket notifications) now carry this address as Reply-To when the sender sets none, so a reply reaches a mailbox instead of bouncing off a send-only domain. A Reply-To set by a feature (for example ticket email) still wins. Unset keeps the old behaviour.
@@ -133,6 +135,8 @@ Lab checks owed before the next tag:
 - **A Windows elevation (UAC) or domain credential prompt may not show in the viewer on some machines** (#5484). Use the Terminal, or sign in locally.
 
 ## Features / API
+
+- **Preview features per partner** (#13604; see [Beta and preview features](/deploy/beta-and-preview-features/)). **Administration → Preview features** lets a platform administrator switch a preview feature on for one partner, with a written reason and multi-factor authentication, and without a restart. Four features can be switched on this way: Device comparison, Session recording link, Asset circuits and Display picker (viewer). The partner sees them in a read-only **Preview features** list under **Settings → Plan & features**. Switching one off deletes nothing. Other preview features still need `BREEZE_PREVIEW_FEATURES`.
 
 - **Breeze Assist ticket source** (#13417). Partner API ticket reads and `ticket.created` webhooks can return `assist` in the `source` field. Integrations that validate ticket sources should accept the new value. Ticket routing rules can match it as **Breeze Assist**.
 
