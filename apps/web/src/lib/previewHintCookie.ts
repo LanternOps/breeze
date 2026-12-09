@@ -6,8 +6,10 @@
 // A hint, not an authority: the page's island (FeatureGate) and every API call still decide
 // against the server, so a hand-edited value shows the "page not found" panel and no data.
 // It lists only keys granted to the partner, never the server-wide ones (the web server reads
-// those from its own environment). Session cookie on `/`, SameSite=Lax; cleared on every reset of
-// the signed-in identity (sign-out, sign-in, user change).
+// those from its own environment). On `/`, SameSite=Lax, Secure on https. It lives 30 days so a
+// direct link still works in a browser restored with its sign-in; it is rewritten on every read,
+// and cleared on every reset of the signed-in identity (sign-out, sign-in, user change) and by a
+// read that answers no grants.
 //
 // No browser globals at import: lib/featureMaturity.server.ts imports the parser.
 import {
@@ -19,8 +21,17 @@ import {
 
 export const PREVIEW_HINT_COOKIE = 'breeze_preview_hint';
 
+/** 30 days. Longer than a sign-in normally lasts; every reset and every read replaces it. */
+export const PREVIEW_HINT_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
 /** Longer than any honest value (every key, joined); anything longer is ignored. */
 const MAX_HINT_LENGTH = 1024;
+
+/** Shared attributes. Secure only on https: an http document (a local stack) would never store a Secure cookie. */
+function cookieAttributes(maxAgeSeconds: number): string {
+  const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : '';
+  return `Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax${secure}`;
+}
 
 /** Hidden and in this build's previewable list. Reads the list binding at call time. */
 function isPreviewable(key: unknown): key is HiddenFeatureKey {
@@ -48,7 +59,7 @@ export function writePreviewHintCookie(keys: readonly HiddenFeatureKey[]): void 
   }
   if (typeof document === 'undefined') return;
   try {
-    document.cookie = `${PREVIEW_HINT_COOKIE}=${listed.join('.')}; Path=/; SameSite=Lax`;
+    document.cookie = `${PREVIEW_HINT_COOKIE}=${listed.join('.')}; ${cookieAttributes(PREVIEW_HINT_MAX_AGE_SECONDS)}`;
   } catch {
     // A failed write only costs the page shell; the island still decides.
   }
@@ -57,7 +68,7 @@ export function writePreviewHintCookie(keys: readonly HiddenFeatureKey[]): void 
 export function clearPreviewHintCookie(): void {
   if (typeof document === 'undefined') return;
   try {
-    document.cookie = `${PREVIEW_HINT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+    document.cookie = `${PREVIEW_HINT_COOKIE}=; ${cookieAttributes(0)}`;
   } catch {
     // Nothing to do: a stale hint opens only the page shell.
   }

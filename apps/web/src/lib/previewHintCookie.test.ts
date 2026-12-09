@@ -14,6 +14,7 @@ vi.mock('@breeze/shared', async (importOriginal) => {
 
 import {
   PREVIEW_HINT_COOKIE,
+  PREVIEW_HINT_MAX_AGE_SECONDS,
   clearPreviewHintCookie,
   parsePreviewHint,
   writePreviewHintCookie,
@@ -49,7 +50,7 @@ describe('writePreviewHintCookie / clearPreviewHintCookie', () => {
     clearPreviewHintCookie();
   });
 
-  it('writes the partner-previewable keys as a session cookie on / with SameSite=Lax', () => {
+  it('writes the partner-previewable keys on / with SameSite=Lax and a 30-day lifetime, without Secure on http', () => {
     const writes: string[] = [];
     const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')!;
     const spy = vi.spyOn(document, 'cookie', 'set').mockImplementation(function (this: Document, value: string) {
@@ -66,8 +67,13 @@ describe('writePreviewHintCookie / clearPreviewHintCookie', () => {
     expect(attrs[0]).toBe(`${PREVIEW_HINT_COOKIE}=device_compare.asset_circuits`);
     expect(attrs).toContain('Path=/');
     expect(attrs).toContain('SameSite=Lax');
-    // A session cookie: no lifetime.
-    expect(attrs.some((a) => /^(max-age|expires)=/i.test(a))).toBe(false);
+    // Survives a browser restart while the sign-in lasts; every reset clears it.
+    expect(attrs).toContain(`Max-Age=${PREVIEW_HINT_MAX_AGE_SECONDS}`);
+    expect(PREVIEW_HINT_MAX_AGE_SECONDS).toBe(30 * 24 * 60 * 60);
+    expect(attrs.some((a) => /^expires=/i.test(a))).toBe(false);
+    // This document is http: a Secure cookie would never be stored.
+    expect(window.location.protocol).toBe('http:');
+    expect(attrs).not.toContain('Secure');
     expect(parsePreviewHint(hintCookie())).toEqual(['device_compare', 'asset_circuits']);
   });
 
