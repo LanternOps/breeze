@@ -161,7 +161,10 @@ func showNativePromptOS(ctx context.Context, m nativePromptModel, presented func
 	case run.timedOut.Load():
 		return classifyNativeResult(m, nativeResultTimeout, "")
 	case pressed == nativeIDCancel:
-		return classifyNativeResult(m, nativeResultCancel, "")
+		// Buttons carry their own control ids: IDCANCEL is Esc, Alt+F4 or the close box.
+		out := classifyNativeResult(m, nativeResultCancel, "")
+		out.Escaped = out.ActionID != ""
+		return out
 	}
 	if id, ok := spec.actionFor(pressed); ok {
 		return classifyNativeResult(m, nativeResultButton, id)
