@@ -860,6 +860,9 @@ ticketsRoutes.patch(
       await assertRequesterContactSiteAccess(auth, found.orgId, body.requesterContactId);
       // W03: technician for an interactive session, api for a key or MCP token.
       const save = async () => {
+        // Contacts precede tickets: deleting a contact updates its linked tickets through the FK.
+        // A failed ticket recheck rolls this resolution back with the enclosing savepoint.
+        const contact = saveRequesterContact ? await saveManualRequesterContact(auth, found.orgId, body) : null;
         if (saveRequesterContact) {
           const locked = await lockTicketForWrite(db, id);
           if (!locked || locked.deletedAt || locked.orgId !== found.orgId || !(await getScopedTicketOr404(auth, id))) {
@@ -867,8 +870,7 @@ ticketsRoutes.patch(
           }
           assertTicketNotMerged(locked);
         }
-        const contact = saveRequesterContact ? await saveManualRequesterContact(auth, found.orgId, body) : null;
-        const ticket = await updateTicketFields(id, { ...body, ...(contact ? { requesterContactId: contact.contactId } : {}) }, actorFrom(c), undefined, {
+        const ticket = await updateTicketFields(id, { ...body, ...(contact ? { submittedBy: null, requesterContactId: contact.contactId } : {}) }, actorFrom(c), undefined, {
           deviceLinkSource: staffRouteDeviceLinkSource(auth),
         });
         if (contact?.outcome === 'created' && contact.contactId) {

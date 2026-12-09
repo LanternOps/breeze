@@ -898,15 +898,15 @@ describe('staff requester contact saves', () => {
     });
     afterEach(() => dbSelectMock.mockReset());
 
-    it('locks and rechecks the ticket before resolving its new contact, then saves atomically', async () => {
+    it('pins the contact before locking and rechecking the ticket, clears the previous login, and saves atomically', async () => {
       const response = await patch();
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ requesterContactLinked: true, data: { requesterContactId: CONTACT_ID } });
-      expect(requesterTicketLockMock.mock.invocationCallOrder[0]).toBeLessThan(contactLinkMock.mock.invocationCallOrder[0]!);
+      expect(contactLinkMock.mock.invocationCallOrder[0]).toBeLessThan(requesterTicketLockMock.mock.invocationCallOrder[0]!);
       expect(dbSelectMock).toHaveBeenCalledTimes(2);
       expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
         TICKET_ID,
-        { submitterName: manual.submitterName, submitterEmail: manual.submitterEmail, requesterContactId: CONTACT_ID },
+        { submittedBy: null, submitterName: manual.submitterName, submitterEmail: manual.submitterEmail, requesterContactId: CONTACT_ID },
         expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'technician' },
       );
       expect(transactionEvents).toEqual(['begin', 'commit']);
@@ -920,18 +920,27 @@ describe('staff requester contact saves', () => {
       { locked: { orgId: ORG_ID, deletedAt: new Date() }, status: 404 },
       { locked: { orgId: CONTACT_ID }, status: 404 },
       { locked: { orgId: ORG_ID, mergedIntoTicketId: CONTACT_ID }, status: 409 },
-    ])('refuses missing, deleted, moved or merged tickets before contact creation: %o', async ({ locked, status }) => {
+    ])('rolls back contact resolution for missing, deleted, moved or merged tickets: %o', async ({ locked, status }) => {
       requesterTicketLockMock.mockResolvedValueOnce(locked);
       expect((await patch()).status).toBe(status);
-      expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(contactLinkMock).toHaveBeenCalledOnce();
       expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
       expect(transactionEvents).toEqual(['begin', 'rollback']);
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
     });
 
     it('rechecks scoped access under the ticket lock', async () => {
       dbSelectMock.mockResolvedValueOnce([{ ...STUB_TICKET, orgId: ORG_ID }]).mockResolvedValueOnce([]);
       expect((await patch()).status).toBe(404);
+      expect(contactLinkMock).toHaveBeenCalledOnce();
+      expect(transactionEvents).toEqual(['begin', 'rollback']);
+    });
+
+    it('does not resolve a contact when the initial ticket access check fails', async () => {
+      dbSelectMock.mockResolvedValueOnce([]);
+      expect((await patch()).status).toBe(404);
       expect(contactLinkMock).not.toHaveBeenCalled();
+      expect(requesterTransactionMock).not.toHaveBeenCalled();
     });
 
     it('rolls back contact creation when the ticket edit is refused', async () => {
