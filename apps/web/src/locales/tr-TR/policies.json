@@ -120,6 +120,7 @@
       "featureHidden": "Bu seçenek bu sunucuda kullanılamıyor.",
       "automationTab": {
         "executeRequired": "Komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar bu ilkenin ulaştığı her cihazda işlem yapar; bu nedenle bunları eklemek veya değiştirmek devices:execute iznini ve MFA'yı gerektirir. Yine de bunları yeniden adlandırabilir, devre dışı bırakabilir veya kaldırabilir, yalnızca bildirim gönderen ya da uyarı oluşturan otomasyonları düzenleyebilirsiniz. Bu değişikliği kaydetmesi için bu izne sahip birinden isteyin.",
+        "revertExecuteRequired": "Üst ilkeye sıfırlamak, üst ilkenin komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını bu ilkenin ulaştığı cihazlara uygular. Bunun için devices:execute izni ve MFA gerekir. Sıfırlamayı yapması için bu izne sahip birinden isteyin.",
         "schedule": "Program",
         "event": "Etkinlik",
         "manual": "Kılavuz",
@@ -1660,6 +1661,7 @@
       "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
       "deactivateImpactChildren": "Buna dayanan politikalar ayarlarını korur: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda üretici güncellemelerini açar. Bunun için devices.execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
+      "activateAutomationExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlarını başlatır. Bunun için devices:execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
       "changeFailed": "Politika durumu değiştirilmedi.",
       "activatedToast": "Politika etkinleştirildi",
       "deactivatedToast": "Politika devre dışı bırakıldı",
@@ -1736,6 +1738,7 @@
       "previewFailed": "Nelerin kopyalanabileceği denetlenemedi. Tekrar deneyin.",
       "invalidParent": "Bu üst politika, seçtiğiniz sahip için kullanılamaz. Başka bir üst politika seçin ya da hiçbirini seçmeyin.",
       "executeRequired": "Bu politika, cihazlara yazılım yükleyen veya dosya taşıyan özellikleri açtığı için kopyalamak devices:execute iznini gerektirir.",
+      "automationExecuteRequired": "Bu politika veya seçtiğiniz üst politika, komut dosyası veya komut çalıştıran ya da yazılım dağıtan otomasyonlar içerdiği için kopyalamak devices:execute iznini ve MFA'yı gerektirir.",
       "mfaRequired": "Bu politikayı kopyalamak için kimliğinizi MFA ile doğrulayın.",
       "copyToOrganization": "Tek bir kuruluşa kopyala",
       "changeWithCopy": "Farklı bir sahip veya üst politika ile kopyala",

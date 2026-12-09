@@ -120,6 +120,7 @@
       "featureHidden": "Diese Option ist auf diesem Server nicht verfügbar.",
       "automationTab": {
         "executeRequired": "Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, wirken auf jedes Gerät, das diese Richtlinie erreicht. Deshalb erfordert das Hinzufügen oder Ändern die Berechtigung devices:execute und MFA. Umbenennen, Deaktivieren oder Entfernen ist weiterhin möglich, ebenso das Bearbeiten von Automatisierungen, die nur benachrichtigen oder Warnungen auslösen. Bitten Sie jemanden mit dieser Berechtigung, die Änderung zu speichern.",
+        "revertExecuteRequired": "Beim Zurücksetzen auf die übergeordnete Richtlinie würden deren Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten dieser Richtlinie laufen. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, das Zurücksetzen vorzunehmen.",
         "schedule": "Zeitplan",
         "event": "Ereignis",
         "manual": "Manuell",
@@ -1660,6 +1661,7 @@
       "deactivateImpactNoneVisible": "Sie richtet sich direkt an keine Geräte, die Sie sehen können.",
       "deactivateImpactChildren": "Richtlinien, die auf ihr basieren, behalten ihre Einstellungen: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Das Aktivieren dieser Richtlinie schaltet Herstellerupdates auf den Geräten ein, für die sie gilt. Dafür sind die Berechtigung devices.execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
+      "activateAutomationExecuteRequired": "Das Aktivieren dieser Richtlinie startet ihre Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten, für die sie gilt. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
       "changeFailed": "Der Richtlinienstatus wurde nicht geändert.",
       "activatedToast": "Richtlinie aktiviert",
       "deactivatedToast": "Richtlinie deaktiviert",
@@ -1736,6 +1738,7 @@
       "previewFailed": "Die Prüfung, was kopiert werden kann, ist fehlgeschlagen. Versuchen Sie es erneut.",
       "invalidParent": "Diese übergeordnete Richtlinie kann für den gewählten Eigentümer nicht verwendet werden. Wählen Sie eine andere übergeordnete Richtlinie oder keine.",
       "executeRequired": "Diese Richtlinie aktiviert Funktionen, die Software installieren oder Dateien auf Geräten verschieben. Zum Kopieren ist daher die Berechtigung devices:execute erforderlich.",
+      "automationExecuteRequired": "Diese Richtlinie oder die gewählte übergeordnete Richtlinie hat Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen. Zum Kopieren sind daher die Berechtigung devices:execute und MFA erforderlich.",
       "mfaRequired": "Bestätigen Sie Ihre Identität mit MFA, um diese Richtlinie zu kopieren.",
       "copyToOrganization": "In eine Organisation kopieren",
       "changeWithCopy": "Mit anderem Eigentümer oder anderer übergeordneter Richtlinie kopieren",

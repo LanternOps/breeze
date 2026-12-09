@@ -120,6 +120,7 @@
       "featureHidden": "This option is not available on this server.",
       "automationTab": {
         "executeRequired": "Automations that run scripts or commands or deploy software act on every device this policy reaches, so adding or changing them needs the devices:execute permission and MFA. You can still rename, disable or remove them, and edit automations that only notify or raise alerts. Ask someone who has that permission to save this change.",
+        "revertExecuteRequired": "Reset to parent would put the parent policy's automations, which run scripts or commands or deploy software, on the devices this policy reaches. That needs the devices:execute permission and MFA. Ask someone who has that permission to reset it.",
         "schedule": "Schedule",
         "event": "Event",
         "manual": "Manual",
@@ -1660,6 +1661,7 @@
       "deactivateImpactNoneVisible": "It targets no devices you can see directly.",
       "deactivateImpactChildren": "Policies based on it keep its settings: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Activating this policy turns on vendor updates on the devices it applies to. That needs the devices.execute permission and MFA. Ask someone who has it to activate this policy.",
+      "activateAutomationExecuteRequired": "Activating this policy starts its automations that run scripts or commands or deploy software on the devices it applies to. That needs the devices:execute permission and MFA. Ask someone who has it to activate this policy.",
       "changeFailed": "The policy state was not changed.",
       "activatedToast": "Policy activated",
       "deactivatedToast": "Policy deactivated",
@@ -1736,6 +1738,7 @@
       "previewFailed": "Could not check what can be copied. Try again.",
       "invalidParent": "That parent cannot be used for the owner you chose. Choose another parent, or none.",
       "executeRequired": "This policy turns on features that install software or move files on devices, so copying it needs the devices:execute permission.",
+      "automationExecuteRequired": "This policy, or the parent you chose, has automations that run scripts or commands or deploy software, so copying it needs the devices:execute permission and MFA.",
       "mfaRequired": "Confirm your identity with MFA to copy this policy.",
       "copyToOrganization": "Copy to one organization",
       "changeWithCopy": "Copy with a different owner or parent",

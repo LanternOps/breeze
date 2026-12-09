@@ -137,6 +137,19 @@ describe('PolicyStateActions (plan W03c F3)', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it('a 403 from the automation gate on activation gets its own copy (#13622)', async () => {
+    fetchMock.mockResolvedValueOnce(
+      res(403, { error: 'This policy has automations that run scripts...', code: 'AUTOMATION_EXECUTE_REQUIRED' }),
+    );
+    const { onChanged } = renderActions();
+    fireEvent.click(screen.getByTestId('config-policy-activate'));
+    const alert = await screen.findByTestId('config-policy-state-error');
+    expect(alert.textContent).toBe(
+      i18n.t('policies:configurationPolicies.policyStateActions.activateAutomationExecuteRequired'),
+    );
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
   it('an inactive policy can be archived, and an archived one restored to inactive', async () => {
     fetchMock.mockResolvedValue(res(200, {}));
     const first = renderActions();

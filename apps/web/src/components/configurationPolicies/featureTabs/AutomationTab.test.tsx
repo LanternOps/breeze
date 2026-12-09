@@ -454,6 +454,32 @@ describe('AutomationTab — save refused for device-acting automations', () => {
     renderTab();
     expect(screen.queryByTestId('automation-execute-required')).toBeNull();
   });
+
+  // #13622: Reset to parent reverts to the parent's automations, so a refused
+  // revert must not say "you can still remove them".
+  it('explains a refused Reset to parent with its own copy', async () => {
+    hookError.error = 'This policy has automations that run scripts...';
+    hookError.errorDetail = { status: 403, code: 'AUTOMATION_EXECUTE_REQUIRED' };
+    removeMock.mockResolvedValue(false);
+    const command = { type: 'execute_command', command: 'whoami', shell: 'powershell' };
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{ id: 'link-1', featureType: 'automation', featurePolicyId: null, inlineSettings: { items: [] } } as any}
+        parentLink={{ id: 'parent-link', featureType: 'automation', featurePolicyId: null, inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions: [command] }] } } as any}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /reset to parent/i }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /reset/i }));
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith('link-1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('automation-execute-required').textContent).toBe(
+        i18n.t('policies:configurationPolicies.featureTabs.automationTab.revertExecuteRequired'),
+      ),
+    );
+  });
 });
 
 // #13623: a freshly added automation carries a Run Script action with no script,
