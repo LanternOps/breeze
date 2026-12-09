@@ -878,11 +878,12 @@ func (r *nativePromptRenderer) draw(p ipc.PromptShow) {
 		return
 	}
 	if p.Presentation == ipc.PromptPresentationListOnly && p.RateLimited && isNoticeShow(p) && !p.State.Terminal() {
-		if at, ok := noticeMustShowBy(p); ok && !r.now().Before(at) {
+		if at, ok := noticeMustShowBy(p); (ok && !r.now().Before(at)) || noticeHasActions(p) {
 			// Inside its last useful minute (a safe-mode reboot warning just
-			// before the reboot): the notice keeps its own delivery rules,
-			// dialog included where a notification would be silenced, so the
-			// limiter never costs the warning (#12828).
+			// before the reboot), or offering an action a notification cannot
+			// carry (the permission notice's Open Settings, #12832): the
+			// notice keeps its own delivery rules, dialog included, so the
+			// limiter never costs the warning or the button (#12828).
 			p.Presentation = ipc.PromptPresentationCard
 		} else {
 			r.deliverRateLimitedNotice(p)
