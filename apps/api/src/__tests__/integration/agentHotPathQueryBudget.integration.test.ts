@@ -52,6 +52,8 @@ const recorder = vi.hoisted(() => ({
   recording: false,
   statements: [] as string[],
   params: [] as unknown[][],
+  // The pooled connection each statement ran on (#13615 connection tripwire).
+  connections: [] as number[],
 }));
 
 vi.mock('postgres', async (importOriginal) => {
@@ -65,10 +67,11 @@ vi.mock('postgres', async (importOriginal) => {
     if (options?.connection?.application_name === 'breeze-api') {
       const instrumented = {
         ...options,
-        debug: (_connection: number, query: string, params?: unknown[]) => {
+        debug: (connection: number, query: string, params?: unknown[]) => {
           if (recorder.recording) {
             recorder.statements.push(query);
             recorder.params.push(params ?? []);
+            recorder.connections.push(connection);
           }
         },
       };
@@ -143,6 +146,7 @@ import {
   configPolicyFeatureLinks,
   configurationPolicies,
   deviceCommands,
+  devices,
   enrollmentKeys,
   m365Connections,
   onedriveDeviceState,
@@ -174,6 +178,12 @@ import { unifiTelemetryRoutes } from '../../routes/agents/unifiTelemetry';
 import { agentRoutes } from '../../routes/agents';
 import { agentAuthMiddleware } from '../../middleware/agentAuth';
 import { createAgentWsHandlers } from '../../routes/agentWs';
+import type { ExtensionManifestV1 } from '@breeze/extension-sdk';
+import { HTTPException } from 'hono/http-exception';
+import { ExtensionContributionRegistry } from '../../extensions/contributionRegistry';
+import { createAgentLookupEnabledRead, createEnabledGate } from '../../extensions/enabledGate';
+import { mountExtensionGateway } from '../../extensions/gateway';
+import { createExtensionStateStore } from '../../extensions/stateStore';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -294,6 +304,7 @@ function summarize(status: number, statements: string[]): Measurement {
 async function measure(run: () => Promise<Response>): Promise<Measurement> {
   recorder.statements = [];
   recorder.params = [];
+  recorder.connections = [];
   recorder.recording = true;
   try {
     const response = await run();
@@ -1559,5 +1570,183 @@ describe('heartbeat hierarchy pass-through (#8053 W1a-1) — behaviour guards, r
     expect(res.status).toBe(200);
     const body = await res.json() as { configUpdate: { event_log_settings?: { max_events_per_cycle: number } } };
     expect(body.configUpdate.event_log_settings?.max_events_per_cycle).toBe(777);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #13615 — an agent request to an extension route (the workspace extension's
+// crawl-config poll) through the REAL gateway, REAL agent auth and the REAL
+// installed_extensions row. The route stays under the request-long org
+// transaction; the enabled read now runs inside agent auth's device lookup
+// transaction instead of a separate one on a second pooled connection.
+// ---------------------------------------------------------------------------
+
+/**
+ * The greatest number of top-level transactions open at the same time, across
+ * the request pool's connections. Each open transaction holds one pooled
+ * connection, so 2 means a second connection was taken while one was held.
+ */
+function maxConcurrentOpenTransactions(): number {
+  const open = new Set<number>();
+  let max = 0;
+  recorder.statements.forEach((statement, i) => {
+    const s = normalizeStatement(statement);
+    const connection = recorder.connections[i]!;
+    if (s === 'begin' || s.startsWith('begin ')) open.add(connection);
+    if (s === 'commit' || s === 'rollback') open.delete(connection);
+    max = Math.max(max, open.size);
+  });
+  return max;
+}
+
+const BUDGET_EXTENSION = 'hotpath-budget-ext';
+
+function budgetExtensionManifest(): ExtensionManifestV1 {
+  return {
+    apiVersion: 'breeze.extensions/v1',
+    name: BUDGET_EXTENSION,
+    version: '1.0.0',
+    routeNamespace: BUDGET_EXTENSION,
+    requires: { breeze: '>=1.0.0', serverSdk: '^1.0.0', capabilities: ['server.routes.v1'] },
+    server: { entry: 'dist/server.js' },
+    migrationsDir: 'migrations',
+    schemaCompatibilityFloor: '1.0.0',
+    jobs: [],
+    aiTools: [],
+    tenancy: { orgCascadeDeleteTables: [], deviceCascadeDeleteTables: [], deviceOrgDenormalizedTables: [] },
+    publicRoutes: [],
+  };
+}
+
+/**
+ * The production gateway wiring (index.ts) in front of a stand-in for
+ * `GET /agent/:agentId/crawl-config` (ee/workspace/src/routes/agent.ts): one
+ * org-scoped read in the held request transaction, then the poll response.
+ * The real route's own reads also run in that held transaction, so they add
+ * statements, not transactions. `withLookupRead: false` is the wiring before
+ * #13615, kept as the control that proves the tripwire discriminates.
+ */
+function extensionAgentApp(withLookupRead: boolean): Hono {
+  const agentRoutesApp = new Hono();
+  agentRoutesApp.get('/crawl-config', async (c) => {
+    const agent = c.get('agent');
+    await db.select({ id: devices.id }).from(devices).where(eq(devices.id, agent.deviceId)).limit(1);
+    return c.json({ enabled: true, pollIntervalSeconds: 300, sources: [] });
+  });
+  const routeApp = new Hono();
+  routeApp.route('/agent/:agentId', agentRoutesApp);
+
+  const registry = new ExtensionContributionRegistry();
+  const session = registry.begin(budgetExtensionManifest());
+  session.registrar.mountRoute(routeApp);
+  registry.activate(session.finish());
+
+  const app = new Hono();
+  mountExtensionGateway(
+    app,
+    registry,
+    createEnabledGate(createExtensionStateStore()),
+    withLookupRead ? createAgentLookupEnabledRead() : undefined,
+  );
+  app.onError((err, c) => (err instanceof HTTPException ? err.getResponse() : c.json({ error: String(err) }, 500)));
+  return app;
+}
+
+function crawlConfigPoll(app: Hono, device: EnrolledDevice, token = device.authToken): Promise<Response> {
+  return Promise.resolve(app.request(`/api/v1/ext/${BUDGET_EXTENSION}/agent/${device.agentId}/crawl-config`, {
+    headers: { authorization: `Bearer ${token}` },
+  }));
+}
+
+describe('extension agent route DB budget (#13615) — real PostgreSQL', () => {
+  const store = createExtensionStateStore();
+
+  beforeEach(async () => {
+    recorder.recording = false;
+    recorder.statements = [];
+    recorder.connections = [];
+    if (process.env.DATABASE_URL) {
+      await store.upsertObserved({ name: BUDGET_EXTENSION });
+      await store.setEnabled(BUDGET_EXTENSION, true);
+    }
+  });
+  afterEach(() => {
+    recorder.recording = false;
+    vi.restoreAllMocks();
+  });
+
+  async function enrolledPair(label: string) {
+    const org = await seedOrg(label);
+    const device = await enrollDevice(org, 'target');
+    const sibling = await enrollDevice(org, 'sibling');
+    return { device, sibling };
+  }
+
+  runDb('crawl-config: 2 transactions (auth lookup + request-long org transaction), never two connections held at once', async () => {
+    const { device, sibling } = await enrolledPair('ext-crawl');
+    const app = extensionAgentApp(true);
+    // Warm the org-wide caches, as for any org with more than one device.
+    expect((await crawlConfigPoll(app, sibling)).status).toBe(200);
+
+    const measured = await measureQuiet(() => crawlConfigPoll(app, device));
+    const maxOpen = maxConcurrentOpenTransactions();
+    console.log('[#13615 budget] crawl-config:', JSON.stringify(measured), 'max concurrent transactions:', maxOpen);
+
+    expect(measured.status).toBe(200);
+    expect(measured.transactions).toBe(2);
+    expect(maxOpen).toBe(1);
+
+    // The enabled read ran inside the device lookup's transaction: same
+    // connection, after the lookup and before that transaction's COMMIT.
+    const normalized = recorder.statements.map(normalizeStatement);
+    const readsOfFlag = normalized.filter((s) => s.includes('from "installed_extensions"'));
+    expect(readsOfFlag, 'the enabled flag was read exactly once').toHaveLength(1);
+    const enabledRead = normalized.findIndex((s) => s.includes('from "installed_extensions"'));
+    const firstBegin = normalized.findIndex((s) => s === 'begin' || s.startsWith('begin '));
+    const firstCommit = normalized.findIndex((s) => s === 'commit');
+    const deviceLookup = normalized.findIndex((s) => s.includes('from "devices" inner join "organizations"'));
+    expect(deviceLookup, 'the device lookup ran').toBeGreaterThan(firstBegin);
+    expect(deviceLookup).toBeLessThan(enabledRead);
+    expect(enabledRead).toBeLessThan(firstCommit);
+    expect(recorder.connections[enabledRead]).toBe(recorder.connections[firstBegin]);
+  });
+
+  runDb('crawl-config: disabling the extension refuses the very next request, at the same cost', async () => {
+    const { device } = await enrolledPair('ext-disable');
+    const app = extensionAgentApp(true);
+    expect((await crawlConfigPoll(app, device)).status).toBe(200);
+
+    await store.setEnabled(BUDGET_EXTENSION, false);
+    const measured = await measureQuiet(() => crawlConfigPoll(app, device));
+    expect(measured.status).toBe(503);
+    expect(measured.transactions).toBe(2);
+    expect(maxConcurrentOpenTransactions()).toBe(1);
+
+    const res = await crawlConfigPoll(app, device);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'extension unavailable' });
+    expect(res.headers.get('Retry-After')).toBe('1800');
+
+    await store.setEnabled(BUDGET_EXTENSION, true);
+    expect((await crawlConfigPoll(app, device)).status).toBe(200);
+  });
+
+  runDb('crawl-config: an unauthenticated caller still gets 401, enabled or disabled', async () => {
+    const { device } = await enrolledPair('ext-unauth');
+    const app = extensionAgentApp(true);
+    expect((await crawlConfigPoll(app, device, 'brz_not_this_device')).status).toBe(401);
+    await store.setEnabled(BUDGET_EXTENSION, false);
+    expect((await crawlConfigPoll(app, device, 'brz_not_this_device_either')).status).toBe(401);
+  });
+
+  runDb('control: the separate enabled read (before #13615) costs 3 transactions and holds two connections at once', async () => {
+    const { device, sibling } = await enrolledPair('ext-control');
+    const app = extensionAgentApp(false);
+    expect((await crawlConfigPoll(app, sibling)).status).toBe(200);
+
+    const measured = await measureQuiet(() => crawlConfigPoll(app, device));
+    expect(measured.status).toBe(200);
+    expect(measured.transactions).toBe(3);
+    expect(maxConcurrentOpenTransactions()).toBe(2);
   });
 });

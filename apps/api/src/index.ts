@@ -378,7 +378,7 @@ import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
 import { mountExtensionGateway } from './extensions/gateway';
 import { createExtensionStateStore } from './extensions/stateStore';
-import { createEnabledGate } from './extensions/enabledGate';
+import { createAgentLookupEnabledRead, createEnabledGate } from './extensions/enabledGate';
 import {
   attributeExtensionError,
   extensionRootsSnapshot,
@@ -1257,12 +1257,14 @@ api.route('/circuits', circuitRoutes);
 // One system-scoped state store, shared by the per-request enabled gate and the
 // built-in extension loader. The gate checks installed_extensions.enabled on
 // EVERY dispatched extension request (no cache) so an admin disabling an
-// extension takes effect fleet-wide on the next request.
+// extension takes effect fleet-wide on the next request. Agent requests read the
+// flag inside agent auth's device lookup transaction instead (#13615).
 const extensionStateStore = createExtensionStateStore();
 mountExtensionGateway(
   app,
   extensionContributionRegistry,
   createEnabledGate(extensionStateStore),
+  createAgentLookupEnabledRead(),
 );
 
 app.route('/api/v1', api);
