@@ -1841,6 +1841,7 @@ describe("agentVersions routes", () => {
     it.each([
       ["pins a release other than the staged build when object storage holds kept copies", "1.1.0", true, "?version=1.0.0"],
       ["leaves the staged build's own URL unpinned", "1.0.0", true, ""],
+      ["leaves the staged build's own URL unpinned when the env spells it with a v", "v1.0.0", true, ""],
       ["stays unpinned without object storage, where no kept copy can exist", "1.1.0", false, ""],
     ])("local mode %s (#13329)", async (_label, stagedVersion, s3, expectedQuery) => {
       const signed = makeSignedReleaseManifest();

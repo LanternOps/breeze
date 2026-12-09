@@ -20,7 +20,7 @@ import { captureException } from "../services/sentry";
 import { ResponseTooLargeError, SsrfBlockedError } from "../services/urlSafety";
 import { getBinaryEdition } from "../services/binaryEdition";
 import { getBinarySource, getGithubReleaseVersion } from "../services/binarySource";
-import { isRetainableReleaseVersion } from "../services/binaryStores";
+import { isRetainableReleaseVersion, isSameRelease } from "../services/binaryStores";
 import { isS3Configured } from "../services/s3Storage";
 import {
   getPromotedComponentVersion,
@@ -570,7 +570,7 @@ function downloadUrlVersionPin(version: string): string | undefined {
   if (version === "unknown") return undefined;
   if (getBinarySource() === "github") return version;
   const staged = getGithubReleaseVersion();
-  return isS3Configured() && isRetainableReleaseVersion(version) && staged !== "latest" && staged !== version
+  return isS3Configured() && isRetainableReleaseVersion(version) && staged !== "latest" && !isSameRelease(staged, version)
     ? version
     : undefined;
 }
@@ -953,7 +953,8 @@ agentVersionRoutes.get(
     //
     // A version pin makes the question moot: the route then resolves that
     // exact row (getRegisteredComponentVersion) rather than the promoted one.
-    // What remains is local mode, where the route streams the single build in
+    // What remains is local mode without a pin (no object storage, or the
+    // staged build itself), where the route streams the single build in
     // the binaries volume — the env-resolved version, which is what this guard
     // has always compared against there.
     let backupVersionIsServableByVersionlessRoute = true;
