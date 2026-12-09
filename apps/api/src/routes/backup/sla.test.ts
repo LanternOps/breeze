@@ -538,6 +538,88 @@ describe('sla routes', () => {
     }));
   });
 
+  describe('SLA dashboard config counts follow the viewer sites (#13643)', () => {
+    // mixed: in-site compliant device + out-of-site breached device.
+    // outside: out-of-site device, out-of-site group, org-wide group and a
+    // group id with no row (the last two fail closed), breached.
+    // inGroup: an in-site group only, never evaluated.
+    // empty: targets nothing at all, so it stays visible as unscoped.
+    const configs = () => [
+      cfg('mixed', [DEVICE_ID, OTHER_DEVICE_ID]),
+      cfg('outside', [OTHER_DEVICE_ID], [OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID, UNKNOWN_GROUP_ID]),
+      cfg('inGroup', [], [GROUP_ID], null),
+      cfg('empty', [], []),
+    ];
+    const groups = [
+      { id: GROUP_ID, siteId: SITE_A },
+      { id: OTHER_SITE_GROUP_ID, siteId: SITE_B },
+      { id: ORG_WIDE_GROUP_ID, siteId: null },
+    ];
+
+    it('counts only configs with an in-site target, judged on in-site devices', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock
+        .mockReturnValueOnce(chainMock([
+          { id: DEVICE_ID, siteId: SITE_A },
+          { id: OTHER_DEVICE_ID, siteId: SITE_B },
+        ]))
+        .mockReturnValueOnce(chainMock(configs()))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ avgRpo: 15, avgRto: 45 }]))
+        // Breach rows are site-filtered in SQL: the out-of-site breaches are gone.
+        .mockReturnValueOnce(chainMock([]))
+        .mockReturnValueOnce(chainMock(groups));
+
+      const res = await app.request('/backup/sla/dashboard', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({
+        activeConfigs: 3, measuredConfigs: 1, unscopedConfigs: 1, unevaluatedConfigs: 1,
+        compliantConfigs: 1, compliancePercent: 100,
+      });
+    });
+
+    it('keeps the not-measured state when no in-site config has been evaluated', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock
+        .mockReturnValueOnce(chainMock([
+          { id: DEVICE_ID, siteId: SITE_A },
+          { id: OTHER_DEVICE_ID, siteId: SITE_B },
+        ]))
+        .mockReturnValueOnce(chainMock([cfg('outside', [OTHER_DEVICE_ID]), cfg('inGroup', [], [GROUP_ID], null)]))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ avgRpo: 15, avgRto: 45 }]))
+        .mockReturnValueOnce(chainMock([]))
+        .mockReturnValueOnce(chainMock(groups));
+
+      const res = await app.request('/backup/sla/dashboard', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect((await res.json()).data).toMatchObject({
+        activeConfigs: 1, measuredConfigs: 0, unevaluatedConfigs: 1,
+        compliancePercent: null, avgRpoMinutes: null, avgRtoMinutes: null,
+      });
+    });
+
+    it('counts every config org-wide for an unrestricted reader on the same data', async () => {
+      selectMock
+        .mockReturnValueOnce(chainMock(configs()))
+        .mockReturnValueOnce(chainMock([{ count: 2 }]))
+        .mockReturnValueOnce(chainMock([{ count: 2 }]))
+        .mockReturnValueOnce(chainMock([{ avgRpo: 15, avgRto: 45 }]))
+        .mockReturnValueOnce(chainMock([{ slaConfigId: 'mixed' }, { slaConfigId: 'outside' }]));
+
+      const res = await app.request('/backup/sla/dashboard', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect((await res.json()).data).toMatchObject({
+        activeConfigs: 4, measuredConfigs: 2, unscopedConfigs: 1, unevaluatedConfigs: 1,
+        compliantConfigs: 0, compliancePercent: 0,
+      });
+      expect(selectMock).toHaveBeenCalledTimes(5);
+    });
+  });
+
   it('fails the SLA dashboard closed for an empty site ceiling', async () => {
     permissionsState = { allowedSiteIds: [] };
 
