@@ -1566,7 +1566,7 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
     // expansion, patch scheduling and automation scheduling.
     const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds(targets.groupIds, { members: { scope: 'group' } });
     if (refusedGroups.length > 0 && options.auditRefusedGroups !== false) {
-      auditRefusedExecutionGroups(policy.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups);
+      auditRefusedExecutionGroups(policy.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: policy.partnerId });
     }
     if (allowedGroupIds.length === 0) {
       return [];

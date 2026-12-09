@@ -79,6 +79,25 @@ describe('policyEvaluationService — device_group compliance/remediation target
         'org-1',
         'policy_evaluation.execution_target_refused_agent_reported_fields',
         [{ id: 'grp-1', refusedFields: ['hostname'] }],
+        { partnerId: null },
+      );
+    });
+
+    it('attributes the refusal audit of a partner-wide policy to its partner (#13521)', async () => {
+      mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({
+        allowedGroupIds: [],
+        refusedGroups: [{ id: 'grp-1', refusedFields: ['hostname'] }],
+      });
+      vi.mocked(db.select).mockReturnValue(selectChain([{ id: 'org-1' }]) as any);
+      const policy: any = { orgId: null, partnerId: 'partner-p', targets: { groupIds: ['grp-1'] } };
+
+      await __resolveTargetDevices(policy);
+
+      expect(mockAuditRefusedExecutionGroups).toHaveBeenCalledWith(
+        null,
+        'policy_evaluation.execution_target_refused_agent_reported_fields',
+        [{ id: 'grp-1', refusedFields: ['hostname'] }],
+        { partnerId: 'partner-p' },
       );
     });
   });
