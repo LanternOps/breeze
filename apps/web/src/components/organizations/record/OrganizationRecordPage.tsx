@@ -172,7 +172,8 @@ export default function OrganizationRecordPage({ orgId }: { orgId: string }) {
 
   // #9954: the header's primary contact (and the overview's contact count) come
   // from the summary, read once on load. A write on the Contacts tab re-reads
-  // just the summary — not the record, which would flash the loading state. A
+  // just the summary — not the record, which would flash the loading state —
+  // and so does a site write on the Sites tab (#12294). A
   // failed refresh keeps the last good summary rather than replacing a correct
   // header with the overview's error panel.
   const refreshSummary = useCallback(async () => {
@@ -180,7 +181,7 @@ export default function OrganizationRecordPage({ orgId }: { orgId: string }) {
     if (nextSummary === undefined) return;
     if (nextSummary === null) {
       console.error(
-        `[OrganizationRecordPage] summary refresh after a contact change failed for org ${orgId}; the header keeps the last summary until reload`,
+        `[OrganizationRecordPage] summary refresh after a contact or site change failed for org ${orgId}; the header keeps the last summary until reload`,
       );
       return;
     }
@@ -472,7 +473,7 @@ export default function OrganizationRecordPage({ orgId }: { orgId: string }) {
       {effectiveTab === 'contacts' && (
         <ContactsCard orgId={orgId} onContactsChanged={() => void refreshSummary()} />
       )}
-      {effectiveTab === 'sites' && <OrgSitesTab orgId={orgId} orgName={loadedOrg.name} />}
+      {effectiveTab === 'sites' && <OrgSitesTab orgId={orgId} orgName={loadedOrg.name} onSitesChanged={() => void refreshSummary()} />}
       {effectiveTab === 'devices' && <OrgDevicesTab orgId={orgId} orgName={loadedOrg.name} orgFetch={orgFetch} />}
       {effectiveTab === 'activity' && <OrgActivityTab orgId={orgId} />}
       {effectiveTab === 'tickets' && <OrgTicketsTab orgId={orgId} orgFetch={orgFetch} />}
