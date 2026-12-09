@@ -1229,7 +1229,7 @@ export async function resolveDeviceIdsForAssignment(
       // update-ring expansion and patch scheduling.
       const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([assignmentTargetId], { members: { scope: 'group', scan } });
       if (refusedGroups.length > 0) {
-        auditRefusedExecutionGroups(policyOrgId, 'automation_schedule.execution_target_refused_agent_reported_fields', refusedGroups);
+        auditRefusedExecutionGroups(policyOrgId, 'automation_schedule.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: policyPartnerId });
       }
       if (allowedGroupIds.length === 0) {
         return [];

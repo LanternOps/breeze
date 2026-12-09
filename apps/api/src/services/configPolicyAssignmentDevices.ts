@@ -188,7 +188,7 @@ async function selectCandidates(
       const { refusedGroups } = judge ? await resolveExecutionSafeGroupIds([targetId], { members: { scope: 'group', scan: options.scan } }) : { refusedGroups: [] };
       if (refusedGroups.length > 0) {
         if (options.auditAction !== null) {
-          auditRefusedExecutionGroups(scope.policyOrgId, options.auditAction, refusedGroups);
+          auditRefusedExecutionGroups(scope.policyOrgId, options.auditAction, refusedGroups, { partnerId: scope.policyPartnerId });
         }
         if (options.refusedGroups === 'exclude') return { rows: [], refusedGroups };
       }

@@ -199,7 +199,7 @@ describe('a parked device receives nothing (real Postgres)', () => {
 
   describe('fan-out selectors select the control and never the parked device', () => {
     it('policy assignment-target resolution', async () => {
-      const ids = await withSystemDbAccessContext(() => __resolveDevicesForAssignmentTarget('partner', f.partnerId));
+      const ids = await withSystemDbAccessContext(() => __resolveDevicesForAssignmentTarget('partner', f.partnerId, { orgId: null, partnerId: f.partnerId }));
       expect(ids).toContain(f.control);
       expect(ids).not.toContain(f.parked);
     });

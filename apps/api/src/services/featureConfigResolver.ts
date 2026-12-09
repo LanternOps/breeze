@@ -2256,6 +2256,8 @@ export interface ComplianceRuleWithTarget {
   assignmentTargetId: string;
   policyId: string;
   policyName: string;
+  policyOrgId: string | null;
+  policyPartnerId: string | null;
 }
 
 /**
@@ -2270,6 +2272,8 @@ export async function scanDueComplianceChecks(): Promise<ComplianceRuleWithTarge
       assignmentTargetId: configPolicyAssignments.targetId,
       policyId: configurationPolicies.id,
       policyName: configurationPolicies.name,
+      policyOrgId: configurationPolicies.orgId,
+      policyPartnerId: configurationPolicies.partnerId,
     })
     .from(configPolicyComplianceRules)
     .innerJoin(
