@@ -376,9 +376,8 @@ import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorag
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
-import { mountExtensionGateway } from './extensions/gateway';
 import { createExtensionStateStore } from './extensions/stateStore';
-import { createAgentLookupEnabledRead, createEnabledGate } from './extensions/enabledGate';
+import { mountExtensionGatewayWithEnabledGate } from './extensions/enabledGate';
 import {
   attributeExtensionError,
   extensionRootsSnapshot,
@@ -1260,12 +1259,7 @@ api.route('/circuits', circuitRoutes);
 // extension takes effect fleet-wide on the next request. Agent requests read the
 // flag inside agent auth's device lookup transaction instead (#13615).
 const extensionStateStore = createExtensionStateStore();
-mountExtensionGateway(
-  app,
-  extensionContributionRegistry,
-  createEnabledGate(extensionStateStore),
-  createAgentLookupEnabledRead(),
-);
+mountExtensionGatewayWithEnabledGate(app, extensionContributionRegistry, extensionStateStore);
 
 app.route('/api/v1', api);
 

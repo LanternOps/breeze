@@ -181,7 +181,7 @@ import { createAgentWsHandlers } from '../../routes/agentWs';
 import type { ExtensionManifestV1 } from '@breeze/extension-sdk';
 import { HTTPException } from 'hono/http-exception';
 import { ExtensionContributionRegistry } from '../../extensions/contributionRegistry';
-import { createAgentLookupEnabledRead, createEnabledGate } from '../../extensions/enabledGate';
+import { createEnabledGate, mountExtensionGatewayWithEnabledGate } from '../../extensions/enabledGate';
 import { mountExtensionGateway } from '../../extensions/gateway';
 import { createExtensionStateStore } from '../../extensions/stateStore';
 
@@ -1619,14 +1619,18 @@ function budgetExtensionManifest(): ExtensionManifestV1 {
 }
 
 /**
- * The production gateway wiring (index.ts) in front of a stand-in for
+ * The gateway in front of a stand-in for
  * `GET /agent/:agentId/crawl-config` (ee/workspace/src/routes/agent.ts): one
  * org-scoped read in the held request transaction, then the poll response.
  * The real route's own reads also run in that held transaction, so they add
- * statements, not transactions. `withLookupRead: false` is the wiring before
- * #13615, kept as the control that proves the tripwire discriminates.
+ * statements, not transactions. Wirings:
+ *  - 'production': mountExtensionGatewayWithEnabledGate, exactly what index.ts mounts;
+ *  - 'separate-read': the wiring before #13615, the control that proves the tripwire fires;
+ *  - a function: a custom lookup read (the real-SQL-failure case).
  */
-function extensionAgentApp(withLookupRead: boolean): Hono {
+function extensionAgentApp(
+  wiring: 'production' | 'separate-read' | ((name: string) => Promise<boolean>),
+): Hono {
   const agentRoutesApp = new Hono();
   agentRoutesApp.get('/crawl-config', async (c) => {
     const agent = c.get('agent');
@@ -1642,12 +1646,16 @@ function extensionAgentApp(withLookupRead: boolean): Hono {
   registry.activate(session.finish());
 
   const app = new Hono();
-  mountExtensionGateway(
-    app,
-    registry,
-    createEnabledGate(createExtensionStateStore()),
-    withLookupRead ? createAgentLookupEnabledRead() : undefined,
-  );
+  if (wiring === 'production') {
+    mountExtensionGatewayWithEnabledGate(app, registry, createExtensionStateStore());
+  } else {
+    mountExtensionGateway(
+      app,
+      registry,
+      createEnabledGate(createExtensionStateStore()),
+      wiring === 'separate-read' ? undefined : wiring,
+    );
+  }
   app.onError((err, c) => (err instanceof HTTPException ? err.getResponse() : c.json({ error: String(err) }, 500)));
   return app;
 }
@@ -1684,7 +1692,7 @@ describe('extension agent route DB budget (#13615) — real PostgreSQL', () => {
 
   runDb('crawl-config: 2 transactions (auth lookup + request-long org transaction), never two connections held at once', async () => {
     const { device, sibling } = await enrolledPair('ext-crawl');
-    const app = extensionAgentApp(true);
+    const app = extensionAgentApp('production');
     // Warm the org-wide caches, as for any org with more than one device.
     expect((await crawlConfigPoll(app, sibling)).status).toBe(200);
 
@@ -1713,7 +1721,7 @@ describe('extension agent route DB budget (#13615) — real PostgreSQL', () => {
 
   runDb('crawl-config: disabling the extension refuses the very next request, at the same cost', async () => {
     const { device } = await enrolledPair('ext-disable');
-    const app = extensionAgentApp(true);
+    const app = extensionAgentApp('production');
     expect((await crawlConfigPoll(app, device)).status).toBe(200);
 
     await store.setEnabled(BUDGET_EXTENSION, false);
@@ -1733,15 +1741,35 @@ describe('extension agent route DB budget (#13615) — real PostgreSQL', () => {
 
   runDb('crawl-config: an unauthenticated caller still gets 401, enabled or disabled', async () => {
     const { device } = await enrolledPair('ext-unauth');
-    const app = extensionAgentApp(true);
+    const app = extensionAgentApp('production');
     expect((await crawlConfigPoll(app, device, 'brz_not_this_device')).status).toBe(401);
     await store.setEnabled(BUDGET_EXTENSION, false);
     expect((await crawlConfigPoll(app, device, 'brz_not_this_device_either')).status).toBe(401);
   });
 
+  runDb('a real SQL failure in the lookup read stays in its savepoint: authenticated agent 500, wrong token 401, the lookup still commits', async () => {
+    const { device } = await enrolledPair('ext-read-fails');
+    const app = extensionAgentApp(async () => {
+      await db.execute(sql`SELECT 1 / 0`); // division_by_zero, a real statement failure
+      return true;
+    });
+
+    const measured = await measureQuiet(() => crawlConfigPoll(app, device));
+    // Fails the same way a throwing separate read did: after auth, never admitted.
+    expect(measured.status).toBe(500);
+    const normalized = recorder.statements.map(normalizeStatement);
+    expect(normalized.some((s) => s.startsWith('rollback to '))).toBe(true);
+    // The lookup transaction survived the failed read and committed.
+    const firstBegin = normalized.findIndex((s) => s === 'begin' || s.startsWith('begin '));
+    const firstEnd = normalized.findIndex((s, i) => i > firstBegin && (s === 'commit' || s === 'rollback'));
+    expect(normalized[firstEnd]).toBe('commit');
+
+    expect((await crawlConfigPoll(app, device, 'brz_not_this_device')).status).toBe(401);
+  });
+
   runDb('control: the separate enabled read (before #13615) costs 3 transactions and holds two connections at once', async () => {
     const { device, sibling } = await enrolledPair('ext-control');
-    const app = extensionAgentApp(false);
+    const app = extensionAgentApp('separate-read');
     expect((await crawlConfigPoll(app, sibling)).status).toBe(200);
 
     const measured = await measureQuiet(() => crawlConfigPoll(app, device));

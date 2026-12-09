@@ -145,8 +145,10 @@ export type AgentCredentialRole = 'agent' | 'watchdog';
  * lookup transaction, and stores the outcome on `agentAuthLookupReadOutcome`.
  * A failed read is captured (the catch sits outside the savepoint, so the
  * lookup itself still commits) and is the caller's to act on after
- * authentication passes; it never changes what authentication answers. Core
- * agent routes supply no read and pay nothing.
+ * authentication passes; it never changes what authentication answers. It
+ * runs before the token is checked, so a caller that names an existing agent
+ * ID with a wrong token also pays the savepoint and the read. Core agent
+ * routes supply no read and pay nothing.
  */
 export type AgentAuthLookupRead = () => Promise<unknown>;
 

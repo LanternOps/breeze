@@ -12,6 +12,9 @@
  * double-wrap. One store instance is created and closed over — never one per
  * request.
  */
+import type { Hono } from 'hono';
+import type { ExtensionContributionRegistry } from './contributionRegistry';
+import { mountExtensionGateway } from './gateway';
 import {
   createExtensionStateStore,
   readEnabledInHeldSystemContext,
@@ -41,4 +44,18 @@ export function createEnabledGate(
  */
 export function createAgentLookupEnabledRead(): (name: string) => Promise<boolean> {
   return (name: string) => readEnabledInHeldSystemContext(name);
+}
+
+/**
+ * The production gateway wiring (index.ts): user requests read the enabled
+ * flag through `store`; agent requests read it inside agent auth's device
+ * lookup transaction (#13615). One helper so the DB budget integration test
+ * measures exactly this wiring.
+ */
+export function mountExtensionGatewayWithEnabledGate(
+  app: Hono,
+  registry: ExtensionContributionRegistry,
+  store: EnabledGateStore,
+): void {
+  mountExtensionGateway(app, registry, createEnabledGate(store), createAgentLookupEnabledRead());
 }
