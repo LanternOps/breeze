@@ -500,12 +500,18 @@ describe('featuresStore partner previews', () => {
       let done = false;
       const waiting = waitForPartnerPreviews().then(() => { done = true; });
 
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       await vi.advanceTimersByTimeAsync(PARTNER_PREVIEWS_SIGN_IN_WAIT_MS - 1);
       expect(done).toBe(false);
+      expect(warnSpy).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await waiting;
       expect(done).toBe(true);
       expect(hintCookie()).toBeUndefined();
+      // A timed-out wait says so: otherwise "404 once after sign-in" looks the same as "not granted".
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0]![0])).toMatch(/still pending after 1500ms/);
+      warnSpy.mockRestore();
 
       answer.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' }] }));
       await useFeaturesStore.getState().loadPartnerPreviews();
@@ -519,6 +525,22 @@ describe('featuresStore partner previews', () => {
       fetchMock.mockImplementationOnce(async () => { throw new Error('network'); });
       await expect(waitForPartnerPreviews()).resolves.toBeUndefined();
       expect(hintCookie()).toBeUndefined();
+    });
+
+    it('resolves, without waiting out the limit, even if the read itself rejects', async () => {
+      vi.useFakeTimers();
+      const original = useFeaturesStore.getState().loadPartnerPreviews;
+      useFeaturesStore.setState({ loadPartnerPreviews: () => Promise.reject(new Error('boom')) });
+      try {
+        let done = false;
+        const waiting = waitForPartnerPreviews().then(() => { done = true; });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(done).toBe(true);
+        await waiting;
+        expect(errSpy).toHaveBeenCalledWith(expect.stringMatching(/before redirect/), 'boom');
+      } finally {
+        useFeaturesStore.setState({ loadPartnerPreviews: original });
+      }
     });
 
     it('resolves at once with no request while signed out', async () => {

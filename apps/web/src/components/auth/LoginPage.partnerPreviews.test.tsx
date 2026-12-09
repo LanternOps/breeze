@@ -1,7 +1,7 @@
 // A sign-in that redirects to a requested page waits (briefly) for the partner's preview features
 // (#13604 W06), so the preview hint cookie is in place when the web server renders that page.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const login = vi.fn();
 
@@ -44,9 +44,10 @@ beforeEach(() => {
 });
 
 import LoginPage from './LoginPage';
-import { apiLogin, apiVerifyMFA } from '../../stores/auth';
-import { waitForPartnerPreviews } from '../../stores/featuresStore';
+import { apiLogin, apiVerifyMFA, fetchWithAuth } from '../../stores/auth';
+import { PARTNER_PREVIEWS_SIGN_IN_WAIT_MS, waitForPartnerPreviews } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '../../lib/partnerPreviewsCache';
 
 const waitMock = vi.mocked(waitForPartnerPreviews);
 
@@ -128,5 +129,67 @@ describe('LoginPage waits for the partner preview features before a requested-pa
     expect(navigateTo).not.toHaveBeenCalled();
     await act(async () => read.resolve());
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices/compare'));
+  });
+});
+
+// The real wait, end to end from the sign-in page: whatever LoginPage awaits must stay bounded.
+describe('LoginPage redirect wait is bounded (real waitForPartnerPreviews)', () => {
+  const previewReads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => url === '/config/preview-features');
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.mocked(navigateTo).mockResolvedValue('soft');
+    const actual = await vi.importActual<typeof import('../../stores/featuresStore')>('../../stores/featuresStore');
+    waitMock.mockImplementation((...args) => actual.waitForPartnerPreviews(...args));
+    // As the real auth store does: a sign-in starts a new identity and marks it signed in.
+    login.mockImplementation(() => {
+      resetPartnerPreviewsCache();
+      setPartnerPreviewsSignedIn(true);
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    setPartnerPreviewsSignedIn(false);
+    login.mockReset();
+    waitMock.mockReset();
+  });
+
+  it('a read that never answers holds the redirect for the limit, then navigates', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetchWithAuth).mockImplementation((url) =>
+      url === '/config/preview-features' ? new Promise<Response>(() => {}) : Promise.resolve(new Response('{}')),
+    );
+    vi.mocked(apiLogin).mockResolvedValueOnce(success);
+    render(<LoginPage next="/devices/compare" />);
+    await waitFor(() => screen.getByLabelText(/email/i));
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'jane@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Sup3rSecure!' } });
+
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('login-submit'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(previewReads()).toHaveLength(1);
+    expect(navigateTo).not.toHaveBeenCalled();
+
+    await act(() => vi.advanceTimersByTimeAsync(PARTNER_PREVIEWS_SIGN_IN_WAIT_MS - 1));
+    expect(navigateTo).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(navigateTo).toHaveBeenCalledWith('/devices/compare');
+    warnSpy.mockRestore();
+  });
+
+  it('a read that fails navigates at once', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(fetchWithAuth).mockImplementation((url) =>
+      url === '/config/preview-features' ? Promise.reject(new Error('network')) : Promise.resolve(new Response('{}')),
+    );
+    vi.mocked(apiLogin).mockResolvedValueOnce(success);
+    render(<LoginPage next="/devices/compare" />);
+    await fillAndSubmit();
+
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices/compare'));
+    expect(previewReads()).toHaveLength(1);
+    errSpy.mockRestore();
   });
 });

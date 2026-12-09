@@ -1,4 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['device_compare', 'asset_circuits'] as const),
+  };
+});
+
+import { PREVIEW_HINT_COOKIE, clearPreviewHintCookie, writePreviewHintCookie } from './previewHintCookie';
 import {
   partnerPreviewsCache,
   resetPartnerPreviewsCache,
@@ -71,5 +81,29 @@ describe('partnerPreviewsCache', () => {
     expect(partnerPreviewsCache.generation).toBe(before + 1);
     expect(listener).toHaveBeenCalledTimes(2);
     off();
+  });
+
+  // The hint cookie lives 30 days, so it must go on every identity change even on a page that
+  // never loads the features store (accept invite, verify email, SSO connect sign in there).
+  describe('the preview hint cookie', () => {
+    afterEach(() => {
+      clearPreviewHintCookie();
+    });
+
+    it('a reset clears it, with no other module listening', () => {
+      writePreviewHintCookie(['device_compare']);
+      expect(document.cookie).toContain(`${PREVIEW_HINT_COOKIE}=`);
+      resetPartnerPreviewsCache();
+      expect(document.cookie).not.toContain(`${PREVIEW_HINT_COOKIE}=`);
+    });
+
+    it('signing out clears it; signing in does not', () => {
+      setPartnerPreviewsSignedIn(false);
+      writePreviewHintCookie(['device_compare']);
+      setPartnerPreviewsSignedIn(true);
+      expect(document.cookie).toContain(`${PREVIEW_HINT_COOKIE}=device_compare`);
+      setPartnerPreviewsSignedIn(false);
+      expect(document.cookie).not.toContain(`${PREVIEW_HINT_COOKIE}=`);
+    });
   });
 });

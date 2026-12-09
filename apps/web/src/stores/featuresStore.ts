@@ -8,7 +8,7 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from './auth';
 import { partnerPreviewsCache, subscribePartnerPreviewsCache } from '../lib/partnerPreviewsCache';
-import { clearPreviewHintCookie, writePreviewHintCookie } from '../lib/previewHintCookie';
+import { writePreviewHintCookie } from '../lib/previewHintCookie';
 
 export interface Features {
   billing: boolean;
@@ -259,7 +259,7 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     }
     seenGeneration = generation;
     partnerInflight = null;
-    clearPreviewHintCookie();
+    // The preview hint cookie was already cleared by lib/partnerPreviewsCache before this ran.
     set((state) => ({
       partnerPreviewsGeneration: generation,
       partnerPreviews: [],
@@ -316,12 +316,23 @@ export const PARTNER_PREVIEWS_SIGN_IN_WAIT_MS = 1500;
  */
 export function waitForPartnerPreviews(limitMs = PARTNER_PREVIEWS_SIGN_IN_WAIT_MS): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, limitMs); });
-  const read = useFeaturesStore.getState().loadPartnerPreviews().catch((err: unknown) => {
-    // readPartnerPreviews catches its own failures; this only keeps the redirect going.
-    console.error('[features] partner previews read failed before redirect:', err instanceof Error ? err.message : err);
-  });
-  return Promise.race([read, limit]).finally(() => clearTimeout(timer));
+  const limit = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), limitMs); });
+  const read = useFeaturesStore.getState().loadPartnerPreviews().then(
+    () => 'settled' as const,
+    (err: unknown) => {
+      // readPartnerPreviews catches its own failures; this only keeps the redirect going.
+      console.error('[features] partner previews read failed before redirect:', err instanceof Error ? err.message : err);
+      return 'settled' as const;
+    },
+  );
+  return Promise.race([read, limit])
+    .then((outcome) => {
+      // Without this, a page that answers "page not found" once after sign-in looks like "not granted".
+      if (outcome === 'timeout') {
+        console.warn(`[features] partner previews read still pending after ${limitMs}ms; redirecting without the preview hint`);
+      }
+    })
+    .finally(() => clearTimeout(timer));
 }
 
 /**

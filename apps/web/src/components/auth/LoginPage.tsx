@@ -215,11 +215,11 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     login(user, tokens);
     fetchAndApplyPreferences();
     const destination = postLoginDestination(requiresSetup, safeNext);
-    // #13604: the web server serves a partner's preview page only when the preview hint cookie
-    // lists it, and that cookie is written by the partner previews read. Going to the requested
-    // page, give the read a moment (bounded, never fails) so the page does not answer 404 once.
-    if (safeNext !== '/' && destination === safeNext) await waitForPartnerPreviews();
     try {
+      // #13604: the web server serves a partner's preview page only when the preview hint cookie
+      // lists it, and that cookie is written by the partner previews read. Going to the requested
+      // page, give the read a moment (bounded, never rejects) so the page does not answer 404 once.
+      if (safeNext !== '/' && destination === safeNext) await waitForPartnerPreviews();
       await navigateTo(destination);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t('login.completeSignInFailed', { defaultValue: 'Unable to complete sign in' }));
