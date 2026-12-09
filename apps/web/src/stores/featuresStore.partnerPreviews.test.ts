@@ -19,8 +19,14 @@ vi.mock('@breeze/shared', async (importOriginal) => {
   };
 });
 
+import { act, renderHook } from '@testing-library/react';
 import { fetchWithAuth, useAuthStore } from './auth';
-import { useFeaturesStore } from './featuresStore';
+import {
+  PARTNER_PREVIEWS_SIGN_IN_WAIT_MS,
+  useFeaturesStore,
+  usePartnerPreviewsForSession,
+  waitForPartnerPreviews,
+} from './featuresStore';
 import { partnerPreviewsCache, resetPartnerPreviewsCache } from '../lib/partnerPreviewsCache';
 import { PREVIEW_HINT_COOKIE, clearPreviewHintCookie, writePreviewHintCookie } from '../lib/previewHintCookie';
 
@@ -210,51 +216,69 @@ describe('featuresStore partner previews', () => {
 
   it("sign out then sign in as another partner in the same document drops the first partner's previews before the second read answers", async () => {
     await loadServerList(['c2c_backup']);
+    // The signed-in shell is mounted for the whole document, as DashboardLayout's AuthOverlay is:
+    // it starts each identity's read, and the page-level loads below join that same request.
+    renderHook(() => usePartnerPreviewsForSession(true));
 
     // Partner A is signed in and its previews are on.
-    signIn(userA);
     fetchMock.mockImplementationOnce(async () =>
       res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
     );
-    await useFeaturesStore.getState().loadPartnerPreviews();
+    act(() => signIn(userA));
+    expect(previewCalls()).toHaveLength(1);
+    await act(() => useFeaturesStore.getState().loadPartnerPreviews());
     expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'asset_circuits']);
+    expect(hintCookie()).toBe('asset_circuits');
 
     // A second read for A is still in flight when A signs out.
-    resetPartnerPreviewsCache();
     const lateA = deferred<Response>();
     fetchMock.mockImplementationOnce(() => lateA.promise);
-    signIn(userA);
+    act(() => resetPartnerPreviewsCache());
+    expect(previewCalls()).toHaveLength(2);
     const pendingA = useFeaturesStore.getState().loadPartnerPreviews();
 
-    useAuthStore.getState().logout();
+    act(() => useAuthStore.getState().logout());
     expect(useFeaturesStore.getState().partnerPreviews).toEqual([]);
     expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup']);
+    expect(hintCookie()).toBeUndefined();
+    // Signed out: the shell starts no read.
+    expect(previewCalls()).toHaveLength(2);
 
     // B signs in on the same document; B's read has not answered yet.
-    signIn(userB);
     const answerB = deferred<Response>();
     fetchMock.mockImplementationOnce(() => answerB.promise);
+    act(() => signIn(userB));
+    expect(previewCalls()).toHaveLength(3);
     const pendingB = useFeaturesStore.getState().loadPartnerPreviews();
+    expect(previewCalls()).toHaveLength(3);
 
     let state = useFeaturesStore.getState();
     expect(state.partnerPreviews).toEqual([]);
     expect(state.partnerPreviewsSettled).toBe(false);
     expect(state.previewFeatures).toEqual(['c2c_backup']);
+    expect(hintCookie()).toBeUndefined();
 
     // A's late answer lands while B is signed in: it is dropped.
-    lateA.resolve(res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }));
-    await pendingA;
+    await act(async () => {
+      lateA.resolve(res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }));
+      await pendingA;
+    });
     state = useFeaturesStore.getState();
     expect(state.partnerPreviews).toEqual([]);
     expect(state.partnerPreviewsSettled).toBe(false);
     expect(state.previewFeatures).toEqual(['c2c_backup']);
+    expect(hintCookie()).toBeUndefined();
 
     // B's own answer is what shows.
-    answerB.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' }] }));
-    await pendingB;
+    await act(async () => {
+      answerB.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' }] }));
+      await pendingB;
+    });
     state = useFeaturesStore.getState();
     expect(state.partnerPreviews).toEqual([{ key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' }]);
     expect(state.previewFeatures).toEqual(['c2c_backup', 'device_compare']);
+    expect(hintCookie()).toBe('device_compare');
+    expect(previewCalls()).toHaveLength(3);
   });
 
   it('a sign-in as another user without a sign-out also drops the first partner\'s previews', async () => {
@@ -367,6 +391,139 @@ describe('featuresStore partner previews', () => {
       answer.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' }] }));
       await pending;
       expect(hintCookie()).toBeUndefined();
+    });
+  });
+
+  describe('the signed-in shell read (usePartnerPreviewsForSession)', () => {
+    const grantCompare = () =>
+      res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' }] });
+
+    it('writes the hint on a first page that asks for no partner-previewable key', async () => {
+      fetchMock.mockImplementationOnce(async () => grantCompare());
+      signIn(userA);
+      // The dashboard: no page component asks for device_compare, only the shell is mounted.
+      renderHook(() => usePartnerPreviewsForSession(true));
+      await act(async () => {});
+      expect(previewCalls()).toHaveLength(1);
+      expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+      expect(hintCookie()).toBe('device_compare');
+    });
+
+    it('never reads while signed out', async () => {
+      renderHook(() => usePartnerPreviewsForSession(true));
+      await act(async () => {});
+      expect(previewCalls()).toHaveLength(0);
+      expect(hintCookie()).toBeUndefined();
+    });
+
+    it('waits until the session is ready (access token in hand), then reads once', async () => {
+      fetchMock.mockImplementationOnce(async () => grantCompare());
+      signIn(userA);
+      const shell = renderHook(({ ready }) => usePartnerPreviewsForSession(ready), { initialProps: { ready: false } });
+      await act(async () => {});
+      expect(previewCalls()).toHaveLength(0);
+
+      shell.rerender({ ready: true });
+      await act(async () => {});
+      expect(previewCalls()).toHaveLength(1);
+      shell.rerender({ ready: true });
+      await act(async () => {});
+      expect(previewCalls()).toHaveLength(1);
+    });
+
+    it('makes no extra request when the store already holds the answer for this identity', async () => {
+      fetchMock.mockImplementationOnce(async () => grantCompare());
+      signIn(userA);
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      expect(previewCalls()).toHaveLength(1);
+
+      const shell = renderHook(() => usePartnerPreviewsForSession(true));
+      await act(async () => {});
+      shell.unmount();
+      // A page navigation remounts the shell in the same document.
+      renderHook(() => usePartnerPreviewsForSession(true));
+      await act(async () => {});
+      expect(previewCalls()).toHaveLength(1);
+    });
+
+    it.each([
+      ['a 404 from an older API', () => res({ error: 'Not found' }, 404)],
+      ['a 401', () => res({ error: 'Unauthorized' }, 401)],
+      ['a 500', () => res({ error: 'boom' }, 500)],
+      ['a malformed body', () => res({ partnerPreviews: 'device_compare' })],
+    ] as const)('%s settles with no previews, clears the hint and is not retried', async (_label, answer) => {
+      fetchMock.mockImplementation(async () => answer());
+      signIn(userA);
+      // A hint left from before (sign-in already cleared one; this is written after it).
+      writePreviewHintCookie(['device_compare']);
+      const shell = renderHook(() => usePartnerPreviewsForSession(true));
+      await act(async () => {});
+      shell.rerender();
+      await act(async () => {});
+      shell.unmount();
+      renderHook(() => usePartnerPreviewsForSession(true));
+      await act(async () => {});
+
+      expect(previewCalls()).toHaveLength(1);
+      expect(useFeaturesStore.getState().partnerPreviews).toEqual([]);
+      expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+      expect(hintCookie()).toBeUndefined();
+    });
+  });
+
+  describe('waitForPartnerPreviews (the sign-in redirect)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('resolves once the read settles, with the hint already written', async () => {
+      signIn(userA);
+      const answer = deferred<Response>();
+      fetchMock.mockImplementationOnce(() => answer.promise);
+      let done = false;
+      const waiting = waitForPartnerPreviews().then(() => { done = true; });
+      await Promise.resolve();
+      expect(previewCalls()).toHaveLength(1);
+      expect(done).toBe(false);
+
+      answer.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' }] }));
+      await waiting;
+      expect(hintCookie()).toBe('device_compare');
+    });
+
+    it('gives up after the limit when the read hangs, and the read still lands afterwards', async () => {
+      vi.useFakeTimers();
+      expect(PARTNER_PREVIEWS_SIGN_IN_WAIT_MS).toBe(1500);
+      signIn(userA);
+      const answer = deferred<Response>();
+      fetchMock.mockImplementationOnce(() => answer.promise);
+      let done = false;
+      const waiting = waitForPartnerPreviews().then(() => { done = true; });
+
+      await vi.advanceTimersByTimeAsync(PARTNER_PREVIEWS_SIGN_IN_WAIT_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await waiting;
+      expect(done).toBe(true);
+      expect(hintCookie()).toBeUndefined();
+
+      answer.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' }] }));
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      expect(hintCookie()).toBe('device_compare');
+      expect(previewCalls()).toHaveLength(1);
+    });
+
+    it('resolves on a failed read, with the hint cleared', async () => {
+      signIn(userA);
+      writePreviewHintCookie(['device_compare']);
+      fetchMock.mockImplementationOnce(async () => { throw new Error('network'); });
+      await expect(waitForPartnerPreviews()).resolves.toBeUndefined();
+      expect(hintCookie()).toBeUndefined();
+    });
+
+    it('resolves at once with no request while signed out', async () => {
+      await expect(waitForPartnerPreviews()).resolves.toBeUndefined();
+      expect(previewCalls()).toHaveLength(0);
     });
   });
 });

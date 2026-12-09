@@ -305,6 +305,42 @@ export function useFeatures(): Features {
   return useFeaturesStore((s) => s.features);
 }
 
+/** How long a sign-in that redirects to a requested page waits for the partner previews read. */
+export const PARTNER_PREVIEWS_SIGN_IN_WAIT_MS = 1500;
+
+/**
+ * Starts (or joins) the signed-in partner's previews read and resolves once it settles or after
+ * `limitMs`, whichever is first. Never rejects. A sign-in that redirects to a requested page awaits
+ * this so the preview hint cookie is written before the web server renders that page. Resolves at
+ * once while signed out. On timeout the read keeps going and still writes the hint when it lands.
+ */
+export function waitForPartnerPreviews(limitMs = PARTNER_PREVIEWS_SIGN_IN_WAIT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, limitMs); });
+  const read = useFeaturesStore.getState().loadPartnerPreviews().catch((err: unknown) => {
+    // readPartnerPreviews catches its own failures; this only keeps the redirect going.
+    console.error('[features] partner previews read failed before redirect:', err instanceof Error ? err.message : err);
+  });
+  return Promise.race([read, limit]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * The signed-in shell's read (AuthOverlay, mounted on every signed-in page): reads the partner's
+ * previews once per identity, so the preview hint is written on the first page after sign-in even
+ * when that page asks for no partner-previewable key. `ready` is true once the session has its
+ * access token. No request while signed out; none when the store already holds this identity's
+ * answer (loadPartnerPreviews keeps one read per identity, failed reads included).
+ */
+export function usePartnerPreviewsForSession(ready: boolean): void {
+  const signedIn = useFeaturesStore((s) => s.partnerPreviewsSignedIn);
+  const generation = useFeaturesStore((s) => s.partnerPreviewsGeneration);
+  const loadPartnerPreviews = useFeaturesStore((s) => s.loadPartnerPreviews);
+  // `generation` is a dependency so a new identity on this document reads again while the shell stays mounted.
+  useEffect(() => {
+    if (ready && signedIn) void loadPartnerPreviews();
+  }, [ready, signedIn, generation, loadPartnerPreviews]);
+}
+
 // useRegistrationGate ensures the runtime /config is loaded and reports whether
 // self-service registration is open. `loaded` lets callers distinguish
 // "not yet known" from "known disabled" so they can avoid flashing the
