@@ -218,3 +218,48 @@ func TestConfigWriteModeIgnoresUmask(t *testing.T) {
 		})
 	}
 }
+
+// Assist runs as the session user and must be able to read its config (#13233),
+// so the file goes to the owner of its session directory.
+func TestConfigWriteGivesFileToSessionDirOwner(t *testing.T) {
+	for _, w := range configWriters() {
+		t.Run(w.name, func(t *testing.T) {
+			got := -1
+			orig := chownConfigFile
+			chownConfigFile = func(f *os.File, uid int) error { got = uid; return orig(f, uid) }
+			t.Cleanup(func() { chownConfigFile = orig })
+
+			dir := w.run(t, func(string) {})
+			fi, err := os.Stat(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := int(fi.Sys().(*syscall.Stat_t).Uid); got != want {
+				t.Fatalf("config chowned to uid %d, want session dir owner %d", got, want)
+			}
+		})
+	}
+}
+
+// As root, the file really ends up owned by the session user.
+func TestConfigWriteOwnerAsRoot(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to chown")
+	}
+	const sessionUID = 65534
+	dir := t.TempDir()
+	if err := os.Chown(dir, sessionUID, -1); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, configFileName)
+	if err := writeHelperConfigFile(path, []byte(helperConfigFixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid := fi.Sys().(*syscall.Stat_t).Uid; uid != sessionUID || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("config uid=%d mode=%o, want uid=%d mode=600", uid, fi.Mode().Perm(), sessionUID)
+	}
+}
