@@ -13,8 +13,8 @@ export interface StackDescriptor {
   pgContainer: string;
   redisContainer: string;
   admin: { email: string; password: string };
-  /** #13687 — organization-scope sign-ins the seed creates. */
-  orgUsers: typeof ORG_USERS;
+  /** #13687 — organization-scope sign-ins, present after `up --org-users`. */
+  orgUsers?: typeof ORG_USERS;
 }
 
 export function writeDescriptor(worktreePath: string, d: StackDescriptor): void {

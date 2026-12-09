@@ -9,6 +9,7 @@ export interface UpDeps {
   composeUp(project: string, opts: { rebuild: boolean }): void;
   waitHealthy(project: string, services: string[], timeoutMs: number): void;
   seedDatabase(project: string): void;
+  seedOrgUsers(project: string): void;
   publishedPort(project: string, service: string, containerPort: number): number;
   pinWebAuthnForStack(
     worktreePath: string,
@@ -27,6 +28,8 @@ export function upStack(
     worktreePath: string; project: string; rebuild: boolean; admin: StackDescriptor['admin'];
     /** #8718 — the BREEZE_WT_CADDY_PORT pin, when set. */
     pinnedCaddyPort?: number | null;
+    /** #13687 — also seed the organization-scope sign-ins. */
+    orgUsers?: boolean;
   },
   deps: UpDeps,
 ): StackDescriptor {
@@ -35,6 +38,7 @@ export function upStack(
   deps.composeUp(project, { rebuild: opts.rebuild });
   deps.waitHealthy(project, HEALTH_SERVICES, 5 * 60_000);
   deps.seedDatabase(project);
+  if (opts.orgUsers) deps.seedOrgUsers(project);
   const caddyPort = deps.publishedPort(project, 'caddy', 80);
   const pinned = opts.pinnedCaddyPort ?? null;
   if (pinned !== null && pinned !== caddyPort) {
@@ -57,7 +61,7 @@ export function upStack(
     pgContainer: deps.containerName(project, 'postgres'),
     redisContainer: deps.containerName(project, 'redis'),
     admin: opts.admin,
-    orgUsers: ORG_USERS,
+    ...(opts.orgUsers ? { orgUsers: ORG_USERS } : {}),
   };
   deps.writeDescriptor(worktreePath, descriptor);
   return descriptor;

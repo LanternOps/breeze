@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { ORG_USERS } from './orgUsers';
 
 // #13687 — the sign-ins .breeze-stack.json hands the QA runner must be the
-// accounts seed-fixtures.sql creates, with a hash that matches the password.
-const sql = readFileSync(new URL('../../../e2e-tests/seed-fixtures.sql', import.meta.url), 'utf8');
+// accounts seed-org-users.sql creates, with a hash that matches the password.
+const sql = readFileSync(new URL('./seed-org-users.sql', import.meta.url), 'utf8');
 const argon2 = createRequire(new URL('../../../apps/api/package.json', import.meta.url))('argon2') as {
   verify(hash: string, password: string): Promise<boolean>;
 };

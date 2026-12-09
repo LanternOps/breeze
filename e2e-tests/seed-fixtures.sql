@@ -32,11 +32,6 @@ DECLARE
   v_patch_important UUID;
   v_patch_moderate UUID;
   v_vuln_critical UUID;
-  -- Hash of BreezeOrg123! (scripts/dev/wt-stack/orgUsers.ts), made with
-  -- apps/api/src/services/password.ts; plaintext is never stored.
-  v_org_user_hash TEXT := '$argon2id$v=19$m=65536,p=4,t=3$DXatdcYD9PHNZxIyvotUGQ$7YOGSTTUgzoEZbR0XropAOSc24RfSU85JKRBBM9+XsU';
-  v_org_user RECORD;
-  v_org_user_id UUID;
 BEGIN
   SELECT o.id INTO v_org_id
   FROM organizations o
@@ -427,29 +422,6 @@ BEGIN
       AND period_key = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM')
       AND threshold_pct = 80
   );
-
-  -- ───────────────────────────────────────────────────────────────────
-  -- #13687 organization-scope sign-ins, so a QA run can see what an org
-  -- user sees. wt-stack lists them under orgUsers in .breeze-stack.json.
-  -- ───────────────────────────────────────────────────────────────────
-  FOR v_org_user IN
-    SELECT u.email, u.name, r.id AS role_id
-    FROM (VALUES
-      ('orgadmin@breeze.local', 'E2E Org Admin', 'Org Admin'),
-      ('orgviewer@breeze.local', 'E2E Org Viewer', 'Org Viewer')
-    ) AS u(email, name, role_name)
-    JOIN roles r ON r.name = u.role_name AND r.scope = 'organization' AND r.is_system
-  LOOP
-    INSERT INTO users (partner_id, org_id, email, name, password_hash, status, email_verified_at, setup_completed_at)
-    SELECT o.partner_id, v_org_id, v_org_user.email, v_org_user.name, v_org_user_hash, 'active', NOW(), NOW()
-    FROM organizations o WHERE o.id = v_org_id
-    ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, status = 'active'
-    RETURNING id INTO v_org_user_id;
-
-    INSERT INTO organization_users (org_id, user_id, role_id)
-    SELECT v_org_id, v_org_user_id, v_org_user.role_id
-    WHERE NOT EXISTS (SELECT 1 FROM organization_users WHERE org_id = v_org_id AND user_id = v_org_user_id);
-  END LOOP;
 
   RAISE NOTICE 'E2E fixtures seeded for org %', v_org_id;
 END $$;

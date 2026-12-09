@@ -12,6 +12,7 @@ function recordingDeps(port = 55001, pinned = true) {
     composeUp: () => { calls.push('composeUp'); },
     waitHealthy: (_p, services) => { calls.push(`waitHealthy:${services.join(',')}`); },
     seedDatabase: () => { calls.push('seedDatabase'); },
+    seedOrgUsers: () => { calls.push('seedOrgUsers'); },
     publishedPort: (_p, svc) => { calls.push(`publishedPort:${svc}`); return port; },
     pinWebAuthnForStack: (_w, baseUrl, d) => {
       calls.push(`pin:${baseUrl}`);
@@ -79,7 +80,14 @@ describe('stackProcessEnv (#6443)', () => {
 });
 
 describe('upStack org users (#13687)', () => {
-  it('records the seeded organization sign-ins beside the admin', () => {
-    expect(upStack(OPTS, recordingDeps().deps).orgUsers).toEqual(ORG_USERS);
+  it('seeds and records the organization sign-ins only with --org-users', () => {
+    const on = recordingDeps();
+    expect(upStack({ ...OPTS, orgUsers: true }, on.deps).orgUsers).toEqual(ORG_USERS);
+    expect(on.calls).toContain('seedOrgUsers');
+  });
+  it('seeds no org user by default, so the admin stays the sole approver', () => {
+    const off = recordingDeps();
+    expect(upStack(OPTS, off.deps).orgUsers).toBeUndefined();
+    expect(off.calls).not.toContain('seedOrgUsers');
   });
 });
