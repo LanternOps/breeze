@@ -387,6 +387,15 @@ jobs:
       - name: Restore pnpm cache
         uses: ./.github/actions/restore-pnpm-cache
 
+      - name: Test shared heavy slots
+        run: python3 scripts/dev/test_heavy.py
+
+      - name: Test pre-PR check selection
+        run: python3 scripts/dev/test_pre_pr.py
+
+      - name: Test pre-PR contract coverage
+        run: node --test --test-timeout=300000 .github/scripts/pre-pr.test.mjs
+
       - name: Test community README automation
         run: pnpm test:community-readme
 

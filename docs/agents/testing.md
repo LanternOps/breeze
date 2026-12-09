@@ -37,6 +37,10 @@ For test-writing conventions (Drizzle mock patterns, table-driven Go tests, vali
 ### Integration shard timings (weekly report)
 `.github/ci-timings/integration.json` weights the 16 integration shards; the Lint job (`shard-partition.test.mjs`) fails a PR once it covers under 90% of the integration test files. Nothing refreshes it automatically (a bot PR never receives the required `CI Success` check, and direct pushes to `main` are rejected), so `.github/workflows/integration-timings-report.yml` runs weekly (Mondays) and only reports. It rebuilds the table into a scratch path, writes before/after coverage and the run ids to the job summary, and uploads the refreshed file as the `integration-timings` artifact (14 days). **Red means** either the committed table covers under 93% of the suite (early warning, three points above the 90% lint line) or the refresh could not find 10 usable merge-queue runs. Apply it on a fresh branch from `main`: `node .github/scripts/test-timings.mjs refresh`, then commit `.github/ci-timings/integration.json`. `node .github/scripts/test-timings.mjs coverage` prints the committed table's coverage as JSON.
 
+## Before opening a PR
+
+Run affected tests, then run `pnpm pre-pr` directly for Lint’s Node contracts, changed-package typechecks and Go agent lint when installed. The command queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait. Run individual tests and builds through `scripts/dev/heavy -- <command>`; exit 75 means retry later. After a green check, run `/pr-review-toolkit:review-pr` on the local branch diff, fix findings and recheck, then push, open the PR, post the review summary and stop. Finalize the title and body at creation. Editing either cancels in-flight CI and leaves a cancelled `CI Success` in the rollup.
+
 ## Running Tests Locally
 ```bash
 # All tests
