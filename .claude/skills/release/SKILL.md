@@ -21,6 +21,19 @@ It assumes the **code is already merged to `main` and green**. Tagging is the tr
 - CI builds + pushes GHCR images (api/web/portal/binaries) and creates the GitHub Release with `generate_release_notes: true` — i.e. an **auto-generated commit list** ("What's Changed" + Full Changelog). It does **not** write the curated Summary / Added / Improved / Fixed / Security / Self-Hosting sections. **You add those afterward** via `gh release edit`.
 - Versions are bare semver everywhere except git tags. The git **tag** is `v0.84.0`; the agent version string, `BREEZE_VERSION`, and ldflags are `0.84.0`.
 
+## Step 0.0 — Policy gate: read the checklist before planning anything
+
+A release is a change under the company's written policies (change management, vulnerability remediation clocks, disclosure, incident logging, AI-assisted work). They are easy to half-remember and expensive to discover late: on 2026-12-09 a release plan built from memory was checked against the policies afterwards and ten gaps turned up, several of which changed the order of the whole rollout.
+
+So this step comes first, before Step 0:
+
+1. Open the private checklist `~/breeze-security/release-policy-checklist.md` and re-read the policy documents it names. Section A applies to every release. Section B applies when the release carries privately developed security fixes.
+2. Copy both tables into this release's entry in the private release register and fill the evidence column as the release proceeds. Plan the release in the order the checklist implies (rollback statement, review, private verification, then anything public), not the other way round.
+3. Before tagging, every row is closed by evidence or by Todd's waiver recorded in that register with his words and the date. An unchecked row is a stop, not a note.
+4. If a policy changed since the checklist's "checked on" date, or this release taught something the checklist lacks, update the checklist in the same session.
+
+The checklist and the register are private. Nothing from them (findings, clocks, advisory ids, lab hosts) goes in the release body, a PR, an issue or this file.
+
 ## Step 0 — Know the blast radius BEFORE tagging
 
 A tag off `main` HEAD ships **all accumulated merged-but-unreleased work**, not just "the latest thing", and **auto-runs every pending migration** on prod via `autoMigrate` on API boot. This has surprised us (the 0.83.1→0.83.2 "hotfix" carried 327 files + 10 migrations). So always look first:
@@ -699,6 +712,7 @@ and per-severity clocks: `internal/security-disclosure-policy.md`.
 
 - [ ] **Advisory-debt pre-flight run** (`gh api ... select(.state=="draft")`) — any draft whose patched version already rolled out is **published before this release proceeds**
 - [ ] `docs/release-notes/next-release-draft.md` read and folded into the body — then cleared
+- [ ] **Policy gate** (Step 0.0): private release policy checklist copied into the release register; every row closed by evidence or by Todd's recorded waiver
 - [ ] `git diff $PREV..HEAD --stat` + migrations reviewed — blast radius understood
 - [ ] **Agent-version gates** (Step 0): every `*_AGENT_VERSION` constant above `$PREV` equals `$NEW` when its agent code ships in this tag (e.g. `MIN_WAKE_STATUS_AGENT_VERSION`)
 - [ ] **Pre-cut gates** (Step 0.2): newest sweep doc's "Before the release cut" list cleared, sweep fix PR merged, live-agent rows run on the lab rigs (not deferred)
