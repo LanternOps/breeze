@@ -35,7 +35,7 @@
  * Both stay the single authority, evaluated per device by the job. Copying
  * either into this statement would be a second definition that could drift
  * and silently skip a device; the parts shared here are exported once and
- * used by both paths.
+ * used by both paths, or pinned by a contract test.
  *
  * Granularity, therefore: a device is skipped only when its org and partner
  * own no live non-monitor rule and no live monitor rule that any policy
@@ -56,7 +56,12 @@ export function alertRuleOwnedBy(orgId: string | SQLWrapper, partnerId: string |
   return sql`(${alertRules.orgId} = ${orgId} OR (${alertRules.orgId} IS NULL AND ${alertRules.partnerId} = ${partnerId}))`;
 }
 
-/** A rule the evaluator can return at all: active and not retired. */
+/**
+ * A rule the evaluator can return at all: active and not retired. The same two
+ * conditions `getApplicableRules` writes inline (both pinned by
+ * retiredSourceReaders.contract.test.ts). This read may have fewer
+ * conditions than the evaluator, never more.
+ */
 export function liveAlertRuleConditions(): SQL[] {
   return [eq(alertRules.isActive, true) as SQL, isNull(alertRules.retiredAt) as SQL];
 }

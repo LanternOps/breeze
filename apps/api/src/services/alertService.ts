@@ -24,7 +24,7 @@ import {
   monitorDefinitions,
   monitorDeviceState
 } from '../db/schema';
-import { eq, and, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { eq, and, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   evaluateConditions, evaluateAutoResolveConditions, evidenceLeafPaths, interpolateTemplate,
   withMetConditionDescriptions, type EvaluateOptions,
@@ -36,7 +36,7 @@ import { resolveDeviceSiteId } from './deviceSiteResolver';
 import { captureException } from './sentry';
 import { scheduleStagedAlertDispatch } from './subjectAlertOutbox';
 import { noteAlertOutboxStaged } from './alertOutboxStaging';
-import { alertRuleOwnedBy, liveAlertRuleConditions, openMonitorEpisodeCondition } from './alertSweepScope';
+import { alertRuleOwnedBy, openMonitorEpisodeCondition } from './alertSweepScope';
 import { stageRetiredSubjectResolution } from './hardwareHealth/retirementOutbox';
 import { stagedTriggerDispatch, type SubjectAlertDispatch } from './alertDispatchEnvelope';
 import { resolveMonitorsForDevice } from './monitors/monitorResolver';
@@ -1159,8 +1159,10 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
     .where(
       and(
         ownershipCondition,
-        // Shared with the sweep's chunk read (#13616).
-        ...liveAlertRuleConditions(),
+        // The sweep's chunk read (#13616, `liveAlertRuleConditions`) uses the
+        // same two conditions; it may have fewer, never more.
+        eq(alertRules.isActive, true),
+        isNull(alertRules.retiredAt),
         or(...targetConditions)
       )
     );
@@ -1374,7 +1376,8 @@ export async function evaluateDiskRunwayAlertsForDevice(deviceId: string, today:
  *     rule's own context, so the lock is held until that rule commits. It used
  *     to be held until the whole device committed.
  *   - The subject outbox (`subjectAlertOutbox`) is drained by the worker after
- *     this function returns, which is after every rule context has committed.
+ *     this function returns, which is after every rule context has committed,
+ *     when the evaluation staged something (#13616, `alertOutboxStaging.ts`).
  *     Drain-after-commit still holds.
  *   - The legacy path's episode latch and `createAlert` share one rule
  *     context, so their relative ordering is unchanged.

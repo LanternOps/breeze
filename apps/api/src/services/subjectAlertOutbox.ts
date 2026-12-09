@@ -18,7 +18,8 @@
  * Three drains share one claim (`FOR UPDATE SKIP LOCKED` plus a 5-minute
  * lease, so they never double-claim): the after-commit dispatch that
  * `scheduleStagedAlertDispatch` registers (low latency), the per-device drain
- * at the end of `evaluate-device`, and the fleet-wide drain on the minute tick
+ * at the end of an `evaluate-device` job that staged something (#13616,
+ * `alertOutboxStaging.ts`), and the fleet-wide drain on the minute tick
  * (crash recovery). Event IDs (and, for #10926 envelopes, `occurredAt`) are
  * fixed at staging, so publication is at-least-once across a crash between
  * publish and acknowledgement. "Published" means the event bus accepted the
@@ -280,8 +281,8 @@ export async function dispatchStagedAlerts(
  * that staged hundreds of alerts (a backup pass, an org-wide network-check
  * sweep) dispatches them in batches instead of opening hundreds of short
  * system transactions at once. Anything this process never gets to (it died,
- * or the dispatch failed) stays durable on the row for the per-device and
- * minute-tick drains.
+ * or the dispatch failed) stays durable on the row for the minute-tick drain
+ * (and the device's next drain after an evaluation that stages something).
  */
 export function scheduleStagedAlertDispatch(alertId: string): void {
   // #13616 — the envelope also waits for the evaluate-device drain.

@@ -48,8 +48,8 @@ const ON_DEMAND_ALERT_DEDUPE_WINDOW_MS = 30 * 1000;
  * the evaluator's prelude (rule lookup and open-episode read), one per rule,
  * one per monitor it detaches, then the outbox drain when the evaluation
  * staged something (#13610, #13616). It holds one pooled connection at a
- * time, so this number bounds the alert worker's peak pool occupancy. The default depends on the process role
- * (`breezeRole()`):
+ * time, so this number bounds the alert worker's peak pool occupancy. The
+ * default depends on the process role (`breezeRole()`):
  *   - `all` (or `api`): the worker shares the pool with heartbeats and
  *     requests, so it gets a quarter of DB_POOL_MAX (min 1) and can never
  *     starve them. The old hardcoded 10 was half of a 20-connection pool.

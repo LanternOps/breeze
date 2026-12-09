@@ -15,7 +15,8 @@
  * `drainRetirementOutbox` runs strictly after commit (mirrors
  * `subjectAlertOutbox.ts`'s "nothing publishes before commit" contract) and
  * is wired into `drainSubjectAlertOutbox` so both the per-device worker
- * drain and the fleet-wide minute tick retry it.
+ * drain (after an evaluation that staged something, #13616) and the
+ * fleet-wide minute tick retry it.
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
