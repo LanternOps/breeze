@@ -525,6 +525,10 @@ describe('copyConfigPolicy', () => {
       expect(denied.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
       expect(m.parentPolicyRunsDeviceActingAutomation).toHaveBeenCalledWith(PARENT);
 
+      // The dialog's dry run must be refused the same way, before it reports anything.
+      const dry = await refusal(copyConfigPolicy(partnerAuth(), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A, dryRun: true }, { permissions: WRITE_ONLY }));
+      expect(dry.body).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+
       const noMfa = await refusal(copyConfigPolicy(partnerAuth({ token: { scope: 'partner', mfa: false } }), SOURCE, { name: 'X', ownerScope: 'organization', orgId: ORG_A }, { permissions: ALL }));
       expect(noMfa.body).toMatchObject({ code: 'MFA_REQUIRED' });
       expect(m.createConfigPolicy).not.toHaveBeenCalled();

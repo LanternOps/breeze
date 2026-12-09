@@ -144,6 +144,7 @@ describe('POST / — device-acting automation create-with-parent gate (#13622)',
     permState.permissions = EXECUTE;
     parentPolicyRunsDeviceActingAutomationMock.mockResolvedValue(true);
     expect((await createChild()).status).toBe(201);
+    expect(createConfigPolicyMock).toHaveBeenCalled();
   });
 
   it('a parent that runs none, or no parent at all, needs only devices:write', async () => {
@@ -192,6 +193,7 @@ describe('PATCH /:id — device-acting automation activation gate (#13622)', () 
     permState.permissions = EXECUTE;
     getConfigPolicyMock.mockResolvedValue(stored({ featureLinks: [RUNS] }));
     expect((await patchPolicy({ status: 'active' })).status).toBe(200);
+    expect(updateConfigPolicyMock).toHaveBeenCalledWith(POLICY_ID, { status: 'active' }, expect.anything());
   });
 
   it('a disabled, notify-only or absent automation, re-saving an active policy, deactivating or renaming is not gated', async () => {

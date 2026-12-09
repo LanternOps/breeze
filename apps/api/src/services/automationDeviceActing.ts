@@ -23,8 +23,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * An automation item that is enabled (absent `enabled` reads as true, as the
  * write path decomposes it) and has at least one device-acting action. The
- * action list is not normalized here: one that would not normalize still
- * counts, so a malformed stored item never reads as harmless.
+ * action list is not normalized here: a device-acting action that would not
+ * normalize still counts. An item with no action array at all reads as
+ * running nothing, which is also what the worker would do with it.
  */
 export function isEnabledDeviceActingAutomationItem(item: unknown): item is Record<string, unknown> & { actions: unknown[] } {
   if (!isRecord(item)) return false;

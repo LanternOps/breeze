@@ -410,10 +410,20 @@ describe('POST /:id/assignments/apply', () => {
       expectNoWrites();
     });
 
-    it('with execute and MFA an add passes', async () => {
+    it('with execute and MFA an add and a priority update pass and write', async () => {
       getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [RUNS] }));
       permState.permissions = EXECUTE;
       expect((await apply({ add: [{ level: 'site', targetId: SITE_B }] })).status).toBe(201);
+      expect(assignPolicyMock).toHaveBeenCalled();
+      expect((await apply({ update: [{ id: ROW_1, priority: 3 }] })).status).toBe(201);
+      expect(updateAssignmentMock).toHaveBeenCalled();
+    });
+
+    it('an unresolvable parent fails closed', async () => {
+      getConfigPolicyMock.mockResolvedValue(policy({ parentPolicyId: 'parent', parentPolicy: null }));
+      const res = await apply({ add: [{ level: 'site', targetId: SITE_B }] });
+      expect(res.status).toBe(403);
+      expectNoWrites();
     });
 
     it('removes, and adds on a policy whose automation is disabled or absent, need only devices:write', async () => {

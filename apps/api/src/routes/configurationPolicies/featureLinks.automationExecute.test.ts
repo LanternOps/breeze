@@ -372,5 +372,6 @@ describe('DELETE /:id/features/:linkId — reverting to a device-acting parent a
       getConfigPolicyMock.mockResolvedValue(policy);
       expect((await remove()).status).toBe(200);
     }
+    expect(removeFeatureLinkMock).toHaveBeenCalledTimes(5);
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // RMM-QA-176 D9: ENABLE_2FA is a module constant (routes/auth/schemas.ts:10)
 // that middleware/auth.ts's hasSatisfiedMfa short-circuits on. The established
@@ -106,6 +106,12 @@ const { userPermissionsState } = vi.hoisted(() => ({
     } as unknown,
   },
 }));
+// Wrapped so one case can switch the vendor-updates activation gate off and
+// prove the automation gate's own answer (#13622); real behaviour otherwise.
+vi.mock('../routes/configurationPolicies/oemUpdatesGate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../routes/configurationPolicies/oemUpdatesGate')>();
+  return { ...actual, policyArmsOemUpdates: vi.fn(actual.policyArmsOemUpdates) };
+});
 vi.mock('./permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./permissions')>();
   return { ...actual, getUserPermissions: vi.fn(async () => userPermissionsState.value) };
@@ -201,6 +207,15 @@ import {
   updateFeatureLink,
 } from './configurationPolicy';
 import { onedriveHelperInlineSettingsSchema } from '@breeze/shared/validators';
+import { policyArmsOemUpdates } from '../routes/configurationPolicies/oemUpdatesGate';
+
+// The automation execute gate imports the automation runtime lazily on the
+// first device-acting item. Cold, that import can outlast the 5 s test timeout
+// on a loaded host, so it is warmed once here rather than inside whichever
+// automation case runs first.
+beforeAll(async () => {
+  await import('./automationRuntime');
+}, 60_000);
 import { GENERIC_TOOL_ERROR_MESSAGE } from './aiToolErrors';
 import { AI_AUTO_INSTALL_REFUSAL_MESSAGE } from './aiToolsSoftwarePolicyAudit';
 import { MFA_GATED_TOOL_ACTIONS, isMfaGatedToolAction, isToolWhollyMfaGated, mfaGatedActionsForTool } from './aiToolMfaGate';
@@ -2879,11 +2894,11 @@ describe('AI tools: widening the reach of a device-acting automation (#13622)', 
     it('an inherited one counts, and an unreadable parent fails closed', async () => {
       const inherited = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [autoLink(RUNS)] } });
       expect((await call(inherited, { action: 'activate' })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
-      // An unreadable parent is refused by the vendor-updates gate first (it
-      // fails closed too and runs before this one); the automation predicate's
-      // own fail-closed answer is proven in automationExecuteGate.test.ts.
+      // The vendor-updates gate runs first and fails closed on an unreadable
+      // parent too; switch it off here so the automation gate answers alone.
+      vi.mocked(policyArmsOemUpdates).mockReturnValueOnce(false);
       const unreadable = tools({ parentPolicyId: 'parent', parentPolicy: null });
-      expect((await call(unreadable, { action: 'activate' })).code).toMatch(/^(oem_updates|AUTOMATION)_EXECUTE_REQUIRED$/i);
+      expect((await call(unreadable, { action: 'activate' })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
       expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
     });
 
@@ -2894,6 +2909,14 @@ describe('AI tools: widening the reach of a device-acting automation (#13622)', 
       expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
       vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
       expect((await call(map, { action: 'activate' })).success).toBe(true);
+    });
+
+    it('an autonomous principal cannot activate one, whatever the user could do', async () => {
+      userPermissionsState.value = EXECUTE_HELD;
+      const map = tools({ featureLinks: [autoLink(RUNS)] });
+      expect((await call(map, { action: 'activate' }, { ...makeAuth(), principal: { kind: 'ai_agent' } })).code)
+        .toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
     });
 
     it('deactivating, activating a notify-only or disabled one, or re-activating an active one is not gated', async () => {
@@ -2920,10 +2943,14 @@ describe('AI tools: widening the reach of a device-acting automation (#13622)', 
       expect((await remove(tools({ ...parent(null), featureLinks: [autoLink(NOTIFY)] }))).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
     });
 
-    it('removes it for a user with devices:execute and MFA', async () => {
+    it('removes it for a user with devices:execute and MFA, never for an autonomous principal', async () => {
       userPermissionsState.value = EXECUTE_HELD;
+      const map = tools({ ...parent(RUNS), featureLinks: [autoLink(NOTIFY)] });
+      expect((await remove(map, { ...makeAuth(), principal: { kind: 'ai_agent' } })).code).toBe('AUTOMATION_EXECUTE_REQUIRED');
+      expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
       vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'automation' } as any);
-      expect((await remove(tools({ ...parent(RUNS), featureLinks: [autoLink(NOTIFY)] }))).success).toBe(true);
+      expect((await remove(map)).success).toBe(true);
+      expect(vi.mocked(removeFeatureLink)).toHaveBeenCalledWith('link-1', POLICY_ID);
     });
 
     it('a remove that reverts to the same automation, to a notify-only parent, or to nothing is not gated', async () => {
