@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Esta opção não está disponível neste servidor.",
       "automationTab": {
+        "executeRequired": "Automações que executam scripts ou comandos ou implantam software agem em todos os dispositivos que esta política alcança, então adicioná-las ou alterá-las exige a permissão devices:execute e MFA. Você ainda pode renomeá-las, desativá-las ou removê-las, e editar automações que apenas notificam ou geram alertas. Peça a alguém com essa permissão para salvar esta alteração.",
+        "revertExecuteRequired": "Redefinir para a política principal colocaria as automações dela, que executam scripts ou comandos ou implantam software, nos dispositivos que esta política alcança. Isso exige a permissão devices:execute e MFA. Peça a alguém com essa permissão para fazer a redefinição.",
         "schedule": "Agendamento",
         "event": "Evento",
         "manual": "Manual",
@@ -1659,6 +1661,7 @@
       "deactivateImpactNoneVisible": "Ela não se aplica diretamente a nenhum dispositivo que você possa ver.",
       "deactivateImpactChildren": "As políticas baseadas nela mantêm suas configurações: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "Ativar esta política liga as atualizações de fornecedores nos dispositivos aos quais ela se aplica. Isso exige a permissão devices.execute e MFA. Peça a alguém que tenha essa permissão para ativar esta política.",
+      "activateAutomationExecuteRequired": "Ativar esta política inicia as automações dela que executam scripts ou comandos ou implantam software nos dispositivos aos quais ela se aplica. Isso exige a permissão devices:execute e MFA. Peça a alguém que tenha essa permissão para ativar esta política.",
       "changeFailed": "O estado da política não foi alterado.",
       "activatedToast": "Política ativada",
       "deactivatedToast": "Política desativada",
@@ -1735,6 +1738,7 @@
       "previewFailed": "Não foi possível verificar o que pode ser copiado. Tente novamente.",
       "invalidParent": "Essa política pai não pode ser usada com o proprietário escolhido. Escolha outra política pai, ou nenhuma.",
       "executeRequired": "Esta política ativa recursos que instalam software ou movem arquivos nos dispositivos, então copiá-la exige a permissão devices:execute.",
+      "automationExecuteRequired": "Esta política, ou a política principal escolhida, tem automações que executam scripts ou comandos ou implantam software, então copiá-la exige a permissão devices:execute e MFA.",
       "mfaRequired": "Confirme sua identidade com MFA para copiar esta política.",
       "copyToOrganization": "Copiar para uma organização",
       "changeWithCopy": "Copiar com outro proprietário ou política pai",

@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Questa opzione non è disponibile su questo server.",
       "automationTab": {
+        "executeRequired": "Le automazioni che eseguono script o comandi o distribuiscono software agiscono su ogni dispositivo raggiunto da questa policy, quindi aggiungerle o modificarle richiede l'autorizzazione devices:execute e l'MFA. Puoi comunque rinominarle, disattivarle o rimuoverle, e modificare le automazioni che inviano solo notifiche o avvisi. Chiedi a chi ha questa autorizzazione di salvare la modifica.",
+        "revertExecuteRequired": "Il ripristino della policy padre applicherebbe le sue automazioni, che eseguono script o comandi o distribuiscono software, ai dispositivi raggiunti da questa policy. Servono l'autorizzazione devices:execute e l'MFA. Chiedi a chi ha questa autorizzazione di eseguire il ripristino.",
         "schedule": "Pianificazione",
         "event": "Evento",
         "manual": "Manuale",
@@ -1659,6 +1661,7 @@
       "deactivateImpactNoneVisible": "Non si applica direttamente a nessun dispositivo che puoi vedere.",
       "deactivateImpactChildren": "I criteri basati su di esso mantengono le sue impostazioni: {{policies}}, {{devices}}.",
       "activateExecuteRequired": "L'attivazione di questo criterio abilita gli aggiornamenti dei fornitori sui dispositivi a cui si applica. Servono l'autorizzazione devices.execute e MFA. Chiedi a chi ce l'ha di attivare questo criterio.",
+      "activateAutomationExecuteRequired": "L'attivazione di questo criterio avvia le sue automazioni che eseguono script o comandi o distribuiscono software sui dispositivi a cui si applica. Servono l'autorizzazione devices:execute e MFA. Chiedi a chi ce l'ha di attivare questo criterio.",
       "changeFailed": "Lo stato del criterio non è stato modificato.",
       "activatedToast": "Criterio attivato",
       "deactivatedToast": "Criterio disattivato",
@@ -1735,6 +1738,7 @@
       "previewFailed": "Impossibile verificare ciò che si può copiare. Riprova.",
       "invalidParent": "Quel criterio padre non può essere usato con il proprietario scelto. Scegli un altro criterio padre, oppure nessuno.",
       "executeRequired": "Questo criterio attiva funzionalità che installano software o spostano file sui dispositivi, quindi per copiarlo serve l'autorizzazione devices:execute.",
+      "automationExecuteRequired": "Questo criterio, o il criterio padre scelto, ha automazioni che eseguono script o comandi o distribuiscono software, quindi per copiarlo servono l'autorizzazione devices:execute e MFA.",
       "mfaRequired": "Conferma la tua identità con MFA per copiare questo criterio.",
       "copyToOrganization": "Copia in una organizzazione",
       "changeWithCopy": "Copia con un proprietario o un criterio padre diverso",

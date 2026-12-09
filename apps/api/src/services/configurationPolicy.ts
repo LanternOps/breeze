@@ -5,6 +5,7 @@ import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
 import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLinkWrite';
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
 import { armsBeyond, hasArmedCategory } from '@breeze/shared';
+import { automationSettingsActOnDevices } from './automationDeviceActing';
 import { syncManagedSoftwarePolicy } from './securityAgents/managedPolicyGenerator';
 import {
   configurationPolicies,
@@ -612,6 +613,48 @@ export async function policyEffectivelyArmsOemUpdates(policyId: string): Promise
     .limit(1);
   if (!parent) return true;
   return parentPolicyArmsOemUpdates(parent.id);
+}
+
+/**
+ * True when the named parent policy's automation link holds an enabled
+ * automation that runs a script or command or deploys software (#13622, Strix
+ * round 2): a child inherits that link whole, so creating one is the input to
+ * the create-with-parent and copy-under-parent gates. One level, for the reason
+ * given on parentPolicyEnablesHpCmslCollection. The links are read as the
+ * runtime reads them (listFeatureLinks assembles the decomposed automation
+ * rows), not from the JSON mirror alone.
+ */
+export async function parentPolicyRunsDeviceActingAutomation(parentId: string): Promise<boolean> {
+  const links = await listFeatureLinks(parentId);
+  return links.some((link) => link.featureType === 'automation' && automationSettingsActOnDevices(link.inlineSettings));
+}
+
+/**
+ * True when the automation link in effect on a policy (its own, else its
+ * parent's, whole) holds an enabled device-acting automation (#13622). For
+ * callers without a loaded policy aggregate (the AI assignment tool). FAILS
+ * CLOSED like policyEffectivelyArmsOemUpdates: a policy or a parent that is set
+ * but not visible to this context reads as running one.
+ */
+export async function policyEffectivelyRunsDeviceActingAutomation(policyId: string): Promise<boolean> {
+  const own = (await listFeatureLinks(policyId)).filter((link) => link.featureType === 'automation');
+  if (own.length > 0) return own.some((link) => automationSettingsActOnDevices(link.inlineSettings));
+
+  const [policy] = await db
+    .select({ parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policyId))
+    .limit(1);
+  if (!policy) return true;
+  if (!policy.parentPolicyId) return false;
+
+  const [parent] = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policy.parentPolicyId))
+    .limit(1);
+  if (!parent) return true;
+  return parentPolicyRunsDeviceActingAutomation(parent.id);
 }
 
 export async function listEligibleParentPolicies(

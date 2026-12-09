@@ -36,6 +36,7 @@ import {
   createAutomationRunRecord,
   executeAutomationRun,
   executeConfigPolicyAutomationRun,
+  recordConfigPolicyAutomationRunNotStarted,
   formatScheduleTriggerKey,
   isCronDue,
   normalizeAutomationTrigger,
@@ -1384,13 +1385,6 @@ async function processTriggerConfigPolicySchedule(
     );
     return { skipped: 'config_policy_not_found' };
   }
-  if (policyOwner.status !== 'active') {
-    console.warn(
-      `[AutomationWorker] Config-policy automation ${cpAutomation.id}: assigned policy ${assignedPolicyId} is ${policyOwner.status}, not active — skipping the run`,
-    );
-    return { skipped: 'config_policy_inactive' };
-  }
-
   // …and the automation must still be EFFECTIVE for that policy: a child that
   // has since authored its own automation link no longer inherits the parent's,
   // so a dispatch queued a tick ago must not fire against it.
@@ -1408,6 +1402,49 @@ async function processTriggerConfigPolicySchedule(
       `[AutomationWorker] Config-policy automation ${cpAutomation.id} is no longer effective for policy ${assignedPolicyId} (the policy overrode the feature after this tick was queued) — skipping the run`,
     );
     return { skipped: 'automation_not_effective_for_policy' };
+  }
+
+  // #13622 — from here on the automation IS this policy's, so a slot it was due
+  // to run but does not leaves a terminal run row with the reason (see
+  // recordConfigPolicyAutomationRunNotStarted, which keys it apart from a real
+  // run of the slot). Only for reasons an operator can act on: not for a
+  // missing or disabled automation or a deleted policy (nothing left to attach
+  // the row to), not for an automation the policy no longer inherits (it is not
+  // this policy's automation any more), and not for a `no_winning_devices` slot
+  // whose devices resolve to ANOTHER policy (that sibling dispatch runs them).
+  // `no_assignment_targets` is unreachable from the scan (it joins assignments).
+  // Best effort, like the runtime's own recorder: a failure to record is logged
+  // and reported, and the skip itself still returns.
+  const recordSlotNotRun = async (
+    reason: string,
+    details: Record<string, unknown> = {},
+    status: 'completed' | 'failed' = 'completed',
+  ): Promise<void> => {
+    try {
+      await recordConfigPolicyAutomationRunNotStarted({
+        automation: cpAutomation,
+        configPolicyId: assignedPolicyId,
+        triggeredBy: `schedule:${data.slotKey}`,
+        status,
+        reason,
+        occurrenceKey: `${cpAutomation.id}:schedule:${data.slotKey}`,
+        details: { slotKey: data.slotKey, ...details },
+      });
+    } catch (error) {
+      console.error(
+        `[AutomationWorker] Could not record the skipped slot ${data.slotKey} of config-policy automation ${cpAutomation.id} (policy ${assignedPolicyId}):`,
+        error,
+      );
+      captureException(error);
+    }
+  };
+
+  if (policyOwner.status !== 'active') {
+    console.warn(
+      `[AutomationWorker] Config-policy automation ${cpAutomation.id}: assigned policy ${assignedPolicyId} is ${policyOwner.status}, not active — skipping the run`,
+    );
+    await recordSlotNotRun(`Skipped: the configuration policy is ${policyOwner.status}, not active`);
+    return { skipped: 'config_policy_inactive' };
   }
 
   const assignmentTargets =
@@ -1439,11 +1476,15 @@ async function processTriggerConfigPolicySchedule(
   const allDeviceIds = Array.from(allDeviceIdSet);
 
   if (allDeviceIds.length === 0) {
+    await recordSlotNotRun('Skipped: the policy\'s assignments resolve to no devices', {
+      assignmentTargets,
+    });
     return { skipped: 'no_target_devices' };
   }
 
   // Filter out devices in maintenance windows that suppress automations
   const eligibleDeviceIds: string[] = [];
+  let maintenanceCheckErrors = 0;
   for (const deviceId of allDeviceIds) {
     try {
       const maintenanceSettings = await resolveMaintenanceConfigForDevice(deviceId);
@@ -1457,11 +1498,22 @@ async function processTriggerConfigPolicySchedule(
     } catch (err) {
       // If maintenance check fails, exclude the device (fail-closed) to avoid
       // running automations during an active maintenance window we can't verify.
+      maintenanceCheckErrors++;
       console.warn(`[AutomationWorker] Maintenance check failed for device ${deviceId}, excluding from run:`, err);
     }
   }
 
   if (eligibleDeviceIds.length === 0) {
+    // A failed lookup is not a maintenance window: when EVERY device was
+    // excluded because its lookup failed, the slot failed rather than skipped.
+    const allChecksFailed = maintenanceCheckErrors === allDeviceIds.length;
+    await recordSlotNotRun(
+      allChecksFailed
+        ? 'Failed: the maintenance status of every target device could not be checked, so none was run'
+        : 'Skipped: every target device is in a maintenance window that suppresses automations, or its maintenance status could not be checked',
+      { devicesConsidered: allDeviceIds.length, maintenanceCheckErrors },
+      allChecksFailed ? 'failed' : 'completed',
+    );
     return { skipped: 'all_devices_in_maintenance' };
   }
 
@@ -1479,6 +1531,7 @@ async function processTriggerConfigPolicySchedule(
   // `resolveAllVulnerabilityEnabledDevices`, which solves the same
   // "verify each candidate through a full hierarchy resolution" problem.
   const winners: string[] = [];
+  let unresolvedDevices = 0;
   const WINNER_BATCH_SIZE = 50;
   for (let i = 0; i < eligibleDeviceIds.length; i += WINNER_BATCH_SIZE) {
     const batch = eligibleDeviceIds.slice(i, i + WINNER_BATCH_SIZE);
@@ -1492,6 +1545,7 @@ async function processTriggerConfigPolicySchedule(
       })),
     );
     for (const { deviceId, resolved } of resolvedBatch) {
+      if (!resolved) unresolvedDevices++;
       if (!resolved || resolved.configPolicyId !== assignedPolicyId) continue;
       if (resolved.automations.some((a) => a.id === cpAutomation.id)) winners.push(deviceId);
     }
@@ -1507,8 +1561,17 @@ async function processTriggerConfigPolicySchedule(
     // are in the message: `eligible=N winners=0` with no sibling dispatch in the
     // same slot is the shape worth investigating.
     console.warn(
-      `[AutomationWorker] Config-policy automation ${cpAutomation.id}, policy ${assignedPolicyId}, slot ${data.slotKey}: eligible=${eligibleDeviceIds.length} winners=0 — every candidate device resolves to a different policy for this automation, so this dispatch runs nothing`,
+      `[AutomationWorker] Config-policy automation ${cpAutomation.id}, policy ${assignedPolicyId}, slot ${data.slotKey}: eligible=${eligibleDeviceIds.length} winners=0 unresolved=${unresolvedDevices} — no candidate device resolves to this policy for this automation, so this dispatch runs nothing`,
     );
+    // #13622 — when NO candidate resolved at all, no sibling dispatch is
+    // running them either: that is a failure to record, not a hand-off.
+    if (unresolvedDevices === eligibleDeviceIds.length) {
+      await recordSlotNotRun(
+        'Failed: the policy assignments of the target devices could not be resolved, so none was run',
+        { devicesConsidered: eligibleDeviceIds.length },
+        'failed',
+      );
+    }
     return { skipped: 'no_winning_devices' };
   }
 
@@ -1973,4 +2036,5 @@ export const __testOnly = {
   processTriggerEvent,
   processTriggerSchedule,
   processExecuteRun,
+  processExecuteConfigPolicyRun,
 };

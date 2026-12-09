@@ -144,5 +144,50 @@ describe('assignment gates (one module for the single POST and Apply)', () => {
       const result = checkAddArming(AUTH, undefined, policy({ featureLinks: [ARMED_OEM] }));
       expect(result).toMatchObject({ ok: false, status: 403 });
     });
+
+    // Strix finding (round 2) on #13626: an assignment is how a policy's
+    // device-acting automation reaches devices.
+    describe('device-acting automation', () => {
+      const command = { type: 'execute_command', command: 'whoami', shell: 'powershell' };
+      const auto = (actions: unknown[], over: Record<string, unknown> = {}) => ({
+        id: 'auto-link',
+        featureType: 'automation',
+        inlineSettings: { items: [{ name: 'A', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions, ...over }] },
+      });
+      const RUNS = auto([command]);
+      const NOTIFY = auto([{ type: 'send_notification', notificationChannelId: 'chan-1' }]);
+
+      it('refuses an own enabled device-acting automation without execute', () => {
+        expect(checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [RUNS] })))
+          .toMatchObject({ ok: false, status: 403, body: { code: 'AUTOMATION_EXECUTE_REQUIRED' } });
+      });
+
+      it('refuses an inherited one without execute', () => {
+        expect(checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [RUNS] } })))
+          .toMatchObject({ ok: false, status: 403, body: { code: 'AUTOMATION_EXECUTE_REQUIRED' } });
+      });
+
+      it('refuses with execute but no MFA', () => {
+        mfaState.satisfied = false;
+        expect(checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [RUNS] })))
+          .toMatchObject({ ok: false, status: 403, body: { code: 'MFA_REQUIRED' } });
+      });
+
+      it('admits with execute and MFA', () => {
+        expect(checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [RUNS] }))).toEqual({ ok: true });
+      });
+
+      it('admits a disabled, notify-only or absent automation, own or inherited, for a write-only caller', () => {
+        for (const featureLinks of [[auto([command], { enabled: false })], [NOTIFY], []]) {
+          expect(checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks }))).toEqual({ ok: true });
+          expect(checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks } })))
+            .toEqual({ ok: true });
+        }
+        // An own notify-only link shields the inherited device-acting one.
+        expect(checkAddArming(AUTH, WRITE_ONLY, policy({
+          parentPolicyId: 'parent', featureLinks: [NOTIFY], parentPolicy: { id: 'parent', featureLinks: [RUNS] },
+        }))).toEqual({ ok: true });
+      });
+    });
   });
 });

@@ -21,10 +21,12 @@ import {
   PolicyHasChildrenError,
   parentPolicyEnablesHpCmslCollection,
   parentPolicyArmsOemUpdates,
+  parentPolicyRunsDeviceActingAutomation,
   policyViewerAccess,
   readablePolicyIds,
 } from '../../services/configurationPolicy';
 import { checkOemUpdatesArmAllowed, policyArmsOemUpdates } from './oemUpdatesGate';
+import { checkAutomationReachAllowed, policyRunsDeviceActingAutomation } from './automationExecuteGate';
 import { loadAppliesToSummaries } from '../../services/configPolicyAppliesTo';
 import { copyConfigPolicy, ConfigPolicyCopyRefusedError } from '../../services/configPolicyCopy';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
@@ -125,6 +127,14 @@ crudRoutes.post(
     // oem_updates link whole, so a child of an armed parent is armed on creation.
     if (data.parentPolicyId && await parentPolicyArmsOemUpdates(data.parentPolicyId)) {
       const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13622 (Strix, round 2): the same door for automations. A child inherits
+    // its parent's automation link whole, so a child of a parent whose
+    // automation runs a script or command or deploys software runs it too.
+    if (data.parentPolicyId && await parentPolicyRunsDeviceActingAutomation(data.parentPolicyId)) {
+      const gate = checkAutomationReachAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -365,13 +375,20 @@ crudRoutes.patch(
 
     // #11070: re-activating a policy whose oem_updates link in effect is armed
     // starts vendor updates on every device it is assigned to, so it is arming
-    // through another door. Only an actual change to active is gated;
+    // through another door (and #13622: the same for device-acting automations). Only an actual change to active is gated;
     // deactivating never is. An unreadable policy falls through to the
     // service's own 404.
     if (data.status === 'active') {
       const current = await getConfigPolicy(id, auth);
       if (current && current.status !== 'active' && policyArmsOemUpdates(current)) {
         const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+        if (!gate.allowed) return c.json(gate.body, 403);
+      }
+      // #13622 (Strix, round 2): the worker skips a policy that is not active,
+      // so activating one whose automation in effect (own, else inherited;
+      // unresolvable parent fails closed) acts on devices starts it running.
+      if (current && current.status !== 'active' && policyRunsDeviceActingAutomation(current)) {
+        const gate = checkAutomationReachAllowed(auth, c.get('permissions') as UserPermissions | undefined);
         if (!gate.allowed) return c.json(gate.body, 403);
       }
     }

@@ -119,6 +119,8 @@
     "featureTabs": {
       "featureHidden": "Cette option n’est pas disponible sur ce serveur.",
       "automationTab": {
+        "executeRequired": "Les automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels agissent sur chaque appareil que cette stratégie atteint : les ajouter ou les modifier nécessite l'autorisation devices:execute et la MFA. Vous pouvez toujours les renommer, les désactiver ou les supprimer, et modifier les automatisations qui ne font qu'envoyer des notifications ou des alertes. Demandez à une personne disposant de cette autorisation d'enregistrer ce changement.",
+        "revertExecuteRequired": "Réinitialiser à la stratégie parente appliquerait ses automatisations, qui exécutent des scripts ou des commandes ou déploient des logiciels, aux appareils que cette stratégie atteint. Cela nécessite l'autorisation devices:execute et la MFA. Demandez à une personne disposant de cette autorisation d'effectuer la réinitialisation.",
         "schedule": "Calendrier",
         "event": "Événement",
         "manual": "Manuel",
@@ -1659,6 +1661,7 @@
       "deactivateImpactNoneVisible": "Elle ne cible directement aucun appareil que vous pouvez voir.",
       "deactivateImpactChildren": "Les politiques basées sur elle conservent ses paramètres : {{policies}}, {{devices}}.",
       "activateExecuteRequired": "L’activation de cette politique active les mises à jour des fournisseurs sur les appareils auxquels elle s’applique. Cela exige l’autorisation devices.execute et la MFA. Demandez à une personne qui l’a d’activer cette politique.",
+      "activateAutomationExecuteRequired": "L’activation de cette politique démarre ses automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels sur les appareils auxquels elle s’applique. Cela exige l’autorisation devices:execute et la MFA. Demandez à une personne qui l’a d’activer cette politique.",
       "changeFailed": "L’état de la politique n’a pas été modifié.",
       "activatedToast": "Politique activée",
       "deactivatedToast": "Politique désactivée",
@@ -1735,6 +1738,7 @@
       "previewFailed": "Impossible de vérifier ce qui peut être copié. Réessayez.",
       "invalidParent": "Cette politique parente ne peut pas être utilisée avec le propriétaire que vous avez choisi. Choisissez une autre politique parente, ou aucune.",
       "executeRequired": "Cette politique active des fonctionnalités qui installent des logiciels ou déplacent des fichiers sur les appareils ; la copier nécessite donc l'autorisation devices:execute.",
+      "automationExecuteRequired": "Cette politique, ou la politique parente choisie, a des automatisations qui exécutent des scripts ou des commandes ou déploient des logiciels ; la copier nécessite donc l'autorisation devices:execute et la MFA.",
       "mfaRequired": "Confirmez votre identité avec MFA pour copier cette politique.",
       "copyToOrganization": "Copier vers une organisation",
       "changeWithCopy": "Copier avec un autre propriétaire ou une autre politique parente",

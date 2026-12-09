@@ -381,6 +381,61 @@ describe('POST /:id/assignments/apply', () => {
     expectNoWrites();
   });
 
+  // Strix finding (round 2) on #13626: the staged Apply is the second
+  // assignment door to a policy's device-acting automation.
+  describe('device-acting automation (#13622)', () => {
+    const command = { type: 'execute_command', command: 'whoami', shell: 'powershell' };
+    const automation = (actions: unknown[], over: Record<string, unknown> = {}) => ({
+      id: 'auto-link',
+      featureType: 'automation',
+      inlineSettings: { items: [{ name: 'A', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions, ...over }] },
+    });
+    const RUNS = automation([command]);
+    const EXECUTE = { permissions: [{ resource: 'devices', action: 'execute' }] } as any;
+
+    it.each([
+      ['own', () => policy({ featureLinks: [RUNS] })],
+      ['inherited', () => policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [RUNS] } })],
+    ])('an add or a priority/filter update on a policy with an %s one needs execute', async (_label, loaded) => {
+      getConfigPolicyMock.mockResolvedValue(loaded());
+      for (const body of [
+        { add: [{ level: 'site', targetId: SITE_B }] },
+        { update: [{ id: ROW_1, priority: 3 }] },
+        { update: [{ id: ROW_1, osFilter: ['windows'] }] },
+      ]) {
+        const res = await apply(body);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'AUTOMATION_EXECUTE_REQUIRED' });
+      }
+      expectNoWrites();
+    });
+
+    it('with execute and MFA an add and a priority update pass and write', async () => {
+      getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [RUNS] }));
+      permState.permissions = EXECUTE;
+      expect((await apply({ add: [{ level: 'site', targetId: SITE_B }] })).status).toBe(201);
+      expect(assignPolicyMock).toHaveBeenCalled();
+      expect((await apply({ update: [{ id: ROW_1, priority: 3 }] })).status).toBe(201);
+      expect(updateAssignmentMock).toHaveBeenCalled();
+    });
+
+    it('an unresolvable parent fails closed', async () => {
+      getConfigPolicyMock.mockResolvedValue(policy({ parentPolicyId: 'parent', parentPolicy: null }));
+      const res = await apply({ add: [{ level: 'site', targetId: SITE_B }] });
+      expect(res.status).toBe(403);
+      expectNoWrites();
+    });
+
+    it('removes, and adds on a policy whose automation is disabled or absent, need only devices:write', async () => {
+      getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [RUNS] }));
+      expect((await apply({ remove: [ROW_1] })).status).toBe(201);
+      for (const featureLinks of [[automation([command], { enabled: false })], []]) {
+        getConfigPolicyMock.mockResolvedValue(policy({ featureLinks }));
+        expect((await apply({ add: [{ level: 'site', targetId: SITE_B }] })).status).toBe(201);
+      }
+    });
+  });
+
   it('Apply refuses a branding-incompatible level', async () => {
     getConfigPolicyMock.mockResolvedValue(policy({ featureLinks: [BRANDED_HELPER] }));
 

@@ -22,6 +22,17 @@ import {
 } from '@breeze/shared/validators';
 import { checkSecurityAgentsLinkWrite, SecurityAgentsLinkWriteError } from './securityAgents/securityAgentsLinkWrite';
 import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/securityRuleSetGate';
+import {
+  AUTOMATION_EXECUTE_REQUIRED_CODE,
+  AUTOMATION_EXECUTE_REQUIRED_MESSAGE,
+  AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE,
+  automationOverrideDeleteActsBeyond,
+  automationWriteActsOnDevicesBeyond,
+  checkAutomationExecuteAllowed,
+  policyRunsDeviceActingAutomation,
+} from '../routes/configurationPolicies/automationExecuteGate';
+import { isAutomationPrincipal } from '../middleware/principalKind';
+import { getUserPermissions } from './permissions';
 import { checkOemUpdatesLinkWrite, OemUpdatesLinkWriteError } from './oemUpdates/oemUpdatesLinkWrite';
 import {
   oemUpdatesPreviousForWrite,
@@ -57,6 +68,7 @@ import {
   WarrantyConsentError,
   policyEffectivelyEnablesHpCmslCollection,
   policyEffectivelyArmsOemUpdates,
+  policyEffectivelyRunsDeviceActingAutomation,
   removeFeatureLink,
   listFeatureLinks,
   listAssignments,
@@ -240,6 +252,63 @@ function rejectElevatedAutomationActions(raw: unknown): string | null {
 }
 
 /**
+ * The HTTP feature-link routes' automation gate (automationExecuteGate.ts) on
+ * this door to the same write: an automation that runs a script, runs a command
+ * or deploys software needs the calling user's devices:execute plus an
+ * MFA-satisfied session, compared with the stored link exactly as the routes
+ * compare. Without it the assistant would be a way around that gate. An
+ * autonomous principal has no role of its own, so it is refused.
+ */
+async function automationExecuteToolRefusal(
+  auth: AuthContext,
+  previous: unknown,
+  next: unknown,
+): Promise<string | null> {
+  if (!(await automationWriteActsOnDevicesBeyond(previous, next))) return null;
+  return automationExecuteGrantRefusal(
+    auth,
+    'An automated run cannot add or change automations that run scripts or commands or deploy software. A person with the devices:execute permission must save this change.',
+    AUTOMATION_EXECUTE_REQUIRED_MESSAGE,
+  );
+}
+
+/**
+ * #13622 (Strix, round 2): the same grant on the assistant's doors that widen
+ * which devices a stored device-acting automation reaches: assigning the
+ * policy, activating it, and removing an override that reverts to the parent's.
+ * Called only once the door is known to widen that reach.
+ */
+function automationReachToolRefusal(auth: AuthContext): Promise<string | null> {
+  return automationExecuteGrantRefusal(
+    auth,
+    'An automated run cannot assign, activate or change the inheritance of a policy whose automations run scripts or commands or deploy software. A person with the devices:execute permission must make this change.',
+    AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE,
+  );
+}
+
+/**
+ * The calling user's devices:execute plus an MFA-satisfied session, read
+ * uncached (these tools auto-execute, so a just-revoked grant must not count).
+ * An autonomous principal has no role of its own, so it is refused.
+ */
+async function automationExecuteGrantRefusal(
+  auth: AuthContext,
+  principalMessage: string,
+  userMessage: string,
+): Promise<string | null> {
+  if (isAutomationPrincipal(auth)) {
+    return JSON.stringify({ error: principalMessage, code: AUTOMATION_EXECUTE_REQUIRED_CODE });
+  }
+  const perms = await getUserPermissions(auth.user.id, {
+    partnerId: auth.partnerId || undefined,
+    orgId: auth.orgId || undefined,
+    scope: auth.scope,
+  }, { bypassCache: true });
+  const gate = checkAutomationExecuteAllowed(auth, perms ?? undefined, userMessage);
+  return gate.allowed ? null : JSON.stringify(gate.body);
+}
+
+/**
  * #5511 W02: enabling HP CMSL warranty collection records an acceptance of
  * HP's licence, which the service will only stamp for an authenticated user —
  * and this tool never passes one. Map that refusal to a readable tool result:
@@ -276,6 +345,19 @@ function warrantyConsentRefusal(err: unknown): string | null {
 async function activationArmsOemUpdates(policyId: string, auth: AuthContext): Promise<boolean> {
   const current = await getConfigPolicy(policyId, auth);
   return !!current && current.status !== 'active' && policyArmsOemUpdates(current);
+}
+
+/**
+ * #13622 (Strix, round 2): the refusal, if any, for changing this policy to
+ * active when that starts a device-acting automation running: it is not active
+ * now and its automation link in effect (own, else inherited; an unreadable
+ * parent fails closed) runs a script or command or deploys software. A policy
+ * the caller cannot read is left to updateConfigPolicy's own "not found".
+ */
+async function activationAutomationRefusal(policyId: string, auth: AuthContext): Promise<string | null> {
+  const current = await getConfigPolicy(policyId, auth);
+  if (!current || current.status === 'active' || !policyRunsDeviceActingAutomation(current)) return null;
+  return automationReachToolRefusal(auth);
 }
 
 function validateInlineSettingsForFeature(
@@ -737,6 +819,15 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       // armed (policyEffectivelyArmsOemUpdates fails closed).
       if (await policyEffectivelyArmsOemUpdates(policy.id)) return OEM_UPDATES_AI_REFUSAL;
 
+      // #13622 (Strix, round 2): the same door for a device-acting automation
+      // (own, else inherited; fails closed). Unlike the two above, which this
+      // tier-2 tool refuses outright, it takes the same grant as this
+      // assistant's automation link write: the user's devices:execute + MFA.
+      if (await policyEffectivelyRunsDeviceActingAutomation(policy.id)) {
+        const refusal = await automationReachToolRefusal(auth);
+        if (refusal) return refusal;
+      }
+
       // assignPolicy returns null (instead of throwing) on a duplicate — see
       // the comment on its onConflictDoNothing insert in configurationPolicy.ts
       // for why the raised-violation catch pattern doesn't work inside this
@@ -984,6 +1075,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         if (updates.status === 'active' && await activationArmsOemUpdates(input.policyId as string, auth)) {
           return OEM_UPDATES_AI_REFUSAL;
         }
+        if (updates.status === 'active') {
+          const refusal = await activationAutomationRefusal(input.policyId as string, auth);
+          if (refusal) return refusal;
+        }
 
         const updated = await updateConfigPolicy(input.policyId as string, updates, auth);
         if (!updated) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
@@ -995,6 +1090,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         const newStatus = action === 'activate' ? 'active' : 'inactive';
         if (newStatus === 'active' && await activationArmsOemUpdates(input.policyId as string, auth)) {
           return OEM_UPDATES_AI_REFUSAL;
+        }
+        if (newStatus === 'active') {
+          const refusal = await activationAutomationRefusal(input.policyId as string, auth);
+          if (refusal) return refusal;
         }
         const updated = await updateConfigPolicy(input.policyId as string, { status: newStatus }, auth);
         if (!updated) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
@@ -1349,6 +1448,12 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           if (refusal) return refusal;
         }
 
+        // Authorization before validation, as on the HTTP route.
+        if (featureType === 'automation') {
+          const refusal = await automationExecuteToolRefusal(auth, null, input.inlineSettings ?? null);
+          if (refusal) return refusal;
+        }
+
         let inlineSettings: unknown = input.inlineSettings;
         const validated = validateInlineSettingsForFeature(featureType, inlineSettings);
         if ('error' in validated) return JSON.stringify({ error: validated.error });
@@ -1415,6 +1520,16 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           if (refusal) return refusal;
         }
 
+        // Compared with the stored link as the PATCH route reads it (getConfigPolicy's
+        // links: normalized rows, else the JSON mirror). The raw mirror read above
+        // is a fallback only for a link that listing does not return.
+        if (existingFeatureType === 'automation' && input.inlineSettings !== undefined) {
+          const stored = policy.featureLinks?.find((l: { id: string }) => l.id === featureLinkId)?.inlineSettings
+            ?? existingInlineSettings;
+          const refusal = await automationExecuteToolRefusal(auth, stored, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
         const updates: { featurePolicyId?: string | null; inlineSettings?: unknown } = {};
         if (input.featurePolicyId !== undefined) updates.featurePolicyId = input.featurePolicyId as string | null;
         if (input.inlineSettings !== undefined) {
@@ -1463,6 +1578,11 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           ?.find((l) => l.id === featureLinkId);
         if (removing?.featureType === 'oem_updates' && overrideDeleteArmsOemUpdates(policy)) {
           return OEM_UPDATES_AI_REFUSAL;
+        }
+        // #13622 (Strix, round 2): the same revert for automations.
+        if (removing?.featureType === 'automation' && await automationOverrideDeleteActsBeyond(policy)) {
+          const refusal = await automationReachToolRefusal(auth);
+          if (refusal) return refusal;
         }
 
         const deleted = await removeFeatureLink(featureLinkId, configPolicyId);
