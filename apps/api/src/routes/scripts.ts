@@ -28,6 +28,7 @@ import { authMiddleware, requireMfa, requirePermission, requireScope, withAuthDb
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { writeRouteAudit } from '../services/auditEvents';
 import { executeScriptOnDevices } from '../services/scriptExecution';
+import type { TrustDenyCode } from '../services/partnerTrust';
 import {
   resolveScriptRunTargets,
   scriptRunPartnerGroupAccess,
@@ -1673,7 +1674,7 @@ function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input:
   deviceIds: string[];
   count: number;
   outcome: 'admitted' | 'none_admitted' | 'rejected';
-  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY';
+  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY' | TrustDenyCode;
   requestId?: string;
   /** Only on the partner-level row of an organization-owned script's denied devices. */
   admissionStatus?: ScriptAdmissionResult['status'];
