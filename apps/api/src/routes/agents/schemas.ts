@@ -707,6 +707,7 @@ export const AGENT_COMMAND_ERROR_CODES = [
   'unsupported_encoding',
   'invalid_argument',
   'scan_in_progress',
+  'protected_service',
   // Network-isolation containment (#10088): one per episode failure code, plus
   // the four refusals. Classified by the isolation finalizer (W1b).
   'isolation_unsupported_platform',

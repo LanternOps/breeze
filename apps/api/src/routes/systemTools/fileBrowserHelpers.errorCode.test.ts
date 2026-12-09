@@ -37,6 +37,8 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
     invalid_argument: 'destPath is required',
     scan_in_progress:
       'filesystem analysis already in progress on this device (command 6f1c, running for 1m35s); not starting a second scan',
+    protected_service:
+      'cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead',
   };
 
   it.each(FILE_OP_CODES.map((code) => [code]))(

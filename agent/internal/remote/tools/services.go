@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/branding"
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 func validateServiceName(name string) (string, error) {
@@ -53,7 +54,7 @@ func stopProtectedService(goos, name string) error {
 		protected = strings.EqualFold(name, branding.WatchdogServiceName)
 	}
 	if protected {
-		return fmt.Errorf("cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead")
+		return errorCodef(wire.ErrCodeProtectedService, "cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead")
 	}
 	return nil
 }
@@ -187,7 +188,7 @@ func StopService(payload map[string]any) CommandResult {
 
 	if isAgentService(name) {
 		return NewErrorResult(
-			fmt.Errorf("cannot stop the Breeze agent service — the device will go offline and become unreachable"),
+			errorCodef(wire.ErrCodeProtectedService, "cannot stop the Breeze agent service — the device will go offline and become unreachable"),
 			time.Since(startTime).Milliseconds(),
 		)
 	}
