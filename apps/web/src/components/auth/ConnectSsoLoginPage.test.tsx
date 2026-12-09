@@ -20,9 +20,14 @@ vi.mock('../../lib/navigation', () => ({
   navigateTo: vi.fn(),
 }));
 
+vi.mock('../../stores/featuresStore', () => ({
+  waitForPartnerPreviews: vi.fn(async () => {}),
+}));
+
 import ConnectSsoLoginPage from './ConnectSsoLoginPage';
 import { apiSsoLinkPending, apiSsoLinkConfirm, apiVerifyMFA } from '../../stores/auth';
 import { navigateTo } from '../../lib/navigation';
+import { waitForPartnerPreviews } from '../../stores/featuresStore';
 
 const PENDING = { success: true as const, email: 'v@example.com', providerName: 'Acme IdP' };
 
@@ -54,6 +59,30 @@ describe('ConnectSsoLoginPage (#4067)', () => {
     expect((screen.getByTestId('connect-sso-email') as HTMLInputElement).value).toBe('v@example.com');
     await waitFor(() => expect(loginMock).toHaveBeenCalled());
     expect(navigateTo).toHaveBeenCalledWith('/dashboard');
+  });
+
+  // #13663: the requested page may be a partner's preview page, which the web server serves only
+  // once the preview hint is written, so wait for the previews read as password sign-in does.
+  it.each([
+    ['/devices/compare', true],
+    ['/', false],
+  ])('going to %s, waits for the partner previews: %s', async (redirectPath, waits) => {
+    const order: string[] = [];
+    vi.mocked(waitForPartnerPreviews).mockImplementation(async () => { order.push('wait'); });
+    vi.mocked(navigateTo).mockImplementation(async () => { order.push('navigate'); return 'hard'; });
+    vi.mocked(apiSsoLinkConfirm).mockResolvedValue({
+      state: 'complete',
+      user: { id: 'u1', email: 'v@example.com', name: 'V' } as never,
+      tokens: { accessToken: 'a', expiresInSeconds: 900 } as never,
+      requiresSetup: false,
+      redirectPath,
+    });
+
+    render(<ConnectSsoLoginPage />);
+    await submitPassword();
+
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(redirectPath));
+    expect(order).toEqual(waits ? ['wait', 'navigate'] : ['navigate']);
   });
 
   it('shows the expired state when the ceremony is gone (no cookie / TTL elapsed)', async () => {

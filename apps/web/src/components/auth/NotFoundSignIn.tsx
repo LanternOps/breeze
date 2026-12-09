@@ -1,0 +1,25 @@
+import { useEffect, useState } from 'react';
+import AuthOverlay from './AuthOverlay';
+import { navigateTo } from '../../lib/navigation';
+import { useAuthStore } from '../../stores/auth';
+import { waitForPartnerPreviews } from '../../stores/featuresStore';
+
+const hasSignInHandoff = () =>
+  window.location.hash.startsWith('#ssoCode=') || new URLSearchParams(window.location.search).get('cf-access-login') === 'success';
+
+/**
+ * #13663: an SSO or Cloudflare Access sign-in aimed at a partner's preview page lands on the
+ * "page not found" page when this browser has no preview hint yet. Complete the handoff, let the
+ * previews read write the hint, then reopen the requested page.
+ */
+export default function NotFoundSignIn() {
+  const [handoff] = useState(hasSignInHandoff);
+  const signedIn = useAuthStore((s) => s.isAuthenticated && !!s.tokens?.accessToken);
+
+  useEffect(() => {
+    if (!handoff || !signedIn) return;
+    void waitForPartnerPreviews().then(() => navigateTo(window.location.pathname + window.location.search, { replace: true }));
+  }, [handoff, signedIn]);
+
+  return handoff ? <AuthOverlay /> : null;
+}
