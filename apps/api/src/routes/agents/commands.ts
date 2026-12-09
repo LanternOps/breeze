@@ -30,6 +30,11 @@ import { ingestRestorePointOutcome } from '../../services/restorePointIngest';
 import { markCommandResultProcessingFailed } from '../../services/commandResultProcessingFailure';
 import { processCollectedAuditPolicyCommandResult } from '../../services/auditBaselineService';
 import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
+import {
+  DEVICE_UNINSTALL_HANDOFF_RETRIES,
+  lockDeviceForUninstallResult,
+  redeliverFailedDeviceRemoveUninstall,
+} from '../../services/deviceUninstallDrain';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -555,6 +560,12 @@ commandsRoutes.post(
     let finalized: 'stale' | 'queue_ack' | 'rejected' | 'recorded';
     try {
       finalized = await withDbTransaction(async () => {
+        // #12714: a failed self_uninstall may be re-delivered below, which
+        // reads the devices row under lock. Take that lock BEFORE the CAS,
+        // in the order restore uses (devices, then the command row).
+        if (command.type === CommandTypes.SELF_UNINSTALL && normalizedData.status !== 'completed') {
+          await lockDeviceForUninstallResult(db, command.deviceId);
+        }
         let updated: unknown;
         const updatedRows = await dbWriteExpectingRows(
           'device_commands.rest_result_terminal_cas',
@@ -693,6 +704,22 @@ commandsRoutes.post(
             stderr: normalizedData.stderr,
             error: normalizedData.error,
           });
+        }
+
+        // #12714: a failed device-remove uninstall hand-off is re-delivered
+        // under a small budget until its deadline, instead of ending the
+        // drain on the first failure.
+        if (command.type === CommandTypes.SELF_UNINSTALL && normalizedData.status !== 'completed') {
+          const redelivery = await redeliverFailedDeviceRemoveUninstall(db, {
+            id: commandId,
+            deviceId: command.deviceId,
+            createdBy: command.createdBy,
+          });
+          if (redelivery.requeued) {
+            console.warn(
+              `[agents] self_uninstall ${commandId} failed on device ${command.deviceId}; re-delivering as ${redelivery.commandId} (retry ${redelivery.retry} of ${DEVICE_UNINSTALL_HANDOFF_RETRIES})`,
+            );
+          }
         }
 
         if (drExecutionId) {

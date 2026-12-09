@@ -37,7 +37,7 @@
  * sanctioned pattern here too.
  */
 
-import { and, arrayContains, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, arrayContains, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceCommands, devices } from '../db/schema';
 import { cancelDeviceCommands } from './commandCancelPropagation';
@@ -331,4 +331,172 @@ export async function releaseDeviceRemoveReason(
   }
 
   return { cancelled, retainedOtherOwner, alreadyDispatched };
+}
+
+/**
+ * How many times a FAILED device-remove uninstall hand-off is re-delivered
+ * (#12714). Three attempts in all: the first, then two more. A failure on the
+ * last attempt ends the drain as before.
+ *
+ * Small on purpose. The failures worth a retry are transient (a refused
+ * flash-guard admission, an isolation release that could not be confirmed in
+ * time). A host that cannot hand off at all, such as Linux without systemd,
+ * fails the same way every time, so a large budget would only keep it
+ * authenticated longer.
+ */
+export const DEVICE_UNINSTALL_HANDOFF_RETRIES = 2;
+
+export type DeviceUninstallRedelivery =
+  | { requeued: true; commandId: string; retry: number }
+  | {
+      requeued: false;
+      reason:
+        | 'not_device_remove'
+        | 'not_failed'
+        | 'deadline_passed'
+        | 'not_decommissioned'
+        | 'already_queued'
+        | 'retry_budget_spent';
+    };
+
+/**
+ * Lock the device row before a failed `self_uninstall` result is written
+ * (#12714 review). Restore locks `devices` first and then updates the
+ * command row; the result route must take the locks in the same order, or a
+ * restore racing a failed result can end in a deadlock abort.
+ * `redeliverFailedDeviceRemoveUninstall` takes the same lock again inside the
+ * caller's transaction, which is a no-op once held.
+ */
+export async function lockDeviceForUninstallResult(tx: Tx | typeof db, deviceId: string): Promise<void> {
+  await tx
+    .select({ id: devices.id })
+    .from(devices)
+    .where(eq(devices.id, deviceId))
+    .for('update');
+}
+
+/**
+ * Re-deliver a device-remove `self_uninstall` whose result came back failed
+ * (#12714).
+ *
+ * A failed result is terminal, and the drain predicate only counts
+ * `pending`/`sent` rows, so before this the first failed hand-off ended the
+ * window: the agent stayed installed and every later request got the hard
+ * 403, although the agent's own error says a retry is required. This queues a
+ * fresh `pending` row with the SAME reasons and the SAME deadline, so the
+ * drain stays open until the deadline at most, never longer. Every attempt
+ * of one Remove shares that deadline, which is how the attempts are counted:
+ * failed rows carrying `device_remove` and this exact deadline.
+ *
+ * Nothing is queued when the device is no longer `decommissioned` (restored),
+ * the failed row no longer carries `device_remove` (released by a restore
+ * while it was `sent`), the deadline has passed, another device-remove
+ * uninstall is already in flight, or the budget is spent.
+ *
+ * Runs in the CALLER's transaction, right after the result CAS wrote
+ * `failed`. The caller takes the `devices` row lock BEFORE that CAS
+ * (`lockDeviceForUninstallResult`), the same lock `queueDeviceUninstall` and
+ * the restore route take first, so a concurrent Remove or restore cannot
+ * interleave with the CAS or the read-then-insert. It is taken again here so
+ * the function is safe on its own.
+ *
+ * The new row's payload is the server-built `{ removeConfig: true }` that
+ * every device-remove lane writes, never a copy of the stored payload, so this
+ * stays a server-built insert. Its `targetRole` is copied from the failed row.
+ */
+export async function redeliverFailedDeviceRemoveUninstall(
+  tx: Tx | typeof db,
+  failed: { id: string; deviceId: string; createdBy: string | null },
+): Promise<DeviceUninstallRedelivery> {
+  const [device] = await tx
+    .select({ status: devices.status })
+    .from(devices)
+    .where(eq(devices.id, failed.deviceId))
+    .for('update');
+  if (!device || device.status !== 'decommissioned') {
+    return { requeued: false, reason: 'not_decommissioned' };
+  }
+
+  const [row] = await tx
+    .select({
+      status: deviceCommands.status,
+      type: deviceCommands.type,
+      targetRole: deviceCommands.targetRole,
+      uninstallReasons: deviceCommands.uninstallReasons,
+      deviceRemoveExpiresAt: deviceCommands.deviceRemoveExpiresAt,
+      deadlineOpen: sql<boolean>`${deviceCommands.deviceRemoveExpiresAt} > now()`,
+    })
+    .from(deviceCommands)
+    .where(and(eq(deviceCommands.id, failed.id), eq(deviceCommands.deviceId, failed.deviceId)));
+  if (
+    !row
+    || row.type !== 'self_uninstall'
+    || !(row.uninstallReasons ?? []).includes(UNINSTALL_REASON_DEVICE_REMOVE)
+  ) {
+    return { requeued: false, reason: 'not_device_remove' };
+  }
+  if (row.status !== 'failed') {
+    return { requeued: false, reason: 'not_failed' };
+  }
+  const deadline = row.deviceRemoveExpiresAt;
+  // The database clock decides, as it does in `isDeviceUninstallDraining`.
+  if (!deadline || row.deadlineOpen !== true) {
+    return { requeued: false, reason: 'deadline_passed' };
+  }
+
+  const inFlight = await tx
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(
+      and(
+        eq(deviceCommands.deviceId, failed.deviceId),
+        eq(deviceCommands.type, 'self_uninstall'),
+        inArray(deviceCommands.status, [...NON_TERMINAL_COMMAND_STATUSES]),
+        arrayContains(deviceCommands.uninstallReasons, [UNINSTALL_REASON_DEVICE_REMOVE]),
+        ne(deviceCommands.id, failed.id),
+      ),
+    )
+    .limit(1);
+  if (inFlight.length > 0) {
+    return { requeued: false, reason: 'already_queued' };
+  }
+
+  const [counted] = await tx
+    .select({ failures: sql<number>`count(*)::int` })
+    .from(deviceCommands)
+    .where(
+      and(
+        eq(deviceCommands.deviceId, failed.deviceId),
+        eq(deviceCommands.type, 'self_uninstall'),
+        eq(deviceCommands.status, 'failed'),
+        arrayContains(deviceCommands.uninstallReasons, [UNINSTALL_REASON_DEVICE_REMOVE]),
+        // Compared in SQL against the failed row's own value, so a
+        // sub-millisecond part a JS Date would drop cannot split the count.
+        sql`${deviceCommands.deviceRemoveExpiresAt} = (SELECT dc.device_remove_expires_at FROM device_commands dc WHERE dc.id = ${failed.id})`,
+      ),
+    );
+  const failures = Number(counted?.failures ?? 0);
+  if (failures > DEVICE_UNINSTALL_HANDOFF_RETRIES) {
+    return { requeued: false, reason: 'retry_budget_spent' };
+  }
+
+  const [inserted] = await tx
+    .insert(deviceCommands)
+    .values({
+      deviceId: failed.deviceId,
+      type: 'self_uninstall',
+      payload: { removeConfig: true },
+      status: 'pending',
+      targetRole: row.targetRole,
+      createdBy: failed.createdBy,
+      uninstallReasons: row.uninstallReasons,
+      // Copied in SQL for the same reason as the count above.
+      deviceRemoveExpiresAt: sql`(SELECT dc.device_remove_expires_at FROM device_commands dc WHERE dc.id = ${failed.id})`,
+    })
+    .returning({ id: deviceCommands.id });
+  if (!inserted) {
+    throw new Error(`redeliverFailedDeviceRemoveUninstall: insert returned no row for device ${failed.deviceId}`);
+  }
+
+  return { requeued: true, commandId: inserted.id, retry: failures };
 }
