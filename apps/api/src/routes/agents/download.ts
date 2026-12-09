@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { VALID_OS, VALID_ARCH } from './schemas';
 import { isS3Configured, getPresignedUrl, getObjectStream, isS3NotFound } from '../../services/s3Storage';
-import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, type BinaryStore } from '../../services/binaryStores';
+import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, isSameRelease, type BinaryStore } from '../../services/binaryStores';
 import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl, getGithubRecoveryIsoUrl, HELPER_FILENAMES, isServableGithubReleaseVersion } from '../../services/binarySource';
 import { getPromotedComponentVersion, getRegisteredComponentVersion, type PromotedComponent } from '../../services/promotedAgentVersion';
 import { fetchVerifiedMacosPkg, fetchVerifiedHelperInstaller } from '../../services/installerBuilder';
@@ -471,7 +471,7 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
           { requestedVersion },
         );
       }
-      if (localVersion !== 'latest' && localVersion !== requestedVersion) {
+      if (localVersion !== 'latest' && !isSameRelease(localVersion, requestedVersion)) {
         return serveKeptReleaseCopy(c, config, filename, os, arch, requestedVersion, localVersion);
       }
     }
