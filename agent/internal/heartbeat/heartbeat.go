@@ -687,9 +687,10 @@ type Heartbeat struct {
 	promptListStore     *inbox.Store
 	promptLogoState     promptAssetFetchState
 	promptTrayIconState promptAssetFetchState
-	// tccNotices tracks the macOS permission notice per user (#10190 W04);
-	// see notices.go.
-	tccNotices      tccNoticeState
+	// tccNotices tracks the macOS permission notice per user (#10190 W04),
+	// endedNotices the latest session-ended notice; see notices.go.
+	tccNotices      noticeSlots
+	endedNotices    noticeSlots
 	helperLifecycle helperLifecycleController
 	lifecycleCancel context.CancelFunc
 	shutdownTimeout time.Duration

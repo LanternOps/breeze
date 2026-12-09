@@ -40,35 +40,35 @@ const openSettingsTimeout = 15 * time.Second
 // every hourly check, this is gentler.
 const permissionNoticeResendAfter = 4 * time.Hour
 
-// tccNoticeState remembers the permission notice open per macOS user, so a
-// change in the missing set replaces it, a grant withdraws it, and an
-// unanswered one comes back.
-type tccNoticeState struct {
+// noticeSlots remembers one open notice per owner: the macOS permission
+// notice (a change in the missing set replaces it, a grant withdraws it, an
+// unanswered one comes back) and the latest remote-session ended notice.
+type noticeSlots struct {
 	mu  sync.Mutex
-	ids map[string]tccNoticeEntry // owner key -> the open notice
+	ids map[string]noticeSlot // owner key -> the open notice
 }
 
-type tccNoticeEntry struct {
+type noticeSlot struct {
 	id      string
 	shownAt time.Time
 }
 
-func (s *tccNoticeState) swap(owner, id string, at time.Time) (prev string) {
+func (s *noticeSlots) swap(owner, id string, at time.Time) (prev string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ids == nil {
-		s.ids = map[string]tccNoticeEntry{}
+		s.ids = map[string]noticeSlot{}
 	}
 	prev = s.ids[owner].id
 	if id == "" {
 		delete(s.ids, owner)
 	} else {
-		s.ids[owner] = tccNoticeEntry{id: id, shownAt: at}
+		s.ids[owner] = noticeSlot{id: id, shownAt: at}
 	}
 	return prev
 }
 
-func (s *tccNoticeState) get(owner string) (tccNoticeEntry, bool) {
+func (s *noticeSlots) get(owner string) (noticeSlot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.ids[owner]
@@ -264,7 +264,14 @@ func (h *Heartbeat) notifySessionEnded(sessionID string, prompt *ipc.DesktopProm
 		d = time.Since(startedAt)
 	}
 	p := h.notices().RemoteSessionEndedNotice(sessionID, d, derefString(prompt.TechnicianName))
-	h.showNotice(p, []prompthost.Owner{noticeOwner(target)}, legacy)
+	owner := noticeOwner(target)
+	// Back-to-back sessions must not stack their ended cards (#12829).
+	if prev := h.endedNotices.swap(owner.Key(), p.ID, time.Time{}); prev != "" && prev != p.ID && h.promptHost != nil {
+		if err := h.promptHost.Close(prev, ipc.PromptCloseSuperseded); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
+			log.Warn("superseded session-ended notice not closed", "promptId", prev, "error", err.Error())
+		}
+	}
+	h.showNotice(p, []prompthost.Owner{owner}, legacy)
 }
 
 // tccNoticeLive is the TCC skew rule's gate: this build speaks
