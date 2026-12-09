@@ -4,6 +4,7 @@
   "private": true,
   "description": "Fast, modern Remote Monitoring and Management platform",
   "scripts": {
+    "pre-pr": "python3 scripts/dev/pre-pr.py",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "dev": "turbo run dev",
     "dev:app": "turbo run dev --filter=@breeze/api --filter=@breeze/web --filter=@breeze/portal",
