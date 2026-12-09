@@ -104,7 +104,7 @@ export const DOCS_ONLY_FEATURE_KEYS = [
  * `apps/api/src/__tests__/partnerPreviewableKeys.contract.test.ts` enforces that. Registry order.
  */
 export const PARTNER_PREVIEWABLE_FEATURE_KEYS: readonly HiddenFeatureKey[] = Object.freeze(
-  [] as HiddenFeatureKey[],
+  ['asset_circuits'] as HiddenFeatureKey[],
 );
 
 /** True for a hidden key listed in PARTNER_PREVIEWABLE_FEATURE_KEYS. Never true for a non-string. */
