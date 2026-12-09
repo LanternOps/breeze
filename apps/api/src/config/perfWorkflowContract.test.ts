@@ -294,6 +294,8 @@ describe('perf.yml — self-hosted perf gate (#8146)', () => {
       const checkout = steps(all[id]!).find((s) => /^name: Checkout$/m.test(s));
       expect(checkout, `${id} checkout step`).toBeDefined();
       expect(checkout, `${id} checkout id`).toMatch(/^ {8}id: checkout$/m);
+      // The premise: checkout's default `clean` (git clean -ffdx) empties the ignored out/.
+      expect(checkout, `${id} checkout keeps the default clean`).not.toMatch(/^\s*clean:/m);
     }
     const summary = steps(all.gate!).find((s) => /^name: Publish the comparator summary$/m.test(s));
     expect(summary, 'summary step').toBeDefined();
