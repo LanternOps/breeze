@@ -741,7 +741,7 @@ func (s *Session) switchMonitor(index int) {
 	_, exclusive := oldCap.(exclusiveCapturer)
 	exclusive = exclusive && s.backend == nil // a backend session refuses switches
 	if exclusive {
-		oldCap.Close()
+		_ = oldCap.Close()
 	}
 	cfg.DisplayIndex = index
 	newCap, capErr := s.openMonitorCapturer(cfg)

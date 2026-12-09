@@ -13,7 +13,7 @@ type MonitorInfo struct {
 
 // defaultMonitors is the single placeholder display reported when the
 // platform cannot enumerate any.
-var defaultMonitors = []MonitorInfo{{Index: 0, Name: "Default", Width: 1920, Height: 1080, IsPrimary: true}}
+var defaultMonitors = []MonitorInfo{{Index: 0, Name: "Default", Width: 1920, Height: 1080, IsPrimary: true}} //nolint:unused // used by the darwin and fallback builds
 
 // GetScreenResolution returns the width and height for the given monitor index.
 // Returns (0, 0) if the monitor can't be enumerated.
