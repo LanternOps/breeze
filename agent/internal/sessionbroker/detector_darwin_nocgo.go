@@ -14,6 +14,10 @@ import (
 
 type darwinDetectorNoCgo struct{}
 
+// ConsoleScreenLocked always reports false without cgo: the lock flag is read
+// from IOKit's IOConsoleUsers.
+func ConsoleScreenLocked() bool { return false }
+
 // NewSessionDetector creates a macOS session detector that uses command-line
 // tools instead of CGO. This is the fallback for CGO_ENABLED=0 builds.
 func NewSessionDetector() SessionDetector {

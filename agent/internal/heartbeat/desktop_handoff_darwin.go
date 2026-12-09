@@ -31,10 +31,16 @@ func (h *Heartbeat) startDarwinDesktopWatcher() {
 		initialConsoleUser = "loginwindow"
 	}
 	h.sessionBroker.SetConsoleUser(initialConsoleUser)
+	locked := sessionbroker.ConsoleScreenLocked()
+	h.sessionBroker.SetConsoleLocked(locked)
 
 	// Broadcast the initial desktop state so any viewer that connects early
 	// knows whether we are at the login window or in a user session.
-	h.broadcastDarwinDesktopState(initialConsoleUser)
+	if locked {
+		h.broadcastDarwinDesktopState("loginwindow")
+	} else {
+		h.broadcastDarwinDesktopState(initialConsoleUser)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -48,6 +54,8 @@ func (h *Heartbeat) startDarwinDesktopWatcher() {
 			switch event.Type {
 			case sessionbroker.SessionLogin, sessionbroker.SessionLogout, sessionbroker.SessionSwitch:
 				h.handleDarwinSessionEvent(event)
+			case sessionbroker.SessionLock, sessionbroker.SessionUnlock:
+				h.handleDarwinConsoleLockEvent(event)
 			}
 		}
 	}()
@@ -110,6 +118,20 @@ func (h *Heartbeat) handleDarwinSessionEvent(event sessionbroker.SessionEvent) {
 		// channels so the viewer can auto-handoff between WebRTC and VNC.
 		h.broadcastDarwinDesktopState(newConsoleUser)
 	}()
+}
+
+// handleDarwinConsoleLockEvent treats a locked screen as the login window for
+// desktop routing (#10360): the lock screen drops synthetic input, so the
+// viewer is handed to VNC Relay on lock and back to WebRTC on unlock. The
+// user_session helper is kept, unlike a logout.
+func (h *Heartbeat) handleDarwinConsoleLockEvent(event sessionbroker.SessionEvent) {
+	locked := event.Type == sessionbroker.SessionLock
+	h.sessionBroker.SetConsoleLocked(locked)
+	if locked {
+		h.broadcastDarwinDesktopState("loginwindow")
+	} else {
+		h.broadcastDarwinDesktopState(event.Username)
+	}
 }
 
 func (h *Heartbeat) reconcileDarwinDesktopOwners(reason string) {
