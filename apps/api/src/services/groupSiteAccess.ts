@@ -7,8 +7,8 @@ import { canAccessSite, type UserPermissions } from './permissions';
  * closed for site-restricted callers. Empty/unset allowlist (partner/system
  * scope) = full access.
  *
- * The one rule for "can this caller reach this group": the group routes, the
- * saved-filter routes and the backup SLA config reads all apply it.
+ * Shared by the group routes, the saved-filter routes and the backup SLA config
+ * reads, so a group one of them hides is hidden by the others too.
  */
 export function groupSiteAllowed(
   group: { siteId: string | null },

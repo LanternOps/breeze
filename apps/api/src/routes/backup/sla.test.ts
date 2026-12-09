@@ -218,12 +218,13 @@ describe('sla routes', () => {
       .mockReturnValueOnce(chainMock([
         { id: DEVICE_ID, siteId: SITE_A },
         { id: OTHER_DEVICE_ID, siteId: SITE_B },
-      ]))
-      .mockReturnValueOnce(chainMock([
-        { id: GROUP_ID, siteId: SITE_A },
-        { id: OTHER_SITE_GROUP_ID, siteId: SITE_B },
-        { id: ORG_WIDE_GROUP_ID, siteId: null },
       ]));
+    const groupQuery = chainMock([
+      { id: GROUP_ID, siteId: SITE_A },
+      { id: OTHER_SITE_GROUP_ID, siteId: SITE_B },
+      { id: ORG_WIDE_GROUP_ID, siteId: null },
+    ]);
+    selectMock.mockReturnValueOnce(groupQuery);
 
     const res = await app.request('/backup/sla/configs', { method: 'GET', headers: { Authorization: 'Bearer token' } });
 
@@ -232,6 +233,27 @@ describe('sla routes', () => {
     expect(row.targetDevices).toEqual([DEVICE_ID]);
     expect(row.targetGroups).toEqual([GROUP_ID]);
     expect(row2.targetGroups).toEqual([]);
+    // One lookup of every targeted group id, each once.
+    expect(groupQuery.where).toHaveBeenCalledWith({
+      op: 'inArray',
+      column: 'device_groups.id',
+      values: [GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID, UNKNOWN_GROUP_ID],
+    });
+  });
+
+  it('skips the group lookup for a site-restricted reader when no config targets a group', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    selectMock
+      .mockReturnValueOnce(chainMock([
+        { id: CONFIG_ID, orgId: ORG_ID, name: 'Tier 1', targetDevices: [DEVICE_ID], targetGroups: [] },
+      ]))
+      .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+
+    const res = await app.request('/backup/sla/configs', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data[0].targetGroups).toEqual([]);
+    expect(selectMock).toHaveBeenCalledTimes(2);
   });
 
   it('keeps every SLA config device and group target for an unrestricted reader', async () => {
