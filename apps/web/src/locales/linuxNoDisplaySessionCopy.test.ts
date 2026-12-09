@@ -15,6 +15,6 @@ describe('remote:connectDesktopButton.unavailable.noDisplaySession copy (#13647)
     const remote = JSON.parse(readFileSync(join(dir, locale, 'remote.json'), 'utf8'));
     const copy = remote.connectDesktopButton.unavailable.noDisplaySession as string;
     expect(copy.length).toBeGreaterThan(0);
-    expect(copy, locale).not.toMatch(/\bRDP\b/);
+    expect(copy, locale).not.toMatch(/\bRDP\b/i);
   });
 });
