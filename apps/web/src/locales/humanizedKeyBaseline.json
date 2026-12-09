@@ -1387,8 +1387,6 @@
   "devices.deviceFilters.deviceRole",
   "devices.deviceFilters.operatingSystem",
   "devices.deviceGroupsPage.applyPolicy",
-  "devices.deviceGroupsPage.assignAPolicyTo",
-  "devices.deviceGroupsPage.chooseAScriptToRunOn",
   "devices.deviceGroupsPage.clearSelection",
   "devices.deviceGroupsPage.createDeviceGroup",
   "devices.deviceGroupsPage.createGroup",
