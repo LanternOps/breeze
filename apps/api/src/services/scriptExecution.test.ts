@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock the db layer with chainable select/insert/update builders.
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),

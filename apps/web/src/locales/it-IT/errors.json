@@ -32,6 +32,7 @@
   "ACCESS_REVIEW_SELF_DECISION": "Non puoi decidere sul tuo accesso: un altro amministratore deve esaminare questo elemento",
   "NO_UPDATES_PROVIDED": "Non sono state fornite modifiche",
   "PARTNER_GROUP_TARGET_UNSUPPORTED": "I gruppi di dispositivi a livello di partner non possono essere usati come destinazioni qui",
+  "REQUESTER_NO_SCRIPT_AUTHORITY": "Il tuo account non ha alcuna appartenenza a un partner o a un’organizzazione che gli consenta di eseguire script su questo dispositivo.",
   "PARTNER_GROUP_READ_ONLY": "Questo gruppo di dispositivi a livello di partner non può essere modificato qui",
   "PARTNER_GROUP_FILTER_UNSUPPORTED": "I gruppi di dispositivi a livello di partner non possono essere usati nei filtri dei gruppi e i loro filtri non possono fare riferimento a gruppi o organizzazioni",
   "FOREIGN_TARGET_DEVICE_IDS": "Alcuni dei dispositivi selezionati non appartengono a questa organizzazione",

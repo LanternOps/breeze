@@ -1408,7 +1408,10 @@ remediationSuggestionRoutes.post(
 
     if (!execution.ok) {
       await releaseScriptClaim(auth, existing, claimedAt);
-      return c.json({ error: execution.error }, execution.status);
+      return c.json(
+        { error: execution.error, ...('code' in execution ? { code: execution.code } : {}) },
+        execution.status,
+      );
     }
 
     const admission = execution.admission.targets.find(

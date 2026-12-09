@@ -1553,7 +1553,7 @@ mobileRoutes.post(
     });
 
     if (!result.ok) {
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error, ...('code' in result ? { code: result.code } : {}) }, result.status);
     }
 
     const admission = result.admission.targets.find(

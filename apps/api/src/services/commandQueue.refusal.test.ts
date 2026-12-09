@@ -27,6 +27,8 @@ const REFUSAL_CODES = [
   'device_pending_assignment',
   'trust_denied',
   'backup_helper_update_required',
+  // #13624: a script command whose requester holds no delivery authority.
+  'requester_no_authority',
 ] as const;
 
 const entryPoints = [

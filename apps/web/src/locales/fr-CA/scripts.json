@@ -704,7 +704,8 @@
         "device_pending_assignment": "L'appareil attend d'être affecté à une organisation ; script non mis en file d'attente",
         "maintenance_check_failed": "Le serveur n'a pas pu vérifier les fenêtres de maintenance de cet appareil ; script non mis en file d'attente",
         "insert_failed": "Le serveur n'a pas pu enregistrer cette exécution du script ; script non mis en file d'attente",
-        "delivery_cancelled_recorded": "L'appareil n'est plus éligible pour recevoir ce script ; exécution annulée"
+        "delivery_cancelled_recorded": "L'appareil n'est plus éligible pour recevoir ce script ; exécution annulée",
+        "requester_no_authority": "Votre compte n’a aucune adhésion à un partenaire ou à une organisation qui lui permette d’exécuter des scripts sur cet appareil"
       }
     },
     "confirm": {

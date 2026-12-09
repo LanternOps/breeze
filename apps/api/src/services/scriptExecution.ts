@@ -17,6 +17,12 @@ import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispa
 import { deliverDeferredDispatch } from './scriptDeferredDelivery';
 import { captureException } from './sentry';
 import { loadTenantVariableScope } from './tenantVariableResolution';
+import {
+  findDevicesOutsideRequesterScriptAuthority,
+  REQUESTER_NO_SCRIPT_AUTHORITY_CODE,
+  REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+  REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
+} from './scriptRequesterAuthority';
 import { scriptNeedsVariableScope } from './sourcedParameters';
 
 export type ScriptExecutionAuth = {
@@ -54,11 +60,20 @@ type ExecuteScriptOnDevicesInput = {
   runInDbContext?: <T>(fn: () => Promise<T>) => Promise<T>;
 };
 
-type ExecuteScriptOnDevicesFailure = {
-  ok: false;
-  status: 404;
-  error: string;
-};
+type ExecuteScriptOnDevicesFailure =
+  | {
+      ok: false;
+      status: 404;
+      error: string;
+    }
+  | {
+      // #13624 — every requested device is one the requester has no authority
+      // over that the delivery-time check would accept. Nothing was written.
+      ok: false;
+      status: 403;
+      code: typeof REQUESTER_NO_SCRIPT_AUTHORITY_CODE;
+      error: string;
+    };
 
 type ExecuteScriptOnDevicesSuccess = {
   ok: true;
@@ -156,6 +171,11 @@ type AdmissionPhase =
       requestedDeviceIds: string[];
       targetById: Map<string, ScriptTargetAdmission>;
       executableDevices: ExecutableDevice[];
+      /**
+       * Every found device the caller may address (not `denied`), whatever its
+       * admission — the set the requester-authority check runs over.
+       */
+      addressableDevices: ExecutableDevice[];
       deviceOrgIds: Record<string, string>;
     };
 
@@ -174,6 +194,7 @@ async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<Admissi
   const deviceById = new Map(deviceRecords.map((device) => [device.id, device]));
   const targetById = new Map<string, ScriptTargetAdmission>();
   const executableDevices: ExecutableDevice[] = [];
+  const addressableDevices: ExecutableDevice[] = [];
   const deviceOrgIds: Record<string, string> = {};
 
   for (const requestedDeviceId of requestedDeviceIds) {
@@ -197,6 +218,7 @@ async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<Admissi
       executableDevices.push(device);
     }
     targetById.set(requestedDeviceId, target);
+    if (device && target.admission !== 'denied') addressableDevices.push(device);
   }
 
   // #4919 — this pre-check STAYS even though `dispatchScriptToDevice` now
@@ -229,7 +251,7 @@ async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<Admissi
     }
   }
 
-  return { ok: true, script, requestedDeviceIds, targetById, executableDevices, deviceOrgIds };
+  return { ok: true, script, requestedDeviceIds, targetById, executableDevices, addressableDevices, deviceOrgIds };
 }
 
 export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput): Promise<ExecuteScriptOnDevicesResult> {
@@ -243,7 +265,38 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
 
   const admitted = await run(() => admitTargets(input));
   if (!admitted.ok) return admitted;
-  const { script, requestedDeviceIds, targetById, executableDevices, deviceOrgIds } = admitted;
+  const { script, requestedDeviceIds, targetById, deviceOrgIds } = admitted;
+
+  // #13624 — the requester-authority rule the delivery check applies to every
+  // queued `script` command (scriptRequesterAuthority.ts), applied before any
+  // row exists. A device the requester could not have a script delivered on
+  // is denied here rather than accepted and then cancelled as
+  // `scope_changed`; when that is every requested device (a platform admin
+  // with no partner or organization membership), the run is refused outright.
+  //
+  // BETWEEN the runner's phases, not inside one: the check opens its own
+  // short system context, and a self-managed caller must never hold its
+  // connection while a second one is opened (#6671).
+  const outsideAuthority = await findDevicesOutsideRequesterScriptAuthority(
+    input.auth.user.id,
+    admitted.addressableDevices,
+  );
+  if (requestedDeviceIds.length > 0 && requestedDeviceIds.every((id) => outsideAuthority.has(id))) {
+    return {
+      ok: false,
+      status: 403,
+      code: REQUESTER_NO_SCRIPT_AUTHORITY_CODE,
+      error: REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+    };
+  }
+  for (const deviceId of outsideAuthority) {
+    targetById.set(deviceId, {
+      requestedDeviceId: deviceId,
+      admission: 'denied',
+      reasonCode: REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
+    });
+  }
+  const executableDevices = admitted.executableDevices.filter((device) => !outsideAuthority.has(device.id));
 
   const triggerType = input.triggerType ?? 'manual';
   const parameters = input.parameters ?? {};
