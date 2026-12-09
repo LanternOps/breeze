@@ -33,6 +33,9 @@ type restoreRig struct {
 	// entries), oldest first. history overrides StartsAfter when set.
 	starts  []agentStart
 	history func(token string) ([]string, bool, error)
+	// auditOff is an agent with its audit log disabled: no start token and
+	// no start history.
+	auditOff bool
 }
 
 type agentStart struct{ token, version string }
@@ -93,7 +96,11 @@ func (g *restoreRig) manager() restoreProc {
 	rm.SetBootID(func() string { return boot })
 	agentID := g.agentID
 	rm.SetEnrollment(func() string { return agentID })
-	rm.SetAgentRun(AgentRun{Version: g.version, StartToken: g.agentStarted(g.version), StartsAfter: g.startsAfter})
+	if g.auditOff {
+		rm.SetAgentRun(AgentRun{Version: g.version})
+	} else {
+		rm.SetAgentRun(AgentRun{Version: g.version, StartToken: g.agentStarted(g.version), StartsAfter: g.startsAfter})
+	}
 	var mu sync.Mutex
 	prompts := []string{}
 	// A prompt nobody answers, recorded so a test can tell a dialog from a

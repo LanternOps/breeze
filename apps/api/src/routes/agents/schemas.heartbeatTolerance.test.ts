@@ -1358,3 +1358,27 @@ describe('heartbeatSchema — stored string bounds', () => {
     if (r.success) expect(r.data.watchdogState).toBeUndefined();
   });
 });
+
+describe('heartbeatSchema — rebootDropped (#12833)', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  function parse(rebootDropped: unknown) {
+    const result = heartbeatSchema.safeParse({ ...minimal, rebootDropped });
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error('unreachable');
+    return result.data;
+  }
+
+  it('accepts both reasons', () => {
+    for (const reason of ['expired', 'audit_log_disabled'] as const) {
+      const value = { reason, scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs: 1_788_000_000_000 };
+      expect(parse(value).rebootDropped).toEqual(value);
+    }
+  });
+
+  it('degrades a malformed report to undefined without failing the beat', () => {
+    expect(parse({ reason: 'cancelled', scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs: 1 }).rebootDropped)
+      .toBeUndefined();
+    expect(parse({ reason: 'expired', scheduledAt: 'soon', atUnixMs: 1 }).rebootDropped).toBeUndefined();
+  });
+});

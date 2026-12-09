@@ -151,6 +151,15 @@ func TestHeartbeatRestorePendingRebootFeedsTheNextHeartbeat(t *testing.T) {
 	if noLog.RestorePendingReboot("") {
 		t.Fatal("restored with the audit log disabled")
 	}
+	// The drop reaches the console (#12833).
+	dropped := noLog.rebootDroppedForHeartbeat()
+	if dropped == nil || dropped.Reason != "audit_log_disabled" || dropped.AtUnixMs == 0 ||
+		!dropped.ScheduledAt.Round(0).Equal(want.Round(0)) {
+		t.Fatalf("heartbeat rebootDropped = %+v, want audit_log_disabled for the restart at %v", dropped, want)
+	}
+	if h.rebootDroppedForHeartbeat() != nil {
+		t.Fatal("a restored restart was reported dropped")
+	}
 }
 
 // restoreTestManagers returns a constructor for successive agent processes on

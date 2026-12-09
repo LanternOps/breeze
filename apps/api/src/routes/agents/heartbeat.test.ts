@@ -298,8 +298,10 @@ vi.mock('../../services/auditEvents', () => ({
 // services/rebootUserActionAudit.test.ts; here only the wiring is pinned.
 const recordRebootUserActionMock = vi.hoisted(() => vi.fn(async () => 'written'));
 const noteRebootUserActionDroppedMock = vi.hoisted(() => vi.fn(() => false));
+const recordRebootDroppedMock = vi.hoisted(() => vi.fn(async () => 'written'));
 vi.mock('../../services/rebootUserActionAudit', () => ({
   recordRebootUserAction: recordRebootUserActionMock,
+  recordRebootDropped: recordRebootDroppedMock,
   noteRebootUserActionDropped: noteRebootUserActionDroppedMock,
 }));
 
@@ -9864,6 +9866,23 @@ describe('POST /agents/:id/heartbeat — reboot status (#3207 W5)', () => {
     expect(updateArgOf(setSpy).rebootScheduledAt).toEqual(new Date(SCHEDULED_AT));
     // The lastUserAction member is an audit input, never a device column.
     expect(Object.hasOwn(updateArgOf(setSpy), 'lastUserAction')).toBe(false);
+  });
+
+  // #12833 — a pending restart the agent dropped instead of performing.
+  it('hands rebootDropped to its audit and stores nothing on the device row', async () => {
+    const setSpy = arrange({ orgId: 'org-2' });
+    const rebootDropped = { reason: 'expired', scheduledAt: SCHEDULED_AT, atUnixMs: 1_788_349_000_000 };
+    const resp = await beat({ rebootStatus: null, rebootDropped });
+    expect(resp.status).toBe(200);
+    expect(recordRebootDroppedMock).toHaveBeenCalledTimes(1);
+    const [deviceId, orgId, dropped, context] = recordRebootDroppedMock.mock.calls[0]! as unknown as [
+      string, string, unknown, Record<string, unknown>,
+    ];
+    expect([deviceId, orgId, dropped]).toEqual(['device-1', 'org-2', rebootDropped]);
+    expect(context).toMatchObject({ agentId: 'device-1' });
+    expect(Object.hasOwn(updateArgOf(setSpy), 'rebootDropped')).toBe(false);
+    await beat({ rebootStatus: null });
+    expect(recordRebootDroppedMock).toHaveBeenCalledTimes(1);
   });
 
   // NOTE: the zod-level drops (malformed scheduledAt, out-of-range counters,

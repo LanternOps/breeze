@@ -22,6 +22,7 @@ import {
   __resetRebootUserActionLogThrottleForTests,
   noteRebootUserActionDropped,
   rebootUserActionKey,
+  recordRebootDropped,
   recordRebootUserAction,
   type RebootUserActionContext,
 } from './rebootUserActionAudit';
@@ -300,5 +301,46 @@ describe('noteRebootUserActionDropped', () => {
       ),
     ).toBe(false);
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('recordRebootDropped (#12833)', () => {
+  const dropped = { reason: 'expired' as const, scheduledAt: SCHEDULED_AT, atUnixMs: AT };
+
+  it('writes one device.reboot.expired row per drop, keyed apart from decisions', async () => {
+    nxStore();
+    const ctx = { c: requestLike, agentId: AGENT_ID, now: NOW };
+    expect(await recordRebootDropped(DEVICE, ORG, dropped, ctx)).toBe('written');
+    expect(await recordRebootDropped(DEVICE, ORG, dropped, ctx)).toBe('duplicate');
+    expect(redis.set).toHaveBeenCalledWith(`reboot-dropped:${DEVICE}:${AT}`, '1', 'EX', 604_800, 'NX');
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(writeAuditEvent.mock.calls[0]![1]).toMatchObject({
+      orgId: ORG,
+      action: 'device.reboot.expired',
+      resourceType: 'device',
+      resourceId: DEVICE,
+      actorType: 'agent',
+      actorId: AGENT_ID,
+      details: { reason: 'expired', scheduledAt: SCHEDULED_AT, droppedAt: new Date(AT).toISOString() },
+    });
+    // A decision at the same millisecond is still audited on its own key.
+    const decision = { action: 'postponed' as const, atUnixMs: AT, renderer: 'assist' as const };
+    expect(await recordRebootUserAction(DEVICE, ORG, decision, context())).toBe('written');
+  });
+
+  it('labels an audit-log-disabled drop with its own action', async () => {
+    redis.set.mockResolvedValue('OK');
+    await recordRebootDropped(DEVICE, ORG, { ...dropped, reason: 'audit_log_disabled' }, { c: requestLike, now: NOW });
+    expect(writeAuditEvent.mock.calls[0]![1]).toMatchObject({
+      action: 'device.reboot.expired_audit_log_disabled',
+      details: { reason: 'audit_log_disabled' },
+    });
+  });
+
+  it('ignores a drop older than the audit window', async () => {
+    redis.set.mockResolvedValue('OK');
+    const old = { ...dropped, atUnixMs: NOW.getTime() - REBOOT_USER_ACTION_MAX_AGE_MS - 1 };
+    expect(await recordRebootDropped(DEVICE, ORG, old, { c: requestLike, now: NOW })).toBe('stale');
+    expect(redis.set).not.toHaveBeenCalled();
   });
 });

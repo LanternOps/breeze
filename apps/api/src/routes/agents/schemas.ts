@@ -400,6 +400,14 @@ export const heartbeatSchema = z.object({
       renderer: z.enum(['assist', 'native', 'headless']),
     }).optional().catch(undefined),
   }).nullish().catch(undefined),
+  // #12833 — a pending restart the agent's restore did not perform. Re-sent on
+  // every beat for 24 h; an audit INPUT deduped per atUnixMs
+  // (services/rebootUserActionAudit.ts), never a stored column.
+  rebootDropped: z.object({
+    reason: z.enum(['expired', 'audit_log_disabled']),
+    scheduledAt: z.string().datetime({ offset: true }),
+    atUnixMs: z.number().int().nonnegative(),
+  }).optional().catch(undefined),
   lastUser: z.string().max(255).optional().catch(undefined),
   uptime: z.number().int().min(0).optional().catch(undefined),
   deviceRole: z.enum(DEVICE_ROLES).optional().catch(undefined),

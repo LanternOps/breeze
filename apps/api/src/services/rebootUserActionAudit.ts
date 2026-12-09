@@ -162,20 +162,78 @@ function skipForRedis(deviceId: string, reason: string): void {
  * Returns what happened (for tests and callers that want to count); never
  * throws.
  */
-export async function recordRebootUserAction(
+export function recordRebootUserAction(
   deviceId: string,
   orgId: string,
   userAction: RebootUserAction,
   context: RebootUserActionContext,
 ): Promise<RebootUserActionOutcome> {
+  return auditOnce(rebootUserActionKey(deviceId, userAction.atUnixMs), deviceId, userAction.atUnixMs, context, {
+    orgId,
+    action: REBOOT_USER_ACTION_AUDIT_ACTIONS[userAction.action],
+    details: {
+      renderer: userAction.renderer,
+      deferralsUsed: context.deferralsUsed ?? null,
+      maxDeferrals: context.maxDeferrals ?? null,
+      scheduledAt: context.scheduledAt ?? null,
+      // The row's own timestamp is when the beat arrived, up to a heartbeat
+      // interval later; this is when the person actually decided.
+      decidedAt: new Date(userAction.atUnixMs).toISOString(),
+    },
+  });
+}
+
+/**
+ * #12833 — a pending restart the agent's restore did not perform (more than a
+ * day late, or the agent's audit log is disabled). The agent re-sends
+ * `rebootDropped` on every beat for 24 h; same dedupe and freshness rules as a
+ * decision, on its own key, so the technician sees "not performed" once on
+ * the device rather than nothing.
+ */
+export const REBOOT_DROPPED_AUDIT_ACTIONS = {
+  expired: 'device.reboot.expired',
+  audit_log_disabled: 'device.reboot.expired_audit_log_disabled',
+} as const;
+
+export interface RebootDropped {
+  reason: keyof typeof REBOOT_DROPPED_AUDIT_ACTIONS;
+  scheduledAt: string;
+  /** When the agent dropped it, agent clock, Unix milliseconds. */
+  atUnixMs: number;
+}
+
+export function recordRebootDropped(
+  deviceId: string,
+  orgId: string,
+  dropped: RebootDropped,
+  context: Pick<RebootUserActionContext, 'c' | 'agentId' | 'now'>,
+): Promise<RebootUserActionOutcome> {
+  return auditOnce(`reboot-dropped:${deviceId}:${dropped.atUnixMs}`, deviceId, dropped.atUnixMs, context, {
+    orgId,
+    action: REBOOT_DROPPED_AUDIT_ACTIONS[dropped.reason],
+    details: {
+      reason: dropped.reason,
+      scheduledAt: dropped.scheduledAt,
+      droppedAt: new Date(dropped.atUnixMs).toISOString(),
+    },
+  });
+}
+
+async function auditOnce(
+  key: string,
+  deviceId: string,
+  atUnixMs: number,
+  context: Pick<RebootUserActionContext, 'c' | 'agentId' | 'now'>,
+  row: { orgId: string; action: string; details: Record<string, unknown> },
+): Promise<RebootUserActionOutcome> {
   const nowMs = (context.now ?? new Date()).getTime();
-  // Stale is the expected end of a re-sent decision: silent.
-  if (nowMs - userAction.atUnixMs > REBOOT_USER_ACTION_MAX_AGE_MS) return 'stale';
-  const aheadMs = userAction.atUnixMs - nowMs;
+  // Stale is the expected end of a re-sent report: silent.
+  if (nowMs - atUnixMs > REBOOT_USER_ACTION_MAX_AGE_MS) return 'stale';
+  const aheadMs = atUnixMs - nowMs;
   if (aheadMs > REBOOT_USER_ACTION_MAX_FUTURE_SKEW_MS) {
-    // Never expected: a device clock running fast loses every decision.
+    // Never expected: a device clock running fast loses every report.
     futureDecisions.emit(
-      `[rebootUserAction] restart decision from device ${deviceId} is dated ${aheadMs} ms ahead of the server clock `
+      `[rebootUserAction] restart report from device ${deviceId} is dated ${aheadMs} ms ahead of the server clock `
         + 'and was not audited; check the device time sync',
     );
     return 'future';
@@ -194,13 +252,7 @@ export async function recordRebootUserAction(
       skipForRedis(deviceId, `redis_${redis.status}`);
       return 'redis_unavailable';
     }
-    claimed = await redis.set(
-      rebootUserActionKey(deviceId, userAction.atUnixMs),
-      '1',
-      'EX',
-      REBOOT_USER_ACTION_DEDUPE_TTL_SECONDS,
-      'NX',
-    );
+    claimed = await redis.set(key, '1', 'EX', REBOOT_USER_ACTION_DEDUPE_TTL_SECONDS, 'NX');
   } catch (error) {
     skipForRedis(deviceId, describeFault(error));
     return 'redis_error';
@@ -209,30 +261,20 @@ export async function recordRebootUserAction(
 
   try {
     writeAuditEvent(context.c, {
-      orgId,
-      action: REBOOT_USER_ACTION_AUDIT_ACTIONS[userAction.action],
+      ...row,
       resourceType: 'device',
       resourceId: deviceId,
       actorType: 'agent',
       actorId: context.agentId ?? null,
       result: 'success',
-      details: {
-        renderer: userAction.renderer,
-        deferralsUsed: context.deferralsUsed ?? null,
-        maxDeferrals: context.maxDeferrals ?? null,
-        scheduledAt: context.scheduledAt ?? null,
-        // The row's own timestamp is when the beat arrived, up to a heartbeat
-        // interval later; this is when the person actually decided.
-        decidedAt: new Date(userAction.atUnixMs).toISOString(),
-      },
     });
   } catch (error) {
-    // The key is already claimed, so this decision is not retried: a writer
+    // The key is already claimed, so this report is not retried: a writer
     // that throws synchronously is a code fault, not a transient one (a failed
     // DB insert is queued for retry inside the writer and never lands here).
     captureException(error, undefined, { area: 'reboot_user_action_audit' });
     auditFaults.emit(
-      `[rebootUserAction] restart decision audit write failed for device ${deviceId}: ${describeFault(error)}`,
+      `[rebootUserAction] restart audit write failed for device ${deviceId}: ${describeFault(error)}`,
     );
     return 'audit_error';
   }
