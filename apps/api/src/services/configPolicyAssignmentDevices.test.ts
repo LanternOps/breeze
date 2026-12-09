@@ -266,8 +266,7 @@ describe('resolveAssignmentDevices — device_group', () => {
 describe('resolveAssignmentDevices — auditAction', () => {
   const refused = [{ id: 'group-x', refusedFields: ['hostname'] }];
 
-  it('auditAction null skips the refused-group audit (resolve)', async () => {
-    mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: refused });
+  it('resolve with auditAction null uses no verdict, so it does not judge the group or audit', async () => {
     mockChain([{ id: 'dev-legit' }]);
 
     const result = await resolveAssignmentDevices(
@@ -276,7 +275,8 @@ describe('resolveAssignmentDevices — auditAction', () => {
       { refusedGroups: 'resolve', auditAction: null },
     );
 
-    expect(result).toEqual({ deviceIds: ['dev-legit'], refusedGroups: refused });
+    expect(result).toEqual({ deviceIds: ['dev-legit'], refusedGroups: [] });
+    expect(mockResolveExecutionSafeGroupIds).not.toHaveBeenCalled();
     expect(mockAuditRefusedExecutionGroups).not.toHaveBeenCalled();
   });
 

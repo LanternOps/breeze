@@ -1116,7 +1116,7 @@ function asCaptureEnvelope(value: unknown): { artifact: Record<string, unknown>;
 export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string>>> = {
   // Full-control W18 PR B (#6789): portal text is typed by MSP staff and shown to customers; recipient names and
   // emails are contacts. None becomes instructions.
-  manage_org_portal_settings: new Set(['welcomeMessage', 'footerText', 'customCss', 'supportEmail', 'supportPhone', 'logoUrl', 'partnerInvoiceFooter', 'partnerLogoUrl']),
+  manage_org_portal_settings: new Set(['welcomeMessage', 'footerText', 'customCss', 'supportEmail', 'supportPhone', 'logoUrl', 'partnerInvoiceFooter', 'partnerLogoUrl', 'partnerName', 'partnerSupportEmail', 'partnerSupportPhone']),
   manage_report_recipients: new Set(['name', 'email']),
   // Full-control W16 PR A (#6786): the service name is the model's (and so a prompt's) text, echoed back; an
   // admission refusal's sentence, returned as `error`, can quote it.
@@ -1331,7 +1331,15 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   // A device's own hostname/display name are self-reported at enrollment,
   // not admin-assigned.
   query_devices: new Set(['hostname', 'displayName', 'orgName']),
-  get_device_details: new Set(['hostname', 'displayName']),
+  // Disk space over time W14 (#13090): `mountPoint` is the volume path the
+  // device reported, in volumeForecasts[] and in the older disks[] rows alike.
+  get_device_details: new Set(['hostname', 'displayName', 'mountPoint']),
+  // Disk space over time W14 (#13090): the capacity_predictions storage runway
+  // rows carry the device-reported mount point, the device name (displayName,
+  // else hostname, as query_devices fences them) and the tenant-set
+  // organization and site names (`orgName` as query_devices fences it,
+  // `siteName` as get_org_summary does). Numbers, dates and ids stay verbatim.
+  query_analytics: new Set(['mountPoint', 'deviceName', 'orgName', 'siteName']),
   // get_device_context's CURRENT result is plain text (device memory —
   // issues/quirks/follow-ups), never a JSON `hostname`/`displayName` field,
   // and it already self-fences that text with its own inline

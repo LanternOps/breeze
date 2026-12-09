@@ -1085,6 +1085,59 @@ describe('evaluatePatchInstallEligibility — Windows feature-update policy', ()
     expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
   });
 
+  it('allow + an auto-approving Feature Updates rule still installs a Windows feature release unattended', async () => {
+    mockEvaluatorReads([feature(P1, 'Windows 11, version 26H2')], []);
+    const res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG,
+      config: ringConfig({ featureUpdates: { mode: 'allow' }, categoryRules: [{ category: 'feature', autoApprove: true }] }),
+    });
+    expect(res.eligible).toEqual([expect.objectContaining({ patchId: P1, approvalReason: 'category_rule' })]);
+  });
+});
+
+// #13529: the feature-update policy above governs Windows only. A macOS
+// major upgrade (Apple source; the device reports category `feature`, which
+// reaches the evaluator through the effective-category COALESCE) is never
+// auto-approved, whatever the ring's rules say. A manual approval installs it.
+describe('evaluatePatchInstallEligibility — macOS major upgrades need manual approval (#13529)', () => {
+  const macUpgrade = (patchId: string) =>
+    row({ patchId, title: 'macOS Tahoe 26', category: 'feature', severity: 'important', source: 'apple', externalId: 'macOS Tahoe 26-26.0' });
+  const permissive = (o: Partial<ApprovalEvaluationConfig> = {}) => ringConfig({
+    featureUpdates: { mode: 'allow' },
+    categoryRules: [{ category: 'feature', autoApprove: true }],
+    autoApprove: { enabled: true, severities: ['critical', 'important', 'moderate', 'low'], autoApproveUnrated: true },
+    ...o,
+  });
+
+  it('an auto-approving Feature Updates rule and ring auto-approve leave it awaiting manual approval', async () => {
+    mockEvaluatorReads([macUpgrade(P1)], []);
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: permissive() });
+    expect(res.eligible).toEqual([]);
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_manual_approval' }]);
+  });
+
+  it('ring-level auto-approve alone leaves it awaiting manual approval', async () => {
+    mockEvaluatorReads([macUpgrade(P1)], []);
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: permissive({ categoryRules: [] }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_manual_approval' }]);
+  });
+
+  it('a manual approval installs it, and the Windows block policy does not touch it', async () => {
+    mockEvaluatorReads([macUpgrade(P1)], [{ patchId: P1, status: 'approved', ringId: RING }]);
+    const res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG, config: permissive({ featureUpdates: { mode: 'block' } }),
+    });
+    expect(res.eligible).toEqual([expect.objectContaining({ patchId: P1, approvalReason: 'manual' })]);
+  });
+
+  it('a macOS point update is unchanged: ring auto-approve still installs it', async () => {
+    mockEvaluatorReads([row({ patchId: P1, title: 'macOS Sequoia 15.7.2', category: 'system', severity: 'important', source: 'apple' })], []);
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: permissive({ categoryRules: [] }) });
+    expect(res.eligible).toEqual([expect.objectContaining({ patchId: P1, approvalReason: 'ring_auto_approve' })]);
+  });
+});
+
+describe('evaluatePatchInstallEligibility — Windows feature-update policy resolution', () => {
   it('the live resolver carries the ring policy, and an invalid or missing ring resolves to block', async () => {
     const ringResolution = (o: Record<string, unknown> = {}) => ({
       classification: 'valid_ring', valid: true, ringId: RING, ringName: 'Ring A',

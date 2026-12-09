@@ -213,8 +213,8 @@
     "empty": {
       "noActions": "Aucune action définie. Cliquez sur \"Ajouter une action\" pour en créer une."
     },
-    "partnerGroupsNote": "Les automatisations à l'échelle du partenaire ne peuvent pas cibler des groupes d'appareils ou des appareils précis, car chacun appartient à une seule organisation. Utilisez Tous les appareils ou un filtre avancé.",
-    "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des groupes d'appareils ou des appareils précis, ce qui n'est pas pris en charge. Remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer."
+    "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des appareils précis ou des groupes d'appareils d'une organisation, ce qui n'est pas pris en charge. Retirez-les ou remplacez la cible par Tous les appareils, les groupes d'appareils du partenaire ou un filtre avancé avant d'enregistrer.",
+    "groupsTargetEmpty": "Sélectionnez au moins un groupe d'appareils ou remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer."
   },
   "automationList": {
     "elevated": "Privilèges élevés",
@@ -385,298 +385,6 @@
       "event-rules": "Flux d'alertes"
     }
   },
-  "complianceDashboard": {
-    "relativeTime": {
-      "justNow": "À l’instant",
-      "minutesAgo": "Il y a {{count}} min",
-      "hoursAgo": "Il y a {{count}} h",
-      "daysAgo": "Il y a {{count}} j"
-    },
-    "noData": "Aucune donnée",
-    "status": {
-      "compliant": "Conforme",
-      "nonCompliant": "Non conforme",
-      "unknown": "Inconnu"
-    },
-    "trend": {
-      "notEnoughData": "Données insuffisantes pour la tendance",
-      "noChange": "Aucun changement",
-      "vsLastPeriod": "vs période précédente"
-    },
-    "overview": {
-      "overall": "Conformité globale",
-      "deviceRatio": "{{compliant}} appareils sur {{total}}",
-      "passingAllPolicies": "appareils conformes à toutes les politiques",
-      "withViolations": "appareils avec violations",
-      "pendingEvaluation": "appareils en attente d’évaluation"
-    },
-    "sections": {
-      "byStatus": "Conformité par statut",
-      "trend": "Tendance de conformité",
-      "policyBreakdown": "Répartition par politique",
-      "nonCompliantDevices": "Appareils non conformes"
-    },
-    "legend": {
-      "compliant": "Conforme ({{count}})",
-      "nonCompliant": "Non conforme ({{count}})",
-      "unknown": "Inconnu ({{count}})"
-    },
-    "empty": {
-      "noPolicies": "Aucune politique configurée",
-      "allCompliant": "Tous les appareils sont conformes !",
-      "notEvaluated": "Aucun appareil n'a encore été évalué.",
-      "noViolationsPending_one": "Aucune violation trouvée ; {{count}} appareil est encore en attente d'évaluation.",
-      "noViolationsPending_other": "Aucune violation trouvée ; {{count}} appareils sont encore en attente d'évaluation.",
-      "noMatchingDevices": "Aucun appareil correspondant trouvé."
-    },
-    "policyComplianceRatio": "{{compliant}} / {{total}} conformes",
-    "searchDevices": "Rechercher des appareils...",
-    "violationCount_one": "{{count}} violation détectée",
-    "violationCount_other": "{{count}} violations détectées",
-    "moreViolations_one": "+{{count}} violation supplémentaire",
-    "moreViolations_other": "+{{count}} violations supplémentaires",
-    "lastChecked": "Dernier contrôle : {{date}}",
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
-    }
-  },
-  "compliancePage": {
-    "errors": {
-      "fetch": "Impossible de récupérer les données de conformité",
-      "generic": "Une erreur est survenue"
-    },
-    "loading": "Chargement des données de conformité...",
-    "backToPolicies": "Retour aux politiques",
-    "policyTitle": "Conformité : {{policy}}",
-    "policyFallback": "Politique",
-    "title": "Tableau de bord de conformité",
-    "description": {
-      "policy": "Consultez l’état de conformité pour cette politique.",
-      "overview": "Vue d’ensemble de la conformité aux politiques sur tous les appareils."
-    }
-  },
-  "policiesPage": {
-    "errors": {
-      "fetch": "Impossible de récupérer des stratégies",
-      "generic": "Une erreur est survenue",
-      "enable": "Impossible d’activer la politique",
-      "disable": "Impossible de désactiver la politique",
-      "delete": "Impossible de supprimer la politique"
-    },
-    "loading": "Chargement des politiques...",
-    "title": "Politiques",
-    "description": "Définissez et appliquez des politiques de conformité sur vos appareils.",
-    "actions": {
-      "complianceDashboard": "Tableau de bord de conformité",
-      "new": "Nouvelle politique",
-      "deleting": "Suppression…"
-    },
-    "stats": {
-      "activePolicies": "Politiques actives",
-      "overallCompliance": "Conformité globale",
-      "devicesMonitored": "Appareils supervisés"
-    },
-    "deleteDialog": {
-      "title": "Supprimer la politique",
-      "confirmPrefix": "Voulez-vous vraiment supprimer",
-      "confirmSuffix": "Cette action est irréversible."
-    }
-  },
-  "policyEditPage": {
-    "errors": {
-      "fetch": "Impossible de récupérer la stratégie",
-      "generic": "Une erreur est survenue",
-      "save": "Impossible d’enregistrer la stratégie"
-    },
-    "loading": "Chargement de la politique...",
-    "breadcrumb": {
-      "policies": "Politiques",
-      "new": "Nouvelle politique",
-      "edit": "Modifier la politique"
-    },
-    "title": {
-      "create": "Créer une politique",
-      "edit": "Modifier la politique"
-    },
-    "description": {
-      "create": "Définissez les règles de conformité et le comportement d’application.",
-      "edit": "Modifiez la configuration de la politique."
-    },
-    "actions": {
-      "create": "Créer la politique",
-      "saveChanges": "Enregistrer les modifications",
-      "backToPolicies": "Retour aux politiques"
-    }
-  },
-  "policyForm": {
-    "validation": {
-      "softwareNameRequired": "Le nom du logiciel est obligatoire",
-      "versionRequired": "La version est obligatoire pour les opérateurs exact/minimum/maximum",
-      "diskSpacePositive": "L’espace libre minimum doit être supérieur à 0",
-      "registryPathRequired": "Le chemin du registre est obligatoire",
-      "registryValueRequired": "Le nom de la valeur du registre est obligatoire",
-      "configPathRequired": "Le chemin du fichier de configuration est obligatoire",
-      "configKeyRequired": "La clé de configuration est obligatoire",
-      "nameRequired": "Le nom de la politique est obligatoire",
-      "ruleRequired": "Au moins une règle est obligatoire",
-      "minimumInterval": "L’intervalle minimum est de 5 minutes",
-      "maximumInterval": "L’intervalle maximum est de 24 heures"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Surveiller",
-        "description": "Suivre l’état de conformité sans agir. Idéal pour le déploiement initial d’une politique."
-      },
-      "warn": {
-        "label": "Avertir",
-        "description": "Générer des alertes lorsque des violations sont détectées. Notifie les admins sans remédiation automatique."
-      },
-      "enforce": {
-        "label": "Appliquer",
-        "description": "Exécuter automatiquement des scripts de remédiation lorsque des violations sont détectées. À utiliser avec prudence."
-      }
-    },
-    "ruleTypes": {
-      "requiredSoftware": "Logiciel requis",
-      "prohibitedSoftware": "Logiciel interdit",
-      "minimumDiskSpace": "Espace disque minimum",
-      "osVersion": "Exigence de version d’OS",
-      "registryCheck": "Contrôle du registre (Windows)",
-      "configFileCheck": "Contrôle de fichier de configuration"
-    },
-    "targetTypes": {
-      "allDevices": "Tous les appareils",
-      "specificSites": "Sites spécifiques",
-      "specificGroups": "Groupes spécifiques",
-      "specificTags": "Tags spécifiques"
-    },
-    "versionOperators": {
-      "any": "Toute version",
-      "exact": "Version exacte",
-      "minimum": "Version minimum",
-      "maximum": "Version maximum"
-    },
-    "osTypes": {
-      "any": "Tout OS",
-      "windows": "Windows",
-      "macos": "macOS",
-      "linux": "Linux"
-    },
-    "actions": {
-      "savePolicy": "Enregistrer la stratégie",
-      "addRule": "Ajouter une règle",
-      "removeRule": "Supprimer la règle"
-    },
-    "fields": {
-      "name": "Nom de la politique",
-      "targetType": "Type de cible",
-      "softwareName": "Nom du logiciel",
-      "versionCheck": "Contrôle de version",
-      "version": "Version",
-      "minimumFreeSpace": "Espace libre minimum (Go)",
-      "diskPath": "Disque/chemin (facultatif)",
-      "operatingSystem": "Système d’exploitation",
-      "minimumVersion": "Version minimum",
-      "registryPath": "Chemin du registre",
-      "valueName": "Nom de la valeur",
-      "expectedValue": "Valeur attendue",
-      "configFilePath": "Chemin du fichier de configuration",
-      "configKey": "Clé de configuration",
-      "remediationScript": "Script de remédiation",
-      "evaluateEvery": "Évaluer toutes les",
-      "ruleType": "Type de règle"
-    },
-    "placeholders": {
-      "name": "Politique de référence sécurité",
-      "description": "Décrivez ce que cette politique impose...",
-      "softwareNameRequired": "p. ex., Google Chrome",
-      "version": "Version",
-      "softwareNameProhibited": "p. ex., BitTorrent",
-      "diskPath": "C: ou /home",
-      "minimumVersion": "p. ex., 10.0 ou 22.04",
-      "registryPath": "HKLM\\SOFTWARE\\Policies\\...",
-      "remediationScript": "Sélectionner un script de remédiation..."
-    },
-    "sections": {
-      "targetDevices": "Appareils ciblés",
-      "targetDevicesDescription": "Sélectionnez les appareils auxquels cette politique s’applique",
-      "rules": "Règles de politique",
-      "rulesDescription": "Définissez ce que cette politique contrôle",
-      "enforcement": "Niveau d’application",
-      "enforcementDescription": "Choisissez comment traiter les violations",
-      "checkInterval": "Intervalle de contrôle"
-    },
-    "selectTargets": "Sélectionner {{target}}",
-    "targetLabels": {
-      "sites": "Sites",
-      "groups": "Groupes",
-      "tags": "Étiquettes",
-      "sitesLower": "sites",
-      "groupsLower": "groupes",
-      "tagsLower": "étiquettes"
-    },
-    "empty": {
-      "noTargets": "Aucun {{target}} disponible.",
-      "noRules": "Aucune règle définie. Cliquez sur \"Ajouter une règle\" pour en créer une."
-    },
-    "hints": {
-      "prohibitedSoftware": "Violation si ce logiciel est installé",
-      "checkInterval": "Fréquence à laquelle les appareils doivent être contrôlés pour la conformité"
-    },
-    "remediation": {
-      "title": "Remédiation automatique",
-      "description": "Lorsque l’application est activée, un script de remédiation s’exécute automatiquement sur les appareils non conformes."
-    }
-  },
-  "policyList": {
-    "relativeTime": {
-      "justNow": "À l’instant",
-      "minutesAgo": "Il y a {{count}} min",
-      "hoursAgo": "Il y a {{count}} h",
-      "daysAgo": "Il y a {{count}} j"
-    },
-    "notAvailable": "N/A",
-    "title": "Politiques",
-    "summary": "{{shown}} sur {{total}} politiques",
-    "searchPlaceholder": "Rechercher des politiques...",
-    "filters": {
-      "allEnforcement": "Tous les niveaux d’application",
-      "allStatus": "Tous les statuts",
-      "enforcementLabel": "Application",
-      "statusLabel": "État"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Surveiller"
-      },
-      "warn": {
-        "label": "Avertir"
-      },
-      "enforce": {
-        "label": "Appliquer"
-      }
-    },
-    "headers": {
-      "enforcement": "Application",
-      "compliance": "Conformité",
-      "lastEvaluated": "Dernière évaluation"
-    },
-    "empty": "Aucune politique trouvée. Essayez d’ajuster votre recherche ou vos filtres.",
-    "partnerWideTitle": "Politique à l’échelle du partenaire — évalue les appareils de toutes les organisations",
-    "allOrgs": "À l’échelle du partenaire",
-    "ruleCount": "{{count}} règle",
-    "moreTargets": " +{{count}} de plus",
-    "actions": {
-      "viewDetails": "Voir les détails",
-      "viewCompliance": "Voir la conformité"
-    },
-    "never": "Jamais",
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
-    }
-  },
   "executionDetails": {
     "output": {
       "emptyMarker": "(vide)",
@@ -725,11 +433,13 @@
       "queuedAwaitingPickup": "Aucune session d'agent active ne l'a encore récupéré. Le script sera livré lors du prochain contact de l'agent de l'appareil.",
       "deviceOffline": "L'appareil est hors ligne. Le script sera livré lorsqu'il se reconnectera.",
       "cancelling": "Arrêt demandé — en attente de confirmation de l'appareil.",
-      "cancelled": "Le script a été arrêté sur l'appareil"
+      "cancelled": "Le script a été arrêté sur l'appareil",
+      "cancelledBeforeDelivery": "Annulé avant d’atteindre l’appareil – rien n’a été exécuté"
     },
     "fields": {
       "startedAt": "Démarré le",
       "duration": "Durée",
+      "durationNotRun": "Non exécuté",
       "exitCode": "Code de sortie",
       "completedAt": "Terminé le",
       "runAs": "Contexte d’exécution"
@@ -1053,7 +763,9 @@
         "tooManyTargets": "Ces groupes représentent {{count}} appareils, au-delà de la limite de {{max}} par exécution. Désélectionnez un groupe ou scindez l'exécution.",
         "perGroup": "Appareils par groupe : {{groups}}.",
         "groupNotFound": "{{count}} groupe(s) sélectionné(s) n'existent plus ou ne sont pas accessibles. Rechargez la liste et réessayez.",
-        "noTargets": "Les groupes sélectionnés ne contiennent aucun appareil que cette exécution puisse cibler ; rien n'a été exécuté."
+        "noTargets": "Les groupes sélectionnés ne contiennent aucun appareil que cette exécution puisse cibler ; rien n'a été exécuté.",
+        "partnerGroupNeedsAllOrgs": "Pour exécuter un script sur un groupe d'appareils à l'échelle du partenaire, vous devez avoir accès à toutes les organisations du partenaire.",
+        "partnerGroupNotForThisRun": "Les groupes d'appareils à l'échelle du partenaire ne peuvent pas être utilisés pour cette exécution."
       }
     }
   },

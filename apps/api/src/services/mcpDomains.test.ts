@@ -8,7 +8,7 @@ import {
   mcpToolDomain,
   parseStoredMcpDomains,
 } from './mcpDomains';
-import { getAllRegisteredToolNames } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { hasCoreAiToolName, MCP_WHOAMI_TOOL_NAME } from './aiToolNames';
 import { DEPRECATED_TOOL_ALIASES, resolveDeprecatedToolAlias } from './aiToolAliases';
 
@@ -116,7 +116,7 @@ describe('mcpResourceDomain', () => {
 
 describe('deprecated aliases (real table)', () => {
   it('every deprecated alias resolves to a registered tool with a domain', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     expect(DEPRECATED_TOOL_ALIASES.size).toBeGreaterThan(0);
     for (const [alias, canonical] of DEPRECATED_TOOL_ALIASES) {
       expect(resolveDeprecatedToolAlias(alias)).toBe(canonical);
@@ -128,7 +128,7 @@ describe('deprecated aliases (real table)', () => {
 
 describe('mcpToolDomain', () => {
   it('every registered core tool resolves a domain', () => {
-    const missing = getAllRegisteredToolNames().filter((name) => mcpToolDomain(name) === undefined);
+    const missing = getAllRegisteredToolNamesIncludingHidden().filter((name) => mcpToolDomain(name) === undefined);
     expect(missing).toEqual([]);
   });
 

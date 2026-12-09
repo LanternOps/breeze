@@ -497,6 +497,8 @@
       "confirm": "Entfernen"
     },
     "runScript": "Skript ausführen",
+    "runScriptQueuedLabel": "Skript ausführen, sobald online",
+    "runScriptQueuedHint": "{{reason}}. Das Skript wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
     "remoteTools": "Remote-Tools",
     "reRunAgentInventoryCollectorsSo": "Bestandsdaten jetzt neu erfassen",
     "refresh": "Aktualisieren",
@@ -1275,7 +1277,8 @@
     },
     "previewSummary": "{{count}} Kandidaten · {{size}} freigebbar",
     "historyReclaimable": "{{size}} freigebbar",
-    "filesystemScanFinished": "Dateisystem-Scan abgeschlossen"
+    "filesystemScanFinished": "Dateisystem-Scan abgeschlossen",
+    "storageHistoryLink": "Speicherverlauf"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Geräte suchen",
@@ -1394,7 +1397,9 @@
     "managedByPartner": "Von Ihrem Dienstleister verwaltet. Mitgliedschaftsregeln werden nicht angezeigt; Sie sehen die Geräte Ihrer Organisation.",
     "partnerDynamicType": "Dynamisch · Alle Org.",
     "partnerDeleteWarning": "Dadurch wird die Gruppe aus allen Organisationen entfernt und ihre Richtlinienzuweisungen werden gelöscht.",
-    "policyRefusedForGroup": "Es wurde nichts angewendet. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Es wurde nichts angewendet. {{group}}: {{reason}}",
+    "monitorThisGroup": "Diese Gruppe überwachen",
+    "moreActionsFor": "Weitere Aktionen für {{name}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Das Abrufen des Hardwareinventars ist fehlgeschlagen",
@@ -1437,7 +1442,8 @@
     "partNumber": "Teilenummer",
     "serialNumber": "Seriennummer",
     "emptySlot": "Leer",
-    "ratedSpeed": "Nennwert {{speed}}"
+    "ratedSpeed": "Nennwert {{speed}}",
+    "storageHistoryLink": "Speicherverlauf"
   },
   "deviceInfoTab": {
     "updateStuck": "Das Agent-Update auf {{target}} scheint festzuhängen: {{attempts}} Versuche seit {{since}}, und das Gerät ist noch auf seiner alten Version. Der Updater versucht es bei jedem Heartbeat erneut; prüfen Sie die Agent-Protokolle oder das Gerät selbst, falls es keine sendet.",
@@ -1599,11 +1605,12 @@
     "vpnState": "Zustand",
     "vpnConnected": "Verbunden",
     "vpnDisconnected": "Nicht verbunden",
+    "vpnClientRunning": "Client läuft",
     "detectionSource": "Erkennungsquelle",
     "agent": "Agent",
     "agentVersion": "Agent-Version",
     "watchdogVersion": "Watchdog-Version",
-    "helperVersion": "Helper-Version",
+    "helperVersion": "Assist-Version",
     "status": "Status",
     "lastSeen": "Zuletzt gesehen",
     "enrolled": "Registriert",
@@ -1707,6 +1714,28 @@
       "title": "Diese Verknüpfung entfernen?",
       "message": "Dadurch wird die Gruppierung aller {{count}} verknüpften Geräte aufgehoben. Jedes bleibt ein vollständig verwalteter Endpunkt mit eigenem Bestand und Verlauf – nur die Gruppierung wird entfernt. Sie können sie später über die Geräteliste erneut verknüpfen.",
       "confirm": "Verknüpfung entfernen"
+    },
+    "addMember": {
+      "addGuest": "Gast-VM hinzufügen",
+      "addProfile": "Boot-Profil hinzufügen",
+      "titleGuest": "Gast-VMs zu diesem Host hinzufügen",
+      "titleProfile": "Boot-Profile zu diesem Rechner hinzufügen",
+      "descriptionGuest": "Wählen Sie noch nicht verknüpfte Geräte dieser Organisation. Jedes wird zu einer Gast-VM unter dem Host-Server.",
+      "descriptionProfile": "Wählen Sie noch nicht verknüpfte Geräte dieser Organisation. Jedes wird zu einem weiteren Boot-Profil dieses Rechners.",
+      "remaining_one": "Sie können noch {{count}} Gerät hinzufügen.",
+      "remaining_other": "Sie können noch bis zu {{count}} Geräte hinzufügen.",
+      "search": "Geräte suchen",
+      "loading": "Geräte werden geladen…",
+      "loadFailed": "Geräte konnten nicht geladen werden.",
+      "empty": "Keine unverknüpften Geräte in dieser Organisation gefunden.",
+      "truncated": "Die ersten {{max}} Treffer werden angezeigt. Suchen Sie, um die Liste einzugrenzen.",
+      "cancel": "Abbrechen",
+      "confirm_one": "{{count}} Gerät hinzufügen",
+      "confirm_other": "{{count}} Geräte hinzufügen",
+      "groupFull": "Diese Gruppe hat bereits die Höchstzahl von {{max}} Geräten.",
+      "added_one": "{{count}} Gerät zur Gruppe hinzugefügt.",
+      "added_other": "{{count}} Geräte zur Gruppe hinzugefügt.",
+      "addFailed": "Geräte konnten dieser Gruppe nicht hinzugefügt werden"
     }
   },
   "deviceList": {
@@ -1828,6 +1857,7 @@
     "allVpn": "Alles VPN",
     "anyActiveVpn": "Alle aktiven VPN",
     "vpnDisconnected": "getrennt",
+    "vpnClientRunning": "Client läuft",
     "off": "aus",
     "on": "auf",
     "multiBootMachinesTuckExpectedOffline": "Multi-Boot-Maschinen: Legen Sie erwartete Offline-Boot-Profile als dünne Streifen unter ihre Online-Geschwister. Aus = flache Liste.",
@@ -2256,6 +2286,38 @@
     "noSamples": "Keine Messwerte in den letzten {{range}}",
     "offlineSince": "Gerät offline · zuletzt gesehen {{ago}}"
   },
+  "deviceStorageCard": {
+    "title": "Speicher",
+    "rangeAll": "Alle",
+    "rangeAria": "Zeitraum des Speicherverlaufs",
+    "usedFree": "{{used}} belegt · {{free}} frei",
+    "usedFreeAsOf": "{{used}} belegt · {{free}} frei · Stand {{date}}",
+    "growing": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}}",
+    "growingRange": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}} ({{earliest}} bis {{latest}})",
+    "growingEarliest": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}} (frühestens {{earliest}})",
+    "fullNow": "Jetzt voll · füllt sich mit {{pace}} pro Monat",
+    "variable": "Kein stetiger Trend",
+    "variableEarliest": "Kein stetiger Trend · könnte frühestens {{earliest}} voll sein",
+    "stable": "Stabil · {{pace}} pro Monat",
+    "stableNoChange": "Stabil · keine messbare Veränderung",
+    "stale": "Seit {{date}} keine Belegungsdaten erfasst",
+    "insufficientDays_one": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Tag verfügbar",
+    "insufficientDays_other": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Tagen verfügbar",
+    "insufficientWeeks_one": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Woche verfügbar",
+    "insufficientWeeks_other": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Wochen verfügbar",
+    "sharesCapacity": "Teilt Speicherplatz mit {{mountPoint}}; die Prognose gilt für beide",
+    "sharesCapacityUnknown": "Teilt Speicherplatz mit einem anderen Volume auf diesem Datenträger",
+    "estimatedForecast": "Schätzung: nutzt Systemlaufwerk-Metriken aus der Zeit vor Beginn der Aufzeichnung",
+    "need": "Bei diesem Tempo: {{need1y}} in 1 Jahr, {{need3y}} in 3 Jahren erforderlich",
+    "estimatedNote": "Geschätzt anhand von Systemlaufwerk-Metriken vor dem {{date}}",
+    "legendUsed": "Belegt",
+    "legendCapacity": "Kapazität",
+    "legendEstimated": "Geschätzt",
+    "legendProjection": "Prognose",
+    "empty": "Noch kein Volume-Verlauf vorhanden. Er beginnt mit dem nächsten Datenträgerbericht des Geräts.",
+    "noDataInRange": "Kein Verlauf in diesem Zeitraum.",
+    "loadError": "Speicherverlauf konnte nicht geladen werden."
+  },
   "devicePeripheralsTab": {
     "actions": {
       "alert": "Alarm",
@@ -2567,14 +2629,29 @@
     "toasts": {
       "actionQueued": "{{action}} in der Warteschlange für „{{name}}“",
       "couldNotQueue": "{{action}} konnte nicht in die Warteschlange gestellt werden",
-      "updateVersionQueued": "Update auf {{version}} steht in der Warteschlange für „{{name}}“"
+      "updateVersionQueued": "Update auf {{version}} steht in der Warteschlange für „{{name}}“",
+      "uninstallFailed": "Deinstallation von „{{name}}“ fehlgeschlagen",
+      "uninstallSucceeded": "„{{name}}“ deinstalliert"
     },
     "uninstallTitle": "Dieses Paket deinstallieren",
     "unknownSoftware": "Unbekannte Software",
     "updateTitle": "Update für dieses Paket in die Warteschlange stellen",
     "updatesAvailable": "{{count}} Updates verfügbar",
     "updatesAvailable_one": "{{count}} Update verfügbar",
-    "updatesAvailable_other": "{{count}} Updates verfügbar"
+    "updatesAvailable_other": "{{count}} Updates verfügbar",
+    "failureHints": {
+      "anotherInstall": "Auf dem Gerät läuft bereits eine andere Installation. Warten Sie, bis sie abgeschlossen ist, und versuchen Sie es erneut.",
+      "cancelledOrInUse": "Das Installationsprogramm wurde abgebrochen oder die App war in Verwendung. Schließen Sie sie und versuchen Sie es erneut.",
+      "noSilentMode": "Dieses Deinstallationsprogramm hat keinen stillen Modus und wurde nicht ausgeführt.",
+      "perUser": "Es wurde kein systemweiter Deinstallationseintrag gefunden. Die App ist möglicherweise nur für einen Benutzer installiert.",
+      "timeout": "Die Deinstallation wurde vor dem Abschluss wegen Zeitüberschreitung beendet."
+    },
+    "uninstallState": {
+      "failed": "Deinstallation fehlgeschlagen",
+      "noReason": "Das Gerät hat keinen Grund gemeldet.",
+      "running": "Wird deinstalliert…",
+      "succeeded": "Deinstalliert"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Aktiv",
@@ -2908,6 +2985,19 @@
       "invalidRelay": "mit ungültiger Relay-Auswahl",
       "policyNotReady": "durch ihre Wake-on-LAN-Richtlinie blockiert (nicht bereit)",
       "policyLookupFailed": "deren Wake-on-LAN-Richtlinie nicht geprüft werden konnte — erneut versuchen"
+    },
+    "linkGroup": {
+      "spansGroups": "Diese Geräte gehören bereits zu verschiedenen Verknüpfungsgruppen: {{names}}. Wählen Sie Geräte aus höchstens einer Gruppe oder heben Sie zuerst eine Verknüpfung auf.",
+      "alreadyMultiboot": "Bereits als Multi-Boot-Profile verknüpft: {{names}}. Heben Sie die Verknüpfung zuerst auf, um sie in einer Gruppe aus VM-Host und Gästen zu verwenden.",
+      "alreadyVmHost": "Bereits in einer Gruppe aus VM-Host und Gästen: {{names}}. Heben Sie die Verknüpfung zuerst auf, um sie als Multi-Boot-Profile zu verknüpfen.",
+      "nothingToAdd": "Alle ausgewählten Geräte gehören bereits zu dieser Verknüpfungsgruppe.",
+      "tooMany": "Fügen Sie einer Verknüpfungsgruppe höchstens {{max}} Geräte auf einmal hinzu.",
+      "addFailed": "Die Geräte konnten der Verknüpfungsgruppe nicht hinzugefügt werden",
+      "theHost": "den Host-Server",
+      "guestsAdded_one": "{{count}} Gast-VM unter {{host}} hinzugefügt.",
+      "guestsAdded_other": "{{count}} Gast-VMs unter {{host}} hinzugefügt.",
+      "profilesAdded_one": "{{count}} Boot-Profil zur verknüpften Gruppe hinzugefügt.",
+      "profilesAdded_other": "{{count}} Boot-Profile zur verknüpften Gruppe hinzugefügt."
     }
   },
   "filterAddDropdown": {
@@ -2990,7 +3080,7 @@
       "networkIsolation": {
         "active": "Isoliert"
       },
-      "helperVersion": "Helper-Version",
+      "helperVersion": "Assist-Version",
       "deviceFunction": "Gerätefunktion",
       "hostsWorkloads": "Hostet Workloads",
       "workloadRuntimes": "Workload-Laufzeiten",
@@ -3700,6 +3790,7 @@
     },
     "printer": {
       "low": "Niedrig",
+      "someRemaining": "Rest vorhanden",
       "supplyFallback": "Verbrauchsmaterial {{instance}}",
       "pageCount": "Seiten insgesamt",
       "sinceYesterday": "{{count}} seit gestern",
@@ -3822,27 +3913,6 @@
     },
     "label": "Schnellfilter"
   },
-  "savedViewsMenu": {
-    "applyTitle": "„{{name}}“ anwenden",
-    "buildFilterFirst": "Erstellen Sie zunächst einen Filter",
-    "defaultAppliedTitle": "Standardansicht – wird beim Laden angewendet",
-    "deleteTitle": "„{{name}}“ löschen",
-    "empty": "Noch keine gespeicherten Ansichten. Erstellen Sie einen Filter und speichern Sie ihn dann als Ansicht.",
-    "manageAll": "Alle Ansichten verwalten",
-    "ownerOrgHint": "Ansichten gehören zu genau einer Organisation. Wählen Sie, welcher Organisation diese Ansicht gehört.",
-    "saveCurrent": "Aktuelle Ansicht speichern…",
-    "saveCurrentTitle": "Speichern Sie den aktuellen Filter als Ansicht",
-    "setDefaultTitle": "Als Standardansicht festlegen",
-    "title": "Gespeicherte Ansichten",
-    "toasts": {
-      "deleteFailed": "Ansicht konnte nicht gelöscht werden",
-      "deleted": "Gelöschte Ansicht „{{name}}“",
-      "saveFailed": "Ansicht konnte nicht gespeichert werden",
-      "saved": "Gespeicherte Ansicht „{{name}}“"
-    },
-    "viewNamePlaceholder": "Name anzeigen…",
-    "views": "Ansichten"
-  },
   "scriptPickerModal": {
     "allCategories": "Alle Kategorien",
     "availableCount": "{{count}} Skript(e) verfügbar",
@@ -3857,14 +3927,9 @@
     "generalCategory": "Allgemein",
     "paramCount": "{{count}} Parameter",
     "boundParamCount": "{{count}} automatisch",
-    "runAs": {
-      "system": "Ausführen als: System",
-      "user": "Ausführen als: Angemeldeter Benutzer"
-    },
     "runOnDevice": "Skript auf {{hostname}} ausführen",
     "runScript": "Skript ausführen",
     "searchPlaceholder": "Skripte suchen...",
-    "sessionAny": "Beliebige Sitzung (Konsole)",
     "title": "Wählen Sie Skript",
     "unnamedScript": "Unbenanntes Skript"
   },
@@ -4259,7 +4324,11 @@
   },
   "unassignedDevices": {
     "title": "Nicht zugewiesene Geräte",
-    "description": "Geräte, die mit einem Partner-Bereitstellungsschlüssel registriert wurden, warten hier, bis Sie sie einer Kundenorganisation zuweisen.",
+    "description": "Dies ist Ihr Wartebereich. Geräte, die mit einem Partner-Bereitstellungsschlüssel registriert wurden, warten hier, bis Sie sie einer Kundenorganisation zuweisen.",
+    "tabs": {
+      "devices": "Wartende Geräte",
+      "deployKeys": "Bereitstellungsschlüssel"
+    },
     "refresh": "Aktualisieren",
     "bulkAssign": "Auswahl zuweisen ({{count}})",
     "reportedCaption": "Rechnername, Betriebssystem, Seriennummer, MAC-Adresse und Modell werden vom jeweiligen Gerät gemeldet und nicht überprüft.",
@@ -4279,7 +4348,128 @@
       "parkedAt": "Wartet seit",
       "lastSeen": "Zuletzt gesehen"
     },
-    "selectionCap": "Pro Stapel können höchstens {{max}} Geräte zugewiesen werden."
+    "selectionCap": "Pro Stapel können höchstens {{max}} Geräte zugewiesen werden.",
+    "partnerRequired": "Der Wartebereich gehört zu einem Partner. Wählen Sie eine Organisation dieses Partners, um seine wartenden Geräte und Bereitstellungsschlüssel zu sehen.",
+    "mfaRequired": {
+      "title": "Anmeldung mit Multi-Faktor-Authentifizierung erforderlich",
+      "setUp": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. <link>Richten Sie MFA in Ihrem Profil ein</link> und melden Sie sich dann erneut an.",
+      "signInAgain": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
+      "sso": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Ihre Organisation meldet Sie über einen Identitätsanbieter an – bitten Sie Ihren Administrator, MFA-Vertrauen dafür zu aktivieren, oder registrieren Sie einen Faktor in Ihren Profileinstellungen.",
+      "action": "Diese Aktion erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich mit Ihrem zweiten Faktor erneut an und versuchen Sie es dann noch einmal."
+    }
+  },
+  "deployKeys": {
+    "title": "Bereitstellungsschlüssel",
+    "description": "Dies sind die Image-Schlüssel-Einstellungen des Wartebereichs. Ein Bereitstellungsschlüssel steckt in einem Maschinen-Image. Eine damit installierte Maschine registriert sich mit <cmd>{{command}}</cmd> und wartet hier, bis Sie sie zuweisen. Behandeln Sie jeden Schlüssel als öffentlich: Wer das Image hat, hat den Schlüssel.",
+    "usage": "{{active}} von {{maxActive}} aktiven Schlüsseln · {{parked}} von {{cap}} Geräten wartend",
+    "loading": "Bereitstellungsschlüssel werden geladen…",
+    "loadFailed": "Bereitstellungsschlüssel konnten nicht geladen werden.",
+    "rotatedSuccessor": "Rotationsnachfolger",
+    "neverUsed": "Nie verwendet",
+    "anySource": "Beliebiges Netzwerk",
+    "state": {
+      "active": "Aktiv",
+      "expired": "Abgelaufen",
+      "revoked": "Widerrufen"
+    },
+    "columns": {
+      "name": "Bezeichnung",
+      "imageLabel": "Image-Kennung",
+      "status": "Zustand",
+      "expires": "Läuft ab",
+      "uses": "Registrierungen",
+      "parked": "Wartend",
+      "lastUsed": "Zuletzt verwendet",
+      "sources": "Quellnetzwerke",
+      "actions": "Aktionen"
+    },
+    "actions": {
+      "mint": "Neuer Bereitstellungsschlüssel",
+      "rotate": "Rotieren",
+      "rotateDescription": "Stellt einen Nachfolger für ein neu erstelltes Image aus; dieser Schlüssel funktioniert weiter, bis Sie ihn widerrufen.",
+      "revoke": "Widerrufen",
+      "expireRemaining": "Verbleibende Geräte ablaufen lassen",
+      "menu": "Aktionen für {{name}}"
+    },
+    "empty": {
+      "title": "Noch keine Bereitstellungsschlüssel",
+      "description": "Erstellen Sie einen Bereitstellungsschlüssel und legen Sie ihn in Ihr Maschinen-Image; neue Maschinen warten dann hier auf ihre Zuweisung."
+    },
+    "switch": {
+      "title": "Registrierung per Bereitstellungsschlüssel",
+      "description": "Solange sie ausgeschaltet ist, registriert kein Bereitstellungsschlüssel eine Maschine, und es können keine neuen Schlüssel erstellt werden. Das Einschalten erfordert einen zweiten Faktor; das Ausschalten wirkt sofort.",
+      "on": "Eingeschaltet",
+      "off": "Ausgeschaltet",
+      "turnOn": "Einschalten",
+      "turnOff": "Ausschalten",
+      "turnedOn": "Die Registrierung per Bereitstellungsschlüssel ist eingeschaltet.",
+      "turnedOff": "Die Registrierung per Bereitstellungsschlüssel ist ausgeschaltet. Kein Bereitstellungsschlüssel registriert eine Maschine.",
+      "failed": "Die Registrierung per Bereitstellungsschlüssel konnte nicht geändert werden."
+    },
+    "revoke": {
+      "title": "{{name}} widerrufen?",
+      "retryTitle": "Die Geräte ablaufen lassen, die {{name}} noch hält?",
+      "messageNone": "Der Schlüssel funktioniert sofort nicht mehr. Derzeit wartet kein von ihm geparktes Gerät. Maschinen mit diesem Image können sich nicht mehr registrieren. Dies kann nicht rückgängig gemacht werden.",
+      "message_one": "Der Schlüssel funktioniert sofort nicht mehr, und das von ihm geparkte, noch wartende Gerät läuft ab und erhält den Auftrag, den Agenten zu deinstallieren. Maschinen mit diesem Image können sich nicht mehr registrieren. Dies kann nicht rückgängig gemacht werden.",
+      "message_other": "Der Schlüssel funktioniert sofort nicht mehr, und die {{count}} von ihm geparkten, noch wartenden Geräte laufen ab und erhalten den Auftrag, den Agenten zu deinstallieren. Maschinen mit diesem Image können sich nicht mehr registrieren. Dies kann nicht rückgängig gemacht werden.",
+      "done_one": "{{name}} widerrufen; {{count}} wartendes Gerät abgelaufen.",
+      "done_other": "{{name}} widerrufen; {{count}} wartende Geräte abgelaufen.",
+      "partial_one": "{{count}} Gerät konnte nicht ablaufen. Widerrufen Sie den Schlüssel erneut, um es noch einmal zu versuchen.",
+      "partial_other": "{{count}} Geräte konnten nicht ablaufen. Widerrufen Sie den Schlüssel erneut, um es noch einmal zu versuchen.",
+      "failed": "Der Bereitstellungsschlüssel konnte nicht widerrufen werden. Versuchen Sie es erneut, um das Ablaufen seiner Geräte abzuschließen."
+    },
+    "issue": {
+      "mintTitle": "Neuer Bereitstellungsschlüssel",
+      "rotateTitle": "{{name}} rotieren",
+      "mintDescription": "Wählen Sie die Grenzen, unter denen dieser Schlüssel Maschinen registriert. Das Erstellen erfordert einen zweiten Faktor.",
+      "rotateDescription": "Der Nachfolger behält die Image-Kennung. Legen Sie ihn in das neu erstellte Image; der alte Schlüssel funktioniert weiter, bis Sie ihn widerrufen.",
+      "revealTitle": "Bereitstellungsschlüssel jetzt kopieren",
+      "revealWarning": "Der Schlüssel wird nur dieses eine Mal angezeigt. Legen Sie ihn jetzt im Image ab; er kann nicht erneut angezeigt werden. Wenn Sie ihn verlieren, rotieren Sie den Schlüssel.",
+      "copied": "Kopiert",
+      "copyFailed": "Automatisches Kopieren nicht möglich. Markieren Sie den Schlüssel und kopieren Sie ihn von Hand.",
+      "revealUsage": "Das Image registriert sich mit:",
+      "imageLabelHelp": "Das Image, in das dieser Schlüssel kommt. Ein Image hat höchstens {{max}} aktive Schlüssel: den aktuellen und seinen Rotationsnachfolger.",
+      "lifetime": "Gültigkeit (Tage)",
+      "maxUsage": "Erlaubte Registrierungen",
+      "maxParked": "Gleichzeitig wartende Geräte",
+      "atMost": "Höchstens {{max}}",
+      "sourceCidrs": "Quellnetzwerke (optional)",
+      "sourceCidrsHelp": "Adressen oder CIDR-Bereiche, einer pro Zeile. Wenn gesetzt, werden nur Maschinen angenommen, die sich von dort registrieren. Leer lassen für beliebige Netzwerke.",
+      "rotateNote": "Die Gültigkeit beginnt heute neu. Die übrigen Grenzen werden vom aktuellen Schlüssel übernommen.",
+      "mintSubmit": "Schlüssel erstellen",
+      "rotateSubmit": "Schlüssel rotieren",
+      "mintFailed": "Der Bereitstellungsschlüssel konnte nicht erstellt werden.",
+      "rotateFailed": "Der Bereitstellungsschlüssel konnte nicht rotiert werden.",
+      "minted": "Bereitstellungsschlüssel {{name}} erstellt.",
+      "rotated": "Nachfolger für {{name}} erstellt."
+    },
+    "ineligible": {
+      "platformDisabled": "Die Registrierung per Bereitstellungsschlüssel ist auf dieser Breeze-Instanz nicht aktiviert.",
+      "partnerNotTrusted": "Bereitstellungsschlüssel erfordern ein Partnerkonto in gutem Zustand.",
+      "enrollmentSwitchOff": "Schalten Sie die Registrierung per Bereitstellungsschlüssel ein, um Schlüssel zu erstellen oder zu rotieren.",
+      "paymentMethodMissing": "Bereitstellungsschlüssel erfordern eine hinterlegte Zahlungsmethode.",
+      "billingStatus": "Bereitstellungsschlüssel sind nicht verfügbar, solange das Abonnement nicht in Ordnung ist.",
+      "unknown": "Bereitstellungsschlüssel sind für diesen Partner derzeit nicht verfügbar."
+    },
+    "errors": {
+      "activeKeyLimit": "Dieses Image hat bereits seine zwei aktiven Schlüssel: den aktuellen und seinen Rotationsnachfolger. Widerrufen Sie einen, bevor Sie einen weiteren erstellen oder rotieren.",
+      "partnerActiveKeyLimit": "Ihr Partner hat die Grenze aktiver Bereitstellungsschlüssel erreicht. Widerrufen Sie Schlüssel, die kein Image nutzt, bevor Sie einen weiteren erstellen.",
+      "keyRevoked": "Ein widerrufener Schlüssel kann nicht rotiert werden. Erstellen Sie einen neuen.",
+      "keyNotFound": "Dieser Bereitstellungsschlüssel existiert nicht mehr. Aktualisieren Sie die Liste.",
+      "platformDisabled": "Die Registrierung per Bereitstellungsschlüssel ist auf dieser Breeze-Instanz nicht aktiviert und kann daher nicht eingeschaltet werden."
+    },
+    "stepUp": {
+      "heading": "Bestätigen Sie Ihre Identität",
+      "intro": "Dies öffnet Maschinen einen Weg zur Registrierung und erfordert daher Ihren zweiten Faktor.",
+      "code": "Authenticator-Code",
+      "passkey": "Verwenden Sie Ihren Passkey, um fortzufahren.",
+      "noFactor": "Richten Sie einen Passkey oder eine Authenticator-App ein, um dies zu tun.",
+      "confirm": "Prüfen und fortfahren",
+      "failed": "Die Prüfung ist fehlgeschlagen.",
+      "retry": "Die Prüfung ist abgelaufen. Prüfen Sie erneut.",
+      "unavailable": "Die Prüfung konnte nicht gestartet werden. Versuchen Sie es erneut.",
+      "twoFactorUnavailable": "Die Zwei-Faktor-Authentifizierung ist auf diesem Server ausgeschaltet, daher kann diese Aktion nicht geprüft werden."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "{{hostname}} zuweisen",
@@ -5310,5 +5500,93 @@
       "device_not_found": "Das Gerät wurde nicht gefunden, oder Sie können seinen TPM-Schlüssel nicht prüfen."
     },
     "reviewNeedsAccess": "Ein Partnerbenutzer, der Geräte bearbeiten und löschen darf, kann ihn prüfen."
+  },
+  "deviceGroupForm": {
+    "description": "Beschreibung (optional)",
+    "partnerRefusedReason": "Nicht verfügbar: Die Regel verwendet eine Bedingung für eine Organisation oder Gerätegruppe. Solche Bedingungen sind in partnerweiten Gruppen nicht zulässig.",
+    "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
+    "notSavedTitle": "Nicht mit der Gruppe gespeichert",
+    "nameRequired": "Ein Gruppenname ist erforderlich.",
+    "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu."
+  },
+  "groupEvaluation": {
+    "evaluated": "Ausgewertet {{time}}",
+    "pending": "Noch nicht ausgewertet · eine Auswertung ist eingeplant",
+    "pendingSince": "Auswertung eingeplant · zuletzt ausgewertet: {{time}}",
+    "evaluating": "Wird ausgewertet…",
+    "refresh": "Aktualisieren",
+    "refreshFailed": "Die Gruppe konnte nicht aktualisiert werden",
+    "stillQueued": "Noch in der Warteschlange. Sehen Sie in Kürze wieder nach.",
+    "retryAfter_one": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunde erneut.",
+    "retryAfter_other": "Die Gruppe wurde vor weniger als einer Minute aktualisiert. Versuchen Sie es in {{count}} Sekunden erneut."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} gespeicherter Filter wurde nicht in eine Gerätegruppe umgewandelt",
+    "title_other": "{{count}} gespeicherte Filter wurden nicht in Gerätegruppen umgewandelt",
+    "intro": "Gespeicherte Filter werden in Gerätegruppen umgewandelt. Diese Filter konnten nicht umgewandelt werden. Öffnen Sie einen davon im Editor, um seine Regel zu korrigieren und ihn als Gruppe zu speichern, oder laden Sie ihn herunter.",
+    "openInEditor": "Im Editor öffnen",
+    "download": "JSON herunterladen",
+    "loadFailed": "Die gespeicherten Filter, die nicht umgewandelt wurden, konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "truncated": "Es wurden mehr gespeicherte Filter nicht umgewandelt, als hier aufgeführt sind. Wählen Sie eine Organisation aus, um die Liste einzugrenzen.",
+    "retryStateUnavailable": "Einige gespeicherte Filter, deren Umwandlung fehlgeschlagen ist, werden derzeit möglicherweise nicht aufgeführt.",
+    "reasons": {
+      "invalid_json": "Die gespeicherte Regel konnte nicht gelesen werden.",
+      "invalid_filter": "Die Regel enthält ein für Gerätegruppen unzulässiges Feld, einen unzulässigen Operator oder einen unzulässigen Wert.",
+      "partner_group_reference": "Die Regel verweist auf eine partnerweite Gruppe, die eine Organisationsgruppe nicht verwenden kann.",
+      "cycle": "Die Regel verweist auf Gruppen, die ihrerseits auf diesen Filter verweisen.",
+      "id_conflict": "Eine Gerätegruppe mit derselben ID ist bereits vorhanden.",
+      "evaluation_failed": "Die Regel konnte noch nicht ausgewertet werden. Die Auswertung wird automatisch erneut versucht.",
+      "classification_failed": "Dieser gespeicherte Filter konnte nicht geprüft werden. Öffnen Sie ihn im Editor und speichern Sie ihn erneut; wenn er weiterhin hier erscheint, wenden Sie sich an den Support.",
+      "unknown": "Der Filter konnte nicht umgewandelt werden."
+    }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Gruppen",
+    "title": "Gerätegruppen",
+    "showing": "Angezeigt",
+    "searchPlaceholder": "Gruppen suchen",
+    "createdByMe": "Von mir erstellt",
+    "all": "Alle",
+    "savedFilters": "Gespeicherte Filter",
+    "empty": "Es gibt noch keine Gerätegruppen. Erstellen Sie einen Filter und speichern Sie ihn als Gruppe.",
+    "noMatches": "Keine Gruppe entspricht Ihrer Suche.",
+    "loadFailed": "Die Gerätegruppen konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "applyTitle": "Geräte der Gruppe „{{name}}“ anzeigen",
+    "applySavedFilterTitle": "Gespeicherten Filter „{{name}}“ anwenden",
+    "editRuleTitle": "Regel der Gruppe „{{name}}“ als Filter bearbeiten",
+    "setDefaultTitle": "Diese Gruppe beim Öffnen der Geräteliste anzeigen",
+    "defaultSetTitle": "Wird beim Öffnen der Geräteliste angezeigt. Wählen Sie diese Option aus, um die Anzeige zu deaktivieren.",
+    "manage": "Gerätegruppen verwalten",
+    "saveAsGroup": "Als Gruppe speichern…",
+    "saveAsGroupTitle": "Aktuellen Filter als Gerätegruppe speichern",
+    "buildFilterFirst": "Erstellen Sie zuerst einen Filter",
+    "listShowsGroup": "Die Liste zeigt eine Gruppe. Um daraus eine neue Gruppe zu erstellen, bearbeiten Sie zuerst die Regel der Gruppe.",
+    "notSaved": {
+      "search": "Suchtext",
+      "vpn": "VPN-Filter",
+      "deviceClass": "Geräteklasse",
+      "sort": "Sortierreihenfolge",
+      "columns": "Spaltenauswahl",
+      "pageSize": "Seitengröße"
+    },
+    "makePartnerWide": "Partnerweite Gruppe erstellen…",
+    "makePartnerWideTitle": "Eine Gruppe mit derselben Regel für alle Organisationen erstellen",
+    "makePartnerWideConfirmTitle": "Eine partnerweite Gruppe aus „{{name}}“ erstellen?",
+    "makePartnerWideMessage": "Dadurch wird eine neue Gruppe mit derselben Regel für alle Organisationen erstellt. Die Organisationsgruppe „{{name}}“ bleibt unverändert und wird überall weiterverwendet, wo sie bereits verwendet wird.",
+    "makePartnerWideConfirm": "Partnerweite Gruppe erstellen",
+    "partnerWideCreated": "Die partnerweite Gruppe „{{name}}“ wurde erstellt",
+    "partnerWideFailed": "Die partnerweite Gruppe konnte nicht erstellt werden",
+    "editingRule": "Die Regel der Gruppe „{{name}}“ wird bearbeitet",
+    "ruleChanged": "Der Filter entspricht nicht mehr der Gruppenregel.",
+    "saveAsNewGroup": "Als neue Gruppe speichern…",
+    "updateGroup": "Gruppe aktualisieren…",
+    "updateConfirmTitle": "Die Regel der Gruppe „{{name}}“ aktualisieren?",
+    "updateConfirmMessage": "Die neue Regel gilt überall, wo diese Gruppe verwendet wird. Alle Richtlinien, Automatisierungen und Ziele, die auf die Gruppe verweisen, wirken sich künftig auf die Geräte aus, die der neuen Regel entsprechen.",
+    "updateConfirmStale": "Jemand hat die Regel dieser Gruppe geändert, nachdem Sie mit der Bearbeitung begonnen haben. Beim Aktualisieren wird diese Änderung durch Ihren Filter ersetzt.",
+    "updateConfirm": "Gruppe aktualisieren",
+    "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
+    "updateFailed": "Die Gruppe konnte nicht aktualisiert werden"
   }
 }

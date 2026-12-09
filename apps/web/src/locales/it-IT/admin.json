@@ -969,6 +969,7 @@
       "automation.create": "Automazione creata",
       "automation.update": "Automazione aggiornata",
       "automation.delete": "Automazione eliminata",
+      "ticket.assist_conversation.view": "Aperta la conversazione con l’assistente",
       "unifi.controller.register": "Controller UniFi registrato",
       "unifi.controller.remove": "Controller UniFi rimosso",
       "unifi.site.map": "Sito UniFi associato",
@@ -1142,6 +1143,7 @@
       "partner_deploy_key": "Chiave di distribuzione del partner",
       "partner_entitlement": "Diritto del partner",
       "partner_export": "Esportazione del partner",
+      "partner_feature_preview": "Funzionalità in anteprima del partner",
       "partner_login_branding": "Branding di accesso del partner",
       "partner_sender_identity": "Identità mittente del partner",
       "partner_sending_domain": "Dominio di invio del partner",
@@ -1425,6 +1427,108 @@
         "action": "Azione",
         "resource": "Risorsa",
         "ip": "IP"
+      }
+    }
+  },
+  "previewFeatures": {
+    "title": "Funzionalità in anteprima",
+    "description": "Attiva una funzionalità incompleta per un partner. Le anteprime non sono supportate.",
+    "serverCount_one": "Server: {{count}} anteprima attiva per tutti",
+    "serverCount_other": "Server: {{count}} anteprime attive per tutti",
+    "partnerLabel": "Seleziona partner",
+    "searchPartners": "Cerca partner…",
+    "noPartner": {
+      "title": "Nessun partner selezionato",
+      "description": "Scegli un partner per vedere le sue anteprime e attivarle o disattivarle."
+    },
+    "columns": {
+      "feature": "Funzionalità",
+      "everyone": "Tutti",
+      "thisPartner": "Questo partner",
+      "switchedOn": "Attivata da"
+    },
+    "everyone": {
+      "on": "Attiva (server)",
+      "off": "Disattivata"
+    },
+    "thisPartner": {
+      "onForAll": "Attiva per tutti",
+      "notYet": "Non ancora",
+      "switchLabel": "{{feature}} per questo partner"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · «{{reason}}»",
+      "none": "—",
+      "unknownUser": "Utente sconosciuto"
+    },
+    "where": {
+      "title": "Dove sono attive le anteprime",
+      "partnerCount_one": "{{count}} partner con anteprime",
+      "partnerCount_other": "{{count}} partner con anteprime",
+      "serverWide": "Attiva per tutti (server)",
+      "serverOnly": "Per ora solo a livello di server"
+    },
+    "dialog": {
+      "onTitle": "Attivare {{feature}} per {{partner}}?",
+      "onConfirm": "Attiva",
+      "unsupported": "Anteprima non supportata: potrebbe non funzionare e potrebbe cambiare",
+      "offTitle": "Disattivare {{feature}} per {{partner}}?",
+      "offConfirm": "Disattiva",
+      "offMessage": "La funzionalità scompare per questo partner. I suoi dati vengono conservati e il lavoro già in corso termina.",
+      "reasonLabel": "Motivo",
+      "reasonHint": "Almeno {{min}} caratteri. Il motivo viene conservato nel registro di audit."
+    },
+    "notice": {
+      "on": "{{feature}} è attiva per {{partner}}",
+      "off": "{{feature}} è disattivata per {{partner}}"
+    },
+    "errors": {
+      "load": "Impossibile caricare le funzionalità in anteprima.",
+      "loadPartner": "Impossibile caricare le anteprime di questo partner.",
+      "search": "Impossibile cercare i partner.",
+      "partnerNotFound": "Partner non trovato. Potrebbe essere stato eliminato.",
+      "save": "Impossibile modificare l'anteprima.",
+      "mfaRequired": "Attivare o disattivare una funzionalità in anteprima richiede l'autenticazione a più fattori. Abilita l'MFA nelle impostazioni di sicurezza del tuo profilo, poi riprova.",
+      "notPreviewable": "Questa funzionalità non può ancora essere attivata per un singolo partner.",
+      "unknownFeature": "Questo server non riconosce quella funzionalità."
+    },
+    "accessDenied": "Solo gli amministratori della piattaforma possono attivare o disattivare le funzionalità in anteprima.",
+    "features": {
+      "c2c_backup": {
+        "name": "Backup cloud",
+        "description": "Backup da cloud a cloud dei dati di Microsoft 365."
+      },
+      "device_compare": {
+        "name": "Confronto dispositivi",
+        "description": "Confronta affiancati l'hardware e il software dei dispositivi selezionati."
+      },
+      "session_recording": {
+        "name": "Link alla registrazione della sessione",
+        "description": "Un link alla registrazione di una sessione remota nella cronologia delle sessioni."
+      },
+      "asset_circuits": {
+        "name": "Circuiti degli asset",
+        "description": "Circuiti WAN su dispositivi e asset di rete, con provider e siti serviti."
+      },
+      "backup_client_encryption": {
+        "name": "Crittografia dei backup",
+        "description": "La scheda Crittografia della pagina dei backup."
+      },
+      "backup_vm_restore_new": {
+        "name": "Ripristino VM",
+        "description": "Ripristina un backup come nuova macchina virtuale Hyper-V."
+      },
+      "backup_instant_boot": {
+        "name": "Avvio istantaneo",
+        "description": "Avvia una macchina virtuale direttamente da un backup."
+      },
+      "hp_warranty_collection": {
+        "name": "Raccolta garanzia HP",
+        "description": "Raccoglie i dettagli della garanzia HP dal dispositivo."
+      },
+      "remote_multi_monitor": {
+        "name": "Selettore schermo (viewer)",
+        "description": "Scegli quale schermo visualizzare nel viewer del desktop remoto."
       }
     }
   }

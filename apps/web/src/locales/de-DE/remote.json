@@ -53,6 +53,7 @@
       "providerUnavailable": "Dieses Fernwartungstool ist für dieses Gerät nicht mehr verfügbar. Aktualisieren Sie die Seite und versuchen Sie es erneut."
     },
     "fallback": {
+      "linuxLimitation": "Der Linux-Viewer kann noch keinen Remote-Desktop auf einem Gerät öffnen, dessen Agent als Dienst läuft, und das gilt für jedes Windows-Gerät.",
       "linuxFirstRun": "Machen Sie die heruntergeladene Datei unter Linux ausführbar (chmod +x) und starten Sie sie einmal. Damit wird der Viewer registriert und Sitzungen öffnen sich danach automatisch.",
       "linuxFuse": "Wenn sie sich ohne Fenster beendet, fehlt FUSE 2: Installieren Sie libfuse2t64 (Debian 13 / Ubuntu 24.04+) bzw. libfuse2 auf älteren Versionen, oder starten Sie sie mit --appimage-extract-and-run.",
       "title": "Viewer nicht geöffnet?",
@@ -108,7 +109,7 @@
       "remoteAccessPermission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
       "unsupportedOs": "macOS blockiert im Anmeldefenster entfernte Tastatur- und Mauseingaben, daher kann Remote Desktop diesen Mac dort nicht steuern. Aktivieren Sie VNC Relay in der Konfigurationsrichtlinie des Geräts, um eine Verbindung auf dem Anmeldebildschirm herzustellen.",
       "virtualDisplay": "Für diesen Mac ist keine erfassbare Anzeige verfügbar. Aktivieren Sie VNC Relay, um eine Verbindung über macOS Screen Sharing herzustellen.",
-      "waylandUnsupported": "Dies ist ein Wayland-Desktop — Remote-Desktop erfordert einen neueren Agenten",
+      "waylandUnsupported": "Remote-Desktop wird in Wayland-Sitzungen noch nicht unterstützt",
       "x11AuthFailed": "Authentifizierung am Anzeigeserver (X-Authority) nicht möglich",
       "x11ConnectFailed": "Verbindung zum Anzeigeserver auf diesem Gerät nicht möglich"
     },
@@ -642,7 +643,9 @@
     "agentRestartConfirm": "Beim Neustart des Breeze-Agenten wird dieses Gerät kurz von Breeze getrennt. Fortfahren?",
     "agentStopBlocked": "Der Breeze-Agent kann von hier aus nicht gestoppt werden – das würde die Fernverwaltung dieses Geräts unterbrechen.",
     "allStatus": "Alle Status",
+    "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
     "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
+    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
@@ -669,8 +672,6 @@
     "stopService": "Stoppen Sie den Dienst",
     "summary": "{{shown}} von {{total}} Leistungen auf {{device}}",
     "title": "Dienste",
-    "windowsOnlyDescription": "Der Dienstemanager ist nur für Windows-Geräte verfügbar. {{device}} läuft {{os}}.",
-    "windowsOnlyTitle": "Nur Windows",
     "monitorThis": "Überwachen"
   },
   "sessionHistory": {

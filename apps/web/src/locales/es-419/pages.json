@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Solicitud de eliminación de cuenta",
     "adminAccountDeletionRequests": "Solicitudes de eliminación de cuenta",
     "adminAiKillSwitch": "Interruptor de emergencia de IA",
+    "adminPreviewFeatures": "Funciones en vista previa",
     "adminConnectedApps": "Aplicaciones conectadas (admin)",
     "adminLlmProviderCatalog": "Catálogo de proveedores de LLM",
     "adminQuarantined": "Dispositivos en cuarentena",
@@ -29,7 +30,7 @@
     "aiAgentsRunsDetail": "Detalle de ejecución",
     "aiAgentsRuns": "Ejecuciones de agentes",
     "aiForOffice": "Breeze AI for Office",
-    "aiRisk": "Motor de riesgo de IA",
+    "aiRisk": "Gobernanza de IA",
     "alertsDelivery": "Alertas – Entrega",
     "alertsCorrelations": "Correlaciones de alertas",
     "alertsDetail": "Detalles de la alerta",
@@ -37,7 +38,7 @@
     "alertsMonitorDetail": "Alertas – Monitor",
     "alerts": "Alertas",
     "analytics": "Analítica",
-    "approvals": "Aprobaciones",
+    "approvals": "Aprobaciones de acciones",
     "auditBaselinesDetail": "Línea base de auditoría",
     "auditBaselines": "Líneas base de auditoría",
     "audit": "Pista de auditoría",
@@ -76,7 +77,7 @@
     "fleet": "Hallazgos",
     "forgotPassword": "Olvidé mi contraseña",
     "incidentsDetail": "Detalle del incidente",
-    "incidents": "Incidentes de seguridad",
+    "incidents": "Respuesta de seguridad",
     "dashboard": "Panel",
     "integrations": "Integraciones",
     "integrationsPsa": "Integraciones PSA",
@@ -84,6 +85,7 @@
     "login": "Iniciar sesión",
     "logs": "Registros",
     "monitoring": "Red",
+    "printers": "Impresoras",
     "oauthConsent": "Autorizar acceso",
     "oauthError": "No se pudo conectar la app",
     "onedrive": "OneDrive",
@@ -93,10 +95,6 @@
     "partner": "Portal del socio",
     "patches": "Parches",
     "peripherals": "Control de periféricos",
-    "policiesCompliance": "Panel de cumplimiento",
-    "policiesDetail": "Editar política",
-    "policies": "Políticas",
-    "policiesNew": "Nueva política",
     "quick": "Soporte rápido",
     "verify": "Revisa una solicitud de soporte",
     "registerPartner": "Registra tu empresa",
@@ -111,6 +109,7 @@
     "remoteTools": "Herramientas remotas",
     "remoteVncTunnel": "Escritorio remoto VNC",
     "reportsBuilder": "Generador de informes",
+    "reportsAdhoc": "Informe ad hoc",
     "reportsDetailEdit": "Editar informe",
     "reports": "Informes",
     "reportsNew": "Crear informe",
@@ -132,7 +131,7 @@
     "securityScore": "Puntuación de seguridad",
     "securityTrends": "Tendencias de seguridad",
     "securityUserRisk": "Riesgo del usuario",
-    "securityVulnerabilities": "Vulnerabilidades",
+    "securityVulnerabilities": "Amenazas",
     "sensitiveData": "Datos confidenciales",
     "settingsAccessReviews": "Revisiones de acceso",
     "settingsAiAgents": "Agentes de IA",
@@ -146,7 +145,6 @@
     "settingsDeliverableTemplates": "Plantillas de entregables",
     "settingsCustomFields": "Campos personalizados",
     "settingsEnrollmentKeys": "Claves de inscripción",
-    "settingsFilters": "Filtros guardados",
     "settings": "Configuración",
     "settingsOfficeAddinBindings": "Vínculos del complemento de Outlook",
     "settingsOrganizationsDetail": "Configuración de la organización",
@@ -301,9 +299,6 @@
       "partnerServicePrincipals": {
         "title": "Entidades de servicio"
       },
-      "alertTemplates": {
-        "title": "Plantillas de alertas"
-      },
       "plan": {
         "title": "Plan y funciones",
         "description": "Tu plan, qué funciones incluye y de dónde proviene cada una."
@@ -354,6 +349,10 @@
     "heading": "Generador de informes",
     "description": "Diseña, programa y distribuye informes con vistas previas en tiempo real."
   },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Informes",
+    "breadcrumbAdhoc": "Ad hoc"
+  },
   "reportsNewPage": {
     "breadcrumbReports": "Informes",
     "breadcrumbNew": "Nuevo informe",
@@ -374,5 +373,9 @@
   "authPage": {
     "description": "Breeze RMM - Inicia sesión o crea tu cuenta",
     "tagline": "Inicia sesión o crea tu cuenta para comenzar."
+  },
+  "maturity": {
+    "beta": "Beta",
+    "betaDisclaimer": "Esta función está en beta. Funciona, pero puede cambiar y no se ha probado en todas las configuraciones."
   }
 }

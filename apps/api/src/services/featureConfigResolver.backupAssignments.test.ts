@@ -523,6 +523,115 @@ describe('resolveBackupConfigForDevice partner-wide visibility', () => {
     expect(selectDepths).toEqual([0, 0, 0, 0, 0, 1]);
     expect(systemDepth.value).toBe(0);
   });
+
+  it('copies the winning link staging location onto the profile hyperv spec (#13128)', async () => {
+    selectMock
+      .mockReturnValueOnce(
+        makeSelectChain([
+          { id: 'device-1', orgId: 'org-a', siteId: 'site-1', deviceRole: 'server', osType: 'windows' },
+        ])
+      )
+      .mockReturnValueOnce(makeSelectChain([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(makeSelectChain([]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          {
+            backupSettings: {
+              schedule: { frequency: 'daily', time: '01:00' },
+              destinationConfigId: 'config-1',
+              backupProfileId: 'profile-1',
+              targets: { stagingDir: 'D:\\S' },
+            },
+            featureLinkId: 'feature-1',
+            featurePolicyId: 'profile-1',
+            inlineSettings: null,
+            profileSelections: { hyperv: { enabled: true } },
+            assignmentLevel: 'organization',
+            assignmentPriority: 1,
+            assignmentCreatedAt: new Date('2026-04-01T00:00:00Z'),
+          },
+        ])
+      )
+      .mockReturnValueOnce(
+        makeSelectChain([{ siteTimezone: null, orgSettings: { timezone: 'UTC' }, partnerId: 'partner-1' }])
+      )
+      .mockReturnValueOnce(makeSelectChain([{ timezone: 'UTC', settings: {} }]));
+
+    const resolved = await resolveBackupConfigForDevice('device-1');
+
+    expect(resolved?.selectionSpecs).toEqual([
+      {
+        backupMode: 'hyperv',
+        targets: {
+          consistencyType: 'application',
+          excludeVms: [],
+          method: 'export',
+          crashConsistentFallback: false,
+          stagingDir: 'D:\\S',
+        },
+      },
+    ]);
+  });
+});
+
+describe('resolveAllBackupAssignedDevices Hyper-V staging location (#13128)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    systemDepth.value = 0;
+    selectDepths.length = 0;
+    systemStats.maxDepth = 0;
+  });
+
+  it('copies the link staging location onto the profile hyperv spec', async () => {
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          {
+            backupSettings: {
+              schedule: { frequency: 'daily', time: '01:00' },
+              backupProfileId: 'profile-1',
+              targets: { stagingDir: 'E:\\Stage' },
+            },
+            featureLinkId: 'feature-1',
+            featurePolicyId: 'profile-1',
+            profileSelections: { hyperv: { enabled: true } },
+            assignmentLevel: 'organization',
+            assignmentTargetId: 'org-a',
+            assignmentPriority: 1,
+            assignmentCreatedAt: new Date('2026-04-01T00:00:00Z'),
+          },
+        ])
+      )
+      .mockReturnValueOnce(makeSelectChain([]))
+      .mockReturnValueOnce(makeSelectChain([{ id: 'device-1' }]))
+      .mockImplementation(() =>
+        makeSelectChain([{
+          siteTimezone: null,
+          orgSettings: { timezone: 'UTC' },
+          partnerId: 'partner-1',
+          timezone: 'UTC',
+          settings: {},
+        }])
+      );
+
+    const result = await resolveAllBackupAssignedDevices('org-a');
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.selectionSpecs).toEqual([
+      {
+        backupMode: 'hyperv',
+        targets: {
+          consistencyType: 'application',
+          excludeVms: [],
+          method: 'export',
+          crashConsistentFallback: false,
+          stagingDir: 'E:\\Stage',
+        },
+      },
+    ]);
+  });
 });
 
 // A decommissioned device is a soft-deleted one (routes/devices/core.ts's

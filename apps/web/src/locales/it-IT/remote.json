@@ -53,6 +53,7 @@
       "providerUnavailable": "Questo strumento remoto non è più disponibile per questo dispositivo. Aggiorna la pagina e riprova."
     },
     "fallback": {
+      "linuxLimitation": "Il viewer per Linux non può ancora aprire un desktop remoto su un dispositivo il cui agente viene eseguito come servizio, il che include tutti i dispositivi Windows.",
       "linuxFirstRun": "Su Linux, rendi eseguibile il file scaricato (chmod +x) ed eseguilo una volta. In questo modo il visualizzatore viene registrato e da quel momento le sessioni si apriranno automaticamente.",
       "linuxFuse": "Se si chiude senza aprire alcuna finestra, serve FUSE 2: installa libfuse2t64 (Debian 13 / Ubuntu 24.04+) oppure libfuse2 sulle versioni precedenti, o eseguilo con --appimage-extract-and-run.",
       "title": "Il visualizzatore non si è aperto?",
@@ -108,7 +109,7 @@
       "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
       "unsupportedOs": "macOS blocca l’input remoto di tastiera e mouse nella finestra di login, quindi Desktop remoto non può controllare questo Mac in quella schermata. Abilita il relay VNC nel criterio di configurazione del dispositivo per connetterti dalla schermata di login.",
       "virtualDisplay": "Non è disponibile alcuno schermo acquisibile per questo Mac. Abilita il relay VNC per connetterti tramite Condivisione schermo di macOS.",
-      "waylandUnsupported": "Questo è un desktop Wayland: per il desktop remoto è necessario un agente più recente",
+      "waylandUnsupported": "Il desktop remoto non è ancora supportato nelle sessioni Wayland",
       "x11AuthFailed": "Impossibile autenticarsi sul server grafico (autorità X)",
       "x11ConnectFailed": "Impossibile connettersi al server grafico su questo dispositivo"
     },
@@ -642,7 +643,9 @@
     "agentRestartConfirm": "Il riavvio dell'agente Breeze disconnetterà brevemente questo dispositivo da Breeze. Continuare?",
     "agentStopBlocked": "L'agente Breeze non può essere arrestato da qui: così si interromperebbe la gestione remota del dispositivo.",
     "allStatus": "Tutti gli stati",
+    "cannotStartMasked": "Le unità mascherate non possono essere avviate. Rimuovi prima il mascheramento dell'unità sul dispositivo.",
     "cannotStopAgent": "Impossibile arrestare l'agente",
+    "cannotStopWatchdog": "Il watchdog di Breeze non può essere arrestato. Usa invece Riavvia.",
     "changeStartupType": "Modifica tipo di avvio",
     "confirmAction": "Conferma azione",
     "dependencies": "Dipendenze",
@@ -669,8 +672,6 @@
     "stopService": "Arresta servizio",
     "summary": "{{shown}} servizi su {{total}} in {{device}}",
     "title": "Servizi",
-    "windowsOnlyDescription": "Gestione servizi è disponibile solo per i dispositivi Windows. {{device}} esegue {{os}}.",
-    "windowsOnlyTitle": "Solo Windows",
     "monitorThis": "Monitora questo"
   },
   "sessionHistory": {

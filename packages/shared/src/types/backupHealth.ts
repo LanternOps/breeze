@@ -130,6 +130,15 @@ export interface BackupHealthRow {
   verifiedBootableAt: string | null;
   verifiedBootable: boolean | null;
   verifiedBootableFailedChecks: string[] | null;
+  /**
+   * The device's most recent real (non-simulated) Breeze test restore, as
+   * `coalesce(completed_at, started_at)`, and that run's status
+   * (passed/failed/partial/pending/running). Null for a provider row and for a
+   * device never test-restored. Rows saved in a report before these fields
+   * existed omit both; consumers treat undefined as null.
+   */
+  lastTestRestoreAt: string | null;
+  lastTestRestoreStatus: string | null;
 }
 
 /**

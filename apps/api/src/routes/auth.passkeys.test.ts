@@ -144,7 +144,7 @@ vi.mock('../services', () => {
   invalidateAllUserSessions: vi.fn(),
   isUserTokenRevoked: vi.fn().mockResolvedValue(false),
   revokeAllUserTokens: vi.fn().mockResolvedValue(undefined),
-  isRefreshTokenJtiRevoked: vi.fn().mockResolvedValue(false),
+  lookupRefreshTokenJti: vi.fn(async (_jti: string) => 'clean' as const),
   revokeRefreshTokenJti: vi.fn().mockResolvedValue(true),
   markRefreshTokenJtiRotated: vi.fn().mockResolvedValue(undefined),
   wasRefreshTokenJtiRecentlyRotated: vi.fn().mockResolvedValue(false),

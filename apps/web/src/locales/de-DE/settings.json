@@ -295,9 +295,9 @@
       "off": "Für jede Organisation aus"
     },
     "aiAccessHelp": "Dies ist der KI-Ein/Aus-Schalter für Ihre Kunden, keine Budgeteinstellung. Wenn er festgelegt ist, ersetzt er den eigenen KI-Schalter jeder Organisation. Die Budgetfelder unten gelten in jedem Fall.",
-    "offWarning": "KI ist für jede Organisation dieses Partners ausgeschaltet. Chat, Helper, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, bis Sie dies ändern.",
+    "offWarning": "KI ist für jede Organisation dieses Partners ausgeschaltet. Chat, Breeze Assist, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, bis Sie dies ändern.",
     "offConfirmTitle": "KI für jede Organisation ausschalten?",
-    "offConfirmMessage": "Jede Organisation dieses Partners verliert die KI: Chat, Helper, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, und Organisationen können sie nicht selbst wieder einschalten. Erst beim Speichern ändert sich etwas.",
+    "offConfirmMessage": "Jede Organisation dieses Partners verliert die KI: Chat, Breeze Assist, Office-Add-ins, KI-Agenten und Anreicherung werden abgelehnt, und Organisationen können sie nicht selbst wieder einschalten. Erst beim Speichern ändert sich etwas.",
     "offConfirmAction": "KI ausschalten",
     "monthlyBudget": "Monatsbudget ($)",
     "dailyBudget": "Tagesbudget ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Skript-Generator",
       "script_reviewer": "Skript-Prüfer",
       "office_chat": "Office-Add-in-Chat",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze wählt das größte Profil, das in das bekannte Kontextfenster des Modells passt. Solange das Fenster unbekannt ist, bleiben alle Tools verfügbar.",
           "full": "Alle Tools, die jede Funktion heute anbietet.",
-          "standard": "Alltägliche Helpdesk-Tools und ein kürzerer Prompt (etwa 40 Tools im Chat, weniger im Helper, im Skript-Generator und in Office).",
+          "standard": "Alltägliche Helpdesk-Tools und ein kürzerer Prompt (etwa 40 Tools im Chat, weniger in Breeze Assist, im Skript-Generator und in Office).",
           "minimal": "Etwa ein Dutzend Nur-Lese-Tools und ein kurzer Prompt, für kleine lokale Modelle.",
           "custom": "Nur die Tool-Bereiche und Tools, die Sie angeben, für jede Funktion, die dieses Modell verwendet."
         },
@@ -954,6 +954,7 @@
     "country": "Land",
     "contact": "Kontakt",
     "contactDescription": "Hauptansprechpartner für Ihre MSP.",
+    "supportFallback": "Endnutzer sehen die Support-Telefonnummer und die Support-E-Mail-Adresse auf ihren Geräten und im Kundenportal. Bleibt ein Supportfeld leer, zeigen die Geräte dafür die Telefonnummer oder E-Mail-Adresse des Unternehmens an.",
     "contactName": "Kontaktname",
     "email": "E-Mail",
     "phone": "Telefon",
@@ -1009,11 +1010,25 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Assist-Symbol im Infobereich",
+    "trayIconPreview": "Vorschau des Infobereich-Symbols",
+    "trayIconDefault": "Breeze-Symbol",
+    "uploadTrayIcon": "Symbol hochladen",
+    "removeTrayIcon": "Infobereich-Symbol entfernen",
+    "trayIconRule": "PNG, quadratisch, 64 bis 1.024 px pro Seite, höchstens 64 KB.",
+    "trayIconHelp": "Assist zeigt dieses Symbol im Infobereich auf den Computern Ihrer Kunden. Es wird nur hier für den Partner festgelegt: Das Portal-Logo eines Kunden wird nie zum Infobereich-Symbol.",
+    "trayIconErrors": {
+      "not_png": "Das Infobereich-Symbol muss eine PNG-Datei sein.",
+      "not_square": "Das Infobereich-Symbol muss quadratisch sein: gleich breit wie hoch.",
+      "too_small": "Das Infobereich-Symbol muss mindestens 64 × 64 px groß sein.",
+      "too_large": "Das Infobereich-Symbol darf höchstens 1.024 × 1.024 px und 64 KB groß sein."
+    },
     "notSet": "Nicht festgelegt – Organisationen werden individuell konfiguriert",
     "imageTooLarge": "Bild nach der Kodierung zu groß (max. 400 KB). Versuchen Sie es mit einem kleineren oder einfacheren Bild.",
     "readError": "Bild konnte nicht gelesen werden. Bitte versuchen Sie es mit einer anderen Datei.",
     "blobError": "Blob-URLs sind temporär und können nicht gespeichert werden. Laden Sie stattdessen die Datei hoch.",
     "urlError": "URL nicht unterstützt. Verwenden Sie ein https:// URL oder laden Sie eine Datei hoch.",
+    "colorError": "Geben Sie eine Hex-Farbe wie #2563eb ein (3 oder 6 Ziffern) oder leeren Sie das Feld.",
     "primaryColor": "Primärfarbe",
     "secondaryColor": "Sekundärfarbe",
     "theme": "Thema",
@@ -2408,6 +2423,8 @@
       "email": "Support-E-Mail",
       "phone": "Support-Telefon",
       "welcomeMessage": "Willkommensnachricht",
+      "deviceContact": "Auf Geräten wird der Supportkontakt für {{partnerName}} aus den Partnereinstellungen angezeigt.",
+      "deviceContactGeneric": "Auf Geräten wird der Supportkontakt aus den Partnereinstellungen angezeigt.",
       "welcomeMessageHelp": "Wird oben auf der Startseite des Kunden im Portal angezeigt und auf der Anmeldeseite des Portals, wenn die Organisation eine verifizierte eigene Domain nutzt. Nur Text; Zeilenumbrüche bleiben erhalten.",
       "footerText": "Fußzeilentext",
       "footerTextHelp": "Wird unten im Kundenportal angezeigt und auf die Angebote und Rechnungen dieser Organisation gedruckt – anstelle der Partner-Dokumentfußzeile. Leer lassen, um die Partner-Fußzeile zu drucken.",
@@ -2956,6 +2973,7 @@
       "noPatchAgent": "Für diese Organisation gilt kein Patch-Agent.",
       "actRecipientsUnreachable": "Die ausgewählten Benachrichtigungsrollen haben keine aktiven Mitglieder, sodass niemand gefragt werden könnte. Wählen Sie eine Rolle mit Mitgliedern, bevor Sie den Handlungsmodus aktivieren.",
       "invalidScriptIds": "Ein oder mehrere Skripte können für diesen Agenten nicht autorisiert werden.",
+      "toolAllowlistTooLong": "Dieser Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Sie haben {{selected}} ausgewählt. Entfernen Sie Fähigkeiten, die dieser Agent nicht braucht.",
       "scriptRejected": "Skript {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "kein Skript, das der Besitzer dieses Agenten sehen kann",
@@ -3081,6 +3099,12 @@
       "supervisedActionKeysFailed": "Die Liste der per Richtlinie entscheidbaren Aktionen konnte nicht geladen werden, daher kann die unbeaufsichtigte Autorisierung derzeit nicht geändert werden.",
       "ticketAutonomousWrites": "Autonome Ticket-Schreibvorgänge",
       "ticketAutonomousWritesHint": "Nur Organisationsüberschreibung — autonome Ticket-Schreibvorgänge erfordern den Aktionsmodus und diese Opt-in-Einstellung auf Organisationsebene",
+      "ticketWorkRuns": "Ticket-Geräte diagnostizieren",
+      "ticketWorkRunsHint": "Nur Organisationsüberschreibung. Sobald das Gerät eines Tickets bestätigt ist, liest der Helpdesk-Agent dieses Gerät und fügt eine private Notiz mit seinen Erkenntnissen hinzu. Ohne Genehmigung ändert er nichts. Ihre Notizen sind für alle sichtbar, die die privaten Notizen des Tickets lesen können.",
+      "ticketReplyMode": "Kundenantworten",
+      "ticketReplyModeDraft": "Entwurf, den ein Techniker sendet",
+      "ticketReplyModeReview": "Als KI-Assistent senden, nachdem ein Techniker zugestimmt hat",
+      "ticketReplyModeHint": "Nur Organisation. Ein Techniker genehmigt jede Antwort. Der Kunde erfährt, dass ein KI-Assistent sie verfasst hat.",
       "alertCategories": "Alarmkategorien",
       "alertCategoriesHint": "Nur Alarme, deren Vorlagenkategorie hier aufgeführt ist, wecken diesen Agenten. Leer lassen für jede Kategorie. Patch-Alarme tragen „patching“.",
       "alertCategoriesPlaceholder": "z. B. patching, monitor",
@@ -3152,6 +3176,7 @@
         "needs_attention": "Erfordert Aufmerksamkeit",
         "partial": "Teilweise",
         "no_action": "Keine Maßnahme nötig",
+        "none": "Kein Urteil",
         "pending": "Ausstehend"
       },
       "triggers": {
@@ -3677,6 +3702,28 @@
           "insufficientAuthority": "Ihnen fehlt die Berechtigung für Zeiterfassung, um erfasste Technikerminuten zu sehen.",
           "siteRestricted": "Bei standortbeschränktem Zugriff wird der gemessene Vergleich nicht angezeigt, da er über eine gesamte Organisation aggregiert."
         }
+      },
+      "helpdesk": {
+        "title": "Helpdesk-Entwürfe und Freigaben",
+        "loading": "Helpdesk-Entwürfe und Freigaben werden geladen…",
+        "error": "Helpdesk-Entwürfe und Freigaben konnten nicht geladen werden.",
+        "draftsHeading": "KI-Antwortentwürfe nach Typ",
+        "agent": "KI-Agent",
+        "replyClass": "Antworttyp",
+        "acceptance": "Unverändert gesendet",
+        "acceptanceHint": "Anteil der Entwürfe mit Entscheidung eines Technikers, die ohne Änderungen gesendet wurden. Nach Änderungen gesendete Entwürfe werden separat gezählt.",
+        "sentEdited": "Nach Änderungen gesendet",
+        "discarded": "Verworfen",
+        "superseded": "Durch neueren Entwurf ersetzt",
+        "pending": "Noch nicht entschieden",
+        "approvalsHeading": "Freigaben bei Ticket-Läufen",
+        "cardsPerTicket": "Freigaben pro Ticket",
+        "minutesToDecision": "Mediane Minuten bis zur Entscheidung",
+        "expiredUndecided": "Ohne Entscheidung abgelaufen",
+        "agentFallback": "Helpdesk-Agent",
+        "omittedSiteRestricted": "Ausgeblendet, da Ihr Zugriff auf bestimmte Standorte beschränkt ist.",
+        "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
+        "truncated": "Die 100 aktivsten Zeilen werden angezeigt."
       }
     },
     "wispTrust": {
@@ -4249,7 +4296,6 @@
         "manage_processes": "Prozesse verwalten",
         "manage_quotes": "Angebote verwalten",
         "manage_recovery_keys": "Wiederherstellungsschlüssel verwalten",
-        "manage_saved_filters": "Gespeicherte Filter verwalten",
         "manage_scheduled_tasks": "Geplante Aufgaben verwalten",
         "manage_security_policies": "Sicherheitsrichtlinien verwalten",
         "manage_security_recommendations": "Sicherheitsempfehlungen verwalten",
@@ -4827,12 +4873,6 @@
           "list": "Wiederherstellungsschlüssel auflisten",
           "rotate": "Einen Wiederherstellungsschlüssel rotieren"
         },
-        "manage_saved_filters": {
-          "create": "Einen gespeicherten Filter erstellen",
-          "delete": "Einen gespeicherten Filter löschen",
-          "get": "Details zum gespeicherten Filter",
-          "list": "Gespeicherte Filter auflisten"
-        },
         "manage_scheduled_tasks": {
           "disable": "Eine geplante Aufgabe deaktivieren",
           "enable": "Eine geplante Aufgabe aktivieren",
@@ -5145,6 +5185,14 @@
       "operationsCount_other": "{{selected}} von {{total}} Vorgängen",
       "capabilityCount_one": "{{count}} Fähigkeit",
       "capabilityCount_other": "{{count}} Fähigkeiten",
+      "allowlistCapRefused_one": "Damit käme {{count}} Werkzeugberechtigung hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "allowlistCapRefused_other": "Damit kämen {{count}} Werkzeugberechtigungen hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "highImpactConfirm": {
+        "title": "Vorgänge aus „{{capability}}“ gewähren?",
+        "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",
+        "message_other": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommen {{count}} Vorgänge hinzu, die dieser Agent ausführen kann.",
+        "confirm": "Gewähren"
+      },
       "summary": {
         "shadow_one": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgang in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",
         "shadow_other": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgänge in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",
@@ -5189,7 +5237,8 @@
         "patch": "Läuft nach Zeitplan oder bei manueller Auslösung, um fehlende Patches zu prüfen.",
         "helpdesk": "Läuft, wenn ein Ticket erstellt wird, die erste Antwort erhält oder als gelöst markiert wird.",
         "maintenanceWindows": "Wartet Wartungsfenster ab.",
-        "ticketWrites": "Schreibt Ticket-Updates, ohne auf einen Techniker zu warten."
+        "ticketWrites": "Schreibt Ticket-Updates, ohne auf einen Techniker zu warten.",
+        "ticketReplyReview": "Kundenantworten werden als KI-Assistent gesendet, nachdem ein Techniker sie genehmigt hat"
       },
       "canRead": "Geräte-, Warnungs- und Flottendaten für {{scope}}: Inventar, Metriken, Protokolle, Patches, Backups, Tickets und Prüfhistorie ({{count}} schreibgeschützte Tools, immer aktiv).",
       "mayProposeNone": "Dieser Agent schlägt noch keine Operationen vor.",
@@ -6145,10 +6194,6 @@
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Die Rolle wurde geklont, aber das Anwenden der bearbeiteten Berechtigungen ist fehlgeschlagen. Bearbeiten Sie die neue Rolle, um es erneut zu versuchen.",
     "failedToDeleteRole": "Die Rolle konnte nicht gelöscht werden",
     "anErrorOccurred": "Es ist ein Fehler aufgetreten"
-  },
-  "savedFiltersPage": {
-    "savedFilters": "Gespeicherte Filter",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Erstellen und verwalten Sie wiederverwendbare Filter für Geräte. Diese Filter können für Gerätelisten, dynamische Gruppen und Bereitstellungs-Targeting verwendet werden."
   },
   "settingsSectionNav": {
     "settingsSection": "Abschnitt „Einstellungen“.",
@@ -8144,6 +8189,14 @@
         "invite": "Portalzugang konnte nicht gegeben werden.",
         "bulkInvite": "Portalzugang konnte für die ausgewählten Kontakte nicht gegeben werden."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Nicht bestätigt",
+      "confirm": "Bestätigen",
+      "confirmSelected": "{{count}} Ausgewählte bestätigen",
+      "confirmed": "Kontakt bestätigt",
+      "hint": "Gilt für neue Tickets dieses Kontakts.",
+      "failed": "Der Kontakt konnte nicht bestätigt werden."
     }
   },
   "bulkContactImport": {
@@ -8622,7 +8675,13 @@
       }
     },
     "loadError": "Ihr Tarif konnte nicht geladen werden.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "previews": {
+      "heading": "Vorschaufunktionen",
+      "description": "Ein Plattformadministrator hat diese Funktionen für Ihr Konto aktiviert, bevor sie fertiggestellt wurden.",
+      "unsupported": "Nicht unterstützte Vorschau: Sie funktioniert möglicherweise nicht und kann sich ändern.",
+      "since": "Seit {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Ticket-Routing",
@@ -8672,7 +8731,8 @@
       "alert": "Alarm",
       "manual": "Manuell",
       "api": "API",
-      "ai": "KI"
+      "ai": "KI",
+      "assist": "Aus Breeze Assist"
     },
     "priorities": {
       "low": "Niedrig",
@@ -9267,6 +9327,21 @@
       "tenantNotProven": "Weisen Sie den Microsoft-Mandanten dieser Organisation nach, bevor Sie ein Bereitstellungs-Token erstellen.",
       "limit": "Diese Organisation hat bereits zwei aktive Bereitstellungs-Token. Widerrufen Sie zuerst eines.",
       "notFound": "Dieses Bereitstellungs-Token existiert nicht mehr."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Hinweis auf KI-Antworten",
+      "description": "Jede als KI-Assistent gesendete Antwort endet mit dieser Zeile. Das Präfix ist fest, damit Kunden immer wissen, dass ein KI-Assistent geantwortet hat.",
+      "label": "Hinweissatz",
+      "placeholder": "Ihr Unternehmen setzt einen KI-Assistenten ein, um Routineanfragen zu beantworten. Antworten Sie auf diese Nachricht, um unser Team zu erreichen.",
+      "orgNote": "Gilt für jede Organisation",
+      "save": "Speichern",
+      "lockedPrefix": "KI-Assistent ·",
+      "invalid": "Geben Sie einen einfachen Satz mit 20 bis 250 Zeichen ein, ohne Links oder doppelte geschweifte Klammern.",
+      "saved": "Hinweis gespeichert",
+      "saveError": "Hinweis konnte nicht gespeichert werden",
+      "loadFailed": "Hinweis konnte nicht geladen werden"
     }
   }
 }

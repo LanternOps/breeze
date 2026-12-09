@@ -24,6 +24,14 @@ vi.mock('../services/pamActuationResult', async (importOriginal) => {
   return { ...original, recordPamActuationResult: recordPamActuationResultMock };
 });
 
+const { requestStatusTransitionReevaluationMock } = vi.hoisted(() => ({
+  requestStatusTransitionReevaluationMock: vi.fn(),
+}));
+vi.mock('../jobs/deviceGroupJobs', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../jobs/deviceGroupJobs')>();
+  return { ...original, requestStatusTransitionReevaluation: requestStatusTransitionReevaluationMock };
+});
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   db: {
@@ -1928,6 +1936,26 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
       and(OWN_ROW('device-123', 'agent-test'), TERMINAL_GUARD)
     );
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"heartbeat_ack"'));
+    // The guarded write matched no row, so no status changed.
+    expect(requestStatusTransitionReevaluationMock).not.toHaveBeenCalled();
+  });
+
+  it('a WS heartbeat requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const whereMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ orgId: 'org-123', previousStatus: 'offline' }]),
+    });
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: whereMock }) } as any);
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+
+    const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+    await handlers.onMessage({
+      data: JSON.stringify({ type: 'heartbeat', timestamp: 1234567890 }),
+    } as any, wsMock() as any);
+
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-123', orgId: 'org-123', from: 'offline', to: 'online',
+    });
   });
 
   it('refuses a heartbeat whose ipHistoryUpdate.deviceId is longer than a device id, without logging it', async () => {
@@ -8491,6 +8519,17 @@ describe('update_status write coalescing', () => {
     expect(setMock).toHaveBeenCalledTimes(1);
     expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'updating' }));
     expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledTimes(1);
+  });
+
+  it('an update_status write requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    rigUpdate(async () => [{ orgId: 'org-123', previousStatus: 'online' }]);
+
+    const handlers = createAgentWsHandlers('agent-upd-status', preValidatedAgent);
+    await handlers.onMessage(frame('3.0.0'), wsMock() as any);
+
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-upd', orgId: 'org-123', from: 'online', to: 'updating',
+    });
   });
 
   it('sequential repeats of the same target version write once', async () => {

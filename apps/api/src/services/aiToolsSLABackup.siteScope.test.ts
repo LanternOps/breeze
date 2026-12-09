@@ -4,7 +4,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
-  db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  db: { select: vi.fn(), selectDistinct: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
 
 import { db } from '../db';
@@ -12,7 +12,7 @@ import { registerSLABackupTools } from './aiToolsSLABackup';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 
-const mockDb = db as unknown as { select: ReturnType<typeof vi.fn> };
+const mockDb = db as unknown as { select: ReturnType<typeof vi.fn>; selectDistinct: ReturnType<typeof vi.fn> };
 
 function handlerFor(name: string): AiTool['handler'] {
   const reg = new Map<string, AiTool>();
@@ -126,12 +126,20 @@ describe('get_sla_compliance_report — site narrowing', () => {
       if (cols && typeof cols === 'object' && 'avgRpo' in (cols as object)) {
         return chain([{ avgRpo: 60, avgRto: 120 }]);
       }
+      if (cols && typeof cols === 'object' && 'targetDevices' in (cols as object)) {
+        return chain([
+          { id: 'c1', targetDevices: ['d1'], targetGroups: [], lastEvaluatedAt: new Date('2026-12-08T00:00:00Z') },
+          { id: 'c2', targetDevices: ['d2'], targetGroups: [], lastEvaluatedAt: new Date('2026-12-08T00:00:00Z') },
+        ]);
+      }
       return chain([{ count: 2 }]);
     });
+    mockDb.selectDistinct.mockImplementation(() => chain([{ slaConfigId: 'c1' }]));
     const r = await handlerFor('get_sla_compliance_report')({}, makeAuth(undefined));
     const parsed = JSON.parse(r);
     expect(parsed.error).toBeUndefined();
     expect(parsed.activeConfigs).toBe(2);
+    expect(parsed.compliancePercent).toBe(50);
     expect(parsed.activeBreaches).toBe(2);
     expect(parsed.avgEstimatedRpoMinutes).toBe(60);
     expect(parsed.avgEstimatedRtoMinutes).toBe(120);

@@ -103,6 +103,22 @@ describe('perf.yml — self-hosted perf gate (#8146)', () => {
     }
   });
 
+  // The `perf-regression` label is also put on ordinary performance bugs. Taking
+  // the newest open issue with the label sent every nightly red to a backup
+  // issue from 2026-11-12 on, so the rolling issue is found by its exact title.
+  it('comments on the rolling issue found by its exact title, not the newest labelled issue', () => {
+    const notify = all.notify!;
+    const title = notify.match(/gh issue create --title "([^"]+)"/)?.[1];
+    expect(title, 'the title the notifier creates the rolling issue with').toBeTruthy();
+    const lookup = notify.match(/^\s*n="\$\(gh issue list [^\n]*\)"$/m)?.[0];
+    expect(lookup, 'the lookup that picks the issue to comment on').toBeTruthy();
+    expect(lookup).toContain('--label perf-regression');
+    expect(lookup).toContain('--state open');
+    expect(lookup).toContain(`select(.title == "${title}")`);
+    expect(lookup).toMatch(/--limit \d{3,}/);
+    expect(lookup, 'must not take the first labelled issue').not.toContain("'.[0].number");
+  });
+
   it('pins every action to a SHA', () => {
     expectPinnedActions(text, 'perf.yml');
   });
@@ -275,6 +291,7 @@ describe('perf-rules.yml — PR-triggered rules + comparator check (#8146)', () 
     expect(paths).toEqual([
       '.github/workflows/perf-rules.yml',
       'load-tests/perf/**',
+      'monitoring/alertmanager.yml',
       'monitoring/grafana/dashboards/**',
       'monitoring/rules/**',
     ]);

@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { AI_RECORD_KINDS, type AiPageContext } from '@breeze/shared';
 import './aiTools'; // populates the registry
-import { aiTools, getAllRegisteredToolNames } from './aiTools';
+import { aiTools, getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { listChatSurfaceToolNames } from './aiAgentSdkTools';
 import { AI_SYSTEM_PROMPT_BASE, AI_SYSTEM_PROMPT_TAIL } from './aiAgentSystemPrompt';
 import { AI_SYSTEM_PROMPT_DIAGNOSIS } from './aiAgentDiagnosisPrompt';
@@ -104,7 +104,7 @@ function chatPromptTexts(): Array<[string, string]> {
 }
 
 describe('chat system prompt names only real tools (#9855)', () => {
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
   const vocabulary = schemaEnumVocabulary();
   const texts = chatPromptTexts();
 

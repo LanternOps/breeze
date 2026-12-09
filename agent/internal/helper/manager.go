@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/logging"
@@ -39,6 +41,57 @@ type Settings struct {
 	// Branding is the heartbeat branding decision; nil = not sent, keep the
 	// last-known branding (never cleared by absence).
 	Branding *BrandingDecision `json:"branding,omitempty" yaml:"-"`
+	// Breeze Assist fields (#13240). Absent from an older server: nil / zero,
+	// and helper_config.yaml then omits them so Assist applies its defaults
+	// (assistant on, Home first, no notice, no links). AssistantEnabled turns
+	// off the assistant inside Assist only, never Assist itself.
+	AssistantEnabled *bool        `json:"assistantEnabled,omitempty" yaml:"-"`
+	FirstTab         string       `json:"firstTab,omitempty" yaml:"-"`
+	FirstRunNotice   bool         `json:"firstRunNotice,omitempty" yaml:"-"`
+	CustomLinks      []CustomLink `json:"customLinks,omitempty" yaml:"-"`
+}
+
+// CustomLink is one extra tray link (https only).
+type CustomLink struct {
+	Label string `json:"label" yaml:"label"`
+	URL   string `json:"url" yaml:"url"`
+}
+
+// Limits mirror packages/shared/src/validators/helperPolicySettings.ts.
+const (
+	MaxCustomLinks     = 8
+	maxCustomLinkLabel = 40
+	maxCustomLinkURL   = 500
+)
+
+// assistFirstTabs are the tabs Assist may open on.
+var assistFirstTabs = map[string]bool{"home": true, "assistant": true, "requests": true, "computer": true}
+
+// validCustomLinks keeps at most MaxCustomLinks links whose trimmed label is
+// 1-40 characters and whose URL is at most 500 characters, starts with
+// https:// and parses with a host. The server and Assist apply the full rule
+// (credentials, label and URL characters); Assist checks it again on the
+// device before a link is shown or opened.
+func validCustomLinks(in []CustomLink) []CustomLink {
+	var out []CustomLink
+	for _, l := range in {
+		label := strings.TrimSpace(l.Label)
+		if label == "" || utf8.RuneCountInString(label) > maxCustomLinkLabel {
+			continue
+		}
+		if utf8.RuneCountInString(l.URL) > maxCustomLinkURL || !strings.HasPrefix(l.URL, "https://") {
+			continue
+		}
+		u, err := url.Parse(l.URL)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		out = append(out, CustomLink{Label: label, URL: l.URL})
+		if len(out) == MaxCustomLinks {
+			break
+		}
+	}
+	return out
 }
 
 const watcherStopTimeout = 2 * time.Second
@@ -55,6 +108,12 @@ type Config struct {
 	// Branding is the persisted runtime branding (OD3); omitted when unset so
 	// an unbranded config is byte-identical to before.
 	Branding *Branding `yaml:"branding,omitempty"`
+	// Breeze Assist fields (#13240); each omitted when the server did not
+	// send it, so a config from an older server is byte-identical to before.
+	AssistantEnabled *bool        `yaml:"assistant_enabled,omitempty"`
+	FirstTab         string       `yaml:"first_tab,omitempty"`
+	FirstRunNotice   bool         `yaml:"first_run_notice,omitempty"`
+	CustomLinks      []CustomLink `yaml:"custom_links,omitempty"`
 }
 
 // SpawnFunc launches a helper in the given session with extra CLI args.
@@ -703,12 +762,24 @@ func (m *Manager) hasResidualState() bool {
 }
 
 func settingsToConfig(s *Settings) *Config {
-	return &Config{
+	cfg := &Config{
 		ShowOpenPortal:     s.ShowOpenPortal,
 		ShowDeviceInfo:     s.ShowDeviceInfo,
 		ShowRequestSupport: s.ShowRequestSupport,
 		PortalUrl:          s.PortalUrl,
 	}
+	if s.AssistantEnabled != nil {
+		v := *s.AssistantEnabled
+		cfg.AssistantEnabled = &v
+	}
+	if assistFirstTabs[s.FirstTab] {
+		cfg.FirstTab = s.FirstTab
+	}
+	cfg.FirstRunNotice = s.FirstRunNotice
+	if links := validCustomLinks(s.CustomLinks); len(links) > 0 {
+		cfg.CustomLinks = links
+	}
+	return cfg
 }
 
 // sessionConfig returns the config to write for one session: the shared
@@ -1124,14 +1195,52 @@ func (m *Manager) CheckUpdate(targetVersion string) {
 
 // InstalledVersion returns the installed helper version: the version stamped
 // into the on-disk binary where the platform can read it, otherwise the first
-// readable per-session helper status version.
+// readable per-session helper status version. It is "" when the helper binary
+// is not on disk, which is what the heartbeat reports as "not installed".
 func (m *Manager) InstalledVersion() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.installedVersionLocked()
 }
 
+// DowngradeFloorVersion returns the version the heartbeat's helper downgrade
+// guard compares a server offer against. While the binary is on disk it is
+// InstalledVersion. When the binary is gone it is still the last version the
+// helper's status files name, so deleting the install does not turn an older
+// signed release into an acceptable "fresh install" (see helperUpgradeAllowed).
+// A reinstall of that version or a newer one is still allowed.
+func (m *Manager) DowngradeFloorVersion() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastKnownVersionLocked()
+}
+
+// installedVersionLocked is the helper version actually installed, or "" when
+// the binary is not on disk (#13141). The status files lastKnownVersionLocked
+// falls back to are written by a running helper and outlive it: after an admin
+// deleted the install folder, they kept the heartbeat reporting the old
+// version, so the server never took its bootstrap-install path ("no helper
+// version reported") and the device waited for an offer that never came.
+//
+// No race with an install: every install path (downloadAndInstall, rollback)
+// runs with m.mu held, and so does this read, so a binary being rewritten in
+// place is never observed mid-write.
+//
+// Must be called with m.mu held.
 func (m *Manager) installedVersionLocked() string {
+	if !m.isInstalled() {
+		// Reset the unreadable-version dedupe as lastKnownVersionLocked would,
+		// so a reinstall that hits the same read error still warns.
+		m.lastBinaryVersionErr = ""
+		return ""
+	}
+	return m.lastKnownVersionLocked()
+}
+
+// lastKnownVersionLocked reads the binary's stamped version, falling back to
+// the helper status files. It does not check that the binary exists: use
+// installedVersionLocked for what is installed. Must be called with m.mu held.
+func (m *Manager) lastKnownVersionLocked() string {
 	// The on-disk binary is authoritative (#6252). The status files below are
 	// written by a RUNNING helper, so they are empty whenever no helper has run
 	// in a tracked session yet — a new Windows session id after logoff/logon,

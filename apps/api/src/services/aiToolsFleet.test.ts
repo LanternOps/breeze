@@ -36,6 +36,18 @@ vi.mock('../jobs/peripheralJobs', () => ({
   schedulePeripheralPolicyDevice: mockSchedulePeripheralPolicyDevice,
 }));
 
+// The save path runs as written; the spy shows whether the handler reached it.
+const { mockUpdateOrgDeviceGroup, actualSave } = vi.hoisted(() => ({
+  mockUpdateOrgDeviceGroup: vi.fn(),
+  actualSave: { updateOrgDeviceGroup: undefined as unknown as (...args: unknown[]) => unknown },
+}));
+vi.mock('./deviceGroupSave', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./deviceGroupSave')>();
+  actualSave.updateOrgDeviceGroup = actual.updateOrgDeviceGroup as never;
+  mockUpdateOrgDeviceGroup.mockImplementation(actual.updateOrgDeviceGroup);
+  return { ...actual, updateOrgDeviceGroup: mockUpdateOrgDeviceGroup };
+});
+
 vi.mock('./deviceGroupDelete', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./deviceGroupDelete')>();
   return { ...actual, deleteDeviceGroup: mockDeleteDeviceGroup };
@@ -72,6 +84,8 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(() => ({
       from: vi.fn(() => ({
@@ -272,6 +286,8 @@ vi.mock('./aiDispatch', async (importOriginal) => ({
 
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
+import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
+import { MAX_TARGET_DEVICE_IDS } from './deploymentWrites';
 import type { AiTool } from './aiTools';
 import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/helpers';
 import { listFleetFindings } from './fleetFindings/query';
@@ -401,6 +417,88 @@ describe('manage_groups peripheral reconciliation', () => {
     expect(db.update).not.toHaveBeenCalled();
     expect(db.delete).not.toHaveBeenCalled();
     expect(mockDeleteDeviceGroup).not.toHaveBeenCalled();
+  });
+
+  describe('update and the stored group type and rule', () => {
+    const storedGroup = (filterConditions: unknown, type: 'static' | 'dynamic' = 'dynamic') => {
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([{
+          id: 'group-1', orgId: 'org-1', partnerId: null, siteId: null, name: 'Servers', type, filterConditions,
+        }]),
+      }) }) } as any);
+    };
+    const saved = { ok: true, group: { id: 'group-1' }, deviceCount: 1, addedDeviceIds: [] };
+    // A queued result the handler never used must not reach a later test.
+    afterEach(() => {
+      mockUpdateOrgDeviceGroup.mockReset();
+      mockUpdateOrgDeviceGroup.mockImplementation(actualSave.updateOrgDeviceGroup);
+    });
+
+    it.each([
+      ['a stored rule of null', null],
+      ['no stored rule', undefined],
+      ['a stored value of false', false],
+    ])('without filterConditions is refused and nothing is written (%s)', async (_label, filterConditions) => {
+      storedGroup(filterConditions);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toEqual({ error: RULE_LESS_GROUP_UPDATE_REFUSAL });
+      expect(mockUpdateOrgDeviceGroup).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('with filterConditions null is saved with no rule', async () => {
+      storedGroup(null);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed', filterConditions: null }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'group-1' }),
+        { name: 'Renamed', filterConditions: null },
+        expect.any(Object),
+      );
+    });
+
+    it('with a rule is saved with that rule', async () => {
+      storedGroup(null);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const rule = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] };
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', filterConditions: rule }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { filterConditions: rule }, expect.any(Object));
+    });
+
+    it.each([
+      ['null', null],
+      ['a rule', { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] }],
+    ])('a static group with filterConditions %s is refused and nothing is written', async (_label, filterConditions) => {
+      storedGroup(null, 'static');
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed', filterConditions }, auth));
+      expect(result).toEqual({ error: STATIC_GROUP_RULE_REFUSAL });
+      expect(mockUpdateOrgDeviceGroup).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('a static group is renamed without filterConditions', async () => {
+      storedGroup(null, 'static');
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { name: 'Renamed' }, expect.any(Object));
+    });
+
+    it('a dynamic group with a rule is renamed without filterConditions', async () => {
+      storedGroup({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] });
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { name: 'Renamed' }, expect.any(Object));
+    });
   });
 
   it('schedules exactly the memberships inserted by the direct AI path', async () => {
@@ -1613,6 +1711,104 @@ describe('user-owned release attribution (#6200)', () => {
   });
 });
 
+// Follow-up to #12927: the shared helper now refuses ids that are not
+// uuid-shaped and lists longer than MAX_TARGET_DEVICE_IDS; the create
+// action must surface both refusals verbatim, and the malformed cases
+// must never reach the database.
+describe('manage_deployments:create refuses target device ids it cannot own (#12927 follow-up)', () => {
+  const toolMap = new Map<string, AiTool>();
+  registerFleetTools(toolMap);
+  const deploymentsTool = toolMap.get('manage_deployments')!;
+  const approverId = 'approver-1';
+  const approverAuth = {
+    user: { id: approverId, email: 'approver@test.com', name: 'Approver' },
+    token: { mfa: true },
+    orgId: 'org-1',
+    partnerId: 'partner-1',
+    scope: 'organization',
+    accessibleOrgIds: ['org-1'],
+    canAccessOrg: (id: string) => id === 'org-1',
+    orgCondition: () => undefined,
+  } as any;
+
+  const FOREIGN_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+  afterEach(() => {
+    vi.mocked(db.insert).mockClear();
+    vi.mocked(db.select).mockClear();
+  });
+
+  it('returns the foreign-target refusal instead of inserting', async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([]),
+      }),
+    } as never);
+
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds: [FOREIGN_DEVICE_ID] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.error).toBe('Deployment targets devices outside this organization');
+    expect(result.code).toBe('FOREIGN_TARGET_DEVICE_IDS');
+    expect(result.deviceIds).toEqual([FOREIGN_DEVICE_ID]);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses ids that are not uuid-shaped without querying the database', async () => {
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds: ['not-a-uuid'] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.code).toBe('FOREIGN_TARGET_DEVICE_IDS');
+    expect(result.deviceIds).toEqual(['not-a-uuid']);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a list longer than MAX_TARGET_DEVICE_IDS without querying the database', async () => {
+    const deviceIds = Array.from({ length: MAX_TARGET_DEVICE_IDS + 1 }, () => FOREIGN_DEVICE_ID);
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.code).toBe('VALIDATION_FAILED');
+    expect(result.limit).toBe(MAX_TARGET_DEVICE_IDS);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+});
+
 // #7827: partner-scope callers have orgId=null; the org must come from the
 // device row, never from accessibleOrgIds[0].
 describe('manage_patches device-scoped actions resolve the device org (#7827)', () => {
@@ -2194,6 +2390,27 @@ describe('write-org resolution for org-owning creates (#6667)', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
+    it('refuses a name that is only spaces and inserts nothing', async () => {
+      const result = JSON.parse(await tool().handler({ action: 'create', name: '   ', orgId: 'org-2' }, multiOrgAuth));
+      expect(result.error).toMatch(/name/i);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('stores the trimmed name', async () => {
+      const insertValuesSpy = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Name' }]) }));
+      vi.mocked(db.insert).mockReturnValueOnce({ values: insertValuesSpy } as never);
+
+      const result = JSON.parse(await tool().handler({ action: 'create', name: '  Name  ', orgId: 'org-2' }, multiOrgAuth));
+      expect(result.success).toBe(true);
+      expect(insertValuesSpy).toHaveBeenCalledWith(expect.objectContaining({ name: 'Name' }));
+    });
+
+    it('refuses a name that is only spaces on update before any lookup', async () => {
+      const result = JSON.parse(await tool().handler({ action: 'update', groupId: 'g1', name: '   ' }, multiOrgAuth));
+      expect(result.error).toMatch(/name/i);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
     it('uses the explicit accessible orgId for the insert', async () => {
       const insertValuesSpy = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Group' }]) }));
       vi.mocked(db.insert).mockReturnValueOnce({ values: insertValuesSpy } as never);
@@ -2290,7 +2507,7 @@ describe('manage_groups partner ownership W3', () => {
   it.each(['create', 'update'])('%s refuses org filters referencing a partner group', async (action) => {
     vi.mocked(findPartnerOwnedGroupIds).mockResolvedValue([group.id]);
     if (action === 'create') vi.mocked(db.insert).mockReturnValueOnce({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'org-group' }]) }) } as never);
-    if (action === 'update') selectRows([{ ...group, orgId: 'org-1', partnerId: null }]);
+    if (action === 'update') selectRows([{ ...group, orgId: 'org-1', partnerId: null, type: 'dynamic' }]);
     const response = JSON.parse(await tool.handler({ action, orgId: 'org-1', groupId: 'org-group', name: 'Org',
       filterConditions: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: group.id }] },
     }, partnerAuth));

@@ -21,6 +21,7 @@ import {
   ReauthRequiredError,
   type AssuranceDecision,
 } from '../authenticatorAssurance';
+import { stepUpRequiredBody } from '../stepUpRequiredBody';
 import {
   isApprovalDecideGrantEligible,
   mintApprovalDecideGrant,
@@ -592,9 +593,11 @@ function expiredRefusal(): DecideApprovalResult {
 /**
  * The answer for a row closed because its target (PAM elevation, diagnostic
  * grant or AI tool execution) was removed: the same 410 Expired, naming the
- * reason so a client can say why.
+ * reason so a client can say why. The assertion-challenge route gives the
+ * same answer for such a row (#13572), so an approve that starts with a
+ * verification ceremony says why too.
  */
-function targetRemovedRefusal(): DecideApprovalResult {
+export function targetRemovedRefusal(): DecideApprovalResult {
   return {
     httpStatus: 410,
     body: { error: 'Expired', finalStatus: 'expired', reason: APPROVAL_TARGET_REMOVED_REASON },
@@ -714,7 +717,7 @@ export async function decideApprovalRequest(
   // below (which only re-check on 'approved', because a deny there is
   // harmless), denying a PAM elevation is itself a PAM decision and requires
   // the same authority as approving one. Resolved the same way
-  // `routes/approvals.ts`'s `makeOrgDecideAuthorizer` does: a bare
+  // `makeOrgDecideAuthorizer` (`services/approvals/liveAuthorization.ts`) does: a bare
   // `withSystemDbAccessContext` from inside the ambient request context is a
   // no-op passthrough (db/index.ts), so `runOutsideDbContext` is required to
   // actually elevate.
@@ -1573,7 +1576,7 @@ export async function decideApprovalRequest(
       });
     } catch (err) {
       if (err instanceof StepUpRequiredError) {
-        return { httpStatus: 403, body: { error: 'step_up_required', requiredLevel: err.requiredLevel } };
+        return { httpStatus: 403, body: stepUpRequiredBody(err) };
       }
       if (err instanceof ReauthRequiredError) {
         // Critical (L4) approve with a valid signature but no fresh re-auth — tell

@@ -3,6 +3,7 @@ import { X, ChevronRight, ChevronLeft, CheckCircle2, Loader2, ExternalLink, Chev
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import FeatureGate from '../shared/FeatureGate';
 
 interface C2CConnectionWizardProps {
   onClose: () => void;
@@ -27,7 +28,17 @@ const SCOPES: Record<Provider, { id: string; label: string }[]> = {
   ],
 };
 
-export default function C2CConnectionWizard({ onClose, onComplete }: C2CConnectionWizardProps) {
+// Cloud Backup is a hidden feature in the feature maturity registry. The
+// wizard body (and its c2c requests) mounts only while the server previews it.
+export default function C2CConnectionWizard(props: C2CConnectionWizardProps) {
+  return (
+    <FeatureGate feature="c2c_backup">
+      <C2CConnectionWizardBody {...props} />
+    </FeatureGate>
+  );
+}
+
+function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardProps) {
   const { t } = useTranslation('common');
   const [step, setStep] = useState<Step>(1);
   const [provider, setProvider] = useState<Provider | null>(null);

@@ -741,7 +741,6 @@ describe('POST /tickets/:id/link-email', () => {
     expect(hoisted.findPortalUserByEmail).toHaveBeenCalledWith(ORG_A, 'customer@acme.com');
     expect(hoisted.insertEmailAuthoredComment).toHaveBeenCalledWith({
       ticketId: NEW_TICKET_ID,
-      orgId: ORG_A,
       senderPortalUserId: PORTAL_USER_ID,
       authorName: 'Stored Name', // stored portal-user name preferred over the spoofable display name
       content: `From: Customer Person <customer@acme.com>\nSubject: Printer is on fire\n\nSmoke everywhere.`,

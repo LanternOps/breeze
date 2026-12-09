@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -35,6 +35,13 @@ describe('IncidentsPage feed', () => {
     await waitFor(() => expect(screen.getByText('War room')).toBeInTheDocument());
     expect(screen.getByText('Huntress')).toBeInTheDocument();
     expect(screen.getByText('Bad login', { exact: false })).toBeInTheDocument();
+  });
+
+  it('labels the page heading with the security_incidents Beta badge', async () => {
+    fetchWithAuth.mockResolvedValueOnce(feed([trackedRow]));
+    render(<IncidentsPage />);
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(within(heading).getByTestId('maturity-badge-security_incidents')).toBeInTheDocument();
   });
 
   it('hits /incidents/feed', async () => {

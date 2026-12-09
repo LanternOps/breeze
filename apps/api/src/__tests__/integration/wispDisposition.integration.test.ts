@@ -989,4 +989,21 @@ describe('Wisp disposition — a tool that queues work and does not wait (remedi
     expect(row.result).toHaveProperty('error');
     expect(await sys(() => readWispOperationSuspension(s.orgId, 'remediate_vulnerability'))).toEqual([]);
   }, 60_000);
+
+  // #13017: every finding was skipped before a command row existed.
+  runDb('scheduled nothing: failed / not_dispatched, with no attempt time and no command row', async () => {
+    const call = remediateCall(s.deviceId);
+    const [findingId] = call.input.deviceVulnerabilityIds as string[];
+    h.remediate = async () => ({
+      scheduled: 0, installs: 0, alreadyQueued: [], skipped: [{ id: findingId!, reason: 'patch_not_approved' }],
+    });
+    const id = await approvedWispCall(s, call, 'windows');
+
+    await releaseApprovedIntent(id);
+
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(row.executedAt).toBeNull();
+    expect(row.result).toHaveProperty('error');
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
+  }, 60_000);
 });

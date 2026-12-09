@@ -980,3 +980,26 @@ it('self-manages trust-page publish and unpublish, and no sibling trust-page rou
   expect(isSelfManagedDbContextRoute('GET', `${base}/publication`)).toBe(false);
   expect(isSelfManagedDbContextRoute('GET', `${base}/publish`)).toBe(false);
 });
+
+describe('Assist writes release the helper read connection before the system transaction', () => {
+  const prefix = '/api/v1/helper/requests';
+  it.each(['', '/id/replies', '/id/read', '/id/attachments'])('opts the POST %s into short DB phases', path => {
+    expect(isSelfManagedDbContextRoute('POST', prefix + path)).toBe(true);
+  });
+  it('releases the read connection before streaming attachment content', () => {
+    expect(isSelfManagedDbContextRoute('GET', prefix + '/id/attachments/file-id')).toBe(true);
+  });
+  it.each([['GET',''], ['GET','/unread'], ['GET','/id/attachments']])('retains the ambient context for %s %s', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method!, prefix + path)).toBe(false);
+  });
+});
+
+describe('Assist presence I/O uses short database phases', () => {
+  const id = '816d5ec0-1111-4222-8333-444455556666';
+  it.each(['GET', 'HEAD'])('releases the thread connection before %s reads presence', method => {
+    expect(isSelfManagedDbContextRoute(method, `/api/v1/helper/requests/${id}`)).toBe(true);
+  });
+  it.each(['PUT', 'DELETE'])('releases the ticket connection before %s writes presence', method => {
+    expect(isSelfManagedDbContextRoute(method, `/api/v1/tickets/${id}/assist-presence`)).toBe(true);
+  });
+});

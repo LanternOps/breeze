@@ -8,6 +8,8 @@ import ConnectDesktopButton from '../remote/ConnectDesktopButton';
 import { formatIdle } from '../devices/DeviceUserIdleStat';
 import { useTicketEndpoint, type TicketEndpoint } from './useTicketEndpoint';
 import { TicketDeviceEditor } from './TicketDeviceEditor';
+import TicketDeviceLinkTrust from './TicketDeviceLinkTrust';
+import type { TicketDetail } from './ticketConfig';
 
 // Product names, the same in every language.
 const OS_NAMES: Record<string, string> = { windows: 'Windows', macos: 'macOS', darwin: 'macOS', linux: 'Linux' };
@@ -43,6 +45,9 @@ interface Props {
   readOnly: boolean;
   onLinkDevice: (deviceId: string) => void;
   onUnlinkDevice: () => void;
+  /** How the device was chosen, and the confirm action for an unconfirmed pick. */
+  linkTrust?: Pick<TicketDetail, 'deviceId' | 'deviceLinkSource' | 'deviceLinkConfirmedBy' | 'deviceLinkConfirmedAt' | 'deviceLinkConfirmedByName'>;
+  onConfirmDevice?: (deviceId: string) => void;
   /** The host's read of the device (useTicketEndpoint); omitted, the panel reads it. */
   endpoint?: TicketEndpoint;
 }
@@ -53,7 +58,7 @@ interface Props {
  * needs remote:access (the server adds MFA). Degrades to the ticket's own
  * hostname when the caller cannot read the device.
  */
-export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, hasAssignee, readOnly, onLinkDevice, onUnlinkDevice, endpoint }: Props) {
+export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, hasAssignee, readOnly, onLinkDevice, onUnlinkDevice, linkTrust, onConfirmDevice, endpoint }: Props) {
   const { t } = useTranslation('tickets');
   const { t: tDevices } = useTranslation('devices');
   const { t: tAlerts } = useTranslation('alerts');
@@ -109,6 +114,9 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
       >
         {hostname}
       </a>
+      {linkTrust && onConfirmDevice && (
+        <TicketDeviceLinkTrust ticket={linkTrust} readOnly={readOnly} onConfirm={onConfirmDevice} />
+      )}
       {device && (statusWord || (online && canRemote)) && (
         <div className="flex items-center justify-between gap-2" data-testid="ticket-endpoint-status-row">
           {statusWord && (

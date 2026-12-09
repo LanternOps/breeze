@@ -1,0 +1,404 @@
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { HardDrive } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import {
+  STORAGE_RUNWAY_WINDOWS,
+  type StorageRunwayResponse,
+  type StorageRunwayRow,
+  type StorageRunwayWindowParam,
+} from '@breeze/shared';
+import { fetchWithAuth } from '../../stores/auth';
+import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
+import { formatNumber } from '../../lib/i18n/format';
+import { formatStorage } from '../devices/storage/storageSize';
+import { EntityLink } from '../shared/EntityLink';
+import { EmptyState } from '../shared/EmptyState';
+import { DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
+import {
+  daysBetween,
+  formatDay,
+  formatForecastDay,
+  formatPaceMonthly,
+  utcToday,
+} from '../devices/storage/storageCardModel';
+
+type RunwayWindow = StorageRunwayWindowParam;
+const WINDOWS = STORAGE_RUNWAY_WINDOWS;
+const PAGE_SIZE = 25;
+/** Inside this many days a projected date also says how many days are left (spec §8.2). */
+const DAY_COUNT_HORIZON_DAYS = 90;
+/** A forecast computed longer ago than this many days says which day its figures are from. */
+const FRESH_FORECAST_DAYS = 1;
+
+type LoadState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'loaded'; response: StorageRunwayResponse };
+
+// --- Response validation -------------------------------------------------
+// Every field of every row is checked, and one bad row fails the whole
+// response: the list shows its error state rather than silently dropping a
+// volume that may be the one about to fill.
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value !== '';
+const isNullableString = (value: unknown): boolean => value === null || typeof value === 'string';
+
+/** A real UTC calendar day written `YYYY-MM-DD` (rejects `2026-02-30` and timestamps). */
+function isDay(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
+// One check per field of the shared row type: a field added to
+// `StorageRunwayRow` does not compile until it has a check here.
+const ROW_FIELD_CHECKS: Record<keyof StorageRunwayRow, (value: unknown) => boolean> = {
+  volumeId: isNonEmptyString,
+  deviceId: isNonEmptyString,
+  deviceName: (value) => typeof value === 'string',
+  orgId: isNonEmptyString,
+  orgName: (value) => typeof value === 'string',
+  siteId: isNullableString,
+  siteName: isNullableString,
+  mountPoint: (value) => typeof value === 'string',
+  totalBytes: isFiniteNumber,
+  freeBytes: isFiniteNumber,
+  paceBytesPerDay: isFiniteNumber,
+  projectedFullOn: isDay,
+  earliestFullOn: (value) => value === null || isDay(value),
+  usesEstimatedHistory: (value) => typeof value === 'boolean',
+  computedFor: isDay,
+};
+const ROW_FIELDS = Object.keys(ROW_FIELD_CHECKS) as Array<keyof StorageRunwayRow>;
+
+function isRunwayRow(item: unknown): item is StorageRunwayRow {
+  if (!isObject(item)) return false;
+  return ROW_FIELDS.every((field) => ROW_FIELD_CHECKS[field](item[field]));
+}
+
+/**
+ * Checks a `GET /analytics/storage-runway` body and returns it unchanged. A bad
+ * shape anywhere throws, which the list shows as its error state.
+ */
+export function parseStorageRunwayResponse(json: unknown): StorageRunwayResponse {
+  if (!isObject(json)) throw new Error('Storage runway response is not an object');
+  const { data, pagination, gatheringCount } = json;
+  if (!Array.isArray(data)) throw new Error('Storage runway response has no data array');
+  if (
+    !isObject(pagination) ||
+    !isCount(pagination.page) ||
+    pagination.page < 1 ||
+    !isCount(pagination.limit) ||
+    pagination.limit < 1 ||
+    !isCount(pagination.total)
+  ) {
+    throw new Error('Storage runway response has malformed pagination');
+  }
+  if (!isCount(gatheringCount)) throw new Error('Storage runway response has no gathering count');
+  if (!data.every(isRunwayRow)) throw new Error('Storage runway response has a malformed row');
+  return json as unknown as StorageRunwayResponse;
+}
+
+// --- Component -----------------------------------------------------------
+
+/**
+ * Fleet list of volumes projected to fill, soonest first, from the nightly
+ * stored forecasts (disk space over time, #13090). The window and the page are
+ * component state: the Analytics page already owns the hash for its tab.
+ */
+export default function StorageRunway({ refreshToken }: { refreshToken: number }): JSX.Element {
+  const { t } = useTranslation(['reports', 'common']);
+  const [windowDays, setWindowDays] = useState<RunwayWindow>('90');
+  const [page, setPage] = useState(1);
+  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const requestRef = useRef<CancellableRequest | null>(null);
+
+  const load = useCallback(async () => {
+    // A newer load supersedes the one in flight; its late response is dropped.
+    requestRef.current?.cancel();
+    const request = createCancellableRequest();
+    requestRef.current = request;
+    setState({ status: 'loading' });
+    try {
+      const response = await fetchWithAuth(
+        `/analytics/storage-runway?withinDays=${windowDays}&page=${page}&limit=${PAGE_SIZE}`,
+        { signal: request.signal },
+      );
+      if (!response.ok) throw new Error(`Storage runway request failed with ${response.status}`);
+      const parsed = parseStorageRunwayResponse(await response.json());
+      if (request.cancelled) return;
+      // Rows can leave the list between page loads (a nightly run, a device
+      // moved): an emptied later page goes back to the first instead of
+      // showing a blank table.
+      if (parsed.data.length === 0 && page > 1) {
+        setPage(1);
+        return;
+      }
+      setState({ status: 'loaded', response: parsed });
+    } catch (err) {
+      if (request.cancelled) return;
+      console.error('[StorageRunway] failed to load the storage runway', err);
+      setState({ status: 'error' });
+    } finally {
+      request.settle();
+    }
+    // refreshToken is a dependency only so the page's refresh reruns the load.
+  }, [windowDays, page, refreshToken]);
+
+  useEffect(() => {
+    void load();
+    return () => requestRef.current?.cancel();
+  }, [load]);
+
+  const chooseWindow = (option: RunwayWindow) => {
+    setWindowDays(option);
+    setPage(1);
+  };
+
+  const today = utcToday();
+
+  const windowLabel = (option: RunwayWindow) =>
+    option === 'all'
+      ? t('analytics.storageRunway.windowAll')
+      : t('analytics.storageRunway.windowDays', { count: Number(option) });
+
+  // In use over capacity. The slash is the same in every locale, so it is not a catalog string.
+  const usedText = (row: StorageRunwayRow) =>
+    `${formatStorage(Math.max(0, row.totalBytes - row.freeBytes))} / ${formatStorage(row.totalBytes)}`;
+
+  const paceText = (row: StorageRunwayRow) =>
+    t('analytics.storageRunway.pacePerMonth', { pace: formatPaceMonthly(row.paceBytesPerDay, true) });
+
+  const projectedText = (row: StorageRunwayRow) => {
+    const date = formatForecastDay(row.projectedFullOn, today);
+    const daysLeft = daysBetween(today, row.projectedFullOn);
+    if (daysLeft <= 0) return t('analytics.storageRunway.dueNow', { date });
+    if (daysLeft <= DAY_COUNT_HORIZON_DAYS) return t('analytics.storageRunway.inDays', { date, count: daysLeft });
+    return date;
+  };
+
+  const isOld = (row: StorageRunwayRow) => daysBetween(row.computedFor, today) > FRESH_FORECAST_DAYS;
+
+  const renderEstimated = (row: StorageRunwayRow, testId?: string) =>
+    row.usesEstimatedHistory ? (
+      <span
+        data-testid={testId}
+        title={t('analytics.storageRunway.estimatedTitle')}
+        className="inline-flex items-center whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground"
+      >
+        {t('analytics.storageRunway.estimated')}
+      </span>
+    ) : null;
+
+  const renderAsOf = (row: StorageRunwayRow, testId?: string) =>
+    isOld(row) ? (
+      <span data-testid={testId} className="block whitespace-nowrap text-xs text-muted-foreground">
+        {t('analytics.storageRunway.asOf', { date: formatDay(row.computedFor) })}
+      </span>
+    ) : null;
+
+  const renderDevice = (row: StorageRunwayRow) => (
+    <EntityLink kind="device" id={row.deviceId} name={row.deviceName} hash="performance/storage" />
+  );
+
+  const renderOrganization = (row: StorageRunwayRow) => (
+    <div className="min-w-0">
+      <EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" />
+      {row.siteName ? <span className="block truncate text-xs text-muted-foreground">{row.siteName}</span> : null}
+    </div>
+  );
+
+  const gatheringLine = (count: number) => t('analytics.storageRunway.gathering', { count });
+
+  const renderList = (response: StorageRunwayResponse) => {
+    const { data, pagination, gatheringCount } = response;
+    if (data.length === 0 && pagination.page === 1) {
+      return (
+        <EmptyState
+          testId="storage-runway-empty"
+          size="sm"
+          icon={<HardDrive className="h-5 w-5" />}
+          title={t('analytics.storageRunway.empty')}
+          description={gatheringCount > 0 ? gatheringLine(gatheringCount) : undefined}
+        />
+      );
+    }
+
+    const from = data.length === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
+    const to = (pagination.page - 1) * pagination.limit + data.length;
+    const hasPrevious = pagination.page > 1;
+    const hasNext = pagination.page * pagination.limit < pagination.total;
+
+    const table = (
+      <table className="min-w-full divide-y text-sm">
+        <thead className="bg-muted/40">
+          <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <th scope="col" className="px-4 py-3">{t('analytics.storageRunway.columns.device')}</th>
+            <th scope="col" className="px-4 py-3">{t('analytics.storageRunway.columns.organization')}</th>
+            <th scope="col" className="px-4 py-3">{t('analytics.storageRunway.columns.volume')}</th>
+            <th scope="col" className="px-4 py-3 text-right">{t('analytics.storageRunway.columns.used')}</th>
+            <th scope="col" className="px-4 py-3 text-right">{t('analytics.storageRunway.columns.pace')}</th>
+            <th scope="col" className="px-4 py-3">{t('analytics.storageRunway.columns.projected')}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {data.map((row) => (
+            <tr
+              key={row.volumeId}
+              data-testid="storage-runway-row"
+              data-volume-id={row.volumeId}
+              className="align-top hover:bg-muted/40"
+            >
+              <td className="px-4 py-3 font-medium">{renderDevice(row)}</td>
+              <td className="max-w-[14rem] px-4 py-3">{renderOrganization(row)}</td>
+              <td className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="whitespace-nowrap font-mono">{row.mountPoint}</span>
+                  {renderEstimated(row, 'storage-runway-estimated')}
+                </div>
+              </td>
+              <td className="px-4 py-3 text-right">
+                <span data-testid="storage-runway-used" className="block whitespace-nowrap tabular-nums">
+                  {usedText(row)}
+                </span>
+                {renderAsOf(row, 'storage-runway-as-of')}
+              </td>
+              <td className="px-4 py-3 text-right">
+                <span data-testid="storage-runway-pace" className="whitespace-nowrap tabular-nums">
+                  {paceText(row)}
+                </span>
+              </td>
+              <td className="px-4 py-3">
+                <span data-testid="storage-runway-projected" className="whitespace-nowrap tabular-nums">
+                  {projectedText(row)}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+
+    // The stacked cards repeat the row without its test ids, so a Playwright
+    // lookup by test id finds the table row only.
+    const cards = data.map((row) => (
+      <DataCard key={row.volumeId} className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium">{renderDevice(row)}</span>
+          <span className="whitespace-nowrap font-mono text-muted-foreground">{row.mountPoint}</span>
+        </div>
+        {renderOrganization(row)}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+          <span className="whitespace-nowrap">{usedText(row)}</span>
+          <span className="whitespace-nowrap">{paceText(row)}</span>
+          {renderEstimated(row)}
+        </div>
+        {renderAsOf(row)}
+        <div className="whitespace-nowrap tabular-nums">{projectedText(row)}</div>
+      </DataCard>
+    ));
+
+    return (
+      <div className="space-y-3">
+        <ResponsiveTable table={table} cards={cards} variant="flat" />
+        <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <span>{gatheringCount > 0 ? gatheringLine(gatheringCount) : null}</span>
+          {hasPrevious || hasNext ? (
+            <div className="flex items-center gap-3">
+              <span data-testid="storage-runway-paging" className="whitespace-nowrap tabular-nums">
+                {t('analytics.storageRunway.range', {
+                  from: formatNumber(from),
+                  to: formatNumber(to),
+                  total: formatNumber(pagination.total),
+                })}
+              </span>
+              <button
+                type="button"
+                data-testid="storage-runway-prev"
+                disabled={!hasPrevious}
+                onClick={() => setPage(pagination.page - 1)}
+                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {t('analytics.storageRunway.previous')}
+              </button>
+              <button
+                type="button"
+                data-testid="storage-runway-next"
+                disabled={!hasNext}
+                onClick={() => setPage(pagination.page + 1)}
+                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {t('analytics.storageRunway.next')}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <section data-testid="analytics-storage-runway" className="rounded-lg border bg-card p-6 shadow-xs">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <h2 className="text-lg font-semibold">{t('analytics.storageRunway.title')}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t('analytics.storageRunway.description')}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="storage-runway-window-label">
+          <span id="storage-runway-window-label" className="text-sm text-muted-foreground">
+            {t('analytics.storageRunway.windowLabel')}
+          </span>
+          {WINDOWS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              data-testid={`storage-runway-window-${option}`}
+              aria-pressed={windowDays === option}
+              onClick={() => chooseWindow(option)}
+              className={`whitespace-nowrap rounded-md border px-3 py-1.5 text-sm font-medium transition ${
+                windowDays === option
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-muted text-muted-foreground hover:border-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {windowLabel(option)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4">
+        {state.status === 'loading' ? (
+          <div data-testid="storage-runway-loading" className="flex items-center justify-center py-12">
+            <div className="text-center">
+              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+              <p className="mt-3 text-sm text-muted-foreground">{t('common:states.loading')}</p>
+            </div>
+          </div>
+        ) : state.status === 'error' ? (
+          <div
+            data-testid="storage-runway-error"
+            className="flex flex-col items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-6 text-center"
+          >
+            <p className="text-sm text-destructive">{t('analytics.storageRunway.loadError')}</p>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              {t('common:actions.retry')}
+            </button>
+          </div>
+        ) : (
+          renderList(state.response)
+        )}
+      </div>
+    </section>
+  );
+}

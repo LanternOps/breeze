@@ -36,8 +36,9 @@ import { buildHelperSystemPrompt } from '../../helperAiAgent';
 import { buildAgentRunSystemPrompt } from '../../aiAgents/runnerPrompt';
 import { HELPER_CAPTURE_FIXTURE, AGENT_CAPTURE_FIXTURE, AGENT_ANALYSIS_CAPTURE_FIXTURE } from './promptFixtures';
 import { buildOutcomeSdkTools } from '../../aiAgents/outcomeTools';
-import { buildBreezeSdkTools, listChatSurfaceToolNames, createBreezeMcpServer, type PreToolUseCallback } from '../../aiAgentSdkTools';
-import { createScriptBuilderMcpServer, SCRIPT_BUILDER_MCP_TOOL_NAMES } from '../../scriptBuilderTools';
+import { advertisedToolsOf } from '../../aiSdkToolArgGuard';
+import { listChatSurfaceToolNames, createBreezeMcpServer, type PreToolUseCallback } from '../../aiAgentSdkTools';
+import { createScriptBuilderMcpServer } from '../../scriptBuilderTools';
 import { createStreamObserver, type StreamObservation } from './streamObserver';
 import { SDK_CHILD_HOST_CONTEXT_GUARDS, SDK_PERMISSION_MODE } from '../sdkChildEnvGuards';
 import { resolveToolSearchPolicy, type ToolSearchOverride, type ToolSearchPolicy } from '../../aiToolSearchPolicy';
@@ -165,10 +166,18 @@ export function getCaptureSystemPrompt(surface: CaptureSurface): string {
     case 'helper-basic':
     case 'helper-standard':
     case 'helper-extended':
+    case 'helper-basic-requests':
+    case 'helper-standard-requests':
+    case 'helper-extended-requests':
       if (!surface.helperPermissionLevel) throw new Error(`Missing Helper permission level: ${surface.id}`);
-      return buildHelperSystemPrompt({ ...HELPER_CAPTURE_FIXTURE, permissionLevel: surface.helperPermissionLevel });
+      return buildHelperSystemPrompt({
+        ...HELPER_CAPTURE_FIXTURE,
+        permissionLevel: surface.helperPermissionLevel,
+        requestsAvailable: Boolean(surface.helperRequestProposal),
+      });
     case 'agent-full':
     case 'agent-full-remediation':
+    case 'agent-full-whole-catalog':
       // Production runLoop.driveSdkLoop uses this pure builder with run context.
       return buildAgentRunSystemPrompt(AGENT_CAPTURE_FIXTURE);
     case 'agent-analysis':
@@ -195,20 +204,14 @@ export async function runSurfaceCapture(opts: RunSurfaceOptions): Promise<Surfac
   const mcpServer = advertised
     ? createSdkMcpServer({ name: surface.mcpServerName, version: '1.0.0', tools: advertised.serverTools })
     : surface.server === 'breeze'
-    ? createBreezeMcpServer(denyAuth, denyPreToolUse, undefined, undefined, [...outcomeTools, ...tenantSdkTools], { ...(surface.onlyTools ? { onlyTools: surface.onlyTools } : {}), ...(opts.toolExamples ? { toolExamples: opts.toolExamples } : {}) })
+    ? createBreezeMcpServer(denyAuth, denyPreToolUse, undefined, undefined, [...outcomeTools, ...tenantSdkTools], {
+        onlyTools: surface.onlyTools, helperRequestProposal: surface.helperRequestProposal, toolExamples: opts.toolExamples,
+      })
     : createScriptBuilderMcpServer(denyAuth, denyPreToolUse);
-  // Derived from the tools the server actually registers (buildBreezeSdkTools),
-  // not TOOL_TIERS — TOOL_TIERS is a system-prompt promotion index, and the
-  // registry also includes env-gated tool sets (M365, Google Workspace, script
-  // authoring) that TOOL_TIERS does not enumerate. See runSurface.test.ts.
-  const registeredToolNames = advertised
-    ? [...new Set(advertised.serverTools.map((t) => t.name))].sort()
-    : surface.server === 'breeze'
-    ? [...new Set(buildBreezeSdkTools(denyAuth, denyPreToolUse)
-        .map((t) => t.name)
-        .filter((name) => !surface.onlyTools || surface.onlyTools.has(name))
-        .concat(outcomeTools.map((t) => t.name), tenantToolNames))].sort()
-    : [...SCRIPT_BUILDER_MCP_TOOL_NAMES].sort();
+  // Read the server's declarations after all surface and profile filters.
+  const registered = advertised?.serverTools ?? advertisedToolsOf(mcpServer);
+  if (!registered) throw new Error(`Missing captured tool declarations for ${surface.id}`);
+  const registeredToolNames = [...new Set(registered.map(t => t.name))].sort();
   const allowedTools = advertised ? advertised.allowedTools : [...surface.allowedTools, ...tenantMcpToolNames(tenantTools)];
   const registeredToolCount = registeredToolNames.length;
   const toolSearch = captureToolSearchPolicy(surface, opts.env, opts.toolSearchOverride, opts.surfaceSearch,

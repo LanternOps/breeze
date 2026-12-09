@@ -418,6 +418,45 @@ describe('draft (P2-4, #4191)', () => {
     expect(updateWhereSql.params).toContain('old-draft');
   });
 
+  it('stores the reply class on a reply draft (W01, #12384)', async () => {
+    queueSelect(tickets, [accessibleTicket()]);
+    queueTxSelect(ticketDrafts, []);
+    dbState.txInsertReturningQueue.push([{ id: 'draft-1' }]);
+    await getTool().handler(
+      { action: 'draft', ticketId: TICKET_ID, kind: 'reply', content: 'Which printer?', replyClass: 'info_request' },
+      makeAgentAuth(),
+    );
+    expect(txInsertValuesMock.mock.calls[0]![0]).toMatchObject({ kind: 'reply', replyClass: 'info_request' });
+  });
+
+  it('a pre-W01 intent with no replyClass stores other (W01, #12384)', async () => {
+    queueSelect(tickets, [accessibleTicket()]);
+    queueTxSelect(ticketDrafts, []);
+    dbState.txInsertReturningQueue.push([{ id: 'draft-1' }]);
+    await getTool().handler({ action: 'draft', ticketId: TICKET_ID, kind: 'reply', content: 'Hello' }, makeAgentAuth());
+    expect(txInsertValuesMock.mock.calls[0]![0]).toMatchObject({ replyClass: 'other' });
+  });
+
+  it('a resolution_note draft stores no class even when one is passed (W01, #12384)', async () => {
+    queueSelect(tickets, [accessibleTicket()]);
+    queueTxSelect(ticketDrafts, []);
+    dbState.txInsertReturningQueue.push([{ id: 'draft-1' }]);
+    await getTool().handler(
+      { action: 'draft', ticketId: TICKET_ID, kind: 'resolution_note', content: 'Disk full.', replyClass: 'status_update' },
+      makeAgentAuth(),
+    );
+    expect(txInsertValuesMock.mock.calls[0]![0]).toMatchObject({ replyClass: null });
+  });
+
+  it('superseding a draft records outcome superseded with a time and no actor (W01, #12384)', async () => {
+    queueSelect(tickets, [accessibleTicket()]);
+    queueTxSelect(ticketDrafts, [{ id: 'old-draft' }]);
+    await getTool().handler({ action: 'draft', ticketId: TICKET_ID, kind: 'reply', content: 'Newer' }, makeAgentAuth());
+    const set = txUpdateSetMock.mock.calls[0]![0] as Record<string, unknown>;
+    expect(set).toMatchObject({ state: 'superseded', outcome: 'superseded', outcomeAt: expect.any(Date) });
+    expect(set).not.toHaveProperty('outcomeBy');
+  });
+
   it('retries once on a partial-unique race (23505) and returns the winning row after a fresh read', async () => {
     queueSelect(tickets, [accessibleTicket()]);
     // First attempt: no existing active draft observed, but the INSERT itself

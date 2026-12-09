@@ -16,7 +16,7 @@ vi.mock('../../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) => (sel ? sel(orgState.current) : orgState.current),
 }));
 
-import { AI_AGENT_KINDS, type AgentToolCatalogDto, type AiAgentDto } from '@breeze/shared';
+import { AI_AGENT_KINDS, AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentToolCatalogDto, type AiAgentDto } from '@breeze/shared';
 import AgentCreateFlow from './AgentCreateFlow';
 import { fetchWithAuth } from '../../../stores/auth';
 import { buildAgentSaveBody, draftFrom } from './agentDraft';
@@ -95,10 +95,13 @@ function mockEndpoints(overrides: {
   createStatus?: number;
   createBody?: unknown;
   ceilingStatus?: number;
+  catalogStatus?: number;
 } = {}): void {
-  const { registry = [], roles = [{ id: 'r-1', name: 'Org Admin' }], rolesStatus = 200, preview, createStatus = 201, createBody, ceilingStatus = 200 } = overrides;
+  const { registry = [], roles = [{ id: 'r-1', name: 'Org Admin' }], rolesStatus = 200, preview, createStatus = 201, createBody, ceilingStatus = 200, catalogStatus = 200 } = overrides;
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-    if (url === '/ai/agents/tool-catalog') return Promise.resolve(json({ data: CATALOG }));
+    if (url === '/ai/agents/tool-catalog') {
+      return Promise.resolve(catalogStatus === 200 ? json({ data: CATALOG }) : json({ error: 'boom' }, false, catalogStatus));
+    }
     if (url.startsWith('/flows')) return Promise.resolve(json({ flows: flowsFixture, total: flowsFixture.length }));
     if (url.startsWith('/ai/agents/ceiling')) {
       return Promise.resolve(ceilingStatus === 200 ? json({ data: null }) : json({ error: 'boom' }, false, ceilingStatus));
@@ -755,5 +758,38 @@ describe('AgentCreateFlow — research override (W2)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/ai/agents' && (init as RequestInit | undefined)?.method === 'POST')).toBe(true));
     expect(Object.keys(postBody()).sort()).toEqual(['enabled', 'kind', 'limits', 'mode', 'name', 'orgId', 'ownerScope']);
     expect(postBody()).toMatchObject({ kind: 'research', ownerScope: 'organization', mode: 'act' });
+  });
+});
+
+// #13113 — the create flow reads a save refusal through the same mapping as
+// the edit drawer. The picker cannot build a list over the cap, so the one way
+// a create sends one is the plain-text fallback shown when the catalog fails.
+describe('AgentCreateFlow — tool permission cap (#13113)', () => {
+  it('renders the cap sentence, not the zod text, when the server refuses the list', async () => {
+    const MAX = AI_AGENT_TOOL_ALLOWLIST_MAX;
+    const zodTooBig = `Too big: expected array to have <=${MAX} items`;
+    mockEndpoints({
+      catalogStatus: 500,
+      createStatus: 400,
+      createBody: {
+        error: `toolAllowlist: ${zodTooBig}`,
+        details: { formErrors: [], fieldErrors: { toolAllowlist: [zodTooBig] } },
+      },
+    });
+    renderFlow();
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Triage bot' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    const lines = Array.from({ length: MAX + 1 }, (_, i) => `tool_${i}`).join('\n');
+    fireEvent.change(await screen.findByTestId('ai-agent-toolallowlist'), { target: { value: lines } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    await screen.findByTestId('ai-agent-limit-runs');
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
+
+    expect(await screen.findByTestId('ai-agent-issues')).toHaveTextContent(
+      `This agent can have at most ${MAX} tool permissions. You selected ${MAX + 1}. Untick capabilities this agent doesn't need.`,
+    );
+    expect((postBody().toolAllowlist as string[]).length).toBe(MAX + 1);
+    expect(screen.queryByText(/Too big/)).toBeNull();
   });
 });

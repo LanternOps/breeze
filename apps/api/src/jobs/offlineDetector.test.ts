@@ -73,6 +73,14 @@ vi.mock('../services/alertConditions', () => ({
   interpolateTemplate: vi.fn(),
 }));
 
+vi.mock('./deviceGroupJobs', () => ({
+  previousDeviceStatus: vi.fn(() => ({ previousStatusField: true })),
+  requestDeviceGroupReevaluation: vi.fn(),
+  requestStatusTransitionReevaluation: vi.fn(),
+}));
+
+import { requestStatusTransitionReevaluation } from './deviceGroupJobs';
+
 import {
   createOfflineWorker,
   offlineTransitionId,
@@ -101,15 +109,20 @@ describe('processMarkOffline timestamp precision', () => {
         expect(query.sql).toContain('"devices"."org_id" = $2');
         expect(query.sql).toContain('"devices"."status" in ($3, $4)');
         expect(query.params).toEqual([deviceId, orgId, 'online', 'updating', observedLastSeenAt]);
-        return { returning: vi.fn(async () => [device]) };
+        return { returning: vi.fn(async () => [{ ...device, previousStatus: 'updating' }]) };
       });
       vi.mocked(db.update).mockReturnValue({ set: vi.fn(() => ({ where })) } as never);
+      vi.mocked(requestStatusTransitionReevaluation).mockClear();
 
       await expect(processMarkOffline({
         type: 'mark-offline', deviceId, orgId, observedLastSeenAt, transitionId,
       })).resolves.toEqual({ transitioned: true, alertCreated: false });
       expect(where).toHaveBeenCalledOnce();
       expect(persistOfflineTransition).toHaveBeenCalledWith(device, transitionId, observedLastSeenAt);
+      // The previous status comes back from the same UPDATE.
+      expect(requestStatusTransitionReevaluation).toHaveBeenCalledWith({
+        deviceId, orgId, from: 'updating', to: 'offline',
+      });
     },
   );
 });
@@ -136,10 +149,14 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
       from: () => ({ where: () => ({ limit: selectLimit }) }),
     } as never);
 
-    const updateWhere = vi.fn(() => ({ returning: vi.fn(async () => [device]) }));
+    const updateWhere = vi.fn(() => ({ returning: vi.fn(async () => [{ ...device, previousStatus: 'online' }]) }));
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: updateWhere }) } as never);
+    vi.mocked(requestStatusTransitionReevaluation).mockClear();
 
     await expect(transitionDeviceOffline(agentId, ['online'])).resolves.toEqual({ transitioned: true });
+    expect(requestStatusTransitionReevaluation).toHaveBeenCalledWith({
+      deviceId, orgId, from: 'online', to: 'offline',
+    });
 
     // The bug (#6503): the old WS close/error handlers wrote status='offline'
     // directly via a bare update and NEVER called persistOfflineTransition, so
@@ -176,8 +193,10 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
     } as never);
     const updateCallsBefore = vi.mocked(db.update).mock.calls.length;
 
+    vi.mocked(requestStatusTransitionReevaluation).mockClear();
     await expect(transitionDeviceOffline('agent-not-online', ['online'])).resolves.toEqual({ transitioned: false });
     expect(persistOfflineTransition).not.toHaveBeenCalled();
+    expect(requestStatusTransitionReevaluation).not.toHaveBeenCalled();
     expect(vi.mocked(db.update).mock.calls.length).toBe(updateCallsBefore);
   });
 });

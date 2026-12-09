@@ -570,6 +570,7 @@
     "featureUpdates": {
       "title": "Windows-Funktionsupdates",
       "description": "Ob Geräte in diesem Ring Windows-Funktionsversionen erhalten (zum Beispiel 25H2). Breeze installiert sie nur über die Freigaberegeln unten; fügen Sie eine Überschreibung für Funktionsupdates hinzu, um sie automatisch freizugeben.",
+      "windowsOnly": "Diese Einstellungen gelten für Windows. macOS-Hauptversions-Upgrades erfordern immer eine manuelle Freigabe.",
       "modeBlock": "Blockieren",
       "modeAllow": "Neueste Version zulassen",
       "modePin": "An eine Version anheften",

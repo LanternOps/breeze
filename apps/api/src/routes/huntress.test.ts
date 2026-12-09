@@ -2,19 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { rateLimiter } from '../services/rate-limit';
 
-const { redisState } = vi.hoisted(() => {
-  // A minimal SET NX EX / DEL store standing in for Redis in the webhook replay guard.
-  const store = new Map<string, string>();
-  const client = {
-    set: vi.fn(async (key: string, value: string, ..._args: unknown[]) => {
-      if (store.has(key)) return null;
-      store.set(key, value);
-      return 'OK';
-    }),
-    del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
-  };
-  return { redisState: { store, client, available: true } };
-});
+import { createWebhookReplayRedis } from '../__tests__/fixtures/webhookReplayRedis';
+
+let redisState = { ...createWebhookReplayRedis(), available: true };
 
 vi.mock('../services/redis', () => ({
   getRedis: vi.fn(() => (redisState.available ? redisState.client : null)),
@@ -245,8 +235,7 @@ describe('huntress routes', () => {
     vi.clearAllMocks();
     vi.mocked(writeOrActiveIndexConflict).mockReset();
     vi.mocked(writeOrActiveIndexConflict).mockImplementation(async (_c: string, fn: () => Promise<unknown>) => fn() as any);
-    redisState.store.clear();
-    redisState.available = true;
+    redisState = { ...createWebhookReplayRedis(), available: true };
     vi.mocked(rateLimiter).mockResolvedValue({ allowed: true } as any);
     permissionGate.deny = false;
     mfaGate.deny = false;
@@ -914,6 +903,29 @@ describe('huntress routes', () => {
         expect(ingestHuntressWebhookPayload).toHaveBeenCalledTimes(1);
       });
 
+      it('processes the retry after a timed-out reservation reaches Redis', async () => {
+        const headers = standardWebhookHeaders(INCIDENT_BODY);
+        redisState.timeOutNextReservation();
+        expect((await deliver(headers)).status).toBe(503);
+        redisState.flush();
+        expect(redisState.store.has(MSG_KEY)).toBe(false);
+
+        const retry = await deliver(headers);
+        expect(retry.status).toBe(200);
+        expect(ingestHuntressWebhookPayload).toHaveBeenCalledTimes(1);
+        const [first, second] = redisState.client.set.mock.calls;
+        expect(second![1]).not.toBe(first![1]);
+      });
+
+      it('preserves the current holder when a competing reservation times out', async () => {
+        redisState.store.set(MSG_KEY, 'current-holder');
+        redisState.timeOutNextReservation();
+        expect((await deliver(standardWebhookHeaders(INCIDENT_BODY))).status).toBe(503);
+        expect(redisState.client.eval).toHaveBeenCalledTimes(1);
+        expect(redisState.store.get(MSG_KEY)).toBe('current-holder');
+        expect(ingestHuntressWebhookPayload).not.toHaveBeenCalled();
+      });
+
       it('releases the reservation when ingestion fails, so the retry is accepted', async () => {
         const headers = standardWebhookHeaders(INCIDENT_BODY);
         vi.mocked(ingestHuntressWebhookPayload).mockRejectedValueOnce(new Error('db blip'));
@@ -922,7 +934,7 @@ describe('huntress routes', () => {
         try {
           const failed = await deliver(headers);
           expect(failed.status).toBe(500);
-          expect(redisState.client.del).toHaveBeenCalledWith(MSG_KEY);
+          expect(redisState.client.eval).toHaveBeenCalledWith(expect.any(String), 1, MSG_KEY, redisState.client.set.mock.calls[0]![1]);
           expect(redisState.store.has(MSG_KEY)).toBe(false);
         } finally {
           error.mockRestore();

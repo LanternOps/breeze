@@ -1176,6 +1176,36 @@ describe('configuration policy AI tools', () => {
     );
   });
 
+  it('rejects a helper custom link that is not https with a tool error naming the field (#13240 W02)', async () => {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID,
+      orgId: ORG_ID,
+      partnerId: null,
+      name: 'Org policy',
+    } as any);
+
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+
+    const output = await tools.get('manage_policy_feature_link')!.handler({
+      action: 'add',
+      configPolicyId: POLICY_ID,
+      featureType: 'helper',
+      inlineSettings: { enabled: true, customLinks: [{ label: 'Bad', url: 'javascript:alert(1)' }] },
+    }, makeAuth());
+
+    expect(JSON.parse(output).error).toMatch(/customLinks/);
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('the helper feature reference names the Assist fields (#13240 W02)', async () => {
+    const { POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: FEATURE_INLINE_SETTINGS_REFERENCE } = await import('./aiToolsConfigPolicy');
+    const helper = FEATURE_INLINE_SETTINGS_REFERENCE.helper ?? '';
+    for (const field of ['assistantEnabled', 'firstTab', 'firstRunNotice', 'customLinks']) {
+      expect(helper).toContain(field);
+    }
+  });
+
   it('rejects invalid onedrive_helper inlineSettings on add with a tool error, not a throw', async () => {
     vi.mocked(getConfigPolicy).mockResolvedValue({
       id: POLICY_ID,

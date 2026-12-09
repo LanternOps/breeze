@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { runAction, handleActionError } from '@/lib/runAction';
+import { REQUESTER_TRUSTED_ORIGINS } from '@breeze/shared';
 import { CallerVerificationEntry } from '../callerVerification/CallerVerificationEntry';
 import { TicketVerificationBadge } from '../callerVerification/TicketVerificationBadge';
 import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
-import type { TicketDetail } from './ticketConfig';
+import TicketAssistConversation from './TicketAssistConversation';
+import type { TicketAssistInfo, TicketDetail } from './ticketConfig';
 import type { UserOption } from './ticketWorkbenchTypes';
 
 // Sentinel for the "type a requester manually" choice in the requester editor.
@@ -20,17 +23,48 @@ interface Props {
   callerRevision: number;
   onCallerChanged: () => void;
   onSave: (patch: Record<string, unknown>) => void;
+  /** The requester contact was confirmed: the host reloads the ticket. */
+  onContactConfirmed: () => void;
+}
+
+/** First-strong isolate (U+2068) … pop directional isolate (U+2069): keeps a
+ *  right-to-left value from reordering the translated sentence around it. */
+function isolate(value: string): string {
+  return `\u2068${value}\u2069`;
+}
+
+/** The account line for a Breeze Assist request; each missing part has its own wording. */
+function assistAccountLine(assist: TicketAssistInfo, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  const name = assist.ownerDisplayName?.trim() || null;
+  const host = assist.deviceHostname?.trim() || null;
+  if (name && host) return t('ticketFocus.requester.assist.account', { name: isolate(name), host: isolate(host) });
+  if (name) return t('ticketFocus.requester.assist.accountNoHost', { name: isolate(name) });
+  if (host) return t('ticketFocus.requester.assist.accountNoName', { host: isolate(host) });
+  return t('ticketFocus.requester.assist.accountUnknown');
 }
 
 /** Who asked: name, reply address, caller verification and the person recipes. */
-export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave }: Props) {
+export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
   const { t } = useTranslation('tickets');
+  const [confirming, setConfirming] = useState(false);
   // Requester editor: picker options (portal users for the org) + edit state.
   const [requesters, setRequesters] = useState<UserOption[]>([]);
   const [editing, setEditing] = useState(false);
   const [reqSel, setReqSel] = useState('');
   const [reqName, setReqName] = useState('');
   const [reqEmail, setReqEmail] = useState('');
+  // The assistant conversation drawer (#13240 W07). Focus goes back to the
+  // link on close even where a click does not focus a button (Safari).
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const conversationLinkRef = useRef<HTMLButtonElement>(null);
+  const conversationWasOpen = useRef(false);
+  useEffect(() => {
+    if (conversationOpen) conversationWasOpen.current = true;
+    else if (conversationWasOpen.current) {
+      conversationWasOpen.current = false;
+      conversationLinkRef.current?.focus();
+    }
+  }, [conversationOpen]);
 
   // Requester options track the ticket's org (a portal user is org-scoped).
   // Failure degrades the editor to free-text only.
@@ -81,6 +115,27 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     if (!unchanged) onSave(patch);
     setEditing(false);
   }, [ticket, reqSel, reqName, reqEmail, requesters, onSave]);
+
+  const trust = ticket.requesterContactTrust;
+  const needsConfirm = !!ticket.requesterContactId && !merged && !!trust && !trust.confirmed
+    && !(REQUESTER_TRUSTED_ORIGINS as readonly string[]).includes(trust.createdVia);
+
+  const confirmContact = useCallback(async () => {
+    if (confirming || !ticket.requesterContactId) return;
+    setConfirming(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/orgs/contacts/${ticket.requesterContactId}/confirm-requester`, { method: 'POST' }),
+        errorFallback: t('ticketFocus.requester.contactConfirm.failed'),
+        successMessage: t('ticketFocus.requester.contactConfirm.confirmed'),
+      });
+      onContactConfirmed();
+    } catch (err) {
+      handleActionError(err, t('ticketFocus.requester.contactConfirm.failed'));
+    } finally {
+      setConfirming(false);
+    }
+  }, [confirming, ticket.requesterContactId, t, onContactConfirmed]);
 
   return (
     <section aria-labelledby="ticket-requester-heading">
@@ -165,6 +220,62 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           >
             {t('common:actions.edit')}
           </button>}
+        </div>
+      )}
+      {ticket.assist && (
+        // Requester-supplied and device-attested text: plain text nodes only.
+        <div className="mt-1 space-y-1 text-xs text-muted-foreground" data-testid="ticket-requester-assist">
+          <p className="break-words [overflow-wrap:anywhere]" data-testid="ticket-requester-assist-account">
+            {assistAccountLine(ticket.assist, t)}
+            {!ticket.requesterContactId && <> {t('ticketFocus.requester.assist.notLinked')}</>}
+          </p>
+          {ticket.assist.contactHint?.trim() && (
+            <p className="break-words [overflow-wrap:anywhere]" data-testid="ticket-requester-assist-contact-hint">
+              {t('ticketFocus.requester.assist.contactHint', { hint: isolate(ticket.assist.contactHint.trim()) })}
+            </p>
+          )}
+          {ticket.assist.hasConversation && (
+            <>
+              <button
+                ref={conversationLinkRef}
+                type="button"
+                onClick={() => setConversationOpen(true)}
+                className="text-left font-medium text-primary hover:underline"
+                data-testid="ticket-requester-assist-conversation"
+              >
+                {t('ticketFocus.requester.assist.conversation.open')}
+              </button>
+              <TicketAssistConversation ticketId={ticket.id} open={conversationOpen} onClose={() => setConversationOpen(false)} />
+            </>
+          )}
+          {/* Wants a person is the focus header's chip (#13240 W07), not repeated here. */}
+          {ticket.assist.blocking && (
+            <div className="flex flex-wrap gap-1">
+              <span className="inline-flex items-center rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 font-medium text-warning-ink" data-testid="ticket-requester-assist-blocking">
+                {t('ticketFocus.requester.assist.blocking')}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+      {needsConfirm && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span
+            className="inline-flex items-center rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 font-medium text-warning-ink"
+            data-testid="ticket-requester-unconfirmed"
+          >
+            {t('ticketFocus.requester.contactConfirm.badge')}
+          </span>
+          <button
+            type="button"
+            onClick={() => void confirmContact()}
+            disabled={confirming}
+            className="rounded-md border px-2 py-0.5 font-medium hover:bg-muted disabled:opacity-50"
+            data-testid="ticket-requester-confirm"
+          >
+            {t('ticketFocus.requester.contactConfirm.confirm')}
+          </button>
+          <span className="text-muted-foreground">{t('ticketFocus.requester.contactConfirm.hint')}</span>
         </div>
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden">

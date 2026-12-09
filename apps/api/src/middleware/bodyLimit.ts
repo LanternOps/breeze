@@ -63,7 +63,13 @@ export interface BodyLimitPolicy {
   rule: BodyLimitRule;
   maxSize: number;
   error: string;
+  code?: 'too_large';
 }
+
+export const ASSIST_SCREENSHOT_BODY_LIMIT: BodyLimitPolicy = {
+  rule: 'ticket-attachment', maxSize: 10 * 1024 * 1024,
+  error: 'Attachment too large (max 10 MiB)', code: 'too_large',
+};
 
 export function bodyLimitForPath(path: string): BodyLimitPolicy {
   // EDR vendor push webhook (W03 PR-B): unauthenticated ingress whose body is
@@ -105,6 +111,10 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
       maxSize: 512 * 1024 * 1024,
       error: 'Package too large (max 500MB)',
     };
+  }
+  // Raw Assist screenshots share the 10 MiB ticket attachment cap.
+  if (/^\/api\/v1\/helper\/requests\/[^/]+\/attachments$/.test(path)) {
+    return ASSIST_SCREENSHOT_BODY_LIMIT;
   }
   // Ticket comment attachments (W08 #3902): one multipart file per request,
   // capped at 10 MiB by TICKET_ATTACHMENT_LIMITS.maxBytes and by the

@@ -544,11 +544,18 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   // #7268: 21 -> 22 for the claim's revalidation prepare read (bucket revalidationPrepare).
   'POST /agents/:id/heartbeat': { transactions: 3, statements: 22 },
   'GET /agents/:id/unifi-collectors': { transactions: 1, statements: 4 },
+  // #13612: process-sample through management/posture are self-managed. Each
+  // opens one org context of its own (the same 1 tx / 3 statements the
+  // request-long wrap cost) around its database work only, so these numbers
+  // did not move.
   'POST /agents/:id/process-sample': { transactions: 2, statements: 8 },
   'PUT /agents/:id/security/status': { transactions: 2, statements: 10 },
   'PUT /agents/:id/sessions': { transactions: 2, statements: 11 },
   'PUT /agents/:id/software': { transactions: 3, statements: 23 },
-  'PUT /agents/:id/disks': { transactions: 2, statements: 12 },
+  // #13090 W01b: 12 -> 14 for per-volume disk history. A steady-state report
+  // (its UTC day already recorded) adds the recording savepoint and one
+  // indexed catalog read, and writes nothing.
+  'PUT /agents/:id/disks': { transactions: 2, statements: 14 },
   'PUT /agents/:id/network': { transactions: 2, statements: 13 },
   'PUT /agents/:id/connections': { transactions: 2, statements: 11 },
   'PUT /agents/:id/registry-state': { transactions: 2, statements: 10 },
@@ -603,14 +610,15 @@ function agentRequest(device: EnrolledDevice, method: string, action: string, bo
 /**
  * agentAuthMiddleware in front of stub handlers that touch no database, so a
  * measurement is the middleware's own cost. `heartbeat` is in
- * SELF_MANAGED_DB_CONTEXT_ACTIONS (no request-long transaction); `software`
+ * SELF_MANAGED_DB_CONTEXT_ACTIONS (no request-long transaction); `hardware`
  * is not, so its stub also pays the org transaction every wrapped route pays.
+ * (`software` was the wrapped example until #13612 made it self-managed.)
  */
-function authOnlyRequest(device: EnrolledDevice, method: 'POST' | 'PUT', action: 'heartbeat' | 'software'): Promise<Response> {
+function authOnlyRequest(device: EnrolledDevice, method: 'POST' | 'PUT', action: 'heartbeat' | 'hardware'): Promise<Response> {
   const app = new Hono();
   app.use('/api/v1/agents/:id/*', agentAuthMiddleware);
   app.post('/api/v1/agents/:id/heartbeat', (c) => c.json({ ok: true }));
-  app.put('/api/v1/agents/:id/software', (c) => c.json({ ok: true }));
+  app.put('/api/v1/agents/:id/hardware', (c) => c.json({ ok: true }));
   return Promise.resolve(app.request(`/api/v1/agents/${device.agentId}/${action}`, {
     method,
     headers: { authorization: `Bearer ${device.authToken}` },
@@ -1235,7 +1243,7 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     expect((await authOnlyRequest(sibling, 'POST', 'heartbeat')).status).toBe(200);
     const cold = await measureQuiet(() => authOnlyRequest(device, 'POST', 'heartbeat'));
     const selfManaged = await measureQuiet(() => authOnlyRequest(device, 'POST', 'heartbeat'));
-    const wrapped = await measureQuiet(() => authOnlyRequest(device, 'PUT', 'software'));
+    const wrapped = await measureQuiet(() => authOnlyRequest(device, 'PUT', 'hardware'));
     console.log(
       '[W0d budget] agent auth cold:', JSON.stringify(cold),
       'self-managed:', JSON.stringify(selfManaged),

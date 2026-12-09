@@ -53,6 +53,7 @@ describe('SLADashboard', () => {
 
     await screen.findByText('SLA Configurations');
     expect(screen.getByText(/Backup SLA monitoring is in early access/i)).toBeTruthy();
+    expect(screen.getByTestId('maturity-badge-backup_sla').dataset.variant).toBe('banner');
   });
 
   it('renders targets and toggles active using the API field names', async () => {
@@ -74,5 +75,87 @@ describe('SLADashboard', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
     const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
     expect(JSON.parse(String(patch[1]?.body))).toEqual({ isActive: false });
+  });
+
+  const mockDashboard = (data: Record<string, unknown>, configs: unknown[] = []) => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/sla/dashboard') return makeJsonResponse({ data });
+      if (url === '/backup/sla/configs') return makeJsonResponse({ data: configs });
+      return makeJsonResponse({ data: [] });
+    });
+  };
+
+  it('shows Not measured, never 100% or 0 min, when the API reports null with no SLA configured (#12095)', async () => {
+    mockDashboard({
+      activeConfigs: 0, measuredConfigs: 0, unscopedConfigs: 0,
+      compliancePercent: null, activeBreaches: 0, avgRpoMinutes: null, avgRtoMinutes: null,
+    });
+    render(<SLADashboard />);
+    await screen.findByText('SLA Configurations');
+    expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
+    expect(screen.getByTestId('sla-avg-rpo-value').textContent).toBe('Not measured');
+    expect(screen.getByTestId('sla-avg-rto-value').textContent).toBe('Not measured');
+    expect(screen.getByTestId('sla-not-measured-prompt').textContent).toMatch(/No SLA configured/);
+    expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
+    expect(screen.queryByText(/100/)).toBeNull();
+    expect(screen.queryByText(/NaN|null/)).toBeNull();
+  });
+
+  it('warns when configs target nothing and still shows Not measured (#12335)', async () => {
+    mockDashboard(
+      {
+        activeConfigs: 2, measuredConfigs: 0, unscopedConfigs: 2,
+        compliancePercent: null, activeBreaches: 0, avgRpoMinutes: null, avgRtoMinutes: null,
+      },
+      [{ id: 'c-1', name: 'Hollow', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: [], targetGroups: [] }],
+    );
+    render(<SLADashboard />);
+    const warning = await screen.findByTestId('sla-unscoped-warning');
+    expect(warning.textContent).toMatch(/2 SLA config\(s\) target no devices or groups/);
+    expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
+    expect(screen.getByTestId('sla-not-measured-prompt').textContent).toMatch(/No active SLA config targets/);
+    expect(screen.getByText('No targets')).toBeTruthy();
+  });
+
+  it('renders real figures and no warning for a measured, fully targeted fleet', async () => {
+    mockDashboard({
+      activeConfigs: 3, measuredConfigs: 3, unscopedConfigs: 0,
+      compliancePercent: 67, activeBreaches: 1, avgRpoMinutes: 15, avgRtoMinutes: 45,
+    });
+    render(<SLADashboard />);
+    await screen.findByText('SLA Configurations');
+    expect(screen.getByTestId('sla-compliance-value').textContent).toMatch(/67/);
+    expect(screen.getByTestId('sla-avg-rpo-value').textContent).toMatch(/15\s+min/);
+    expect(screen.getByTestId('sla-avg-rto-value').textContent).toMatch(/45\s+min/);
+    expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
+    expect(screen.queryByTestId('sla-not-measured-prompt')).toBeNull();
+  });
+
+  it('does not claim "No SLA configured" when configs exist but the caller sees none measured (site ceiling)', async () => {
+    mockDashboard(
+      { activeConfigs: 0, measuredConfigs: 0, unscopedConfigs: 0, compliancePercent: null, activeBreaches: 0, avgRpoMinutes: null, avgRtoMinutes: null },
+      [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ['a'], targetGroups: [] }],
+    );
+    render(<SLADashboard />);
+    await screen.findByText('Gold');
+    expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
+    expect(screen.queryByText(/No SLA configured/)).toBeNull();
+  });
+
+  it('shows Not measured, not 100%, for a targeted config the worker has not evaluated yet', async () => {
+    mockDashboard(
+      {
+        activeConfigs: 1, measuredConfigs: 0, unscopedConfigs: 0, unevaluatedConfigs: 1,
+        compliancePercent: null, activeBreaches: 0, avgRpoMinutes: null, avgRtoMinutes: null,
+      },
+      [{ id: 'c-1', name: 'Fresh', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ['a'], targetGroups: [] }],
+    );
+    render(<SLADashboard />);
+    await screen.findByText('Fresh');
+    expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
+    expect(screen.getByTestId('sla-avg-rpo-value').textContent).toBe('Not measured');
+    expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
+    expect(screen.queryByText(/100/)).toBeNull();
   });
 });

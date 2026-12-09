@@ -999,5 +999,13 @@
     "label": "Elemento afectado",
     "backupWorkload": "Carga de respaldo",
     "topologySite": "Sitio de topología"
+  },
+  "alertResolution": {
+    "automatically": "Automáticamente",
+    "reason": {
+      "condition_cleared": "La condición se resolvió.",
+      "source_retired": "El monitor ya no aplica a este dispositivo.",
+      "expired": "La alerta expiró."
+    }
   }
 }

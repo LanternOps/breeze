@@ -180,14 +180,14 @@ export const STALE_WINDOW_AUTO_FLOOR: Readonly<Record<ProfiledSurface, Constrain
  * on a gateway connection, the transport `auto` is live on: the translated
  * upstream request, compacted when the exposure says so
  * (llm/toolCapture/advertisedPrefix.ts `measureProfilePrefixes`). A surface
- * with variants (helper level, agent run profile) pins its largest.
+ * with variants (helper level, agent run profile, agent grant) pins its largest.
  * toolProfiles.prefix.contract.test.ts re-measures every pin and fails when
  * one drifts by more than 10 %: re-measure and update the numbers then.
  *
  * `null` means "not measured": if ANY of a surface's three prefixes is null,
  * `pickAutoProfile` answers `full` for it (nothing is constrained on a
  * guess). Office is not measured yet. Measured 2026-11-11 on origin/main
- * 0616d40358 + W03.
+ * 0616d40358 + W03 (`ai_agents` re-measured 2026-12-04, below).
  *
  * Note for W02: chat `full` is ~128k tokens on a gateway (tool search is off
  * there, so every schema is inline), so a 131,072-token window resolves to
@@ -198,6 +198,8 @@ export const PROFILE_PREFIX_TOKENS: ProfilePrefixTokens = Object.freeze({
   chat: { minimal: 3344, standard: 11037, full: 128300 },
   helper: { minimal: 2789, standard: 4600, full: 8562 },
   script_builder: { minimal: 3419, standard: 4238, full: 6372 },
-  ai_agents: { minimal: 2995, standard: 10292, full: 79071 },
+  // Re-measured 2026-12-04 (#13236 W1): the whole-catalog grant
+  // (`agent-full-whole-catalog`) is now one of the variants; its `full` is the largest.
+  ai_agents: { minimal: 3268, standard: 10680, full: 106223 },
   office_chat: { minimal: null, standard: null, full: null },
 });

@@ -92,6 +92,7 @@ services:
       # BREEZE_DEV_REDIS_PASSWORD cannot truncate or corrupt it.
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS-5000}
       REDIS_PASSWORD: ${BREEZE_DEV_REDIS_PASSWORD:-breeze}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required - set in .env.dev}
       API_PORT: 3001
@@ -133,6 +134,9 @@ services:
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
       BINARY_SOURCE: ${BINARY_SOURCE:-github}
       BREEZE_VERSION: ${BREEZE_VERSION:-latest}
+      # Unsupported preview of hidden features (feature maturity registry). Empty by default;
+      # the web service below gets the same value.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
       # Built-in extensions are off by default per deployment; dev is where
       # Workspace is developed, and this stack's postgres is already pgvector —
       # hence the default of "true" here. Still interpolated (not hardcoded), so
@@ -188,6 +192,8 @@ services:
       PORT: 4321
       API_URL: http://api:3001
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
+      # Same value as the API: a hidden feature's pages answer "not found" unless listed here too.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
     ports:
       - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:4321:4321"
     volumes:

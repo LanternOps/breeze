@@ -259,7 +259,7 @@ The final request does the server-side work (assembling and hashing the file and
 
 If a limit is hit, the proxy answers with its own error page (typically `413`, `502`, `504` or a proxy-specific timeout status) rather than a Breeze error. The dashboard reports the failing step and the HTTP status, for example "Uploading the file failed (HTTP 413)", which points at the proxy rather than at Breeze. Check your proxy's body-size and timeout settings for those routes first.
 
-Uploads that span more than one API replica also need session affinity, or a single replica; see the `upload_instance_mismatch` message the dashboard shows in that case.
+Every piece of one upload must reach the same API process. Breeze supports one `api` container today (see [Container name and scaling](/deploy/worker-split/#container-name-and-scaling)); a proxy that spreads one upload across several API processes produces the `upload_instance_mismatch` message in the dashboard.
 
 ## Security Headers
 

@@ -17,6 +17,34 @@ const ALLOW = new Set<string>([
   'ai:aiForOfficePage.description',
   'ai:policyEditor.assistant',
   'ai:policyEditor.whoCanUse',
+  // Customer-facing disclosure: the required wording says "AI assistant" on purpose.
+  'settings:aiAgentsPage.fields.ticketReplyModeReview',
+  'settings:aiAgentsPage.fields.ticketReplyModeHint',
+  'settings:aiAgentsPage.summary.runsWhen.ticketReplyReview',
+  'settings:ticketing.aiReplyDisclosure.description',
+  'settings:ticketing.aiReplyDisclosure.placeholder',
+  'settings:ticketing.aiReplyDisclosure.lockedPrefix',
+  // Staff-feed badge on a reviewed AI reply: the same required disclosure wording.
+  'tickets:ticketFeed.aiReplyBadge',
+  // Reviewed-reply card: the buttons, hints and hold sentences name the sender
+  // exactly as the customer sees it ("the AI assistant").
+  'tickets:ticketWorkbench.aiDraft.sendAsAi',
+  'tickets:ticketWorkbench.aiDraft.reviewHint',
+  'tickets:ticketWorkbench.aiDraft.sentAsAi',
+  'tickets:ticketWorkbench.aiDraft.heldTitle',
+  'tickets:ticketWorkbench.aiDraft.stepUpNeedsDevice',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_class_not_allowed',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_consecutive_limit',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_daily_cap',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_mode_inactive',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_channel_unpinned',
+  // The end user's assistant in Breeze Assist on their own computer, not the
+  // staff chat door (#13240 W07, spec §5.7): the link and the provenance line
+  // say whose words the technician is reading.
+  'tickets:ticketFocus.requester.assist.conversation.open',
+  'tickets:ticketFocus.requester.assist.conversation.provenance',
+  // The audit label for opening that conversation names it the same way.
+  'admin:audit.actions.ticket.assist_conversation.view',
 ]);
 
 describe('AI vocabulary — chat family', () => {

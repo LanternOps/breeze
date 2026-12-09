@@ -642,6 +642,31 @@ export interface AiAgentTriggers {
    * already treats a missing trigger-filter key as its default (here, off).
    */
   ticketAutonomousWrites?: boolean;
+  /**
+   * AI-run helpdesk loop W03/W04 (#4176, W00 C7): the stage gate for ticket
+   * work runs (device diagnosis launched from a ticket). A binary safety gate
+   * with the same rule as `ticketAutonomousWrites`: default false, and read
+   * from the org row only, never from the partner baseline, so a partner-wide
+   * row can never turn the stage on for every org under it. Admission
+   * (`resolveTicketWorkAdmission`) refuses with `stage_disabled` while it is
+   * not `true`. The policy snapshot version is not bumped, for the reason
+   * given on `ticketAutonomousWrites`.
+   */
+  ticketWorkRuns?: boolean;
+  /**
+   * AI-run helpdesk loop W07 (#4176, W00 C7): how the helpdesk agent's
+   * customer replies go out. `'draft'` (the default, and what an absent value
+   * means) keeps today's behaviour: a technician sends the reply as
+   * themselves. `'review'` offers a "Send as AI assistant" card: a technician
+   * approves, and the reply is published as the AI assistant with a
+   * disclosure. Read from the org row only, never from the partner baseline,
+   * in either direction, with the same rule as `ticketAutonomousWrites`. The
+   * effective mode still falls back to `'draft'` when the agent is off, its
+   * circuit is open or the AI kill switch is on (`resolveTicketReplyMode`).
+   * `'auto'` is not a value. The policy snapshot version is not bumped, for
+   * the reason given on `ticketAutonomousWrites`.
+   */
+  ticketReplyMode?: 'draft' | 'review';
 }
 
 export interface AiAgentRecipients {
@@ -1249,6 +1274,8 @@ export interface AgentPreviewDto {
     alertSeverities: AiAgentTriggers['alertSeverities'];
     respectMaintenanceWindows: boolean;
     ticketAutonomousWrites: boolean;
+    /** W07 (#4176): `'draft'` unless this row sets `'review'`. */
+    ticketReplyMode: 'draft' | 'review';
   };
   protectedResources: AiAgentProtectedResources;
   limits: AiAgentLimits;
@@ -1341,10 +1368,18 @@ export type AgentRunVerdict = 'remediated' | 'needs_attention' | 'partial' | 'no
  * executes nothing (`maxActionsPerRun` pinned to 0). Admission requires a
  * grant and is counted against the constants in
  * `apps/api/src/services/aiAgents/assessmentProfile.ts`, not policy limits.
+ *
+ * AI-run helpdesk loop W04 (#4176) added `ticket_work`: a device-and-ticket-
+ * bound run of the org's `helpdesk`-kind agent that reads the one device a
+ * ticket is linked to and reports through `submit_ticket_findings`. It is
+ * always started in shadow (no `ticketAutonomousWrites` lift), any change it
+ * wants becomes an approval card, and it is admitted only through
+ * `apps/api/src/services/aiAgents/ticketWorkLauncher.ts`. Caps are the
+ * constants in `ticketWorkProfile.ts`, not policy limits.
  */
 export const AI_AGENT_RUN_PROFILES = [
   'full', 'verdict', 'sweep', 'narrative', 'triage', 'design', 'patch', 'analysis', 'remediation_research',
-  'assessment', 'device_troubleshooting',
+  'assessment', 'device_troubleshooting', 'ticket_work',
 ] as const;
 export type AiAgentRunProfile = (typeof AI_AGENT_RUN_PROFILES)[number];
 

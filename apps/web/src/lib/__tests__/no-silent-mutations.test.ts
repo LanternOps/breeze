@@ -70,10 +70,9 @@ const TARGET_GLOBS = [
   'src/components/settings/BusinessHoursForm.tsx',
   'src/components/settings/BusinessHoursHolidays.tsx',
   'src/components/settings/BusinessHoursApplyDialog.tsx',
-  // #8330: saved-filter create/edit/delete surface the API's error text.
-  'src/components/filters/SavedFilterList.tsx',
-  // #11879: the Devices toolbar "Views" save/delete go through runAction.
-  'src/components/devices/SavedViewsMenu.tsx',
+  // #13184 W3b: the Devices toolbar Groups menu (Make partner-wide, Update group) goes through runAction.
+  'src/components/devices/DeviceGroupMenu.tsx',
+  'src/components/devices/DeviceGroupMenuConfirm.tsx',
   // Endpoint messaging W1 (#8741): the send POST goes through runAction from birth.
   'src/lib/endpointMessages.ts',
   'src/components/endpointMessages/SendMessageDialog.tsx',
@@ -86,6 +85,8 @@ const TARGET_GLOBS = [
   'src/components/monitoring/conversion/NeedsConversionPanel.tsx',
   'src/components/monitoring/conversion/ConversionPendingBanner.tsx',
   'src/components/admin/MonitorConversionAdmin.tsx',
+  // #13604: preview features per partner, PUT/DELETE with a reason through runAction.
+  'src/components/admin/PreviewFeaturesAdmin.tsx',
   'src/components/ai/AiContinuationPrompt.tsx', // W05 #7603: POST /ai/sessions/:id/continue via runAction
   // Wisp W04b (#9916): grant create/refresh/revoke/settings and thread attachments go through runAction.
   'src/components/ai/WispGrantStepUpModal.tsx',
@@ -290,6 +291,8 @@ const TARGET_GLOBS = [
   'src/components/tickets/TicketMoveOrgDialog.tsx',
   'src/components/tickets/TicketInvoiceAction.tsx',
   'src/components/tickets/useTicketAiAssist.ts',
+  // Join live (#13240 W08): join/leave through runAction; the heartbeat and the automatic clears carry reasoned markers.
+  'src/components/tickets/useAssistLive.ts',
   'src/components/clientAi/OrgsTab.tsx',
   'src/components/clientAi/PolicyEditor.tsx',
   'src/components/clientAi/SessionsTab.tsx',
@@ -397,7 +400,6 @@ const TARGET_GLOBS = [
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
   'src/components/settings/SiteDetailPage.tsx',
-  'src/components/automations/PoliciesPage.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
@@ -683,6 +685,10 @@ const TARGET_GLOBS = [
   'src/components/aiAgents/StopRunControl.tsx',
   'src/components/aiAgents/RunDetailPage.tsx',
   'src/components/aiAgents/RunsListPage.tsx',
+  // #13184 W3a: the shared device group create/edit dialog saves the group and its static membership through runAction.
+  'src/components/devices/DeviceGroupFormDialog.tsx',
+  // #13184 W3a: group Refresh (POST /device-groups/:id/evaluate) goes through runAction.
+  'src/components/devices/GroupEvaluationStatus.tsx',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

@@ -50,7 +50,12 @@ const (
 	// the server-issued snapshot id, resume and continuation of a journaled
 	// snapshot, and the helper wiring for backup_run, mssql_backup and
 	// hyperv_backup — raise it only with all of them in the build.
-	WriteProtocolVersion = 1
+	// Version 2 (#13125 W03) also honours a policy Hyper-V staging location
+	// (stagingDir on hyperv_backup and hyperv_restore); the server refuses a
+	// payload carrying one for a helper below 2. Release order: a server that
+	// predates 2 reads it as unknown (0) and refuses every S3 backup, so the
+	// server must ship 2 no later than the agent does.
+	WriteProtocolVersion = 2
 
 	// SessionHeader carries the session token on control-plane calls.
 	SessionHeader = "X-Breeze-Storage-Session"

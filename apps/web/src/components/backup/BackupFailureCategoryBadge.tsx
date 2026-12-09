@@ -7,14 +7,20 @@ const TROUBLESHOOTING_URL = 'https://docs.breezermm.com/backup/troubleshooting/#
 
 // Not an alarm in itself: a cancel is a choice, and unreadable files leave a
 // restorable run, so neither wears the red of a run that produced nothing.
-const CATEGORY_TONE: Record<BackupFailureCategory, string> = {
+// `skipped` is a display-only presentation of a cancelled job (see
+// isSkippedBackupMessage): the run never started and nothing failed.
+type DisplayCategory = BackupFailureCategory | 'skipped';
+
+const CATEGORY_TONE: Record<DisplayCategory, string> = {
   device_offline: 'border-destructive/30 bg-destructive/10 text-destructive',
   timeout: 'border-destructive/30 bg-destructive/10 text-destructive',
   storage: 'border-destructive/30 bg-destructive/10 text-destructive',
+  staging_volume_low: 'border-destructive/30 bg-destructive/10 text-destructive',
   agent: 'border-destructive/30 bg-destructive/10 text-destructive',
   configuration: 'border-destructive/30 bg-destructive/10 text-destructive',
   source_access: 'border-warning/40 bg-warning/10 text-warning',
   cancelled: 'border-border bg-muted text-muted-foreground',
+  skipped: 'border-border bg-muted text-muted-foreground',
   unknown: 'border-destructive/30 bg-destructive/10 text-destructive',
 };
 
@@ -24,7 +30,7 @@ export function BackupFailureCategoryHint({
   cause,
   className,
 }: {
-  category: BackupFailureCategory;
+  category: DisplayCategory;
   /** #11768: the finer cause, when the API knows one; its hint replaces the category's. */
   cause?: BackupFailureCause | null;
   className?: string;
@@ -47,31 +53,35 @@ export function BackupFailureCategoryHint({
 export default function BackupFailureCategoryBadge({
   category,
   cause,
+  skipped = false,
   showHint = false,
 }: {
   category: BackupFailureCategory | null | undefined;
   cause?: BackupFailureCause | null;
+  /** A cancelled job that was skipped, not stopped: neutral "Skipped" instead of "Cancelled". */
+  skipped?: boolean;
   showHint?: boolean;
 }) {
   const { t } = useTranslation('backup');
   if (!category) return null;
+  const isSkipped = skipped && category === 'cancelled';
+  const display: DisplayCategory = isSkipped ? 'skipped' : category;
+  const hint = cause && !isSkipped
+    ? t(/* i18n-dynamic */ `failureCause.${cause}.hint`)
+    : t(/* i18n-dynamic */ `failureCategory.${display}.hint`);
 
   const badge = (
     <span
       data-testid="backup-failure-category"
-      data-category={category}
+      data-category={display}
       data-cause={cause ?? undefined}
-      title={
-        cause
-          ? t(/* i18n-dynamic */ `failureCause.${cause}.hint`)
-          : t(/* i18n-dynamic */ `failureCategory.${category}.hint`)
-      }
+      title={hint}
       className={cn(
         'inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium',
-        CATEGORY_TONE[category],
+        CATEGORY_TONE[display],
       )}
     >
-      {t(/* i18n-dynamic */ `failureCategory.${category}.label`)}
+      {t(/* i18n-dynamic */ `failureCategory.${display}.label`)}
     </span>
   );
   if (!showHint) return badge;
@@ -79,7 +89,7 @@ export default function BackupFailureCategoryBadge({
   return (
     <div>
       {badge}
-      <BackupFailureCategoryHint category={category} cause={cause} className="mt-1" />
+      <BackupFailureCategoryHint category={display} cause={isSkipped ? null : cause} className="mt-1" />
     </div>
   );
 }

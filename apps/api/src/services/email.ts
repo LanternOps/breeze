@@ -10,6 +10,7 @@ import {
   renderLayout,
   renderLinkRow,
 } from './emailLayout';
+import { defaultEmailReplyTo } from './emailReplyTo';
 import { mailPurposePolicy, type MailPurpose, type PartnerLaneMailPurpose, type PlatformMailPurpose } from './emailDomains/mailPurposes';
 import { platformFallbackFrom, resolveSender, type HeldReason, type SendTrigger } from './emailDomains/senderResolution';
 
@@ -450,11 +451,19 @@ export class EmailService {
   private smtpTransport: Transporter | null = null;
   private mailgunConfig: MailgunProviderConfig | null = null;
   private defaultFrom: string;
+  /**
+   * EMAIL_REPLY_TO (#3363), for platform-lane sends whose call site sets none.
+   * An invalid value is ignored here (undefined) rather than failing the
+   * service: the boot validator already warned about it once, and refusing to
+   * send password resets over a reply address would be the worse outcome.
+   */
+  private defaultReplyTo: string | undefined;
 
   constructor() {
     const config = resolveEmailProviderConfig();
     this.provider = config.provider;
     this.defaultFrom = config.from;
+    this.defaultReplyTo = defaultEmailReplyTo();
 
     if (config.provider === 'resend') {
       this.resend = new Resend(config.apiKey);
@@ -560,14 +569,14 @@ export class EmailService {
       // before the feature existed. Deliberately rebuilt from the ORIGINAL
       // params: no X-Breeze-Outbound, no partner tags, and the call site's own
       // Reply-To rather than the identity's, whose domain is the one that just
-      // refused us.
+      // refused us (then the platform default, as on any platform-lane send).
       await this.deliverRaw({
         to,
         cc,
         subject,
         html,
         text,
-        replyTo,
+        replyTo: replyTo ?? this.defaultReplyTo,
         headers,
         attachments,
         from: platformFallbackFrom(params.purpose, this.defaultFrom, params.partnerName ?? null),
@@ -575,13 +584,19 @@ export class EmailService {
       return;
     }
 
+    // Platform lane: the call site's Reply-To, then EMAIL_REPLY_TO (#3363),
+    // then none. `??`, not `||`, so a call site that sets one (tickets set the
+    // partner's inbound ticket address) always wins. The partner lane above
+    // never takes the platform default: it sends from the partner's own
+    // domain, and the default would route the partner's customers' replies to
+    // the platform operator.
     await this.deliverRaw({
       to,
       cc,
       subject,
       html,
       text,
-      replyTo,
+      replyTo: replyTo ?? this.defaultReplyTo,
       headers,
       attachments,
       from: resolved.from,

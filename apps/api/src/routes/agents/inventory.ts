@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { vpnPresenceIngestSchema, ERROR_CODES } from '@breeze/shared';
 import { eq } from 'drizzle-orm';
-import { db, runAfterDbContextCommit } from '../../db';
+import { db, runAfterDbContextCommit, withDbAccessContext } from '../../db';
 import {
   devices,
   deviceHardware,
@@ -12,6 +12,7 @@ import {
 import { ownDeviceRowChangedHands, updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import { staleAgentCredentialRejection } from '../../middleware/agentAuthRejection';
 import { syncDeviceDisks, syncDeviceNetwork, writeHardwareReport } from '../../services/inventoryChildSync';
+import { recordDeviceVolumeUsageIsolated } from '../../services/deviceVolumeHistory';
 import {
   agentMemoryInventorySchema,
   agentWarrantyInfoSchema,
@@ -26,6 +27,7 @@ import { detectReinstallCandidates, shouldDetectAfterHardwareReport } from '../.
 import { upsertAgentWarranty } from '../../services/warrantySync';
 import { queueWarrantySyncForDevice } from '../../services/warrantyWorker';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
+import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import {
   ingestSoftwareInventoryReport,
   SoftwareInventoryLockTimeoutError,
@@ -119,11 +121,18 @@ inventoryRoutes.put('/:id/software', bodyLimit({ maxSize: 5 * 1024 * 1024, onErr
   const agentId = c.req.param('id');
   const report = c.req.valid('json');
 
-  const [device] = await db
-    .select()
-    .from(devices)
-    .where(eq(devices.agentId, agentId))
-    .limit(1);
+  // Self-managed (#13612): one short org-scoped context for the device read
+  // only. The ingest opens its own system transaction on its own connection,
+  // so it runs after this context has closed: never two pooled connections
+  // held at once by one report.
+  const device = await withDbAccessContext(agentOrgDbContext(c.get('agent')), async () => {
+    const [row] = await db
+      .select()
+      .from(devices)
+      .where(eq(devices.agentId, agentId))
+      .limit(1);
+    return row ?? null;
+  });
 
   if (!device) {
     return c.json({ error: 'Device not found' }, 404);
@@ -174,20 +183,36 @@ inventoryRoutes.put('/:id/software', bodyLimit({ maxSize: 5 * 1024 * 1024, onErr
 inventoryRoutes.put('/:id/disks', bodyLimit({ maxSize: 5 * 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), zValidator('json', updateDisksSchema), async (c) => {
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
+  const now = new Date();
 
-  const [device] = await db
-    .select()
-    .from(devices)
-    .where(eq(devices.agentId, agentId))
-    .limit(1);
+  // Self-managed (#13612): one short org-scoped context around the device
+  // read, the disk sync and the volume history; agentAuthMiddleware opens no
+  // request-long one.
+  const found = await withDbAccessContext(agentOrgDbContext(c.get('agent')), async () => {
+    const [device] = await db
+      .select()
+      .from(devices)
+      .where(eq(devices.agentId, agentId))
+      .limit(1);
 
-  if (!device) {
+    if (!device) {
+      return false;
+    }
+
+    // Diff + upsert, not delete + re-insert: an unchanged report must not take
+    // the partner-export org lock (#6698, services/inventoryChildSync.ts).
+    await db.transaction((tx) => syncDeviceDisks(tx, device, data.disks, now));
+
+    // Per-volume daily history (#13090), after the sync and in its own
+    // savepoint: a failure is logged and never fails this report. The sample day
+    // is the UTC day of `now`; most reports of a day only read the catalog.
+    await recordDeviceVolumeUsageIsolated(device, data.disks, now);
+    return true;
+  });
+
+  if (!found) {
     return c.json({ error: 'Device not found' }, 404);
   }
-
-  // Diff + upsert, not delete + re-insert: an unchanged report must not take
-  // the partner-export org lock (#6698, services/inventoryChildSync.ts).
-  await db.transaction((tx) => syncDeviceDisks(tx, device, data.disks, new Date()));
 
   return c.json({ success: true, count: data.disks.length });
 });
@@ -195,17 +220,6 @@ inventoryRoutes.put('/:id/disks', bodyLimit({ maxSize: 5 * 1024 * 1024, onError:
 inventoryRoutes.put('/:id/network', bodyLimit({ maxSize: 5 * 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), zValidator('json', updateNetworkSchema), async (c) => {
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
-
-  const [device] = await db
-    .select()
-    .from(devices)
-    .where(eq(devices.agentId, agentId))
-    .limit(1);
-
-  if (!device) {
-    return c.json({ error: 'Device not found' }, 404);
-  }
-
   const now = new Date();
 
   // Active-VPN-client presence snapshot (#2139). Only present when the agent
@@ -252,36 +266,52 @@ inventoryRoutes.put('/:id/network', bodyLimit({ maxSize: 5 * 1024 * 1024, onErro
       }))
     : null;
 
-  const outcome = await db.transaction(async (tx) => {
-    // Lock ordering: take the devices-row lock BEFORE touching device_network.
-    // Every other writer that spans both tables (re-enrollment, site move,
-    // moveOrg) locks devices first, then child tables — updating devices last
-    // here inverted that order and deadlocked against a concurrent re-enroll
-    // (Postgres 40P01, Sentry BREEZE-1S).
-    //
-    // Leave devices.activeVpns untouched when the agent didn't report VPN
-    // state, so an old agent (or a transient collection failure) never
-    // overwrites last-known-good.
-    //
-    // #8318 §6.4: bound to the authenticated agent_id (`:id`, which the row
-    // was read by) through updateOwnDeviceRow. A 0-row write persisted
-    // nothing, so the request is not answered as a success, and the adapter
-    // sync is skipped with it: a row that changed hands after the read above
-    // gets the stale-credential 401, a vanished row the 404 the read gives.
-    if (vpnProvided) {
-      const identity = { deviceId: device.id, agentId };
-      const written = await updateOwnDeviceRow(tx, identity, { activeVpns, updatedAt: now });
-      if (written.length === 0) {
-        return (await ownDeviceRowChangedHands(tx, identity)) ? 'stale_caller' as const : 'device_missing' as const;
-      }
+  // Self-managed (#13612): one short org-scoped context around the device
+  // read and the write. The VPN salvage above is CPU work on the body and runs
+  // before it opens.
+  const agent = c.get('agent');
+  const outcome = await withDbAccessContext(agentOrgDbContext(agent), async () => {
+    const [device] = await db
+      .select()
+      .from(devices)
+      .where(eq(devices.agentId, agentId))
+      .limit(1);
+
+    if (!device) {
+      return 'device_missing' as const;
     }
 
-    await syncDeviceNetwork(tx, device, data.adapters, now);
-    return 'written' as const;
+    return db.transaction(async (tx) => {
+      // Lock ordering: take the devices-row lock BEFORE touching device_network.
+      // Every other writer that spans both tables (re-enrollment, site move,
+      // moveOrg) locks devices first, then child tables — updating devices last
+      // here inverted that order and deadlocked against a concurrent re-enroll
+      // (Postgres 40P01, Sentry BREEZE-1S).
+      //
+      // Leave devices.activeVpns untouched when the agent didn't report VPN
+      // state, so an old agent (or a transient collection failure) never
+      // overwrites last-known-good.
+      //
+      // #8318 §6.4: bound to the authenticated agent_id (`:id`, which the row
+      // was read by) through updateOwnDeviceRow. A 0-row write persisted
+      // nothing, so the request is not answered as a success, and the adapter
+      // sync is skipped with it: a row that changed hands after the read above
+      // gets the stale-credential 401, a vanished row the 404 the read gives.
+      if (vpnProvided) {
+        const identity = { deviceId: device.id, agentId };
+        const written = await updateOwnDeviceRow(tx, identity, { activeVpns, updatedAt: now });
+        if (written.length === 0) {
+          return (await ownDeviceRowChangedHands(tx, identity)) ? 'stale_caller' as const : 'device_missing' as const;
+        }
+      }
+
+      await syncDeviceNetwork(tx, device, data.adapters, now);
+      return 'written' as const;
+    });
   });
   if (outcome === 'stale_caller') {
     console.warn('[agents.network] stale network submit: the device row changed hands after auth; refusing it', {
-      deviceId: device.id,
+      deviceId: agent.deviceId,
       agentId,
     });
     throw staleAgentCredentialRejection();

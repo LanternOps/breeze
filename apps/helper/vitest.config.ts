@@ -11,6 +11,9 @@ export default defineConfig({
     // explicit: vitest 5 flips the default to true; flip per package in a follow-up
     clearMocks: false,
     environment: 'node',
+    // Source tests read stylesheets as text (`?raw`); vitest empties CSS it
+    // does not include here.
+    css: { include: [/\.css(\?|$)/] },
     globals: true,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     setupFiles: ['./vitest.setup.ts'],

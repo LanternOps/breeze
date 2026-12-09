@@ -2,7 +2,7 @@
 # load-tests/perf/run-perf.sh — one measured perf run (scaling W07, #8146).
 #   run-perf.sh --profile nightly-200|smoke --out-dir <dir> [--label clean|inject]
 # Brings up this checkout's wt-stack, runs the W02 simulator under sample.sh, and
-# writes $OUT/{idle.csv,samples.csv,agentsim.json,hardware.json,stack.json,kpi.json}.
+# writes $OUT/{idle.csv,samples.csv,samples.contexts.csv,agentsim.json,hardware.json,stack.json,kpi.json}.
 #   run-perf.sh --storm <scenario> --out-dir <dir> [-- storm.sh flags...]   (#8642)
 # Storm mode brings up the same throwaway stack (admission enforce, caddy port
 # pinned) and runs load-tests/agentsim/storm.sh instead of the KPI run; the
@@ -269,5 +269,6 @@ echo '{"profile":"wt-stack-dev","role":"all","admissionMode":"observe","e2eMode"
 
 node "$HERE/cli.mjs" build --report "$OUT/agentsim.json" --samples "$OUT/samples.csv" --idle "$OUT/idle.csv" \
   --hardware "$OUT/hardware.json" --stack "$OUT/stack.json" \
+  --contexts "$OUT/samples.contexts.csv" \
   --git-sha "$(git -C "$REPO" rev-parse HEAD)" --profile "$PROFILE" --out "$OUT/kpi.json"
 echo "run-perf: wrote $OUT/kpi.json" >&2

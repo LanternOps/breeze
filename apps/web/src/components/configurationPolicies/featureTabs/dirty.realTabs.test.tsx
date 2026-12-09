@@ -5,11 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // useFeatureLink: only fetchWithAuth and the toast are stubbed. One tab of each
 // save style: HardwareMonitoringTab passes `() => void persist()`, WarrantyTab
 // passes its async handleSave.
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { fetchWithAuth } from '../../../stores/auth';
 import { i18n } from '@/lib/i18n';
+import { useFeaturesStore } from '../../../stores/featuresStore';
 import { FeatureDirtyReporterContext } from './featureEditing';
 import HardwareMonitoringTab from './HardwareMonitoringTab';
 import WarrantyTab from './WarrantyTab';
@@ -31,6 +35,8 @@ const saveButton = () => screen.getAllByRole('button').find((b) => /^save$/i.tes
 describe('unsaved changes through real tabs (#12469)', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    // WarrantyTab reads /config for a hidden feature; a settled store keeps that request out of fetchMock.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['hp_warranty_collection'] });
     await i18n.changeLanguage('en');
   });
 
@@ -68,6 +74,7 @@ describe('unsaved changes through real tabs (#12469)', () => {
 describe('Change for this policy through a real tab (#12470)', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['hp_warranty_collection'] });
     await i18n.changeLanguage('en');
   });
 

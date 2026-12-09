@@ -1,30 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { groupApiErrorMessage } from './partnerGroups';
+import { GroupEvaluationStatus, type GroupEvaluation } from './GroupEvaluationStatus';
 
-export interface PartnerGroupEvaluation {
-  state: 'pending' | 'current' | 'partial';
-  evaluatedAt: string | null;
-  failedOrgs: number;
-}
+export type PartnerGroupEvaluation = GroupEvaluation;
 
-export function AllOrgsBadge({ groupId }: { groupId: string }) {
-  const { t } = useTranslation('devices');
-  return <span data-testid={`group-owner-badge-${groupId}`} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{t('partnerGroups.allOrgs')}</span>;
-}
+export { AllOrgsBadge } from './AllOrgsBadge';
 
+/** A partner group's evaluation, in the per-organization wording. */
 export function PartnerGroupEvaluationStatus({ groupId, evaluation }: { groupId: string; evaluation: PartnerGroupEvaluation }) {
-  const { t } = useTranslation('devices');
-  const time = evaluation.evaluatedAt ? formatDateTime(evaluation.evaluatedAt) : t('partnerGroups.notEvaluated');
-  return (
-    <div data-testid={`group-evaluation-${groupId}`} className={evaluation.state === 'partial' ? 'mt-2 text-xs text-amber-700 dark:text-amber-400' : 'mt-2 text-xs text-muted-foreground'}>
-      <p>{evaluation.state === 'pending' ? t('partnerGroups.pending') : evaluation.state === 'partial' ? t('partnerGroups.partial', { count: evaluation.failedOrgs, time }) : evaluation.evaluatedAt ? t('partnerGroups.current', { time }) : t('partnerGroups.notEvaluated')}</p>
-      {evaluation.state === 'partial' && <p className="mt-1">{t('partnerGroups.retryHint')}</p>}
-    </div>
-  );
+  return <GroupEvaluationStatus groupId={groupId} evaluation={evaluation} ownerScope="partner" />;
 }
 
 interface GroupMember { deviceId: string; orgId: string; hostname: string; displayName: string | null; status: string }

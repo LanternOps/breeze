@@ -132,12 +132,30 @@ describe('normalizeRunScriptGroupTarget', () => {
   });
 
   it('reports the partner-group refusal as its own outcome and preserves its message', async () => {
-    const error = `Partner-wide device groups can only be targeted by partner configuration policies (${GROUP})`;
+    const error = `Partner-wide device groups cannot be used as a target here (${GROUP})`;
     mocks.resolveScriptRunTargets.mockResolvedValueOnce({
       ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error, groupIds: [GROUP],
     });
     await expect(normalizeRunScriptGroupTarget(makeAuth(), { scriptId: SCRIPT, groupId: GROUP }, ORG_A))
       .rejects.toMatchObject({ name: 'RunScriptGroupTargetError', code: 'group_target_partner_unsupported', message: error });
+  });
+
+  it('never asks the resolver for partner groups, even for a partner user with access to every organization', async () => {
+    // #13193 — only POST /scripts/:id/execute passes `partnerGroups`; the AI
+    // path keeps its approval step and its one-organization rule, so a
+    // partner group still answers group_target_partner_unsupported here.
+    const error = `Partner-wide device groups cannot be used as a target here (${GROUP})`;
+    mocks.resolveScriptRunTargets.mockResolvedValueOnce({
+      ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error, groupIds: [GROUP],
+    });
+    const partnerAdmin = makeAuth({
+      scope: 'partner', partnerId: '55555555-5555-4555-8555-555555555555', partnerOrgAccess: 'all', orgId: null,
+    } as Partial<AuthContext>);
+
+    await expect(normalizeRunScriptGroupTarget(partnerAdmin, { scriptId: SCRIPT, groupId: GROUP }, ORG_A))
+      .rejects.toMatchObject({ code: 'group_target_partner_unsupported' });
+    expect(mocks.resolveScriptRunTargets).toHaveBeenCalledTimes(1);
+    expect(mocks.resolveScriptRunTargets.mock.calls[0]![0]).not.toHaveProperty('partnerGroups');
   });
 
   it('refuses an empty group with the resolver message', async () => {

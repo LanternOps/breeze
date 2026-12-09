@@ -21,6 +21,7 @@ describe('ticket enum parity (shared validators ↔ DB schema)', () => {
   });
 
   it('ticketSource: Zod options match Drizzle enumValues', () => {
+    expect(ticketSourceSchema.safeParse('assist').success).toBe(true);
     expect([...ticketSourceSchema.options].sort()).toEqual([...ticketSourceEnum.enumValues].sort());
   });
 

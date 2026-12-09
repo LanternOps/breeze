@@ -1,0 +1,304 @@
+// Partner previews in the features store (#13604): the store adds the signed-in
+// partner's preview grants (GET /config/preview-features) to the server-wide
+// list from /config, and drops them whenever the signed-in identity changes.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The real auth store drives sign-in and sign-out; only the network is faked.
+vi.mock('./auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./auth')>();
+  return { ...actual, fetchWithAuth: vi.fn() };
+});
+
+// The shipped list may be empty when this runs; the rule under test is how the
+// store treats whatever the list holds.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['device_compare', 'asset_circuits'] as const),
+  };
+});
+
+import { fetchWithAuth, useAuthStore } from './auth';
+import { useFeaturesStore } from './featuresStore';
+import { partnerPreviewsCache, resetPartnerPreviewsCache } from '../lib/partnerPreviewsCache';
+
+const fetchMock = vi.mocked(fetchWithAuth);
+
+const res = (payload: unknown, status = 200): Response =>
+  ({ ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
+const userA = { id: 'user-a', email: 'a@partner-a.test', name: 'A', mfaEnabled: false } as never;
+const userB = { id: 'user-b', email: 'b@partner-b.test', name: 'B', mfaEnabled: false } as never;
+const tokens = { accessToken: 'token', expiresInSeconds: 900 } as never;
+
+const previewCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/config/preview-features');
+
+function signIn(user: never) {
+  useAuthStore.getState().login(user, tokens);
+}
+
+async function loadServerList(previewFeatures: string[]) {
+  fetchMock.mockImplementationOnce(async () => res({ previewFeatures }));
+  await useFeaturesStore.getState().load();
+}
+
+describe('featuresStore partner previews', () => {
+  let errSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    useAuthStore.getState().logout();
+    resetPartnerPreviewsCache();
+    useFeaturesStore.setState({
+      loaded: false,
+      configOk: false,
+      serverPreviewFeatures: [],
+      partnerPreviews: [],
+      partnerPreviewsSettled: false,
+      previewFeatures: [],
+    });
+  });
+
+  afterEach(() => {
+    useAuthStore.getState().logout();
+    errSpy.mockRestore();
+  });
+
+  it('starts with no partner previews and unsettled', () => {
+    const initial = useFeaturesStore.getInitialState();
+    expect(initial.serverPreviewFeatures).toEqual([]);
+    expect(initial.partnerPreviews).toEqual([]);
+    expect(initial.partnerPreviewsSettled).toBe(false);
+  });
+
+  it('previewFeatures is the server list until partner previews load, then the union in registry order', async () => {
+    await loadServerList(['c2c_backup']);
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup']);
+
+    signIn(userA);
+    fetchMock.mockImplementationOnce(async () =>
+      res({
+        previewFeatures: ['c2c_backup', 'device_compare', 'asset_circuits'],
+        partnerPreviews: [
+          { key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' },
+          { key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' },
+        ],
+      }),
+    );
+    const pending = useFeaturesStore.getState().loadPartnerPreviews();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup']);
+    expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(false);
+    await pending;
+
+    const state = useFeaturesStore.getState();
+    expect(previewCalls()).toEqual([['/config/preview-features', { method: 'GET' }]]);
+    expect(state.serverPreviewFeatures).toEqual(['c2c_backup']);
+    expect(state.partnerPreviews).toEqual([
+      { key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' },
+      { key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' },
+    ]);
+    expect(state.partnerPreviewsSettled).toBe(true);
+    // Registry order, not the order the grants arrived in.
+    expect(state.previewFeatures).toEqual(['c2c_backup', 'device_compare', 'asset_circuits']);
+  });
+
+  it('a /config answer that lands after partner previews keeps the union', async () => {
+    signIn(userA);
+    fetchMock.mockImplementationOnce(async () =>
+      res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
+    );
+    await useFeaturesStore.getState().loadPartnerPreviews();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits']);
+
+    await loadServerList(['c2c_backup']);
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'asset_circuits']);
+  });
+
+  it('keeps only partner-previewable hidden keys with a string date, and never stores anything else from a grant', async () => {
+    signIn(userA);
+    fetchMock.mockImplementationOnce(async () =>
+      res({
+        partnerPreviews: [
+          { key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z', reason: 'Lab tenant', enabledBy: 'x' },
+          { key: 'c2c_backup', enabledAt: '2026-12-01T10:00:00.000Z' },
+          { key: 'dr_plans', enabledAt: '2026-12-01T10:00:00.000Z' },
+          { key: 'not_a_key', enabledAt: '2026-12-01T10:00:00.000Z' },
+          { key: 'device_compare' },
+          { key: 'device_compare', enabledAt: 7 },
+          null,
+          'asset_circuits',
+        ],
+      }),
+    );
+    await useFeaturesStore.getState().loadPartnerPreviews();
+    expect(useFeaturesStore.getState().partnerPreviews).toEqual([
+      { key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' },
+    ]);
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits']);
+  });
+
+  it('a 404 from /config/preview-features (older API) settles with no partner previews', async () => {
+    await loadServerList(['c2c_backup']);
+    signIn(userA);
+    fetchMock.mockImplementationOnce(async () => res({ error: 'Not found' }, 404));
+    await useFeaturesStore.getState().loadPartnerPreviews();
+
+    const state = useFeaturesStore.getState();
+    expect(state.partnerPreviews).toEqual([]);
+    expect(state.partnerPreviewsSettled).toBe(true);
+    expect(state.previewFeatures).toEqual(['c2c_backup']);
+  });
+
+  it.each([
+    ['a 401', () => res({ error: 'Unauthorized' }, 401)],
+    ['a 500', () => res({ error: 'boom' }, 500)],
+    ['a malformed body', () => res({ partnerPreviews: 'asset_circuits' })],
+    ['a non-object body', () => res(null)],
+    ['a body that fails to parse', () => ({ ok: true, status: 200, json: vi.fn().mockRejectedValue(new SyntaxError('bad json')) }) as unknown as Response],
+    ['a thrown error', () => { throw new Error('network'); }],
+  ] as const)(
+    'a 401, a 500 or a malformed body settles with no partner previews and is not retried in a loop (%s)',
+    async (_label, answer) => {
+      signIn(userA);
+      fetchMock.mockImplementation(async () => answer());
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      await useFeaturesStore.getState().loadPartnerPreviews();
+      await useFeaturesStore.getState().loadPartnerPreviews();
+
+      const state = useFeaturesStore.getState();
+      expect(state.partnerPreviews).toEqual([]);
+      expect(state.partnerPreviewsSettled).toBe(true);
+      expect(previewCalls()).toHaveLength(1);
+    },
+  );
+
+  it('concurrent loads in one identity share one request', async () => {
+    signIn(userA);
+    const answer = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => answer.promise);
+    const first = useFeaturesStore.getState().loadPartnerPreviews();
+    const second = useFeaturesStore.getState().loadPartnerPreviews();
+    answer.resolve(res({ partnerPreviews: [] }));
+    await Promise.all([first, second]);
+    expect(previewCalls()).toHaveLength(1);
+  });
+
+  it('never requests /config/preview-features while signed out', async () => {
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    await useFeaturesStore.getState().loadPartnerPreviews();
+    expect(previewCalls()).toHaveLength(0);
+    expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(false);
+  });
+
+  it("sign out then sign in as another partner in the same document drops the first partner's previews before the second read answers", async () => {
+    await loadServerList(['c2c_backup']);
+
+    // Partner A is signed in and its previews are on.
+    signIn(userA);
+    fetchMock.mockImplementationOnce(async () =>
+      res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
+    );
+    await useFeaturesStore.getState().loadPartnerPreviews();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'asset_circuits']);
+
+    // A second read for A is still in flight when A signs out.
+    resetPartnerPreviewsCache();
+    const lateA = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => lateA.promise);
+    signIn(userA);
+    const pendingA = useFeaturesStore.getState().loadPartnerPreviews();
+
+    useAuthStore.getState().logout();
+    expect(useFeaturesStore.getState().partnerPreviews).toEqual([]);
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup']);
+
+    // B signs in on the same document; B's read has not answered yet.
+    signIn(userB);
+    const answerB = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => answerB.promise);
+    const pendingB = useFeaturesStore.getState().loadPartnerPreviews();
+
+    let state = useFeaturesStore.getState();
+    expect(state.partnerPreviews).toEqual([]);
+    expect(state.partnerPreviewsSettled).toBe(false);
+    expect(state.previewFeatures).toEqual(['c2c_backup']);
+
+    // A's late answer lands while B is signed in: it is dropped.
+    lateA.resolve(res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }));
+    await pendingA;
+    state = useFeaturesStore.getState();
+    expect(state.partnerPreviews).toEqual([]);
+    expect(state.partnerPreviewsSettled).toBe(false);
+    expect(state.previewFeatures).toEqual(['c2c_backup']);
+
+    // B's own answer is what shows.
+    answerB.resolve(res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' }] }));
+    await pendingB;
+    state = useFeaturesStore.getState();
+    expect(state.partnerPreviews).toEqual([{ key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' }]);
+    expect(state.previewFeatures).toEqual(['c2c_backup', 'device_compare']);
+  });
+
+  it('a sign-in as another user without a sign-out also drops the first partner\'s previews', async () => {
+    signIn(userA);
+    fetchMock.mockImplementationOnce(async () =>
+      res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
+    );
+    await useFeaturesStore.getState().loadPartnerPreviews();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits']);
+
+    signIn(userB);
+    expect(useFeaturesStore.getState().partnerPreviews).toEqual([]);
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(false);
+  });
+
+  it('setUser with a different user id drops the previews; the same user keeps them', async () => {
+    signIn(userA);
+    fetchMock.mockImplementationOnce(async () =>
+      res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }),
+    );
+    await useFeaturesStore.getState().loadPartnerPreviews();
+
+    useAuthStore.getState().setUser({ ...(userA as object), name: 'A renamed' } as never);
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits']);
+
+    useAuthStore.getState().setUser(userB);
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(false);
+  });
+
+  it('a response that arrives after a reset is dropped', async () => {
+    signIn(userA);
+    const answer = deferred<Response>();
+    fetchMock.mockImplementationOnce(() => answer.promise);
+    const pending = useFeaturesStore.getState().loadPartnerPreviews();
+    const generation = partnerPreviewsCache.generation;
+
+    resetPartnerPreviewsCache();
+    expect(partnerPreviewsCache.generation).toBe(generation + 1);
+
+    answer.resolve(res({ partnerPreviews: [{ key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' }] }));
+    await pending;
+    expect(useFeaturesStore.getState().partnerPreviews).toEqual([]);
+    expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(false);
+
+    // The new generation reads again.
+    fetchMock.mockImplementationOnce(async () =>
+      res({ partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' }] }),
+    );
+    await useFeaturesStore.getState().loadPartnerPreviews();
+    expect(useFeaturesStore.getState().partnerPreviews).toEqual([
+      { key: 'device_compare', enabledAt: '2026-12-03T10:00:00.000Z' },
+    ]);
+    expect(previewCalls()).toHaveLength(2);
+  });
+});

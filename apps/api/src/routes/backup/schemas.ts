@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean } from '@breeze/shared';
+import { hasSlaTarget, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
+import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
 import {
   backupRetentionSchema as sharedBackupRetentionSchema,
   backupRetentionUpdateSchema as sharedBackupRetentionUpdateSchema,
@@ -414,6 +415,27 @@ export const extendedPolicyUpdateSchema = policyUpdateSchema.extend({
 
 // ── BMR / Recovery Token schemas ────────────────────────────────────
 
+// The recovery helper reads `targetPaths` (top level, or under
+// `providerConfig`) as an object mapping an original path — a file, or a
+// folder covering everything below it — to its target on the recovery
+// machine. Older helpers silently ignored any other shape and restored in
+// place, so anything else is refused here (#12650). Absent or null = none.
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function targetPathsShapeIssue(value: unknown, where: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (!isPlainObject(value)) {
+    return `${where} must be an object mapping original paths to target paths, e.g. {"/home": "/restore/home"}`;
+  }
+  for (const [source, target] of Object.entries(value)) {
+    if (!source.trim() || typeof target !== 'string' || !target.trim()) {
+      return `${where} entry "${source}" must map a non-empty original path to a non-empty target path string`;
+    }
+  }
+  return null;
+}
+
 export const bmrCreateTokenSchema = z.object({
   ...restoreIntegrityConfirmationFields,
   snapshotId: z.string().guid(),
@@ -422,6 +444,17 @@ export const bmrCreateTokenSchema = z.object({
     .record(z.string(), z.any())
     .refine((val) => JSON.stringify(val).length <= 65536, {
       message: 'targetConfig too large (max 64KB)',
+    })
+    .superRefine((val, ctx) => {
+      const top = targetPathsShapeIssue(val.targetPaths, 'targetConfig.targetPaths');
+      if (top) ctx.addIssue({ code: 'custom', path: ['targetPaths'], message: top });
+      if (isPlainObject(val.providerConfig)) {
+        const nested = targetPathsShapeIssue(
+          val.providerConfig.targetPaths,
+          'targetConfig.providerConfig.targetPaths',
+        );
+        if (nested) ctx.addIssue({ code: 'custom', path: ['providerConfig', 'targetPaths'], message: nested });
+      }
     })
     .optional(),
   expiresInHours: z.number().int().min(1).max(168).default(24),
@@ -656,6 +689,10 @@ export const hypervBackupSchema = z.object({
   deviceId: z.string().guid(),
   vmName: z.string().min(1).max(256),
   consistencyType: z.enum(['application', 'crash']).default('application'),
+  // #13125 W07a: omitted = the device policy's method. An explicit
+  // `checkpoint` for an organization the rollout flag does not allow is
+  // refused (409 hyperv_checkpoint_disabled), never silently exported.
+  method: z.enum(HYPERV_BACKUP_METHODS).optional(),
 });
 
 export const hypervRestoreSchema = z.object({
@@ -690,6 +727,11 @@ export const slaConfigCreateSchema = z.object({
   targetGroups: z.array(z.string().guid()).optional(),
   alertOnBreach: z.boolean().optional(),
   isActive: z.boolean().optional(),
+}).refine((v) => hasSlaTarget(v.targetDevices, v.targetGroups), {
+  // An SLA that targets nothing measures nothing (#12335). There is no
+  // "all devices" scope: the worker only evaluates the listed devices/groups.
+  message: SLA_EMPTY_SCOPE_MESSAGE,
+  path: ['targetDevices'],
 });
 
 export const slaConfigUpdateSchema = z.object({

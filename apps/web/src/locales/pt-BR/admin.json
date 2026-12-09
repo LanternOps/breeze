@@ -969,6 +969,7 @@
       "automation.create": "Automação criada",
       "automation.update": "Automação atualizada",
       "automation.delete": "Automação excluída",
+      "ticket.assist_conversation.view": "Abriu a conversa com o assistente",
       "unifi.controller.register": "Controlador UniFi registrado",
       "unifi.controller.remove": "Controlador UniFi removido",
       "unifi.site.map": "Site UniFi mapeado",
@@ -1142,6 +1143,7 @@
       "partner_deploy_key": "Chave de implantação do parceiro",
       "partner_entitlement": "Direito do parceiro",
       "partner_export": "Exportação do parceiro",
+      "partner_feature_preview": "Recurso em prévia do parceiro",
       "partner_login_branding": "Identidade visual de login do parceiro",
       "partner_sender_identity": "Identidade de remetente do parceiro",
       "partner_sending_domain": "Domínio de envio do parceiro",
@@ -1425,6 +1427,108 @@
         "action": "Ação",
         "resource": "Recurso",
         "ip": "IP"
+      }
+    }
+  },
+  "previewFeatures": {
+    "title": "Recursos em prévia",
+    "description": "Ative um recurso inacabado para um parceiro. As prévias não têm suporte.",
+    "serverCount_one": "Servidor: {{count}} prévia ativada para todos",
+    "serverCount_other": "Servidor: {{count}} prévias ativadas para todos",
+    "partnerLabel": "Parceiro",
+    "searchPartners": "Pesquisar parceiros…",
+    "noPartner": {
+      "title": "Nenhum parceiro selecionado",
+      "description": "Escolha um parceiro para ver suas prévias e ativá-las ou desativá-las."
+    },
+    "columns": {
+      "feature": "Recurso",
+      "everyone": "Todos",
+      "thisPartner": "Este parceiro",
+      "switchedOn": "Ativado"
+    },
+    "everyone": {
+      "on": "Ativado (servidor)",
+      "off": "Desativado"
+    },
+    "thisPartner": {
+      "onForAll": "Ativado para todos",
+      "notYet": "Ainda não",
+      "switchLabel": "{{feature}} para este parceiro"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · “{{reason}}”",
+      "none": "—",
+      "unknownUser": "Usuário desconhecido"
+    },
+    "where": {
+      "title": "Onde as prévias estão ativadas",
+      "partnerCount_one": "{{count}} parceiro",
+      "partnerCount_other": "{{count}} parceiros",
+      "serverWide": "Ativado para todos (servidor)",
+      "serverOnly": "Somente em todo o servidor por enquanto"
+    },
+    "dialog": {
+      "onTitle": "Ativar {{feature}} para {{partner}}?",
+      "onConfirm": "Ativar",
+      "unsupported": "Prévia sem suporte: pode não funcionar e pode mudar",
+      "offTitle": "Desativar {{feature}} para {{partner}}?",
+      "offConfirm": "Desativar",
+      "offMessage": "O recurso desaparece para este parceiro. Seus dados são mantidos e o trabalho já em andamento termina.",
+      "reasonLabel": "Motivo",
+      "reasonHint": "Pelo menos {{min}} caracteres. O motivo fica registrado no log de auditoria."
+    },
+    "notice": {
+      "on": "{{feature}} está ativado para {{partner}}",
+      "off": "{{feature}} está desativado para {{partner}}"
+    },
+    "errors": {
+      "load": "Não foi possível carregar os recursos em prévia.",
+      "loadPartner": "Não foi possível carregar as prévias deste parceiro.",
+      "search": "Não foi possível pesquisar parceiros.",
+      "partnerNotFound": "Esse parceiro não foi encontrado. Ele pode ter sido excluído.",
+      "save": "Não foi possível alterar a prévia.",
+      "mfaRequired": "Ativar ou desativar um recurso em prévia exige autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente.",
+      "notPreviewable": "Este recurso ainda não pode ser ativado para um único parceiro.",
+      "unknownFeature": "Este servidor não reconhece esse recurso."
+    },
+    "accessDenied": "Somente administradores da plataforma podem ativar ou desativar recursos em prévia.",
+    "features": {
+      "c2c_backup": {
+        "name": "Backup em nuvem",
+        "description": "Backup de nuvem para nuvem dos dados do Microsoft 365."
+      },
+      "device_compare": {
+        "name": "Comparação de dispositivos",
+        "description": "Compare lado a lado o hardware e o software dos dispositivos selecionados."
+      },
+      "session_recording": {
+        "name": "Link da gravação da sessão",
+        "description": "Um link para a gravação de uma sessão remota no histórico de sessões."
+      },
+      "asset_circuits": {
+        "name": "Circuitos de ativos",
+        "description": "Circuitos WAN em dispositivos e ativos de rede, com provedor e sites atendidos."
+      },
+      "backup_client_encryption": {
+        "name": "Criptografia de backup",
+        "description": "A guia Criptografia da página de backup."
+      },
+      "backup_vm_restore_new": {
+        "name": "Restauração de VM",
+        "description": "Restaure um backup como uma nova máquina virtual Hyper-V."
+      },
+      "backup_instant_boot": {
+        "name": "Inicialização instantânea",
+        "description": "Inicie uma máquina virtual diretamente de um backup."
+      },
+      "hp_warranty_collection": {
+        "name": "Coleta de garantia da HP",
+        "description": "Coleta os detalhes de garantia da HP do dispositivo."
+      },
+      "remote_multi_monitor": {
+        "name": "Seletor de tela (visualizador)",
+        "description": "Escolha qual tela exibir no visualizador de área de trabalho remota."
       }
     }
   }

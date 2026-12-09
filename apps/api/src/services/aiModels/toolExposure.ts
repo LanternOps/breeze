@@ -14,6 +14,7 @@
  *  - The input carries no page context: the exposure (and the live-query key
  *    it feeds) must not churn as the user moves between pages.
  */
+import { HELPER_LOCAL_TOOL_TIERS } from '../helperToolFilter';
 import { createHash } from 'node:crypto';
 import type { AiAgentRunProfile, AiApprovalMode, AiSurface, AiToolDomain, AiToolProfile } from '@breeze/shared';
 import { CONTEXT_MIN_OUTPUT_TOKENS } from './gateway/openai/contextWindow';
@@ -87,6 +88,7 @@ export { FULL_IDENTITY_FINGERPRINT };
  */
 const ALWAYS_KEEP: Readonly<Partial<Record<AiSurface, readonly string[]>>> = {
   chat: ['set_device_context', 'propose_action_plan'],
+  helper: Object.keys(HELPER_LOCAL_TOOL_TIERS),
 };
 const PLAN_APPROVAL_MODES: ReadonlySet<AiApprovalMode> = new Set(['action_plan', 'hybrid_plan']);
 

@@ -17,6 +17,13 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: (fn: any) => fn(),
 }));
 
+// #4176 W05: the inbox's diagnosis-card ticket link. Its query and pinning are
+// ticketWorkApprovalRefs.test.ts; here it answers per test (default: no link).
+const ticketRefsMock = vi.hoisted(() => ({
+  lookupTicketWorkRefs: vi.fn(async (..._a: unknown[]) => new Map<string, { id: string; number: string | null }>()),
+}));
+vi.mock('../services/aiAgents/ticketWorkApprovalRefs', () => ({ lookupTicketWorkRefs: ticketRefsMock.lookupTicketWorkRefs }));
+
 vi.mock('../services/expoPush', () => ({
   dispatchApprovalPush: vi.fn(async () => ({ tokensFound: 1, dispatched: 1, errors: 0 })),
   sendExpoPush: vi.fn(async () => [{ status: 'ok', id: 'tk' }]),
@@ -73,6 +80,9 @@ vi.mock('../db/schema/actionIntents', () => ({
 vi.mock('../services/actionIntents/intentService', () => ({
   RELEASE_LEASE_MS: 10 * 60 * 1000,
 }));
+
+const ticketReplyDetailMock = vi.hoisted(() => ({ ticketReplyApprovalDetail: vi.fn() }));
+vi.mock('../services/ticketReply/approvalDetail', () => ticketReplyDetailMock);
 
 vi.mock('../services/actionIntents/metrics', () => ({
   recordActionIntentEvent: vi.fn(),
@@ -695,6 +705,27 @@ describe('GET /approvals/pending', () => {
     expect(body.nextCursor).toBeNull();
   });
 
+  it('a ticket_work card carries its ticket link; other cards carry null (one batched lookup per page)', async () => {
+    const tw = buildPendingApproval({ id: 'a-tw', intentId: 'intent-tw' });
+    const other = buildPendingApproval({ id: 'a-other', intentId: null });
+    const intent = {
+      id: 'intent-tw', orgId: 'org-9', status: 'pending_approval', approvalScope: 'four_eyes',
+      requestedByUserId: 'requester-9', requestingAgentRunId: 'run-tw',
+    };
+    mockPendingJoinResolves([{ approval: tw, intent }, { approval: other, intent: null }]);
+    ticketRefsMock.lookupTicketWorkRefs.mockResolvedValueOnce(new Map([['a-tw', { id: 't-1', number: 'T-2026-0004' }]]));
+
+    const res = await buildApp().request('/approvals/pending');
+    const body = await res.json();
+    const byId = new Map(body.approvals.map((a: { id: string }) => [a.id, a]));
+    expect(ticketRefsMock.lookupTicketWorkRefs).toHaveBeenCalledTimes(1);
+    expect(ticketRefsMock.lookupTicketWorkRefs.mock.calls[0]![0]).toEqual(expect.arrayContaining([
+      { key: 'a-tw', runId: 'run-tw', orgId: 'org-9' },
+    ]));
+    expect((byId.get('a-tw') as { ticket: unknown }).ticket).toEqual({ id: 't-1', number: 'T-2026-0004' });
+    expect((byId.get('a-other') as { ticket: unknown }).ticket).toBeNull();
+  });
+
   it("projects orgName from the linked intent's org (single batched lookup)", async () => {
     const approval = buildPendingApproval({ id: 'a-org', intentId: 'intent-org' });
     const intent = {
@@ -1083,6 +1114,62 @@ describe('GET /approvals/:id', () => {
     expect(body.approval.approvalScope).toBeNull();
     // No intent link → no second (intent) select at all.
     expect(vi.mocked(db.select)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET /approvals/:id/ticket-reply (W07 #4176)', () => {
+  const replyApproval = {
+    id: 'a1',
+    userId: TEST_USER.id,
+    actionToolName: 'ticket_ai_reply',
+    actionArguments: {},
+    riskTier: 'high',
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 60_000),
+    intentId: 'intent-42',
+    createdAt: new Date(),
+  };
+  const replyIntent = {
+    id: 'intent-42',
+    orgId: 'org-9',
+    actionName: 'ticket_ai_reply',
+    status: 'pending_approval',
+    approvalScope: 'four_eyes',
+    requestedByUserId: 'requester-9',
+  };
+  function mockRowAndIntent(intent: unknown | null) {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([replyApproval]) }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(intent ? [intent] : []) }),
+      } as any);
+  }
+
+  it('ticket-reply detail 404s for a row the user cannot decide', async () => {
+    mockRowAndIntent(replyIntent);
+    vi.mocked(userCanDecideApprovals).mockReturnValueOnce(false);
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(404);
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).not.toHaveBeenCalled();
+  });
+
+  it('ticket-reply detail 404s for an intent that is not a ticket reply', async () => {
+    mockRowAndIntent({ ...replyIntent, actionName: 'run_script' });
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(404);
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).not.toHaveBeenCalled();
+  });
+
+  it('ticket-reply detail returns the readable text', async () => {
+    mockRowAndIntent(replyIntent);
+    const detail = { readable: true, content: 'Hi', recipient: 'r@example.com', ticketNumber: 'TKT-1', replyClass: 'info_request' };
+    ticketReplyDetailMock.ticketReplyApprovalDetail.mockResolvedValue(detail);
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: detail });
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).toHaveBeenCalledWith('intent-42', 'org-9');
   });
 });
 
@@ -1564,6 +1651,65 @@ describe('POST /approvals/:id/assertion-challenge', () => {
     expect(res.status).toBe(404);
     expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
     expect(issueMobileAssertionNonce).not.toHaveBeenCalled();
+  });
+
+  // #13572: the caller's own pending row whose target was removed answers what
+  // the decide route answers for it (410 naming the reason), so the web can
+  // say so instead of reporting a failed verification. Nothing is minted.
+  it('answers the decide route\'s target-removed 410 for the caller\'s own pending row whose target was removed', async () => {
+    mockSelectResolves([{ ...pendingRow, targetRemovedAt: new Date() }]);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+    expect(issueMobileAssertionNonce).not.toHaveBeenCalled();
+  });
+
+  it('keeps the 404 for a removed-target row the caller does not own (the row lookup is the caller\'s own pending rows)', async () => {
+    const where = vi.fn().mockResolvedValue([]);
+    vi.mocked(db.select).mockReturnValue({ from: vi.fn().mockReturnValue({ where }) } as any);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+    // The 410 is only reachable through this lookup, so it is pinned to the
+    // caller's own pending row: another user's removed-target row is a 404.
+    expect(where).toHaveBeenCalledWith(
+      and(
+        eq(approvalRequests.id, 'a1'),
+        eq(approvalRequests.userId, TEST_USER.id),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  });
+
+  // The decide route refuses a non-interactive principal before it reads the
+  // row, so it never tells one that a target was removed; neither does this.
+  it('keeps the 404 for a removed-target row when the caller is not an interactive session', async () => {
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+      c.set('auth', {
+        principal: { kind: 'api_key', apiKeyId: 'key-1' },
+        scope: 'partner',
+        partnerId: 'partner-123',
+        orgId: null,
+        user: TEST_USER,
+        accessibleOrgIds: [],
+        canAccessOrg: () => false,
+        orgCondition: () => undefined,
+      });
+      return next();
+    });
+    mockSelectResolves([{ ...pendingRow, targetRemovedAt: new Date() }]);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
   });
 
   it('still mints a challenge for a four_eyes approver who is STILL authorized', async () => {

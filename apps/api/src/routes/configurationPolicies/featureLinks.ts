@@ -14,6 +14,7 @@ import {
   overlongComplianceItemNameMessage,
   overlongComplianceItemNames,
   hardwareMonitoringInlineSettingsSchema,
+  helperInlineSettingsSchema,
   maintenanceInlineSettingsSchema,
   monitorsInlineSettingsSchema,
   onedriveHelperInlineSettingsSchema,
@@ -79,7 +80,8 @@ import {
   linkIdParamSchema,
 } from './schemas';
 import { AutomationReferenceAuthorizationError } from '../../services/automationReferenceAuthorization';
-import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
+import { AutomationValidationError, normalizeAutomationActions } from '../../services/automationRuntime';
+import { checkHpCmslWriteAllowed, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
 import { mayArmSecurityAgents } from './securityAgentsGate';
@@ -147,6 +149,30 @@ const MONITOR_NOT_ATTACHABLE_CONSTRAINT = 'config_policy_monitors_compat';
 
 function isMonitorNotAttachableDbError(err: unknown): boolean {
   return pgErrorCode(err) === '23514' && pgErrorConstraint(err) === MONITOR_NOT_ATTACHABLE_CONSTRAINT;
+}
+
+/**
+ * #13623: validate each automation item's actions with the same normaliser the
+ * write path uses, BEFORE any write, so an incomplete action (e.g. run_script
+ * without a script) answers 400 with its message instead of a 500. Pure
+ * function: no query, so no transaction/rollback interplay with the caller.
+ */
+function automationSettingsError(settings: unknown): string | null {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null;
+  const items = (settings as { items?: unknown }).items;
+  if (!Array.isArray(items)) return null;
+  for (const item of items) {
+    const actions = item && typeof item === 'object' && !Array.isArray(item)
+      ? (item as { actions?: unknown }).actions ?? []
+      : [];
+    try {
+      normalizeAutomationActions(actions);
+    } catch (error) {
+      if (error instanceof AutomationValidationError) return error.message;
+      throw error;
+    }
+  }
+  return null;
 }
 
 export const featureLinkRoutes = new Hono();
@@ -279,6 +305,12 @@ featureLinkRoutes.post(
       );
     }
 
+    if (data.featureType === 'helper' && data.inlineSettings) {
+      const parsed = helperInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) return c.json(zodValidationErrorBody('Invalid helper settings', parsed.error), 400);
+      data.inlineSettings = parsed.data;
+    }
+
     if (data.featureType === 'helper' && data.inlineSettings && 'branding' in data.inlineSettings) {
       const brandingErr = brandingWriteError(data.inlineSettings, (await listAssignments(id)).map((a) => a.level));
       if (brandingErr) return c.json({ error: brandingErr.error, details: brandingErr.details }, brandingErr.status);
@@ -291,7 +323,10 @@ featureLinkRoutes.post(
     // feature-link write needs. Keyed on the RESULT of the write, not the
     // feature type: an alert-threshold edit installs nothing and stays ungated.
     if (data.featureType === 'warranty' && warrantyHpCmslRequested(data.inlineSettings)) {
-      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined, {
+        // Hidden-feature rule: only a write that turns collection on where it is not in force today is refused.
+        newlyEnables: !warrantyCollectionInForce(policy),
+      });
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -508,6 +543,11 @@ featureLinkRoutes.post(
       data.inlineSettings = parsed.data;
     }
 
+    if (data.featureType === 'automation') {
+      const automationError = automationSettingsError(data.inlineSettings);
+      if (automationError) return c.json({ error: automationError }, 400);
+    }
+
     if (data.featureType === 'hardware_monitoring' && data.inlineSettings) {
       const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
       if (!parsed.success) {
@@ -617,6 +657,9 @@ featureLinkRoutes.post(
             { userId: auth.user.id }
           );
     } catch (error) {
+      if (error instanceof AutomationValidationError) {
+        return c.json({ error: error.message }, 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }
@@ -696,6 +739,11 @@ featureLinkRoutes.patch(
 
     // Helper branding (Phase 2): replacement blob, validated and partner/org-only.
     if (existingLink.featureType === 'helper' && data.inlineSettings !== undefined) {
+      if (data.inlineSettings !== null) {
+        const parsed = helperInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) return c.json(zodValidationErrorBody('Invalid helper settings', parsed.error), 400);
+        data.inlineSettings = parsed.data;
+      }
       const brandingErr = brandingWriteError(data.inlineSettings, (await listAssignments(id)).map((a) => a.level));
       if (brandingErr) return c.json({ error: brandingErr.error, details: brandingErr.details }, brandingErr.status);
     }
@@ -704,7 +752,10 @@ featureLinkRoutes.patch(
     // whole replacement blob (warranty updates are replace, not merge — D5), so
     // the request predicate reads the post-write state directly.
     if (existingLink.featureType === 'warranty' && warrantyHpCmslRequested(data.inlineSettings)) {
-      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined, {
+        // Hidden-feature rule: the stored link already delivers collection, so this write keeps it on.
+        newlyEnables: !warrantyLinkEnablesCollection([existingLink]),
+      });
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -916,6 +967,10 @@ featureLinkRoutes.patch(
         }
         data.inlineSettings = parsed.data;
       }
+      if (existingLink.featureType === 'automation') {
+        const automationError = automationSettingsError(data.inlineSettings);
+        if (automationError) return c.json({ error: automationError }, 400);
+      }
       if (existingLink.featureType === 'hardware_monitoring') {
         const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
         if (!parsed.success) {
@@ -978,6 +1033,9 @@ featureLinkRoutes.patch(
           })
         : await updateFeatureLink(linkId, data, id, { userId: auth.user.id });
     } catch (error) {
+      if (error instanceof AutomationValidationError) {
+        return c.json({ error: error.message }, 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }

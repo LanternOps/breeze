@@ -196,6 +196,12 @@ export async function ensureAppRole(): Promise<boolean> {
         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='llm_egress_events') THEN
           REVOKE UPDATE, TRUNCATE ON TABLE llm_egress_events FROM breeze_app;
         END IF;
+        -- Preview features per partner (#13604): a grant row is only inserted
+        -- or deleted, in system scope (services/partnerFeaturePreviews.ts).
+        -- No request path rewrites a stored reason or switch-on time.
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='partner_feature_previews') THEN
+          REVOKE UPDATE, TRUNCATE ON TABLE partner_feature_previews FROM breeze_app;
+        END IF;
         -- #6605: breeze_version_history is platform bookkeeping written only
         -- at boot over the migration connection (upgradePreflightRunner.ts).
         -- The request role may read it (the admin deprecations view) but a

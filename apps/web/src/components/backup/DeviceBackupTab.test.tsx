@@ -460,6 +460,58 @@ describe('DeviceBackupTab', () => {
       expect(within(row).queryByText('0')).toBeNull();
     });
 
+    it('shows a skipped scheduled backup as Skipped with a formatted timestamp', async () => {
+      mockTab({
+        jobs: [{
+          ...baseJob,
+          status: 'cancelled',
+          errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)',
+          failureCategory: 'cancelled',
+        }],
+      });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Skipped');
+      const summary = within(row).getByTestId('backup-job-error-summary');
+      expect(summary.getAttribute('title')).not.toContain('2026-12-08T06:02:50.069Z');
+      expect(summary.getAttribute('title')).toContain('Skipped: previous run still running (started ');
+      expect(summary.className).not.toContain('text-destructive');
+    });
+
+    it('keeps a plain cancelled job as Cancelled', async () => {
+      mockTab({ jobs: [{ ...baseJob, status: 'cancelled', errorLog: 'backup stopped', failureCategory: 'cancelled' }] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Cancelled');
+    });
+
+    it('shows warning text on a completed job in the warning style', async () => {
+      mockTab({
+        jobs: [{ ...baseJob, status: 'completed', errorLog: 'VSS shadow copy could not be created', failureCategory: null }],
+      });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      const summary = within(row).getByTestId('backup-job-error-summary');
+      expect(summary.getAttribute('data-severity')).toBe('warning');
+      expect(summary.className).toContain('text-warning');
+      expect(summary.className).not.toContain('text-destructive');
+    });
+
+    it('keeps failed job text out of the warning style', async () => {
+      mockTab({ jobs: [{ ...baseJob, status: 'failed', errorLog: 'backup helper exited unexpectedly', failureCategory: 'agent' }] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('backup-job-error-summary').getAttribute('data-severity')).toBe('error');
+    });
+
     it('still shows 0 for a job whose only note is skipped reparse points', async () => {
       const reparseOnly =
         '1 reparse point(s) were not backed up (junctions and mount points are skipped, not followed; 1 other): ' +

@@ -179,6 +179,13 @@ describe('buildInvoiceDocumentModel', () => {
     expect(m.header.dates).toEqual([]);
   });
 
+  it('refunded: neutral Refunded pill, "Balance" (not "Balance due") of zero, no deposit strip', () => {
+    const m = buildInvoiceDocumentModel({ ...fx.deposit, invoice: { ...fx.deposit.invoice, status: 'refunded', displayStatus: 'refunded', amountPaid: '0.00', balance: '0.00' } }, EN);
+    expect(m.header.status).toEqual({ label: 'Refunded', tone: 'neutral' });
+    expect(row(m, 'balance')).toMatchObject({ label: 'Balance', value: documentMoney('0.00', 'USD', 'en') });
+    expect(m.totals.depositStrip).toBeNull();
+  });
+
   it('void carries the neutral Void pill', () => {
     expect(build('void').header.status).toEqual({ label: 'Void', tone: 'neutral' });
   });

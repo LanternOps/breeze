@@ -301,7 +301,7 @@ export async function computePolicyPrecedence(
     .map((row) => row.targetId);
   const refused = new Set<string>();
   if (anyGated && groupTargets.length > 0) {
-    const { refusedGroups } = await resolveExecutionSafeGroupIds(groupTargets);
+    const { refusedGroups } = await resolveExecutionSafeGroupIds(groupTargets, { members: { scope: 'group' } });
     for (const group of refusedGroups) refused.add(group.id);
   }
   const isRefused = (row: AssignmentToExpand) => row.level === 'device_group' && refused.has(row.targetId);

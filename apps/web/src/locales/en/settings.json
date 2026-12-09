@@ -295,9 +295,9 @@
       "off": "Off for every organization"
     },
     "aiAccessHelp": "This is the AI on/off switch for your clients, not a budget setting. When set, it replaces each organization's own AI switch. The budget fields below apply either way.",
-    "offWarning": "AI is off for every organization under this partner. Chat, the helper, Office add-ins, AI agents and enrichment are refused until you change this.",
+    "offWarning": "AI is off for every organization under this partner. Chat, Breeze Assist, Office add-ins, AI agents and enrichment are refused until you change this.",
     "offConfirmTitle": "Turn off AI for every organization?",
-    "offConfirmMessage": "Every organization under this partner loses AI: chat, the helper, Office add-ins, AI agents and enrichment are refused, and organizations can't turn it back on themselves. Nothing changes until you save.",
+    "offConfirmMessage": "Every organization under this partner loses AI: chat, Breeze Assist, Office add-ins, AI agents and enrichment are refused, and organizations can't turn it back on themselves. Nothing changes until you save.",
     "offConfirmAction": "Turn off AI",
     "monthlyBudget": "Monthly Budget ($)",
     "dailyBudget": "Daily Budget ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Script builder",
       "script_reviewer": "Script reviewer",
       "office_chat": "Office add-in chat",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze picks the largest profile that fits the model's known context window. While the window is unknown, every tool stays available.",
           "full": "Every tool each feature offers today.",
-          "standard": "Everyday helpdesk tools and a shorter prompt (about 40 tools in chat, fewer in the helper, script builder and Office).",
+          "standard": "Everyday helpdesk tools and a shorter prompt (about 40 tools in chat, fewer in Breeze Assist, script builder and Office).",
           "minimal": "About a dozen read-only tools and a short prompt, for small local models.",
           "custom": "Only the tool areas and tools you list, on every feature that uses this model."
         },
@@ -954,6 +954,7 @@
     "country": "Country",
     "contact": "Contact",
     "contactDescription": "Primary contact for your MSP.",
+    "supportFallback": "End users see the support phone and email on their devices and in the customer portal. When a support field is blank, devices show the company phone or email for that field.",
     "contactName": "Contact Name",
     "email": "Email",
     "phone": "Phone",
@@ -1009,11 +1010,25 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Assist tray icon",
+    "trayIconPreview": "Tray icon preview",
+    "trayIconDefault": "Breeze icon",
+    "uploadTrayIcon": "Upload tray icon",
+    "removeTrayIcon": "Remove tray icon",
+    "trayIconRule": "PNG, square, 64 to 1,024 px per side, at most 64 KB.",
+    "trayIconHelp": "Assist shows this icon in the notification area on your customers' computers. It is set here for the partner only: a customer's portal logo never becomes the tray icon.",
+    "trayIconErrors": {
+      "not_png": "The tray icon must be a PNG file.",
+      "not_square": "The tray icon must be square: the same width and height.",
+      "too_small": "The tray icon must be at least 64 × 64 px.",
+      "too_large": "The tray icon must be at most 1,024 × 1,024 px and 64 KB."
+    },
     "notSet": "Not set — orgs configure individually",
     "imageTooLarge": "Image too large after encoding (max 400 KB). Try a smaller or simpler image.",
     "readError": "Could not read image. Please try a different file.",
     "blobError": "Blob URLs are temporary and cannot be saved. Upload the file instead.",
     "urlError": "URL not supported. Use an https:// URL or upload a file.",
+    "colorError": "Enter a hex colour such as #2563eb (3 or 6 digits), or clear the field.",
     "primaryColor": "Primary Color",
     "secondaryColor": "Secondary Color",
     "theme": "Theme",
@@ -2408,6 +2423,8 @@
       "email": "Support email",
       "phone": "Support phone",
       "welcomeMessage": "Welcome message",
+      "deviceContact": "Devices show the support contact for {{partnerName}}, set in partner settings.",
+      "deviceContactGeneric": "Devices show the support contact set in partner settings.",
       "welcomeMessageHelp": "Shown at the top of the customer's home page in the portal, and on the portal sign-in page when the organization uses a verified custom domain. Plain text; line breaks are kept.",
       "footerText": "Footer text",
       "footerTextHelp": "Shown at the bottom of the customer portal and printed on this organization's quotes and invoices, replacing the partner document footer. Leave blank to print the partner footer.",
@@ -2956,6 +2973,7 @@
       "noPatchAgent": "No patch agent applies to this organization.",
       "actRecipientsUnreachable": "The selected notification roles have no active members, so nobody could be asked. Pick a role that has members before enabling act mode.",
       "invalidScriptIds": "One or more scripts can't be authorized for this agent.",
+      "toolAllowlistTooLong": "This agent can have at most {{max}} tool permissions. You selected {{selected}}. Untick capabilities this agent doesn't need.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "not a script this agent's owner can see",
@@ -3081,6 +3099,12 @@
       "supervisedActionKeysFailed": "Couldn't load the policy-decidable action list, so unattended authorization can't be changed right now.",
       "ticketAutonomousWrites": "Autonomous ticket writes",
       "ticketAutonomousWritesHint": "Org override only — autonomous ticket writes require act mode and this org-level opt-in",
+      "ticketWorkRuns": "Diagnose ticket devices",
+      "ticketWorkRunsHint": "Org override only. When a ticket's device is confirmed, the helpdesk agent reads that device and adds a private findings note. It changes nothing without an approval. Its notes are visible to everyone who can read the ticket's private notes.",
+      "ticketReplyMode": "Customer replies",
+      "ticketReplyModeDraft": "Draft for a technician to send",
+      "ticketReplyModeReview": "Send as the AI assistant after a technician approves",
+      "ticketReplyModeHint": "Org only. A technician approves every reply. The customer is told an AI assistant wrote it.",
       "alertCategories": "Alert categories",
       "alertCategoriesHint": "Only alerts whose template category is listed here wake this agent. Leave empty for any category. Patch alerts carry \"patching\".",
       "alertCategoriesPlaceholder": "e.g. patching, monitor",
@@ -3152,6 +3176,7 @@
         "needs_attention": "Needs attention",
         "partial": "Partial",
         "no_action": "No action needed",
+        "none": "No verdict",
         "pending": "Pending"
       },
       "triggers": {
@@ -3677,6 +3702,28 @@
           "insufficientAuthority": "You do not have the time-entry permission needed to see recorded technician minutes.",
           "siteRestricted": "The measured comparison is not shown for site-restricted access, because it aggregates across a whole organization."
         }
+      },
+      "helpdesk": {
+        "title": "Helpdesk drafts and approvals",
+        "loading": "Loading helpdesk drafts and approvals…",
+        "error": "Could not load helpdesk drafts and approvals.",
+        "draftsHeading": "AI reply drafts by type",
+        "agent": "Agent",
+        "replyClass": "Reply type",
+        "acceptance": "Sent unchanged",
+        "acceptanceHint": "Share of drafts a technician decided on that were sent without changes. Edited sends are counted separately.",
+        "sentEdited": "Sent after edits",
+        "discarded": "Discarded",
+        "superseded": "Replaced by a newer draft",
+        "pending": "Not decided yet",
+        "approvalsHeading": "Approvals on ticket runs",
+        "cardsPerTicket": "Approvals per ticket",
+        "minutesToDecision": "Median minutes to a decision",
+        "expiredUndecided": "Expired without a decision",
+        "agentFallback": "Helpdesk agent",
+        "omittedSiteRestricted": "Hidden because your access is limited to some sites.",
+        "empty": "No AI drafts or ticket approvals in this period.",
+        "truncated": "Showing the 100 busiest rows."
       }
     },
     "wispTrust": {
@@ -4249,7 +4296,6 @@
         "manage_processes": "Manage processes",
         "manage_quotes": "Manage quotes",
         "manage_recovery_keys": "Manage recovery keys",
-        "manage_saved_filters": "Manage saved filters",
         "manage_scheduled_tasks": "Manage scheduled tasks",
         "manage_security_policies": "Manage security policies",
         "manage_security_recommendations": "Manage security recommendations",
@@ -4827,12 +4873,6 @@
           "list": "List recovery keys",
           "rotate": "Rotate a recovery key"
         },
-        "manage_saved_filters": {
-          "create": "Create a saved filter",
-          "delete": "Delete a saved filter",
-          "get": "Saved filter details",
-          "list": "List saved filters"
-        },
         "manage_scheduled_tasks": {
           "disable": "Disable a scheduled task",
           "enable": "Enable a scheduled task",
@@ -5145,6 +5185,14 @@
       "operationsCount_other": "{{selected}} of {{total}} operations",
       "capabilityCount_one": "{{count}} capability",
       "capabilityCount_other": "{{count}} capabilities",
+      "allowlistCapRefused_one": "That would add {{count}} tool permission, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "allowlistCapRefused_other": "That would add {{count}} tool permissions, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "highImpactConfirm": {
+        "title": "Grant {{capability}} operations?",
+        "message_one": "{{capability}} is a high-impact capability. This adds {{count}} operation this agent can use.",
+        "message_other": "{{capability}} is a high-impact capability. This adds {{count}} operations this agent can use.",
+        "confirm": "Grant"
+      },
       "summary": {
         "shadow_one": "Reads device, alert and fleet data; may propose {{operations}} operation across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",
         "shadow_other": "Reads device, alert and fleet data; may propose {{operations}} operations across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",
@@ -5189,7 +5237,8 @@
         "patch": "Runs on a schedule, or when triggered manually, to review missing patches.",
         "helpdesk": "Runs when a ticket is created, gets its first reply, or is marked resolved.",
         "maintenanceWindows": "Waits out maintenance windows.",
-        "ticketWrites": "Writes ticket updates without waiting for a technician."
+        "ticketWrites": "Writes ticket updates without waiting for a technician.",
+        "ticketReplyReview": "Customer replies are sent as the AI assistant after a technician approves"
       },
       "canRead": "Device, alert and fleet data for {{scope}}: inventory, metrics, logs, patches, backups, tickets and audit history ({{count}} read-only tools, always on).",
       "mayProposeNone": "This agent does not propose any operations yet.",
@@ -6145,10 +6194,6 @@
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
     "anErrorOccurred": "An error occurred"
-  },
-  "savedFiltersPage": {
-    "savedFilters": "Saved Filters",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Create and manage reusable filters for devices. These filters can be used across device lists, dynamic groups, and deployment targeting."
   },
   "settingsSectionNav": {
     "settingsSection": "Settings section",
@@ -8235,6 +8280,14 @@
         "invite": "Could not give portal access.",
         "bulkInvite": "Could not give portal access to the selected contacts."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Unconfirmed",
+      "confirm": "Confirm",
+      "confirmSelected": "Confirm {{count}} selected",
+      "confirmed": "Contact confirmed",
+      "hint": "Applies to new tickets from this contact.",
+      "failed": "The contact could not be confirmed."
     }
   },
   "scriptAuthoringPage": {
@@ -8622,7 +8675,13 @@
       }
     },
     "loadError": "Could not load your plan.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "previews": {
+      "heading": "Preview features",
+      "description": "A platform administrator switched these features on for your account before they are finished.",
+      "unsupported": "Unsupported preview: it may not work and may change.",
+      "since": "Since {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Ticket routing",
@@ -8672,7 +8731,8 @@
       "alert": "Alert",
       "manual": "Manual",
       "api": "API",
-      "ai": "AI"
+      "ai": "AI",
+      "assist": "Breeze Assist"
     },
     "priorities": {
       "low": "Low",
@@ -9267,6 +9327,21 @@
       "tenantNotProven": "Prove this organization's Microsoft tenant before you create a provisioning token.",
       "limit": "This organization already has two active provisioning tokens. Revoke one first.",
       "notFound": "That provisioning token no longer exists."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "AI reply disclosure",
+      "description": "Every reply sent as the AI assistant ends with this line. The prefix is fixed so customers always know an AI assistant wrote it.",
+      "label": "Disclosure sentence",
+      "placeholder": "Your company uses an AI assistant to answer routine requests. Reply to this message to reach our team.",
+      "orgNote": "Applies to every organization",
+      "save": "Save",
+      "lockedPrefix": "AI assistant ·",
+      "invalid": "Enter one plain sentence of 20 to 250 characters, with no links or double curly braces.",
+      "saved": "Disclosure saved",
+      "saveError": "Failed to save the disclosure",
+      "loadFailed": "Failed to load the disclosure"
     }
   }
 }

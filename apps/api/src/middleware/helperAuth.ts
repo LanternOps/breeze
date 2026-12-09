@@ -8,8 +8,9 @@
 
 import type { MiddlewareHandler } from 'hono';
 import { createHash } from 'crypto';
-import { eq, or } from 'drizzle-orm';
-import { db, withSystemDbAccessContext, withDbAccessContext, type DbAccessContext } from '../db';
+import { and, eq, or } from 'drizzle-orm';
+import { captureException } from '../services/sentry';
+import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { devices, organizations } from '../db/schema';
 import type { AuthContext } from './auth';
@@ -17,25 +18,38 @@ import { matchAgentTokenHash } from './agentAuth';
 import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
 import { PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
-import { buildHelperConfigUpdate } from '../services/helperSettings';
+import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
+import { isPrincipalToken, lookupLivePrincipalToken, type HelperPrincipalRow } from '../services/helperPrincipalTokens';
+import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
+import { assistRequestsAvailability } from '../services/assistRequests/availability';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 
 export interface HelperDevice {
   id: string;
   agentId: string;
+  ownershipEpoch: number;
+  serviceManagementMode: ServiceManagementMode | null;
   orgId: string;
   siteId: string;
   hostname: string;
   osType: string;
   osVersion: string;
   agentVersion: string;
+  assistIdentityEnforcedAt: Date | null;
 }
 
 declare module 'hono' {
   interface ContextVariableMap {
     helperDevice: HelperDevice;
+    allowAssistPrincipal: boolean;
+    helperPrincipal: Pick<HelperPrincipalRow, 'id' | 'principalKey' | 'principalKind' | 'displayUsername'> | null;
     /** Effective Helper enabled setting for the device, resolved by helperAuth. */
     helperEnabled: boolean;
+    /** The device's effective Helper settings (#13240: the Assist fields for /helper/config). */
+    helperSettings: HelperSettings;
+    helperPromptPartnerName?: string;
+    /** Read-only recheck used by the personal chat tool at display time. */
+    helperCanProposeRequest?: () => Promise<boolean>;
   }
 }
 
@@ -69,17 +83,27 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
 
   const tokenHash = createHash('sha256').update(token).digest('hex');
 
-  const device = await withSystemDbAccessContext(async () => {
+  const personal = isPrincipalToken(token);
+  if (personal && !c.get('allowAssistPrincipal')) return c.json({ error: 'Invalid agent credentials' }, 401);
+
+  const isChatTurn = c.req.method === 'POST' && /\/helper\/chat\/sessions(?:\/[^/]+\/messages)?\/?$/.test(c.req.path);
+  const needsRequestMode = isChatTurn || /\/helper\/(?:config\/?$|requests(?:\/|$))/.test(c.req.path);
+  const loadBinding = () => withSystemDbAccessContext(async () => {
+    const principal = personal ? await lookupLivePrincipalToken(tokenHash) : null;
+    if (personal && !principal) return null;
+
     const [row] = await db
       .select({
         id: devices.id,
         agentId: devices.agentId,
+        ownershipEpoch: devices.ownershipEpoch,
         orgId: devices.orgId,
         siteId: devices.siteId,
         hostname: devices.hostname,
         osType: devices.osType,
         osVersion: devices.osVersion,
         agentVersion: devices.agentVersion,
+        assistIdentityEnforcedAt: devices.assistIdentityEnforcedAt,
         helperTokenHash: devices.helperTokenHash,
         previousHelperTokenHash: devices.previousHelperTokenHash,
         previousHelperTokenExpiresAt: devices.previousHelperTokenExpiresAt,
@@ -96,28 +120,34 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
       // Issue #2621 — the staged helper credential must be findable here too,
       // otherwise a helper holding the persisted-but-unconfirmed token 401s.
       .where(
-        or(
+        principal ? and(
+          eq(devices.id, principal.deviceId),
+          eq(devices.orgId, principal.orgId),
+          eq(devices.agentId, principal.agentId),
+          eq(devices.ownershipEpoch, principal.ownershipEpoch),
+        ) : or(
           eq(devices.helperTokenHash, tokenHash),
           eq(devices.previousHelperTokenHash, tokenHash),
           eq(devices.pendingHelperTokenHash, tokenHash)
         )
       )
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    const serviceManagementMode = principal && needsRequestMode ? await getServiceManagementMode(row.partnerId) : null;
+    return { device: row, principal, serviceManagementMode };
   });
 
-  const match = device
-    ? matchAgentTokenHash({
-        agentTokenHash: device.helperTokenHash,
-        previousTokenHash: device.previousHelperTokenHash,
-        previousTokenExpiresAt: device.previousHelperTokenExpiresAt,
-        pendingTokenHash: device.pendingHelperTokenHash,
-        pendingTokenExpiresAt: device.pendingTokenExpiresAt,
-        tokenHash,
-      })
-    : null;
-
-  if (!device || !match) {
+  const binding = await loadBinding();
+  if (!binding) return c.json({ error: 'Invalid agent credentials' }, 401);
+  const { device, principal } = binding;
+  if (!principal && !matchAgentTokenHash({
+    agentTokenHash: device.helperTokenHash,
+    previousTokenHash: device.previousHelperTokenHash,
+    previousTokenExpiresAt: device.previousHelperTokenExpiresAt,
+    pendingTokenHash: device.pendingHelperTokenHash,
+    pendingTokenExpiresAt: device.pendingTokenExpiresAt,
+    tokenHash,
+  })) {
     return c.json({ error: 'Invalid agent credentials' }, 401);
   }
 
@@ -151,13 +181,16 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     return c.json(PARKED_DEVICE_REFUSAL, 403);
   }
 
-  // Effective Helper enabled setting — the same resolver (and 120s cache) the
-  // agent heartbeat uses to install/uninstall the Helper, so the two agree.
-  // Resolved under a system context anchored to the authenticated device's own
-  // org, exactly as the heartbeat does.
+  // Principal requests resolve the authenticated device's effective policy
+  // afresh so a cached enable cannot extend access after Assist is disabled.
   let helperEnabled: boolean;
+  let settings: HelperSettings;
   try {
-    const settings = await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId));
+    settings = principal
+      ? await withDbAccessContext(helperDbAccessContext(device), () => withDbTransaction(
+        () => buildHelperConfigUpdate(device.id, device.orgId, { skipCacheRead: true, skipCacheWrite: true, revokeOnDisable: true }),
+      ))
+      : await withSystemDbAccessContext(() => buildHelperConfigUpdate(device.id, device.orgId, { revokeOnDisable: false }));
     helperEnabled = settings.enabled === true;
   } catch (err) {
     console.error('[helperAuth] failed to resolve effective helper settings:', err instanceof Error ? err.message : err);
@@ -167,7 +200,26 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   if (!helperEnabled) {
     return c.json(HELPER_DISABLED_REFUSAL, 403);
   }
+  if (isChatTurn && principal && assistRequestsAvailability(binding, device.partnerId, settings, principal) === 'on') {
+    c.set('helperCanProposeRequest', () => runOutsideDbContext(async () => {
+      const live = await loadBinding();
+      if (!live?.principal || live.principal.id !== principal.id || live.device.partnerId !== device.partnerId) return false;
+      const lifecycle = await evaluateDeviceCredentialLifecycle(live.device, { allowDraining: false });
+      if (lifecycle.denied || isUnassignedPoolOrgType(live.device.organizationType)) return false;
+      const current = await withDbAccessContext(helperDbAccessContext(live.device), () =>
+        buildHelperConfigUpdate(live.device.id, live.device.orgId, {
+          skipCacheRead: true, skipCacheWrite: true, revokeOnDisable: false,
+        }));
+      return current.enabled && current.assistantEnabled !== false
+        && assistRequestsAvailability(live, live.device.partnerId, current, live.principal) === 'on';
+    }));
+  }
   c.set('helperEnabled', helperEnabled);
+  c.set('helperSettings', settings);
+  c.set('helperPrincipal', principal && {
+    id: principal.id, principalKey: principal.principalKey,
+    principalKind: principal.principalKind, displayUsername: principal.displayUsername,
+  });
 
   // #8318 §6.5: the helper credential counts as the install being alive, so
   // the reattach confirm's liveness read sees helper-only activity too.
@@ -176,8 +228,11 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   c.set('helperDevice', {
     id: device.id,
     agentId: device.agentId,
+    ownershipEpoch: device.ownershipEpoch,
+    serviceManagementMode: binding.serviceManagementMode,
     orgId: device.orgId,
     siteId: device.siteId,
+    assistIdentityEnforcedAt: device.assistIdentityEnforcedAt,
     hostname: device.hostname,
     osType: device.osType,
     osVersion: device.osVersion,
@@ -219,6 +274,16 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
   };
 
   c.set('auth', syntheticAuth);
+
+  if (isChatTurn && settings.assistantEnabled !== false) {
+    try {
+      const { resolveDevicePromptIdentity } = await import('../services/promptIdentity');
+      const identity = await resolveDevicePromptIdentity({ deviceId: device.id, orgId: device.orgId, partnerId: device.partnerId });
+      if (identity.state === 'set' && identity.partnerName) c.set('helperPromptPartnerName', identity.partnerName);
+    } catch (error) {
+      captureException(error, c, { service: 'helperPromptIdentity', orgId: device.orgId });
+    }
+  }
 
   // #3127 — the chat message-send route owns its DB context (it waits on a
   // blocked turn between two short ones; see selfManagedDbContextRoutes.ts), so

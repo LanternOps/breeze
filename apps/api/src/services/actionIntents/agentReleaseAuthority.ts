@@ -79,6 +79,9 @@ export async function checkAgentReleaseAuthority(
           // Wisp W02 — the delegation grant pinned at admission.
           grantId: aiAgentRuns.grantId,
           grantRevisionId: aiAgentRuns.grantRevisionId,
+          // #4176 W04 — a ticket_work run's card re-checks its ticket.
+          profile: aiAgentRuns.profile,
+          ticketId: aiAgentRuns.ticketId,
         })
         .from(aiAgentRuns)
         .where(eq(aiAgentRuns.id, runId))
@@ -253,6 +256,21 @@ export async function checkAgentReleaseAuthority(
       errorCode: 'agent_identity_changed',
       details: { runAgentId: run.agentId, resolvedAgentId: resolved.agentId },
     };
+  }
+
+  // AI-run helpdesk loop W04 (#4176, spec §4.1, W00 C6) — a ticket_work card
+  // releases only while its ticket still admits the run ON THE RUN'S DEVICE:
+  // a relinked or unconfirmed device, a stage turned off, an agent turned off
+  // or a closed ticket all stop an approved card. Terminal, like
+  // agent_policy_denied (the release worker fails every code it does not
+  // pause): a re-linked device or a disabled stage is a decision, not an
+  // outage. The re-check passes the run id (capacity is not re-counted).
+  // Lazy, so every other release keeps the ticket service off its import path.
+  if (run.profile === 'ticket_work') {
+    const lost = await ticketWorkAdmissionLost(run);
+    if (lost) {
+      return { ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: lost, runId } };
+    }
   }
 
   // Wisp W02 (Wisp design §4.3): a run admitted under a delegation grant
@@ -639,4 +657,25 @@ export async function checkWispUnattendedReleaseAuthority(
     }
   }
   return { ok: true };
+}
+
+/**
+ * #4176 W04 — why a ticket_work run's ticket no longer admits it, or null.
+ * A deleted ticket throws 404 from admission without a failed query, so it is
+ * caught here (no savepoint needed) as `ticket_not_found`.
+ */
+async function ticketWorkAdmissionLost(run: { id: string; orgId: string; ticketId: string | null; deviceId: string | null }): Promise<string | null> {
+  if (!run.ticketId || !run.deviceId) return 'not_ticket_bound';
+  const { resolveTicketWorkAdmission } = await import('../aiAgents/ticketWorkAdmission');
+  const { TicketServiceError } = await import('../ticketService');
+  let admission;
+  try {
+    admission = await resolveTicketWorkAdmission({ orgId: run.orgId, ticketId: run.ticketId, runId: run.id });
+  } catch (err) {
+    if (err instanceof TicketServiceError && err.status === 404) return 'ticket_not_found';
+    throw err;
+  }
+  if (!admission.admit) return admission.reason;
+  if (admission.deviceId !== run.deviceId) return 'device_changed';
+  return null;
 }

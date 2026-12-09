@@ -119,6 +119,7 @@ vi.mock('drizzle-orm', () => ({
   inArray: (...a: unknown[]) => ({ op: 'inArray', a }),
   notInArray: (...a: unknown[]) => ({ op: 'notInArray', a }),
   isNull: (...a: unknown[]) => ({ op: 'isNull', a }),
+  getTableColumns: (table: Record<string, unknown>) => ({ ...table }),
 }));
 
 vi.mock('../services/redis', () => ({

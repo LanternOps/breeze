@@ -27,10 +27,14 @@ export const STORAGE_SESSION_MAX_BATCH = 100;
  *               unbatched small file): 10 parts/s is ~50 MiB/s at the 5 MiB
  *               minimum part size and ~640 MiB/s at the 64 MiB part size the
  *               server issues. Storage-session calls are metered apart from the
- *               agent's general request buckets, by a per-session gate at the
- *               same rate plus a per-device ceiling
- *               (services/agentStorageSessionRateLimit.ts), so this bucket and
- *               that gate never disagree about a well-behaved helper.
+ *               agent's general request buckets, by a per-session sliding
+ *               window sized from these constants (burst + one window of
+ *               refill, 1,200 per 60 s) plus a per-device ceiling
+ *               (services/agentStorageSessionRateLimit.ts), so that gate admits
+ *               every call this bucket grants, including those of a helper
+ *               pacing to the advertised controlRate (#13060). The gate also
+ *               counts calls this bucket refuses; see the scope of the
+ *               guarantee there.
  *
  * 2. Absolute ceiling for the session's lifetime, sized so that a helper
  *    following the protocol cannot reach it before the deadline ends the

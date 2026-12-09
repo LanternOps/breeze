@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
@@ -163,7 +163,7 @@ describe('RecoveryBootstrapTab', () => {
               timestamp: '2026-03-28T10:00:00Z',
             },
             targetConfig: {
-              targetPaths: ['/mnt/recovery'],
+              targetPaths: { '/home': '/mnt/recovery/home' },
             },
           },
         });
@@ -248,6 +248,14 @@ describe('RecoveryBootstrapTab', () => {
 
       return makeJsonResponse({}, false, 404);
     });
+  });
+
+  it('labels the Recovery Bootstrap heading Beta', async () => {
+    render(<RecoveryBootstrapTab />);
+
+    await screen.findByText('Manual recovery environment');
+    const heading = screen.getByRole('heading', { level: 2, name: /Recovery Bootstrap/i });
+    expect(within(heading).getByTestId('maturity-badge-backup_bare_metal')).toBeTruthy();
   });
 
   it('creates a token, shows the exact CLI command, and previews the bootstrap bundle', async () => {

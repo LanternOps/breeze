@@ -105,6 +105,12 @@ pub fn now_rfc3339() -> String {
     format_datetime(OffsetDateTime::now_utc())
 }
 
+/// `unix_secs` as `YYYY-MM-DDTHH:MM:SSZ` (This computer's last restart), or
+/// None when it is out of range.
+pub fn rfc3339_secs_z_from_unix(unix_secs: i64) -> Option<String> {
+    OffsetDateTime::from_unix_timestamp(unix_secs).ok().map(format_secs_z)
+}
+
 /// The current UTC time as `YYYY-MM-DDTHH:MM:SSZ` (sub-seconds truncated).
 pub fn now_rfc3339_secs() -> String {
     format_secs_z(OffsetDateTime::now_utc())
@@ -367,6 +373,8 @@ mod tests {
     fn format_secs_z_matches_chrono_secs_utc() {
         assert_eq!(format_rfc3339_secs_z(T / 1000), "2026-10-16T12:00:00Z");
         assert_eq!(format_rfc3339_secs_z(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_secs_z_from_unix(T / 1000).as_deref(), Some("2026-10-16T12:00:00Z"));
+        assert_eq!(rfc3339_secs_z_from_unix(i64::MAX), None);
     }
 
     #[test]

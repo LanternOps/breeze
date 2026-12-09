@@ -1,0 +1,71 @@
+{
+  "_comment": "Docs page(s) for each feature in the feature maturity registry (packages/shared/src/featureMaturity.ts). mode 'sidebar': the page is wholly that feature, so it carries a sidebar Beta badge and a Beta note. mode 'section': the page mixes the feature with generally available ones, so it carries a Beta note at the section and no badge. Hidden features list pages that must not be in the sidebar.",
+  "beta": {
+    "linux_agent": [{ "page": "agents/installation", "mode": "section" }],
+    "patching_macos": [{ "page": "features/patch-management", "mode": "section" }],
+    "patching_linux": [{ "page": "features/patch-management", "mode": "section" }],
+    "remote_desktop_macos": [{ "page": "features/remote-access", "mode": "section" }],
+    "remote_desktop_linux": [{ "page": "features/remote-access", "mode": "section" }],
+    "remote_audio": [{ "page": "features/remote-access", "mode": "section" }],
+    "remote_prelogin": [{ "page": "features/remote-access", "mode": "section" }],
+    "backup_bare_metal": [{ "page": "backup/bare-metal-recovery", "mode": "sidebar" }],
+    "backup_hyperv": [{ "page": "backup/hyperv", "mode": "sidebar" }],
+    "backup_mssql": [{ "page": "backup/sql-server", "mode": "sidebar" }],
+    "dr_plans": [{ "page": "backup/disaster-recovery", "mode": "sidebar" }],
+    "backup_test_restore": [{ "page": "backup/verification", "mode": "section" }],
+    "backup_sla": [{ "page": "backup/sla", "mode": "sidebar" }],
+    "backup_local_vault": [{ "page": "backup/vault", "mode": "sidebar" }],
+    "backup_provider_axcient": [{ "page": "backup/backup-providers", "mode": "section" }],
+    "backup_provider_dropsuite": [{ "page": "backup/backup-providers", "mode": "section" }],
+    "pam": [
+      { "page": "features/pam", "mode": "sidebar" },
+      { "page": "security/pam", "mode": "sidebar" },
+      { "page": "reference/pam-api", "mode": "sidebar" }
+    ],
+    "peripheral_control": [{ "page": "features/peripheral-control", "mode": "sidebar" }],
+    "edr_framework": [
+      { "page": "features/edr-provider-framework", "mode": "sidebar" },
+      { "page": "features/edr-integrations", "mode": "section" }
+    ],
+    "user_risk": [{ "page": "features/user-risk", "mode": "sidebar" }],
+    "security_incidents": [{ "page": "features/incident-response", "mode": "sidebar" }],
+    "wisp": [{ "page": "features/wisp", "mode": "sidebar" }],
+    "ai_helpdesk": [{ "page": "features/ai-agents", "mode": "section" }],
+    "ai_for_office": [{ "page": "features/ai-for-office", "mode": "sidebar" }],
+    "mcp_oauth": [{ "page": "features/mcp-server", "mode": "section" }],
+    "ai_analysis_runs": [{ "page": "features/ai-analysis-runs", "mode": "sidebar" }],
+    "knowledge_sources": [{ "page": "features/extensions", "mode": "section" }],
+    "script_ai": [
+      { "page": "features/script-ai", "mode": "sidebar" },
+      { "page": "features/ai-script-authoring", "mode": "sidebar" }
+    ],
+    "playbooks": [{ "page": "features/playbooks", "mode": "sidebar" }],
+    "email_to_ticket": [{ "page": "features/ticketing", "mode": "section" }],
+    "accounting_xero": [{ "page": "features/accounting-integrations", "mode": "section" }],
+    "psa_alert_tickets": [{ "page": "features/psa-integrations", "mode": "section" }],
+    "m365": [{ "page": "features/identity-integrations", "mode": "sidebar" }],
+    "google_workspace": [{ "page": "features/identity-integrations", "mode": "sidebar" }],
+    "analytics": [{ "page": "features/reports", "mode": "section" }],
+    "alert_correlations": [{ "page": "features/ml-insights", "mode": "section" }],
+    "topology_map": [{ "page": "features/network-topology", "mode": "sidebar" }],
+    "wol_policy": [{ "page": "features/remote-access", "mode": "section" }],
+    "proxy_dedicated_origin": [{ "page": "deploy/network-proxy-tunnel-origin", "mode": "sidebar" }],
+    "endpoint_messages": [{ "page": "features/endpoint-messaging", "mode": "sidebar" }],
+    "agent_update_policy": [{ "page": "reference/organizations-and-sites", "mode": "section" }],
+    "agent_rollback": [{ "page": "agents/commands", "mode": "section" }],
+    "org_service_principals": [{ "page": "reference/api-keys", "mode": "section" }],
+    "ha_scale_out": [{ "page": "deploy/worker-split", "mode": "section" }],
+    "extensions": [{ "page": "features/extensions", "mode": "sidebar" }]
+  },
+  "hidden": {
+    "c2c_backup": ["backup/cloud-to-cloud"],
+    "device_compare": [],
+    "session_recording": [],
+    "asset_circuits": [],
+    "backup_client_encryption": [],
+    "backup_vm_restore_new": [],
+    "backup_instant_boot": [],
+    "hp_warranty_collection": [],
+    "remote_multi_monitor": []
+  }
+}

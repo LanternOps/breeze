@@ -52,6 +52,7 @@ import {
   resolveAssignmentDevices,
   type AssignmentToExpand,
 } from '../services/configPolicyAssignmentDevices';
+import { createExecutionTargetScan, type ExecutionTargetScan } from '../services/executionTargetGating';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -333,12 +334,14 @@ async function resolveDeviceIdsForAssignment(
   // null for partner-owned library policies (#1724, #2280).
   policyOrgId: string | null,
   // Re-clamps subset levels when policyOrgId is null (#2280 TOCTOU).
-  policyPartnerId: string | null
+  policyPartnerId: string | null,
+  // Shared by every assignment of one scheduler pass, so each group is judged once.
+  scan: ExecutionTargetScan = createExecutionTargetScan(),
 ): Promise<string[]> {
   const { deviceIds } = await resolveAssignmentDevices(
     assignment,
     { policyOrgId, policyPartnerId },
-    { refusedGroups: 'resolve', auditAction: 'patch_schedule.execution_target_refused_agent_reported_fields' }
+    { refusedGroups: 'resolve', auditAction: 'patch_schedule.execution_target_refused_agent_reported_fields', scan }
   );
   return deviceIds;
 }
@@ -557,6 +560,10 @@ async function scanAndCreateJobs(): Promise<{
   // #9632: each device's winning patch policy, resolved once per tick and
   // shared by every policy that reaches the device.
   const closestWins: ClosestWinsCache = { winners: new Map(), schedulable: new Map(), retriesExhausted: false };
+  // Each device group's execution-target verdict, read once per pass. Every
+  // read runs under system context and the rows do not depend on the org; the
+  // org checks stay with each assignment's expansion.
+  const executionTargets = createExecutionTargetScan();
 
   const patchPoliciesWithSchedules = await runWithSystemDbAccess(() =>
     db
@@ -621,7 +628,7 @@ async function scanAndCreateJobs(): Promise<{
       const allDeviceIds = new Set<string>();
       for (const assignment of assignments) {
         const ids = await runWithSystemDbAccess(() =>
-          resolveDeviceIdsForAssignment(assignment, policyOrgId, policyPartnerId)
+          resolveDeviceIdsForAssignment(assignment, policyOrgId, policyPartnerId, executionTargets)
         );
         for (const id of ids) allDeviceIds.add(id);
       }

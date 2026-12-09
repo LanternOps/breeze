@@ -269,3 +269,60 @@ describe('featuresStore vendorUpdates (#11249)', () => {
     }
   });
 });
+
+describe('featuresStore previewFeatures (feature maturity registry)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [] });
+  });
+
+  it('defaults to an empty list', () => {
+    expect(useFeaturesStore.getInitialState().previewFeatures).toEqual([]);
+  });
+
+  it('reads the hidden keys the server previews from /config', async () => {
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: ['asset_circuits', 'c2c_backup'] }));
+    await useFeaturesStore.getState().load();
+    // The effective list is in registry order; the server's own list keeps its order.
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'asset_circuits']);
+    expect(useFeaturesStore.getState().serverPreviewFeatures).toEqual(['asset_circuits', 'c2c_backup']);
+  });
+
+  it('drops unknown, beta and non-string entries', async () => {
+    fetchMock.mockResolvedValueOnce(
+      res({ previewFeatures: ['asset_circuits', 'dr_plans', 'not_a_key', 42, null, 'toString'] }),
+    );
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits']);
+  });
+
+  it('a non-array field leaves the list empty', async () => {
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: 'asset_circuits' }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+  });
+
+  it('an older payload without the field leaves the list empty', async () => {
+    fetchMock.mockResolvedValueOnce(res({ features: { flows: true } }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().configOk).toBe(true);
+  });
+
+  it('a failed /config leaves the list empty and configOk false', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockRejectedValueOnce(new Error('network'));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().configOk).toBe(false);
+    errSpy.mockRestore();
+  });
+
+  it('a non-ok /config leaves the list empty', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: ['asset_circuits'] }, false, 503));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    errSpy.mockRestore();
+  });
+});

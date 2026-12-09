@@ -39,7 +39,7 @@ import { enqueueSnapshotFileIndexHydration } from '../../jobs/backupSnapshotFile
 import { requestFileIndexHydrationAfterContext } from './fileIndexHydrationRequest';
 import { captureException } from '../../services/sentry';
 import { getRedis } from '../../services/redis';
-import { ERROR_CODES } from '@breeze/shared';
+import { ERROR_CODES, isHypervBackupKind } from '@breeze/shared';
 import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
@@ -892,6 +892,30 @@ function toHardwareSizing(profile: unknown): SnapshotHardwareSizing | null {
   };
 }
 
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The Hyper-V kind and VM identity a snapshot's metadata records (#13125
+ * W05a), lifted out for the list: restore routing and the UI choose by kind.
+ * Each field is null when absent or malformed; `vmId` only when GUID-shaped.
+ */
+function hypervSnapshotIdentity(metadata: unknown): {
+  backupKind: string | null;
+  vmName: string | null;
+  vmId: string | null;
+  vtpm: boolean | null;
+} {
+  const m = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+    ? (metadata as Record<string, unknown>)
+    : {};
+  return {
+    backupKind: typeof m.backupKind === 'string' && m.backupKind.length > 0 ? m.backupKind : null,
+    vmName: typeof m.vmName === 'string' && m.vmName.length > 0 ? m.vmName : null,
+    vmId: typeof m.vmId === 'string' && GUID_PATTERN.test(m.vmId) ? m.vmId : null,
+    vtpm: typeof m.vtpm === 'boolean' ? m.vtpm : null,
+  };
+}
+
 function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect) {
   return {
     id: row.id,
@@ -930,5 +954,6 @@ function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect) {
     // 'unattested' | 'unattested_legacy' | 'attestation_failed'. A row read
     // without the column reads as written before attestations.
     integrityStatus: row.integrityStatus ?? 'unattested_legacy',
+    ...hypervSnapshotIdentity(row.metadata),
   };
 }

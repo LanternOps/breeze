@@ -20,6 +20,9 @@ const SCRAPE = [
   'breeze_nodejs_eventloop_utilization 0.31',
   'breeze_nodejs_eventloop_lag_max_seconds 0.012',
   'breeze_db_pool_admission_waiting 2',
+  'breeze_db_contexts_total{label="job.a",scope="system"} 40',
+  'breeze_db_contexts_total{label="x,y",scope="organization"} 3',
+  'breeze_db_contexts_total{label="unlabelled",scope="system"} 7',
   '',
 ].join('\n');
 
@@ -150,6 +153,39 @@ test('sample.sh writes the exact header and numeric rows', () => {
   }
 });
 
+test('sample.sh writes the per-label context counters next to the samples (#13611)', () => {
+  const fx = makeFixture();
+  const csv = path.join(fx.root, 'samples.csv');
+  const r = run(fx, 'sample.sh', [csv], { MAX_SAMPLES: '2' });
+  assert.equal(r.code, 0, r.err);
+  const lines = readFileSync(path.join(fx.root, 'samples.contexts.csv'), 'utf8').trim().split('\n');
+  assert.equal(lines[0], 'ts,label,scope,count');
+  assert.equal(lines.length, 1 + 2 * 3);
+  const rows = lines.slice(1).map((l) => l.split(','));
+  for (const f of rows) assert.equal(f.length, 4, f.join(','));
+  const first = rows.slice(0, 3).map((f) => f.slice(1).join(','));
+  // A comma inside a label cannot break the CSV; it is replaced.
+  assert.deepEqual(first.sort(), ['job.a,system,40', 'unlabelled,system,7', 'x;y,organization,3']);
+  // The samples file itself is unchanged.
+  assert.equal(readFileSync(csv, 'utf8').split('\n')[0], HEADER);
+});
+
+test('sample.sh writes no context rows when the scrape failed (#13611)', () => {
+  const fx = makeFixture();
+  writeFileSync(fx.scrapeFile, '');
+  const failed = path.join(fx.root, 'failed.csv');
+  assert.equal(run(fx, 'sample.sh', [failed], { MAX_SAMPLES: '1' }).code, 0);
+  assert.equal(readFileSync(path.join(fx.root, 'failed.contexts.csv'), 'utf8').trim(), 'ts,label,scope,count');
+});
+
+test('sample.sh writes no context rows when the scrape has none (#13611)', () => {
+  const fx = makeFixture();
+  writeFileSync(fx.scrapeFile, SCRAPE.split('\n').filter((l) => !l.startsWith('breeze_db_contexts_total')).join('\n'));
+  const csv = path.join(fx.root, 'samples.csv');
+  assert.equal(run(fx, 'sample.sh', [csv], { MAX_SAMPLES: '1' }).code, 0);
+  assert.equal(readFileSync(path.join(fx.root, 'samples.contexts.csv'), 'utf8').trim(), 'ts,label,scope,count');
+});
+
 test('sample.sh writes scrape_ok=0 when the scrape is empty or the xact query fails', () => {
   const fx = makeFixture();
   writeFileSync(fx.scrapeFile, '');
@@ -233,6 +269,7 @@ test('run-perf.sh passes the nightly-200 profile to run.sh', () => {
   const cli = r.log.split('\n').find((l) => l.startsWith('cli build'));
   assert.ok(cli?.includes('--profile nightly-200') && cli.includes(`--out ${out}/kpi.json`), cli);
   assert.ok(cli.includes('--git-sha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), cli);
+  assert.ok(cli.includes(`--contexts ${out}/samples.contexts.csv`), cli);
   assert.deepEqual(JSON.parse(readFileSync(path.join(out, 'stack.json'), 'utf8')), {
     profile: 'wt-stack-dev',
     role: 'all',

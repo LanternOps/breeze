@@ -1,0 +1,278 @@
+const setPageContext = vi.hoisted(() => vi.fn());
+vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import TicketWorkbench from './TicketWorkbench';
+import { fetchWithAuth } from '../../stores/auth';
+
+import type { TicketDetail } from './ticketConfig';
+import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
+
+// Mutable grant set read by usePermissions() (via the selector form). Delete is
+// tickets:manage-gated; most tests run without it, delete tests opt in.
+type Perm = { resource: string; action: string };
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  // Selector hook stub — the composer reads the signed-in agent's name for the
+  // {{agent_name}} canned-response variable; usePermissions reads user.permissions.
+  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
+    selector({ user: { name: 'Test Agent', permissions: authState.permissions } })
+}));
+
+// Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.
+// Capture the props the rail hands the parts card (#3775: the ticket org's currency).
+const partsCardProps = vi.hoisted(() => ({ last: null as null | { ticketId: string; currencyCode?: string; readOnly?: boolean } }));
+vi.mock('./TicketPartsCard', () => ({
+  default: (p: { ticketId: string; currencyCode?: string; readOnly?: boolean }) => { partsCardProps.last = p; return <div data-testid="ticket-parts-card-stub" />; },
+}));
+
+// Stubbed for the same reason TicketPartsCard is: this suite is not testing the
+// checklist. It matters more here, though — the real card self-fetches, and this
+// file's catch-all fetch mock answers unknown URLs with `{success:true}`, which
+// the checklist client correctly rejects as a failed load. That reports
+// `known: false`, and the resolve/close gate then fails CLOSED (by design,
+// #5808 W01), which would block the status changes these tests assert. The
+// checklist's own behaviour is covered by TicketChecklistCard.test.tsx and
+// TicketWorkbench.checklistConfirm.test.tsx.
+const checklistCardProps = vi.hoisted(() => ({ last: null as null | { ticketId: string; readOnly?: boolean } }));
+vi.mock('./TicketChecklistCard', () => ({
+  default: (p: { ticketId: string; readOnly?: boolean }) => { checklistCardProps.last = p; return <div data-testid="ticket-checklist-card-stub" />; },
+}));
+
+// Same reason as the checklist: the links card self-fetches /tickets/:id/links.
+// Its own behaviour lives in TicketLinksCard.test.tsx; here we only assert it is
+// mounted beside the checklist and handed the ticket.
+const linksCardProps = vi.hoisted(() => ({ last: null as null | { ticketId: string; orgId?: string; ticketType?: string; canWrite?: boolean } }));
+vi.mock('./TicketLinksCard', () => ({
+  default: (p: { ticketId: string; orgId?: string; ticketType?: string; canWrite?: boolean }) => { linksCardProps.last = p; return <div data-testid="ticket-links-card-stub" />; },
+}));
+
+// The real button self-gates on the Wisp flag + grant (its own suite covers
+// that); here we only assert the header mounts it with the ticket's ref.
+vi.mock('@/components/wisp/WispTalkButton', () => ({
+  default: ({ kind, id, orgId, label }: { kind: string; id: string; orgId: string | null; label: string }) => (
+    <div data-testid="wisp-talk-button-mock" data-kind={kind} data-id={id} data-org={orgId ?? ''} data-label={label} />
+  ),
+}));
+
+vi.mock('../../lib/ticketConfigApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/ticketConfigApi')>();
+  return { ...actual, fetchTicketConfig: vi.fn().mockResolvedValue(null) };
+});
+
+const showToast = vi.fn();
+vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
+
+const navigateTo = vi.fn();
+vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+
+const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
+  ({
+    ok,
+    status,
+    statusText: ok ? 'OK' : 'ERROR',
+    json: vi.fn().mockResolvedValue(payload)
+  }) as unknown as Response;
+
+const makeTicket = (overrides: Partial<TicketDetail> = {}): TicketDetail => ({
+  id: 'tk-1',
+  internalNumber: 'T-2026-0001',
+  subject: 'Printer is down',
+  status: 'open',
+  priority: 'normal',
+  source: 'portal',
+  orgId: 'org-1',
+  orgName: 'Acme Corp',
+  deviceId: null,
+  deviceHostname: null,
+  assignedTo: null,
+  assigneeName: null,
+  categoryId: null,
+  dueDate: null,
+  tags: [],
+  slaBreachedAt: null,
+  firstResponseAt: null,
+  createdAt: '2026-06-01T10:00:00.000Z',
+  updatedAt: '2026-06-01T10:00:00.000Z',
+  description: null,
+  submittedBy: null,
+  submitterName: 'Pat',
+  submitterEmail: null,
+  pendingReason: null,
+  resolutionNote: null,
+  resolvedAt: null,
+  comments: [],
+  alertLinks: [],
+  ...overrides
+});
+
+
+// Join live (#13240 W08): the workbench wiring of useAssistLive.
+const assist = { entryPoint: 'form' as const, wantsPerson: false, blocking: false, ownerDisplayName: 'Pat Doe', deviceHostname: 'PAT-LAPTOP', contactHint: null, hasConversation: false };
+const comment = (id: string, content: string) => ({
+  id, userId: null, portalUserId: 'p-1', authorName: 'Pat Doe', authorType: 'portal_user', commentType: 'comment' as const,
+  content, isPublic: true, oldValue: null, newValue: null, createdAt: '2026-12-07T10:00:00.000Z',
+});
+
+let detail: TicketDetail;
+let others: Record<string, TicketDetail> = {};
+// A GET for an id in `holdNext` is held (answered with the copy at request time) until released.
+const holdNext = new Set<string>();
+let held: Array<() => void> = [];
+const presenceOk = () => makeJsonResponse({ live: { name: 'Test Agent' }, previous: null, expiresInMs: 45_000 });
+function mockApi() {
+  fetchMock.mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const match = url.match(/^\/tickets\/([^/?]+)$/);
+    if (match && method === 'GET') {
+      const id = match[1];
+      const copy = structuredClone(id === detail.id ? detail : others[id]);
+      if (holdNext.delete(id)) return new Promise<Response>((resolve) => { held.push(() => resolve(makeJsonResponse({ data: copy }))); });
+      return makeJsonResponse({ data: copy });
+    }
+    if (url.includes('/assist-presence') && method === 'PUT') return presenceOk();
+    if (url.endsWith('/assist-presence') && method === 'DELETE') return { ok: true, status: 204, json: vi.fn().mockResolvedValue(null) } as unknown as Response;
+    return makeJsonResponse({ success: true });
+  });
+}
+const gets = (path: string) => fetchMock.mock.calls.filter(([u, init]) => String(u) === path && (!init?.method || init.method === 'GET')).length;
+const grantWrite = () => { authState.permissions = [{ resource: 'tickets', action: 'write' }]; };
+
+async function renderWorkbench() {
+  render(<TicketWorkbench ticketId={detail.id} />);
+  await screen.findByTestId('ticket-workbench');
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.clearAllMocks();
+  clearTicketComposerDrafts();
+  authState.permissions = [];
+  detail = makeTicket({ source: 'assist' as never, assist });
+  others = {};
+  holdNext.clear();
+  held = [];
+  mockApi();
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('TicketWorkbench Join live', () => {
+  it('Join live appears only on Assist tickets', async () => {
+    grantWrite();
+    await renderWorkbench();
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
+  it.each([
+    ['a ticket without an Assist request', () => { detail = makeTicket({ assist: null }); }],
+    ['a closed Assist ticket', () => { detail = makeTicket({ assist, status: 'closed' }); }],
+  ])('Join live is absent on %s', async (_label, arrange) => {
+    grantWrite();
+    arrange();
+    await renderWorkbench();
+    expect(screen.queryByTestId('ticket-assist-live-toggle')).toBeNull();
+  });
+
+  it('Join live is absent without ticket write permission', async () => {
+    await renderWorkbench();
+    expect(screen.queryByTestId('ticket-assist-live-toggle')).toBeNull();
+  });
+
+  it('typing while joined is never interrupted or reset by the feed reload', async () => {
+    grantWrite();
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Leave');
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You are live with Pat Doe.');
+
+    const box = document.querySelector<HTMLTextAreaElement>('[data-testid="ticket-composer"] textarea')!;
+    box.focus();
+    fireEvent.change(box, { target: { value: 'Can you try restarting' } });
+    box.setSelectionRange(10, 10);
+    const triageBefore = gets(`/tickets/${detail.id}/triage-suggestion`);
+    const ticketBefore = gets(`/tickets/${detail.id}`);
+
+    // Two quiet ticks: the ticket is read again, nothing else moves.
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(gets(`/tickets/${detail.id}`)).toBe(ticketBefore + 2);
+    expect(gets(`/tickets/${detail.id}/triage-suggestion`)).toBe(triageBefore);
+
+    // The person replies in Assist: the next tick shows it.
+    detail = { ...detail, comments: [comment('c-1', 'It is still broken')] };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(await screen.findByTestId('ticket-comment-c-1')).toHaveTextContent('It is still broken');
+
+    // The draft, its caret and the focus all survive every reload.
+    const after = document.querySelector<HTMLTextAreaElement>('[data-testid="ticket-composer"] textarea')!;
+    expect(after).toBe(box);
+    expect(after.value).toBe('Can you try restarting');
+    expect(document.activeElement).toBe(after);
+    expect(after.selectionStart).toBe(10);
+  });
+
+  it('switching to another ticket leaves the first', async () => {
+    grantWrite();
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+    const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([u]) => String(u));
+    expect(deletes).toEqual(['/tickets/tk-1/assist-presence']);
+  });
+
+  it('a response for one ticket never paints another', async () => {
+    grantWrite();
+    others['tk-2'] = makeTicket({ id: 'tk-2', subject: 'Mail is down', comments: [comment('c-b', 'B conversation')] });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    holdNext.add('tk-1');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(held).toHaveLength(1);
+
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+    await screen.findByTestId('ticket-comment-c-b');
+    await act(async () => { held.forEach((release) => release()); await vi.advanceTimersByTimeAsync(0); });
+
+    expect(screen.getByTestId('ticket-focus-header')).toHaveTextContent('Mail is down');
+    expect(screen.getByTestId('ticket-comment-c-b')).toBeInTheDocument();
+    const box = document.querySelector<HTMLTextAreaElement>('[data-testid="ticket-composer"] textarea')!;
+    fireEvent.change(box, { target: { value: 'On it' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-composer-send')); });
+    const posts = fetchMock.mock.calls.filter(([u, init]) => init?.method === 'POST' && String(u).endsWith('/comments')).map(([u]) => String(u));
+    expect(posts).toEqual(['/tickets/tk-2/comments']);
+    expect(screen.getByTestId('ticket-focus-header')).toHaveTextContent('Mail is down');
+  });
+
+  it('a reload never overwrites a newer local change', async () => {
+    grantWrite();
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    holdNext.add('tk-1');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(held).toHaveLength(1); // the live reload, carrying priority "normal"
+
+    detail = { ...detail, priority: 'high' };
+    await act(async () => { fireEvent.change(screen.getByTestId('ticket-workbench-priority'), { target: { value: 'high' } }); });
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('high');
+    await act(async () => { held.forEach((release) => release()); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('high');
+  });
+
+  it('a reload whose only difference is the recomputed SLA minutes keeps the ticket as it is', async () => {
+    grantWrite();
+    detail = { ...detail, slaBusinessMinutesRemaining: { response: 30, resolution: 300 } };
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    const triageBefore = gets(`/tickets/${detail.id}/triage-suggestion`);
+    detail = { ...detail, slaBusinessMinutesRemaining: { response: 29, resolution: 299 } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(gets(`/tickets/${detail.id}/triage-suggestion`)).toBe(triageBefore);
+  });
+});
+

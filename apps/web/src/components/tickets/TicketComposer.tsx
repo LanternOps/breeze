@@ -67,9 +67,11 @@ interface Props {
   /** The host asks for the composer (r / n): set this mode and focus the box.
    *  Acted on once per token. */
   focusRequest?: { mode: ComposerMode; token: number } | null;
+  /** Told the current mode on mount and on every change (the Join live line, #13240 W08). */
+  onModeChange?: (mode: ComposerMode) => void;
 }
 
-export default function TicketComposer({ requesterName, requesterEmail, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest }: Props) {
+export default function TicketComposer({ requesterName, requesterEmail, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
   const { t } = useTranslation('tickets');
   // Public reply is the default (UI brief); a restored draft keeps its own mode.
   const [mode, setMode] = useState<ComposerMode>(() => (draftKey ? getTicketComposerDraft(draftKey)?.mode : undefined) ?? 'reply');
@@ -97,6 +99,9 @@ export default function TicketComposer({ requesterName, requesterEmail, toolbarE
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modeRefs = useRef<Record<ComposerMode, HTMLButtonElement | null>>({ reply: null, internal: null });
   const isPublic = mode === 'reply';
+  const onModeChangeRef = useRef(onModeChange);
+  onModeChangeRef.current = onModeChange;
+  useEffect(() => { onModeChangeRef.current?.(mode); }, [mode]);
 
   const handledFocusToken = useRef<number | null>(null);
   useEffect(() => {

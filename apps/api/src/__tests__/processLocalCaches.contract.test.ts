@@ -61,6 +61,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/unifi/unifiCollectorService.ts#agentCollectorAbsenceCache': { kind: 'cluster', name: 'unifi-agent-collector-absence' },
   'apps/api/src/services/trustPage/attestationKeys.ts#keysetCache': { kind: 'cluster', name: 'trust-attestation-keyset' },
   'apps/api/src/services/entitlements.ts#cache': { kind: 'cluster', name: 'partner-entitlements' },
+  'apps/api/src/services/partnerFeaturePreviews.ts#cache': { kind: 'cluster', name: 'partner-feature-previews' },
   // #8636: writers invalidated only their own process before this change.
   'apps/api/src/oauth/partnerScopePolicy.ts#policyCache': { kind: 'cluster', name: 'partner-oauth-scope-policy' },
   'apps/api/src/services/ipAllowlist.ts#cache': { kind: 'cluster', name: 'partner-ip-allowlist' },
@@ -113,6 +114,9 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/middleware/bearerTokenAuth.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/cfAccessJwt.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/cfAccessJwt.ts#cachedConfigKey': { kind: 'process-local', reason: ENV },
+  // Parse of BREEZE_PREVIEW_FEATURES, memoised on the raw env string (feature maturity registry).
+  'apps/api/src/services/featureMaturity.ts#memoKeys': { kind: 'process-local', reason: ENV },
+  'apps/api/src/services/featureMaturity.ts#memoRaw': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/clientAiEntraJwt.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/portalOidc/entraClient.ts#cachedJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/portalOidc/googleClient.ts#cachedJwks': { kind: 'process-local', reason: JWKS },

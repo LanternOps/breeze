@@ -248,7 +248,7 @@ func downloadStallWindow() time.Duration { return downloadTimeoutFloor }
 // those bytes when they arrived, and re-crediting them when the growth was
 // sampled, a window later, made a stall take about two windows to detect
 // (#6952). Destination size is not a byte count anyway: a ranged parallel
-// writer (Azure) can extend it past what has arrived. A provider that never
+// writer can extend it past what has arrived. A provider that never
 // reports is seen through growth alone, sampled only when the window is
 // about to expire and credited at the sample time, so it fails at most two
 // windows after its last byte and is never cut off early.
@@ -302,7 +302,7 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 				// the deadline by up to a window past the last byte (#6952).
 				// received never resets within a download. That relies on
 				// every provider reporting its whole body to the progress
-				// callback (DownloadProgressWriter, or Azure's SDK progress
+				// callback (through DownloadProgressWriter or an SDK progress
 				// hook), so once one byte is reported, later bytes (including
 				// a fallback candidate's) are reported too.
 				if received.Load() == 0 {

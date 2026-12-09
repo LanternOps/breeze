@@ -11,6 +11,7 @@ import {
   withAuthDbAccessContext,
   type AuthContext
 } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { db } from '../db';
 import { PSA_MAPPING_CREATE_STATES } from '../db/schema/integrations';
 import { devices, organizationExternalLinks, organizations, psaConnections as psaConnectionsTable, psaTicketMappings } from '../db/schema';
@@ -1045,6 +1046,8 @@ psaRoutes.post(
 
 psaRoutes.post(
   '/connections/:id/sync',
+  // Announced for removal. Per route: /psa also serves live endpoints.
+  deprecatedRoute('psa-connection-sync-endpoint'),
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   requireMfa(),

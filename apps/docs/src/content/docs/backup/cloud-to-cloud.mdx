@@ -4,9 +4,14 @@ description: Back up Microsoft 365 mailboxes, OneDrive, and SharePoint plus Goog
 sidebar:
   order: 13
   label: "Cloud-to-Cloud (C2C)"
+  hidden: true
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Aside type="note">
+  Cloud Backup is not available on this server unless enabled as a preview feature.
+</Aside>
 
 Cloud-to-Cloud (C2C) backup is designed to protect your organization's SaaS data — Microsoft 365 mailboxes, OneDrive files, SharePoint sites, and Google Workspace Drive content — using delta sync for incremental updates. You can connect a Microsoft 365 or Google Workspace tenant and define a backup configuration today, but syncing and restoring data is not yet implemented — see [Running a Sync](#running-a-sync) below.
 

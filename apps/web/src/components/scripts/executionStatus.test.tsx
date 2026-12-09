@@ -104,3 +104,34 @@ describe('resolveExecutionStatusDescription (#9563)', () => {
     expect(resolveExecutionStatusDescription('completed', 'offline')).toBe('statusDescription.completed');
   });
 });
+
+// #13159 — "Script was stopped on the device" is only true when the run was
+// executing. A run cancelled while queued/pending never reached the device.
+describe('cancelled runs: delivered vs not (#13159)', () => {
+  it.each(['queued', 'pending'] as const)(
+    'a run cancelled while %s says it was cancelled before delivery',
+    (prev) => {
+      expect(resolveExecutionStatusDescription('cancelled', 'offline', prev))
+        .toBe('statusDescription.cancelledBeforeDelivery');
+      expect(resolveExecutionStatusDescription('cancelled', 'online', prev))
+        .toBe('statusDescription.cancelledBeforeDelivery');
+    },
+  );
+
+  it('a run cancelled while running keeps the "stopped on the device" wording', () => {
+    expect(resolveExecutionStatusDescription('cancelled', 'online', 'running'))
+      .toBe('statusDescription.cancelled');
+  });
+
+  it('a cancelled row with no recorded previous status keeps today\'s wording', () => {
+    expect(resolveExecutionStatusDescription('cancelled', 'offline', null))
+      .toBe('statusDescription.cancelled');
+    expect(resolveExecutionStatusDescription('cancelled', 'offline'))
+      .toBe('statusDescription.cancelled');
+  });
+
+  it('a still-queued run is not described as cancelled', () => {
+    expect(resolveExecutionStatusDescription('queued', 'offline', 'queued'))
+      .toBe('statusDescription.deviceOffline');
+  });
+});

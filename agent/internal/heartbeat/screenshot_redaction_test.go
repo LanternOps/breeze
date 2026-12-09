@@ -235,11 +235,6 @@ func TestScreenshotResultsAreNotTextRedacted(t *testing.T) {
 			h := newResultSubmitHeartbeat(srv.URL)
 			h.isService = true
 			broker := newTestBrokerWithSessions(t, newFakeToolHelper(t, capFn))
-			// newTestBrokerWithSessions fills the live session maps, but the
-			// lock-free snapshot that FindCapableSession reads still holds the
-			// empty maps New() published. SetConsoleUser republishes it from
-			// the live maps, so the lookup sees the fake as a registered helper.
-			broker.SetConsoleUser("")
 			h.sessionBroker = broker
 			h.spawnHelper = func(string) error {
 				return errors.New("test: helper lookup missed the fake helper; refusing to spawn a real one")

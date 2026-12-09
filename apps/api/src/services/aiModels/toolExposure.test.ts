@@ -244,7 +244,8 @@ describe('pickAutoProfile', () => {
     ['chat', 7_702, 16_728, 171_067],
     ['helper', 7_147, 10_291, 16_920],
     ['script_builder', 7_777, 9_929, 14_730],
-    ['ai_agents', 7_353, 15_983, 105_428],
+    // Re-measured with the whole-catalog grant as an ai_agents variant (#13236 W1).
+    ['ai_agents', 7_626, 16_371, 141_631],
   ] as const)('%s: minimal from %i, standard from %i, full from %i (measured pins)', (surface, minimal, standard, full) => {
     expect(pickAutoProfile(minimal - 1, surface)).toBe('too_small');
     expect(pickAutoProfile(minimal, surface)).toBe('minimal');

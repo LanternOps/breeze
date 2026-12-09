@@ -27,6 +27,7 @@ import {
 } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
+import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from './backupSlaSummary';
 import type { AiTool } from './aiTools';
 import { resolveSiteAllowedDeviceIds, runFrozenDeviceIds, SITE_SCOPE_EMPTY_NOTE } from './aiToolsSiteScope';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
@@ -169,7 +170,8 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         const activeBreaches = breachMap.get(config.id) ?? 0;
         return {
           ...config,
-          complianceStatus: activeBreaches > 0 ? 'breach' : 'compliant',
+          // A config that targets nothing measures nothing: never 'compliant' (#12335).
+          complianceStatus: activeBreaches > 0 ? 'breach' : hasSlaTarget(targetDevices, targetGroups) ? 'compliant' : 'unmeasured',
           activeBreaches,
           // Same as above: this tool reports SLA COMPLIANCE, and the counts are
           // what it promises. The rosters would hand a device-bound run the ids
@@ -341,12 +343,16 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         readinessConditions.push(inArray(recoveryReadiness.deviceId, allowedDeviceIds));
       }
 
-      const [activeConfigs, activeBreaches, totalEvents, readiness, configsWithBreaches] = await Promise.all([
+      const [activeConfigRows, activeBreaches, totalEvents, readiness, breachedConfigRows] = await Promise.all([
         db
-          .select({ count: sql<number>`count(*)::int` })
+          .select({
+            id: backupSlaConfigs.id,
+            targetDevices: backupSlaConfigs.targetDevices,
+            targetGroups: backupSlaConfigs.targetGroups,
+            lastEvaluatedAt: backupSlaConfigs.lastEvaluatedAt,
+          })
           .from(backupSlaConfigs)
-          .where(and(...configConditions))
-          .then((rows) => rows[0]?.count ?? 0),
+          .where(and(...configConditions)),
         db
           .select({ count: sql<number>`count(*)::int` })
           .from(backupSlaEvents)
@@ -359,34 +365,38 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
           .then((rows) => rows[0]?.count ?? 0),
         db
           .select({
-            avgRpo: sql<number>`coalesce(avg(${recoveryReadiness.estimatedRpoMinutes}), 0)::int`,
-            avgRto: sql<number>`coalesce(avg(${recoveryReadiness.estimatedRtoMinutes}), 0)::int`,
+            avgRpo: sql<number | null>`round(avg(${recoveryReadiness.estimatedRpoMinutes}))::int`,
+            avgRto: sql<number | null>`round(avg(${recoveryReadiness.estimatedRtoMinutes}))::int`,
           })
           .from(recoveryReadiness)
           .where(readinessConditions.length > 0 ? and(...readinessConditions) : undefined)
-          .then((rows) => rows[0] ?? { avgRpo: 0, avgRto: 0 }),
+          .then((rows) => rows[0] ?? { avgRpo: null, avgRto: null }),
         db
-          .select({ count: sql<number>`count(distinct ${backupSlaEvents.slaConfigId})::int` })
+          .selectDistinct({ slaConfigId: backupSlaEvents.slaConfigId })
           .from(backupSlaEvents)
-          .where(and(...activeEventConditions))
-          .then((rows) => rows[0]?.count ?? 0),
+          .where(and(...activeEventConditions)),
       ]);
 
-      const compliantConfigs = Math.max(0, activeConfigs - configsWithBreaches);
-      const compliancePercent = activeConfigs > 0
-        ? Math.round((compliantConfigs / activeConfigs) * 100)
-        : 100;
+      const summary = summarizeSlaCompliance(
+        activeConfigRows,
+        breachedConfigRows.map((r) => r.slaConfigId).filter((id): id is string => typeof id === 'string'),
+      );
+      const hasMeasurement = summary.measuredConfigs > 0;
 
       return JSON.stringify({
         reportWindowDays: daysBack,
-        activeConfigs,
-        compliantConfigs,
+        activeConfigs: summary.activeConfigs,
+        measuredConfigs: summary.measuredConfigs,
+        unscopedConfigs: summary.unscopedConfigs,
+        unevaluatedConfigs: summary.unevaluatedConfigs,
+        compliantConfigs: summary.compliantConfigs,
         activeBreaches,
-        configsWithBreaches,
-        compliancePercent,
+        configsWithBreaches: breachedConfigRows.length,
+        // null = nothing measured (no config, or none targets a device). Never 100 for "no data".
+        compliancePercent: summary.compliancePercent,
         totalEventsInWindow: totalEvents,
-        avgEstimatedRpoMinutes: readiness.avgRpo,
-        avgEstimatedRtoMinutes: readiness.avgRto,
+        avgEstimatedRpoMinutes: hasMeasurement ? (readiness.avgRpo ?? null) : null,
+        avgEstimatedRtoMinutes: hasMeasurement ? (readiness.avgRto ?? null) : null,
       });
     }),
   });
@@ -418,7 +428,7 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
           targetDevices: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Device UUIDs in scope for the SLA',
+            description: 'Device UUIDs in scope for the SLA. A create needs at least one device or group; an SLA that targets nothing measures nothing.',
           },
           targetGroups: {
             type: 'array',
@@ -466,6 +476,10 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ error: 'rpoTargetMinutes and rtoTargetMinutes are required for create' });
         }
 
+        if (!hasSlaTarget(input.targetDevices, input.targetGroups)) {
+          return JSON.stringify({ error: SLA_EMPTY_SCOPE_MESSAGE });
+        }
+
         const now = new Date();
         const [config] = await db
           .insert(backupSlaConfigs)
@@ -494,12 +508,20 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         const cc = orgWhere(auth, backupSlaConfigs.orgId);
         if (cc) configConditions.push(cc);
         const [existing] = await db
-          .select({ id: backupSlaConfigs.id })
+          .select({ id: backupSlaConfigs.id, targetDevices: backupSlaConfigs.targetDevices, targetGroups: backupSlaConfigs.targetGroups })
           .from(backupSlaConfigs)
           .where(and(...configConditions))
           .limit(1);
 
         if (!existing) return JSON.stringify({ error: 'SLA config not found or access denied' });
+
+        // Judge the scope the row would end up with; legacy empty-scope rows stay
+        // editable as long as the update does not touch targets.
+        if (Array.isArray(input.targetDevices) || Array.isArray(input.targetGroups)) {
+          const nextDevices = Array.isArray(input.targetDevices) ? input.targetDevices : existing.targetDevices;
+          const nextGroups = Array.isArray(input.targetGroups) ? input.targetGroups : existing.targetGroups;
+          if (!hasSlaTarget(nextDevices, nextGroups)) return JSON.stringify({ error: SLA_EMPTY_SCOPE_MESSAGE });
+        }
 
         const updateData: Record<string, unknown> = { updatedAt: new Date() };
         if (typeof input.name === 'string') updateData.name = input.name.trim();
@@ -507,6 +529,12 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         if (input.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = Number(input.rtoTargetMinutes);
         if (Array.isArray(input.targetDevices)) updateData.targetDevices = input.targetDevices;
         if (Array.isArray(input.targetGroups)) updateData.targetGroups = input.targetGroups;
+        // A changed scope has not been evaluated yet: not measured until the worker re-checks it.
+        if (slaScopeChanged(
+          existing,
+          Array.isArray(input.targetDevices) ? input.targetDevices : existing.targetDevices,
+          Array.isArray(input.targetGroups) ? input.targetGroups : existing.targetGroups,
+        )) updateData.lastEvaluatedAt = null;
         if (typeof input.alertOnBreach === 'boolean') updateData.alertOnBreach = input.alertOnBreach;
         if (typeof input.isActive === 'boolean') updateData.isActive = input.isActive;
 
