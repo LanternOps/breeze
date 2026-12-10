@@ -3307,6 +3307,13 @@
       "logShippingFailing": "Günlük gönderimi başarısız",
       "networkIsolation": {
         "active": "Yalıtılmış"
+      },
+      "helperVersion": "Assist sürümü",
+      "deviceFunction": "Cihaz İşlevi",
+      "hostsWorkloads": "İş Yüklerini Barındırır",
+      "workloadRuntimes": "İş Yükü Çalışma Zamanları",
+      "warranty": {
+        "status": "Garanti Durumu"
       }
     }
   },
