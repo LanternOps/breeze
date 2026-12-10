@@ -299,9 +299,11 @@ function asIso(value: Date | null | undefined): string | null {
  * restricted to a subset of the caller's sites, or a policy with no stored
  * authority (no active schedule, so it reaches no device by itself) that the
  * caller created. Anything else may apply across the organization (or
- * partner) and stays with callers who have no site restriction. A create
- * already stays within the caller's sites: it stores the caller's own site
- * list as the policy's authority.
+ * partner) and stays with callers who have no site restriction. A create by
+ * a site-restricted caller always stores one of the two shapes allowed here:
+ * an active schedule records the caller's own site list as the policy's
+ * authority (and its targets must fit it), and any other policy records no
+ * authority and the caller as its creator.
  */
 const SITE_RESTRICTED_POLICY_WRITE_MESSAGE = 'Site-restricted users can change or delete only sensitive data policies limited to their own sites';
 
