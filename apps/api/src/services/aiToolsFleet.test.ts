@@ -2514,7 +2514,7 @@ describe('manage_groups partner ownership W3', () => {
   const tool = tools.get('manage_groups');
   if (!tool) throw new Error('manage_groups missing');
   const dialect = new PgDialect();
-  const group = { id: 'group-partner', orgId: null, partnerId: 'partner-1', name: 'Fleet', siteId: null,
+  const group = { id: '00000000-0000-4000-8000-0000000000a1', orgId: null, partnerId: 'partner-1', name: 'Fleet', siteId: null,
     filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'secret' }] } };
   const partnerAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' }, orgId: null, partnerId: 'partner-1',
