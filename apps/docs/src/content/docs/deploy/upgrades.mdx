@@ -409,35 +409,46 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
-### Unreleased — commands, agent connections and automations of organizations and partners that are not active
+### v0.132.0: new optional settings mapped
+
+The v0.132.0 Compose files add optional mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed. What each setting does is listed in [New optional settings in v0.132.0](#new-optional-settings-in-v01320).
+
+| Change | Required action |
+|---|---|
+| `api` (and `worker`): `BREEZE_PREVIEW_FEATURES`, `APP_ENCRYPTION_KEYRING`, `SSO_SHARED_CALLBACK_CUTOFF`, `EMAIL_REPLY_TO`, `SMTP_REQUIRE_TLS`, `PORTAL_SSR_RELAY_HOSTS` (default `portal`), `TUNNEL_REWRITE_MAX_BYTES`, `TUNNEL_REWRITE_OVERSIZE`, `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT`, `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE`, `PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE`, `IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY`, `PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY`, `PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY`, `AGENT_LOG_RETENTION_MAX_FOLLOW_UPS`, `DEVICE_VOLUME_USAGE_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_ENFORCE`, `DB_STORAGE_LIMIT_GB`, `REDIS_COMMAND_TIMEOUT_MS` (default `5000`), `SAVED_FILTER_CONVERSION_MODE`, `BACKUP_HYPERV_CHECKPOINT`, `BACKUP_HYPERV_CHECKPOINT_ORG_IDS`, `BREEZE_WISP_EVIDENCE_ENABLED`, `BREEZE_WISP_ASSESSMENT_ACT_ENABLED`, `BREEZE_WISP_ACT_ORG_IDS`. | Nothing, unless you use one. A malformed `SSO_SHARED_CALLBACK_CUTOFF` stops the API at start. Leave the Hyper-V checkpoint and Wisp switches unset; they are not available yet. If you run your own Compose file with a customer portal, set `PORTAL_SSR_RELAY_HOSTS` on the API to the portal's service name, and do not add the portal to `TRUSTED_PROXY_CIDRS`. |
+| `web`: `BREEZE_PREVIEW_FEATURES` and `INTERNAL_API_URL` (default `http://api:3001`). | Add both to a hand-maintained `web` service. Without `BREEZE_PREVIEW_FEATURES`, the web service answers the Cloud Backup and Compare pages with "not found" even when the API previews them. |
+| `redis`: `REDIS_METRICS_PASSWORD` (empty default); when set, Redis creates the read-only `breeze-metrics` user. `docker-compose.monitoring.yml`: the Redis exporter uses that user and no longer mounts the Redis password. New `docker-compose.monitoring.legacy-redis.yml` keeps the old exporter. | Nothing for the core stack. If you run the monitoring overlay, set `REDIS_METRICS_PASSWORD` and recreate `redis` and `redis-exporter`, or add the legacy override. |
+| `coturn`: the TLS listening port follows `TURN_TLS_PORT` (default `5349`). | Nothing. See [TURN Server](/deploy/turn-server/) to serve TURN over TLS on port 443. |
+
+### v0.132.0: commands, agent connections and automations of organizations and partners that are not active
 
 | Change | Required action |
 |---|---|
 | Commands for devices of an organization or partner that is not active are refused when requested, and no command is created. A device counts as active when its organization is `active` or `trial` and its partner is `active`; `offboarding` is not active. Removal of the agent and requests that stop or cancel something already running are still accepted, so sessions and tasks can be closed on the server; an agent does not receive the stop or cancel while it cannot check in or while it is offboarding. An action on one device answers `409` with code `TENANT_INACTIVE`, except a manual file backup run, which is accepted and whose job then fails because the agent cannot be reached. An action on several devices answers with its usual status; where it lists each failed device with a code, the refused device's code is `TENANT_INACTIVE` (vulnerability remediation: skip reason `tenant_inactive`). Script runs list the device as not run with the reason code `tenant_inactive`; the mobile run-script action answers `422` with that reason code. Automation runs record the refusal as that device's failure, and scheduled jobs either skip the device or record its run as failed. Commands created earlier stay recorded: until the organization and partner are active again, an agent that cannot check in receives none of them and an offboarding agent receives only the agent removal; after that, a command that has not expired can be delivered. An agent keeps its live connection only while its organization is `active` or `trial` and its partner is `active`: when either stops being active, the open connection is closed and a new one is refused, and an offboarding agent can still check in to receive the agent removal. Setting a partner to `pending` closes its agents' connections and keeps their credentials and enrollment keys. Automations run only for an organization that is `active` or `trial` under an `active` partner. Scheduled and event-triggered automations of an organization or partner that is not active do not run, and the missed occurrences are not run later. A partner-wide automation acts only on devices of active organizations. **Run now** answers `409` with code `TENANT_INACTIVE`, and a webhook trigger is refused with `403`. A run already in progress stops acting on the devices of an organization or partner that is not active and records them as failed, without a failure notification. No migration, setting or new environment variable. | Nothing. API clients and scripts that act on devices of suspended or offboarding organizations should expect the refusal and run the command again after reactivation. Webhook senders for automations of those organizations should expect the `403`. See [Commands for devices that are not active](/reference/organizations-and-sites/#commands-for-devices-that-are-not-active), [Agent connections of organisations that are not active](/reference/organizations-and-sites/#agent-connections-of-organisations-that-are-not-active) and [Automations of organisations that are not active](/reference/organizations-and-sites/#automations-of-organisations-that-are-not-active). |
 
-### Unreleased — device groups as execution targets judged on referenced groups
+### v0.132.0: device groups as execution targets judged on referenced groups
 
 | Change | Required action |
 |---|---|
 | A device group used as an execution target (scripts, automations, software policies, update rings, the execution-gated policy features, flows) is now also judged on its current rules, on every group its rules reference through **Device Group**, and, for a static group or a dynamic group with no rules, on whether its members were added by hand. A group that fails one of these checks is skipped as a target, audited with a `reason` and a `causeGroupId`, and named in a warning that says what to do. An automation or flow step whose target conditions name a group is checked the same way: when a named group is skipped, no longer exists or belongs to another organization, the run or step runs on no devices, even where the condition excludes the group, and a partner-wide automation whose target conditions name a group runs on no devices. No migration, setting or new audit action. | After upgrading, search the audit log for actions ending in `refused_agent_reported_fields`, and for `device.isolation.policy_group_refused`, and fix the groups they name; also review automations and flow steps whose target conditions name a group, and partner-wide automations with a group condition, as described in [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets). |
 
-### Unreleased — request statement limit mapped
+### v0.132.0: request statement limit mapped
 
 | Change | Required action |
 |---|---|
 | New `api` mapping `DB_REQUEST_STATEMENT_TIMEOUT_MS` (`${VAR:-}`, unset = `60000`) in both Compose files. A database statement in a user-facing API request (web app sessions, API keys, OAuth and MCP connections, partner service principals, the partner API (reads and writes), the client AI, the Office add-ins and the customer portal, including routes and MCP tool calls that open their own database transactions) that runs longer than this is cancelled, and the request is answered `503` with code `DB_STATEMENT_TIMEOUT`. Not affected: device and helper check-ins, background jobs, background work a request queues or defers to run after it (after-commit and after-exit tasks, detached background processing), system-scope transactions a request opens beside its own transaction, and AI chat turn tool calls. A streamed response body and anything else the handler itself starts are part of the request and are limited, and the request's own transaction is limited whatever its scope. | Nothing. If you rely on a request that legitimately runs a single statement for more than 60 s, raise it, or set `0` to turn the limit off. See [Environment Variables](/deploy/environment/). |
 
-### Unreleased — device group saves
+### v0.132.0: device group saves
 
 | Change | Required action |
 |---|---|
 | Device group create and update (`/api/v1/groups`, `PATCH /api/v1/devices/groups/:id`, and the AI assistant's `manage_groups`) share one save path. A save that changes a group's members re-evaluates the groups whose rules reference it in the same request, and answers `409` with code `GROUP_REFERENCE_LIMIT` when more than 50 groups reference it, or `GROUP_REFERENCE_EVALUATION_FAILED` when one of them cannot be evaluated, or `GROUP_SAVE_RETRY` (nothing saved; send the same save again) when another change to the same groups' members ran at the same time; a filter that runs out of time answers `422` (`filter_query_timeout`). Clearing a rule, or changing a dynamic group to static, removes the devices the rule added and keeps pinned and hand-added devices. The assistant's approval shows the whole rule as the filter runs it; the assistant refuses a rule over its size limits, a rule with a condition the approval cannot show as the filter runs it (for example an empty list, a date with a time zone offset, a fraction on a whole-number field, or "is not" on a network address, which the filter checks interface by interface), and a rule on a static group create. When an approved `manage_groups` update runs, it is refused and nothing is written if it sends `filterConditions` (`null` included) for a static group, or leaves `filterConditions` out for a dynamic group that has no rule. No migration, no new environment variable. | MCP clients and scripts that call `manage_groups`: an update of a dynamic group that has no rule must send `filterConditions`: `null` to save it with no rule, or a rule; a name-only update is refused. An update of a static group must leave `filterConditions` out. A dynamic group with no rule that still lists devices a former rule added keeps them until it is saved again; saving it removes them. See [Device groups](/features/device-groups/#saving-a-group). |
 
-### Unreleased — Breeze Assist rollout switches mapped
+### v0.132.0: Breeze Assist rollout switches mapped
 
 | Change | Required action |
 |---|---|
-| New `api` mappings in both Compose files: `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` (`${VAR:-off}`), `ASSIST_IDENTITY_PARTNER_IDS` and `ASSIST_REQUESTS_PARTNER_IDS` (`${VAR:-}`). | Nothing on upgrade: unset keeps every partner at `off`. To roll the feature out, see [Breeze Assist requests and per-person sign-in](#unreleased--breeze-assist-requests-and-per-person-sign-in). A rollout value other than `off`, `canary` or `on`, or a partner list entry that is not a UUID, stops the API at boot. |
+| New `api` mappings in both Compose files: `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` (`${VAR:-off}`), `ASSIST_IDENTITY_PARTNER_IDS` and `ASSIST_REQUESTS_PARTNER_IDS` (`${VAR:-}`). | Nothing on upgrade: unset keeps every partner at `off`. To roll the feature out, see [Breeze Assist requests and per-person sign-in](#v01320-breeze-assist-requests-and-per-person-sign-in). A rollout value other than `off`, `canary` or `on`, or a partner list entry that is not a UUID, stops the API at boot. |
 
 ### v0.131.0 — MCP tool list default, learned networks and groundwork switches mapped
 
@@ -706,7 +717,142 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
-### Unreleased — four retention jobs delete by default
+### v0.132.0: Breeze Assist, disk space over time, device groups, preview features
+
+No new required variable. Several changes delete or reset data on upgrade and cannot be undone, and several permission checks are stricter, so read [Before you upgrade to v0.132.0](#before-you-upgrade-to-v01320) first. The sections after this one give the detail for retention, event triggers, Breeze Assist, Microsoft 365 backup and invite links.
+
+#### Before you upgrade to v0.132.0
+
+- **Upgrade the API and the workers together, and do not run this version beside an older API.** Several changes depend on both sides: DNS policy domain removals, commands the workers send to devices through the API, password-reset emails, partner sign-ups waiting for verification, and the patch scheduler (an older and a newer scheduler running together can create two patch jobs for one scheduled occurrence). Recreate `api`, plus `worker` if you run the [worker split](/deploy/worker-split/), in the same deploy. An unknown `BREEZE_ROLE` (set from `BREEZE_API_ROLE` in Compose) now stops the API and the worker at start; accepted values are `all`, `api` and `worker`.
+- **Four retention jobs now delete by default.** To keep that data, set their flags to `false` before you upgrade. See [four retention jobs delete by default](#v01320-four-retention-jobs-delete-by-default).
+- **Count the patch catalog values that will be reset.** One migration resets shared patch catalog values, one way (see [Patch catalog values reset](#patch-catalog-values-reset) below). It takes roughly 10 seconds per million rows changed. Count them first:
+
+  ```sql
+  BEGIN;
+  SELECT set_config('breeze.scope', 'system', true);
+  SELECT count(*) FROM patches
+   WHERE (source <> 'microsoft' AND release_date IS NOT NULL)
+      OR (source = 'third_party' AND (severity IS DISTINCT FROM 'unknown' OR category IS NOT NULL OR cve_ids IS NOT NULL));
+  COMMIT;
+  ```
+
+- **Hidden features: add their keys before you upgrade if your users rely on them.** Nine features that are not ready for general use are hidden by default from this release (see [Preview features](#preview-features) below). Nothing is deleted, but a hidden feature disappears from the web app and the API at upgrade until its key is in `BREEZE_PREVIEW_FEATURES`.
+- **Single sign-on: register each provider's own callback address** with its identity provider (see [Single sign-on callback addresses](#single-sign-on-callback-addresses) below).
+- **Monitoring overlay only: set `REDIS_METRICS_PASSWORD`.** The core stack needs nothing, and an `.env` without it still starts. If you run `docker-compose.monitoring.yml`, the Redis exporter now reads metrics as a read-only `breeze-metrics` Redis user whose password is `REDIS_METRICS_PASSWORD`. Without it the exporter stops with a message naming the setting, and because its scrape target is then down, the bundled `RedisDown` alert fires after two minutes although Redis is healthy. `guided-setup.sh --upgrade` adds a generated value to an `.env` that has none. By hand, add `REDIS_METRICS_PASSWORD=$(openssl rand -hex 32)` to `.env` and recreate `redis` and `redis-exporter`. The value must not contain whitespace, quotes or backslashes. To keep the old exporter until then, add `-f docker-compose.monitoring.legacy-redis.yml` after `docker-compose.monitoring.yml`. See [Redis exporter credentials](/monitoring/stack/#redis-exporter-credentials).
+- **Microsoft 365 Cloud-to-Cloud backup with your own app** needs a delegated Graph permission and a Web redirect URI; see [Microsoft 365 backup sign-in confirms an administrator](#v01320-microsoft-365-backup-sign-in-confirms-an-administrator) and [Cloud-to-Cloud Backup (M365)](/deploy/environment/#cloud-to-cloud-backup-m365).
+- **MCP connections are approved in the browser that started them,** and the consent page's API calls must reach exactly the `OAUTH_ISSUER` host. The default single-hostname setup meets this. A deployment whose web app calls the API on a second hostname gets `403` on every approval until the hosts match. See the deployment requirement under [OAuth 2.1](/features/mcp-server/#oauth-21).
+- **Upgrade scripts that run the strict preflight:** `upgrade-preflight.cjs --strict` exits `1` on this upgrade, because SAML provider records can no longer be created (removal `sso-provider-saml-type`). Without `--strict` it exits `0`. See [Check what an upgrade retires](#check-what-an-upgrade-retires).
+
+#### Upgrade order for v0.132.0
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. Run the patch catalog count above.
+2. Set the flags you need in `.env`: the retention `_ENFORCE` flags you want to keep at `false`, `BREEZE_PREVIEW_FEATURES` for hidden features your users rely on, and `REDIS_METRICS_PASSWORD` if you run the monitoring overlay.
+3. End long-running and idle-in-transaction database sessions. Thirteen migrations build indexes with `CREATE INDEX CONCURRENTLY`, and each waits for every open transaction on its table.
+4. Upgrade the server. On a digest-pinned install (`BREEZE_API_IMAGE_REF` ends in `@sha256:…`), fetch the current `guided-setup.sh` from `main` and run `bash guided-setup.sh --upgrade 0.132.0`. On a tag-form install, set `BREEZE_VERSION=0.132.0`, then pull and recreate `api`, `web`, `portal` and, if you run it, `worker` together.
+5. `--upgrade` does not change your `docker-compose.yml`. Take the v0.132.0 Compose files, or add the new mappings yourself (see [Compose file changes](#v01320-new-optional-settings-mapped)). The `web` service now needs `BREEZE_PREVIEW_FEATURES` too.
+6. Watch the API start log for `[auto-migrate] Applied 87 migration(s)` (from v0.131.0) and let the index builds finish.
+7. Register each single sign-on provider's own callback address with its identity provider.
+8. Update agents and Breeze Assist in stages.
+</Steps>
+
+#### Patch catalog values reset
+
+Each customer now sees and acts on what its own devices reported (see [What a device's report changes](/features/patch-management/#what-a-devices-report-changes)). The migration `2027-02-14-150000-patch-catalog-shared-reported-values-reset.sql` resets the shared values earlier reports left on the catalog:
+
+- Release dates are cleared on every patch that is not from Windows Update. Those patches start their deferral window from when each device first reported them.
+- Third-party patches that are not in Breeze's curated catalog lose the severity, category and CVE identifiers recorded on the shared entry; each device's own report is used instead.
+- Third-party patches in the curated catalog go back to the catalog's default severity and category, with CVE identifiers cleared. CVE identifiers and a raised severity come back after the daily enrichment run, only for catalog entries with an OSV ecosystem and a last tested version.
+
+The earlier values are not kept anywhere, and rolling back does not bring them back. The migration logs each count as a `WARNING`. Until a device scans again, a pending third-party update it has not reported since the upgrade may have no category, so category rules and the update ring's third-party auto-approval do not apply to it yet; its **Patches** tab shows it as pending approval, waiting for the device.
+
+#### Preview features
+
+Nine features are hidden by default, with these keys:
+
+| Feature | Key |
+|---|---|
+| Cloud Backup | `c2c_backup` |
+| Backup encryption-key list | `backup_client_encryption` |
+| Restoring a Hyper-V snapshot as a new VM | `backup_vm_restore_new` |
+| Instant boot | `backup_instant_boot` |
+| Devices → Compare | `device_compare` |
+| "Collect HP warranty from the device" on configuration policies | `hp_warranty_collection` |
+| Display picker in the remote desktop viewer | `remote_multi_monitor` |
+| Recording link in remote session history | `session_recording` |
+| Circuits card and the WAN role of a topology interface | `asset_circuits` |
+
+To keep one available on your server, add its key to `BREEZE_PREVIEW_FEATURES` (comma-separated) in `.env` and recreate the containers (`docker compose up -d api web`, adding `worker` if you run the worker split; `docker compose restart` keeps the old environment). The API, the worker and the web service all read it: a web service that does not receive it keeps the Cloud Backup and Compare pages "not found" even when the API previews them. The setting is unsupported, for testing; it lifts only the hidden state, and permissions, MFA and each feature's other switches still apply. Saved Cloud Backup schedules start no syncs while Cloud Backup is hidden, and the AI tools for hidden features are not offered. A platform administrator can also switch a preview on for one partner under **Administration → Preview features**. See [Beta and preview features](/deploy/beta-and-preview-features/).
+
+#### Single sign-on callback addresses
+
+Each OIDC provider now has its own callback address, `<public base URL>/api/v1/sso/callback/<provider id>`, shown in the provider's settings. New sign-ins use it, so register it with each identity provider. Existing providers keep working on the shared `/api/v1/sso/callback` address until they are switched. Set `SSO_SHARED_CALLBACK_CUTOFF` to a date (`YYYY-MM-DD`, read as 00:00 UTC, or an ISO date and time with an offset) after which the shared address refuses providers still on it. Unset, there is no cutoff. **A malformed value stops the API at start.** See [Redirect URIs](/reference/sso/#redirect-uris).
+
+#### Webhook deliveries queued at upgrade
+
+Each webhook delivery now records the version of the webhook it was made for, and an edit to the webhook stops its pending retries. A migration decides each delivery recorded before this release that is still waiting to be sent: if the webhook was edited after the delivery was recorded (any edit, a rename included), the delivery is closed as `failed` with `superseded_by_edit:` and is not sent; otherwise it is sent as before. Both counts are logged as a `WARNING`. An edit made up to one second before a delivery was recorded also counts as after it. A manual retry sends a closed delivery with the current configuration. On the first start after upgrading from a release that still used the Redis webhook queue, entries in its old dead-letter list are dropped. See [Retry Logic](/features/webhooks/#retry-logic).
+
+#### Permission and behaviour changes in v0.132.0
+
+Administrators and API clients will meet these:
+
+- **Second factor for recovery material.** Revealing a disk-encryption recovery key, using a bare-metal recovery token, and creating or reissuing recovery codes need a second factor proven at sign-in or confirmed again, also where MFA is not required. Without one the request answers `403` with `MFA_FACTOR_ENROLLMENT_REQUIRED` or `MFA_STEP_UP_REQUIRED`. See [Disk Encryption & Recovery Keys](/features/security/#disk-encryption--recovery-keys).
+- **Jobs that run scripts or commands.** Saving or turning on a Job with a **Run script** or **Execute command** action needs `scripts:execute` and access to each script named; so does **Move back to the job** after a switch to Flows. See [Automations](/features/automations/#who-can-save-a-job-that-runs-a-script-or-a-command).
+- **Configuration policies** that run scripts or commands, deploy software or carry Privileged Access settings need the matching permissions to save, assign or activate. The built-in **Org Technician** role no longer changes Privileged Access settings. See [Configuration Policies](/features/configuration-policies/).
+- **Queued patch installs** are cancelled when the person who asked for them can no longer run them on that device. See [Patch Management](/features/patch-management/#when-the-requester-loses-access).
+- **Organizations and partners that are not active** (suspended, offboarding, churned): **Run now**, webhook triggers and device commands are refused, and scheduled and event-triggered runs are skipped. See [Organisation Status](/reference/organizations-and-sites/#organisation-status).
+- **Member management that affects the whole account** (MFA reset, removal, role change, resent invite, access-review revocation) is refused with "Contact support to make this change" in the cases described in [Changes that affect the whole account](/reference/users-and-roles/#changes-that-affect-the-whole-account).
+- **Enrollment keys** cannot be created or rotated in the organizations Breeze manages. See [Enrollment Keys](/agents/enrollment-keys/#organizations-breeze-manages).
+- **Remote access consent:** when the consent prompt is not answered, or nobody is signed in, a session is now blocked by default. Existing policies keep the value they stored. See [Session Consent & End-User Notification](/features/remote-access/#session-consent--end-user-notification).
+- **Patch catalog visibility:** organization and partner users see only the patches their own devices reported, and a vendor name for an app outside the curated catalog appears only once their own devices have reported it.
+- **An agent's own role report** no longer moves a device into or out of the Server role. Set that role on the device in the console.
+- **Shortening audit log retention** at partner or platform level takes effect after 7 days, and the partner's administrators are notified.
+- **Report contact recipients** need `reports:export` and a session verified with MFA. Reading partner payment settings needs `invoices:read` or `billing:manage`.
+- **Scheduled security scans** are created on their schedule again: the first scheduled pass after the upgrade can start a scan on every eligible device at once, within the existing running caps.
+- **Six groups of API endpoints are deprecated** and send `Deprecation` and `Sunset` headers; nothing is removed in this release. **Administration → System → Deprecations** lists each with its replacement.
+
+#### New optional settings in v0.132.0
+
+None is required. Each is mapped in both shipped Compose files.
+
+| Variable | What it does |
+|---|---|
+| `BREEZE_PREVIEW_FEATURES` | Comma-separated keys of hidden features to keep available on this server. Read by the API, the worker and the web service. |
+| `REDIS_METRICS_PASSWORD` | Password of the read-only Redis metrics user. Needed only by the monitoring overlay's exporter. |
+| `SSO_SHARED_CALLBACK_CUTOFF` | Date after which the shared single sign-on callback address refuses providers still on it. Unset: no cutoff. A malformed value stops the API. |
+| `APP_ENCRYPTION_KEYRING` | Earlier application encryption keys, by key ID, so data sealed before a key rotation can still be read. Add the current key here before you rotate it. |
+| `EMAIL_REPLY_TO` | Reply-To on platform emails that set none, so replies reach a mailbox. |
+| `SMTP_REQUIRE_TLS` | With `true` and `SMTP_SECURE=false`, mail is sent only after a successful STARTTLS upgrade. Default `false`. |
+| `PORTAL_SSR_RELAY_HOSTS` | The portal host whose server-side calls may name the visitor's address, so portal pages are rate-limited per visitor. The Compose files default it to `portal`. See [TLS & Reverse Proxy](/deploy/tls/). |
+| `TUNNEL_REWRITE_MAX_BYTES`, `TUNNEL_REWRITE_OVERSIZE` | Largest device page the Network Proxy rewrites (default 2 MiB), and whether a larger one is passed through unrewritten (default) or refused. |
+| `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT`, `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE`, `PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE` | Limits on public installer and agent downloads per API process and per address, and the slowest rate a download may run at. |
+| `IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY` | Daily cap on new IP history rows per device (default 2000). |
+| `PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY`, `PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY` | Daily caps on peripheral events per device. |
+| `AGENT_LOG_RETENTION_MAX_FOLLOW_UPS` | How many follow-up runs agent log retention may queue to catch up (default 23). |
+| `DEVICE_VOLUME_USAGE_RETENTION_DAYS` | Days of [disk space history](/features/disk-space-over-time/) to keep (default 1095). |
+| `PRINTER_READINGS_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_ENFORCE` | Retention for [printer supplies](/features/printer-supplies/) readings; report-only until enforced. |
+| `DB_STORAGE_LIMIT_GB` | The database's storage limit, for the database storage alerts. |
+| `REDIS_COMMAND_TIMEOUT_MS` | Timeout per command on the API's shared Redis client (default 5000). |
+| `SAVED_FILTER_CONVERSION_MODE` | Job that turns saved device filters into device groups: `report` (default) only logs. |
+
+`ASSIST_IDENTITY_ROLLOUT`, `ASSIST_REQUESTS_ROLLOUT` and their partner lists are described in [Breeze Assist requests and per-person sign-in](#v01320-breeze-assist-requests-and-per-person-sign-in). `BACKUP_HYPERV_CHECKPOINT`, `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` and the Wisp switches are not available yet: leave them unset. Full descriptions are in [Environment Variables](/deploy/environment/).
+
+#### Migrations in v0.132.0
+
+87 idempotent migrations apply on boot when upgrading from v0.131.0. No shipped migration was modified, renamed or removed.
+
+- **Thirteen concurrent index builds**, among them on `devices`, `device_patches`, `ticket_comments`, `ticket_attachments` and `discovered_assets`. They do not block writes, but each waits for every open transaction on its table, and API start waits with them.
+- **Rows written:** the patch catalog reset above; queued webhook deliveries closed or kept as described above; and a few smaller backfills (ticket links, approval requests, invoice refunds, AI fix watches of moved devices). The remote access consent change alters only a column default and writes no rows.
+
+#### Rolling back from v0.132.0
+
+The v0.131.0 images boot and serve against a database upgraded to v0.132.0. Stop the v0.132.0 containers first: do not run the two versions side by side. Rolling the images back does not undo what the upgrade changed in the data: the patch catalog reset, the deliveries the webhook migration closed and the rows the retention jobs deleted stay as they are. Invites and reset links issued by v0.132.0 show as invalid on v0.131.0 and work again after you return.
+
+#### Known gaps in v0.132.0
+
+Some changes were not verified on real devices or vendor accounts before this release. See Known gaps in the v0.132.0 release notes on GitHub, which also list every change.
+
+### v0.132.0: four retention jobs delete by default
 
 **This release deletes data on upgrade, and deletion cannot be undone.** Four operational-telemetry retention jobs that shipped report-only now delete by default. Their `_ENFORCE` variables are already mapped in the Compose files since v0.130.0; unset or empty now means **enforce**.
 
@@ -721,25 +867,25 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 - Any value other than `true`/`1`/`false`/`0` logs a warning and runs report-only. While a variable is unset, the API logs a `RETENTION_ENFORCE_DEFAULTS` warning at boot naming it.
 - Each run deletes in capped batches, so a large backlog drains over several runs. The windows are unchanged and still set by each job's `_DAYS` variable. Every other retention job stays report-only. See [Environment Variables](/deploy/environment/#report-only-retention-jobs).
 
-### Unreleased — event-triggered automations run only for devices in their target
+### v0.132.0: event-triggered automations run only for devices in their target
 
 An event-triggered automation runs only for a device that is in its device target, as a scheduled run of the same automation would resolve it. An event from a device outside the target creates no run and logs `event_device_outside_automation_target`; a group target that cannot be resolved (a deleted, foreign or refused group) creates no run for any device and logs `event_automation_target_unresolvable`. A skipped target is recorded in the audit log at most once per target, cause and action every 6 hours per API process, for every kind of run; this now includes a skipped inline filter target (`deployment_target.filter_refused_agent_reported_fields`), which used to be recorded on every resolution. No migration, setting or new audit action.
 
 - **After upgrading, review event-triggered automations that have a target**, including policy workflows you added a target to: an event from a device outside the target does not start a run. To run for every device that raises the event, set the target to **All Devices**. See [Event triggers and device targeting](/features/automations/#event-triggers-and-device-targeting).
 
-### Unreleased — Breeze Assist requests and per-person sign-in
+### v0.132.0: Breeze Assist requests and per-person sign-in
 
 Breeze Assist becomes the app a person uses to reach your team: a Home screen, a **This computer** tab, your support contact, your tray icon and links, and, once you roll them out, requests that become tickets and per-person sign-in. What the person sees is on [Your IT team's app](/features/breeze-assist-for-end-users/); what you set is on [Breeze Assist](/agents/helper/#assist-policy-settings).
 
 **Nothing changes for requests or sign-in until you turn them on.** Both rollout switches default to `off`. The new Assist window, the policy settings, the support contact and the tray icon arrive with this release's agent and Assist without a switch.
 
-#### Action on upgrade
+#### Breeze Assist: action on upgrade
 
 - **Migrations run automatically** when the API starts. They add the request and credential tables, a new `assist` ticket source, and two columns built with concurrent indexes on `ticket_comments` and `ticket_attachments`; end long-running and idle-in-transaction database sessions first so the index builds can finish.
 - **Integrations that read ticket `source`** (the Partner API, webhooks, routing rules) should accept the new value `assist`.
 - **Set your support phone and email** under **Settings → Partner → Company** if you want devices to show something other than your company phone and email.
 
-#### Rollout order
+#### Breeze Assist: rollout order
 
 After the server is on this release, roll out per partner, starting with your own, and identity before requests:
 
@@ -750,7 +896,7 @@ After the server is on this release, roll out per partner, starting with your ow
 4. **Widen** by adding partners to the lists, then by setting each switch to `on`, one at a time.
 </Steps>
 
-#### Behaviour changes
+#### Breeze Assist: behaviour changes
 
 - **Each person's past conversations list starts when their computer starts using per-person sign-in.** From then on, people who share a computer each see only their own conversations and requests.
 - **The tray menu** gains **Send a request**, **My requests** while the person has open requests, **This computer** and up to eight custom links, and the tooltip reads "*app name* Support". There is still no **Exit**.
@@ -758,17 +904,19 @@ After the server is on this release, roll out per partner, starting with your ow
 
 See [Environment Variables](/deploy/environment/#breeze-assist-rollout) for the switches.
 
-### Unreleased — Microsoft 365 backup sign-in confirms an administrator
+### v0.132.0: Microsoft 365 backup sign-in confirms an administrator
 
 | Change | Required action |
 |---|---|
 | Connecting a tenant for Cloud-to-Cloud backup (platform app) now links the tenant only when the person who completes the sign-in step is a Global Administrator or Privileged Role Administrator of that tenant. The sign-in requests `openid profile Directory.Read.All`; Breeze reads the role from the ID token's `wids` claim, or from Microsoft Graph when the token carries none. Otherwise nothing is linked and `c2c.connection.tenant_verification_failed` is recorded. Existing connections are not affected. No migration, no new environment variable. | Self-hosters using `C2C_M365_CLIENT_ID`: add the **delegated** Microsoft Graph permission `Directory.Read.All` to the app registration (do not grant tenant-wide admin consent for it). See [Cloud-to-Cloud Backup (M365)](/deploy/environment/#cloud-to-cloud-backup-m365). |
 
-### Unreleased — staff invites and password-reset links across versions
+### v0.132.0: staff invites and password-reset links across versions
 
-- **Upgrade every API instance in the same deploy.** If you run more than one API instance, an instance still on the previous release cannot open staff invites or password-reset links that this release issued.
-- **Password-reset links issued before the upgrade stop working** once the new API starts. The person requests a new link.
-- **Rolling back past this release** makes every outstanding staff invite unusable: opening or accepting one fails until you upgrade again, and the same invite then works. Outstanding password-reset links stop working after a rollback; the person requests a new one.
+- **Upgrade `api` and `worker` in the same deploy.** An API or worker still on the previous release cannot open staff invites or password-reset links that this release issued, and a reset email sent by an older worker during the upgrade is refused by the new API (the person requests another).
+- **Password-reset links issued before the upgrade stop working** once the new API starts. They last an hour anyway; the person requests a new link.
+- **Staff and portal invites stored before the upgrade are carried over once, when the new API first starts**, and keep working for the rest of their seven days. Within an hour of first start, an invite that could not be carried over stops working: resend it. A customer portal self-registration link from before the upgrade stops working (they last 30 minutes), and so does the email verification link of a partner sign-up that was waiting for verification (they last an hour): the person starts again.
+- **Changing `APP_ENCRYPTION_KEY` later.** Reset links and invites are now sealed with the application encryption key. Before you rotate it, add the current key to `APP_ENCRYPTION_KEYRING` (a JSON object of earlier key ID to key), or outstanding links stop working at the change. See [Secrets](/security/secrets/) and [Environment Variables](/deploy/environment/).
+- **Rolling back past this release** makes the invites and reset links this release issued, including invites carried over at first start, show as invalid or expired. They are not used up: the same links work again once you return to this release while they are still valid.
 
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 
