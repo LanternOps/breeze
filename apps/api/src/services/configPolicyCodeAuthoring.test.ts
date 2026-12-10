@@ -32,6 +32,7 @@ import {
 } from '../db/schema';
 import type { SQL } from 'drizzle-orm';
 import {
+  assertAutomationScriptAuthority,
   assertCodeHandoffAllowed,
   assertConfigPolicyCodeAuthoringAllowed,
   assertConfigPolicyCodeInEffectAllowed,
@@ -254,6 +255,60 @@ describe('software deployment actions need what a standalone deployment needs', 
       .rejects.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
     await expect(assertConfigPolicyCodeAuthoringAllowed(noScripts, 'automation', both, { ...full, scriptsExecute: true }))
       .resolves.toBeUndefined();
+  });
+});
+
+// A legacy automation's script and command actions run as its creator, and an
+// edit keeps the creator, so each save is judged on the saving user's own
+// authority, on the actions the save keeps.
+describe('assertAutomationScriptAuthority', () => {
+  const OWN = 'a0000000-0000-4000-8000-000000000001';
+  const OTHER = 'a0000000-0000-4000-8000-000000000006';
+  const table = scriptsTable([
+    { id: OWN, orgId: ORG_A, isSystem: false },
+    { id: OTHER, orgId: '22222222-2222-4222-8222-222222222222', isSystem: false },
+  ]);
+  const noScripts = { select: () => { throw new Error('no script lookup expected'); } } as any;
+  const command = { type: 'execute_command', command: 'whoami' };
+  const without = { scriptsExecute: false, canAccessOrg: (orgId: string) => orgId === ORG_A };
+  const holder = { ...without, scriptsExecute: true };
+
+  it('refuses a script or a command without scripts:execute, with a message about automations', async () => {
+    for (const action of [command, { type: 'run_script', scriptId: OWN }]) {
+      await expect(assertAutomationScriptAuthority(table, () => without, { actions: [action], turnsOffOnly: false }))
+        .rejects.toMatchObject({
+          code: 'SCRIPTS_EXECUTE_REQUIRED',
+          status: 403,
+          message: 'Running a script or a command from an automation requires the scripts:execute permission.',
+        });
+    }
+  });
+
+  it('refuses a script outside the writer\'s access even with scripts:execute', async () => {
+    await expect(assertAutomationScriptAuthority(table, () => holder, { actions: [{ type: 'run_script', scriptId: OTHER }], turnsOffOnly: false }))
+      .rejects.toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE', status: 400 });
+  });
+
+  it('accepts scripts:execute with access to every script named', async () => {
+    await expect(assertAutomationScriptAuthority(table, () => holder, { actions: [command, { type: 'run_script', scriptId: OWN }], turnsOffOnly: false }))
+      .resolves.toBeUndefined();
+  });
+
+  it('asks for no authority when the save only turns it off, or keeps no script or command', async () => {
+    const resolve = vi.fn(() => without);
+    await expect(assertAutomationScriptAuthority(noScripts, resolve, { actions: [command], turnsOffOnly: true })).resolves.toBeUndefined();
+    await expect(assertAutomationScriptAuthority(noScripts, resolve, { actions: [{ type: 'deploy_software', catalogId: 'c' }], turnsOffOnly: false }))
+      .resolves.toBeUndefined();
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('tells an AI agent or flow run that a signed-in user is needed', async () => {
+    const authority = await codeAuthorityForToolCaller(auth({ principal: { kind: 'ai_agent', agentId: 'a', runId: 'r' } }));
+    await expect(assertAutomationScriptAuthority(noScripts, () => authority, { actions: [command], turnsOffOnly: false }))
+      .rejects.toMatchObject({
+        code: 'SCRIPTS_EXECUTE_REQUIRED',
+        message: 'This action needs a signed-in user. An AI agent or flow run cannot do it.',
+      });
   });
 });
 

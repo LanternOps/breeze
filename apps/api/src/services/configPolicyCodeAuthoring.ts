@@ -259,16 +259,52 @@ export async function assertAutomationSoftwareDeployAuthority(
   );
 }
 
+export const AUTOMATION_SCRIPTS_EXECUTE_REQUIRED_MESSAGE =
+  'Running a script or a command from an automation requires the scripts:execute permission.';
+
+/**
+ * A legacy automation (`automations` table) runs its `run_script` and
+ * `execute_command` actions as the automation's creator, and an edit keeps the
+ * creator. Saving one whose kept actions run a script or a command, or turning
+ * one on, therefore needs the caller's own `scripts:execute` and access to
+ * every script named, the rule configuration-policy automation links follow.
+ * Turning one off (or deleting it) starts nothing, so it needs nothing more.
+ * Called beside {@link assertAutomationSoftwareDeployAuthority} by the REST
+ * create and update routes (including their row-locked re-check) and the
+ * AI/MCP `manage_automations` enable and disable. Named scripts are read
+ * through `executor`, under the caller's database context.
+ */
+export async function assertAutomationScriptAuthority(
+  executor: DbExecutor,
+  resolveAuthority: () => ConfigPolicyCodeAuthority | null | undefined | Promise<ConfigPolicyCodeAuthority | null | undefined>,
+  change: { actions: unknown; turnsOffOnly: boolean },
+): Promise<void> {
+  if (change.turnsOffOnly) return;
+  const refs = codeRunningReferences('automation', { items: [{ actions: change.actions }] });
+  if (!refs.runsCode) return;
+  // Resolved only when it decides: most automations run no script.
+  const authority = await resolveAuthority();
+  await assertCodeReferencesAllowed(
+    executor,
+    { ...refs, deploysSoftware: false },
+    authority,
+    authority?.automationRun ? SIGNED_IN_USER_REQUIRED_MESSAGE : AUTOMATION_SCRIPTS_EXECUTE_REQUIRED_MESSAGE,
+  );
+}
+
 async function assertCodeReferencesAllowed(
   executor: DbExecutor,
   { runsCode, deploysSoftware, scriptIds }: CodeRunningReferences,
   authority: ConfigPolicyCodeAuthority | null | undefined,
+  scriptsExecuteMessage?: string,
 ): Promise<void> {
   // Message only: the code and status stay those of the permission missing.
   const message = authority?.automationRun ? SIGNED_IN_USER_REQUIRED_MESSAGE : undefined;
   if (deploysSoftware) assertSoftwareDeployAuthority(authority, message);
   if (!runsCode) return;
-  if (!authority?.scriptsExecute) throw new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED', message);
+  if (!authority?.scriptsExecute) {
+    throw new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED', scriptsExecuteMessage ?? message);
+  }
   if (scriptIds.length === 0) return;
 
   const rows = await executor

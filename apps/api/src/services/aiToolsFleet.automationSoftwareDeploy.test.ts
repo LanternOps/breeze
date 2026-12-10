@@ -39,6 +39,7 @@ vi.mock('../middleware/auth', async (importOriginal) => ({
 }));
 
 import { db } from '../db';
+import { scripts as scriptsTable } from '../db/schema';
 import { registerFleetTools } from './aiToolsFleet';
 import { getUserPermissions } from './permissions';
 import type { AiTool } from './aiTools';
@@ -130,6 +131,60 @@ describe('manage_automations turning on an automation that installs software', (
   it('disables an automation that installs software without devices:execute', async () => {
     vi.mocked(getUserPermissions).mockResolvedValue(permissions([automationsWrite]));
     const set = stored([install], true);
+    const result = JSON.parse(await handler()({ action: 'disable', automationId: AUTOMATION_ID }, makeAuth()));
+    expect(result).toMatchObject({ success: true });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+  });
+});
+
+// A script or command action runs as the automation's creator too, so turning
+// one on needs what saving one through the web or the API needs: the caller's
+// own scripts:execute and access to every script named.
+describe('manage_automations turning on an automation that runs a script or a command', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const scriptId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const runScript = { type: 'run_script', scriptId, runAs: 'system' };
+  const command = { type: 'execute_command', command: 'whoami' };
+  const scriptsExecute = { resource: 'scripts', action: 'execute' };
+
+  // The automation row for the tool's own read; the named script for the gate's.
+  function storedWithScript(actions: unknown[], enabled: boolean) {
+    const set = stored(actions, enabled);
+    const automationChain = (mockDb.select as unknown as () => { from: (table: unknown) => unknown })();
+    mockDb.select.mockReturnValue({
+      from: (table: unknown) => table === scriptsTable
+        ? { where: () => ({ limit: () => Promise.resolve([{ id: scriptId, orgId: 'org-1', isSystem: false }]) }) }
+        : automationChain.from(table),
+    });
+    return set;
+  }
+
+  it.each([
+    ['a script', runScript],
+    ['a command', command],
+  ])('refuses enable of an automation that runs %s without scripts:execute, before any write', async (_label, action) => {
+    vi.mocked(getUserPermissions).mockResolvedValue(permissions([automationsWrite]));
+    const set = storedWithScript([action], false);
+    const result = JSON.parse(await handler()({ action: 'enable', automationId: AUTOMATION_ID }, makeAuth()));
+    expect(result).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a script', runScript],
+    ['a command', command],
+  ])('enables an automation that runs %s for a caller who holds scripts:execute', async (_label, action) => {
+    vi.mocked(getUserPermissions).mockResolvedValue(permissions([automationsWrite, scriptsExecute]));
+    const set = storedWithScript([action], false);
+    const result = JSON.parse(await handler()({ action: 'enable', automationId: AUTOMATION_ID }, makeAuth()));
+    expect(result).toMatchObject({ success: true });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
+  });
+
+  it('disables an automation that runs a script and a command without scripts:execute', async () => {
+    vi.mocked(getUserPermissions).mockResolvedValue(permissions([automationsWrite]));
+    const set = storedWithScript([runScript, command], true);
     const result = JSON.parse(await handler()({ action: 'disable', automationId: AUTOMATION_ID }, makeAuth()));
     expect(result).toMatchObject({ success: true });
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));

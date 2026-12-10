@@ -30,6 +30,7 @@ import { getTrustedClientIp } from '../services/clientIp';
 import { verifyBreezeHmacSignature, type BreezeHmacFailure } from '../services/webhookSignature';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import {
+  assertAutomationScriptAuthority,
   assertAutomationSoftwareDeployAuthority,
   codeAuthorityFor,
   ConfigPolicyCodeAuthoringError,
@@ -802,12 +803,22 @@ function elevatedActionRefused(c: Context) {
 // needs nothing, and so does a save that only turns it off. The rule is
 // shared with the AI/MCP manage_automations tool
 // (assertAutomationSoftwareDeployAuthority).
-async function softwareDeployRefusal(c: Context, actions: unknown, turnsOffOnly = false): Promise<Response | null> {
+//
+// Script and command actions run under the creator too, and an edit keeps the
+// creator, so the same save is judged for them on the same terms: the saving
+// user's own scripts:execute and access to every script named
+// (assertAutomationScriptAuthority). Named scripts are read through
+// `executor`, the save's transaction when the row is locked.
+async function softwareDeployRefusal(
+  c: Context,
+  actions: unknown,
+  turnsOffOnly = false,
+  executor: Parameters<typeof assertAutomationScriptAuthority>[0] = db,
+): Promise<Response | null> {
+  const authority = () => codeAuthorityFor(c.get('auth'), c.get('permissions') as UserPermissions | undefined);
   try {
-    await assertAutomationSoftwareDeployAuthority(
-      () => codeAuthorityFor(c.get('auth'), c.get('permissions') as UserPermissions | undefined),
-      { actions, turnsOffOnly },
-    );
+    await assertAutomationSoftwareDeployAuthority(authority, { actions, turnsOffOnly });
+    await assertAutomationScriptAuthority(executor, authority, { actions, turnsOffOnly });
     return null;
   } catch (error) {
     if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
@@ -1722,7 +1733,7 @@ async function handleUpdateAutomation(c: Context) {
       if (data.actions === undefined) {
         const lockedActions = normalizeAutomationActions(row.actions);
         if (JSON.stringify(lockedActions) !== JSON.stringify(effectiveActions)) {
-          const lockedDeployRefusal = await softwareDeployRefusal(c, lockedActions, turnsOffOnly);
+          const lockedDeployRefusal = await softwareDeployRefusal(c, lockedActions, turnsOffOnly, tx);
           if (lockedDeployRefusal) throw new AutomationSaveRefused(lockedDeployRefusal);
           finalResolved = await resolveAutomationReferencesForOwner(
             tx,

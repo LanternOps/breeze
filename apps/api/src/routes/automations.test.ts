@@ -296,12 +296,29 @@ import { claimOccurrence, currentConversionForAutomation } from '../services/flo
 vi.mock('../services/flows/conversion/legacyWebhookForward', () => ({ forwardLegacyWebhook: vi.fn(async () => null) }));
 import { forwardLegacyWebhook } from '../services/flows/conversion/legacyWebhookForward';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { scripts as scriptsTable } from '../db/schema';
 import { resolveAutomationWebhookOwnerContext } from '../services/automationWebhookContext';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import { getRedis } from '../services/redis';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
 import { checkAutomationTargetsWithinSiteScope, createAutomationRunRecord } from '../services/automationRuntime';
+
+// Saving a script or command action needs the saver's scripts:execute and
+// reads every script it names (assertAutomationScriptAuthority). Fixtures that
+// save one as a detail of what they test grant the permission and answer the
+// script read with these.
+const SCRIPTS_EXECUTE = { resource: 'scripts', action: 'execute' };
+function holdingScriptsExecute(perms: Record<string, unknown> = {}) {
+  return { ...perms, permissions: [...((perms.permissions as unknown[] | undefined) ?? []), SCRIPTS_EXECUTE] };
+}
+function scriptLookupOnce(scriptIds: string[], orgId = 'org-123') {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+      limit: vi.fn().mockResolvedValue(scriptIds.map((id) => ({ id, orgId, isSystem: false }))),
+    }) }),
+  } as any);
+}
 
 describe('automations routes', () => {
   let app: Hono;
@@ -832,6 +849,8 @@ describe('automations routes', () => {
   });
 
   it('should create an automation with trigger configuration', async () => {
+    mockState.permissions = holdingScriptsExecute();
+    scriptLookupOnce(['script-1']);
     vi.mocked(db.insert).mockReturnValue({
       values: vi.fn().mockReturnValue({
         returning: vi.fn().mockResolvedValue([{
@@ -892,6 +911,8 @@ describe('automations routes', () => {
       'POST /automations creates a Job (FLOWS_ENABLED %s)', async (_label, value) => {
         if (value === undefined) vi.stubEnv('FLOWS_ENABLED', undefined as unknown as string);
         else vi.stubEnv('FLOWS_ENABLED', value);
+        mockState.permissions = holdingScriptsExecute();
+        scriptLookupOnce(['script-1']);
         mockInsert();
         const res = await post();
         expect(res.status).toBe(201);
@@ -1134,18 +1155,246 @@ describe('automations routes', () => {
     });
   });
 
+  // A script or command action runs under the automation's creator, and an
+  // edit keeps the creator. Saving an automation whose kept actions run a
+  // script or a command therefore needs the saving user's own scripts:execute
+  // and access to every script named, the rule configuration-policy
+  // automations already follow (services/configPolicyCodeAuthoring.ts),
+  // judged on what the save keeps, with the software-install rule's shape.
+  describe('script and command actions need the author\'s scripts:execute', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const ownScriptId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const foreignScriptId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const runScript = { type: 'run_script', scriptId: ownScriptId, runAs: 'system' };
+    const foreignScript = { type: 'run_script', scriptId: foreignScriptId, runAs: 'system' };
+    const command = { type: 'execute_command', command: 'whoami' };
+    const notify = { type: 'send_notification', notificationChannelId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' };
+    const scriptRows = [
+      { id: ownScriptId, orgId: 'org-123', isSystem: false },
+      { id: foreignScriptId, orgId: 'org-999', isSystem: false },
+    ];
+    const withoutExecute = {
+      permissions: [{ resource: 'automations', action: 'write' }, { resource: 'scripts', action: 'read' }],
+      partnerId: null, orgId: 'org-123', roleId: 'role-1', scope: 'organization',
+    };
+    const withExecute = {
+      ...withoutExecute,
+      permissions: [...withoutExecute.permissions, { resource: 'scripts', action: 'execute' }],
+    };
+
+    // The automation row for the route's own reads; the scripts the gate
+    // looks up, by the ids it asks for.
+    function selects(row: Record<string, unknown> | null) {
+      vi.mocked(db.select).mockImplementation((() => ({
+        from: vi.fn((table: unknown) => ({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue(
+              table === scriptsTable ? scriptRows : row ? [row] : [],
+            ),
+          }),
+        })),
+      })) as any);
+    }
+
+    function stored(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
+      selects(row);
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    // The actions stored when the save's UPDATE takes the row lock.
+    function storedNowAfterUpdate(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates, actions }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    function create(actions: unknown[]) {
+      selects(null);
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id, name: 'New', orgId: 'org-123', trigger: { type: 'manual' }, enabled: true, actions }]),
+        }),
+      } as any);
+      return app.request('/automations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'New', trigger: { type: 'manual' }, actions }),
+      });
+    }
+
+    function edit(method: string, body: unknown) {
+      return app.request(`/automations/${id}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+    }
+
+    it.each([
+      ['a script', runScript],
+      ['a command', command],
+    ])('refuses creating an automation that runs %s without scripts:execute, before any write', async (_label, action) => {
+      mockState.permissions = withoutExecute;
+      const res = await create([action]);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a script', runScript],
+      ['a command', command],
+    ])('creates an automation that runs %s for an author who holds scripts:execute', async (_label, action) => {
+      mockState.permissions = withExecute;
+      const res = await create([action]);
+      expect(res.status).toBe(201);
+      expect(db.transaction).toHaveBeenCalled();
+    });
+
+    it('refuses creating an automation that names a script outside the author\'s access', async () => {
+      mockState.permissions = withExecute;
+      const res = await create([foreignScript]);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('creates an automation that runs neither for an author without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      const res = await create([notify]);
+      expect(res.status).toBe(201);
+    });
+
+    it.each([
+      ['PUT', 'a script', runScript],
+      ['PATCH', 'a script', runScript],
+      ['PUT', 'a command', command],
+      ['PATCH', 'a command', command],
+    ])('%s refuses adding %s action without scripts:execute', async (method, _label, action) => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      const res = await edit(method, { actions: [notify, action] });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses rewriting the command of an existing command action without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([command]);
+      const res = await edit('PUT', { actions: [{ ...command, command: 'net user' }] });
+      expect(res.status).toBe(403);
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a rename', { name: 'Renamed' }],
+      ['new targets', { conditions: { deviceIds: ['ffffffff-ffff-4fff-8fff-ffffffffffff'] } }],
+      ['enabling it', { enabled: true }],
+    ])('refuses %s of an automation that runs a command, without scripts:execute', async (_label, body) => {
+      mockState.permissions = withoutExecute;
+      stored([command]);
+      const res = await edit('PATCH', body);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each(['PUT', 'PATCH'])('%s turns an automation that runs a script off without scripts:execute', async (method) => {
+      mockState.permissions = withoutExecute;
+      const set = stored([runScript, command]);
+      const res = await edit(method, { enabled: false });
+      expect(res.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    });
+
+    it('refuses turning it off together with another change, without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([runScript]);
+      const res = await edit('PATCH', { enabled: false, name: 'Renamed' });
+      expect(res.status).toBe(403);
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('lets an edit that removes the script and command actions through without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([runScript, command, notify]);
+      const res = await edit('PUT', { actions: [notify] });
+      expect(res.status).toBe(200);
+    });
+
+    it.each([
+      ['a rename', { name: 'Renamed' }],
+      ['a new command', { actions: [{ ...command, command: 'hostname' }] }],
+    ])('edits an automation that runs a script for an editor who holds scripts:execute (%s)', async (_label, body) => {
+      mockState.permissions = withExecute;
+      stored([runScript]);
+      const res = await edit('PATCH', body);
+      expect(res.status).toBe(200);
+    });
+
+    it('refuses swapping in a script outside the editor\'s access', async () => {
+      mockState.permissions = withExecute;
+      stored([runScript]);
+      const res = await edit('PUT', { actions: [foreignScript] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a script', runScript],
+      ['a command', command],
+    ])('refuses a save when %s action was added after it read the automation, without scripts:execute', async (_label, action) => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, action]);
+      const res = await edit('PATCH', { name: 'Renamed' });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('refuses a save when a script outside the editor\'s access was added after it read the automation', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, foreignScript]);
+      const res = await edit('PATCH', { name: 'Renamed' });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('saves when a script action was added after it read the automation, for an editor who holds scripts:execute', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, runScript]);
+      const res = await edit('PATCH', { name: 'Renamed' });
+      expect(res.status).toBe(200);
+    });
+  });
+
   describe('script action elevation at the HTTP boundary', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const elevated = { type: 'run_script', scriptId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', runAs: 'elevated' };
     const ordinary = { ...elevated, runAs: 'system' };
 
+    // The editors here may run scripts; elevation is what is under test.
+    beforeEach(() => { mockState.permissions = holdingScriptsExecute(); });
+
     function stored(actions: unknown[], orgId = 'org-123') {
       const row = { id, orgId, name: 'Existing', trigger: { type: 'manual' }, actions };
-      vi.mocked(db.select).mockReturnValue({
-        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([row]),
-        }) }),
-      } as any);
+      const scriptRow = { id: elevated.scriptId, orgId: 'org-123', isSystem: false };
+      vi.mocked(db.select).mockImplementation((() => ({
+        from: vi.fn((table: unknown) => ({ where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(table === scriptsTable ? [scriptRow] : [row]),
+        }) })),
+      })) as any);
       const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
         returning: vi.fn().mockResolvedValue([{ ...row, ...updates }]),
       }) }));
@@ -1235,6 +1484,8 @@ describe('automations routes', () => {
   });
 
   it('rejects a foreign standalone reference before storing the automation or bindings', async () => {
+    mockState.permissions = holdingScriptsExecute();
+    scriptLookupOnce(['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     const insertSpy = vi.fn();
     const tx = { insert: insertSpy };
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
@@ -1280,6 +1531,7 @@ describe('automations routes', () => {
   });
 
   it('encrypts and redacts webhook automation trigger secrets on create', async () => {
+    mockState.permissions = holdingScriptsExecute();
     vi.mocked(db.insert).mockReturnValueOnce({
       values: vi.fn((values: any) => ({
         returning: vi.fn(() => Promise.resolve([{
@@ -1858,7 +2110,8 @@ describe('automations routes', () => {
   // ============================================
 
   it('rejects create from a site-restricted caller when target set is unbounded (all-org)', async () => {
-    mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+    mockState.permissions = holdingScriptsExecute({ allowedSiteIds: ['site-allowed'] });
+    scriptLookupOnce(['script-1']);
     vi.mocked(checkAutomationTargetsWithinSiteScope).mockResolvedValue({
       ok: false,
       outOfScopeDeviceIds: [],
@@ -1888,7 +2141,8 @@ describe('automations routes', () => {
   });
 
   it('allows create from a site-restricted caller when targets are within an allowed site', async () => {
-    mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+    mockState.permissions = holdingScriptsExecute({ allowedSiteIds: ['site-allowed'] });
+    scriptLookupOnce(['script-1']);
     vi.mocked(checkAutomationTargetsWithinSiteScope).mockResolvedValue({
       ok: true,
       outOfScopeDeviceIds: [],
@@ -2093,6 +2347,7 @@ describe('automations routes', () => {
     });
 
     it('a reverted row (no convertedToFlowId) is not frozen', async () => {
+      mockState.permissions = holdingScriptsExecute();
       switchedRow({ convertedToFlowId: null, retiredAt: null, retiredReason: null, enabled: true });
       vi.mocked(db.update).mockReturnValue({
         set: vi.fn().mockReturnValue({

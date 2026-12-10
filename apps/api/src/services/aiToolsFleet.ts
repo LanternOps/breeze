@@ -95,6 +95,7 @@ import {
 } from './deploymentWrites';
 import { type UserPermissions } from './permissions';
 import {
+  assertAutomationScriptAuthority,
   assertAutomationSoftwareDeployAuthority,
   codeAuthorityForToolCaller,
   ConfigPolicyCodeAuthoringError,
@@ -2950,12 +2951,15 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const enabled = action === 'enable';
         // The REST routes' rule (routes/automations.ts): turning on an
         // automation that installs software needs the caller's devices:execute
-        // and MFA; turning one off needs nothing more.
+        // and MFA, one that runs a script or a command needs their
+        // scripts:execute and access to every script named; turning one off
+        // needs nothing more.
+        let callerAuthority: ReturnType<typeof codeAuthorityForToolCaller> | undefined;
+        const resolveAuthority = () => (callerAuthority ??= codeAuthorityForToolCaller(auth));
+        const change = { actions: existing.actions, turnsOffOnly: !enabled };
         try {
-          await assertAutomationSoftwareDeployAuthority(
-            () => codeAuthorityForToolCaller(auth),
-            { actions: existing.actions, turnsOffOnly: !enabled },
-          );
+          await assertAutomationSoftwareDeployAuthority(resolveAuthority, change);
+          await assertAutomationScriptAuthority(db, resolveAuthority, change);
         } catch (error) {
           if (error instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(error.body);
           throw error;
