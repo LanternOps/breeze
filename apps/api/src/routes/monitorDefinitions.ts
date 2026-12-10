@@ -43,6 +43,7 @@ import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from 
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { convertRuleToMonitor } from '../services/monitors/ruleConversionService';
 import { conversionErrorResponse } from './monitorConversionErrors';
+import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 import {
   listMonitorDeviceActivity,
   listMonitorEpisodes,
@@ -86,6 +87,9 @@ const requireAlertWrite = requirePermission(PERMISSIONS.ALERTS_WRITE.resource, P
 
 function errorResponse(error: unknown): { body: Record<string, unknown>; status: 400 | 403 | 404 | 409 } | null {
   if (error instanceof MonitorOwnershipError) return { body: { error: error.message }, status: 403 };
+  // Responses that run a script, a command or an install: the automation rule
+  // (services/configPolicyCodeAuthoring.ts), answered as the automation routes answer it.
+  if (error instanceof ConfigPolicyCodeAuthoringError) return { body: error.body, status: error.status };
   if (error instanceof MonitorNotFoundError) return { body: { error: 'Monitor not found' }, status: 404 };
   if (error instanceof MonitorValidationError) {
     return { body: { error: 'INVALID_MONITOR', details: error.message }, status: 400 };
